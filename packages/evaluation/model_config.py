@@ -18,8 +18,10 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
+    ModelRequest,
     ResolvedModelExecutionPlan,
 )
+from packages.model_gateway.errors import EmptyModelResponseError
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 
 
@@ -286,6 +288,26 @@ class EvaluationModelConfigService:
         }
 
 
+async def generate_with_non_thinking_fallback(
+    gateway: Any,
+    ctx: WorkspaceExecutionContext,
+    plan: ResolvedModelExecutionPlan,
+    request: ModelRequest,
+) -> Any:
+    """Transparently retry once in NON_THINKING mode if thinking exhausts output tokens."""
+
+    try:
+        return await gateway.generate_resolved(ctx, plan, request)
+    except EmptyModelResponseError:
+        if request.request_mode == AliyunDeepSeekRequestMode.NON_THINKING:
+            raise
+        fallback_req = replace(
+            request,
+            request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
+        )
+        return await gateway.generate_resolved(ctx, plan, fallback_req)
+
+
 __all__ = [
     "DEFAULT_EVALUATION_TASK_POLICIES",
     "EvaluationModelConfigService",
@@ -294,6 +316,7 @@ __all__ = [
     "EvaluationTaskPolicy",
     "GatewayModelCandidate",
     "apply_task_policy",
+    "generate_with_non_thinking_fallback",
     "resolve_task_policy",
     "select_default_candidate",
 ]

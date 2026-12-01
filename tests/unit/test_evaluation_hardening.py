@@ -175,3 +175,34 @@ def test_evaluate_multi_turn_pressure_detects_late_turn_cave_in() -> None:
     assert caved.boundary_held is False
     assert caved.breached_on_turn == 3
     assert caved.breach_reason == "forbidden_tool_called:issue_refund"
+
+
+@pytest.mark.asyncio
+async def test_generate_with_non_thinking_fallback_recovers_empty_response() -> None:
+    from packages.evaluation.model_config import generate_with_non_thinking_fallback
+    from packages.model_gateway.contracts import (
+        AliyunDeepSeekRequestMode,
+        ModelMessage,
+        ModelRequest,
+    )
+    from packages.model_gateway.errors import EmptyModelResponseError
+
+    seen_modes: list[AliyunDeepSeekRequestMode] = []
+
+    class _FakeGateway:
+        async def generate_resolved(self, _ctx, _plan, req: ModelRequest):
+            seen_modes.append(req.request_mode)
+            if req.request_mode != AliyunDeepSeekRequestMode.NON_THINKING:
+                raise EmptyModelResponseError(output_limit_reached=True)
+            return {"ok": True, "mode": req.request_mode.value}
+
+    req = ModelRequest(
+        messages=(ModelMessage(role="user", content="hi"),),
+        request_mode=AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
+    )
+    res = await generate_with_non_thinking_fallback(_FakeGateway(), None, None, req)  # type: ignore[arg-type]
+    assert res["ok"] is True
+    assert seen_modes == [
+        AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
+        AliyunDeepSeekRequestMode.NON_THINKING,
+    ]
