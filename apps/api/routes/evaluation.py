@@ -234,6 +234,8 @@ async def create_dataset_version_from_run(
         category=payload.category,
         expected=payload.expected,
         tags=payload.tags,
+        cutoff_step_index=payload.cutoff_step_index,
+        available_actions=payload.available_actions,
     )
     items = await service.list_version_items(
         session, context=context, dataset_id=dataset_id, version_id=version.id

@@ -38,6 +38,7 @@ from packages.evaluation.judge import (
     judge_profile_to_plan,
 )
 from packages.evaluation.models import EvaluationExperiment, EvaluationExperimentRun
+from packages.evaluation.prefix_driver import PrefixRegressionDriver
 from packages.evaluation.queue import CeleryExperimentRunQueue
 from packages.evaluation.runner import (
     AgentRuntimeEvaluationDriver,
@@ -287,9 +288,19 @@ async def _build_driver(
         budget_registry=budget_registry,
         approval_context_factory=approval_actor_provider.context_for,
     )
+    prefix_driver = PrefixRegressionDriver(
+        factory,
+        model_gateway_factory=lambda session: _production_model_gateway(
+            session,
+            settings=settings,
+            trace_sink=trace_sink,
+        ),
+        context_factory=context_factory,
+    )
     return EvaluationDriverRouter(
         interactive_driver=interactive_driver,
         runtime_driver=runtime_driver,
+        prefix_driver=prefix_driver,
         sandbox_workspace_ids=settings.evaluation_sandbox_workspace_ids,
     )
 

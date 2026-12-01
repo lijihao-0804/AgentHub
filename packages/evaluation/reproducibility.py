@@ -30,6 +30,7 @@ DEFAULT_EVALUATOR_VERSIONS: dict[str, str] = {
     "dataset-validator": "v1",
     "failure-evaluator": "v2",
     "interactive-evaluator": "v2",
+    "prefix-regression-evaluator": "v2",
     "retrieval-evaluator": "v2",
     "tool-evaluator": "v2",
     "support-postcondition-evaluator": "support-postcondition-v1",

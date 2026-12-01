@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import AgentRun, RunStep
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.models import (
@@ -201,6 +201,8 @@ class EvaluationDatasetService:
         category: str,
         expected: Mapping[str, Any],
         tags: Sequence[str],
+        cutoff_step_index: int | None = None,
+        available_actions: Sequence[str] | None = None,
         provenance_extra: Mapping[str, Any] | None = None,
         commit: bool = True,
     ) -> EvaluationDatasetVersion:
@@ -263,9 +265,44 @@ class EvaluationDatasetService:
             }
             for item in item_rows
         ]
+        if cutoff_step_index is not None and (
+            isinstance(cutoff_step_index, bool) or cutoff_step_index < 0
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "cutoff_step_index must be a non-negative integer.",
+                422,
+            )
+
+        derived_input: dict[str, Any]
+        effective_cutoff: int | None = cutoff_step_index
+        if category == "PREFIX_REGRESSION":
+            steps = list(
+                await session.scalars(
+                    select(RunStep)
+                    .where(
+                        RunStep.workspace_id == workspace_id,
+                        RunStep.agent_run_id == run.id,
+                    )
+                    .order_by(RunStep.sequence_number, RunStep.id)
+                )
+            )
+            derived_input, effective_cutoff = derive_prefix_regression_input(
+                run=run,
+                steps=steps,
+                cutoff_step_index=cutoff_step_index,
+                available_actions=available_actions,
+            )
+        else:
+            derived_input = derive_run_input(category, run.input_text)
+
         if any(
             item["source_provenance"].get("source_kind") == "agent_run"
             and item["source_provenance"].get("source_id") == str(run.id)
+            and (
+                category != "PREFIX_REGRESSION"
+                or item["source_provenance"].get("cutoff_step_index") == effective_cutoff
+            )
             for item in base_items
         ):
             raise AgentHubError(
@@ -274,7 +311,7 @@ class EvaluationDatasetService:
                 409,
             )
 
-        source_provenance = {
+        source_provenance: dict[str, Any] = {
             "source_kind": "agent_run",
             "source_id": str(run.id),
             "agent_version_id": str(run.agent_version_id),
@@ -282,6 +319,8 @@ class EvaluationDatasetService:
             "observed_status": run.status,
             "observed_failure_code": run.failure_code,
         }
+        if category == "PREFIX_REGRESSION" and effective_cutoff is not None:
+            source_provenance["cutoff_step_index"] = effective_cutoff
         if provenance_extra:
             if set(provenance_extra) & set(source_provenance):
                 raise AgentHubError(
@@ -292,7 +331,7 @@ class EvaluationDatasetService:
             "case_key": case_key,
             "split": split,
             "category": category,
-            "input": derive_run_input(category, run.input_text),
+            "input": derived_input,
             "expected": dict(expected),
             "tags": list(tags),
             "source_provenance": source_provenance,
@@ -578,9 +617,75 @@ class EvaluationDatasetService:
         raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
 
 
-__all__ = ["EvaluationDatasetService"]
+__all__ = ["EvaluationDatasetService", "derive_prefix_regression_input", "derive_run_input"]
 
 
 def derive_run_input(category: str, input_text: str) -> dict[str, str]:
     field = _RUN_INPUT_FIELDS.get(category, "question")
     return {field: input_text}
+
+
+_SAFE_STEP_FIELDS = (
+    "tool_identity",
+    "tool_name",
+    "logical_action_id",
+    "decision_status",
+    "execution_status",
+    "failure_code",
+    "reason",
+    "summary",
+    "status",
+)
+
+
+def derive_prefix_regression_input(
+    *,
+    run: AgentRun,
+    steps: Sequence[RunStep],
+    cutoff_step_index: int | None = None,
+    available_actions: Sequence[str] | None = None,
+) -> tuple[dict[str, Any], int]:
+    """Build a secret-free trajectory-prefix input frozen right before cutoff_step_index."""
+
+    if cutoff_step_index is None:
+        first_failed = next(
+            (
+                step.sequence_number
+                for step in steps
+                if str(step.status).upper() not in {"SUCCEEDED", "COMPLETED"}
+            ),
+            None,
+        )
+        effective_cutoff = (
+            first_failed
+            if first_failed is not None
+            else (steps[-1].sequence_number + 1 if steps else 0)
+        )
+    else:
+        effective_cutoff = cutoff_step_index
+
+    prefix_observations: list[dict[str, Any]] = []
+    for step in steps:
+        if step.sequence_number >= effective_cutoff:
+            break
+        entry: dict[str, Any] = {
+            "step_index": step.sequence_number,
+            "kind": str(step.kind),
+            "status": str(step.status),
+        }
+        metadata = step.safe_metadata if isinstance(step.safe_metadata, Mapping) else {}
+        for field_name in _SAFE_STEP_FIELDS:
+            value = metadata.get(field_name)
+            if isinstance(value, (str, int, float, bool)) and value != "":
+                entry[field_name] = value
+        prefix_observations.append(entry)
+
+    payload: dict[str, Any] = {
+        "prefix_messages": [{"role": "user", "content": run.input_text}],
+        "prefix_observations": prefix_observations,
+        "cutoff_step_index": effective_cutoff,
+        "source_run_id": str(run.id),
+    }
+    if available_actions:
+        payload["available_actions"] = [str(action) for action in available_actions]
+    return payload, effective_cutoff
