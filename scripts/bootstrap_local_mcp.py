@@ -297,6 +297,8 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                         name=spec.connection_name,
                         endpoint_url=spec.endpoint_url,
                         auth_type="NONE",
+                        secret=None,
+                        enabled=True,
                     )
                 conn_id = UUID(str(conn["id"]))
                 imported[spec.connection_name] = []
