@@ -411,6 +411,18 @@ def normalize_europepmc_result(payload: Mapping[str, Any]) -> tuple[int, list[di
     return hit_count, papers
 
 
+_ACL_LEGACY_ID_RE = re.compile(r"^[a-z]\d{2}-\d{4}$", re.I)
+
+
+def _format_acl_anthology_id(raw_id: str) -> str:
+    """ACL Anthology legacy IDs like N19-1423 are uppercase in PDF URLs."""
+
+    cleaned = raw_id.strip()
+    if _ACL_LEGACY_ID_RE.match(cleaned):
+        return cleaned.upper()
+    return cleaned
+
+
 def build_one_click_download_links(
     *,
     doi: str | None,
@@ -461,7 +473,7 @@ def build_one_click_download_links(
         elif low.startswith("10.1145/"):
             links.append({"label": "ACM DL Direct PDF", "url": f"https://dl.acm.org/doi/pdf/{doi}"})
         elif low.startswith("10.18653/v1/"):
-            acl_id = doi.split("10.18653/v1/", 1)[1]
+            acl_id = _format_acl_anthology_id(doi.split("10.18653/v1/", 1)[1])
             links.append(
                 {"label": "ACL Anthology PDF", "url": f"https://aclanthology.org/{acl_id}.pdf"}
             )
@@ -883,7 +895,7 @@ class ExternalScholarlySources:
                     u = f"https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber={ieee_arnumber}&ref="
                     candidates.append((u, {}, bypass_proxy))
             elif low_doi.startswith("10.18653/v1/"):
-                acl_id = resolved_doi.split("10.18653/v1/", 1)[1]
+                acl_id = _format_acl_anthology_id(resolved_doi.split("10.18653/v1/", 1)[1])
                 u = f"https://aclanthology.org/{acl_id}.pdf"
                 candidates.append((u, {}, False))
                 candidates.append((u, {}, True))
