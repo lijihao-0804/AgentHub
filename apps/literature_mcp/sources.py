@@ -9,6 +9,7 @@ Covers:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -33,6 +35,9 @@ ARXIV_API_URL = "https://export.arxiv.org/api/query"
 ARXIV_HTML_BASE_URL = "https://arxiv.org/html"
 EUROPEPMC_API_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 ELSEVIER_ARTICLE_DOI_URL = "https://api.elsevier.com/content/article/doi"
+CROSSREF_WORKS_URL = "https://api.crossref.org/works"
+MAX_PDF_BYTES = 50 * 1024 * 1024  # 50 MiB hard cap
+DEFAULT_DOWNLOAD_DIR = ".agenthub/papers"
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,11 +612,244 @@ class ExternalScholarlySources:
             "sections": sections,
         }
 
+    async def resolve_crossref(
+        self,
+        *,
+        doi: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Resolve paper metadata & official publisher PDF links via CrossRef."""
+
+        clean_doi = normalize_doi(doi) if doi else None
+        bypass_proxy = (
+            os.environ.get("LITERATURE_MCP_ELSEVIER_BYPASS_PROXY", "true").strip().lower()
+            not in ("0", "false", "no")
+        )
+        msg: Mapping[str, Any] | None = None
+        if clean_doi:
+            url = f"{CROSSREF_WORKS_URL}/{urllib.parse.quote(clean_doi, safe='/')}"
+            for use_trust_env in (not bypass_proxy, bypass_proxy):
+                try:
+                    raw = await self._get_bytes(url, trust_env=use_trust_env)
+                    data = json.loads(raw.decode("utf-8"))
+                    candidate = data.get("message")
+                    if isinstance(candidate, Mapping):
+                        msg = candidate
+                        break
+                except (OpenAlexError, ValueError):
+                    continue
+        elif title and title.strip():
+            params = {"query.title": title.strip(), "rows": "3"}
+            for use_trust_env in (not bypass_proxy, bypass_proxy):
+                try:
+                    raw = await self._get_bytes(
+                        CROSSREF_WORKS_URL, params=params, trust_env=use_trust_env
+                    )
+                    data = json.loads(raw.decode("utf-8"))
+                    items = (data.get("message") or {}).get("items") or []
+                    best_item: Mapping[str, Any] | None = None
+                    best_sim = 0.0
+                    for item in items:
+                        if not isinstance(item, Mapping):
+                            continue
+                        t_list = item.get("title") or []
+                        t_str = str(t_list[0]) if t_list else ""
+                        sim = _title_similarity(title.strip(), t_str)
+                        if sim > best_sim:
+                            best_sim = sim
+                            best_item = item
+                    if best_item is not None and best_sim >= 0.55:
+                        msg = best_item
+                        break
+                except (OpenAlexError, ValueError):
+                    continue
+
+        if msg is None:
+            return None
+        titles = msg.get("title") or []
+        resolved_title = str(titles[0]).strip() if titles else ""
+        resolved_doi = normalize_doi(msg.get("DOI")) or clean_doi
+        journals = msg.get("container-title") or []
+        journal = str(journals[0]).strip() if journals else None
+        year: int | None = None
+        for date_key in ("published-print", "published-online", "issued", "created"):
+            parts = ((msg.get(date_key) or {}).get("date-parts") or [[]])[0]
+            if parts and isinstance(parts[0], int):
+                year = parts[0]
+                break
+        pdf_urls: list[str] = []
+        for link in msg.get("link") or []:
+            if not isinstance(link, Mapping):
+                continue
+            ctype = str(link.get("content-type") or "").lower()
+            l_url = str(link.get("URL") or "").strip()
+            is_pdf_link = "pdf" in ctype or l_url.lower().endswith(".pdf")
+            if l_url and is_pdf_link and l_url not in pdf_urls:
+                pdf_urls.append(l_url)
+        return {
+            "title": resolved_title,
+            "doi": resolved_doi,
+            "year": year,
+            "journal": journal,
+            "pdf_urls": pdf_urls,
+        }
+
+    async def download_paper_pdf(
+        self,
+        *,
+        doi: str | None = None,
+        title: str | None = None,
+        paper_id: str | None = None,
+        download_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Resolve a paper by DOI/title/paper_id and download its PDF via OA or campus IP."""
+
+        target_dir = Path(
+            download_dir
+            or os.environ.get("LITERATURE_MCP_DOWNLOAD_DIR", "").strip()
+            or DEFAULT_DOWNLOAD_DIR
+        )
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        resolved_title = (title or "").strip()
+        resolved_doi = normalize_doi(doi) if doi else None
+        resolved_year: int | None = None
+        resolved_journal: str | None = None
+        candidates: list[tuple[str, dict[str, str], bool]] = []  # (url, headers, bypass_proxy)
+
+        bypass_proxy = (
+            os.environ.get("LITERATURE_MCP_ELSEVIER_BYPASS_PROXY", "true").strip().lower()
+            not in ("0", "false", "no")
+        )
+
+        # 1. Direct arXiv paper_id
+        if paper_id and paper_id.strip().lower().startswith("arxiv:"):
+            aid = parse_arxiv_id(paper_id.strip())
+            candidates.append((f"https://arxiv.org/pdf/{aid}.pdf", {}, False))
+            candidates.append((f"https://arxiv.org/pdf/{aid}.pdf", {}, True))
+            if not resolved_title:
+                try:
+                    ap = await self.get_arxiv_paper(paper_id.strip())
+                    resolved_title = ap.get("title") or aid
+                    resolved_year = ap.get("year")
+                    resolved_doi = ap.get("doi")
+                except OpenAlexError:
+                    resolved_title = aid
+
+        # 2. CrossRef resolution by DOI or title
+        if resolved_doi or resolved_title:
+            cr = await self.resolve_crossref(doi=resolved_doi, title=resolved_title)
+            if cr is not None:
+                resolved_title = cr["title"] or resolved_title
+                resolved_doi = cr["doi"] or resolved_doi
+                resolved_year = cr["year"] or resolved_year
+                resolved_journal = cr["journal"]
+                for u in cr["pdf_urls"]:
+                    candidates.append((u, {}, bypass_proxy))
+
+        # 3. Canonical publisher PDF URLs (Nature / Springer / arXiv DOI / Elsevier API)
+        if resolved_doi:
+            low_doi = resolved_doi.lower()
+            if low_doi.startswith("10.1038/"):
+                suffix = resolved_doi.split("/", 1)[1]
+                u = f"https://www.nature.com/articles/{suffix}.pdf"
+                if not any(c[0] == u for c in candidates):
+                    candidates.append((u, {}, bypass_proxy))
+            elif low_doi.startswith("10.1007/"):
+                u = f"https://link.springer.com/content/pdf/{resolved_doi}.pdf"
+                if not any(c[0] == u for c in candidates):
+                    candidates.append((u, {}, bypass_proxy))
+            elif "arxiv." in low_doi:
+                aid = low_doi.split("arxiv.", 1)[-1]
+                u = f"https://arxiv.org/pdf/{aid}.pdf"
+                candidates.append((u, {}, False))
+                candidates.append((u, {}, True))
+            elif low_doi.startswith("10.1016/") and self.institutional.elsevier_api_key:
+                hdrs = {
+                    "X-ELS-APIKey": self.institutional.elsevier_api_key,
+                    "Accept": "application/pdf",
+                }
+                if self.institutional.elsevier_inst_token:
+                    hdrs["X-ELS-Insttoken"] = self.institutional.elsevier_inst_token
+                u = f"{ELSEVIER_ARTICLE_DOI_URL}/{urllib.parse.quote(resolved_doi, safe='/')}"
+                candidates.append((u, hdrs, bypass_proxy))
+
+        timeout = httpx2.Timeout(connect=10.0, read=45.0, write=15.0, pool=10.0)
+        for url, extra_hdrs, use_bypass in candidates:
+            headers = {
+                "User-Agent": self._user_agent,
+                "Accept": "application/pdf,*/*",
+                **extra_hdrs,
+            }
+            try:
+                async with httpx2.AsyncClient(
+                    timeout=timeout,
+                    headers=headers,
+                    follow_redirects=True,
+                    trust_env=not use_bypass,
+                ) as client:
+                    resp = await client.get(url)
+            except httpx2.HTTPError:
+                continue
+            if resp.status_code != 200:
+                continue
+            data = resp.content
+            if len(data) > MAX_PDF_BYTES or not data.startswith(b"%PDF-"):
+                continue
+
+            filename = build_safe_pdf_filename(
+                title=resolved_title, doi=resolved_doi, year=resolved_year
+            )
+            dest = (target_dir / filename).resolve()
+            dest.write_bytes(data)
+            return {
+                "status": "DOWNLOADED",
+                "title": resolved_title or filename,
+                "doi": resolved_doi,
+                "year": resolved_year,
+                "journal": resolved_journal,
+                "source_url": url,
+                "saved_path": str(dest),
+                "size_bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+
+        return {
+            "status": "ACCESS_REQUIRED",
+            "title": resolved_title or None,
+            "doi": resolved_doi,
+            "year": resolved_year,
+            "journal": resolved_journal,
+            "saved_path": None,
+            "size_bytes": 0,
+            "institutional_access": build_institutional_access_hint(
+                doi=resolved_doi,
+                url=f"https://doi.org/{resolved_doi}" if resolved_doi else None,
+                config=self.institutional,
+            ),
+        }
+
+
+def build_safe_pdf_filename(
+    *,
+    title: str | None = None,
+    doi: str | None = None,
+    year: int | None = None,
+) -> str:
+    """Create a filesystem-safe, collision-resistant PDF filename."""
+
+    base = (title or doi or "paper").strip()
+    slug = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff]+", "_", base).strip("_")[:80] or "paper"
+    prefix = f"{year}_" if isinstance(year, int) else ""
+    return f"{prefix}{slug}.pdf"
+
 
 __all__ = [
+    "DEFAULT_DOWNLOAD_DIR",
     "ExternalScholarlySources",
     "InstitutionalAccessConfig",
     "build_institutional_access_hint",
+    "build_safe_pdf_filename",
     "extract_html_sections",
     "format_bibtex",
     "normalize_europepmc_result",

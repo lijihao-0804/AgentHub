@@ -129,7 +129,7 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
         )
         discovered = await adapter.discover_tools(target, None)
         names = {t.name for t in discovered.tools}
-        assert len(names) == 14
+        assert len(names) == 15
         validate_agent_tool_isolation("research", [f"lit_{n}" for n in names])
 
         # 1. search_arxiv
@@ -300,6 +300,19 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
         hits = r_rag.data["structured_content"]["evidence"]
         assert len(hits) >= 1
         assert hits[0]["locator"].startswith("[arxiv:2406.12045 |")
+
+        # 8. download_paper_pdf
+        r_dl = await adapter.call_tool(
+            target,
+            None,
+            tool_name="download_paper_pdf",
+            arguments={"paper_id": "arxiv:2406.12045"},
+            timeout_seconds=10.0,
+            max_result_bytes=65536,
+        )
+        assert r_dl.status == McpCallStatus.OK
+        assert r_dl.data["structured_content"]["status"] == "DOWNLOADED"
+        assert r_dl.data["structured_content"]["saved_path"].endswith(".pdf")
 
 
 @pytest.mark.asyncio

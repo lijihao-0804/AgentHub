@@ -77,6 +77,7 @@ SAVE_PAPER_TO_LIBRARY = "save_paper_to_library"
 LIST_LIBRARY_PAPERS = "list_library_papers"
 INGEST_PAPER_TO_RAG = "ingest_paper_to_rag"
 QUERY_LIBRARY_RAG = "query_library_rag"
+DOWNLOAD_PAPER_PDF = "download_paper_pdf"
 
 SEARCH_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -270,6 +271,25 @@ QUERY_RAG_INPUT_SCHEMA: dict[str, Any] = {
         "top_k": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
     },
     "required": ["query"],
+    "additionalProperties": False,
+}
+
+DOWNLOAD_PDF_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "doi": {
+            "type": "string",
+            "description": "DOI string or https://doi.org/... URL.",
+        },
+        "title": {
+            "type": "string",
+            "description": "Paper title to resolve via CrossRef when DOI is omitted.",
+        },
+        "paper_id": {
+            "type": "string",
+            "description": "Optional prefixed paper_id ('arxiv:2406.12045' or 'openalex:W...').",
+        },
+    },
     "additionalProperties": False,
 }
 
@@ -574,6 +594,17 @@ TOOLS: tuple[mcp_types.Tool, ...] = (
         inputSchema=QUERY_RAG_INPUT_SCHEMA,
         annotations=READ_ONLY,
     ),
+    mcp_types.Tool(
+        name=DOWNLOAD_PAPER_PDF,
+        title="Download paper PDF",
+        description=(
+            "Resolve a paper by DOI, title, or paper_id and download its PDF into the local "
+            "workspace papers directory via Open Access or institutional campus/VPN subscription. "
+            "WRITE tool governed by approval policy."
+        ),
+        inputSchema=DOWNLOAD_PDF_INPUT_SCHEMA,
+        annotations=GOVERNED_WRITE,
+    ),
 )
 
 
@@ -652,6 +683,9 @@ def build_server(
             elif params.name == QUERY_LIBRARY_RAG:
                 _reject_unknown(arguments, QUERY_RAG_INPUT_SCHEMA)
                 payload = _query_library_rag(library, arguments)
+            elif params.name == DOWNLOAD_PAPER_PDF:
+                _reject_unknown(arguments, DOWNLOAD_PDF_INPUT_SCHEMA)
+                payload = await _download_pdf(client, sources, arguments)
             else:
                 return _tool_error(f"Unknown tool: {params.name}")
         except OpenAlexError as exc:
@@ -1050,6 +1084,27 @@ def _query_library_rag(
     }
 
 
+async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    doi = arguments.get("doi")
+    title = arguments.get("title")
+    paper_id = arguments.get("paper_id")
+    if not any(isinstance(v, str) and v.strip() for v in (doi, title, paper_id)):
+        raise OpenAlexError("At least one of doi, title, or paper_id is required.")
+    if (
+        isinstance(paper_id, str)
+        and paper_id.strip().lower().startswith("openalex:")
+        and not doi
+    ):
+        rec = await _resolve_any_paper(client, sources, paper_id.strip())
+        doi = rec.get("doi")
+        title = title or rec.get("title")
+    return await sources.download_paper_pdf(
+        doi=doi.strip() if isinstance(doi, str) and doi.strip() else None,
+        title=title.strip() if isinstance(title, str) and title.strip() else None,
+        paper_id=paper_id.strip() if isinstance(paper_id, str) and paper_id.strip() else None,
+    )
+
+
 def _optional_int(value: Any, field: str) -> int | None:
     if value is None:
         return None
@@ -1105,6 +1160,12 @@ def _summary(tool_name: str, payload: dict[str, Any]) -> str:
             f"Retrieved {payload['total_hits']} grounded section snippet(s) for "
             f"{payload['query']!r}."
         )
+    if tool_name == DOWNLOAD_PAPER_PDF:
+        if payload.get("status") == "DOWNLOADED":
+            return (
+                f"Downloaded PDF ({payload['size_bytes']} bytes) to {payload['saved_path']}."
+            )
+        return f"PDF requires institutional/manual access for DOI={payload.get('doi')!r}."
     return "Literature tool completed."
 
 

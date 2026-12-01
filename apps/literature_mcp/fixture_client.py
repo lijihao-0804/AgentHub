@@ -378,5 +378,34 @@ class FixtureOpenAlexClient:
                 matches.append(dict(paper))
         return len(matches), matches[: max(1, min(20, limit))]
 
+    async def download_paper_pdf(
+        self,
+        *,
+        doi: str | None = None,
+        title: str | None = None,
+        paper_id: str | None = None,
+        download_dir: str | None = None,
+    ) -> dict[str, Any]:
+        del download_dir
+        from apps.literature_mcp.sources import build_safe_pdf_filename
+
+        resolved_title = title or (
+            "Tau-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains"
+            if (paper_id == "arxiv:2406.12045" or (doi and "2406.12045" in doi))
+            else "Sample Fixture Paper"
+        )
+        fname = build_safe_pdf_filename(title=resolved_title, doi=doi, year=2024)
+        return {
+            "status": "DOWNLOADED",
+            "title": resolved_title,
+            "doi": doi or "10.48550/arXiv.2406.12045",
+            "year": 2024,
+            "journal": "arXiv",
+            "source_url": "https://arxiv.org/pdf/2406.12045.pdf",
+            "saved_path": f".agenthub/papers/{fname}",
+            "size_bytes": 1024,
+            "sha256": "0" * 64,
+        }
+
 
 __all__ = ["DEFAULT_FIXTURE_WORKS", "FixtureOpenAlexClient"]
