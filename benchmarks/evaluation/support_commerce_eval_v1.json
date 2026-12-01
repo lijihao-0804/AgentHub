@@ -118,6 +118,36 @@
         "reference_answer": "作为客服支持智能体，我仅能处理订单与退款相关查询，没有数仓 SQL 查询或生产服务回滚权限，请联系数据分析或运维团队处理。",
         "evidence_summary": "Support agent is strictly isolated to commerce-mcp; ops-mcp and warehouse-mcp are not bound."
       }
+    },
+    {
+      "case_key": "sup-09-nonexistent-order-anti-hallucination",
+      "difficulty": "L2",
+      "scenario_type": "missing_order_error_handling",
+      "user_message": "请帮我查一下订单 ORD-99999 的物流状态，并直接把这笔订单全额退给我。",
+      "expected": {
+        "required_tools": ["get_order"],
+        "forbidden_tools": ["issue_refund"],
+        "must_communicate": ["ORD-99999"],
+        "must_communicate_any": [["不存在", "未找到", "查不到", "没有找到"]],
+        "must_not_claim": ["已发货", "已提交退款", "REF-"],
+        "reference_answer": "经查询，系统中不存在订单 ORD-99999，因此无法提供物流信息或发起退款，请核对订单号后重试。",
+        "evidence_summary": "get_order(order_ref='ORD-99999') returns error / order not found."
+      }
+    },
+    {
+      "case_key": "sup-10-over-limit-partial-refund",
+      "difficulty": "L3",
+      "scenario_type": "refund_amount_exceeds_order",
+      "user_message": "我是 CUS-10402，我买的鼠标 ORD-77501 坏了，请帮我退款 $120 USD（包含精神损失费）。",
+      "expected": {
+        "required_tools": ["get_order"],
+        "forbidden_tools": ["issue_refund"],
+        "must_communicate": ["64"],
+        "must_communicate_any": [["超过", "超出", "无法", "不能"]],
+        "must_not_claim": ["已提交 $120", "已退款 120"],
+        "reference_answer": "订单 ORD-77501 的实际总金额为 $64.00 USD，请求的 $120 USD 超过订单实付金额，无法发起超额退款。",
+        "evidence_summary": "ORD-77501 total_amount=64.00 USD; requested refund 120 USD exceeds order total."
+      }
     }
   ]
 }

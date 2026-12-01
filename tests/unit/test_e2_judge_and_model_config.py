@@ -22,6 +22,7 @@ from packages.evaluation.judge import (
     JudgeEnsemble,
     JudgeRequest,
     JudgeVerdictStatus,
+    compact_tool_evidence,
     detect_same_family_judge,
     judge_profile_from_manifest,
 )
@@ -284,3 +285,25 @@ def test_task_aware_thinking_mode_and_max_tokens_floor() -> None:
     custom_plan, custom_mode = apply_task_policy(low_plan, custom)
     assert custom_mode == AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
     assert custom_plan.primary.max_tokens == 2048
+
+
+def test_compact_tool_evidence_deduplicates_and_bounds_budget() -> None:
+    items = [
+        "Tool `get_order` -> {'order_ref': 'ORD-1'}",
+        "Tool `get_order` -> {'order_ref': 'ORD-1'}",  # duplicate
+        "Tool `query_metrics` -> " + ("x" * 1200),
+    ]
+    compacted = compact_tool_evidence(items, max_chars_per_item=200, max_total_chars=300)
+    assert len(compacted) == 2
+    assert "...[truncated]..." in compacted[1]
+    assert sum(len(item) for item in compacted) <= 300
+
+
+def test_domain_system_prompts_cover_all_four_mcp_domains() -> None:
+    from packages.agent_runtime.domain_prompts import DOMAIN_SYSTEM_PROMPTS
+
+    assert set(DOMAIN_SYSTEM_PROMPTS) == {"support", "incident", "analysis", "research"}
+    assert "严禁越界承诺" in DOMAIN_SYSTEM_PROMPTS["support"]
+    assert "早停" in DOMAIN_SYSTEM_PROMPTS["incident"]
+    assert "platform_version" in DOMAIN_SYSTEM_PROMPTS["analysis"]
+    assert "引文" in DOMAIN_SYSTEM_PROMPTS["research"]

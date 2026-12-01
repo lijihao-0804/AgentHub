@@ -952,6 +952,42 @@ def sequence_of_text(value: Any) -> tuple[str, ...]:
     return tuple(str(item) for item in value)
 
 
+def compact_tool_evidence(
+    evidence_items: Sequence[str],
+    *,
+    max_chars_per_item: int = 700,
+    max_total_chars: int = 3600,
+) -> tuple[str, ...]:
+    """Deduplicate and bound raw tool-output evidence before sending to a Judge.
+
+    Prevents large multi-step time-series or log payloads from exhausting the
+    judge model's context or reasoning budget while preserving head/tail facts.
+    """
+
+    compacted: list[str] = []
+    seen: set[str] = set()
+    used = 0
+    for raw in evidence_items:
+        if not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        if len(text) > max_chars_per_item:
+            head = max_chars_per_item * 2 // 3
+            tail = max_chars_per_item - head - 24
+            text = f"{text[:head]} ...[truncated]... {text[-max(tail, 0) :]}"
+        if used + len(text) > max_total_chars:
+            remaining = max_total_chars - used
+            if remaining > 60:
+                compacted.append(f"{text[: remaining - 18]} ...[budget cap]")
+            break
+        compacted.append(text)
+        used += len(text)
+    return tuple(compacted)
+
+
 __all__ = [
     "ANSWER_QUALITY_METRIC",
     "DEFAULT_ANSWER_QUALITY_RUBRIC",
@@ -959,6 +995,7 @@ __all__ = [
     "JUDGE_MANIFEST_KEY",
     "JUDGE_OBSERVATION_KEY",
     "JUDGE_VERSION_PREFIX",
+    "STRICT_ANSWER_QUALITY_RUBRIC",
     "AnswerQualityJudge",
     "AnswerQualityRubric",
     "FrozenJudgeEnsemble",
@@ -970,7 +1007,11 @@ __all__ = [
     "JUDGE_STRATEGIES",
     "ModelGatewayJudgeClient",
     "RubricDimension",
+    "RubricVetoCheck",
+    "compact_tool_evidence",
+    "detect_same_family_judge",
     "freeze_judge_profile",
+    "infer_model_family",
     "is_judge_evaluator_version",
     "judge_ensemble_from_manifest",
     "judge_ensemble_manifest_entry",
