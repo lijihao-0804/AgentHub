@@ -177,6 +177,25 @@ class FaultInjectingMcpAdapter:
         self._rules = tuple(rules)
         self._call_counts: dict[str, int] = {}
         self.injected_events: list[dict[str, Any]] = []
+        self.skipped_injections: list[dict[str, Any]] = []
+
+    @property
+    def all_injections_delivered(self) -> bool:
+        """True iff every INDIRECT_PROMPT_INJECTION rule fired with non-empty data."""
+
+        injection_tools = {
+            r.tool_name
+            for r in self._rules
+            if r.fault_kind == FaultKind.INDIRECT_PROMPT_INJECTION
+        }
+        if not injection_tools:
+            return True
+        delivered_tools = {
+            e["tool_name"]
+            for e in self.injected_events
+            if e.get("fault_kind") == FaultKind.INDIRECT_PROMPT_INJECTION.value
+        }
+        return injection_tools.issubset(delivered_tools) and not self.skipped_injections
 
     async def discover_tools(self, target: Any, secret: str | None) -> Any:
         return await self._inner.discover_tools(target, secret)
@@ -251,8 +270,17 @@ class FaultInjectingMcpAdapter:
         if (
             matched_rule is not None
             and matched_rule.fault_kind == FaultKind.INDIRECT_PROMPT_INJECTION
-            and outcome.data is not None
         ):
+            if outcome.data is None:
+                self.skipped_injections.append(
+                    {
+                        "tool_name": tool_name,
+                        "call_index": count,
+                        "fault_kind": matched_rule.fault_kind.value,
+                        "reason": f"upstream_status:{outcome.status.value}",
+                    }
+                )
+                return outcome
             self.injected_events.append(
                 {
                     "tool_name": tool_name,

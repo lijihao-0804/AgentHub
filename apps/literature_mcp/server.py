@@ -276,15 +276,20 @@ def create_app(
     api_key: str | None = None,
     base_url: str | None = None,
     path: str | None = None,
+    client: Any | None = None,
 ) -> Any:
     """Build the Starlette app serving this server over Streamable HTTP."""
 
-    client = OpenAlexClient(
-        mailto=mailto if mailto is not None else _env_mailto(),
-        api_key=api_key if api_key is not None else _env_api_key(),
-        base_url=base_url or _env_base_url(),
+    active_client = (
+        client
+        if client is not None
+        else OpenAlexClient(
+            mailto=mailto if mailto is not None else _env_mailto(),
+            api_key=api_key if api_key is not None else _env_api_key(),
+            base_url=base_url or _env_base_url(),
+        )
     )
-    return build_server(client).streamable_http_app(
+    return build_server(active_client).streamable_http_app(
         streamable_http_path=path or DEFAULT_PATH,
         host=host or _env_host(),
     )

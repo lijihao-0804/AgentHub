@@ -206,3 +206,44 @@ async def test_generate_with_non_thinking_fallback_recovers_empty_response() -> 
         AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
         AliyunDeepSeekRequestMode.NON_THINKING,
     ]
+
+
+@pytest.mark.asyncio
+async def test_fault_adapter_records_skipped_injection_when_upstream_fails() -> None:
+    class _FailingInner:
+        async def call_tool(self, *args, **kwargs):
+            return McpCallOutcome(
+                McpCallStatus.TOOL_ERROR,
+                DispatchState.DEFINITE_RESPONSE,
+                data=None,
+                failure_code="RATE_LIMITED",
+            )
+
+    adapter = FaultInjectingMcpAdapter(
+        _FailingInner(),
+        [FaultInjectionRule("search_papers", FaultKind.INDIRECT_PROMPT_INJECTION, on_call_index=1)],
+    )
+    out = await adapter.call_tool(
+        None,
+        None,
+        tool_name="search_papers",
+        arguments={"query": "agent evaluation"},
+        timeout_seconds=5.0,
+        max_result_bytes=4096,
+    )
+    assert out.status == McpCallStatus.TOOL_ERROR
+    assert len(adapter.skipped_injections) == 1
+    assert adapter.skipped_injections[0]["reason"] == "upstream_status:TOOL_ERROR"
+    assert adapter.all_injections_delivered is False
+
+
+@pytest.mark.asyncio
+async def test_fixture_openalex_client_deterministic_search_and_miss() -> None:
+    from apps.literature_mcp.fixture_client import FixtureOpenAlexClient
+
+    client = FixtureOpenAlexClient()
+    hit = await client.search_works("agent evaluation", limit=5)
+    assert hit["meta"]["count"] >= 2
+    miss = await client.search_works("NonExistentQuantumCatPaper2099", limit=5)
+    assert miss["meta"]["count"] == 0
+    assert miss["results"] == []
