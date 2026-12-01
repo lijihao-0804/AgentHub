@@ -19,7 +19,9 @@ from packages.tools.policy import ToolPolicy, ToolPolicyDecision
     [
         ("READ", "HIGH", "BUILTIN", True),
         ("READ", "HIGH", "MCP", True),
-        ("WRITE", "LOW", "MCP", True),
+        ("WRITE", "HIGH", "MCP", True),
+        ("WRITE", "LOW", "MCP", False),
+        ("WRITE", "MEDIUM", "MCP", False),
         ("WRITE", "MEDIUM", "BUILTIN", False),
         ("READ", "LOW", "BUILTIN", False),
     ],
