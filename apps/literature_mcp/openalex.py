@@ -305,6 +305,45 @@ class OpenAlexClient:
     async def get_work(self, work_id: str) -> dict[str, Any]:
         return await self._get(f"/works/{work_id}", missing_is_error=True)
 
+    async def get_citations(
+        self,
+        work_id: str,
+        *,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        params = {
+            "filter": f"cites:{work_id}",
+            "sort": "cited_by_count:desc",
+            "per-page": str(clamp_limit(limit)),
+        }
+        return await self._get("/works", params=params)
+
+    async def get_works_by_ids(
+        self,
+        work_ids: Sequence[str],
+        *,
+        limit: int = 25,
+    ) -> dict[str, Any]:
+        cleaned = [wid for wid in work_ids if _WORK_ID.match(wid)][: clamp_limit(limit)]
+        if not cleaned:
+            return {"meta": {"count": 0}, "results": []}
+        params = {
+            "filter": f"openalex:{'|'.join(cleaned)}",
+            "per-page": str(len(cleaned)),
+        }
+        return await self._get("/works", params=params)
+
+    async def get_topic_trend(
+        self,
+        query: str,
+        *,
+        year_from: int | None = None,
+        year_to: int | None = None,
+    ) -> dict[str, Any]:
+        params = build_search_params(query, year_from=year_from, year_to=year_to, limit=1)
+        params["group_by"] = "publication_year"
+        return await self._get("/works", params=params)
+
     async def _get(
         self,
         path: str,

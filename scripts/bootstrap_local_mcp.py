@@ -112,6 +112,22 @@ LOCAL_MCP_CATALOG: tuple[LocalMcpServerSpec, ...] = (
         tools=(
             LocalMcpToolGovernance("search_papers", "lit_search_papers", "READ", "LOW", "NEVER"),
             LocalMcpToolGovernance("get_paper", "lit_get_paper", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("search_arxiv", "lit_search_arxiv", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("get_citations", "lit_get_citations", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("get_references", "lit_get_references", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("export_bibtex", "lit_export_bibtex", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance(
+                "fetch_paper_sections", "lit_fetch_paper_sections", "READ", "LOW", "NEVER"
+            ),
+            LocalMcpToolGovernance(
+                "verify_citations", "lit_verify_citations", "READ", "LOW", "NEVER"
+            ),
+            LocalMcpToolGovernance(
+                "get_topic_trend", "lit_get_topic_trend", "READ", "LOW", "NEVER"
+            ),
+            LocalMcpToolGovernance(
+                "search_europepmc", "lit_search_europepmc", "READ", "LOW", "NEVER"
+            ),
         ),
     ),
 )

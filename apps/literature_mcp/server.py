@@ -1,13 +1,18 @@
-"""Tool registration for the Literature MCP Server.
+"""Tool registration for the Literature MCP Server (10 READ-only research tools).
 
-The low-level SDK ``Server`` is used rather than the decorator front end
-because the schemas below are a frozen contract with AgentHub: they are written
-out literally, not derived from a Python signature that could quietly drift when
-a parameter is renamed.
+Tools:
+1. search_papers        - OpenAlex scholarly metadata search
+2. get_paper            - OpenAlex single-work detail (with institutional access hint)
+3. search_arxiv         - arXiv preprint search (category & recency sorting)
+4. get_citations        - Downstream papers citing a work (OpenAlex citation graph)
+5. get_references       - Upstream works referenced by a paper (OpenAlex references)
+6. export_bibtex        - Zero-hallucination BibTeX export from verified paper IDs
+7. fetch_paper_sections - Full-text section extraction (arXiv HTML / Elsevier API)
+8. verify_citations     - Citation fact-checker (VERIFIED / PARTIAL_MISMATCH / NOT_FOUND)
+9. get_topic_trend      - Yearly publication counts & representative works
+10. search_europepmc    - Biomedical & life-sciences search via Europe PMC
 
-Both tools are READ. They are expected to be imported with
-``effect=READ / risk=LOW / approval_policy=NEVER``; nothing here is capable of a
-side effect, so an approval gate on either would only stall a run.
+All 10 tools are READ (effect=READ / risk=LOW / approval_policy=NEVER).
 """
 
 from __future__ import annotations
@@ -34,11 +39,19 @@ from apps.literature_mcp.openalex import (
     normalize_search_result,
     parse_paper_id,
 )
+from apps.literature_mcp.sources import (
+    ExternalScholarlySources,
+    InstitutionalAccessConfig,
+    build_institutional_access_hint,
+    format_bibtex,
+    parse_arxiv_id,
+    verify_single_citation,
+)
 
 logger = logging.getLogger(__name__)
 
 SERVER_NAME = "literature-mcp"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "0.2.0"
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8931
@@ -47,6 +60,14 @@ DEFAULT_MAILTO = "agenthub@example.com"
 
 SEARCH_PAPERS = "search_papers"
 GET_PAPER = "get_paper"
+SEARCH_ARXIV = "search_arxiv"
+GET_CITATIONS = "get_citations"
+GET_REFERENCES = "get_references"
+EXPORT_BIBTEX = "export_bibtex"
+FETCH_PAPER_SECTIONS = "fetch_paper_sections"
+VERIFY_CITATIONS = "verify_citations"
+GET_TOPIC_TREND = "get_topic_trend"
+SEARCH_EUROPEPMC = "search_europepmc"
 
 SEARCH_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -72,8 +93,117 @@ GET_PAPER_INPUT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-# Every field is required and nullable where the source may have nothing, so a
-# consumer never has to tell "absent" from "unknown".
+SEARCH_ARXIV_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS},
+        "category": {
+            "type": "string",
+            "description": "Optional arXiv category such as cs.AI, cs.CL, cs.LG.",
+        },
+        "sort_by": {
+            "type": "string",
+            "enum": ["relevance", "submittedDate"],
+            "default": "relevance",
+        },
+        "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+    },
+    "required": ["query"],
+    "additionalProperties": False,
+}
+
+CITATION_GRAPH_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "paper_id": {
+            "type": "string",
+            "description": "OpenAlex paper id, e.g. 'openalex:W4386729101'.",
+        },
+        "limit": {"type": "integer", "minimum": 1, "maximum": 25, "default": 10},
+    },
+    "required": ["paper_id"],
+    "additionalProperties": False,
+}
+
+EXPORT_BIBTEX_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "paper_ids": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Verified paper IDs ('openalex:W...' or 'arxiv:...').",
+        }
+    },
+    "required": ["paper_ids"],
+    "additionalProperties": False,
+}
+
+FETCH_SECTIONS_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "paper_id": {
+            "type": "string",
+            "description": "Paper ID ('arxiv:2406.12045' or 'openalex:W...').",
+        },
+        "sections": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Optional section keywords (e.g. ['method', 'experiments']).",
+        },
+    },
+    "required": ["paper_id"],
+    "additionalProperties": False,
+}
+
+VERIFY_CITATIONS_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "citations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 15,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "minLength": 1},
+                    "authors": {"type": "array", "items": {"type": "string"}},
+                    "year": {"type": "integer"},
+                    "doi": {"type": "string"},
+                },
+                "required": ["title"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["citations"],
+    "additionalProperties": False,
+}
+
+TOPIC_TREND_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS},
+        "year_from": {"type": "integer"},
+        "year_to": {"type": "integer"},
+    },
+    "required": ["query"],
+    "additionalProperties": False,
+}
+
+EUROPEPMC_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS},
+        "year_from": {"type": "integer"},
+        "year_to": {"type": "integer"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+    },
+    "required": ["query"],
+    "additionalProperties": False,
+}
+
 PAPER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -115,8 +245,96 @@ SEARCH_OUTPUT_SCHEMA: dict[str, Any] = {
 
 GET_PAPER_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
-    "properties": {"source": {"type": "string"}, "paper": PAPER_SCHEMA},
+    "properties": {
+        "source": {"type": "string"},
+        "paper": PAPER_SCHEMA,
+        "institutional_access": {"type": "object"},
+    },
     "required": ["source", "paper"],
+    "additionalProperties": False,
+}
+
+CITATION_GRAPH_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "source": {"type": "string"},
+        "paper_id": {"type": "string"},
+        "relation": {"type": "string"},
+        "total": {"type": "integer"},
+        "papers": {"type": "array", "items": PAPER_SCHEMA},
+    },
+    "required": ["source", "paper_id", "relation", "total", "papers"],
+    "additionalProperties": False,
+}
+
+EXPORT_BIBTEX_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "entries_count": {"type": "integer"},
+        "bibtex": {"type": "string"},
+        "not_found_ids": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["entries_count", "bibtex", "not_found_ids"],
+    "additionalProperties": False,
+}
+
+FETCH_SECTIONS_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "paper_id": {"type": "string"},
+        "fulltext_available": {"type": "boolean"},
+        "source": {"type": "string"},
+        "sections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"heading": {"type": "string"}, "text": {"type": "string"}},
+                "required": ["heading", "text"],
+                "additionalProperties": False,
+            },
+        },
+        "institutional_access": {"type": "object"},
+    },
+    "required": ["paper_id", "fulltext_available", "source", "sections"],
+    "additionalProperties": False,
+}
+
+VERIFY_CITATIONS_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "checked_count": {"type": "integer"},
+        "verified_count": {"type": "integer"},
+        "mismatch_count": {"type": "integer"},
+        "not_found_count": {"type": "integer"},
+        "results": {"type": "array", "items": {"type": "object"}},
+    },
+    "required": [
+        "checked_count",
+        "verified_count",
+        "mismatch_count",
+        "not_found_count",
+        "results",
+    ],
+    "additionalProperties": False,
+}
+
+TOPIC_TREND_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "source": {"type": "string"},
+        "query": {"type": "string"},
+        "yearly_counts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"year": {"type": "integer"}, "count": {"type": "integer"}},
+                "required": ["year", "count"],
+                "additionalProperties": False,
+            },
+        },
+        "representative_papers": {"type": "array", "items": PAPER_SCHEMA},
+    },
+    "required": ["source", "query", "yearly_counts", "representative_papers"],
     "additionalProperties": False,
 }
 
@@ -144,17 +362,122 @@ TOOLS: tuple[mcp_types.Tool, ...] = (
         title="Get paper",
         description=(
             "Fetch one scholarly work by its prefixed identifier, e.g. "
-            "'openalex:W2741809807'. Returns a normalized paper record."
+            "'openalex:W2741809807' or 'arxiv:2406.12045'. Returns metadata and "
+            "institutional access hints."
         ),
         inputSchema=GET_PAPER_INPUT_SCHEMA,
         outputSchema=GET_PAPER_OUTPUT_SCHEMA,
         annotations=READ_ONLY,
     ),
+    mcp_types.Tool(
+        name=SEARCH_ARXIV,
+        title="Search arXiv",
+        description=(
+            "Search latest arXiv preprints by query, optional category (e.g. cs.AI, cs.CL), "
+            "and sort order (relevance or submittedDate)."
+        ),
+        inputSchema=SEARCH_ARXIV_INPUT_SCHEMA,
+        outputSchema=SEARCH_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=GET_CITATIONS,
+        title="Get citations",
+        description=(
+            "Traverse citation graph forward: list downstream papers citing the given "
+            "OpenAlex paper_id, sorted by citation count."
+        ),
+        inputSchema=CITATION_GRAPH_INPUT_SCHEMA,
+        outputSchema=CITATION_GRAPH_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=GET_REFERENCES,
+        title="Get references",
+        description=(
+            "Traverse citation graph backward: list upstream foundational works referenced "
+            "by the given OpenAlex paper_id."
+        ),
+        inputSchema=CITATION_GRAPH_INPUT_SCHEMA,
+        outputSchema=CITATION_GRAPH_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=EXPORT_BIBTEX,
+        title="Export BibTeX",
+        description=(
+            "Deterministically export zero-hallucination BibTeX entries from verified "
+            "paper IDs ('openalex:W...' or 'arxiv:...')."
+        ),
+        inputSchema=EXPORT_BIBTEX_INPUT_SCHEMA,
+        outputSchema=EXPORT_BIBTEX_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=FETCH_PAPER_SECTIONS,
+        title="Fetch paper sections",
+        description=(
+            "Read full-text sections (e.g. Method, Experiments, Limitations) from arXiv HTML "
+            "or Elsevier ScienceDirect institutional API when available."
+        ),
+        inputSchema=FETCH_SECTIONS_INPUT_SCHEMA,
+        outputSchema=FETCH_SECTIONS_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=VERIFY_CITATIONS,
+        title="Verify citations",
+        description=(
+            "Fact-check a list of claimed citations (title, authors, year, DOI) against "
+            "real scholarly records, returning VERIFIED, PARTIAL_MISMATCH, or NOT_FOUND."
+        ),
+        inputSchema=VERIFY_CITATIONS_INPUT_SCHEMA,
+        outputSchema=VERIFY_CITATIONS_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=GET_TOPIC_TREND,
+        title="Get topic trend",
+        description=(
+            "Aggregate yearly publication counts and top representative papers for a "
+            "research topic across years."
+        ),
+        inputSchema=TOPIC_TREND_INPUT_SCHEMA,
+        outputSchema=TOPIC_TREND_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=SEARCH_EUROPEPMC,
+        title="Search Europe PMC",
+        description=(
+            "Search biomedical and life-sciences literature via Europe PMC (returns PMID/PMCID, "
+            "DOI, journal, year, and abstract)."
+        ),
+        inputSchema=EUROPEPMC_INPUT_SCHEMA,
+        outputSchema=SEARCH_OUTPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
 )
 
 
-def build_server(client: OpenAlexClient) -> Server[Any]:
-    """Wire the two READ tools onto a low-level MCP server."""
+def build_server(
+    client: Any,
+    *,
+    external_sources: ExternalScholarlySources | None = None,
+) -> Server[Any]:
+    """Wire all 10 READ tools onto a low-level MCP server."""
+
+    sources = external_sources or (
+        client
+        if hasattr(client, "search_arxiv")
+        else ExternalScholarlySources(
+            institutional=getattr(client, "institutional", None)
+            or InstitutionalAccessConfig.from_env()
+        )
+    )
+    inst_cfg: InstitutionalAccessConfig = getattr(
+        sources, "institutional", InstitutionalAccessConfig.from_env()
+    )
 
     async def on_list_tools(
         _ctx: ServerRequestContext[Any], _params: mcp_types.PaginatedRequestParams | None
@@ -171,13 +494,34 @@ def build_server(client: OpenAlexClient) -> Server[Any]:
                 payload = await _search(client, arguments)
             elif params.name == GET_PAPER:
                 _reject_unknown(arguments, GET_PAPER_INPUT_SCHEMA)
-                payload = await _get_paper(client, arguments)
+                payload = await _get_paper(client, sources, inst_cfg, arguments)
+            elif params.name == SEARCH_ARXIV:
+                _reject_unknown(arguments, SEARCH_ARXIV_INPUT_SCHEMA)
+                payload = await _search_arxiv(sources, arguments)
+            elif params.name == GET_CITATIONS:
+                _reject_unknown(arguments, CITATION_GRAPH_INPUT_SCHEMA)
+                payload = await _get_citations(client, arguments)
+            elif params.name == GET_REFERENCES:
+                _reject_unknown(arguments, CITATION_GRAPH_INPUT_SCHEMA)
+                payload = await _get_references(client, arguments)
+            elif params.name == EXPORT_BIBTEX:
+                _reject_unknown(arguments, EXPORT_BIBTEX_INPUT_SCHEMA)
+                payload = await _export_bibtex(client, sources, arguments)
+            elif params.name == FETCH_PAPER_SECTIONS:
+                _reject_unknown(arguments, FETCH_SECTIONS_INPUT_SCHEMA)
+                payload = await _fetch_sections(client, sources, inst_cfg, arguments)
+            elif params.name == VERIFY_CITATIONS:
+                _reject_unknown(arguments, VERIFY_CITATIONS_INPUT_SCHEMA)
+                payload = await _verify_citations(client, sources, arguments)
+            elif params.name == GET_TOPIC_TREND:
+                _reject_unknown(arguments, TOPIC_TREND_INPUT_SCHEMA)
+                payload = await _get_topic_trend(client, arguments)
+            elif params.name == SEARCH_EUROPEPMC:
+                _reject_unknown(arguments, EUROPEPMC_INPUT_SCHEMA)
+                payload = await _search_europepmc(sources, arguments)
             else:
                 return _tool_error(f"Unknown tool: {params.name}")
         except OpenAlexError as exc:
-            # An upstream failure is an answer this server owes the agent, not a
-            # reason to drop the connection: a run that is told "search failed"
-            # can say so, whereas a dead session leaves it guessing.
             logger.info("literature.tool name=%s status=error", params.name)
             return _tool_error(str(exc))
         except Exception:  # noqa: BLE001 - the server must outlive any one call
@@ -194,8 +538,9 @@ def build_server(client: OpenAlexClient) -> Server[Any]:
         version=SERVER_VERSION,
         title="Literature MCP Server",
         instructions=(
-            "Read-only literature search over OpenAlex. Report failures and empty results "
-            "verbatim; never invent papers."
+            "Read-only multi-source literature server (OpenAlex, arXiv, Europe PMC, "
+            "citation graph, section reader, citation verification, BibTeX, trends). "
+            "Report failures and empty results verbatim; never invent papers."
         ),
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
@@ -203,21 +548,12 @@ def build_server(client: OpenAlexClient) -> Server[Any]:
 
 
 def _reject_unknown(arguments: dict[str, Any], schema: dict[str, Any]) -> None:
-    """Hold the schema to its word.
-
-    Both input schemas declare ``additionalProperties: false``. Quietly
-    dropping an unknown argument would make that a lie, and the caller would
-    believe a filter had been applied that never was. AgentHub validates
-    arguments against the frozen schema before dispatch, so in the governed
-    path this never fires; a standalone client is not so supervised.
-    """
-
     unknown = sorted(set(arguments) - set(schema.get("properties") or {}))
     if unknown:
         raise OpenAlexError(f"Unknown argument(s): {', '.join(unknown)}.")
 
 
-async def _search(client: OpenAlexClient, arguments: dict[str, Any]) -> dict[str, Any]:
+async def _search(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     query = arguments.get("query")
     if not isinstance(query, str) or not query.strip():
         raise OpenAlexError("query is required and must be a non-empty string.")
@@ -231,15 +567,266 @@ async def _search(client: OpenAlexClient, arguments: dict[str, Any]) -> dict[str
     return normalize_search_result(payload, query=query.strip(), limit=limit)
 
 
-async def _get_paper(client: OpenAlexClient, arguments: dict[str, Any]) -> dict[str, Any]:
-    paper_id = arguments.get("paper_id")
-    if not isinstance(paper_id, str):
-        raise OpenAlexError("paper_id is required and must be a string.")
+async def _resolve_any_paper(client: Any, sources: Any, paper_id: str) -> dict[str, Any]:
+    if paper_id.strip().lower().startswith("arxiv:"):
+        return await sources.get_arxiv_paper(paper_id)
     work = await client.get_work(parse_paper_id(paper_id))
     record = normalize_paper(work)
     if record is None:
         raise OpenAlexError("No usable paper record exists for that id.")
-    return {"source": SOURCE, "paper": record}
+    return record
+
+
+async def _get_paper(
+    client: Any,
+    sources: Any,
+    inst_cfg: InstitutionalAccessConfig,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    paper_id = arguments.get("paper_id")
+    if not isinstance(paper_id, str) or not paper_id.strip():
+        raise OpenAlexError("paper_id is required and must be a string.")
+    record = await _resolve_any_paper(client, sources, paper_id)
+    source = "arxiv" if record["paper_id"].startswith("arxiv:") else SOURCE
+    return {
+        "source": source,
+        "paper": record,
+        "institutional_access": build_institutional_access_hint(
+            doi=record.get("doi"),
+            url=record.get("url"),
+            config=inst_cfg,
+        ),
+    }
+
+
+async def _search_arxiv(sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    query = arguments.get("query")
+    if not isinstance(query, str) or not query.strip():
+        raise OpenAlexError("query is required and must be a non-empty string.")
+    limit = _optional_int(arguments.get("limit"), "limit") or 10
+    category = arguments.get("category")
+    sort_by = str(arguments.get("sort_by") or "relevance")
+    papers = await sources.search_arxiv(
+        query.strip(),
+        category=str(category).strip() if isinstance(category, str) and category.strip() else None,
+        sort_by=sort_by,
+        limit=limit,
+    )
+    return {
+        "source": "arxiv",
+        "query": query.strip(),
+        "total": len(papers),
+        "papers": papers,
+    }
+
+
+async def _get_citations(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    paper_id = arguments.get("paper_id")
+    if not isinstance(paper_id, str):
+        raise OpenAlexError("paper_id is required and must be a string.")
+    work_id = parse_paper_id(paper_id)
+    limit = _optional_int(arguments.get("limit"), "limit") or 10
+    raw = await client.get_citations(work_id, limit=limit)
+    norm = normalize_search_result(raw, query=f"cites:{work_id}", limit=limit)
+    return {
+        "source": SOURCE,
+        "paper_id": f"{SOURCE}:{work_id}",
+        "relation": "cited_by",
+        "total": norm["total"],
+        "papers": norm["papers"],
+    }
+
+
+async def _get_references(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    paper_id = arguments.get("paper_id")
+    if not isinstance(paper_id, str):
+        raise OpenAlexError("paper_id is required and must be a string.")
+    work_id = parse_paper_id(paper_id)
+    limit = _optional_int(arguments.get("limit"), "limit") or 10
+    work = await client.get_work(work_id)
+    ref_uris = [str(u) for u in (work.get("referenced_works") or []) if isinstance(u, str)]
+    ref_ids = [uri.rsplit("/", 1)[-1] for uri in ref_uris][:limit]
+    raw = await client.get_works_by_ids(ref_ids, limit=limit)
+    norm = normalize_search_result(raw, query=f"references:{work_id}", limit=limit)
+    return {
+        "source": SOURCE,
+        "paper_id": f"{SOURCE}:{work_id}",
+        "relation": "references",
+        "total": len(ref_uris),
+        "papers": norm["papers"],
+    }
+
+
+async def _export_bibtex(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    raw_ids = arguments.get("paper_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise OpenAlexError("paper_ids must be a non-empty list of strings.")
+    entries: list[str] = []
+    not_found: list[str] = []
+    for pid in raw_ids[:20]:
+        if not isinstance(pid, str) or not pid.strip():
+            continue
+        try:
+            paper = await _resolve_any_paper(client, sources, pid.strip())
+            entries.append(format_bibtex(paper))
+        except OpenAlexError:
+            not_found.append(pid.strip())
+    return {
+        "entries_count": len(entries),
+        "bibtex": "\n\n".join(entries),
+        "not_found_ids": not_found,
+    }
+
+
+async def _fetch_sections(
+    client: Any,
+    sources: Any,
+    inst_cfg: InstitutionalAccessConfig,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    paper_id = arguments.get("paper_id")
+    if not isinstance(paper_id, str) or not paper_id.strip():
+        raise OpenAlexError("paper_id is required and must be a string.")
+    req_secs = arguments.get("sections")
+    requested = [str(s) for s in req_secs] if isinstance(req_secs, list) else None
+    pid = paper_id.strip()
+
+    if pid.lower().startswith("arxiv:"):
+        res = await sources.fetch_arxiv_sections(pid, requested_sections=requested)
+        return {
+            "paper_id": res["paper_id"],
+            "fulltext_available": bool(res["fulltext_available"]),
+            "source": "arxiv_html",
+            "sections": list(res["sections"]),
+            "institutional_access": build_institutional_access_hint(
+                doi=None,
+                url=f"https://arxiv.org/abs/{parse_arxiv_id(pid)}",
+                config=inst_cfg,
+            ),
+        }
+
+    # OpenAlex paper -> try linked arXiv DOI first, then Elsevier institutional API
+    record = await _resolve_any_paper(client, sources, pid)
+    doi = record.get("doi") or ""
+    if "arxiv." in doi.lower():
+        arxiv_id = doi.lower().split("arxiv.", 1)[-1]
+        res = await sources.fetch_arxiv_sections(f"arxiv:{arxiv_id}", requested_sections=requested)
+        if res.get("fulltext_available"):
+            return {
+                "paper_id": record["paper_id"],
+                "fulltext_available": True,
+                "source": "arxiv_html",
+                "sections": list(res["sections"]),
+                "institutional_access": build_institutional_access_hint(
+                    doi=record.get("doi"), url=record.get("url"), config=inst_cfg
+                ),
+            }
+
+    if doi and hasattr(sources, "fetch_elsevier_fulltext"):
+        els = await sources.fetch_elsevier_fulltext(doi, requested_sections=requested)
+        if els.get("fulltext_available"):
+            return {
+                "paper_id": record["paper_id"],
+                "fulltext_available": True,
+                "source": "elsevier_institutional",
+                "sections": list(els["sections"]),
+                "institutional_access": build_institutional_access_hint(
+                    doi=record.get("doi"), url=record.get("url"), config=inst_cfg
+                ),
+            }
+
+    return {
+        "paper_id": record["paper_id"],
+        "fulltext_available": False,
+        "source": "abstract_only",
+        "sections": (
+            [{"heading": "Abstract", "text": record["abstract"]}]
+            if record.get("abstract")
+            else []
+        ),
+        "institutional_access": build_institutional_access_hint(
+            doi=record.get("doi"), url=record.get("url"), config=inst_cfg
+        ),
+    }
+
+
+async def _verify_citations(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    citations = arguments.get("citations")
+    if not isinstance(citations, list) or not citations:
+        raise OpenAlexError("citations must be a non-empty list.")
+    results: list[dict[str, Any]] = []
+    for item in citations[:15]:
+        if not isinstance(item, dict) or not str(item.get("title") or "").strip():
+            continue
+        title = str(item["title"]).strip()
+        candidates: list[dict[str, Any]] = []
+        try:
+            oa_raw = await client.search_works(title, limit=5)
+            candidates.extend(normalize_search_result(oa_raw, query=title, limit=5)["papers"])
+        except OpenAlexError:
+            pass
+        if not candidates:
+            try:
+                candidates.extend(await sources.search_arxiv(title, limit=3))
+            except OpenAlexError:
+                pass
+        results.append(verify_single_citation(item, candidates))
+
+    return {
+        "checked_count": len(results),
+        "verified_count": sum(1 for r in results if r["status"] == "VERIFIED"),
+        "mismatch_count": sum(1 for r in results if r["status"] == "PARTIAL_MISMATCH"),
+        "not_found_count": sum(1 for r in results if r["status"] == "NOT_FOUND"),
+        "results": results,
+    }
+
+
+async def _get_topic_trend(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    query = arguments.get("query")
+    if not isinstance(query, str) or not query.strip():
+        raise OpenAlexError("query is required and must be a non-empty string.")
+    year_from = _optional_int(arguments.get("year_from"), "year_from")
+    year_to = _optional_int(arguments.get("year_to"), "year_to")
+    trend_raw = await client.get_topic_trend(
+        query.strip(), year_from=year_from, year_to=year_to
+    )
+    yearly: list[dict[str, int]] = []
+    for bucket in trend_raw.get("group_by") or []:
+        key = str(bucket.get("key") or "")
+        cnt = bucket.get("count")
+        if key.isdigit() and isinstance(cnt, int):
+            yearly.append({"year": int(key), "count": cnt})
+    yearly.sort(key=lambda b: b["year"])
+
+    top_raw = await client.search_works(
+        query.strip(), year_from=year_from, year_to=year_to, limit=5
+    )
+    rep_papers = normalize_search_result(top_raw, query=query.strip(), limit=5)["papers"]
+    return {
+        "source": SOURCE,
+        "query": query.strip(),
+        "yearly_counts": yearly,
+        "representative_papers": rep_papers,
+    }
+
+
+async def _search_europepmc(sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    query = arguments.get("query")
+    if not isinstance(query, str) or not query.strip():
+        raise OpenAlexError("query is required and must be a non-empty string.")
+    limit = _optional_int(arguments.get("limit"), "limit") or 10
+    total, papers = await sources.search_europepmc(
+        query.strip(),
+        year_from=_optional_int(arguments.get("year_from"), "year_from"),
+        year_to=_optional_int(arguments.get("year_to"), "year_to"),
+        limit=limit,
+    )
+    return {
+        "source": "europepmc",
+        "query": query.strip(),
+        "total": total,
+        "papers": papers,
+    }
 
 
 def _optional_int(value: Any, field: str) -> int | None:
@@ -251,18 +838,36 @@ def _optional_int(value: Any, field: str) -> int | None:
 
 
 def _summary(tool_name: str, payload: dict[str, Any]) -> str:
-    """A one-line text block beside the structured content.
-
-    Kept short on purpose: the paper list belongs in the structured payload and
-    the Artifact built from it, not restated in a model's context.
-    """
-
-    if tool_name == SEARCH_PAPERS:
+    if tool_name in (SEARCH_PAPERS, SEARCH_ARXIV, SEARCH_EUROPEPMC):
         return (
             f"{len(payload['papers'])} paper(s) returned for {payload['query']!r} "
-            f"out of {payload['total']} match(es) on OpenAlex."
+            f"out of {payload['total']} match(es) on {payload['source']}."
         )
-    return f"Paper {payload['paper']['paper_id']} returned from OpenAlex."
+    if tool_name == GET_PAPER:
+        return f"Paper {payload['paper']['paper_id']} returned from {payload['source']}."
+    if tool_name in (GET_CITATIONS, GET_REFERENCES):
+        return (
+            f"{len(payload['papers'])} {payload['relation']} paper(s) returned for "
+            f"{payload['paper_id']} (total {payload['total']})."
+        )
+    if tool_name == EXPORT_BIBTEX:
+        return f"Exported {payload['entries_count']} BibTeX entry(ies)."
+    if tool_name == FETCH_PAPER_SECTIONS:
+        return (
+            f"Fetched {len(payload['sections'])} section(s) for {payload['paper_id']} "
+            f"(fulltext_available={payload['fulltext_available']})."
+        )
+    if tool_name == VERIFY_CITATIONS:
+        return (
+            f"Verified {payload['verified_count']}/{payload['checked_count']} citations "
+            f"(mismatch={payload['mismatch_count']}, not_found={payload['not_found_count']})."
+        )
+    if tool_name == GET_TOPIC_TREND:
+        return (
+            f"Trend across {len(payload['yearly_counts'])} year(s) for {payload['query']!r} "
+            f"with {len(payload['representative_papers'])} representative paper(s)."
+        )
+    return "Literature tool completed."
 
 
 def _tool_error(message: str) -> mcp_types.CallToolResult:
@@ -306,8 +911,6 @@ def _env_port() -> int:
     try:
         return int(raw)
     except ValueError:
-        # A typo in an env var should not silently move the port a client is
-        # configured against.
         raise SystemExit(f"LITERATURE_MCP_PORT is not a port number: {raw!r}") from None
 
 
@@ -320,14 +923,6 @@ def _env_api_key() -> str:
 
 
 def _env_base_url() -> str:
-    """Where OpenAlex lives.
-
-    Overridable so the server can be aimed at a mirror, a caching proxy, or a
-    local fixture during testing. It is not a credential and the normalization
-    below does not change with it -- the shape of the response is the contract,
-    not the hostname.
-    """
-
     return os.environ.get("LITERATURE_MCP_BASE_URL", "").strip() or OPENALEX_BASE_URL
 
 
@@ -340,23 +935,10 @@ def main() -> None:
     host = _env_host()
     port = _env_port()
     mailto = _env_mailto()
-    if mailto == DEFAULT_MAILTO:
-        logger.warning(
-            "LITERATURE_MCP_MAILTO is unset; OpenAlex will throttle this server's anonymous pool"
-        )
     api_key = _env_api_key()
     if api_key:
-        # OpenAlex takes the key as a query parameter, and httpx2 logs whole
-        # request URLs at INFO. Quieting that logger is cheaper than letting a
-        # credential land in a log file nobody expects to be sensitive.
         logging.getLogger("httpx2").setLevel(logging.WARNING)
-    else:
-        logger.warning(
-            "LITERATURE_MCP_API_KEY is unset; requests draw on OpenAlex's shared keyless budget"
-        )
     base_url = _env_base_url()
-    if base_url != OPENALEX_BASE_URL:
-        logger.warning("literature.source base_url=%s (not api.openalex.org)", base_url)
     app = create_app(
         host=host, mailto=mailto, api_key=api_key, base_url=base_url, path=DEFAULT_PATH
     )
@@ -365,16 +947,24 @@ def main() -> None:
 
 
 __all__ = [
+    "EXPORT_BIBTEX",
+    "FETCH_PAPER_SECTIONS",
+    "GET_CITATIONS",
     "GET_PAPER",
     "GET_PAPER_INPUT_SCHEMA",
     "GET_PAPER_OUTPUT_SCHEMA",
+    "GET_REFERENCES",
+    "GET_TOPIC_TREND",
     "PAPER_SCHEMA",
+    "SEARCH_ARXIV",
+    "SEARCH_EUROPEPMC",
     "SEARCH_INPUT_SCHEMA",
     "SEARCH_OUTPUT_SCHEMA",
     "SEARCH_PAPERS",
     "SERVER_NAME",
     "SERVER_VERSION",
     "TOOLS",
+    "VERIFY_CITATIONS",
     "build_server",
     "create_app",
     "main",

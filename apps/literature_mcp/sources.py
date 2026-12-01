@@ -1,0 +1,612 @@
+"""Additional scholarly sources and pure research utilities for Literature MCP.
+
+Covers:
+- arXiv Atom API search, single-paper lookup, and HTML full-text section extraction
+- Europe PMC JSON API search (biomedical / life sciences)
+- Deterministic BibTeX formatting (zero-hallucination export)
+- Deterministic citation verification (title / DOI / year / author reconciliation)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.parse
+import xml.etree.ElementTree as ET
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from typing import Any
+
+import httpx2
+
+from apps.literature_mcp.openalex import (
+    CONNECT_TIMEOUT_SECONDS,
+    MAX_RESPONSE_BYTES,
+    REQUEST_TIMEOUT_SECONDS,
+    OpenAlexError,
+    normalize_doi,
+)
+
+ARXIV_API_URL = "https://export.arxiv.org/api/query"
+ARXIV_HTML_BASE_URL = "https://arxiv.org/html"
+EUROPEPMC_API_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+ELSEVIER_ARTICLE_DOI_URL = "https://api.elsevier.com/content/article/doi"
+
+
+@dataclass(frozen=True, slots=True)
+class InstitutionalAccessConfig:
+    """Optional institutional subscription settings (campus IP / Elsevier API / EZproxy)."""
+
+    institution_name: str = ""
+    elsevier_api_key: str = ""
+    elsevier_inst_token: str = ""
+    ezproxy_prefix: str = ""
+    vpn_portal_url: str = ""
+
+    @classmethod
+    def from_env(cls) -> InstitutionalAccessConfig:
+        return cls(
+            institution_name=os.environ.get("LITERATURE_MCP_INSTITUTION_NAME", "").strip(),
+            elsevier_api_key=os.environ.get("LITERATURE_MCP_ELSEVIER_API_KEY", "").strip(),
+            elsevier_inst_token=os.environ.get("LITERATURE_MCP_ELSEVIER_INST_TOKEN", "").strip(),
+            ezproxy_prefix=os.environ.get("LITERATURE_MCP_EZPROXY_PREFIX", "").strip(),
+            vpn_portal_url=os.environ.get("LITERATURE_MCP_VPN_PORTAL", "").strip(),
+        )
+
+
+def build_institutional_access_hint(
+    *,
+    doi: str | None,
+    url: str | None,
+    config: InstitutionalAccessConfig,
+) -> dict[str, Any]:
+    """Build a structured institutional access hint (EZproxy URL / CARSI / campus VPN)."""
+
+    target_url = f"https://doi.org/{doi}" if doi else (url or "")
+    proxied_url: str | None = None
+    if config.ezproxy_prefix and target_url:
+        proxied_url = f"{config.ezproxy_prefix}{urllib.parse.quote(target_url, safe=':/?&=#')}"
+    return {
+        "institution": config.institution_name or None,
+        "elsevier_api_configured": bool(config.elsevier_api_key),
+        "elsevier_inst_token_configured": bool(config.elsevier_inst_token),
+        "proxied_url": proxied_url,
+        "vpn_portal_url": config.vpn_portal_url or None,
+        "target_url": target_url or None,
+    }
+
+_ARXIV_ID_RE = re.compile(r"^[0-9]{4}\.[0-9]{4,5}(v\d+)?$|^[a-z\-]+/[0-9]{7}(v\d+)?$", re.I)
+_ATOM_NS = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
+
+
+def parse_arxiv_id(paper_id: str) -> str:
+    """Normalize ``arxiv:2406.12045`` or ``2406.12045v1`` into a safe arXiv ID."""
+
+    raw = paper_id.strip()
+    if raw.lower().startswith("arxiv:"):
+        raw = raw[6:].strip()
+    if not _ARXIV_ID_RE.match(raw):
+        raise OpenAlexError("arxiv paper_id must look like 'arxiv:2406.12045'.")
+    return raw
+
+
+def parse_arxiv_atom(xml_text: str) -> list[dict[str, Any]]:
+    """Parse an arXiv Atom XML feed into normalized ``PAPER_SCHEMA`` records."""
+
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        raise OpenAlexError("arXiv returned unreadable XML.") from None
+
+    papers: list[dict[str, Any]] = []
+    for entry in root.findall("atom:entry", _ATOM_NS):
+        id_text = (entry.findtext("atom:id", default="", namespaces=_ATOM_NS) or "").strip()
+        raw_id = id_text.rsplit("/abs/", 1)[-1].strip() if "/abs/" in id_text else ""
+        if not raw_id:
+            continue
+        title = re.sub(
+            r"\s+",
+            " ",
+            entry.findtext("atom:title", default="", namespaces=_ATOM_NS) or "",
+        ).strip()
+        if not title:
+            continue
+        abstract = re.sub(
+            r"\s+",
+            " ",
+            entry.findtext("atom:summary", default="", namespaces=_ATOM_NS) or "",
+        ).strip() or None
+        published = (
+            entry.findtext("atom:published", default="", namespaces=_ATOM_NS) or ""
+        ).strip()
+        year = int(published[:4]) if len(published) >= 4 and published[:4].isdigit() else None
+        authors = [
+            re.sub(
+                r"\s+", " ", a.findtext("atom:name", default="", namespaces=_ATOM_NS) or ""
+            ).strip()
+            for a in entry.findall("atom:author", _ATOM_NS)
+        ]
+        authors = [a for a in authors if a]
+        doi_raw = entry.findtext("arxiv:doi", default=None, namespaces=_ATOM_NS)
+        doi = normalize_doi(doi_raw) or f"10.48550/arXiv.{raw_id.split('v')[0]}"
+        primary_cat = entry.find("arxiv:primary_category", _ATOM_NS)
+        cat_term = primary_cat.attrib.get("term") if primary_cat is not None else None
+        venue = f"arXiv:{cat_term}" if cat_term else "arXiv"
+        papers.append(
+            {
+                "paper_id": f"arxiv:{raw_id}",
+                "title": title,
+                "authors": authors,
+                "year": year,
+                "venue": venue,
+                "doi": doi,
+                "abstract": abstract,
+                "url": f"https://arxiv.org/abs/{raw_id}",
+                "citation_count": None,
+            }
+        )
+    return papers
+
+
+class _SectionHTMLParser(HTMLParser):
+    """Lightweight HTML-to-sections extractor for arXiv HTML papers."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._in_heading = False
+        self._in_skip = 0
+        self._current_heading = "Introduction"
+        self._heading_buf: list[str] = []
+        self._body_buf: list[str] = []
+        self.sections: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs
+        low = tag.lower()
+        if low in ("script", "style", "nav", "header", "footer"):
+            self._in_skip += 1
+        elif self._in_skip == 0 and low in ("h1", "h2", "h3"):
+            self._flush()
+            self._in_heading = True
+            self._heading_buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        low = tag.lower()
+        if low in ("script", "style", "nav", "header", "footer") and self._in_skip > 0:
+            self._in_skip -= 1
+        elif low in ("h1", "h2", "h3") and self._in_heading:
+            self._in_heading = False
+            heading = re.sub(r"\s+", " ", "".join(self._heading_buf)).strip()
+            if heading:
+                self._current_heading = heading
+
+    def handle_data(self, data: str) -> None:
+        if self._in_skip > 0:
+            return
+        if self._in_heading:
+            self._heading_buf.append(data)
+        else:
+            self._body_buf.append(data)
+
+    def _flush(self) -> None:
+        text = re.sub(r"\s+", " ", "".join(self._body_buf)).strip()
+        if text:
+            self.sections.append((self._current_heading, text))
+        self._body_buf = []
+
+    def finalize(self) -> list[tuple[str, str]]:
+        self._flush()
+        return self.sections
+
+
+def extract_html_sections(
+    html: str,
+    *,
+    requested_sections: Sequence[str] | None = None,
+    max_chars_per_section: int = 1800,
+    max_sections: int = 8,
+) -> list[dict[str, str]]:
+    """Extract clean, bounded paper sections from HTML."""
+
+    parser = _SectionHTMLParser()
+    parser.feed(html)
+    raw_sections = parser.finalize()
+    filters = [s.strip().lower() for s in (requested_sections or ()) if s.strip()]
+
+    out: list[dict[str, str]] = []
+    for heading, body in raw_sections:
+        if len(body) < 40:
+            continue
+        if filters and not any(f in heading.lower() for f in filters):
+            continue
+        clipped = body[:max_chars_per_section]
+        if len(body) > max_chars_per_section:
+            clipped = clipped.rstrip() + " ..."
+        out.append({"heading": heading, "text": clipped})
+        if len(out) >= max_sections:
+            break
+    return out
+
+
+def format_bibtex(paper: Mapping[str, Any]) -> str:
+    """Deterministically format a verified paper record as BibTeX."""
+
+    authors = [str(a).strip() for a in (paper.get("authors") or []) if str(a).strip()]
+    first_surname = (
+        re.sub(r"[^a-zA-Z0-9]", "", authors[0].split()[-1]).lower()
+        if authors
+        else "unknown"
+    )
+    year = paper.get("year")
+    year_str = str(year) if isinstance(year, int) else "nd"
+    title = str(paper.get("title") or "").strip()
+    first_word = next(
+        (w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", title)),
+        "paper",
+    )
+    cite_key = f"{first_surname}{year_str}{first_word}"
+    venue = str(paper.get("venue") or "").strip()
+    is_arxiv = venue.lower().startswith("arxiv") or str(paper.get("paper_id") or "").startswith(
+        "arxiv:"
+    )
+    entry_type = "misc" if is_arxiv else "article"
+
+    fields: list[tuple[str, str]] = [
+        ("title", f"{{{title}}}"),
+    ]
+    if authors:
+        fields.append(("author", " and ".join(authors)))
+    if isinstance(year, int):
+        fields.append(("year", str(year)))
+    if venue:
+        fields.append(("howpublished" if is_arxiv else "journal", venue))
+    if paper.get("doi"):
+        fields.append(("doi", str(paper["doi"])))
+    if paper.get("url"):
+        fields.append(("url", str(paper["url"])))
+
+    body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields)
+    return f"@{entry_type}{{{cite_key},\n{body}\n}}"
+
+
+def _norm_text(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+
+
+def _title_similarity(a: str, b: str) -> float:
+    ta = set(_norm_text(a).split())
+    tb = set(_norm_text(b).split())
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / len(ta | tb)
+
+
+def verify_single_citation(
+    claimed: Mapping[str, Any],
+    candidates: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Reconcile a claimed citation against real retrieved paper records."""
+
+    claimed_title = str(claimed.get("title") or "").strip()
+    claimed_doi = normalize_doi(claimed.get("doi")) if claimed.get("doi") else None
+    claimed_year = claimed.get("year") if isinstance(claimed.get("year"), int) else None
+    claimed_authors = [
+        str(a).strip().lower() for a in (claimed.get("authors") or []) if str(a).strip()
+    ]
+
+    best: Mapping[str, Any] | None = None
+    best_sim = 0.0
+    for cand in candidates:
+        cand_doi = normalize_doi(cand.get("doi")) if cand.get("doi") else None
+        if claimed_doi and cand_doi and claimed_doi.lower() == cand_doi.lower():
+            best = cand
+            best_sim = 1.0
+            break
+        sim = _title_similarity(claimed_title, str(cand.get("title") or ""))
+        if sim > best_sim:
+            best_sim = sim
+            best = cand
+
+    if best is None or best_sim < 0.45:
+        return {
+            "claimed_title": claimed_title,
+            "status": "NOT_FOUND",
+            "title_similarity": round(best_sim, 3),
+            "mismatches": ["no_matching_paper_in_source"],
+            "matched_paper": None,
+        }
+
+    mismatches: list[str] = []
+    actual_year = best.get("year")
+    if claimed_year is not None and actual_year is not None and claimed_year != actual_year:
+        mismatches.append(f"year_mismatch:claimed={claimed_year},actual={actual_year}")
+    actual_doi = normalize_doi(best.get("doi")) if best.get("doi") else None
+    if claimed_doi and actual_doi and claimed_doi.lower() != actual_doi.lower():
+        mismatches.append(f"doi_mismatch:claimed={claimed_doi},actual={actual_doi}")
+    elif claimed_doi and not actual_doi:
+        mismatches.append("doi_unverified_in_source")
+    if claimed_authors:
+        actual_authors_lower = " ".join(str(a).lower() for a in (best.get("authors") or []))
+        if not any(
+            ca.split()[-1] in actual_authors_lower for ca in claimed_authors if ca.split()
+        ):
+            mismatches.append("author_mismatch")
+
+    status = "VERIFIED" if not mismatches and best_sim >= 0.70 else "PARTIAL_MISMATCH"
+    if best_sim < 0.70 and "title_partial_match" not in mismatches:
+        mismatches.append(f"title_partial_match:similarity={best_sim:.2f}")
+
+    return {
+        "claimed_title": claimed_title,
+        "status": status,
+        "title_similarity": round(best_sim, 3),
+        "mismatches": mismatches,
+        "matched_paper": {
+            "paper_id": best.get("paper_id"),
+            "title": best.get("title"),
+            "authors": list(best.get("authors") or []),
+            "year": actual_year,
+            "venue": best.get("venue"),
+            "doi": actual_doi,
+            "url": best.get("url"),
+        },
+    }
+
+
+def normalize_europepmc_result(payload: Mapping[str, Any]) -> tuple[int, list[dict[str, Any]]]:
+    """Normalize a Europe PMC REST search JSON payload into ``PAPER_SCHEMA`` records."""
+
+    hit_count = int(payload.get("hitCount") or 0)
+    raw_list = (payload.get("resultList") or {}).get("result") or []
+    papers: list[dict[str, Any]] = []
+    for item in raw_list:
+        if not isinstance(item, Mapping):
+            continue
+        title = str(item.get("title") or "").strip().rstrip(".")
+        if not title:
+            continue
+        pmid = str(item.get("pmid") or "").strip()
+        pmcid = str(item.get("pmcid") or "").strip()
+        ident = pmcid or pmid or str(item.get("id") or "").strip()
+        if not ident:
+            continue
+        author_str = str(item.get("authorString") or "").strip()
+        authors = [a.strip().rstrip(".") for a in author_str.split(",") if a.strip()][:12]
+        year_raw = item.get("pubYear")
+        year = int(year_raw) if isinstance(year_raw, str) and year_raw.isdigit() else None
+        doi = normalize_doi(item.get("doi"))
+        venue = str(item.get("journalTitle") or "").strip() or None
+        abstract = str(item.get("abstractText") or "").strip() or None
+        cites = item.get("citedByCount")
+        citation_count = cites if isinstance(cites, int) and not isinstance(cites, bool) else None
+        url = (
+            f"https://europepmc.org/article/PMC/{pmcid}"
+            if pmcid
+            else f"https://europepmc.org/article/MED/{pmid}"
+            if pmid
+            else None
+        )
+        papers.append(
+            {
+                "paper_id": f"epmc:{ident}",
+                "title": title,
+                "authors": authors,
+                "year": year,
+                "venue": venue,
+                "doi": doi,
+                "abstract": abstract,
+                "url": url,
+                "citation_count": citation_count,
+            }
+        )
+    return hit_count, papers
+
+
+class ExternalScholarlySources:
+    """Live HTTP access for arXiv, Europe PMC, and Elsevier Institutional API."""
+
+    def __init__(
+        self,
+        *,
+        user_agent: str = "agenthub-literature-mcp/0.2.0",
+        institutional: InstitutionalAccessConfig | None = None,
+    ) -> None:
+        self._user_agent = user_agent
+        self.institutional = institutional or InstitutionalAccessConfig.from_env()
+
+    async def _get_bytes(
+        self,
+        url: str,
+        *,
+        params: Mapping[str, str] | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        timeout = httpx2.Timeout(
+            connect=CONNECT_TIMEOUT_SECONDS,
+            read=REQUEST_TIMEOUT_SECONDS,
+            write=REQUEST_TIMEOUT_SECONDS,
+            pool=CONNECT_TIMEOUT_SECONDS,
+        )
+        headers = {"User-Agent": self._user_agent, **dict(extra_headers or {})}
+        try:
+            async with httpx2.AsyncClient(
+                timeout=timeout,
+                headers=headers,
+                follow_redirects=True,
+            ) as client:
+                resp = await client.get(url, params=dict(params or {}))
+        except httpx2.TimeoutException:
+            raise OpenAlexError("The external scholarly source timed out.") from None
+        except httpx2.HTTPError:
+            raise OpenAlexError("The external scholarly source could not be reached.") from None
+
+        if resp.status_code == 429:
+            raise OpenAlexError("The external scholarly source is rate limiting requests.")
+        if resp.status_code >= 400:
+            raise OpenAlexError(f"The external scholarly source returned HTTP {resp.status_code}.")
+        if len(resp.content) > MAX_RESPONSE_BYTES:
+            raise OpenAlexError("The external scholarly source returned too much data.")
+        return resp.content
+
+    async def search_arxiv(
+        self,
+        query: str,
+        *,
+        category: str | None = None,
+        sort_by: str = "relevance",
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        cleaned = query.strip()
+        if not cleaned:
+            raise OpenAlexError("query must not be empty.")
+        search_q = f"all:{cleaned}"
+        if category and category.strip():
+            search_q = f"({search_q}) AND cat:{category.strip()}"
+        arxiv_sort = "submittedDate" if sort_by == "submittedDate" else "relevance"
+        raw = await self._get_bytes(
+            ARXIV_API_URL,
+            params={
+                "search_query": search_q,
+                "start": "0",
+                "max_results": str(max(1, min(20, limit))),
+                "sortBy": arxiv_sort,
+                "sortOrder": "descending",
+            },
+        )
+        return parse_arxiv_atom(raw.decode("utf-8", errors="replace"))
+
+    async def get_arxiv_paper(self, arxiv_id: str) -> dict[str, Any]:
+        safe_id = parse_arxiv_id(arxiv_id)
+        raw = await self._get_bytes(ARXIV_API_URL, params={"id_list": safe_id})
+        papers = parse_arxiv_atom(raw.decode("utf-8", errors="replace"))
+        if not papers:
+            raise OpenAlexError(f"No arXiv paper found for {safe_id!r}.")
+        return papers[0]
+
+    async def fetch_arxiv_sections(
+        self,
+        arxiv_id: str,
+        *,
+        requested_sections: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        safe_id = parse_arxiv_id(arxiv_id)
+        try:
+            raw = await self._get_bytes(f"{ARXIV_HTML_BASE_URL}/{safe_id}")
+            sections = extract_html_sections(
+                raw.decode("utf-8", errors="replace"),
+                requested_sections=requested_sections,
+            )
+            return {
+                "paper_id": f"arxiv:{safe_id}",
+                "fulltext_available": bool(sections),
+                "sections": sections,
+            }
+        except OpenAlexError:
+            return {
+                "paper_id": f"arxiv:{safe_id}",
+                "fulltext_available": False,
+                "sections": [],
+            }
+
+    async def search_europepmc(
+        self,
+        query: str,
+        *,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        limit: int = 10,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        q = query.strip()
+        if not q:
+            raise OpenAlexError("query must not be empty.")
+        if year_from is not None and year_to is not None:
+            q = f"({q}) AND (PUB_YEAR:[{year_from} TO {year_to}])"
+        elif year_from is not None:
+            q = f"({q}) AND (PUB_YEAR:[{year_from} TO 2100])"
+        elif year_to is not None:
+            q = f"({q}) AND (PUB_YEAR:[1900 TO {year_to}])"
+        raw = await self._get_bytes(
+            EUROPEPMC_API_URL,
+            params={
+                "query": q,
+                "format": "json",
+                "resultType": "core",
+                "pageSize": str(max(1, min(20, limit))),
+            },
+        )
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            raise OpenAlexError("Europe PMC returned invalid JSON.") from None
+        return normalize_europepmc_result(data)
+
+    async def fetch_elsevier_fulltext(
+        self,
+        doi: str,
+        *,
+        requested_sections: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        """Fetch ScienceDirect full-text via Elsevier API (campus IP / INST_TOKEN)."""
+
+        clean_doi = normalize_doi(doi)
+        if not clean_doi or not self.institutional.elsevier_api_key:
+            return {
+                "fulltext_available": False,
+                "source": "elsevier",
+                "sections": [],
+            }
+        headers = {
+            "X-ELS-APIKey": self.institutional.elsevier_api_key,
+            "Accept": "application/json",
+        }
+        if self.institutional.elsevier_inst_token:
+            headers["X-ELS-Insttoken"] = self.institutional.elsevier_inst_token
+        try:
+            raw = await self._get_bytes(
+                f"{ELSEVIER_ARTICLE_DOI_URL}/{urllib.parse.quote(clean_doi, safe='/')}",
+                params={"view": "FULL"},
+                extra_headers=headers,
+            )
+            payload = json.loads(raw.decode("utf-8"))
+        except (OpenAlexError, ValueError):
+            return {
+                "fulltext_available": False,
+                "source": "elsevier",
+                "sections": [],
+            }
+        resp_obj = payload.get("full-text-retrieval-response") or {}
+        original = str(resp_obj.get("originalText") or "").strip()
+        if not original:
+            return {
+                "fulltext_available": False,
+                "source": "elsevier",
+                "sections": [],
+            }
+        filters = [s.strip().lower() for s in (requested_sections or ()) if s.strip()]
+        chunks = [p.strip() for p in re.split(r"\n{2,}", original) if len(p.strip()) >= 40]
+        sections: list[dict[str, str]] = []
+        for idx, chunk in enumerate(chunks[:8], start=1):
+            heading = f"Section {idx}"
+            if filters and not any(f in chunk.lower() for f in filters):
+                continue
+            sections.append({"heading": heading, "text": chunk[:1800]})
+        return {
+            "fulltext_available": bool(sections),
+            "source": "elsevier",
+            "sections": sections,
+        }
+
+
+__all__ = [
+    "ExternalScholarlySources",
+    "InstitutionalAccessConfig",
+    "build_institutional_access_hint",
+    "extract_html_sections",
+    "format_bibtex",
+    "normalize_europepmc_result",
+    "parse_arxiv_atom",
+    "parse_arxiv_id",
+    "verify_single_citation",
+]
