@@ -116,6 +116,58 @@ LOCAL_MCP_CATALOG: tuple[LocalMcpServerSpec, ...] = (
     ),
 )
 
+# Strict per-agent MCP & builtin tool isolation allowlists.
+# Each agent surface may ONLY bind tools from its own domain MCP server plus
+# explicitly permitted builtin tools. Cross-domain tool leakage is rejected.
+AGENT_KIND_MCP_ISOLATION: dict[str, dict[str, tuple[str, ...]]] = {
+    "support": {
+        "mcp_connections": ("commerce-mcp",),
+        "builtin_tools": ("query_customer", "search_knowledge", "create_ticket"),
+    },
+    "incident": {
+        "mcp_connections": ("ops-mcp",),
+        "builtin_tools": ("search_knowledge", "create_ticket"),
+    },
+    "analysis": {
+        "mcp_connections": ("warehouse-mcp",),
+        "builtin_tools": ("calculator", "search_knowledge"),
+    },
+    "research": {
+        "mcp_connections": ("literature-mcp",),
+        "builtin_tools": ("search_knowledge", "query_wiki"),
+    },
+    "general": {
+        "mcp_connections": (),
+        "builtin_tools": ("calculator", "search_knowledge", "query_wiki"),
+    },
+}
+
+
+def allowed_tools_for_agent_kind(agent_kind: str) -> frozenset[str]:
+    """Return the exact set of builtin + MCP local tool identities allowed for an agent kind."""
+    policy = AGENT_KIND_MCP_ISOLATION.get(agent_kind)
+    if policy is None:
+        raise ValueError(f"Unknown agent_kind: {agent_kind}")
+    allowed = set(policy["builtin_tools"])
+    allowed_conns = set(policy["mcp_connections"])
+    for spec in LOCAL_MCP_CATALOG:
+        if spec.connection_name in allowed_conns:
+            allowed.update(tool.local_identity for tool in spec.tools)
+    return frozenset(allowed)
+
+
+def validate_agent_tool_isolation(
+    agent_kind: str, bound_tool_identities: list[str] | tuple[str, ...]
+) -> None:
+    """Fail closed if an agent binds any tool outside its domain MCP allowlist."""
+    allowed = allowed_tools_for_agent_kind(agent_kind)
+    forbidden = sorted(set(bound_tool_identities) - allowed)
+    if forbidden:
+        raise ValueError(
+            f"Agent kind {agent_kind!r} attempted to bind cross-domain tools: {forbidden}"
+        )
+
+
 # Matching customers for apps/commerce_mcp/commerce_data.py so query_customer +
 # commerce-mcp + create_ticket operate over the exact same customer_ref keys.
 SEEDED_SUPPORT_CUSTOMERS: tuple[dict[str, str], ...] = (

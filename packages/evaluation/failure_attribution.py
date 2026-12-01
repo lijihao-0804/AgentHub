@@ -35,6 +35,7 @@ from packages.evaluation.model_config import (
 )
 from packages.evaluation.taxonomy import classify_failure
 from packages.model_gateway.contracts import (
+    AliyunDeepSeekRequestMode,
     CapabilityRequirements,
     ModelGateway,
     ModelMessage,
@@ -205,21 +206,49 @@ class HybridFailureAttributor:
             },
         }
         effective_plan, request_mode = apply_task_policy(self.model_plan, self.task_policy)
-        response = await self.gateway.generate_resolved(
-            self.context,
-            effective_plan,
-            ModelRequest(
-                messages=(
-                    ModelMessage(role="system", content=system_prompt),
-                    ModelMessage(
-                        role="user",
-                        content=json.dumps(user_payload, ensure_ascii=False, sort_keys=True),
-                    ),
-                ),
-                required_capabilities=CapabilityRequirements(),
-                request_mode=request_mode,
+        req_messages = (
+            ModelMessage(role="system", content=system_prompt),
+            ModelMessage(
+                role="user",
+                content=json.dumps(user_payload, ensure_ascii=False, sort_keys=True),
             ),
         )
+        response = None
+        try:
+            response = await self.gateway.generate_resolved(
+                self.context,
+                effective_plan,
+                ModelRequest(
+                    messages=req_messages,
+                    required_capabilities=CapabilityRequirements(),
+                    request_mode=request_mode,
+                ),
+            )
+        except Exception:  # noqa: BLE001 - retry once in NON_THINKING if reasoning starved output
+            if request_mode != AliyunDeepSeekRequestMode.NON_THINKING:
+                try:
+                    response = await self.gateway.generate_resolved(
+                        self.context,
+                        effective_plan,
+                        ModelRequest(
+                            messages=req_messages,
+                            required_capabilities=CapabilityRequirements(),
+                            request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
+                        ),
+                    )
+                except Exception:  # noqa: BLE001
+                    response = None
+        if response is None:
+            return FailureAttributionRecord(
+                case_key=case_key,
+                passed=False,
+                source="RULE",
+                error_category="SEMANTIC_ATTRIBUTION_UNAVAILABLE",
+                first_error_step_index=_optional_int(observation.get("first_error_step_index")),
+                target_layer=EvolutionTargetLayer.MODEL_CAPABILITY,
+                direct_error="Semantic attributor call failed after fallback.",
+                confidence=0.0,
+            )
         parsed = _parse_json(response.content or "")
         category = str(parsed.get("error_category") or "SILENT_FAILURE").upper()
         evidence_sufficient = (

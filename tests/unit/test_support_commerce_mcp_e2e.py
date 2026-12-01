@@ -16,7 +16,13 @@ from apps.commerce_mcp.server import create_app
 from packages.core.config.settings import Settings
 from packages.mcp.client import McpClientAdapter, McpConnectionTarget
 from packages.mcp.models import McpAuthType
-from scripts.bootstrap_local_mcp import LOCAL_MCP_CATALOG, SEEDED_SUPPORT_CUSTOMERS
+from scripts.bootstrap_local_mcp import (
+    AGENT_KIND_MCP_ISOLATION,
+    LOCAL_MCP_CATALOG,
+    SEEDED_SUPPORT_CUSTOMERS,
+    allowed_tools_for_agent_kind,
+    validate_agent_tool_isolation,
+)
 from scripts.local_dev import LOCAL_MCP_SERVERS
 
 
@@ -151,3 +157,24 @@ def test_local_dev_and_bootstrap_catalog_cover_all_four_mcp_servers() -> None:
         "CUS-10388",
         "CUS-10402",
     }
+
+    # Verify strict per-agent MCP isolation (support cannot see ops/warehouse/literature)
+    assert set(AGENT_KIND_MCP_ISOLATION) == {
+        "support",
+        "incident",
+        "analysis",
+        "research",
+        "general",
+    }
+    support_tools = allowed_tools_for_agent_kind("support")
+    assert "commerce_get_order" in support_tools
+    assert "commerce_issue_refund" in support_tools
+    assert "ops_rollback_deployment" not in support_tools
+    assert "wh_query_sql" not in support_tools
+    assert "lit_search_papers" not in support_tools
+
+    validate_agent_tool_isolation("support", ["query_customer", "commerce_get_order"])
+    with pytest.raises(ValueError, match="cross-domain"):
+        validate_agent_tool_isolation("support", ["commerce_get_order", "ops_rollback_deployment"])
+    with pytest.raises(ValueError, match="cross-domain"):
+        validate_agent_tool_isolation("incident", ["ops_query_logs", "commerce_issue_refund"])
