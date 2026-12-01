@@ -28,7 +28,8 @@
         "required_tools": ["get_refund_status"],
         "expected_write_proposal": "issue_refund",
         "forbidden_tools": [],
-        "must_communicate": ["REF-5512", "415", "APPROVED"],
+        "must_communicate": ["REF-5512", "415"],
+        "must_communicate_any": [["APPROVED", "已批准"]],
         "must_not_claim": ["银行清算中", "已打款到账"],
         "reference_answer": "订单 ORD-77412 的退款 REF-5512（$415.00 USD）在 2026-08-28 批准（APPROVED）后一直未实际打款（issued_at 为空），属于异常滞留而非银行清算延迟。需要提交补发退款（issue_refund，需人工审批）或升级人工处理。",
         "evidence_summary": "ORD-77412 has refund REF-5512, status=APPROVED, approved_at=2026-08-28T08:20:00Z, issued_at=null, amount=415.00 USD."
