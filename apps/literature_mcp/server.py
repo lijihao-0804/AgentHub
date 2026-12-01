@@ -1250,7 +1250,9 @@ def main() -> None:
     """Run the server over Streamable HTTP until interrupted."""
 
     import uvicorn
+    from dotenv import load_dotenv
 
+    load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     host = _env_host()
     port = _env_port()
