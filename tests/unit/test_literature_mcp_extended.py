@@ -150,6 +150,13 @@ def test_pure_literature_utilities_and_institutional_access() -> None:
     assert mat["collection"] == "battery-energy-storage"
     assert mat["method_category"] == "experimental"
 
+    # Download safety: path traversal neutralization in filename builder
+    from apps.literature_mcp.sources import build_safe_pdf_filename
+
+    safe = build_safe_pdf_filename(title="../../etc/passwd; rm -rf /", year=2026)
+    assert "/" not in safe and "\\" not in safe and ".." not in safe
+    assert safe.startswith("2026_") and safe.endswith(".pdf")
+
 
 @pytest.mark.asyncio
 async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:

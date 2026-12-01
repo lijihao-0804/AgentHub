@@ -83,3 +83,68 @@ export function writeResearchProfilePreference(
     // Ignore storage quota / privacy mode errors.
   }
 }
+
+/**
+ * Resolve a best-effort 1-click browser PDF download URL for a PaperCard.
+ * Opens directly in the user's authenticated browser session (campus VPN / CARSI).
+ */
+export function resolveDirectPdfUrl(paper: {
+  paper_id?: string | null;
+  doi?: string | null;
+  url?: string | null;
+}): string | null {
+  const pid = (paper.paper_id ?? "").trim();
+  const url = (paper.url ?? "").trim();
+  const doi = (paper.doi ?? "")
+    .trim()
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
+
+  if (pid.toLowerCase().startsWith("arxiv:")) {
+    return `https://arxiv.org/pdf/${encodeURIComponent(pid.slice(6))}.pdf`;
+  }
+  if (pid.toLowerCase().startsWith("epmc:pmc")) {
+    const pmcid = pid.split(":")[1]?.toUpperCase();
+    if (pmcid) {
+      return `https://europepmc.org/backend/ptpmcrender.fcgi?accid=${encodeURIComponent(pmcid)}&blobtype=pdf`;
+    }
+  }
+  if (url.includes("openreview.net/forum?id=")) {
+    const id = url.split("openreview.net/forum?id=")[1]?.split("&")[0];
+    if (id) return `https://openreview.net/pdf?id=${encodeURIComponent(id)}`;
+  }
+  if (doi) {
+    const low = doi.toLowerCase();
+    if (low.startsWith("10.1038/")) {
+      return `https://www.nature.com/articles/${doi.slice(8)}.pdf`;
+    }
+    if (low.startsWith("10.1007/")) {
+      return `https://link.springer.com/content/pdf/${doi}.pdf`;
+    }
+    if (low.startsWith("10.18653/v1/")) {
+      const raw = doi.slice(12);
+      const aclId = /^[a-z]\d{2}-\d{4}$/i.test(raw) ? raw.toUpperCase() : raw;
+      return `https://aclanthology.org/${aclId}.pdf`;
+    }
+    if (low.startsWith("10.1101/")) {
+      return `https://www.biorxiv.org/content/${doi}v1.full.pdf`;
+    }
+    if (low.startsWith("10.1021/")) {
+      return `https://pubs.acs.org/doi/pdf/${doi}`;
+    }
+    if (low.startsWith("10.1002/")) {
+      return `https://onlinelibrary.wiley.com/doi/pdfdirect/${doi}?download=true`;
+    }
+    if (low.startsWith("10.1126/")) {
+      return `https://www.science.org/doi/pdf/${doi}`;
+    }
+    if (low.startsWith("10.1145/")) {
+      return `https://dl.acm.org/doi/pdf/${doi}`;
+    }
+    if (low.includes("arxiv.")) {
+      const aid = low.split("arxiv.")[1];
+      if (aid) return `https://arxiv.org/pdf/${aid}.pdf`;
+    }
+    return `https://doi.org/${doi}`;
+  }
+  return url || null;
+}
