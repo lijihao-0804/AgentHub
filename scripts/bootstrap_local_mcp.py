@@ -311,6 +311,7 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                             connection_id=conn_id,
                             remote_tool_name=tool.remote_name,
                             identity=tool.local_identity,
+                            name=tool.local_identity,
                             effect=tool.effect,
                             risk_level=tool.risk_level,
                             approval_policy=tool.approval_policy,
