@@ -1,0 +1,250 @@
+"""Idempotently register the 4 local MCP servers and seed support customers.
+
+Usage (requires local PostgreSQL + the 4 MCP servers running via start-agenthub.bat):
+    python -m scripts.bootstrap_local_mcp [--workspace-id <UUID>]
+
+Governance policy applied on import:
+- READ tools: effect=READ, risk_level=LOW, approval_policy=NEVER
+- WRITE tools (issue_refund, rollback_deployment):
+  effect=WRITE, risk_level=HIGH, approval_policy=ALWAYS
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+
+from packages.control_plane.models import (
+    OrganizationMembership,
+    Workspace,
+    WorkspaceMembership,
+)
+from packages.core.config.settings import get_settings
+from packages.core.database import create_database
+from packages.core.execution_context.models import (
+    OrganizationContext,
+    PrincipalContext,
+    WorkspaceExecutionContext,
+)
+from packages.mcp.service import McpConnectionService
+from packages.tools.models import Customer
+
+
+@dataclass(frozen=True, slots=True)
+class LocalMcpToolGovernance:
+    remote_name: str
+    local_identity: str
+    effect: str
+    risk_level: str
+    approval_policy: str
+    timeout_seconds: int = 30
+
+
+@dataclass(frozen=True, slots=True)
+class LocalMcpServerSpec:
+    connection_name: str
+    endpoint_url: str
+    tools: tuple[LocalMcpToolGovernance, ...]
+
+
+LOCAL_MCP_CATALOG: tuple[LocalMcpServerSpec, ...] = (
+    LocalMcpServerSpec(
+        connection_name="commerce-mcp",
+        endpoint_url="http://127.0.0.1:8943/mcp",
+        tools=(
+            LocalMcpToolGovernance("get_order", "commerce_get_order", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance(
+                "get_refund_status", "commerce_get_refund_status", "READ", "LOW", "NEVER"
+            ),
+            LocalMcpToolGovernance(
+                "issue_refund", "commerce_issue_refund", "WRITE", "HIGH", "ALWAYS", 60
+            ),
+        ),
+    ),
+    LocalMcpServerSpec(
+        connection_name="ops-mcp",
+        endpoint_url="http://127.0.0.1:8941/mcp",
+        tools=(
+            LocalMcpToolGovernance("query_metrics", "ops_query_metrics", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("query_logs", "ops_query_logs", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance(
+                "get_deployments", "ops_get_deployments", "READ", "LOW", "NEVER"
+            ),
+            LocalMcpToolGovernance("get_commit", "ops_get_commit", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance(
+                "rollback_deployment", "ops_rollback_deployment", "WRITE", "HIGH", "ALWAYS", 60
+            ),
+        ),
+    ),
+    LocalMcpServerSpec(
+        connection_name="warehouse-mcp",
+        endpoint_url="http://127.0.0.1:8942/mcp",
+        tools=(
+            LocalMcpToolGovernance(
+                "get_metric_definition", "wh_get_metric_definition", "READ", "LOW", "NEVER"
+            ),
+            LocalMcpToolGovernance("list_tables", "wh_list_tables", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("describe_table", "wh_describe_table", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("query_sql", "wh_query_sql", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance(
+                "get_registration_conversion",
+                "wh_get_registration_conversion",
+                "READ",
+                "LOW",
+                "NEVER",
+            ),
+            LocalMcpToolGovernance(
+                "get_order_activity", "wh_get_order_activity", "READ", "LOW", "NEVER"
+            ),
+            LocalMcpToolGovernance(
+                "get_paying_user_counts", "wh_get_paying_user_counts", "READ", "LOW", "NEVER"
+            ),
+        ),
+    ),
+    LocalMcpServerSpec(
+        connection_name="literature-mcp",
+        endpoint_url="http://127.0.0.1:8931/mcp",
+        tools=(
+            LocalMcpToolGovernance("search_papers", "lit_search_papers", "READ", "LOW", "NEVER"),
+            LocalMcpToolGovernance("get_paper", "lit_get_paper", "READ", "LOW", "NEVER"),
+        ),
+    ),
+)
+
+# Matching customers for apps/commerce_mcp/commerce_data.py so query_customer +
+# commerce-mcp + create_ticket operate over the exact same customer_ref keys.
+SEEDED_SUPPORT_CUSTOMERS: tuple[dict[str, str], ...] = (
+    {"customer_ref": "CUS-10291", "name": "Lin Wei", "email": "lin.wei@example.test"},
+    {"customer_ref": "CUS-10344", "name": "Chen Mei", "email": "chen.mei@example.test"},
+    {"customer_ref": "CUS-10388", "name": "Zhang Hao", "email": "zhang.hao@example.test"},
+    {"customer_ref": "CUS-10402", "name": "Wang Jun", "email": "wang.jun@example.test"},
+)
+
+
+async def seed_support_customers(session, *, workspace_id: UUID) -> dict[str, int]:
+    created = 0
+    existing = 0
+    for row in SEEDED_SUPPORT_CUSTOMERS:
+        found = await session.scalar(
+            select(Customer).where(
+                Customer.workspace_id == workspace_id,
+                Customer.customer_ref == row["customer_ref"],
+            )
+        )
+        if found is not None:
+            existing += 1
+            continue
+        session.add(
+            Customer(
+                workspace_id=workspace_id,
+                customer_ref=row["customer_ref"],
+                name=row["name"],
+                email=row["email"],
+            )
+        )
+        created += 1
+    if created:
+        await session.commit()
+    return {"created": created, "existing": existing}
+
+
+async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any]:
+    settings = get_settings()
+    engine, factory = create_database(settings.database_url)
+    try:
+        async with factory() as session:
+            if workspace_id is None:
+                ws = await session.scalar(select(Workspace).order_by(Workspace.created_at))
+                if ws is None:
+                    raise RuntimeError("No workspace found in database.")
+                workspace_id = ws.id
+            else:
+                ws = await session.scalar(select(Workspace).where(Workspace.id == workspace_id))
+                if ws is None:
+                    raise RuntimeError(f"Workspace {workspace_id} not found.")
+
+            member = await session.scalar(
+                select(WorkspaceMembership).where(WorkspaceMembership.workspace_id == workspace_id)
+            )
+            if member is None:
+                raise RuntimeError("No workspace member found to own MCP registrations.")
+            org_member = await session.scalar(
+                select(OrganizationMembership).where(
+                    OrganizationMembership.organization_id == ws.organization_id,
+                    OrganizationMembership.user_id == member.user_id,
+                )
+            )
+            ctx = WorkspaceExecutionContext(
+                organization=OrganizationContext(
+                    principal=PrincipalContext(
+                        request_id="bootstrap-local-mcp",
+                        trace_id="bootstrap-local-mcp",
+                        user_id=str(member.user_id),
+                    ),
+                    organization_id=str(ws.organization_id),
+                    org_role=org_member.role if org_member else "ADMIN",
+                ),
+                workspace_id=str(workspace_id),
+                workspace_role="ADMIN",
+                permissions=frozenset(
+                    {"workspace_admin", "workspace_read", "tool_create", "tool_edit"}
+                ),
+            )
+
+            customers_summary = await seed_support_customers(session, workspace_id=workspace_id)
+            service = McpConnectionService(settings=settings)
+            existing_conns = {
+                conn["name"]: conn for conn in await service.list_connections(session, context=ctx)
+            }
+            imported: dict[str, list[str]] = {}
+            for spec in LOCAL_MCP_CATALOG:
+                conn = existing_conns.get(spec.connection_name)
+                if conn is None:
+                    conn = await service.create_connection(
+                        session,
+                        context=ctx,
+                        name=spec.connection_name,
+                        endpoint_url=spec.endpoint_url,
+                        auth_type="NONE",
+                    )
+                conn_id = UUID(str(conn["id"]))
+                imported[spec.connection_name] = []
+                for tool in spec.tools:
+                    await service.import_tool(
+                        session,
+                        context=ctx,
+                        connection_id=conn_id,
+                        remote_tool_name=tool.remote_name,
+                        local_identity=tool.local_identity,
+                        effect=tool.effect,
+                        risk_level=tool.risk_level,
+                        approval_policy=tool.approval_policy,
+                        timeout_seconds=tool.timeout_seconds,
+                    )
+                    imported[spec.connection_name].append(tool.local_identity)
+
+            return {
+                "workspace_id": str(workspace_id),
+                "customers": customers_summary,
+                "imported_tools": imported,
+            }
+    finally:
+        await engine.dispose()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bootstrap local MCP servers & support customers")
+    parser.add_argument("--workspace-id", type=UUID, default=None)
+    args = parser.parse_args()
+    summary = asyncio.run(bootstrap_workspace(args.workspace_id))
+    print(summary)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

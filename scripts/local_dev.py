@@ -15,6 +15,13 @@ from pathlib import Path
 
 import httpx
 
+LOCAL_MCP_SERVERS: dict[str, tuple[str, int]] = {
+    "commerce_mcp": ("apps.commerce_mcp", 8943),
+    "ops_mcp": ("apps.ops_mcp", 8941),
+    "warehouse_mcp": ("apps.warehouse_mcp", 8942),
+    "literature_mcp": ("apps.literature_mcp", 8931),
+}
+
 
 def worker_ready(name: str) -> bool:
     from apps.worker.celery_app import celery_app
@@ -127,10 +134,15 @@ def main() -> int:
             "--port",
             "3000",
         ],
+        **{
+            role: [sys.executable, "-m", module]
+            for role, (module, _port) in LOCAL_MCP_SERVERS.items()
+        },
     }
     processes: dict[str, subprocess.Popen] = {}
     try:
-        for port in (8000, 3000):
+        mcp_ports = tuple(port for _module, port in LOCAL_MCP_SERVERS.values())
+        for port in (8000, 3000, *mcp_ports):
             with socket.socket() as sock:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 sock.bind(("127.0.0.1", port))
@@ -141,6 +153,7 @@ def main() -> int:
                     env["AGENTHUB_API_PROXY_TARGET"] = "http://127.0.0.1:8000"
                 else:
                     env["AGENTHUB_PROCESS_ROLE"] = role
+                    env.setdefault("AGENTHUB_MCP_ALLOW_PRIVATE_TARGETS", "true")
                 output = stack.enter_context((logs / f"{role}.log").open("wb"))
                 process = subprocess.Popen(
                     args,
