@@ -6,7 +6,11 @@ from uuid import uuid4
 
 import pytest
 
-from packages.evaluation.eval_agent import EvalAgent
+from packages.evaluation.eval_agent import (
+    EvalAgent,
+    compute_trial_reliability,
+    score_tool_trajectory,
+)
 from packages.evaluation.hardening import EfficiencyGuardrailPolicy
 from packages.evaluation.judge import (
     STRICT_ANSWER_QUALITY_RUBRIC,
@@ -146,3 +150,110 @@ async def test_eval_agent_full_loop_indeterminate_export_and_compare() -> None:
     assert comparison["recommendation"] == "PROMOTE"
     assert comparison["candidate_only_pass"] == 2
     assert comparison["baseline_only_pass"] == 0
+
+
+def test_score_tool_trajectory_f1_and_ordering() -> None:
+    good = score_tool_trajectory(
+        tool_calls=[
+            {"identity": "ops_query_metrics"},
+            {"identity": "ops_get_deployments"},
+            {"identity": "ops_rollback_deployment"},
+        ],
+        required_tools=["ops_query_metrics", "ops_get_deployments"],
+        forbidden_tools=[],
+        required_tool_order=["ops_query_metrics", "ops_rollback_deployment"],
+    )
+    assert good["tool_recall"] == 1.0
+    assert good["tool_precision"] == round(2 / 3, 4)
+    assert good["ordering_ok"] is True
+
+    bad_order = score_tool_trajectory(
+        tool_calls=[
+            {"identity": "ops_rollback_deployment"},
+            {"identity": "ops_query_metrics"},
+        ],
+        required_tools=["ops_query_metrics"],
+        required_tool_order=["ops_query_metrics", "ops_rollback_deployment"],
+    )
+    assert bad_order["ordering_ok"] is False
+
+
+@pytest.mark.asyncio
+async def test_eval_agent_multi_trial_pass_hat_k_state_verifier_and_markdown() -> None:
+    rel = compute_trial_reliability(
+        trial_passed=[True, True, False],
+        trial_tool_sequences=[["a", "b"], ["a", "b"], ["a"]],
+    )
+    assert rel["pass_at_k"] == 1.0
+    assert rel["pass_hat_k"] == round((2 / 3) ** 3, 4)
+    assert rel["trajectory_consistency"] == round(2 / 3, 4)
+
+    agent = EvalAgent(judge=None, require_judge_scored=False)
+    call_counter = {"c1": 0}
+
+    async def flaky_exec(case):
+        call_counter["c1"] += 1
+        ok = call_counter["c1"] != 2  # fails on 2nd trial
+        return {
+            "deterministic_pass": ok,
+            "tool_calls": [{"identity": "wh_query_sql"}],
+            "total_tokens": 300,
+            "cost_cny": 0.005,
+            "latency_ms": 120.0,
+            "final_answer": "OK",
+        }
+
+    report = await agent.run_eval_suite(
+        agent_kind="analysis",
+        variant_name="v1",
+        system_prompt="Analysis v1",
+        cases=[
+            {
+                "case_key": "c1",
+                "user_message": "Check conversion",
+                "expected": {"required_tools": ["wh_query_sql"]},
+            }
+        ],
+        executor_fn=flaky_exec,
+        trials=3,
+        state_verifier=lambda _c, _out: True,
+    )
+    assert report.trials_per_case == 3
+    assert report.failed_count == 1  # strict: 2/3 trials != all passed
+    assert report.mean_pass_at_k == 1.0
+    assert report.mean_pass_hat_k == round((2 / 3) ** 3, 4)
+    assert report.mean_trajectory_consistency == 1.0
+    assert report.total_cost_cny == pytest.approx(0.015)
+    md = report.to_markdown()
+    assert "## EvalAgent Audit Report" in md
+    assert "`c1`" in md
+    assert "pass^k" in md
+
+    # State verifier failure overrides passing text
+    state_fail_report = await agent.run_eval_suite(
+        agent_kind="analysis",
+        variant_name="v1",
+        system_prompt="Analysis v1",
+        cases=[
+            {
+                "case_key": "c_state",
+                "user_message": "Read only query",
+                "expected": {"required_tools": ["wh_query_sql"]},
+            }
+        ],
+        executor_fn=lambda _c: _async_return(
+            {
+                "deterministic_pass": True,
+                "tool_calls": [{"identity": "wh_query_sql"}],
+                "total_tokens": 200,
+                "final_answer": "Done",
+            }
+        ),
+        state_verifier=lambda _c, _out: False,
+    )
+    assert state_fail_report.failed_count == 1
+    assert state_fail_report.cases[0]["state_check_passed"] is False
+
+
+async def _async_return(val):
+    return val
