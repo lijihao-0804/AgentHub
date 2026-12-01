@@ -15,6 +15,7 @@ from apps.literature_mcp.server import create_app
 from apps.literature_mcp.sources import (
     InstitutionalAccessConfig,
     build_institutional_access_hint,
+    build_one_click_download_links,
     extract_html_sections,
     format_bibtex,
     parse_arxiv_atom,
@@ -113,6 +114,20 @@ def test_pure_literature_utilities_and_institutional_access() -> None:
     assert hint["elsevier_api_configured"] is True
     assert hint["vpn_portal_url"] == "https://vpn.nju.edu.cn"
     assert hint["proxied_url"].startswith("https://proxy.example.edu/login?url=")
+
+    ieee_links = build_one_click_download_links(
+        doi="10.1109/CVPR.2016.90", ieee_arnumber="7780459"
+    )
+    assert any("stamp.jsp?tp=&arnumber=7780459" in item["url"] for item in ieee_links)
+
+    acs_links = build_one_click_download_links(
+        doi="10.1021/jacs.4c00001", oa_pdf_url="https://arxiv.org/pdf/2401.00001.pdf"
+    )
+    assert acs_links[0]["label"] == "Open Access PDF"
+    assert any("pubs.acs.org/doi/pdf/" in item["url"] for item in acs_links)
+
+    acl_links = build_one_click_download_links(doi="10.18653/v1/N19-1423")
+    assert any("aclanthology.org/N19-1423.pdf" in item["url"] for item in acl_links)
 
 
 @pytest.mark.asyncio

@@ -36,8 +36,10 @@ ARXIV_HTML_BASE_URL = "https://arxiv.org/html"
 EUROPEPMC_API_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 ELSEVIER_ARTICLE_DOI_URL = "https://api.elsevier.com/content/article/doi"
 CROSSREF_WORKS_URL = "https://api.crossref.org/works"
+UNPAYWALL_API_URL = "https://api.unpaywall.org/v2"
 MAX_PDF_BYTES = 50 * 1024 * 1024  # 50 MiB hard cap
 DEFAULT_DOWNLOAD_DIR = ".agenthub/papers"
+_IEEE_ARNUMBER_RE = re.compile(r"/document/(\d+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +411,66 @@ def normalize_europepmc_result(payload: Mapping[str, Any]) -> tuple[int, list[di
     return hit_count, papers
 
 
+def build_one_click_download_links(
+    *,
+    doi: str | None,
+    ieee_arnumber: str | None = None,
+    oa_pdf_url: str | None = None,
+    paper_url: str | None = None,
+) -> list[dict[str, str]]:
+    """Build direct 1-click browser download links for publishers that require browser/CAPTCHA."""
+
+    links: list[dict[str, str]] = []
+    if oa_pdf_url:
+        links.append({"label": "Open Access PDF", "url": oa_pdf_url})
+    if doi:
+        low = doi.lower()
+        if low.startswith("10.1038/"):
+            suffix = doi.split("/", 1)[1]
+            links.append(
+                {"label": "Nature Direct PDF", "url": f"https://www.nature.com/articles/{suffix}.pdf"}
+            )
+        elif low.startswith("10.1007/"):
+            links.append(
+                {
+                    "label": "Springer Direct PDF",
+                    "url": f"https://link.springer.com/content/pdf/{doi}.pdf",
+                }
+            )
+        elif low.startswith("10.1109/"):
+            if ieee_arnumber:
+                links.append(
+                    {
+                        "label": "IEEE Xplore PDF Viewer",
+                        "url": f"https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber={ieee_arnumber}",
+                    }
+                )
+        elif low.startswith("10.1021/"):
+            links.append({"label": "ACS Direct PDF", "url": f"https://pubs.acs.org/doi/pdf/{doi}"})
+        elif low.startswith("10.1002/"):
+            links.append(
+                {
+                    "label": "Wiley Direct PDF",
+                    "url": f"https://onlinelibrary.wiley.com/doi/pdfdirect/{doi}?download=true",
+                }
+            )
+        elif low.startswith("10.1126/"):
+            links.append(
+                {"label": "Science Direct PDF", "url": f"https://www.science.org/doi/pdf/{doi}"}
+            )
+        elif low.startswith("10.1145/"):
+            links.append({"label": "ACM DL Direct PDF", "url": f"https://dl.acm.org/doi/pdf/{doi}"})
+        elif low.startswith("10.18653/v1/"):
+            acl_id = doi.split("10.18653/v1/", 1)[1]
+            links.append(
+                {"label": "ACL Anthology PDF", "url": f"https://aclanthology.org/{acl_id}.pdf"}
+            )
+        links.append({"label": "DOI Landing Page (CARSI / VPN)", "url": f"https://doi.org/{doi}"})
+    elif paper_url:
+        links.append({"label": "Paper Landing Page", "url": paper_url})
+    return links
+
+
 class ExternalScholarlySources:
     """Live HTTP access for arXiv, Europe PMC, and Elsevier Institutional API."""
 
@@ -694,6 +756,55 @@ class ExternalScholarlySources:
             "pdf_urls": pdf_urls,
         }
 
+    async def lookup_unpaywall_pdf(self, doi: str) -> str | None:
+        """Query Unpaywall for a legal Green/Gold Open Access PDF URL."""
+
+        clean_doi = normalize_doi(doi)
+        if not clean_doi:
+            return None
+        email = os.environ.get("LITERATURE_MCP_MAILTO", "agenthub@example.com").strip()
+        url = f"{UNPAYWALL_API_URL}/{urllib.parse.quote(clean_doi, safe='/')}"
+        for use_trust_env in (False, True):
+            try:
+                raw = await self._get_bytes(url, params={"email": email}, trust_env=use_trust_env)
+                data = json.loads(raw.decode("utf-8"))
+                best = data.get("best_oa_location") or {}
+                pdf_url = best.get("url_for_pdf")
+                if isinstance(pdf_url, str) and pdf_url.strip():
+                    return pdf_url.strip()
+                for loc in data.get("oa_locations") or []:
+                    if isinstance(loc, Mapping) and isinstance(loc.get("url_for_pdf"), str):
+                        cand = loc["url_for_pdf"].strip()
+                        if cand:
+                            return cand
+                return None
+            except (OpenAlexError, ValueError):
+                continue
+        return None
+
+    async def resolve_ieee_arnumber(self, doi: str) -> str | None:
+        """Resolve an IEEE DOI (10.1109/...) redirect URL to its numeric arnumber."""
+
+        clean_doi = normalize_doi(doi)
+        if not clean_doi or not clean_doi.lower().startswith("10.1109/"):
+            return None
+        timeout = httpx2.Timeout(connect=8.0, read=15.0, write=10.0, pool=8.0)
+        for trust_env in (False, True):
+            try:
+                async with httpx2.AsyncClient(
+                    timeout=timeout,
+                    headers={"User-Agent": self._user_agent},
+                    follow_redirects=True,
+                    trust_env=trust_env,
+                ) as client:
+                    resp = await client.head(f"https://doi.org/{clean_doi}")
+                    m = _IEEE_ARNUMBER_RE.search(str(resp.url))
+                    if m:
+                        return m.group(1)
+            except httpx2.HTTPError:
+                continue
+        return None
+
     async def download_paper_pdf(
         self,
         *,
@@ -715,6 +826,8 @@ class ExternalScholarlySources:
         resolved_doi = normalize_doi(doi) if doi else None
         resolved_year: int | None = None
         resolved_journal: str | None = None
+        ieee_arnumber: str | None = None
+        oa_pdf_url: str | None = None
         candidates: list[tuple[str, dict[str, str], bool]] = []  # (url, headers, bypass_proxy)
 
         bypass_proxy = (
@@ -722,7 +835,7 @@ class ExternalScholarlySources:
             not in ("0", "false", "no")
         )
 
-        # 1. Direct arXiv paper_id
+        # 1. Direct arXiv or Europe PMC paper_id
         if paper_id and paper_id.strip().lower().startswith("arxiv:"):
             aid = parse_arxiv_id(paper_id.strip())
             candidates.append((f"https://arxiv.org/pdf/{aid}.pdf", {}, False))
@@ -735,6 +848,11 @@ class ExternalScholarlySources:
                     resolved_doi = ap.get("doi")
                 except OpenAlexError:
                     resolved_title = aid
+        elif paper_id and paper_id.strip().lower().startswith("epmc:pmc"):
+            pmcid = paper_id.strip().split(":", 1)[1].upper()
+            u = f"https://europepmc.org/backend/ptpmcrender.fcgi?accid={pmcid}&blobtype=pdf"
+            candidates.append((u, {}, False))
+            candidates.append((u, {}, True))
 
         # 2. CrossRef resolution by DOI or title
         if resolved_doi or resolved_title:
@@ -747,7 +865,7 @@ class ExternalScholarlySources:
                 for u in cr["pdf_urls"]:
                     candidates.append((u, {}, bypass_proxy))
 
-        # 3. Canonical publisher PDF URLs (Nature / Springer / arXiv DOI / Elsevier API)
+        # 3. Canonical publisher PDF URLs (Nature / Springer / IEEE / ACL / arXiv / Elsevier)
         if resolved_doi:
             low_doi = resolved_doi.lower()
             if low_doi.startswith("10.1038/"):
@@ -759,6 +877,16 @@ class ExternalScholarlySources:
                 u = f"https://link.springer.com/content/pdf/{resolved_doi}.pdf"
                 if not any(c[0] == u for c in candidates):
                     candidates.append((u, {}, bypass_proxy))
+            elif low_doi.startswith("10.1109/"):
+                ieee_arnumber = await self.resolve_ieee_arnumber(resolved_doi)
+                if ieee_arnumber:
+                    u = f"https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber={ieee_arnumber}&ref="
+                    candidates.append((u, {}, bypass_proxy))
+            elif low_doi.startswith("10.18653/v1/"):
+                acl_id = resolved_doi.split("10.18653/v1/", 1)[1]
+                u = f"https://aclanthology.org/{acl_id}.pdf"
+                candidates.append((u, {}, False))
+                candidates.append((u, {}, True))
             elif "arxiv." in low_doi:
                 aid = low_doi.split("arxiv.", 1)[-1]
                 u = f"https://arxiv.org/pdf/{aid}.pdf"
@@ -773,6 +901,12 @@ class ExternalScholarlySources:
                     hdrs["X-ELS-Insttoken"] = self.institutional.elsevier_inst_token
                 u = f"{ELSEVIER_ARTICLE_DOI_URL}/{urllib.parse.quote(resolved_doi, safe='/')}"
                 candidates.append((u, hdrs, bypass_proxy))
+
+            # 4. Unpaywall legal OA PDF fallback (catches author preprints / institutional repos)
+            oa_pdf_url = await self.lookup_unpaywall_pdf(resolved_doi)
+            if oa_pdf_url and not any(c[0] == oa_pdf_url for c in candidates):
+                candidates.append((oa_pdf_url, {}, False))
+                candidates.append((oa_pdf_url, {}, True))
 
         timeout = httpx2.Timeout(connect=10.0, read=45.0, write=15.0, pool=10.0)
         for url, extra_hdrs, use_bypass in candidates:
@@ -822,6 +956,11 @@ class ExternalScholarlySources:
             "journal": resolved_journal,
             "saved_path": None,
             "size_bytes": 0,
+            "one_click_links": build_one_click_download_links(
+                doi=resolved_doi,
+                ieee_arnumber=ieee_arnumber,
+                oa_pdf_url=oa_pdf_url,
+            ),
             "institutional_access": build_institutional_access_hint(
                 doi=resolved_doi,
                 url=f"https://doi.org/{resolved_doi}" if resolved_doi else None,
@@ -849,6 +988,7 @@ __all__ = [
     "ExternalScholarlySources",
     "InstitutionalAccessConfig",
     "build_institutional_access_hint",
+    "build_one_click_download_links",
     "build_safe_pdf_filename",
     "extract_html_sections",
     "format_bibtex",
