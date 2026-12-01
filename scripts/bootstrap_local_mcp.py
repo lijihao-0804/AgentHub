@@ -304,17 +304,21 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                 conn_id = UUID(str(conn["id"]))
                 imported[spec.connection_name] = []
                 for tool in spec.tools:
-                    await service.import_tool(
-                        session,
-                        context=ctx,
-                        connection_id=conn_id,
-                        remote_tool_name=tool.remote_name,
-                        local_identity=tool.local_identity,
-                        effect=tool.effect,
-                        risk_level=tool.risk_level,
-                        approval_policy=tool.approval_policy,
-                        timeout_seconds=tool.timeout_seconds,
-                    )
+                    try:
+                        await service.import_tool(
+                            session,
+                            context=ctx,
+                            connection_id=conn_id,
+                            remote_tool_name=tool.remote_name,
+                            identity=tool.local_identity,
+                            effect=tool.effect,
+                            risk_level=tool.risk_level,
+                            approval_policy=tool.approval_policy,
+                            timeout_seconds=tool.timeout_seconds,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        if getattr(exc, "status_code", None) != 409:
+                            raise
                     imported[spec.connection_name].append(tool.local_identity)
 
             return {
