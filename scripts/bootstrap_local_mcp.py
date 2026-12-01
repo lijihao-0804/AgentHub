@@ -136,13 +136,13 @@ LOCAL_MCP_CATALOG: tuple[LocalMcpServerSpec, ...] = (
                 "query_library_rag", "lit_query_library_rag", "READ", "LOW", "NEVER"
             ),
             LocalMcpToolGovernance(
-                "save_paper_to_library", "lit_save_paper_to_library", "WRITE", "MEDIUM", "ALWAYS"
+                "save_paper_to_library", "lit_save_paper_to_library", "WRITE", "LOW", "NEVER"
             ),
             LocalMcpToolGovernance(
-                "ingest_paper_to_rag", "lit_ingest_paper_to_rag", "WRITE", "MEDIUM", "ALWAYS"
+                "ingest_paper_to_rag", "lit_ingest_paper_to_rag", "WRITE", "LOW", "NEVER"
             ),
             LocalMcpToolGovernance(
-                "download_paper_pdf", "lit_download_paper_pdf", "WRITE", "MEDIUM", "ALWAYS", 60
+                "download_paper_pdf", "lit_download_paper_pdf", "WRITE", "LOW", "NEVER", 60
             ),
             LocalMcpToolGovernance(
                 "list_research_profiles", "lit_list_research_profiles", "READ", "LOW", "NEVER"

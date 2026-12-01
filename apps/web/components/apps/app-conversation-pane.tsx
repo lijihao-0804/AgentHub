@@ -1,6 +1,7 @@
 "use client";
 
 import WorkspaceAccessNotice from "@/components/apps/workspace-access-notice";
+import InlineApprovalCard from "@/components/approvals/inline-approval-card";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
@@ -366,14 +367,13 @@ export default function AppConversationPane({
                       )}
                     </div>
                   )}
-                  {turn.status === "WAITING_APPROVAL" && (
-                    <div className="state-block state-inline">
-                      <p className="state-title">{t("appThread.conversation.waitingApproval")}</p>
-                      <p className="state-hint">{t("appThread.conversation.waitingApprovalHint")}</p>
-                      <Link className="button button-primary" href="/approvals">
-                        {t("appThread.conversation.openApprovals")}
-                      </Link>
-                    </div>
+                  {turn.status === "WAITING_APPROVAL" && turn.agent_run_id && (
+                    <InlineApprovalCard
+                      runId={turn.agent_run_id}
+                      onDecided={() => {
+                        turns.reload();
+                      }}
+                    />
                   )}
                   {turn.status === "NEEDS_ATTENTION" && (
                     <div className="state-block state-inline">
