@@ -47,6 +47,11 @@ from apps.literature_mcp.sources import (
     parse_arxiv_id,
     verify_single_citation,
 )
+from packages.knowledge.literature_library import (
+    ALLOWED_READING_STATUSES,
+    LiteratureLibraryStore,
+    ReadingStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +73,10 @@ FETCH_PAPER_SECTIONS = "fetch_paper_sections"
 VERIFY_CITATIONS = "verify_citations"
 GET_TOPIC_TREND = "get_topic_trend"
 SEARCH_EUROPEPMC = "search_europepmc"
+SAVE_PAPER_TO_LIBRARY = "save_paper_to_library"
+LIST_LIBRARY_PAPERS = "list_library_papers"
+INGEST_PAPER_TO_RAG = "ingest_paper_to_rag"
+QUERY_LIBRARY_RAG = "query_library_rag"
 
 SEARCH_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -199,6 +208,66 @@ EUROPEPMC_INPUT_SCHEMA: dict[str, Any] = {
         "year_from": {"type": "integer"},
         "year_to": {"type": "integer"},
         "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+    },
+    "required": ["query"],
+    "additionalProperties": False,
+}
+
+SAVE_LIBRARY_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "paper_id": {
+            "type": "string",
+            "description": "Verified paper ID ('openalex:W...' or 'arxiv:...').",
+        },
+        "workspace_id": {"type": "string", "default": "default"},
+        "collection": {"type": "string"},
+        "method_category": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "reading_status": {
+            "type": "string",
+            "enum": sorted(ALLOWED_READING_STATUSES),
+            "default": ReadingStatus.TO_READ.value,
+        },
+        "notes": {"type": "string"},
+        "fetch_sections": {"type": "boolean", "default": True},
+    },
+    "required": ["paper_id"],
+    "additionalProperties": False,
+}
+
+LIST_LIBRARY_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "workspace_id": {"type": "string", "default": "default"},
+        "collection": {"type": "string"},
+        "method_category": {"type": "string"},
+        "reading_status": {"type": "string", "enum": sorted(ALLOWED_READING_STATUSES)},
+        "tag": {"type": "string"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25},
+    },
+    "additionalProperties": False,
+}
+
+INGEST_RAG_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "paper_id": {"type": "string"},
+        "workspace_id": {"type": "string", "default": "default"},
+    },
+    "required": ["paper_id"],
+    "additionalProperties": False,
+}
+
+QUERY_RAG_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS},
+        "workspace_id": {"type": "string", "default": "default"},
+        "collection": {"type": "string"},
+        "method_category": {"type": "string"},
+        "reading_status": {"type": "string", "enum": sorted(ALLOWED_READING_STATUSES)},
+        "top_k": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
     },
     "required": ["query"],
     "additionalProperties": False,
@@ -344,6 +413,12 @@ READ_ONLY = mcp_types.ToolAnnotations(
     idempotentHint=True,
     openWorldHint=True,
 )
+GOVERNED_WRITE = mcp_types.ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+)
 
 TOOLS: tuple[mcp_types.Tool, ...] = (
     mcp_types.Tool(
@@ -457,6 +532,48 @@ TOOLS: tuple[mcp_types.Tool, ...] = (
         outputSchema=SEARCH_OUTPUT_SCHEMA,
         annotations=READ_ONLY,
     ),
+    mcp_types.Tool(
+        name=SAVE_PAPER_TO_LIBRARY,
+        title="Save paper to library",
+        description=(
+            "Save and auto-classify a verified paper into the workspace Zotero-style literature "
+            "library with collection, method category, tags, reading_status, notes, and optional "
+            "full-text sections. WRITE tool governed by approval policy."
+        ),
+        inputSchema=SAVE_LIBRARY_INPUT_SCHEMA,
+        annotations=GOVERNED_WRITE,
+    ),
+    mcp_types.Tool(
+        name=LIST_LIBRARY_PAPERS,
+        title="List library papers",
+        description=(
+            "List and filter saved papers in the workspace literature library by collection, "
+            "method_category, reading_status, or tag."
+        ),
+        inputSchema=LIST_LIBRARY_INPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
+    mcp_types.Tool(
+        name=INGEST_PAPER_TO_RAG,
+        title="Ingest paper to RAG",
+        description=(
+            "Slice a saved paper (metadata, abstract, researcher notes, and full-text sections) "
+            "into section-grounded RAG chunks with [paper_id | Section] locators for cross-paper "
+            "PaperQA2-style retrieval. WRITE tool governed by approval policy."
+        ),
+        inputSchema=INGEST_RAG_INPUT_SCHEMA,
+        annotations=GOVERNED_WRITE,
+    ),
+    mcp_types.Tool(
+        name=QUERY_LIBRARY_RAG,
+        title="Query library RAG",
+        description=(
+            "Search across RAG-indexed papers in the workspace library and return ranked "
+            "section-level evidence snippets with exact [paper_id | Section] citations."
+        ),
+        inputSchema=QUERY_RAG_INPUT_SCHEMA,
+        annotations=READ_ONLY,
+    ),
 )
 
 
@@ -464,8 +581,9 @@ def build_server(
     client: Any,
     *,
     external_sources: ExternalScholarlySources | None = None,
+    library_store: LiteratureLibraryStore | None = None,
 ) -> Server[Any]:
-    """Wire all 10 READ tools onto a low-level MCP server."""
+    """Wire all 14 READ/WRITE literature tools onto a low-level MCP server."""
 
     sources = external_sources or (
         client
@@ -477,6 +595,9 @@ def build_server(
     )
     inst_cfg: InstitutionalAccessConfig = getattr(
         sources, "institutional", InstitutionalAccessConfig.from_env()
+    )
+    library = library_store or LiteratureLibraryStore(
+        os.environ.get("LITERATURE_MCP_LIBRARY_DB", ":memory:")
     )
 
     async def on_list_tools(
@@ -519,6 +640,18 @@ def build_server(
             elif params.name == SEARCH_EUROPEPMC:
                 _reject_unknown(arguments, EUROPEPMC_INPUT_SCHEMA)
                 payload = await _search_europepmc(sources, arguments)
+            elif params.name == SAVE_PAPER_TO_LIBRARY:
+                _reject_unknown(arguments, SAVE_LIBRARY_INPUT_SCHEMA)
+                payload = await _save_to_library(client, sources, inst_cfg, library, arguments)
+            elif params.name == LIST_LIBRARY_PAPERS:
+                _reject_unknown(arguments, LIST_LIBRARY_INPUT_SCHEMA)
+                payload = _list_library(library, arguments)
+            elif params.name == INGEST_PAPER_TO_RAG:
+                _reject_unknown(arguments, INGEST_RAG_INPUT_SCHEMA)
+                payload = _ingest_to_rag(library, arguments)
+            elif params.name == QUERY_LIBRARY_RAG:
+                _reject_unknown(arguments, QUERY_RAG_INPUT_SCHEMA)
+                payload = _query_library_rag(library, arguments)
             else:
                 return _tool_error(f"Unknown tool: {params.name}")
         except OpenAlexError as exc:
@@ -829,6 +962,94 @@ async def _search_europepmc(sources: Any, arguments: dict[str, Any]) -> dict[str
     }
 
 
+async def _save_to_library(
+    client: Any,
+    sources: Any,
+    inst_cfg: InstitutionalAccessConfig,
+    library: LiteratureLibraryStore,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    paper_id = arguments.get("paper_id")
+    if not isinstance(paper_id, str) or not paper_id.strip():
+        raise OpenAlexError("paper_id is required and must be a string.")
+    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    record = await _resolve_any_paper(client, sources, paper_id.strip())
+    sections: list[dict[str, str]] = []
+    if arguments.get("fetch_sections", True):
+        sec_res = await _fetch_sections(
+            client, sources, inst_cfg, {"paper_id": record["paper_id"]}
+        )
+        sections = list(sec_res.get("sections") or [])
+    try:
+        saved = library.save_paper(
+            workspace_id=ws,
+            paper=record,
+            collection=arguments.get("collection"),
+            method_category=arguments.get("method_category"),
+            tags=arguments.get("tags"),
+            reading_status=str(arguments.get("reading_status") or ReadingStatus.TO_READ.value),
+            notes=str(arguments.get("notes") or ""),
+            sections=sections,
+        )
+    except ValueError as exc:
+        raise OpenAlexError(str(exc)) from None
+    return {"status": "SAVED", "paper": saved.to_dict()}
+
+
+def _list_library(library: LiteratureLibraryStore, arguments: dict[str, Any]) -> dict[str, Any]:
+    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    limit = _optional_int(arguments.get("limit"), "limit") or 25
+    items = library.list_papers(
+        workspace_id=ws,
+        collection=arguments.get("collection"),
+        method_category=arguments.get("method_category"),
+        reading_status=arguments.get("reading_status"),
+        tag=arguments.get("tag"),
+        limit=limit,
+    )
+    return {
+        "workspace_id": ws,
+        "total": len(items),
+        "papers": [i.to_dict() for i in items],
+    }
+
+
+def _ingest_to_rag(library: LiteratureLibraryStore, arguments: dict[str, Any]) -> dict[str, Any]:
+    paper_id = arguments.get("paper_id")
+    if not isinstance(paper_id, str) or not paper_id.strip():
+        raise OpenAlexError("paper_id is required and must be a string.")
+    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    try:
+        res = library.index_paper_chunks(workspace_id=ws, paper_id=paper_id.strip())
+    except ValueError as exc:
+        raise OpenAlexError(str(exc)) from None
+    return {"status": "INDEXED", "workspace_id": ws, **res}
+
+
+def _query_library_rag(
+    library: LiteratureLibraryStore, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    query = arguments.get("query")
+    if not isinstance(query, str) or not query.strip():
+        raise OpenAlexError("query is required and must be a non-empty string.")
+    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    top_k = _optional_int(arguments.get("top_k"), "top_k") or 5
+    hits = library.query_rag(
+        workspace_id=ws,
+        query=query.strip(),
+        collection=arguments.get("collection"),
+        method_category=arguments.get("method_category"),
+        reading_status=arguments.get("reading_status"),
+        top_k=top_k,
+    )
+    return {
+        "workspace_id": ws,
+        "query": query.strip(),
+        "total_hits": len(hits),
+        "evidence": hits,
+    }
+
+
 def _optional_int(value: Any, field: str) -> int | None:
     if value is None:
         return None
@@ -867,6 +1088,23 @@ def _summary(tool_name: str, payload: dict[str, Any]) -> str:
             f"Trend across {len(payload['yearly_counts'])} year(s) for {payload['query']!r} "
             f"with {len(payload['representative_papers'])} representative paper(s)."
         )
+    if tool_name == SAVE_PAPER_TO_LIBRARY:
+        p = payload["paper"]
+        return (
+            f"Saved {p['paper_id']} into collection={p['collection']!r} "
+            f"(method={p['method_category']!r}, status={p['reading_status']!r})."
+        )
+    if tool_name == LIST_LIBRARY_PAPERS:
+        return f"Returned {payload['total']} paper(s) from workspace library."
+    if tool_name == INGEST_PAPER_TO_RAG:
+        return (
+            f"Indexed {payload['chunks_indexed']} RAG section chunk(s) for {payload['paper_id']}."
+        )
+    if tool_name == QUERY_LIBRARY_RAG:
+        return (
+            f"Retrieved {payload['total_hits']} grounded section snippet(s) for "
+            f"{payload['query']!r}."
+        )
     return "Literature tool completed."
 
 
@@ -882,6 +1120,7 @@ def create_app(
     base_url: str | None = None,
     path: str | None = None,
     client: Any | None = None,
+    library_store: LiteratureLibraryStore | None = None,
 ) -> Any:
     """Build the Starlette app serving this server over Streamable HTTP."""
 
@@ -894,7 +1133,7 @@ def create_app(
             base_url=base_url or _env_base_url(),
         )
     )
-    return build_server(active_client).streamable_http_app(
+    return build_server(active_client, library_store=library_store).streamable_http_app(
         streamable_http_path=path or DEFAULT_PATH,
         host=host or _env_host(),
     )

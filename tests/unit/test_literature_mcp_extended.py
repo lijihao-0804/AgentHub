@@ -129,7 +129,7 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
         )
         discovered = await adapter.discover_tools(target, None)
         names = {t.name for t in discovered.tools}
-        assert len(names) == 10
+        assert len(names) == 14
         validate_agent_tool_isolation("research", [f"lit_{n}" for n in names])
 
         # 1. search_arxiv
@@ -240,3 +240,155 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
         )
         assert r_epmc.status == McpCallStatus.OK
         assert r_epmc.data["structured_content"]["papers"][0]["paper_id"] == "epmc:PMC11023456"
+
+        # 7. Governed library save -> list -> RAG ingest -> section-grounded query
+        r_save = await adapter.call_tool(
+            target,
+            None,
+            tool_name="save_paper_to_library",
+            arguments={
+                "paper_id": "arxiv:2406.12045",
+                "workspace_id": "ws-nju-1",
+                "reading_status": "reading",
+                "notes": "Key pass^k benchmark for agent reliability.",
+            },
+            timeout_seconds=10.0,
+            max_result_bytes=65536,
+        )
+        assert r_save.status == McpCallStatus.OK
+        saved = r_save.data["structured_content"]["paper"]
+        assert saved["collection"] == "agent-evaluation"
+        assert saved["reading_status"] == "reading"
+        assert saved["sections_count"] >= 2
+
+        # Workspace isolation: another workspace sees 0 papers
+        r_other = await adapter.call_tool(
+            target,
+            None,
+            tool_name="list_library_papers",
+            arguments={"workspace_id": "ws-other"},
+            timeout_seconds=10.0,
+            max_result_bytes=65536,
+        )
+        assert r_other.data["structured_content"]["total"] == 0
+
+        r_ing = await adapter.call_tool(
+            target,
+            None,
+            tool_name="ingest_paper_to_rag",
+            arguments={"paper_id": "arxiv:2406.12045", "workspace_id": "ws-nju-1"},
+            timeout_seconds=10.0,
+            max_result_bytes=65536,
+        )
+        assert r_ing.status == McpCallStatus.OK
+        assert r_ing.data["structured_content"]["chunks_indexed"] >= 4
+
+        r_rag = await adapter.call_tool(
+            target,
+            None,
+            tool_name="query_library_rag",
+            arguments={
+                "query": "pass^8 retail reliability",
+                "workspace_id": "ws-nju-1",
+                "collection": "agent-evaluation",
+                "top_k": 3,
+            },
+            timeout_seconds=10.0,
+            max_result_bytes=65536,
+        )
+        assert r_rag.status == McpCallStatus.OK
+        hits = r_rag.data["structured_content"]["evidence"]
+        assert len(hits) >= 1
+        assert hits[0]["locator"].startswith("[arxiv:2406.12045 |")
+
+
+@pytest.mark.asyncio
+async def test_governed_knowledge_base_bridge_enforces_rbac_and_structural_chunking() -> None:
+    from types import SimpleNamespace
+
+    from packages.core.errors.exceptions import AgentHubError
+    from packages.core.execution_context.models import (
+        OrganizationContext,
+        PrincipalContext,
+        WorkspaceExecutionContext,
+    )
+    from packages.knowledge.chunking_policy import ChunkingStrategy
+    from packages.knowledge.literature_library import (
+        LiteratureLibraryStore,
+        ingest_saved_paper_into_knowledge_base,
+    )
+
+    ws_id = uuid4()
+    kb_id = uuid4()
+    lib = LiteratureLibraryStore(":memory:")
+    lib.save_paper(
+        workspace_id=str(ws_id),
+        paper={
+            "paper_id": "arxiv:2406.12045",
+            "title": "Tau-bench",
+            "authors": ["Shunyu Yao"],
+            "year": 2024,
+            "abstract": "Evaluates agent reliability.",
+        },
+        sections=[{"heading": "Experiments", "text": "pass^8 drops below 25%."}],
+    )
+
+    # 1. Missing knowledge_create permission -> rejected by KnowledgeService RBAC
+    readonly_ctx = WorkspaceExecutionContext(
+        organization=OrganizationContext(
+            principal=PrincipalContext(request_id="r1", trace_id="t1", user_id=str(uuid4())),
+            organization_id=str(uuid4()),
+            org_role="MEMBER",
+        ),
+        workspace_id=str(ws_id),
+        workspace_role="VIEWER",
+        permissions=frozenset({"knowledge_read"}),
+    )
+    with pytest.raises(AgentHubError):
+        await ingest_saved_paper_into_knowledge_base(
+            session=None,
+            context=readonly_ctx,
+            knowledge_base_id=kb_id,
+            library=lib,
+            paper_id="arxiv:2406.12045",
+            blob_store=None,  # type: ignore[arg-type]
+            queue=None,  # type: ignore[arg-type]
+        )
+
+    # 2. Authorized context -> delegates to KnowledgeService with ChunkingStrategy.STRUCTURAL
+    captured: dict[str, object] = {}
+
+    class _FakeKnowledgeService:
+        async def upload_document(self, _session, **kwargs):
+            captured["filename"] = kwargs["filename"]
+            captured["media_type"] = kwargs["media_type"]
+            captured["chunking_strategy"] = kwargs["chunking_strategy"]
+            body = b"".join([c async for c in kwargs["chunks"]])
+            captured["markdown"] = body.decode("utf-8")
+            return (
+                SimpleNamespace(id=uuid4()),
+                SimpleNamespace(id=uuid4()),
+                SimpleNamespace(id=uuid4()),
+            )
+
+    writer_ctx = WorkspaceExecutionContext(
+        organization=readonly_ctx.organization,
+        workspace_id=str(ws_id),
+        workspace_role="EDITOR",
+        permissions=frozenset({"knowledge_create", "knowledge_edit", "knowledge_read"}),
+    )
+    res = await ingest_saved_paper_into_knowledge_base(
+        session=None,
+        context=writer_ctx,
+        knowledge_base_id=kb_id,
+        library=lib,
+        paper_id="arxiv:2406.12045",
+        blob_store=None,  # type: ignore[arg-type]
+        queue=None,  # type: ignore[arg-type]
+        knowledge_service=_FakeKnowledgeService(),  # type: ignore[arg-type]
+    )
+    assert captured["media_type"] == "text/markdown"
+    assert captured["chunking_strategy"] == ChunkingStrategy.STRUCTURAL
+    assert "## Experiments" in str(captured["markdown"])
+    assert res["chunks_indexed"] >= 3
+    assert res["rag_knowledge_base_id"] == str(kb_id)
