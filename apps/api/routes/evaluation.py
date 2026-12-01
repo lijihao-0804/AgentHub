@@ -47,7 +47,12 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.ablation import EvaluationAblationService
 from packages.evaluation.evidence_view import EvaluationEvidenceViewService
+from packages.evaluation.evolution import TrajectoryOutcome, attribute_failure_layer
 from packages.evaluation.experiments import ExperimentService
+from packages.evaluation.failure_attribution import (
+    FailureAttributionRecord,
+    build_evolution_report,
+)
 from packages.evaluation.judge import FrozenJudgeEnsemble, FrozenJudgeProfile, freeze_judge_profile
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.model_config import EvaluationModelConfigService
@@ -834,6 +839,57 @@ async def get_experiment_run_failure_taxonomy(
     return await EvaluationStatisticsService().failure_taxonomy(
         session, context=context, run_id=run_id
     )
+
+
+@router.get("/experiment-runs/{run_id}/evolution-proposals", response_model=dict[str, Any])
+async def get_experiment_run_evolution_proposals(
+    workspace_id: UUID,
+    run_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    """Derive four-layer evolution proposals from a run's persisted failure taxonomy."""
+    del workspace_id
+    taxonomy = await EvaluationStatisticsService().failure_taxonomy(
+        session, context=context, run_id=run_id
+    )
+    records: list[FailureAttributionRecord] = []
+    for item in taxonomy.get("cases", []):
+        case_key = str(item.get("case_key") or item.get("case_id") or "")
+        labels = item.get("labels") or []
+        passed = item.get("task_success") is True and not labels
+        if passed:
+            records.append(
+                FailureAttributionRecord(
+                    case_key=case_key,
+                    passed=True,
+                    source="NONE",
+                    error_category=None,
+                    first_error_step_index=None,
+                    target_layer=None,
+                )
+            )
+            continue
+        code = str(labels[0].get("code")) if labels else "SILENT_FAILURE"
+        step_idx = labels[0].get("step_index") if labels else None
+        outcome = TrajectoryOutcome(
+            case_id=case_key,
+            passed=False,
+            failure_category=code,
+            tool_error_code=code if "TOOL" in code or "BUDGET" in code else None,
+        )
+        records.append(
+            FailureAttributionRecord(
+                case_key=case_key,
+                passed=False,
+                source="RULE",
+                error_category=code,
+                first_error_step_index=step_idx if isinstance(step_idx, int) else None,
+                target_layer=attribute_failure_layer(outcome),
+                direct_error=str(labels[0].get("description") or code) if labels else code,
+            )
+        )
+    return build_evolution_report(records)
 
 
 @router.post(
