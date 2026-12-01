@@ -451,6 +451,26 @@ class ModelGatewayJudgeClient:
                 )
         return response.content
 
+    async def complete_non_thinking(self, *, system_prompt: str, user_prompt: str) -> str:
+        """Retry completion explicitly in NON_THINKING mode when thinking output was unparseable."""
+        from packages.evaluation.model_config import apply_task_policy
+        from packages.model_gateway.contracts import AliyunDeepSeekRequestMode
+
+        request = ModelRequest(
+            messages=(
+                ModelMessage(role="system", content=system_prompt),
+                ModelMessage(role="user", content=user_prompt),
+            ),
+            required_capabilities=CapabilityRequirements(),
+            request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
+        )
+        if self.plan is not None:
+            effective_plan, _ = apply_task_policy(self.plan, self.task_policy)
+            response = await self.gateway.generate_resolved(self.context, effective_plan, request)
+        else:
+            response = await self.gateway.generate(self.context, self.model_profile_id, request)
+        return response.content
+
 
 @dataclass(frozen=True, slots=True)
 class JudgeRequest:
@@ -519,14 +539,25 @@ class AnswerQualityJudge:
 
     async def judge(self, request: JudgeRequest) -> dict[str, Any]:
         """Return the verdict payload to embed under ``JUDGE_OBSERVATION_KEY``."""
+        sys_p = self.system_prompt()
+        usr_p = self.user_prompt(request)
         try:
-            raw = await self.client.complete(
-                system_prompt=self.system_prompt(),
-                user_prompt=self.user_prompt(request),
-            )
+            raw = await self.client.complete(system_prompt=sys_p, user_prompt=usr_p)
         except Exception:  # noqa: BLE001 - a judge outage must not fail the case
             return self._verdict(JudgeVerdictStatus.FAILED, reason="judge_call_failed")
-        return self.verdict_from_raw(raw)
+        verdict = self.verdict_from_raw(raw)
+        if (
+            verdict.get("status") == JudgeVerdictStatus.UNPARSEABLE
+            and hasattr(self.client, "complete_non_thinking")
+        ):
+            try:
+                raw_retry = await self.client.complete_non_thinking(
+                    system_prompt=sys_p, user_prompt=usr_p
+                )
+                return self.verdict_from_raw(raw_retry)
+            except Exception:  # noqa: BLE001
+                return verdict
+        return verdict
 
     def verdict_from_raw(self, raw: str) -> dict[str, Any]:
         parsed = _parse_json_object(raw)
