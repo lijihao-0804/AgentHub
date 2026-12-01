@@ -24,6 +24,7 @@ from packages.control_plane.models import (
     Workspace,
     WorkspaceMembership,
 )
+from packages.control_plane.rbac import WORKSPACE_ADMIN, WORKSPACE_READ
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import (
@@ -278,7 +279,7 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                 workspace_id=str(workspace_id),
                 workspace_role="ADMIN",
                 permissions=frozenset(
-                    {"workspace_admin", "workspace_read", "tool_create", "tool_edit"}
+                    {WORKSPACE_ADMIN, WORKSPACE_READ, "tool_create", "tool_edit"}
                 ),
             )
 
