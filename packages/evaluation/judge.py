@@ -398,7 +398,12 @@ class ModelGatewayJudgeClient:
             self.model_profile_id = plan_or_profile_id
 
     async def complete(self, *, system_prompt: str, user_prompt: str) -> str:
-        from packages.evaluation.model_config import apply_task_policy
+        from packages.evaluation.model_config import (
+            apply_task_policy,
+            generate_with_non_thinking_fallback,
+        )
+        from packages.model_gateway.contracts import AliyunDeepSeekRequestMode
+        from packages.model_gateway.errors import EmptyModelResponseError
 
         if self.plan is not None:
             effective_plan, request_mode = apply_task_policy(self.plan, self.task_policy)
@@ -410,7 +415,8 @@ class ModelGatewayJudgeClient:
                 required_capabilities=CapabilityRequirements(),
                 request_mode=request_mode,
             )
-            response = await self.gateway.generate_resolved(
+            response = await generate_with_non_thinking_fallback(
+                self.gateway,
                 self.context,
                 effective_plan,
                 request,
@@ -424,11 +430,25 @@ class ModelGatewayJudgeClient:
                 required_capabilities=CapabilityRequirements(),
                 request_mode=self.task_policy.request_mode,
             )
-            response = await self.gateway.generate(
-                self.context,
-                self.model_profile_id,
-                request,
-            )
+            try:
+                response = await self.gateway.generate(
+                    self.context,
+                    self.model_profile_id,
+                    request,
+                )
+            except EmptyModelResponseError:
+                if request.request_mode == AliyunDeepSeekRequestMode.NON_THINKING:
+                    raise
+                fallback_req = ModelRequest(
+                    messages=request.messages,
+                    required_capabilities=request.required_capabilities,
+                    request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
+                )
+                response = await self.gateway.generate(
+                    self.context,
+                    self.model_profile_id,
+                    fallback_req,
+                )
         return response.content
 
 
