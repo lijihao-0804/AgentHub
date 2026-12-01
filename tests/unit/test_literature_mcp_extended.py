@@ -129,6 +129,27 @@ def test_pure_literature_utilities_and_institutional_access() -> None:
     acl_links = build_one_click_download_links(doi="10.18653/v1/N19-1423")
     assert any("aclanthology.org/N19-1423.pdf" in item["url"] for item in acl_links)
 
+    biorxiv_links = build_one_click_download_links(doi="10.1101/2024.01.01.123456")
+    assert any("biorxiv.org/content/" in item["url"] for item in biorxiv_links)
+
+    or_links = build_one_click_download_links(
+        doi=None, paper_url="https://openreview.net/forum?id=AbCdEf123"
+    )
+    assert or_links[0]["url"] == "https://openreview.net/pdf?id=AbCdEf123"
+
+    from packages.knowledge.literature_library import classify_paper_taxonomy
+
+    mat = classify_paper_taxonomy(
+        {
+            "title": "Stable anode-free sodium batteries enabled by controlled oligomerization",
+            "venue": "Nature Energy",
+            "year": 2026,
+        },
+        research_profile="materials_energy",
+    )
+    assert mat["collection"] == "battery-energy-storage"
+    assert mat["method_category"] == "experimental"
+
 
 @pytest.mark.asyncio
 async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
@@ -144,7 +165,7 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
         )
         discovered = await adapter.discover_tools(target, None)
         names = {t.name for t in discovered.tools}
-        assert len(names) == 15
+        assert len(names) == 16
         validate_agent_tool_isolation("research", [f"lit_{n}" for n in names])
 
         # 1. search_arxiv

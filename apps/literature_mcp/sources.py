@@ -477,8 +477,34 @@ def build_one_click_download_links(
             links.append(
                 {"label": "ACL Anthology PDF", "url": f"https://aclanthology.org/{acl_id}.pdf"}
             )
+        elif low.startswith("10.1101/"):
+            links.append(
+                {
+                    "label": "bioRxiv Direct PDF",
+                    "url": f"https://www.biorxiv.org/content/{doi}v1.full.pdf",
+                }
+            )
+            links.append(
+                {
+                    "label": "medRxiv Direct PDF",
+                    "url": f"https://www.medrxiv.org/content/{doi}v1.full.pdf",
+                }
+            )
+        elif low.startswith("10.1039/"):
+            links.append(
+                {"label": "RSC Article Page (CARSI / VPN)", "url": f"https://doi.org/{doi}"}
+            )
+        elif low.startswith("10.26434/"):
+            links.append(
+                {"label": "ChemRxiv Preprint Page", "url": f"https://doi.org/{doi}"}
+            )
         links.append({"label": "DOI Landing Page (CARSI / VPN)", "url": f"https://doi.org/{doi}"})
-    elif paper_url:
+    if paper_url and "openreview.net/forum?id=" in paper_url:
+        or_id = paper_url.split("openreview.net/forum?id=", 1)[1].split("&", 1)[0]
+        links.insert(
+            0, {"label": "OpenReview Direct PDF", "url": f"https://openreview.net/pdf?id={or_id}"}
+        )
+    elif not doi and paper_url:
         links.append({"label": "Paper Landing Page", "url": paper_url})
     return links
 
@@ -865,6 +891,26 @@ class ExternalScholarlySources:
             u = f"https://europepmc.org/backend/ptpmcrender.fcgi?accid={pmcid}&blobtype=pdf"
             candidates.append((u, {}, False))
             candidates.append((u, {}, True))
+        elif paper_id and "openreview.net/forum?id=" in paper_id:
+            or_id = paper_id.split("openreview.net/forum?id=", 1)[1].split("&", 1)[0]
+            u = f"https://openreview.net/pdf?id={or_id}"
+            candidates.append((u, {}, False))
+            candidates.append((u, {}, True))
+        elif paper_id and paper_id.strip().lower().startswith("openreview:"):
+            or_id = paper_id.strip().split(":", 1)[1]
+            u = f"https://openreview.net/pdf?id={or_id}"
+            candidates.append((u, {}, False))
+            candidates.append((u, {}, True))
+        elif paper_id and (
+            "proceedings.mlr.press/" in paper_id
+            or "openaccess.thecvf.com/" in paper_id
+            or "proceedings.neurips.cc/" in paper_id
+        ):
+            u = paper_id.strip()
+            if u.endswith(".html"):
+                u = u[:-5] + ".pdf"
+            candidates.append((u, {}, False))
+            candidates.append((u, {}, True))
 
         # 2. CrossRef resolution by DOI or title
         if resolved_doi or resolved_title:
@@ -899,6 +945,11 @@ class ExternalScholarlySources:
                 u = f"https://aclanthology.org/{acl_id}.pdf"
                 candidates.append((u, {}, False))
                 candidates.append((u, {}, True))
+            elif low_doi.startswith("10.1101/"):
+                for host in ("www.biorxiv.org", "www.medrxiv.org"):
+                    u = f"https://{host}/content/{resolved_doi}v1.full.pdf"
+                    candidates.append((u, {}, False))
+                    candidates.append((u, {}, True))
             elif "arxiv." in low_doi:
                 aid = low_doi.split("arxiv.", 1)[-1]
                 u = f"https://arxiv.org/pdf/{aid}.pdf"

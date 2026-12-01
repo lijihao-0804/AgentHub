@@ -39,6 +39,7 @@ from apps.literature_mcp.openalex import (
     normalize_search_result,
     parse_paper_id,
 )
+from apps.literature_mcp.profiles import list_research_profiles
 from apps.literature_mcp.sources import (
     ExternalScholarlySources,
     InstitutionalAccessConfig,
@@ -78,6 +79,7 @@ LIST_LIBRARY_PAPERS = "list_library_papers"
 INGEST_PAPER_TO_RAG = "ingest_paper_to_rag"
 QUERY_LIBRARY_RAG = "query_library_rag"
 DOWNLOAD_PAPER_PDF = "download_paper_pdf"
+LIST_RESEARCH_PROFILES = "list_research_profiles"
 
 SEARCH_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -232,6 +234,10 @@ SAVE_LIBRARY_INPUT_SCHEMA: dict[str, Any] = {
         },
         "notes": {"type": "string"},
         "fetch_sections": {"type": "boolean", "default": True},
+        "research_profile": {
+            "type": "string",
+            "enum": ["general", "cs_ai", "materials_energy", "biomed", "physics_math"],
+        },
     },
     "required": ["paper_id"],
     "additionalProperties": False,
@@ -605,6 +611,16 @@ TOOLS: tuple[mcp_types.Tool, ...] = (
         inputSchema=DOWNLOAD_PDF_INPUT_SCHEMA,
         annotations=GOVERNED_WRITE,
     ),
+    mcp_types.Tool(
+        name=LIST_RESEARCH_PROFILES,
+        title="List research profiles",
+        description=(
+            "List supported discipline research source profiles (cs_ai, materials_energy, biomed, "
+            "physics_math, general) with preferred journals and source priorities."
+        ),
+        inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+        annotations=READ_ONLY,
+    ),
 )
 
 
@@ -686,6 +702,9 @@ def build_server(
             elif params.name == DOWNLOAD_PAPER_PDF:
                 _reject_unknown(arguments, DOWNLOAD_PDF_INPUT_SCHEMA)
                 payload = await _download_pdf(client, sources, arguments)
+            elif params.name == LIST_RESEARCH_PROFILES:
+                _reject_unknown(arguments, {"properties": {}})
+                payload = {"profiles": list_research_profiles()}
             else:
                 return _tool_error(f"Unknown tool: {params.name}")
         except OpenAlexError as exc:
@@ -1024,6 +1043,7 @@ async def _save_to_library(
             reading_status=str(arguments.get("reading_status") or ReadingStatus.TO_READ.value),
             notes=str(arguments.get("notes") or ""),
             sections=sections,
+            research_profile=arguments.get("research_profile"),
         )
     except ValueError as exc:
         raise OpenAlexError(str(exc)) from None

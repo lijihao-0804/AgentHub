@@ -66,8 +66,14 @@ _TAXONOMY_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-def classify_paper_taxonomy(paper: Mapping[str, Any]) -> dict[str, Any]:
+def classify_paper_taxonomy(
+    paper: Mapping[str, Any],
+    *,
+    research_profile: str | None = None,
+) -> dict[str, Any]:
     """Deterministically suggest Zotero-style collection, method category, and tags."""
+
+    from apps.literature_mcp.profiles import RESEARCH_SOURCE_PROFILES, get_research_profile
 
     haystack = " ".join(
         [
@@ -77,11 +83,22 @@ def classify_paper_taxonomy(paper: Mapping[str, Any]) -> dict[str, Any]:
         ]
     ).lower()
 
+    ordered_rules: list[tuple[str, str, tuple[str, ...]]] = []
+    if research_profile:
+        ordered_rules.extend(get_research_profile(research_profile).taxonomy_rules)
+    for prof in RESEARCH_SOURCE_PROFILES.values():
+        for rule in prof.taxonomy_rules:
+            if rule not in ordered_rules:
+                ordered_rules.append(rule)
+    for rule in _TAXONOMY_RULES:
+        if rule not in ordered_rules:
+            ordered_rules.append(rule)
+
     collection = "general"
     method_category = "other"
     tags: list[str] = []
 
-    for coll, mcat, keywords in _TAXONOMY_RULES:
+    for coll, mcat, keywords in ordered_rules:
         hits = [kw for kw in keywords if kw in haystack]
         if hits:
             if collection == "general":
@@ -246,6 +263,7 @@ class LiteratureLibraryStore:
         reading_status: str = ReadingStatus.TO_READ.value,
         notes: str = "",
         sections: Sequence[Mapping[str, str]] | None = None,
+        research_profile: str | None = None,
     ) -> SavedPaperRecord:
         if reading_status not in ALLOWED_READING_STATUSES:
             raise ValueError(
@@ -256,7 +274,7 @@ class LiteratureLibraryStore:
         if not paper_id or not title:
             raise ValueError("paper_id and title are required to save a paper.")
 
-        inferred = classify_paper_taxonomy(paper)
+        inferred = classify_paper_taxonomy(paper, research_profile=research_profile)
         final_collection = (collection or "").strip() or inferred["collection"]
         final_method = (method_category or "").strip() or inferred["method_category"]
         final_tags = sorted(

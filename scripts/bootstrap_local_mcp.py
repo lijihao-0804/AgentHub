@@ -143,6 +143,9 @@ LOCAL_MCP_CATALOG: tuple[LocalMcpServerSpec, ...] = (
             LocalMcpToolGovernance(
                 "download_paper_pdf", "lit_download_paper_pdf", "WRITE", "MEDIUM", "ALWAYS", 60
             ),
+            LocalMcpToolGovernance(
+                "list_research_profiles", "lit_list_research_profiles", "READ", "LOW", "NEVER"
+            ),
         ),
     ),
 )
