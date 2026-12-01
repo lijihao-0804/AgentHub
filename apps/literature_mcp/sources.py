@@ -422,6 +422,7 @@ class ExternalScholarlySources:
         *,
         params: Mapping[str, str] | None = None,
         extra_headers: Mapping[str, str] | None = None,
+        trust_env: bool = True,
     ) -> bytes:
         timeout = httpx2.Timeout(
             connect=CONNECT_TIMEOUT_SECONDS,
@@ -435,6 +436,7 @@ class ExternalScholarlySources:
                 timeout=timeout,
                 headers=headers,
                 follow_redirects=True,
+                trust_env=trust_env,
             ) as client:
                 resp = await client.get(url, params=dict(params or {}))
         except httpx2.TimeoutException:
@@ -563,11 +565,16 @@ class ExternalScholarlySources:
         }
         if self.institutional.elsevier_inst_token:
             headers["X-ELS-Insttoken"] = self.institutional.elsevier_inst_token
+        bypass_proxy = (
+            os.environ.get("LITERATURE_MCP_ELSEVIER_BYPASS_PROXY", "true").strip().lower()
+            not in ("0", "false", "no")
+        )
         try:
             raw = await self._get_bytes(
                 f"{ELSEVIER_ARTICLE_DOI_URL}/{urllib.parse.quote(clean_doi, safe='/')}",
                 params={"view": "FULL"},
                 extra_headers=headers,
+                trust_env=not bypass_proxy,
             )
             payload = json.loads(raw.decode("utf-8"))
         except (OpenAlexError, ValueError):
@@ -586,6 +593,8 @@ class ExternalScholarlySources:
             }
         filters = [s.strip().lower() for s in (requested_sections or ()) if s.strip()]
         chunks = [p.strip() for p in re.split(r"\n{2,}", original) if len(p.strip()) >= 40]
+        if len(chunks) <= 1 and len(original) > 1800:
+            chunks = [original[i : i + 1800] for i in range(0, min(len(original), 14400), 1800)]
         sections: list[dict[str, str]] = []
         for idx, chunk in enumerate(chunks[:8], start=1):
             heading = f"Section {idx}"
