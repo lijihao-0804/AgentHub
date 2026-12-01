@@ -27,6 +27,12 @@ from packages.evaluation.evolution import (
     attribute_failure_layer,
     build_evolution_proposals,
 )
+from packages.evaluation.model_config import (
+    EvaluationTaskKind,
+    EvaluationTaskPolicy,
+    apply_task_policy,
+    resolve_task_policy,
+)
 from packages.evaluation.taxonomy import classify_failure
 from packages.model_gateway.contracts import (
     CapabilityRequirements,
@@ -93,10 +99,14 @@ class HybridFailureAttributor:
         gateway: ModelGateway | None = None,
         context: WorkspaceExecutionContext | None = None,
         model_plan: ResolvedModelExecutionPlan | None = None,
+        task_policy: EvaluationTaskPolicy | None = None,
     ) -> None:
         self.gateway = gateway
         self.context = context
         self.model_plan = model_plan
+        self.task_policy = task_policy or resolve_task_policy(
+            EvaluationTaskKind.FAILURE_ATTRIBUTION
+        )
 
     async def attribute_case(
         self,
@@ -194,9 +204,10 @@ class HybridFailureAttributor:
                 if k not in {"raw_prompt", "system_prompt", "api_key", "token"}
             },
         }
+        effective_plan, request_mode = apply_task_policy(self.model_plan, self.task_policy)
         response = await self.gateway.generate_resolved(
             self.context,
-            self.model_plan,
+            effective_plan,
             ModelRequest(
                 messages=(
                     ModelMessage(role="system", content=system_prompt),
@@ -206,6 +217,7 @@ class HybridFailureAttributor:
                     ),
                 ),
                 required_capabilities=CapabilityRequirements(),
+                request_mode=request_mode,
             ),
         )
         parsed = _parse_json(response.content or "")

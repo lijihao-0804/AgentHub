@@ -382,9 +382,14 @@ class ModelGatewayJudgeClient:
         gateway: ModelGateway,
         context: WorkspaceExecutionContext,
         plan_or_profile_id: ResolvedModelExecutionPlan | UUID,
+        *,
+        task_policy: Any = None,
     ) -> None:
+        from packages.evaluation.model_config import EvaluationTaskKind, resolve_task_policy
+
         self.gateway = gateway
         self.context = context
+        self.task_policy = task_policy or resolve_task_policy(EvaluationTaskKind.JUDGE_SCORING)
         if isinstance(plan_or_profile_id, ResolvedModelExecutionPlan):
             self.plan: ResolvedModelExecutionPlan | None = plan_or_profile_id
             self.model_profile_id = plan_or_profile_id.primary.id
@@ -393,20 +398,32 @@ class ModelGatewayJudgeClient:
             self.model_profile_id = plan_or_profile_id
 
     async def complete(self, *, system_prompt: str, user_prompt: str) -> str:
-        request = ModelRequest(
-            messages=(
-                ModelMessage(role="system", content=system_prompt),
-                ModelMessage(role="user", content=user_prompt),
-            ),
-            required_capabilities=CapabilityRequirements(),
-        )
+        from packages.evaluation.model_config import apply_task_policy
+
         if self.plan is not None:
+            effective_plan, request_mode = apply_task_policy(self.plan, self.task_policy)
+            request = ModelRequest(
+                messages=(
+                    ModelMessage(role="system", content=system_prompt),
+                    ModelMessage(role="user", content=user_prompt),
+                ),
+                required_capabilities=CapabilityRequirements(),
+                request_mode=request_mode,
+            )
             response = await self.gateway.generate_resolved(
                 self.context,
-                self.plan,
+                effective_plan,
                 request,
             )
         else:
+            request = ModelRequest(
+                messages=(
+                    ModelMessage(role="system", content=system_prompt),
+                    ModelMessage(role="user", content=user_prompt),
+                ),
+                required_capabilities=CapabilityRequirements(),
+                request_mode=self.task_policy.request_mode,
+            )
             response = await self.gateway.generate(
                 self.context,
                 self.model_profile_id,

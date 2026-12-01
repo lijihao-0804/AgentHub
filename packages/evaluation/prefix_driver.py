@@ -23,6 +23,12 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.drivers import CaseExecutionObservation, PreparedCaseExecution
+from packages.evaluation.model_config import (
+    EvaluationTaskKind,
+    EvaluationTaskPolicy,
+    apply_task_policy,
+    resolve_task_policy,
+)
 from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperimentRun,
@@ -185,10 +191,12 @@ class PrefixRegressionDriver:
         *,
         model_gateway_factory: Callable[[AsyncSession], ModelGateway],
         context_factory: Callable[[EvaluationExperimentRun], Awaitable[WorkspaceExecutionContext]],
+        task_policy: EvaluationTaskPolicy | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.model_gateway_factory = model_gateway_factory
         self.context_factory = context_factory
+        self.task_policy = task_policy or resolve_task_policy(EvaluationTaskKind.PREFIX_REGRESSION)
 
     async def prepare(
         self,
@@ -235,12 +243,14 @@ class PrefixRegressionDriver:
                 agent_system_prompt=spec.system_prompt,
             )
             gateway = self.model_gateway_factory(db_session)
+            effective_plan, request_mode = apply_task_policy(spec.model_plan, self.task_policy)
             response = await gateway.generate_resolved(
                 context,
-                spec.model_plan,
+                effective_plan,
                 ModelRequest(
                     messages=tuple(messages),
                     required_capabilities=CapabilityRequirements(),
+                    request_mode=request_mode,
                 ),
             )
 

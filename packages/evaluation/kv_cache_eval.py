@@ -20,6 +20,12 @@ from enum import StrEnum
 from typing import Any
 
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.model_config import (
+    EvaluationTaskKind,
+    EvaluationTaskPolicy,
+    apply_task_policy,
+    resolve_task_policy,
+)
 from packages.model_gateway.contracts import (
     CapabilityRequirements,
     ModelGateway,
@@ -105,6 +111,7 @@ def build_arm_messages(
     history_turns: Sequence[tuple[str, str]],
     current_user_turn: str,
     compress_max_chars: int = 120,
+    arm_salt: str | None = None,
 ) -> tuple[ModelMessage, ...]:
     """Construct messages for one turn under the specified KV-cache experiment arm."""
 
@@ -117,11 +124,12 @@ def build_arm_messages(
         KVCacheExperimentArm.STABLE_PREFIX_AND_COMPRESS,
     }
 
+    salt_header = f"[arm_salt={arm_salt}]\n" if arm_salt else ""
+    nonce = f"[turn_nonce={turn_index}][ephemeral_clock=2026-12-01T16:00:{turn_index:02d}Z]\n"
     system_content = (
-        base_system_prompt
+        f"{salt_header}{base_system_prompt}"
         if stable_prefix
-        else f"[turn_nonce={turn_index}][ephemeral_clock=2026-12-01T16:00:{turn_index:02d}Z]\n"
-        f"{base_system_prompt}"
+        else f"{salt_header}{nonce}{base_system_prompt}"
     )
     messages: list[ModelMessage] = [ModelMessage(role="system", content=system_content)]
 
@@ -213,9 +221,13 @@ async def run_kv_cache_arm(
     scripted_user_turns: Sequence[str],
     pricing: TokenPricing,
     max_budget_cny: Decimal = Decimal("2.00"),
+    arm_salt: str | None = None,
+    task_policy: EvaluationTaskPolicy | None = None,
 ) -> KVArmSummary:
     """Execute a multi-turn KV-cache experiment arm with a hard cost ceiling."""
 
+    policy = task_policy or resolve_task_policy(EvaluationTaskKind.KV_CACHE_BENCHMARK)
+    effective_plan, request_mode = apply_task_policy(model_plan, policy)
     history: list[tuple[str, str]] = []
     records: list[TurnUsageRecord] = []
     spent = Decimal("0")
@@ -229,13 +241,15 @@ async def run_kv_cache_arm(
             turn_index=idx,
             history_turns=history,
             current_user_turn=user_turn,
+            arm_salt=arm_salt,
         )
         response = await gateway.generate_resolved(
             context,
-            model_plan,
+            effective_plan,
             ModelRequest(
                 messages=messages,
                 required_capabilities=CapabilityRequirements(),
+                request_mode=request_mode,
             ),
         )
         usage = response.usage

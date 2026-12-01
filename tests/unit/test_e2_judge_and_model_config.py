@@ -31,8 +31,19 @@ from packages.evaluation.judge_calibration import (
     evaluate_length_bias,
     evaluate_position_bias,
 )
-from packages.evaluation.model_config import EvaluationModelConfigService
+from packages.evaluation.model_config import (
+    EvaluationModelConfigService,
+    EvaluationTaskKind,
+    apply_task_policy,
+    resolve_task_policy,
+)
 from packages.evaluation.reproducibility import default_evaluator_manifest
+from packages.model_gateway.contracts import (
+    AliyunDeepSeekRequestMode,
+    ModelCapabilities,
+    ResolvedModelExecutionPlan,
+    ResolvedModelExecutionProfile,
+)
 
 
 class _StaticJudgeClient:
@@ -225,3 +236,51 @@ async def test_evaluation_model_config_reads_gateway_and_defaults_to_aliyun_deep
 
     with pytest.raises(AgentHubError):
         await service.resolve_role_models(_ctx(ws_id), overrides={"judge": uuid4()})
+
+
+def test_task_aware_thinking_mode_and_max_tokens_floor() -> None:
+    low_plan = ResolvedModelExecutionPlan(
+        primary=ResolvedModelExecutionProfile(
+            id=uuid4(),
+            workspace_id=uuid4(),
+            provider_credential_id=uuid4(),
+            provider="openai-compatible",
+            model="deepseek-v4.1-flash-1017",
+            temperature=Decimal("0"),
+            max_tokens=512,
+            timeout_seconds=Decimal("30"),
+            capabilities=ModelCapabilities(tool_calling=True, streaming=True),
+        )
+    )
+
+    # Complex reasoning tasks keep thinking enabled and lift max_tokens above floor
+    attr_policy = resolve_task_policy(EvaluationTaskKind.FAILURE_ATTRIBUTION)
+    attr_plan, attr_mode = apply_task_policy(low_plan, attr_policy)
+    assert attr_mode == AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+    assert attr_plan.primary.max_tokens == 3072
+
+    judge_policy = resolve_task_policy(EvaluationTaskKind.JUDGE_SCORING)
+    judge_plan, judge_mode = apply_task_policy(low_plan, judge_policy)
+    assert judge_mode == AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+    assert judge_plan.primary.max_tokens == 2048
+
+    # High-frequency / mechanical tasks default to NON_THINKING with compact budget
+    sim_policy = resolve_task_policy(EvaluationTaskKind.USER_SIMULATOR)
+    sim_plan, sim_mode = apply_task_policy(low_plan, sim_policy)
+    assert sim_mode == AliyunDeepSeekRequestMode.NON_THINKING
+    assert sim_plan.primary.max_tokens == 768
+
+    kv_policy = resolve_task_policy(EvaluationTaskKind.KV_CACHE_BENCHMARK)
+    kv_plan, kv_mode = apply_task_policy(low_plan, kv_policy)
+    assert kv_mode == AliyunDeepSeekRequestMode.NON_THINKING
+    assert kv_plan.primary.max_tokens == 512
+
+    # Explicit per-task override works without changing defaults
+    custom = resolve_task_policy(
+        EvaluationTaskKind.USER_SIMULATOR,
+        override_request_mode=AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
+        override_min_max_tokens=2048,
+    )
+    custom_plan, custom_mode = apply_task_policy(low_plan, custom)
+    assert custom_mode == AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+    assert custom_plan.primary.max_tokens == 2048

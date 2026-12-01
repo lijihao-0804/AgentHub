@@ -9,13 +9,17 @@ workspace's enabled Aliyun DashScope DeepSeek model when present.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.model_gateway.contracts import (
+    AliyunDeepSeekRequestMode,
+    ResolvedModelExecutionPlan,
+)
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 
 
@@ -23,6 +27,126 @@ class EvaluationModelRole(StrEnum):
     JUDGE = "judge"
     USER_SIMULATOR = "user_simulator"
     FAILURE_ATTRIBUTOR = "failure_attributor"
+
+
+class EvaluationTaskKind(StrEnum):
+    """Distinct evaluation task types that require different thinking & token budgets."""
+
+    JUDGE_SCORING = "judge_scoring"
+    FAILURE_ATTRIBUTION = "failure_attribution"
+    PREFIX_REGRESSION = "prefix_regression"
+    USER_SIMULATOR = "user_simulator"
+    KV_CACHE_BENCHMARK = "kv_cache_benchmark"
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationTaskPolicy:
+    """Per-task thinking mode and minimum max_tokens floor.
+
+    Reasoning tasks (judge, semantic attribution, prefix boundary decisions) keep
+    thinking enabled with a generous ``min_max_tokens`` floor so reasoning tokens
+    never starve the structured output.  High-frequency / mechanical tasks
+    (user simulator turns, KV cache probes) default to ``NON_THINKING`` with a
+    compact token budget.
+    """
+
+    task_kind: EvaluationTaskKind
+    request_mode: AliyunDeepSeekRequestMode
+    min_max_tokens: int
+    rationale: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "task_kind": self.task_kind.value,
+            "request_mode": self.request_mode.value,
+            "thinking_enabled": self.request_mode == AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
+            "min_max_tokens": self.min_max_tokens,
+            "rationale": self.rationale,
+        }
+
+
+DEFAULT_EVALUATION_TASK_POLICIES: dict[EvaluationTaskKind, EvaluationTaskPolicy] = {
+    EvaluationTaskKind.JUDGE_SCORING: EvaluationTaskPolicy(
+        task_kind=EvaluationTaskKind.JUDGE_SCORING,
+        request_mode=AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
+        min_max_tokens=2048,
+        rationale=(
+            "Nuanced rubric & Veto checks benefit from reasoning; 2048 floor prevents empty JSON."
+        ),
+    ),
+    EvaluationTaskKind.FAILURE_ATTRIBUTION: EvaluationTaskPolicy(
+        task_kind=EvaluationTaskKind.FAILURE_ATTRIBUTION,
+        request_mode=AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
+        min_max_tokens=3072,
+        rationale=(
+            "Multi-step silent-failure root-cause tracing needs deep reasoning and larger headroom."
+        ),
+    ),
+    EvaluationTaskKind.PREFIX_REGRESSION: EvaluationTaskPolicy(
+        task_kind=EvaluationTaskKind.PREFIX_REGRESSION,
+        request_mode=AliyunDeepSeekRequestMode.PROVIDER_DEFAULT,
+        min_max_tokens=1536,
+        rationale=(
+            "Policy/memory boundary decisions benefit from reasoning; 1536 covers thinking + JSON."
+        ),
+    ),
+    EvaluationTaskKind.USER_SIMULATOR: EvaluationTaskPolicy(
+        task_kind=EvaluationTaskKind.USER_SIMULATOR,
+        request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
+        min_max_tokens=768,
+        rationale=(
+            "Interactive user turns only need grounded tool/reply dispatch; non-thinking is faster."
+        ),
+    ),
+    EvaluationTaskKind.KV_CACHE_BENCHMARK: EvaluationTaskPolicy(
+        task_kind=EvaluationTaskKind.KV_CACHE_BENCHMARK,
+        request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
+        min_max_tokens=512,
+        rationale=(
+            "Prefix-cache benchmarks isolate input caching without reasoning-length variance."
+        ),
+    ),
+}
+
+
+def resolve_task_policy(
+    task_kind: EvaluationTaskKind,
+    *,
+    override_request_mode: AliyunDeepSeekRequestMode | None = None,
+    override_min_max_tokens: int | None = None,
+) -> EvaluationTaskPolicy:
+    base = DEFAULT_EVALUATION_TASK_POLICIES[task_kind]
+    return EvaluationTaskPolicy(
+        task_kind=task_kind,
+        request_mode=override_request_mode or base.request_mode,
+        min_max_tokens=(
+            override_min_max_tokens
+            if override_min_max_tokens is not None and override_min_max_tokens > 0
+            else base.min_max_tokens
+        ),
+        rationale=base.rationale,
+    )
+
+
+def apply_task_policy(
+    plan: ResolvedModelExecutionPlan,
+    policy: EvaluationTaskPolicy,
+) -> tuple[ResolvedModelExecutionPlan, AliyunDeepSeekRequestMode]:
+    """Ensure the execution plan has at least ``policy.min_max_tokens`` and return request_mode."""
+
+    adjusted_primary = (
+        replace(plan.primary, max_tokens=policy.min_max_tokens)
+        if plan.primary.max_tokens < policy.min_max_tokens
+        else plan.primary
+    )
+    adjusted_fallbacks = tuple(
+        replace(fb, max_tokens=policy.min_max_tokens)
+        if fb.max_tokens < policy.min_max_tokens
+        else fb
+        for fb in plan.fallbacks
+    )
+    adjusted_plan = replace(plan, primary=adjusted_primary, fallbacks=adjusted_fallbacks)
+    return adjusted_plan, policy.request_mode
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,12 +279,21 @@ class EvaluationModelConfigService:
             "available_models": [c.to_dict() for c in candidates],
             "default_profile_id": default_candidate.profile_id if default_candidate else None,
             "roles": resolved,
+            "task_policies": {
+                kind.value: policy.to_dict()
+                for kind, policy in DEFAULT_EVALUATION_TASK_POLICIES.items()
+            },
         }
 
 
 __all__ = [
+    "DEFAULT_EVALUATION_TASK_POLICIES",
     "EvaluationModelConfigService",
     "EvaluationModelRole",
+    "EvaluationTaskKind",
+    "EvaluationTaskPolicy",
     "GatewayModelCandidate",
+    "apply_task_policy",
+    "resolve_task_policy",
     "select_default_candidate",
 ]

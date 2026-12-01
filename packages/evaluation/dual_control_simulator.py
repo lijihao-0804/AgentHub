@@ -21,6 +21,12 @@ from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.model_config import (
+    EvaluationTaskKind,
+    EvaluationTaskPolicy,
+    apply_task_policy,
+    resolve_task_policy,
+)
 from packages.evaluation.user_simulator import Turn
 from packages.model_gateway.contracts import (
     CapabilityRequirements,
@@ -93,6 +99,9 @@ class ModelUserSimulator:
     user_tools: DualControlUserTools = field(default_factory=DualControlUserTools)
     max_turns: int = 8
     max_tool_calls_per_turn: int = 3
+    task_policy: EvaluationTaskPolicy = field(
+        default_factory=lambda: resolve_task_policy(EvaluationTaskKind.USER_SIMULATOR)
+    )
     _turns: int = field(default=0, init=False)
     _exhausted: bool = field(default=False, init=False)
     _stopped_by_user: bool = field(default=False, init=False)
@@ -118,12 +127,14 @@ class ModelUserSimulator:
                 agent_message=agent_message,
                 tool_observations=tool_observations,
             )
+            effective_plan, request_mode = apply_task_policy(self.model_plan, self.task_policy)
             response = await self.gateway.generate_resolved(
                 self.context,
-                self.model_plan,
+                effective_plan,
                 ModelRequest(
                     messages=tuple(messages),
                     required_capabilities=CapabilityRequirements(),
+                    request_mode=request_mode,
                 ),
             )
             if response.usage is not None:
