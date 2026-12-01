@@ -1,0 +1,166 @@
+"""Gateway-backed evaluation model discovery and role configuration (E2).
+
+Reads available ModelProfiles and ProviderCredentials from the workspace's
+ModelGateway repository without ever exposing secrets. Supports per-role
+overrides (judge, user_simulator, failure_attributor) while defaulting to the
+workspace's enabled Aliyun DashScope DeepSeek model when present.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.model_gateway.models import ModelProfile, ProviderCredential
+
+
+class EvaluationModelRole(StrEnum):
+    JUDGE = "judge"
+    USER_SIMULATOR = "user_simulator"
+    FAILURE_ATTRIBUTOR = "failure_attributor"
+
+
+@dataclass(frozen=True, slots=True)
+class GatewayModelCandidate:
+    """Non-secret projection of one enabled gateway model profile."""
+
+    profile_id: str
+    name: str
+    provider: str
+    model: str
+    base_url: str | None
+    temperature: float
+    max_tokens: int
+    timeout_seconds: float
+    enabled: bool
+    is_aliyun_deepseek: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "profile_id": self.profile_id,
+            "name": self.name,
+            "provider": self.provider,
+            "model": self.model,
+            "base_url": self.base_url,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "timeout_seconds": self.timeout_seconds,
+            "enabled": self.enabled,
+            "is_aliyun_deepseek": self.is_aliyun_deepseek,
+        }
+
+
+def _is_aliyun_deepseek(*, base_url: str | None, model: str) -> bool:
+    url = (base_url or "").lower()
+    model_lower = (model or "").lower()
+    return "deepseek" in model_lower and ("dashscope.aliyuncs.com" in url or not url)
+
+
+def select_default_candidate(
+    candidates: Sequence[GatewayModelCandidate],
+) -> GatewayModelCandidate | None:
+    enabled = [c for c in candidates if c.enabled]
+    if not enabled:
+        return None
+    for candidate in enabled:
+        if candidate.is_aliyun_deepseek:
+            return candidate
+    for candidate in enabled:
+        if "deepseek" in candidate.model.lower():
+            return candidate
+    return enabled[0]
+
+
+class EvaluationModelConfigService:
+    """Resolve available gateway models and role-specific overrides for evaluation."""
+
+    def __init__(self, gateway_repository: Any) -> None:
+        self.gateway_repository = gateway_repository
+
+    async def list_gateway_models(
+        self,
+        context: WorkspaceExecutionContext,
+    ) -> list[GatewayModelCandidate]:
+        profiles: Sequence[ModelProfile] = await self.gateway_repository.list_model_profiles(
+            context
+        )
+        candidates: list[GatewayModelCandidate] = []
+        for profile in profiles:
+            credential: (
+                ProviderCredential | None
+            ) = await self.gateway_repository.get_provider_credential(
+                context, profile.provider_credential_id
+            )
+            if credential is None or not credential.enabled:
+                continue
+            candidates.append(
+                GatewayModelCandidate(
+                    profile_id=str(profile.id),
+                    name=str(profile.name),
+                    provider=str(credential.provider),
+                    model=str(profile.model),
+                    base_url=credential.base_url,
+                    temperature=float(profile.temperature),
+                    max_tokens=int(profile.max_tokens),
+                    timeout_seconds=float(profile.timeout_seconds),
+                    enabled=bool(profile.enabled),
+                    is_aliyun_deepseek=_is_aliyun_deepseek(
+                        base_url=credential.base_url, model=str(profile.model)
+                    ),
+                )
+            )
+        candidates.sort(
+            key=lambda c: (not c.is_aliyun_deepseek, not c.enabled, c.name, c.profile_id)
+        )
+        return candidates
+
+    async def resolve_role_models(
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        overrides: Mapping[str, UUID | str | None] | None = None,
+    ) -> dict[str, Any]:
+        candidates = await self.list_gateway_models(context)
+        by_id = {c.profile_id: c for c in candidates if c.enabled}
+        default_candidate = select_default_candidate(candidates)
+        override_map = overrides or {}
+        resolved: dict[str, dict[str, Any] | None] = {}
+        for role in EvaluationModelRole:
+            override_id = override_map.get(role.value)
+            if override_id is not None:
+                key = str(override_id)
+                if key not in by_id:
+                    raise AgentHubError(
+                        "EVALUATION_MODEL_PROFILE_UNAVAILABLE",
+                        f"Configured evaluation model for {role.value} is unavailable.",
+                        422,
+                    )
+                resolved[role.value] = {
+                    **by_id[key].to_dict(),
+                    "resolution_source": "override",
+                }
+            elif default_candidate is not None:
+                resolved[role.value] = {
+                    **default_candidate.to_dict(),
+                    "resolution_source": "gateway_default",
+                }
+            else:
+                resolved[role.value] = None
+        return {
+            "available_models": [c.to_dict() for c in candidates],
+            "default_profile_id": default_candidate.profile_id if default_candidate else None,
+            "roles": resolved,
+        }
+
+
+__all__ = [
+    "EvaluationModelConfigService",
+    "EvaluationModelRole",
+    "GatewayModelCandidate",
+    "select_default_candidate",
+]

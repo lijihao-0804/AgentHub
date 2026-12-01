@@ -50,6 +50,7 @@ from packages.evaluation.evidence_view import EvaluationEvidenceViewService
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.judge import FrozenJudgeEnsemble, FrozenJudgeProfile, freeze_judge_profile
 from packages.evaluation.metrics_service import EvaluationMetricsService
+from packages.evaluation.model_config import EvaluationModelConfigService
 from packages.evaluation.models import EvaluationCaseResultStatus, EvaluationDatasetVersion
 from packages.evaluation.queue import ExperimentRunQueue
 from packages.evaluation.release_gate import EvaluationReleaseGateService
@@ -369,6 +370,27 @@ async def list_pricing_snapshots(
         PricingSnapshotResponse.model_validate(snapshot, from_attributes=True)
         for snapshot in snapshots
     ]
+
+
+@router.get("/gateway-models", response_model=dict[str, Any])
+async def list_evaluation_gateway_models(
+    workspace_id: UUID,
+    judge_profile_id: UUID | None = None,
+    user_simulator_profile_id: UUID | None = None,
+    failure_attributor_profile_id: UUID | None = None,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    del workspace_id
+    repository = SqlAlchemyModelGatewayRepository(session)
+    return await EvaluationModelConfigService(repository).resolve_role_models(
+        context,
+        overrides={
+            "judge": judge_profile_id,
+            "user_simulator": user_simulator_profile_id,
+            "failure_attributor": failure_attributor_profile_id,
+        },
+    )
 
 
 async def _freeze_judge_profile(
@@ -894,7 +916,9 @@ async def get_comparison_paired_success(
         session, context=context, run_id=run_id, comparison_id=comparison_id
     )
     return await EvaluationStatisticsService().paired_comparison(
-        session, context=context, run_id=run_id,
+        session,
+        context=context,
+        run_id=run_id,
         baseline_variant_id=comparison.baseline_variant_id,
         candidate_variant_id=comparison.candidate_variant_id,
     )
