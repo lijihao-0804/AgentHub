@@ -147,6 +147,13 @@ def main() -> int:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 sock.bind(("127.0.0.1", port))
         with ExitStack() as stack:
+            import secrets
+
+            shared_mcp_secret = (
+                os.environ.get("AGENTHUB_MCP_CONTEXT_SECRET", "").strip()
+                or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
+                or secrets.token_hex(32)
+            )
             for role, args in commands.items():
                 env = os.environ.copy()
                 if role == "web":
@@ -154,6 +161,9 @@ def main() -> int:
                 else:
                     env["AGENTHUB_PROCESS_ROLE"] = role
                     env.setdefault("AGENTHUB_MCP_ALLOW_PRIVATE_TARGETS", "true")
+                    if role in {"api", "worker", "literature_mcp"}:
+                        env["AGENTHUB_MCP_CONTEXT_SECRET"] = shared_mcp_secret
+                        env["LITERATURE_MCP_CONTEXT_SECRET"] = shared_mcp_secret
                 output = stack.enter_context((logs / f"{role}.log").open("wb"))
                 process = subprocess.Popen(
                     args,

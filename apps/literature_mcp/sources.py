@@ -17,6 +17,7 @@ import re
 import socket
 import tempfile
 import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -630,7 +631,7 @@ class _PinnedOutboundTransport(httpx2.AsyncBaseTransport):
         headers["host"] = host_header
         extensions = dict(request.extensions)
         if request.url.scheme == "https":
-            extensions["sni_hostname"] = self._original_host.encode("ascii")
+            extensions["sni_hostname"] = self._original_host
         pinned_request = httpx2.Request(
             method=request.method,
             url=pinned_url,
@@ -688,16 +689,22 @@ class ExternalScholarlySources:
             validated_url, host, ips = validate_outbound_url(
                 current_url, dns_resolver=self._dns_resolver
             )
-            hop_transport = (
-                self._transport
-                if self._transport is not None
-                else _PinnedOutboundTransport(pinned_ip=ips[0], original_host=host)
-            )
+            scheme = urllib.parse.urlsplit(validated_url).scheme.lower()
+            env_proxy: str | None = None
+            if trust_env and self._transport is None:
+                proxies = urllib.request.getproxies()
+                env_proxy = proxies.get(scheme) or proxies.get("all") or None
+            if self._transport is not None:
+                hop_transport: httpx2.AsyncBaseTransport = self._transport
+            elif env_proxy:
+                hop_transport = httpx2.AsyncHTTPTransport(proxy=env_proxy)
+            else:
+                hop_transport = _PinnedOutboundTransport(pinned_ip=ips[0], original_host=host)
             async with httpx2.AsyncClient(
                 timeout=req_timeout,
                 headers=headers,
                 follow_redirects=False,
-                trust_env=trust_env,
+                trust_env=False,
                 transport=hop_transport,
             ) as client:
                 async with client.stream(

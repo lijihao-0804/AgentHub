@@ -303,6 +303,21 @@ async def test_trusted_workspace_middleware_rejects_unsigned_and_forged_headers(
         None,
         None,
     )
+    # Wrong audience signature -> rejected (None)
+    wrong_aud_sig = sign_workspace_context(
+        "ws-alpha", "shared-secret", audience="commerce-mcp"
+    ).encode("ascii")
+    await mw(
+        {
+            "type": "http",
+            "headers": [
+                (b"x-agenthub-workspace-id", b"ws-alpha"),
+                (b"x-agenthub-context-signature", wrong_aud_sig),
+            ],
+        },
+        None,
+        None,
+    )
     # Valid HMAC signature -> accepted ("ws-alpha")
     sig = sign_workspace_context("ws-alpha", "shared-secret").encode("ascii")
     await mw(
@@ -316,7 +331,7 @@ async def test_trusted_workspace_middleware_rejects_unsigned_and_forged_headers(
         None,
         None,
     )
-    assert observed == [None, None, "ws-alpha"]
+    assert observed == [None, None, None, "ws-alpha"]
 
 
 @pytest.mark.asyncio
@@ -341,7 +356,8 @@ async def test_pinned_outbound_transport_connects_to_validated_ip_with_sni() -> 
     assert len(captured) == 1
     assert captured[0].url.host == "93.184.216.34"
     assert captured[0].headers["host"] == "www.nature.com"
-    assert captured[0].extensions.get("sni_hostname") == b"www.nature.com"
+    assert captured[0].extensions.get("sni_hostname") == "www.nature.com"
+    assert isinstance(captured[0].extensions.get("sni_hostname"), str)
 
 
 @pytest.mark.asyncio

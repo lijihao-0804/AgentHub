@@ -155,38 +155,46 @@ class McpToolExecutor:
         except (TypeError, ValueError):
             return _not_dispatched(MCP_CONNECTION_NOT_FOUND)
         try:
-            target, secret = await self._outbound(workspace_id, definition.mcp_connection_id)
+            target, secret, conn_name = await self._outbound(
+                workspace_id, definition.mcp_connection_id
+            )
         except _ResolutionRefused as refusal:
             return _not_dispatched(refusal.failure_code)
         import hashlib
         import hmac
         import os
 
-        ctx_headers: dict[str, str] = {"X-AgentHub-Workspace-Id": str(workspace_id)}
-        ctx_secret = (
-            os.environ.get("AGENTHUB_MCP_CONTEXT_SECRET", "").strip()
-            or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
-            or (secret or "")
-        )
-        if ctx_secret:
-            ctx_headers["X-AgentHub-Context-Signature"] = hmac.new(
-                ctx_secret.encode("utf-8"),
-                str(workspace_id).encode("utf-8"),
-                hashlib.sha256,
-            ).hexdigest()
+        ctx_headers: dict[str, str] | None = None
+        if conn_name == "literature-mcp" and definition.identity.startswith("lit_"):
+            ctx_secret = (
+                os.environ.get("AGENTHUB_MCP_CONTEXT_SECRET", "").strip()
+                or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
+            )
+            if ctx_secret:
+                audience = "literature-mcp"
+                sig = hmac.new(
+                    ctx_secret.encode("utf-8"),
+                    f"{audience}:{workspace_id}".encode(),
+                    hashlib.sha256,
+                ).hexdigest()
+                ctx_headers = {
+                    "X-AgentHub-Workspace-Id": str(workspace_id),
+                    "X-AgentHub-Context-Signature": sig,
+                }
         call_kwargs: dict[str, Any] = {
             "tool_name": definition.mcp_tool_name,
             "arguments": arguments,
             "timeout_seconds": definition.timeout_seconds,
             "max_result_bytes": self.settings.mcp_tool_result_max_bytes,
             "output_schema": definition.mcp_output_schema,
-            "context_headers": ctx_headers,
         }
+        if ctx_headers is not None:
+            call_kwargs["context_headers"] = ctx_headers
         return await self.adapter.call_tool(target, secret, **call_kwargs)
 
     async def _outbound(
         self, workspace_id: UUID, connection_id: UUID | None
-    ) -> tuple[McpConnectionTarget, str | None]:
+    ) -> tuple[McpConnectionTarget, str | None, str]:
         """Read the connection this run may use, and decrypt its token now.
 
         The credential is read at the moment of the call rather than frozen at
@@ -202,6 +210,7 @@ class McpToolExecutor:
                 await session.execute(
                     select(
                         McpConnection.id,
+                        McpConnection.name,
                         McpConnection.endpoint_url,
                         McpConnection.auth_type,
                         McpConnection.enabled,
@@ -236,6 +245,7 @@ class McpToolExecutor:
                 connection_id=record.id, endpoint_url=record.endpoint_url, auth_type=auth_type
             ),
             secret,
+            str(record.name),
         )
 
 

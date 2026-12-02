@@ -1023,11 +1023,17 @@ _TRUSTED_WORKSPACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextV
 )
 
 
-def sign_workspace_context(workspace_id: str, secret: str) -> str:
-    """Compute HMAC-SHA256 caller authentication signature for a workspace header."""
+def sign_workspace_context(
+    workspace_id: str,
+    secret: str,
+    *,
+    audience: str = SERVER_NAME,
+) -> str:
+    """Compute audience-bound HMAC-SHA256 caller signature for a workspace header."""
+    payload = f"{audience.strip()}:{workspace_id.strip()}".encode()
     return hmac.new(
         secret.encode("utf-8"),
-        workspace_id.strip().encode("utf-8"),
+        payload,
         hashlib.sha256,
     ).hexdigest()
 
