@@ -20,6 +20,7 @@ from packages.knowledge import models as _knowledge_models  # noqa: F401
 from packages.mcp import models as _mcp_models  # noqa: F401
 from packages.memory import models as _memory_models  # noqa: F401
 from packages.model_gateway import models as _model_gateway_models  # noqa: F401
+from packages.model_gateway import pilot_budget_models as _pilot_budget_models  # noqa: F401
 from packages.threads import models as _thread_models  # noqa: F401
 from packages.threads import summary_eligibility as _summary_eligibility  # noqa: F401
 from packages.threads import summary_review_models as _summary_review_models  # noqa: F401

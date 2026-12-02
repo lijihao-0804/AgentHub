@@ -156,6 +156,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.support_pilot_dev import ordinary_support_attempt
 from packages.knowledge.evidence_plan import assemble_evidence_plan
 from packages.knowledge.models import DocumentChunk, KnowledgeSnapshotItem
 from packages.knowledge.paper_comparison import paper_comparison_query
@@ -1580,6 +1581,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         )
         self.model_round_count = next_round
         await self._emit(AgentEventType.MESSAGE_STARTED, {"model_round": next_round})
+        use_stream = self.mode == "stream"
         try:
             async with self.service.session_factory() as session:
                 gateway = self.service.model_gateway_factory(session)
@@ -1628,6 +1630,17 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                                 run_id=self.run.id,
                             )
                         )
+                elif isinstance(gateway, ModelGatewayService):
+                    pilot_attempt = await ordinary_support_attempt(
+                        session, self.service.session_factory, run=self.run, spec=state["spec"],
+                        model_round=next_round, execution_owner=self.execution_owner_token,
+                    )
+                    if pilot_attempt is not None:
+                        # The contract covers synchronous generation. SSE can still
+                        # deliver Run events and the response when it is complete.
+                        gateway = copy.copy(gateway)
+                        gateway.attempt_budget = pilot_attempt
+                        use_stream = False
                 experiment_attempt_budget = getattr(gateway, "attempt_budget", None)
                 prepared_gateway = gateway
                 prepare_resolved = getattr(gateway, "prepare_resolved", None)
@@ -1636,7 +1649,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         self.context,
                         state["spec"].model_plan,
                         request,
-                        operation="stream" if self.mode == "stream" else "generate",
+                        operation="stream" if use_stream else "generate",
                     )
             local_summary_experiment = getattr(self.service, "local_summary_experiment", None)
             if local_summary_experiment is not None and (
@@ -1659,7 +1672,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 await self._assert_summary_run_lease(lock=True)
             with capture_rejected_model_responses() as rejected_responses:
                 try:
-                    if self.mode == "stream":
+                    if use_stream:
                         response = await self._stream_model(
                             prepared_gateway, state, request, buffer_text=bool(quotes or target)
                         )
@@ -1911,7 +1924,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 **evidence_update,
             }
         if (
-            (table_only or quotes or sentence_selection)
+            (not use_stream or table_only or quotes or sentence_selection)
             and self.mode == "stream"
             and not response.tool_calls
         ):

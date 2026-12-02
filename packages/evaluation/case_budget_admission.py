@@ -712,17 +712,21 @@ def _tool_rejection(
         return CaseBudgetAdmissionReason.TOOL_EVIDENCE_INVALID
     if resolved_tools and not supports_local_function_tools:
         return CaseBudgetAdmissionReason.TOOLS_UNSUPPORTED
+    if not supports_pilot_tools(resolved_tools):
+        return CaseBudgetAdmissionReason.TOOLS_UNSUPPORTED
+    return None
+
+
+def supports_pilot_tools(resolved_tools: Sequence[ToolDefinition]) -> bool:
     supported = {
         "query_customer": (ToolEffect.READ, ToolApprovalPolicy.NEVER),
         "create_ticket": (ToolEffect.WRITE, ToolApprovalPolicy.ALWAYS),
     }
-    if any(
-        tool.source_kind is not ToolSourceKind.BUILTIN
-        or supported.get(tool.identity) != (tool.effect, tool.approval_policy)
+    return all(
+        tool.source_kind is ToolSourceKind.BUILTIN
+        and supported.get(tool.identity) == (tool.effect, tool.approval_policy)
         for tool in resolved_tools
-    ):
-        return CaseBudgetAdmissionReason.TOOLS_UNSUPPORTED
-    return None
+    )
 
 
 def _reject(reason: CaseBudgetAdmissionReason) -> CaseBudgetAdmissionRejection:

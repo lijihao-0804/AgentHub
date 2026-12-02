@@ -46,8 +46,18 @@
 
 在评测运行的案例详情查看预算上限、待对账的预留额、按账单结算的金额和可用余额。接口为 `GET /api/v1/workspaces/{workspace_id}/evaluation/experiment-runs/{run_id}/case-results/{case_id}/evidence`。`budget` 字段对已有账本返回十进制字符串；历史或未建账案例返回 `null`。
 
+## 客服试点的阶段及总额
+
+在 API 和 Worker 上都挂载同一份经过核实的合同并使用同一个 PostgreSQL。把试点 Workspace 加入 `AGENTHUB_EVALUATION_SANDBOX_WORKSPACE_IDS` 后，部署方可运行 `python -m scripts.enable_support_pilot_budget WORKSPACE_ID ATTESTATION_ID`。该命令接收已审核合同的身份摘要，限中国内地百炼 DeepSeek 的本地函数计费合同。同一个数据库只有一个试点槽位。
+
+普通客服会话和正式 DEV 共用 ¥6，正式 RELEASE_GATE HOLDOUT 使用 ¥18；全程总限额 ¥30，其中 ¥6 保留，常规 Run 无法支用。普通客服会话须使用单一已冻结模型、一次尝试、不带知识检索或自动记忆与摘要的版本。同步和 SSE 路径都使用已审核的同步生成合同，SSE 继续输出运行事件和最终结果。Workspace 内缺少阶段绑定的模型调用会在派发前拒绝。未配置该账本的 Workspace 保持原执行路径。
+
+正式评测的所有选中条目都要带案例上限。创建 HOLDOUT Run 前会检查试验的计划上限和当前阶段余额，结束后计价仍按实际请求占用。每笔保留额由现有 Run 尝试账本提供，成交的供应商响应标识和 token 记录只用于归档和对账。响应标识或用量缺失、或一次发送意图在执行租约结束后仍无回执时，试点暂停新派发，直至核实并结算。
+
 ## 用核实过的账单结算
 
 运维人员从账单系统取得最终 CNY 金额并核对到唯一物理请求后，可以用部署数据库凭据运行 `python -m scripts.reconcile_case_budget bill-line.json`。输入包含 `workspace_id`、`case_id`、`turn_index`、`agent_run_id`、`attempt_identity`、`currency`、十进制字符串 `billed_amount` 和 `bill_line_reference`。最后一个字段使用包含计费账号、发票和行号的全局唯一标识。数据库留存其摘要。无法将账单归属到单一尝试时，原占款继续保留。使用量估算、月度合计和无法确认的分摊金额都不能作为该命令的输入。
 
 同一行、同一尝试、相同金额再次导入会返回 `posted: false`。并发重复分配给其他尝试或变更已结算金额会失败。账单可以高于预留额，导入结果保留实际超额并将可用余额置零。此命令是人工核实后的对账入口；平台目前没有从阿里云自动拉取逐次调用的终局账单。
+
+普通客服试点的 Run 账单沿用同一命令，省略 `case_id` 和 `turn_index`。全局校验仍要求每条账单只能归属一次，结算会同步反映到试点阶段和总额。

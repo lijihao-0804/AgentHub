@@ -517,7 +517,10 @@ class InteractiveScenarioDriver:
                         stop_reason = (
                             "budget_exhausted"
                             if result.failure_code
-                            in {"RUN_BUDGET_INSUFFICIENT_FUNDS", "CASE_BUDGET_INSUFFICIENT_FUNDS"}
+                            in {
+                                "RUN_BUDGET_INSUFFICIENT_FUNDS", "CASE_BUDGET_INSUFFICIENT_FUNDS",
+                                "SUPPORT_PILOT_INSUFFICIENT_FUNDS",
+                            }
                             else stop_reason or f"agent_{result.status.lower()}"
                         )
                         await retain_turn()

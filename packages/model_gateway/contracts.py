@@ -181,6 +181,7 @@ class ModelResponse:
     finish_reason: str | None = None
     usage: ModelUsage | None = None
     cost_estimate: CostEstimate | None = None
+    provider_response_id: str | None = None
 
     def __post_init__(self) -> None:
         calls = tuple(self.tool_calls)

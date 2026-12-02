@@ -69,6 +69,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
+from packages.evaluation.support_pilot_dev import bind_ordinary_support_run
 from packages.knowledge.models import KnowledgeSnapshot
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.memory.contracts import (
@@ -82,6 +83,7 @@ from packages.model_gateway.contracts import (
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.errors import ModelGatewayError
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
+from packages.model_gateway.pilot_budget_models import SupportPilotBudget, SupportPilotRun
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudget
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink
@@ -1668,6 +1670,7 @@ class AgentRunService:
                     422,
                 )
             published_hash = version.resolved_spec_hash
+            spec = None
             try:
                 spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace_id)
                 if version.spec_schema_version != version.resolved_spec.get("spec_schema_version"):
@@ -1683,6 +1686,7 @@ class AgentRunService:
                 # prepare phase will return the same safe binding error without executing.
                 effective_snapshots = []
                 effective_wiki_publications = []
+                spec = None
             else:
                 if execution_overrides is None:
                     effective_snapshots = await self._resolve_effective_snapshots(
@@ -1712,6 +1716,11 @@ class AgentRunService:
             turn_agent_run_id = turn.agent_run_id if turn is not None else None
             session.add(run)
             try:
+                if execution_overrides is None and await session.get(
+                    SupportPilotBudget, workspace_id
+                ) is not None:
+                    await session.flush()
+                    await bind_ordinary_support_run(session, run, spec)
                 # Formal experiments and pre-existing runs never adopt a user's
                 # mutable preference. Opt-in belongs to a new ordinary run.
                 if execution_overrides is None:
@@ -2183,7 +2192,10 @@ class AgentRunService:
                 or isinstance(claim, UUID)
             )
             budget_unknown = False
-            if getattr(self, "model_attempt_budget_factory", None) is not None:
+            if (
+                getattr(self, "model_attempt_budget_factory", None) is not None
+                or await session.get(SupportPilotRun, (run.workspace_id, run.id)) is not None
+            ):
                 budget_unknown = (
                     await session.scalar(
                         select(RunBudgetAttempt.id)
@@ -2336,6 +2348,7 @@ class AgentRunService:
                 getattr(self, "memory_writer", None) is not None
                 and effective_status == "SUCCEEDED"
                 and run.thread_id is not None
+                and await session.get(SupportPilotBudget, run.workspace_id) is None
             ):
                 # Commit a durable dispatch intent with the successful Run.
                 # The unique key makes a repeated completion harmless and
@@ -2352,7 +2365,8 @@ class AgentRunService:
             run.completed_at = datetime.now(UTC)
             await session.commit()
             await session.refresh(run)
-            await self._enqueue_memory_extraction(context, run)
+            if await session.get(SupportPilotBudget, run.workspace_id) is None:
+                await self._enqueue_memory_extraction(context, run)
             return AgentRunResult(
                 run_id=run.id,
                 agent_version_id=run.agent_version_id,

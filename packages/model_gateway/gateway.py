@@ -41,6 +41,7 @@ from packages.model_gateway.errors import (
     ModelGatewayErrorCode,
 )
 from packages.model_gateway.models import ProviderCredential
+from packages.model_gateway.pilot_budget_models import SupportPilotBudget
 from packages.model_gateway.profile_resolution import (
     ModelProfileResolver,
     ResolvedModelProfile,
@@ -166,12 +167,25 @@ class ModelGatewayService(ModelGateway):
         self.trace_sink = trace_sink or NoopTraceSink()
         self.attempt_budget = attempt_budget
 
+    async def _require_support_pilot_budget(self, context: WorkspaceExecutionContext) -> None:
+        if not isinstance(self.repository, SqlAlchemyModelGatewayRepository):
+            return
+        pilot = await self.repository.session.get(SupportPilotBudget, UUID(context.workspace_id))
+        if pilot is not None and (
+            getattr(self.attempt_budget, "supports_pilot_budget", False) is not True
+        ):
+            raise ModelAttemptBudgetError(
+                "SUPPORT_PILOT_BINDING_REQUIRED",
+                "This pilot workspace requires a stage-bound model reservation.",
+            )
+
     async def generate(
         self,
         context: WorkspaceExecutionContext,
         model_profile_id: UUID,
         request: ModelRequest,
     ) -> ModelResponse:
+        await self._require_support_pilot_budget(context)
         chain = await self.resolver.resolve_chain(
             context,
             model_profile_id,
@@ -199,6 +213,7 @@ class ModelGatewayService(ModelGateway):
     ) -> _PreparedModelGateway:
         """Resolve frozen credentials while the repository session is still open."""
 
+        await self._require_support_pilot_budget(context)
         chain, credentials = await self._prepare_frozen_execution(
             context, plan, request, operation=operation
         )
@@ -478,6 +493,8 @@ class ModelGatewayService(ModelGateway):
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
         try:
+            if prepared is None:
+                await self._require_support_pilot_budget(context)
             if prepared is not None:
                 chain, credentials = prepared
             elif frozen_plan is None:
@@ -777,10 +794,13 @@ class ModelGatewayService(ModelGateway):
         model_profile_id: UUID,
     ) -> ModelHealthResult:
         try:
+            await self._require_support_pilot_budget(context)
             chain = await self.resolver.resolve_chain(context, model_profile_id)
             profile = chain[0]
             credential = await self._enabled_credential(context, profile.provider_credential_id)
             await self.adapter.health(profile, credential)
+        except ModelAttemptBudgetError as error:
+            return ModelHealthResult(status=ModelHealthStatus.UNAVAILABLE, failure_code=error.code)
         except ModelGatewayError as error:
             status = (
                 ModelHealthStatus.DEGRADED

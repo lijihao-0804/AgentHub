@@ -543,6 +543,7 @@ class ExperimentService:
                 "The experiment specification hash is invalid.",
                 409,
             )
+        await self.check_support_pilot_plan(session, experiment, check_available=True)
         run = EvaluationExperimentRun(
             workspace_id=experiment.workspace_id,
             experiment_id=experiment.id,
@@ -613,6 +614,60 @@ class ExperimentService:
                 409,
             ) from exc
         return run, exposure_index
+
+    @staticmethod
+    async def check_support_pilot_plan(
+        session: AsyncSession, experiment: EvaluationExperiment, *, check_available: bool = False
+    ) -> None:
+        from decimal import Decimal, InvalidOperation
+
+        from packages.agent_runtime.run_budget_ledger import RunBudgetLedgerError
+        from packages.agent_runtime.support_pilot_budget import (
+            SUPPORT_PILOT_LIMITS,
+            check_support_pilot_available,
+            lock_support_pilot,
+        )
+        from packages.model_gateway.pilot_budget_models import SupportPilotBudget
+
+        if await session.get(SupportPilotBudget, experiment.workspace_id) is None:
+            return
+        stage = {
+            ("DEV", "DEVELOPMENT"): "DEV",
+            ("HOLDOUT", "RELEASE_GATE"): "HOLDOUT",
+        }.get((experiment.split, experiment.purpose))
+        items = list(await session.scalars(select(EvaluationDatasetItem).where(
+            EvaluationDatasetItem.workspace_id == experiment.workspace_id,
+            EvaluationDatasetItem.dataset_version_id == experiment.dataset_version_id,
+            EvaluationDatasetItem.split == experiment.split,
+        )))
+        try:
+            caps = [Decimal(item.input["max_cost_cny"]) for item in items]
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            caps = []
+        if (
+            stage is None or not caps
+            or any(item.category != "INTERACTIVE" for item in items)
+            or any(not cap.is_finite() or cap <= 0 for cap in caps)
+        ):
+            raise AgentHubError(
+                "SUPPORT_PILOT_PLAN_UNFUNDED",
+                "Every selected pilot item needs a funded interactive case cap.", 409,
+            )
+        variant_count = len(experiment.spec_json["variants"])
+        maximum = sum(caps, Decimal(0)) * variant_count * experiment.repetitions
+        if maximum > SUPPORT_PILOT_LIMITS[stage]:
+            raise AgentHubError(
+                "SUPPORT_PILOT_PLAN_UNFUNDED",
+                "The frozen pilot plan exceeds its stage ceiling.", 409,
+            )
+        if check_available:
+            await lock_support_pilot(session, experiment.workspace_id)
+            try:
+                await check_support_pilot_available(
+                    session, experiment.workspace_id, stage, maximum
+                )
+            except RunBudgetLedgerError as error:
+                raise AgentHubError(error.code, error.message, 409) from None
 
     async def get_run(
         self,

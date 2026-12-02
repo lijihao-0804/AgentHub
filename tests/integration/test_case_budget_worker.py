@@ -82,7 +82,9 @@ def _item(cap: str | None, *, ordinal: int = 0):
     return item
 
 
-async def _worker_case(factory, monkeypatch, tmp_path, *, cap, mismatch=None, decision=None):
+async def _worker_case(
+    factory, monkeypatch, tmp_path, *, cap, mismatch=None, decision=None, holdout=False
+):
     _install_new_published_route(monkeypatch, tool_spec=_TICKET_TOOL if decision else None)
     monkeypatch.setattr(ae6b_lifecycle, "_pricing", _cny_pricing)
     # The run-level preflight must reject a later capped item before the earlier
@@ -94,7 +96,13 @@ async def _worker_case(factory, monkeypatch, tmp_path, *, cap, mismatch=None, de
         items[-1]["expected"].update(
             approval_decisions=[decision], assertions={"ticket_count": int(decision == "APPROVED")}
         )
-    setup = await ae6b_lifecycle.create_interactive_driver_experiment(factory, items=items)
+    if holdout:
+        for item in items:
+            item["split"] = "HOLDOUT"
+    setup = await ae6b_lifecycle.create_interactive_driver_experiment(
+        factory, items=items, split="HOLDOUT" if holdout else "DEV",
+        purpose="RELEASE_GATE" if holdout else "DEVELOPMENT",
+    )
     workspace = setup.run.workspace_id
     if decision:
         async with factory() as session, session.begin():

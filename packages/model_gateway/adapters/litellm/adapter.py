@@ -434,6 +434,7 @@ def _normalize_response(
     )
     raw_usage = _value(response, "usage")
     usage = _normalize_usage(raw_usage)
+    response_id = _value(response, "id")
     return ModelResponse(
         content=_value(message, "content", "") or _value(message, "refusal", "") or "",
         provider=provider,
@@ -442,6 +443,7 @@ def _normalize_response(
         finish_reason=_value(choice, "finish_reason"),
         usage=usage,
         cost_estimate=_normalize_cost(response) if raw_usage is None or usage is not None else None,
+        provider_response_id=response_id if isinstance(response_id, str) else None,
     )
 
 
