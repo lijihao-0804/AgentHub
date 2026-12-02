@@ -69,6 +69,7 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
 
     class Provider:
         calls = 0
+        empty = False
 
         async def complete(self, profile, credential, request):
             self.calls += 1
@@ -82,7 +83,7 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
                     == self.calls
                 )
             return ModelResponse(
-                content="Please provide a customer reference.",
+                content="" if self.empty else "Please provide a customer reference.",
                 provider=proof.route.provider,
                 model=proof.route.model,
                 usage=ModelUsage(input_tokens=10, output_tokens=4, total_tokens=14),
@@ -190,6 +191,16 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
         assert explicit.json()["agent_version_id"] == str(setup.base["version"].id)
         assert provider.calls == 5
 
+        provider.empty = True
+        rejected = await client.post(explicit_path, json=explicit_input)
+        assert rejected.status_code == 201, rejected.text
+        assert rejected.json()["status"] == "FAILED"
+        assert rejected.json()["failure_code"] == "MODEL_BAD_RESPONSE"
+        assert provider.calls == 6
+        async with factory() as session:
+            dev = (await read_support_pilot_balances(session, workspace))["DEV"]
+            assert dev == SupportPilotBalance(Decimal(0), Decimal("0.00000720"), Decimal(0), 0)
+
     ledger = RunBudgetLedger()
     run_ids = []
     for _ in range(3):
@@ -247,7 +258,7 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
     assert blocked.value.code == "SUPPORT_PILOT_RECONCILIATION_REQUIRED"
     async with factory() as session:
         dev = (await read_support_pilot_balances(session, workspace))["DEV"]
-        assert dev == SupportPilotBalance(Decimal(0), Decimal("0.00000540"), Decimal(4), 1)
+        assert dev == SupportPilotBalance(Decimal(0), Decimal("0.00000720"), Decimal(4), 1)
     bill = VerifiedBillLine(
         workspace_id=workspace,
         agent_run_id=retained.attempt.run_id,
@@ -260,4 +271,4 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
         assert (await reconcile(session, bill))["posted"]
         assert not (await reconcile(session, bill))["posted"]
     assert (await reserve(run_ids[2], "5")).created
-    assert provider.calls == 5
+    assert provider.calls == 6

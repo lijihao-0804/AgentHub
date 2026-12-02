@@ -1685,6 +1685,13 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         receipt is not error.response for receipt in rejected_responses
                     ):
                         rejected_responses.append(error.response)
+                    if (
+                        error.response is not None
+                        and getattr(experiment_attempt_budget, "supports_pilot_budget", False)
+                    ):
+                        # Pilot adapters admit one physical attempt per round. A
+                        # rejected payload may still carry its completed provider receipt.
+                        await experiment_attempt_budget.record_response(error.response)
                     raise
                 finally:
                     self.usage_records.extend(
