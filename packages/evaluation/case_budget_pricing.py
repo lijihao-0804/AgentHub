@@ -186,10 +186,13 @@ class RequestAdmissibilityEvidence:
     request_mode: AliyunDeepSeekRequestMode
     input_upper_bound_validator_id: str
     supports_local_function_tools: bool = False
+    max_attempts_per_episode: int | None = None
 
     def __post_init__(self) -> None:
         _positive_integer(self.max_billable_input_tokens, "max_billable_input_tokens")
         _positive_integer(self.max_billable_output_tokens, "max_billable_output_tokens")
+        if self.max_attempts_per_episode is not None:
+            _positive_integer(self.max_attempts_per_episode, "max_attempts_per_episode")
         if type(self.supports_local_function_tools) is not bool:
             raise CaseBudgetPricingError(
                 "CASE_BUDGET_REQUEST_MODE_INVALID", "Function-tool evidence is invalid."

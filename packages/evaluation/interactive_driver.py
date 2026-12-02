@@ -520,6 +520,7 @@ class InteractiveScenarioDriver:
                             in {
                                 "RUN_BUDGET_INSUFFICIENT_FUNDS", "CASE_BUDGET_INSUFFICIENT_FUNDS",
                                 "SUPPORT_PILOT_INSUFFICIENT_FUNDS",
+                                "CASE_BUDGET_ATTEMPT_LIMIT",
                             }
                             else stop_reason or f"agent_{result.status.lower()}"
                         )

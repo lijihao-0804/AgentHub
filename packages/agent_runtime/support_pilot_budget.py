@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, any_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +48,7 @@ async def lock_support_pilot(
     return await session.scalar(
         select(SupportPilotBudget)
         .where(SupportPilotBudget.workspace_id == workspace_id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
 
@@ -68,11 +69,17 @@ async def bind_support_pilot_run(
 
 
 async def check_support_pilot_reservation(
-    session: AsyncSession, *, workspace_id: UUID, run_id: UUID, amount: Decimal, currency: str
+    session: AsyncSession, *, workspace_id: UUID, run_id: UUID, amount: Decimal, currency: str,
+    attestation_id: str | None = None,
 ) -> None:
     """Serialize all consuming reservations and inspect their current durable state."""
-    if await lock_support_pilot(session, workspace_id) is None:
+    pilot = await lock_support_pilot(session, workspace_id)
+    if pilot is None and attestation_id is None:
         return
+    if pilot is None or (attestation_id is not None and pilot.attestation_id != attestation_id):
+        raise RunBudgetLedgerError(
+            "SUPPORT_PILOT_PRICE_MISMATCH", "The active pilot billing proof changed."
+        )
     binding = await session.get(SupportPilotRun, (workspace_id, run_id))
     if binding is None or currency != "CNY":
         raise RunBudgetLedgerError(
@@ -116,7 +123,11 @@ async def read_support_pilot_balances(
         attempt.status == "RESERVED",
         receipt.attempt_identity.is_not(None),
         pilot.metered_basis.is_not(None),
-        or_(attempt.case_id.is_(None), attempt.basis_identity == pilot.metered_basis),
+        or_(
+            attempt.case_id.is_(None),
+            attempt.basis_identity == pilot.metered_basis,
+            attempt.basis_identity == any_(pilot.prior_metered_bases),
+        ),
     )
     billed = attempt.status == "SETTLED"
     estimated = and_(metered_reservation, metered <= attempt.reserved_amount)

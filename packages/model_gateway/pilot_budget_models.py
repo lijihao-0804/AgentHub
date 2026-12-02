@@ -17,6 +17,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy import Uuid as SQLUuid
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from packages.core.database import Base
@@ -49,6 +50,9 @@ class SupportPilotBudget(Base):
     )
     attestation_id: Mapped[str] = mapped_column(String(64), nullable=False)
     metered_basis: Mapped[str | None] = mapped_column(String(256))
+    prior_metered_bases: Mapped[list[str]] = mapped_column(
+        ARRAY(String(256)), server_default=text("'{}'"), nullable=False
+    )
     metered_input_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
     metered_output_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
     created_at: Mapped[datetime] = mapped_column(

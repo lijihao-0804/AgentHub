@@ -65,10 +65,12 @@ class _Contract(BaseModel):
     tokens_per_utf8_byte: _TOKEN_BOUND
     tokens_per_message: _OVERHEAD
     tokens_per_request: _OVERHEAD
+    max_attempts_per_episode: _TOKEN_BOUND | None = None
 
     @property
     def identity(self) -> str:
-        return canonical_json_hash(self.model_dump(mode="json"))
+        excluded = {"max_attempts_per_episode"} if self.max_attempts_per_episode is None else set()
+        return canonical_json_hash(self.model_dump(mode="json", exclude=excluded))
 
     @property
     def supports_local_function_tools(self) -> bool:
@@ -108,6 +110,7 @@ class _Contract(BaseModel):
                 self.request_mode,
                 self.identity,
                 supports_local_function_tools=self.supports_local_function_tools,
+                max_attempts_per_episode=self.max_attempts_per_episode,
             ),
             valid_until=self.valid_until,
         )

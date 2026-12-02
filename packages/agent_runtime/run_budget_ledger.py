@@ -673,6 +673,7 @@ class RunBudgetLedger:
         reservation_basis: RunBudgetReservationBasis,
         case_attempt_identity: str | None = None,
         basis_identity: str | None = None,
+        pilot_attestation_id: str | None = None,
     ) -> RunBudgetReservation:
         """Hold the worst-case amount before one provider attempt.
 
@@ -798,7 +799,7 @@ class RunBudgetLedger:
 
         await check_support_pilot_reservation(
             session, workspace_id=workspace_id, run_id=run_id, amount=normalized_amount,
-            currency=currency,
+            currency=currency, attestation_id=pilot_attestation_id,
         )
         new_reserved = account.reserved_amount + normalized_amount
         if new_reserved + account.settled_amount > account.limit_amount:

@@ -256,9 +256,15 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
     with pytest.raises(RunBudgetLedgerError) as blocked:
         await reserve(run_ids[2], "1")
     assert blocked.value.code == "SUPPORT_PILOT_RECONCILIATION_REQUIRED"
-    async with factory() as session:
-        dev = (await read_support_pilot_balances(session, workspace))["DEV"]
+    async with factory() as session, session.begin():
+        balances = await read_support_pilot_balances(session, workspace)
+        dev = balances["DEV"]
         assert dev == SupportPilotBalance(Decimal(0), Decimal("0.00000720"), Decimal(4), 1)
+        pilot = await session.get(SupportPilotBudget, workspace)
+        pilot.prior_metered_bases = [proof.basis_identity]
+        pilot.attestation_id = "new-proof"
+        pilot.metered_basis = "new-metered-basis"
+        assert await read_support_pilot_balances(session, workspace) == balances
     bill = VerifiedBillLine(
         workspace_id=workspace,
         agent_run_id=retained.attempt.run_id,

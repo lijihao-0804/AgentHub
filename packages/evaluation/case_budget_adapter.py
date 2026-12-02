@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
 from packages.agent_runtime.models import AgentVersion
+from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
 from packages.agent_runtime.support_pilot_budget import (
     bind_support_pilot_run,
     record_support_pilot_receipt,
@@ -216,6 +218,20 @@ class CaseBudgetAttemptAdapter(RunBudgetAttemptAdapter):
             raise ModelAttemptBudgetError(
                 "CASE_BUDGET_PRICE_BINDING_INVALID", "The frozen case price binding differs."
             )
+        attempt_limit = proof.request_evidence.max_attempts_per_episode
+        if attempt_limit is not None:
+            # The dispatch fence holds the case row across this count and the
+            # committed reservation. All turns and approval resumes share it.
+            attempts = await session.scalar(
+                select(func.count()).select_from(RunBudgetAttempt).where(
+                    RunBudgetAttempt.workspace_id == self._workspace_id,
+                    RunBudgetAttempt.case_id == self._identity.case_id,
+                )
+            )
+            if attempts >= attempt_limit:
+                raise ModelAttemptBudgetError(
+                    "CASE_BUDGET_ATTEMPT_LIMIT", "The case reached its model request limit."
+                )
         pilot = await session.get(SupportPilotBudget, self._workspace_id)
         if pilot is not None:
             evaluation = await session.get(EvaluationExperimentRun, self._identity.run_id)
@@ -238,13 +254,16 @@ class CaseBudgetAttemptAdapter(RunBudgetAttemptAdapter):
             await bind_support_pilot_run(
                 session, workspace_id=self._workspace_id, run_id=self._run_id, stage=stage
             )
-        return {
+        evidence = {
             "case_attempt_identity": (
                 f"interactive-v1:turn-{self._turn_index}:round-{self._model_round}"
                 ":generate:profile-0:attempt-0"
             ),
             "basis_identity": quote.basis_identity,
         }
+        if pilot is not None:
+            evidence["pilot_attestation_id"] = proof.identity
+        return evidence
 
     async def mark_unknown_outcome(self, reservation: ModelAttemptBudgetReservation) -> None:
         try:

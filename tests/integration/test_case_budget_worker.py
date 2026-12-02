@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -69,6 +70,20 @@ _TICKET_TOOL = {
         "additionalProperties": False,
     },
 }
+_QUERY_TOOL = {
+    "kind": "builtin",
+    "identity": "query_customer",
+    "description": "Look up the synthetic customer.",
+    "effect": "READ",
+    "risk_level": "LOW",
+    "approval_policy": "NEVER",
+    "input_schema": {
+        "type": "object",
+        "properties": {"customer_ref": {"type": "string"}},
+        "required": ["customer_ref"],
+        "additionalProperties": False,
+    },
+}
 
 
 def _item(cap: str | None, *, ordinal: int = 0):
@@ -83,9 +98,16 @@ def _item(cap: str | None, *, ordinal: int = 0):
 
 
 async def _worker_case(
-    factory, monkeypatch, tmp_path, *, cap, mismatch=None, decision=None, holdout=False
+    factory, monkeypatch, tmp_path, *, cap, mismatch=None, decision=None, holdout=False,
+    attempt_limit=None,
+    with_lookup=False,
+    require_followup=False,
 ):
-    _install_new_published_route(monkeypatch, tool_spec=_TICKET_TOOL if decision else None)
+    _install_new_published_route(
+        monkeypatch, tool_spec=_TICKET_TOOL if decision else None,
+        additional_tool=_QUERY_TOOL if with_lookup else None,
+        max_tokens=2_000 if with_lookup else 8,
+    )
     monkeypatch.setattr(ae6b_lifecycle, "_pricing", _cny_pricing)
     # The run-level preflight must reject a later capped item before the earlier
     # uncapped item reaches the gateway.
@@ -96,6 +118,8 @@ async def _worker_case(
         items[-1]["expected"].update(
             approval_decisions=[decision], assertions={"ticket_count": int(decision == "APPROVED")}
         )
+        if require_followup:
+            items[-1]["expected"]["assertions"]["min_turns"] = 2
     if holdout:
         for item in items:
             item["split"] = "HOLDOUT"
@@ -136,8 +160,8 @@ async def _worker_case(
         ).isoformat(),
         "billing_terms": "text_tokens_only_including_failed_requests_v1",
         "request_mode": "provider_default",
-        "max_billable_input_tokens": MAX_INPUT,
-        "max_billable_output_tokens": 8,
+        "max_billable_input_tokens": 16_000 if with_lookup else MAX_INPUT,
+        "max_billable_output_tokens": 2_000 if with_lookup else 8,
         "input_bound": "utf8_bytes_plus_attested_framing_v1",
         "tokens_per_utf8_byte": 1,
         "tokens_per_message": 4,
@@ -149,6 +173,8 @@ async def _worker_case(
             billing_terms="local_function_tokens_only_including_failed_requests_v1",
             input_bound="openai_function_json_bytes_plus_attested_framing_v1",
         )
+    if attempt_limit is not None:
+        contract["max_attempts_per_episode"] = attempt_limit
     contracts = [contract]
     if mismatch == "ambiguous":
         contracts.append({**contract, "review_reference": "Second synthetic contract"})
@@ -163,6 +189,7 @@ async def _worker_case(
 
 
 class _Provider:
+    hold = HOLD
     def __init__(self, factory, workspace, *, uncertain=False):
         self.factory = factory
         self.workspace = workspace
@@ -182,9 +209,9 @@ class _Provider:
                 select(CaseBudgetAccount).where(CaseBudgetAccount.workspace_id == self.workspace)
             )
             assert len(attempts) == self.calls
-            assert parent.reserved_amount == self.calls * HOLD
+            assert parent.reserved_amount == self.calls * self.hold
             assert all(
-                attempt.status == "RESERVED" and attempt.reserved_amount == HOLD
+                attempt.status == "RESERVED" and attempt.reserved_amount == self.hold
                 for attempt in attempts
             )
         if self.uncertain:
@@ -200,17 +227,25 @@ class _Provider:
 
 class _ApprovalProvider(_Provider):
     outside_ref: str | None = None
+    with_lookup = False
 
     async def complete(self, profile, credential, request):
         response = await super().complete(profile, credential, request)
-        assert {tool.name for tool in request.tools} == {"create_ticket"}
-        if self.calls == 2:
+        tools = {"query_customer", "create_ticket"} if self.with_lookup else {"create_ticket"}
+        assert {tool.name for tool in request.tools} == tools
+        if self.calls == (3 if self.with_lookup else 2):
             assert any(message.role == "tool" for message in request.messages)
             return response
         async with self.factory() as session:
             episode = await session.scalar(
                 select(InteractiveEpisode).where(InteractiveEpisode.workspace_id == self.workspace)
             )
+        if self.with_lookup and self.calls == 1:
+            return replace(response, content="", tool_calls=(
+                ModelToolCall("query_customer", {"customer_ref": episode.customer_ref}, "query-1"),
+            ))
+        if self.with_lookup:
+            assert any(message.role == "tool" for message in request.messages)
         return ModelResponse(
             content="An approval is required.",
             provider=response.provider,
@@ -238,21 +273,27 @@ def _install_provider(monkeypatch, provider):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("decision", "funded"),
+    ("decision", "funded", "attempt_limit", "dispatched", "with_lookup"),
     [
-        ("APPROVED", 2),
-        ("DENIED", 2),
-        ("APPROVED", 1),
+        ("APPROVED", 3, 3, 3, True),
+        ("DENIED", 3, 3, 3, True),
+        ("APPROVED", 4, 3, 3, True),
+        ("APPROVED", 1, None, 1, False),
+        ("DENIED", 3, 2, 2, True),
     ],
 )
 async def test_budgeted_approval_resumes_under_the_same_case_hold(
-    db_resources, monkeypatch, tmp_path, decision, funded
+    db_resources, monkeypatch, tmp_path, decision, funded, attempt_limit, dispatched, with_lookup,
 ):
     _, factory = db_resources
+    hold = Decimal("0.002") if with_lookup else HOLD
     setup = await _worker_case(
-        factory, monkeypatch, tmp_path, cap=str(HOLD * funded), decision=decision
+        factory, monkeypatch, tmp_path, cap=str(hold * funded), decision=decision,
+        attempt_limit=attempt_limit, with_lookup=with_lookup, require_followup=funded == 4,
     )
     provider = _ApprovalProvider(factory, setup.run.workspace_id)
+    provider.hold = hold
+    provider.with_lookup = with_lookup
     _install_provider(monkeypatch, provider)
     resume = AgentRunService.resume
 
@@ -276,7 +317,7 @@ async def test_budgeted_approval_resumes_under_the_same_case_hold(
         )
         assert case.status == "SUCCEEDED", (case.failure_code, case.safe_failure_message)
         assert case.observation["stop_reason"] == (
-            "goal_met" if funded == 2 else "budget_exhausted"
+            "goal_met" if funded == dispatched == 3 else "budget_exhausted"
         )
         approval = (
             await session.scalars(
@@ -290,8 +331,9 @@ async def test_budgeted_approval_resumes_under_the_same_case_hold(
         )
         assert approval.execution_attempt_count == int(decision == "APPROVED")
         parent = await session.get(CaseBudgetAccount, (case.workspace_id, case.id))
-        assert parent.reserved_amount == parent.limit_amount == HOLD * funded
-    assert provider.calls == funded
+        assert parent.reserved_amount == hold * dispatched
+        assert parent.limit_amount == hold * funded
+    assert provider.calls == dispatched
 
 
 @pytest.mark.asyncio

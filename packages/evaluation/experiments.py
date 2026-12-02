@@ -627,9 +627,14 @@ class ExperimentService:
             check_support_pilot_available,
             lock_support_pilot,
         )
-        from packages.model_gateway.pilot_budget_models import SupportPilotBudget
-
-        if await session.get(SupportPilotBudget, experiment.workspace_id) is None:
+        from packages.core.config.settings import get_settings
+        from packages.evaluation.case_budget_config import load_case_budget_registry
+        from packages.evaluation.case_budget_pricing import (
+            CaseBudgetPricingError,
+            conservative_case_attempt_maximum,
+        )
+        pilot = await lock_support_pilot(session, experiment.workspace_id)
+        if pilot is None:
             return
         stage = {
             ("DEV", "DEVELOPMENT"): "DEV",
@@ -653,15 +658,48 @@ class ExperimentService:
                 "SUPPORT_PILOT_PLAN_UNFUNDED",
                 "Every selected pilot item needs a funded interactive case cap.", 409,
             )
-        variant_count = len(experiment.spec_json["variants"])
-        maximum = sum(caps, Decimal(0)) * variant_count * experiment.repetitions
+        variants = experiment.spec_json["variants"]
+        if stage == "HOLDOUT" and check_available:
+            try:
+                registry = load_case_budget_registry(
+                    get_settings().evaluation_case_budget_attestations_path
+                )
+                proof = registry.get(pilot.attestation_id)
+                if proof is not None and registry.for_binding(
+                    workspace_id=experiment.workspace_id,
+                    route=proof.route,
+                    pricing_snapshot_id=proof.pricing_snapshot_id,
+                    pricing_snapshot_hash=proof.pricing_snapshot_hash,
+                ) != proof:
+                    proof = None
+                quote = conservative_case_attempt_maximum(proof) if proof is not None else None
+            except CaseBudgetPricingError:
+                proof, quote = None, None
+            limit = proof.request_evidence.max_attempts_per_episode if proof else None
+            if (
+                proof is None
+                or proof.workspace_id != experiment.workspace_id
+                or quote is None
+                or limit is None
+                or any(cap < quote * limit for cap in caps)
+                or any(
+                    variant.get("pricing_snapshot_id") != str(proof.pricing_snapshot_id)
+                    or variant.get("pricing_snapshot_hash") != proof.pricing_snapshot_hash
+                    for variant in variants
+                )
+            ):
+                raise AgentHubError(
+                    "SUPPORT_PILOT_PLAN_UNFUNDED",
+                    "HOLDOUT requires a reviewed dispatch limit and full coverage for each case.",
+                    409,
+                )
+        maximum = sum(caps, Decimal(0)) * len(variants) * experiment.repetitions
         if maximum > SUPPORT_PILOT_LIMITS[stage]:
             raise AgentHubError(
                 "SUPPORT_PILOT_PLAN_UNFUNDED",
                 "The frozen pilot plan exceeds its stage ceiling.", 409,
             )
         if check_available:
-            await lock_support_pilot(session, experiment.workspace_id)
             try:
                 await check_support_pilot_available(
                     session, experiment.workspace_id, stage, maximum

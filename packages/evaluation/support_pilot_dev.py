@@ -133,12 +133,18 @@ async def ordinary_support_attempt(
             raise _unavailable()
     except CaseBudgetPricingError:
         raise _unavailable() from None
+    attempt_limit = proof.request_evidence.max_attempts_per_episode
+    if attempt_limit is not None and model_round > attempt_limit:
+        raise ModelAttemptBudgetError(
+            "CASE_BUDGET_ATTEMPT_LIMIT", "The DEV Run reached its model request limit."
+        )
     return SupportPilotDevAttempt(
         session_factory,
         workspace_id=run.workspace_id,
         run_id=run.id,
         call_identity=f"round-{model_round}",
         execution_owner=execution_owner,
+        attestation_id=proof.identity,
         max_input_tokens=proof.request_evidence.max_billable_input_tokens,
         max_output_tokens=proof.request_evidence.max_billable_output_tokens,
         price_source=InteractiveCaseAttemptPriceSource(
@@ -151,11 +157,12 @@ class SupportPilotDevAttempt(RunBudgetAttemptAdapter):
     supports_pilot_budget = True
 
     def __init__(
-        self, session_factory, *, execution_owner: str, max_input_tokens: int,
+        self, session_factory, *, execution_owner: str, attestation_id: str, max_input_tokens: int,
         max_output_tokens: int, **kwargs,
     ) -> None:
         super().__init__(session_factory, **kwargs)
         self._execution_owner = execution_owner
+        self._attestation_id = attestation_id
         self._max_input_tokens = max_input_tokens
         self._max_output_tokens = max_output_tokens
         self._reservation = None
@@ -175,7 +182,7 @@ class SupportPilotDevAttempt(RunBudgetAttemptAdapter):
         )
         if row is None or operation != "generate":
             raise _unavailable()
-        return {}
+        return {"pilot_attestation_id": self._attestation_id}
 
     async def reserve_attempt(self, *args, **kwargs):
         self._reservation = await super().reserve_attempt(*args, **kwargs)

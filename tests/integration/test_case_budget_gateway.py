@@ -12,9 +12,10 @@ import pytest
 from sqlalchemy import select, update
 
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
-from packages.agent_runtime.models import Agent, AgentRun, AgentTool, AgentVersion
+from packages.agent_runtime.models import Agent, AgentRun, AgentTool, AgentVersion, Tool
 from packages.agent_runtime.publish import AgentPublishService
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount, RunBudgetAttempt
+from packages.agent_runtime.tool_revisions import ToolRevisionService
 from packages.evaluation.case_budget_adapter import CaseBudgetAttemptAdapter
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
 from packages.evaluation.case_budget_models import (
@@ -129,6 +130,8 @@ def _install_new_published_route(
     *,
     timeout_seconds: Decimal = Decimal("1"),
     tool_spec: dict[str, object] | None = None,
+    additional_tool: dict[str, object] | None = None,
+    max_tokens: int = 8,
 ) -> None:
     import tests.support.ae6b_lifecycle as lifecycle_support
 
@@ -153,7 +156,7 @@ def _install_new_published_route(
             provider_credential_id=credential.id,
             model=ROUTE_MODEL,
             temperature=Decimal("0"),
-            max_tokens=8,
+            max_tokens=max_tokens,
             timeout_seconds=timeout_seconds,
             capabilities={
                 "tool_calling": True,
@@ -176,6 +179,25 @@ def _install_new_published_route(
                     workspace_id=workspace_id,
                     agent_id=agent.id,
                     tool_id=revision.tool_id,
+                    tool_revision_id=revision.id,
+                )
+            )
+        if additional_tool is not None:
+            tool = Tool(workspace_id=workspace_id, name=f"synthetic-query-{uuid4().hex}")
+            session.add(tool)
+            await session.flush()
+            manager = _manager_context(base)
+            revision = await ToolRevisionService().create_revision(
+                session,
+                manager.model_copy(update={"permissions": manager.permissions | {"tool_edit"}}),
+                tool_id=tool.id,
+                spec=additional_tool,
+            )
+            session.add(
+                AgentTool(
+                    workspace_id=workspace_id,
+                    agent_id=agent.id,
+                    tool_id=tool.id,
                     tool_revision_id=revision.id,
                 )
             )
