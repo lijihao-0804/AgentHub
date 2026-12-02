@@ -57,6 +57,7 @@ from packages.model_gateway.contracts import ResolvedModelExecutionPlan
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.observability import ProductionTraceSink
+from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.actions import ActionRuntime
 from packages.tools.audit import SqlAlchemyToolAuditSink
 from packages.tools.registry import ToolRegistry
@@ -235,6 +236,13 @@ async def _build_driver(
             session_factory=factory, mcp_executor=McpActionExecutor(mcp_executor)
         ),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
+        # Evaluation runs execute the same published agent on the same thread service as
+        # production (see docs/report/15 §2.2: worker assembly must mirror the API). The
+        # interactive driver opens every turn of a case on one thread, so the runtime must
+        # rebuild the earlier turns; without a provider each turn starts from an empty
+        # conversation and cannot chain query_customer -> create_ticket across turns.
+        # Threads are created per case, so history cannot leak between cases.
+        thread_context_provider=SqlAlchemyThreadContextProvider(factory),
         # Evaluation cases use the same published memory policy as production.
         # Each AgentRun freezes its selected memory ids and hashes; no writer is
         # configured, so evaluation cannot train the memory store from its own output.
