@@ -530,15 +530,14 @@ async def _rollback(arguments: dict[str, Any], mode: str) -> dict[str, Any]:
         # claim this server never made. This mode exists so that path can be
         # exercised end to end instead of reasoned about.
         logger.warning(
-            "ops.rollback service=%s target=%s mode=hang reason=%r", service, target_version, reason
+            "ops.rollback service=%s target=%s mode=hang", service, target_version
         )
         await asyncio.sleep(HANG_SECONDS)
     logger.warning(
-        "ops.rollback service=%s target=%s status=%s reason=%r",
+        "ops.rollback service=%s target=%s status=%s",
         service,
         target_version,
         payload["status"],
-        reason,
     )
     return payload
 

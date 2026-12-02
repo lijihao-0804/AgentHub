@@ -92,9 +92,16 @@ export function resolveDirectPdfUrl(paper: {
   paper_id?: string | null;
   doi?: string | null;
   url?: string | null;
+  venue?: string | null;
+  pdf_url?: string | null;
 }): string | null {
+  const explicitPdf = (paper.pdf_url ?? "").trim();
+  if (explicitPdf && /^https?:\/\//i.test(explicitPdf)) {
+    return explicitPdf;
+  }
   const pid = (paper.paper_id ?? "").trim();
   const url = (paper.url ?? "").trim();
+  const venue = (paper.venue ?? "").trim().toLowerCase();
   const doi = (paper.doi ?? "")
     .trim()
     .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
@@ -126,7 +133,14 @@ export function resolveDirectPdfUrl(paper: {
       return `https://aclanthology.org/${aclId}.pdf`;
     }
     if (low.startsWith("10.1101/")) {
-      return `https://www.biorxiv.org/content/${doi}v1.full.pdf`;
+      const lowUrl = url.toLowerCase();
+      if (lowUrl.includes("medrxiv.org") || venue.includes("medrxiv")) {
+        return `https://www.medrxiv.org/content/${doi}v1.full.pdf`;
+      }
+      if (lowUrl.includes("biorxiv.org") || venue.includes("biorxiv")) {
+        return `https://www.biorxiv.org/content/${doi}v1.full.pdf`;
+      }
+      return null;
     }
     if (low.startsWith("10.1021/")) {
       return `https://pubs.acs.org/doi/pdf/${doi}`;
@@ -144,7 +158,9 @@ export function resolveDirectPdfUrl(paper: {
       const aid = low.split("arxiv.")[1];
       if (aid) return `https://arxiv.org/pdf/${aid}.pdf`;
     }
-    return `https://doi.org/${doi}`;
   }
-  return url || null;
+  if (url && /\.pdf(\?|$)/i.test(url)) {
+    return url;
+  }
+  return null;
 }

@@ -295,13 +295,11 @@ def query_metrics(*, service: str, metric: str, from_time: str, to_time: str) ->
             continue
         points.append({"timestamp": format_timestamp(stamp), "value": value})
         values.append(value)
-        if baseline is None and stamp <= DEPLOYED_AT:
-            # The baseline is the first observation in the window that predates
-            # the deploy — a real "before" reading, not an average smeared
-            # across the incident. A window that starts after the deploy has no
-            # before to report and gets null, because a caller comparing
-            # against an invented baseline would draw a confident wrong
-            # conclusion about how far the metric had moved.
+        if baseline is None and stamp < DEPLOYED_AT:
+            # The baseline is the first observation in the window that strictly
+            # predates the deploy — a real "before" reading, not an observation
+            # taken at or after the deploy moment. A window starting at or after
+            # the deploy has no before to report and gets null.
             baseline = value
 
     return {

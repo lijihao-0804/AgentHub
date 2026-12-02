@@ -290,14 +290,19 @@ def outstanding_amount(order_ref: str) -> float:
     so the amount is still owed and a corrective refund must remain possible --
     which is exactly the stuck and failed cases above.
     """
+    from decimal import Decimal
 
     order = find_order(order_ref)
     already = sum(
-        float(refund["amount"])
-        for refund in find_refunds(order_ref)
-        if refund["status"] in _MONEY_MOVED
+        (
+            Decimal(str(refund["amount"]))
+            for refund in find_refunds(order_ref)
+            if refund["status"] in _MONEY_MOVED
+        ),
+        Decimal("0.00"),
     )
-    return round(float(order["total_amount"]) - already, 2)
+    remaining = (Decimal(str(order["total_amount"])) - already).quantize(Decimal("0.01"))
+    return float(remaining)
 
 
 def record_issued_refund(
@@ -310,12 +315,24 @@ def record_issued_refund(
     worse than a clear refusal: a refused refund is a sentence in a transcript,
     an over-refund is a chargeback nobody notices for a month.
     """
+    from decimal import Decimal, InvalidOperation
 
     order = find_order(order_ref)
-    if not isinstance(amount, int | float) or isinstance(amount, bool):
+    if not isinstance(amount, int | float | Decimal) or isinstance(amount, bool):
         raise CommerceError("amount must be a number.")
-    value = round(float(amount), 2)
-    if value <= 0:
+    try:
+        dec_amount = Decimal(str(amount))
+    except InvalidOperation:
+        raise CommerceError("amount must be a valid decimal number.") from None
+    if not dec_amount.is_finite():
+        raise CommerceError("amount must be a finite number.")
+    quantized = dec_amount.quantize(Decimal("0.01"))
+    if dec_amount != quantized:
+        raise CommerceError(
+            f"amount {amount!r} exceeds currency precision (maximum 2 decimal places)."
+        )
+    value = float(quantized)
+    if quantized <= Decimal("0.00"):
         raise CommerceError("amount must be greater than zero.")
 
     cleaned_currency = currency.strip().upper() if isinstance(currency, str) else ""
