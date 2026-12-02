@@ -185,10 +185,15 @@ class RequestAdmissibilityEvidence:
     fee_coverage: frozenset[BillingFeeKind]
     request_mode: AliyunDeepSeekRequestMode
     input_upper_bound_validator_id: str
+    supports_local_function_tools: bool = False
 
     def __post_init__(self) -> None:
         _positive_integer(self.max_billable_input_tokens, "max_billable_input_tokens")
         _positive_integer(self.max_billable_output_tokens, "max_billable_output_tokens")
+        if type(self.supports_local_function_tools) is not bool:
+            raise CaseBudgetPricingError(
+                "CASE_BUDGET_REQUEST_MODE_INVALID", "Function-tool evidence is invalid."
+            )
         coverage = frozenset(self.fee_coverage)
         if any(not isinstance(item, BillingFeeKind) for item in coverage):
             raise CaseBudgetPricingError(
@@ -598,10 +603,11 @@ class InteractiveCaseAttemptPriceSource:
             return False
         if profile.capabilities.vision:
             return False
-        if request.tools:
-            return False
-        if any(message.role == "tool" or bool(message.tool_calls) for message in request.messages):
-            return False
+        if not evidence.supports_local_function_tools:
+            if request.tools or any(
+                message.role == "tool" or message.tool_calls for message in request.messages
+            ):
+                return False
         return evidence.fee_coverage == SUPPORTED_FEE_COVERAGE
 
     @staticmethod

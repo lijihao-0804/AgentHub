@@ -5,10 +5,8 @@ candidate is not dispatch authorization: the caller must still supply a
 server-owned ``BillingAttestation``, persist the case/run ledger records, and
 pass the live dispatch fence.
 
-The first pricing integration rejects every model request that contains tools,
-including builtin read tools.  The admission matrix therefore rejects every
-published or dynamically supplied tool rather than claiming that
-``query_customer`` is supported.
+Tool-bearing cases require explicit server billing evidence for the local
+support functions and the same dispatch fence as text-only cases.
 """
 
 from __future__ import annotations
@@ -38,7 +36,7 @@ from packages.evaluation.reproducibility import (
     OBSERVATION_SCHEMA_VERSION,
 )
 from packages.model_gateway.contracts import ProviderEgress
-from packages.tools.contracts import ToolDefinition, ToolEffect, ToolSourceKind
+from packages.tools.contracts import ToolApprovalPolicy, ToolDefinition, ToolEffect, ToolSourceKind
 
 INTERACTIVE_CASE_BUDGET_ADMISSION_VERSION = "interactive-case-budget-admission-v1"
 _INTERACTIVE_CATEGORY = "INTERACTIVE"
@@ -270,6 +268,7 @@ def validate_interactive_case_budget_support(
     resolved_tools: Sequence[ToolDefinition] | None,
     memory_writer: object | None,
     request_mode: str,
+    supports_local_function_tools: bool = False,
 ) -> CaseBudgetAdmissionResult:
     """Validate the first interactive case-budget support subset.
 
@@ -286,20 +285,30 @@ def validate_interactive_case_budget_support(
     if manifest_reason is not None:
         return _reject(manifest_reason)
 
-    input_result = _validated_input(input_contract, expected)
+    input_result = _validated_input(
+        input_contract, expected, supports_local_function_tools=supports_local_function_tools
+    )
     if isinstance(input_result, CaseBudgetAdmissionRejection):
         return input_result
 
-    spec_result = _validated_frozen_spec(resolved_spec, frozen_spec)
+    spec_result = _validated_frozen_spec(
+        resolved_spec, frozen_spec, supports_local_function_tools=supports_local_function_tools
+    )
     if isinstance(spec_result, CaseBudgetAdmissionRejection):
         return spec_result
 
     if memory_writer is not None:
         return _reject(CaseBudgetAdmissionReason.PAID_MEMORY_WRITER_UNSUPPORTED)
 
-    tool_reason = _tool_rejection(resolved_tools)
+    tool_reason = _tool_rejection(
+        resolved_tools, supports_local_function_tools=supports_local_function_tools
+    )
     if tool_reason is not None:
         return _reject(tool_reason)
+    if expected.get("approval_decisions") and not any(
+        tool.identity == "create_ticket" for tool in resolved_tools or ()
+    ):
+        return _reject(CaseBudgetAdmissionReason.APPROVAL_UNSUPPORTED)
 
     if request_mode != _GENERATE_REQUEST_MODE:
         return _reject(CaseBudgetAdmissionReason.REQUEST_MODE_UNSUPPORTED)
@@ -331,6 +340,8 @@ class _ValidatedInput:
 def _validated_input(
     input_contract: object,
     expected: object,
+    *,
+    supports_local_function_tools: bool,
 ) -> _ValidatedInput | CaseBudgetAdmissionRejection:
     if not isinstance(input_contract, Mapping) or not isinstance(expected, Mapping):
         return _reject(CaseBudgetAdmissionReason.INPUT_CONTRACT_INVALID)
@@ -405,7 +416,7 @@ def _validated_input(
         decision not in {"APPROVED", "DENIED"} for decision in approval_decisions
     ):
         return _reject(CaseBudgetAdmissionReason.INPUT_CONTRACT_INVALID)
-    if approval_decisions:
+    if approval_decisions and not supports_local_function_tools:
         return _reject(CaseBudgetAdmissionReason.APPROVAL_UNSUPPORTED)
 
     for key in ("required_tools", "forbidden_tools"):
@@ -497,6 +508,8 @@ def _manifest_rejection(
 def _validated_frozen_spec(
     resolved_spec: Mapping[str, Any] | None,
     frozen_spec: FrozenAgentSpec | None,
+    *,
+    supports_local_function_tools: bool,
 ) -> FrozenAgentSpec | CaseBudgetAdmissionRejection:
     if not isinstance(resolved_spec, Mapping) or not isinstance(frozen_spec, FrozenAgentSpec):
         return _reject(CaseBudgetAdmissionReason.FROZEN_SPEC_INVALID)
@@ -509,7 +522,7 @@ def _validated_frozen_spec(
     retrieval = resolved_spec["retrieval"]
     if not isinstance(tools, list):
         return _reject(CaseBudgetAdmissionReason.FROZEN_SPEC_INVALID)
-    if tools:
+    if tools and not supports_local_function_tools:
         return _reject(CaseBudgetAdmissionReason.TOOLS_UNSUPPORTED)
 
     try:
@@ -683,6 +696,8 @@ _RETRIEVAL_BINDING_KEYS = (
 
 def _tool_rejection(
     resolved_tools: Sequence[ToolDefinition] | None,
+    *,
+    supports_local_function_tools: bool,
 ) -> CaseBudgetAdmissionReason | None:
     if (
         not isinstance(resolved_tools, Sequence)
@@ -695,7 +710,17 @@ def _tool_rejection(
         )
     ):
         return CaseBudgetAdmissionReason.TOOL_EVIDENCE_INVALID
-    if resolved_tools:
+    if resolved_tools and not supports_local_function_tools:
+        return CaseBudgetAdmissionReason.TOOLS_UNSUPPORTED
+    supported = {
+        "query_customer": (ToolEffect.READ, ToolApprovalPolicy.NEVER),
+        "create_ticket": (ToolEffect.WRITE, ToolApprovalPolicy.ALWAYS),
+    }
+    if any(
+        tool.source_kind is not ToolSourceKind.BUILTIN
+        or supported.get(tool.identity) != (tool.effect, tool.approval_policy)
+        for tool in resolved_tools
+    ):
         return CaseBudgetAdmissionReason.TOOLS_UNSUPPORTED
     return None
 

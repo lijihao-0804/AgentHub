@@ -38,6 +38,12 @@
 
 对每次实际生成，Worker 用 `每次开销 + 消息数 × 每条消息开销 + 所有文本的 UTF-8 字节数 × 每字节最大 token 数` 检查请求是否落在合同范围内。各系数由该提供方的合同确定。具体模型的隐藏包装必须包含在开销中。所有工具、结构化输出和未覆盖的消息形式均排除在此文本上界之外。预留使用整份合同允许的最大输入和输出按峰价计算，并向上舍入至 8 位小数。文本请求成功后仍保留占款，只有可核查的供应商账单可以结算。一次超时也会保留占款供核对。
 
+## 带审批的隔离客服用例
+
+为本地函数声明、调用参数和结果都按普通输入与输出 token 收费的路由登记专用合同。使用 `billing_terms: local_function_tokens_only_including_failed_requests_v1` 与 `input_bound: openai_function_json_bytes_plus_attested_framing_v1`。Worker 按发往供应商的消息及工具 JSON 字节数检查输入上界。该合同仍绑定精确路由、定价快照和有效期，且要覆盖失败请求。存在独立工具调用费或计费无法核实时，该合同不适用。
+
+隔离客服用例只接纳本地 `query_customer` 和必须审批的 `create_ticket`。测试脚本用既有独立审批身份记录预设的批准或拒绝，并且只能审批当前案例合成客户的建单。审批恢复后的模型请求继续从同一案例额度预留。未配置这类专用合同的文本路径仍拒绝带工具的案例。
+
 在评测运行的案例详情查看预算上限、待对账的预留额、按账单结算的金额和可用余额。接口为 `GET /api/v1/workspaces/{workspace_id}/evaluation/experiment-runs/{run_id}/case-results/{case_id}/evidence`。`budget` 字段对已有账本返回十进制字符串；历史或未建账案例返回 `null`。
 
 ## 用核实过的账单结算

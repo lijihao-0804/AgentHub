@@ -137,6 +137,27 @@ async def attest_interactive_case(
         raise reservation_unavailable("BILLING_FROZEN_BINDING_INVALID")
     try:
         spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=variant.workspace_id)
+    except (AgentHubError, ValueError, TypeError):
+        raise reservation_unavailable("BILLING_FROZEN_SPEC_INVALID") from None
+    primary = spec.model_plan.primary
+    try:
+        route = FrozenProviderRoute.from_provider_egress(
+            provider=primary.provider,
+            model=primary.model,
+            provider_egress=primary.provider_egress,
+        )
+    except (AgentHubError, ValueError, TypeError):
+        raise reservation_unavailable("BILLING_ROUTE_MISMATCH") from None
+    match = registry.match_binding(
+        workspace_id=variant.workspace_id,
+        route=route,
+        pricing_snapshot_id=price.id,
+        pricing_snapshot_hash=price.content_hash,
+    )
+    proof = match.proof
+    if proof is None:
+        raise reservation_unavailable(match.refusal or "BILLING_PROOF_MISSING")
+    try:
         tools = await PublishedToolCatalog(session).list(
             workspace_id=variant.workspace_id, agent_version_id=version.id
         )
@@ -150,28 +171,12 @@ async def attest_interactive_case(
             resolved_tools=tools,
             memory_writer=memory_writer,
             request_mode="generate",
+            supports_local_function_tools=proof.request_evidence.supports_local_function_tools,
         )
     except (AgentHubError, ValueError, TypeError):
         raise reservation_unavailable("BILLING_FROZEN_SPEC_INVALID") from None
     if isinstance(candidate, CaseBudgetAdmissionRejection):
         raise reservation_unavailable(candidate.code)
-    try:
-        route = FrozenProviderRoute.from_provider_egress(
-            provider=candidate.provider,
-            model=candidate.model,
-            provider_egress=candidate.provider_egress,
-        )
-    except (AgentHubError, ValueError, TypeError):
-        raise reservation_unavailable("BILLING_ROUTE_MISMATCH") from None
-    match = registry.match_binding(
-        workspace_id=variant.workspace_id,
-        route=route,
-        pricing_snapshot_id=price.id,
-        pricing_snapshot_hash=price.content_hash,
-    )
-    proof = match.proof
-    if proof is None:
-        raise reservation_unavailable(match.refusal or "BILLING_PROOF_MISSING")
     if candidate.resolved_spec_hash != variant.resolved_spec_hash:
         raise reservation_unavailable("BILLING_FROZEN_BINDING_MISMATCH")
     if (

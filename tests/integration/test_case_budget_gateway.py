@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select, update
 
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
-from packages.agent_runtime.models import Agent, AgentRun, AgentVersion
+from packages.agent_runtime.models import Agent, AgentRun, AgentTool, AgentVersion
 from packages.agent_runtime.publish import AgentPublishService
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount, RunBudgetAttempt
 from packages.evaluation.case_budget_adapter import CaseBudgetAttemptAdapter
@@ -128,12 +128,15 @@ def _install_new_published_route(
     monkeypatch: pytest.MonkeyPatch,
     *,
     timeout_seconds: Decimal = Decimal("1"),
+    tool_spec: dict[str, object] | None = None,
 ) -> None:
     import tests.support.ae6b_lifecycle as lifecycle_support
 
     original_seed = lifecycle_support._seed
 
     async def seeded_with_route(session, *, label: str, **kwargs):
+        if tool_spec is not None:
+            kwargs["tool_spec"] = tool_spec
         base = await original_seed(session, label=label, **kwargs)
         workspace_id = base["workspace_id"]
         credential = ProviderCredential(
@@ -166,6 +169,16 @@ def _install_new_published_route(
         assert agent is not None
         agent.model_profile_id = profile.id
         agent.model_retry_policy = {"max_attempts": 1}
+        if tool_spec is not None:
+            revision = base["revision"]
+            session.add(
+                AgentTool(
+                    workspace_id=workspace_id,
+                    agent_id=agent.id,
+                    tool_id=revision.tool_id,
+                    tool_revision_id=revision.id,
+                )
+            )
         await session.flush()
         published = await AgentPublishService().publish(
             session,

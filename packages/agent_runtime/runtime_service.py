@@ -224,16 +224,22 @@ class AgentRunService:
         ) as owner:
             if owner is None:
                 return _run_result(await self.get_run(context, run_id))
-            executor = self
-            if case_budget is not None:
-                # Bind this lease token without changing the service shared by other cases.
-                executor = copy.copy(self)
-                executor.model_attempt_budget_factory = lambda run, model_round: (
-                    case_budget.attempt_budget(run, model_round, owner)
-                )
+            executor = self._with_case_budget(case_budget, owner)
             return await executor._execute_prepared_run_owned(
                 context, run_id=run_id, execution_owner_token=owner
             )
+
+    def _with_case_budget(
+        self, case_budget: CaseRunBudget | None, execution_owner: str
+    ) -> AgentRunService:
+        if case_budget is None:
+            return self
+        # Bind the current lease without changing the service shared by other cases.
+        executor = copy.copy(self)
+        executor.model_attempt_budget_factory = lambda run, model_round: (
+            case_budget.attempt_budget(run, model_round, execution_owner)
+        )
+        return executor
 
     async def _execute_prepared_run_owned(
         self,
@@ -389,6 +395,7 @@ class AgentRunService:
         *,
         run_id: UUID,
         approval_id: UUID,
+        case_budget: CaseRunBudget | None = None,
     ) -> AgentRunResult:
         self._require_permission(context, "agent_run")
         async with run_execution_lease(
@@ -396,10 +403,12 @@ class AgentRunService:
             UUID(context.workspace_id),
             run_id,
             allowed_statuses={"WAITING_APPROVAL"},
+            case_id=case_budget.case_id if case_budget is not None else None,
         ) as owner:
             if owner is None:
                 return _run_result(await self.get_run(context, run_id))
-            return await self._resume_owned(
+            executor = self._with_case_budget(case_budget, owner)
+            return await executor._resume_owned(
                 context,
                 run_id=run_id,
                 approval_id=approval_id,

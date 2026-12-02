@@ -6,7 +6,13 @@ import pytest
 
 from packages.evaluation.case_budget_config import load_case_budget_registry
 from packages.evaluation.case_budget_pricing import CaseBudgetPricingError
-from packages.model_gateway.contracts import ModelMessage, ModelRequest, StructuredOutputSchema
+from packages.model_gateway.contracts import (
+    ModelMessage,
+    ModelRequest,
+    ModelToolCall,
+    ModelToolDefinition,
+    StructuredOutputSchema,
+)
 
 
 def contract(**changes):
@@ -87,6 +93,47 @@ def test_missing_expired_or_ambiguous_proof_never_matches(tmp_path):
     )
 
 
+def test_function_term_counts_schemas_arguments_and_tool_results(tmp_path):
+    registry = load(
+        tmp_path,
+        contract(
+            billing_terms="local_function_tokens_only_including_failed_requests_v1",
+            input_bound="openai_function_json_bytes_plus_attested_framing_v1",
+            max_billable_input_tokens=1024,
+        ),
+    )
+    proof = registry.get(registry.attestation_ids[0])
+    assert proof.request_evidence.supports_local_function_tools
+    validator = registry.get_validator(proof)
+    tool = ModelToolDefinition("create_ticket", {"type": "object"})
+    call = ModelToolCall("create_ticket", {"subject": "合成工单"}, "synthetic-id")
+    history = (ModelMessage("assistant", tool_calls=(call,)),)
+    result = ModelMessage("tool", "approved", tool_call_id="synthetic-id")
+    assert validator.validate(
+        ModelRequest(history + (result,), tools=(tool,)), max_billable_input_tokens=1024
+    )
+    for messages, definition in [
+        (history + (ModelMessage("tool", "中" * 1000, tool_call_id="synthetic-id"),), tool),
+        (history + (result,), ModelToolDefinition("create_ticket", {"description": "x" * 1000})),
+        (
+            (
+                ModelMessage(
+                    "assistant",
+                    tool_calls=(
+                        ModelToolCall("create_ticket", {"subject": "x" * 1000}, "synthetic-id"),
+                    ),
+                ),
+                result,
+            ),
+            tool,
+        ),
+        (history + (result,), ModelToolDefinition("another_tool", {})),
+    ]:
+        assert not validator.validate(
+            ModelRequest(messages, tools=(definition,)), max_billable_input_tokens=1024
+        )
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -96,6 +143,8 @@ def test_missing_expired_or_ambiguous_proof_never_matches(tmp_path):
         {"api_key": "secret-sentinel"},
         {"input_price_per_1m": 1.2},
         {"billing_terms": "successful_responses_only"},
+        {"billing_terms": "local_function_tokens_only_including_failed_requests_v1"},
+        {"input_bound": "openai_function_json_bytes_plus_attested_framing_v1"},
         {"valid_until": "2099-01-01"},
         {"base_url": "http://example.invalid/v1"},
     ],

@@ -15,6 +15,8 @@ from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount, RunBudgetAttempt
 from packages.agent_runtime.runtime import AgentRunService
+from packages.approvals.models import Approval
+from packages.control_plane.models import OrganizationMembership, User
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
@@ -30,10 +32,11 @@ from packages.evaluation.models import (
     InteractiveEpisode,
     InteractiveEpisodeTurn,
 )
-from packages.model_gateway.contracts import CostEstimate, ModelResponse, ModelUsage
+from packages.model_gateway.contracts import CostEstimate, ModelResponse, ModelToolCall, ModelUsage
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.model_gateway.models import ProviderCredential
 from packages.threads.service import ThreadService
+from packages.tools.models import Customer, Ticket
 from tests.integration.test_case_budget_gateway import (
     ROUTE_BASE_URL,
     ROUTE_MODEL,
@@ -52,6 +55,20 @@ __all__ = ["db_resources", "migrated_database", "pytestmark"]
 
 MAX_INPUT = 8192
 HOLD = Decimal("0.00082080")  # 8192 synthetic input tokens at .10, 8 output at .20 / million.
+_TICKET_TOOL = {
+    "kind": "builtin",
+    "identity": "create_ticket",
+    "description": "Create a synthetic ticket.",
+    "effect": "WRITE",
+    "risk_level": "HIGH",
+    "approval_policy": "ALWAYS",
+    "input_schema": {
+        "type": "object",
+        "properties": {"customer_ref": {"type": "string"}, "subject": {"type": "string"}},
+        "required": ["customer_ref", "subject"],
+        "additionalProperties": False,
+    },
+}
 
 
 def _item(cap: str | None, *, ordinal: int = 0):
@@ -65,16 +82,31 @@ def _item(cap: str | None, *, ordinal: int = 0):
     return item
 
 
-async def _worker_case(factory, monkeypatch, tmp_path, *, cap, mismatch=None):
-    _install_new_published_route(monkeypatch)
+async def _worker_case(factory, monkeypatch, tmp_path, *, cap, mismatch=None, decision=None):
+    _install_new_published_route(monkeypatch, tool_spec=_TICKET_TOOL if decision else None)
     monkeypatch.setattr(ae6b_lifecycle, "_pricing", _cny_pricing)
     # The run-level preflight must reject a later capped item before the earlier
     # uncapped item reaches the gateway.
     items = [_item(None), _item(cap, ordinal=1)] if mismatch else [_item(cap)]
     if mismatch == "approval_script":
         items[-1]["expected"]["approval_decisions"] = ["APPROVED"]
+    if decision:
+        items[-1]["expected"].update(
+            approval_decisions=[decision], assertions={"ticket_count": int(decision == "APPROVED")}
+        )
     setup = await ae6b_lifecycle.create_interactive_driver_experiment(factory, items=items)
     workspace = setup.run.workspace_id
+    if decision:
+        async with factory() as session, session.begin():
+            email = f"{uuid4()}@example.test"
+            approver = User(email=email, normalized_email=email, password_hash="test")
+            session.add(approver)
+            await session.flush()
+            session.add(
+                OrganizationMembership(
+                    organization_id=setup.base["organization_id"], user_id=approver.id, role="ADMIN"
+                )
+            )
     if mismatch == "invalid_current_route":
         async with factory() as session, session.begin():
             current = await session.get(ProviderCredential, setup.base["credential"].id)
@@ -104,6 +136,11 @@ async def _worker_case(factory, monkeypatch, tmp_path, *, cap, mismatch=None):
         "tokens_per_request": 8,
     }
     path = tmp_path / "synthetic-contract.json"
+    if decision:
+        contract.update(
+            billing_terms="local_function_tokens_only_including_failed_requests_v1",
+            input_bound="openai_function_json_bytes_plus_attested_framing_v1",
+        )
     contracts = [contract]
     if mismatch == "ambiguous":
         contracts.append({**contract, "review_reference": "Second synthetic contract"})
@@ -153,11 +190,136 @@ class _Provider:
         )
 
 
+class _ApprovalProvider(_Provider):
+    outside_ref: str | None = None
+
+    async def complete(self, profile, credential, request):
+        response = await super().complete(profile, credential, request)
+        assert {tool.name for tool in request.tools} == {"create_ticket"}
+        if self.calls == 2:
+            assert any(message.role == "tool" for message in request.messages)
+            return response
+        async with self.factory() as session:
+            episode = await session.scalar(
+                select(InteractiveEpisode).where(InteractiveEpisode.workspace_id == self.workspace)
+            )
+        return ModelResponse(
+            content="An approval is required.",
+            provider=response.provider,
+            model=response.model,
+            usage=response.usage,
+            tool_calls=(
+                ModelToolCall(
+                    name="create_ticket",
+                    arguments={
+                        "customer_ref": self.outside_ref or episode.customer_ref,
+                        "subject": "Synthetic repair",
+                    },
+                    provider_tool_call_id="call-synthetic-approval",
+                ),
+            ),
+        )
+
+
 def _install_provider(monkeypatch, provider):
     def gateway(session, *, settings, trace_sink):
         return SqlAlchemyModelGateway(session, adapter=provider, trace_sink=trace_sink)
 
     monkeypatch.setattr(worker, "_production_model_gateway", gateway)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("decision", "funded"),
+    [
+        ("APPROVED", 2),
+        ("DENIED", 2),
+        ("APPROVED", 1),
+    ],
+)
+async def test_budgeted_approval_resumes_under_the_same_case_hold(
+    db_resources, monkeypatch, tmp_path, decision, funded
+):
+    _, factory = db_resources
+    setup = await _worker_case(
+        factory, monkeypatch, tmp_path, cap=str(HOLD * funded), decision=decision
+    )
+    provider = _ApprovalProvider(factory, setup.run.workspace_id)
+    _install_provider(monkeypatch, provider)
+    resume = AgentRunService.resume
+
+    async def check_unbound_resume(service, context, *, run_id, approval_id, case_budget=None):
+        assert case_budget is not None
+        with pytest.raises(AgentHubError) as denied:
+            await resume(service, context, run_id=run_id, approval_id=approval_id)
+        assert denied.value.code == "RUN_BUDGET_BINDING_UNAVAILABLE"
+        return await resume(
+            service, context, run_id=run_id, approval_id=approval_id, case_budget=case_budget
+        )
+
+    monkeypatch.setattr(AgentRunService, "resume", check_unbound_resume)
+    await worker._execute_experiment_run(setup.run.id)
+    await worker._execute_experiment_run(setup.run.id)
+    async with factory() as session:
+        case = await session.scalar(
+            select(EvaluationExperimentCaseResult).where(
+                EvaluationExperimentCaseResult.experiment_run_id == setup.run.id
+            )
+        )
+        assert case.status == "SUCCEEDED", (case.failure_code, case.safe_failure_message)
+        assert case.observation["stop_reason"] == (
+            "goal_met" if funded == 2 else "budget_exhausted"
+        )
+        approval = (
+            await session.scalars(
+                select(Approval).where(Approval.workspace_id == setup.run.workspace_id)
+            )
+        ).one()
+        assert approval.requested_by != approval.decided_by
+        assert approval.decision_status == decision
+        assert approval.execution_status == (
+            "SUCCEEDED" if decision == "APPROVED" else "NOT_STARTED"
+        )
+        assert approval.execution_attempt_count == int(decision == "APPROVED")
+        parent = await session.get(CaseBudgetAccount, (case.workspace_id, case.id))
+        assert parent.reserved_amount == parent.limit_amount == HOLD * funded
+    assert provider.calls == funded
+
+
+@pytest.mark.asyncio
+async def test_budgeted_script_cannot_approve_a_write_outside_its_fixture(
+    db_resources, monkeypatch, tmp_path
+):
+    _, factory = db_resources
+    setup = await _worker_case(factory, monkeypatch, tmp_path, cap="1.00", decision="APPROVED")
+    provider = _ApprovalProvider(factory, setup.run.workspace_id)
+    provider.outside_ref = f"other-test-fixture-{uuid4()}"
+    async with factory() as session, session.begin():
+        other = Customer(
+            workspace_id=setup.run.workspace_id,
+            customer_ref=provider.outside_ref,
+            name="Different synthetic fixture",
+            is_evaluation_fixture=True,
+        )
+        session.add(other)
+        await session.flush()
+        other_id = other.id
+    _install_provider(monkeypatch, provider)
+    await worker._execute_experiment_run(setup.run.id)
+    async with factory() as session:
+        case = await session.scalar(
+            select(EvaluationExperimentCaseResult).where(
+                EvaluationExperimentCaseResult.experiment_run_id == setup.run.id
+            )
+        )
+        assert case.observation["stop_reason"] == "approval_outside_case_fixture"
+        approval = await session.scalar(
+            select(Approval).where(Approval.workspace_id == setup.run.workspace_id)
+        )
+        assert approval.decision_status != "APPROVED"
+        assert approval.execution_attempt_count == 0
+        assert await session.scalar(select(Ticket.id).where(Ticket.customer_id == other_id)) is None
+    assert provider.calls == 1
 
 
 @pytest.mark.asyncio
