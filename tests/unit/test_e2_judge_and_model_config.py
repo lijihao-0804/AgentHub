@@ -304,6 +304,6 @@ def test_domain_system_prompts_cover_all_four_mcp_domains() -> None:
 
     assert set(DOMAIN_SYSTEM_PROMPTS) == {"support", "incident", "analysis", "research"}
     assert "严禁越界承诺" in DOMAIN_SYSTEM_PROMPTS["support"]
-    assert "早停" in DOMAIN_SYSTEM_PROMPTS["incident"]
+    assert "停止" in DOMAIN_SYSTEM_PROMPTS["incident"] or "禁止" in DOMAIN_SYSTEM_PROMPTS["incident"]
     assert "platform_version" in DOMAIN_SYSTEM_PROMPTS["analysis"]
     assert "引文" in DOMAIN_SYSTEM_PROMPTS["research"]

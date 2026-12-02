@@ -289,7 +289,7 @@ class EvaluatorRegistry:
             raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
         for category, (version, _) in self._evaluators.items():
             key = _manifest_key(category)
-            if category == "INTERACTIVE" and key not in versions:
+            if category in {"INTERACTIVE", "PREFIX_REGRESSION"} and key not in versions:
                 continue
             if versions.get(key) != version:
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")

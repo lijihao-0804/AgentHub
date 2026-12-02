@@ -200,6 +200,7 @@ class FrozenJudgeProfile:
     credential_ref: str
     rubric: AnswerQualityRubric = DEFAULT_ANSWER_QUALITY_RUBRIC
     provider_egress: ProviderEgress | Mapping[str, Any] | None = None
+    retry_on_unparseable_non_thinking: bool = False
 
     def __post_init__(self) -> None:
         if self.provider_egress is None:
@@ -240,6 +241,11 @@ class FrozenJudgeProfile:
             projection["provider_egress"] = {
                 "policy_version": self.provider_egress.policy_version,
                 "base_url": self.provider_egress.base_url,
+            }
+        if self.retry_on_unparseable_non_thinking:
+            projection["retry_policy"] = {
+                "on_unparseable": "non_thinking",
+                "max_retries": 1,
             }
         return projection
 
@@ -547,15 +553,22 @@ class AnswerQualityJudge:
             return self._verdict(JudgeVerdictStatus.FAILED, reason="judge_call_failed")
         verdict = self.verdict_from_raw(raw)
         if (
-            verdict.get("status") == JudgeVerdictStatus.UNPARSEABLE
+            self.profile.retry_on_unparseable_non_thinking
+            and verdict.get("status") == JudgeVerdictStatus.UNPARSEABLE
             and hasattr(self.client, "complete_non_thinking")
         ):
+            initial_reason = verdict.get("reason")
             try:
                 raw_retry = await self.client.complete_non_thinking(
                     system_prompt=sys_p, user_prompt=usr_p
                 )
-                return self.verdict_from_raw(raw_retry)
+                retried = self.verdict_from_raw(raw_retry)
+                retried["retry_attempted"] = True
+                retried["retry_reason"] = initial_reason
+                return retried
             except Exception:  # noqa: BLE001
+                verdict["retry_attempted"] = True
+                verdict["retry_reason"] = initial_reason
                 return verdict
         return verdict
 

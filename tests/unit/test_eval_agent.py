@@ -185,7 +185,8 @@ async def test_eval_agent_multi_trial_pass_hat_k_state_verifier_and_markdown() -
         trial_tool_sequences=[["a", "b"], ["a", "b"], ["a"]],
     )
     assert rel["pass_at_k"] == 1.0
-    assert rel["pass_hat_k"] == round((2 / 3) ** 3, 4)
+    assert rel["pass_hat_k"] == 0.0
+    assert rel["empirical_pass_pow_k"] == round((2 / 3) ** 3, 4)
     assert rel["trajectory_consistency"] == round(2 / 3, 4)
 
     agent = EvalAgent(judge=None, require_judge_scored=False)
@@ -221,7 +222,7 @@ async def test_eval_agent_multi_trial_pass_hat_k_state_verifier_and_markdown() -
     assert report.trials_per_case == 3
     assert report.failed_count == 1  # strict: 2/3 trials != all passed
     assert report.mean_pass_at_k == 1.0
-    assert report.mean_pass_hat_k == round((2 / 3) ** 3, 4)
+    assert report.mean_pass_hat_k == 0.0
     assert report.mean_trajectory_consistency == 1.0
     assert report.total_cost_cny == pytest.approx(0.015)
     md = report.to_markdown()
@@ -257,3 +258,124 @@ async def test_eval_agent_multi_trial_pass_hat_k_state_verifier_and_markdown() -
 
 async def _async_return(val):
     return val
+
+
+@pytest.mark.asyncio
+async def test_eval_agent_fails_when_required_tool_missing_and_picks_failed_rep() -> None:
+    agent = EvalAgent(judge=None, require_judge_scored=False)
+    report = await agent.run_eval_suite(
+        agent_kind="research",
+        variant_name="v1",
+        system_prompt="Research v1",
+        cases=[
+            {
+                "case_key": "missing_req",
+                "user_message": "Find papers on solid-state batteries",
+                "expected": {"required_tools": ["lit_search_papers"]},
+            }
+        ],
+        executor_fn=lambda _c: _async_return(
+            {
+                "deterministic_pass": True,
+                "tool_calls": [],
+                "total_tokens": 100,
+                "final_answer": "Made up answer",
+            }
+        ),
+    )
+    assert report.failed_count == 1
+    assert report.cases[0]["trajectory_metrics"]["missing_required_tools"] == ["lit_search_papers"]
+
+    # Trial 1 INDETERMINATE (unscored judge) + Trial 2 FAILED -> rep must point to Trial 2
+    class _AlternatingJudge:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def judge(self, _req):
+            self.calls += 1
+            if self.calls == 1:
+                return {"status": "UNPARSEABLE", "reason": "bad_json", "score": None}
+            return {"status": "SCORED", "reason": "ok", "score": 0.9, "passed": True}
+
+    agent2 = EvalAgent(judge=_AlternatingJudge(), require_judge_scored=True)
+    trial_idx = {"n": 0}
+
+    async def two_trial_exec(_c):
+        trial_idx["n"] += 1
+        if trial_idx["n"] == 1:
+            return {
+                "deterministic_pass": True,
+                "tool_calls": [{"identity": "lit_search_papers"}],
+                "final_answer": "trial-1-answer",
+            }
+        return {
+            "deterministic_pass": False,
+            "tool_calls": [{"identity": "wrong_tool"}],
+            "final_answer": "trial-2-failed-answer",
+        }
+
+    rep2 = await agent2.run_eval_suite(
+        agent_kind="research",
+        variant_name="v1",
+        system_prompt="Research v1",
+        cases=[
+            {
+                "case_key": "indet_then_fail",
+                "user_message": "Search",
+                "expected": {"required_tools": ["lit_search_papers"]},
+            }
+        ],
+        executor_fn=two_trial_exec,
+        trials=2,
+    )
+    assert rep2.cases[0]["verdict_status"] == "FAILED"
+    assert rep2.cases[0]["trajectory_metrics"]["called_sequence"] == ["wrong_tool"]
+
+
+@pytest.mark.asyncio
+async def test_judge_retry_policy_changes_frozen_version_and_records_metadata() -> None:
+    from packages.evaluation.judge import AnswerQualityJudge, FrozenJudgeProfile, JudgeRequest
+
+    base = FrozenJudgeProfile(
+        provider="fake",
+        model="deepseek-v4.1",
+        temperature=0.0,
+        max_tokens=512,
+        timeout_seconds=30.0,
+        profile_id="p1",
+        credential_ref="c1",
+        retry_on_unparseable_non_thinking=False,
+    )
+    with_retry = FrozenJudgeProfile(
+        provider="fake",
+        model="deepseek-v4.1",
+        temperature=0.0,
+        max_tokens=512,
+        timeout_seconds=30.0,
+        profile_id="p1",
+        credential_ref="c1",
+        retry_on_unparseable_non_thinking=True,
+    )
+    assert base.identity_hash != with_retry.identity_hash
+    assert base.evaluator_version != with_retry.evaluator_version
+
+    class _FakeClient:
+        async def complete(self, *, system_prompt: str, user_prompt: str) -> str:
+            return "not-json"
+
+        async def complete_non_thinking(self, *, system_prompt: str, user_prompt: str) -> str:
+            return (
+                '{"scores":{"instruction_coverage":2,"evidence_grounding":2,'
+                '"factual_consistency":2,"actionability":2,"clarity":2},'
+                '"rationale":"clean retry"}'
+            )
+
+    j_no_retry = AnswerQualityJudge(base, _FakeClient())
+    v1 = await j_no_retry.judge(JudgeRequest(question="q", answer="a"))
+    assert v1["status"] == "UNPARSEABLE"
+
+    j_retry = AnswerQualityJudge(with_retry, _FakeClient())
+    v2 = await j_retry.judge(JudgeRequest(question="q", answer="a"))
+    assert v2["status"] == "SCORED"
+    assert v2["retry_attempted"] is True
+    assert v2["retry_reason"] == "judge_output_not_json"

@@ -70,6 +70,9 @@ def score_tool_trajectory(
     forb_set = {str(t) for t in forbidden_tools if t}
 
     forbidden_violations = sorted(called_set & forb_set)
+    missing_required_tools = [
+        str(t) for t in required_tools if t and str(t) not in called_set
+    ]
     if req_set:
         hits = len(called_set & req_set)
         precision = hits / len(called_set) if called_set else 0.0
@@ -105,6 +108,7 @@ def score_tool_trajectory(
         "tool_recall": round(recall, 4),
         "tool_f1": round(f1, 4),
         "progress_rate": round(progress_rate, 4),
+        "missing_required_tools": missing_required_tools,
         "forbidden_violations": forbidden_violations,
         "ordering_ok": ordering_ok,
     }
@@ -114,24 +118,31 @@ def compute_trial_reliability(
     *,
     trial_passed: Sequence[bool],
     trial_tool_sequences: Sequence[Sequence[str]],
+    trial_statuses: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Compute pass@k (capability), tau-bench pass^k (reliability), and trajectory consistency."""
+    """Compute pass@k, formal all-trials pass^k, empirical (c/n)^n estimate, and consistency."""
 
     n = len(trial_passed)
     if n == 0:
         return {
             "trials": 0,
             "passed_trials": 0,
+            "indeterminate_trials": 0,
             "pass_rate": 0.0,
             "pass_at_k": 0.0,
             "pass_hat_k": 0.0,
+            "empirical_pass_pow_k": 0.0,
             "trajectory_consistency": 0.0,
         }
     c = sum(1 for ok in trial_passed if ok)
+    indeterminate = sum(
+        1 for s in trial_statuses if s == CaseVerdictStatus.INDETERMINATE.value
+    )
     rate = c / n
     pass_at_k = 1.0 if c >= 1 else 0.0
-    # tau-bench pass^k: probability all k independent trials succeed = (c/n)^n
-    pass_hat_k = round(rate**n, 4)
+    # Formal pass^k (matching packages.evaluation.statistics): 1.0 iff all k trials passed
+    pass_hat_k = 1.0 if c == n else 0.0
+    empirical_pass_pow_k = round(rate**n, 4)
 
     seq_counts = Counter(tuple(seq) for seq in trial_tool_sequences)
     modal_count = seq_counts.most_common(1)[0][1] if seq_counts else 0
@@ -140,9 +151,11 @@ def compute_trial_reliability(
     return {
         "trials": n,
         "passed_trials": c,
+        "indeterminate_trials": indeterminate,
         "pass_rate": round(rate, 4),
         "pass_at_k": round(pass_at_k, 4),
         "pass_hat_k": pass_hat_k,
+        "empirical_pass_pow_k": empirical_pass_pow_k,
         "trajectory_consistency": round(consistency, 4),
     }
 
@@ -337,7 +350,11 @@ class EvalAgent:
             forbidden_tools=exp.get("forbidden_tools", ()),
             required_tool_order=exp.get("required_tool_order", ()),
         )
-        if not traj_metrics["ordering_ok"] or traj_metrics["forbidden_violations"]:
+        if (
+            traj_metrics["missing_required_tools"]
+            or not traj_metrics["ordering_ok"]
+            or traj_metrics["forbidden_violations"]
+        ):
             det_pass = False
 
         state_check_passed: bool | None = (
@@ -419,30 +436,22 @@ class EvalAgent:
                 reliability = compute_trial_reliability(
                     trial_passed=trial_passed,
                     trial_tool_sequences=trial_seqs,
+                    trial_statuses=trial_statuses,
                 )
 
-                # Representative trial: first failing/indeterminate trial, else first trial
-                rep = next(
-                    (
-                        t
-                        for t in trial_runs
-                        if t["verdict"]["status"] != CaseVerdictStatus.PASSED.value
-                    ),
-                    trial_runs[0],
-                )
+                # Determine aggregate verdict first, then select the matching representative trial
+                # so verdict reason, Judge evidence, trajectory, attribution, and prefix all agree.
                 if all(trial_passed):
                     agg_status = CaseVerdictStatus.PASSED.value
-                    agg_reason = rep["verdict"]["reason"]
                 elif any(s == CaseVerdictStatus.FAILED.value for s in trial_statuses):
                     agg_status = CaseVerdictStatus.FAILED.value
-                    agg_reason = next(
-                        t["verdict"]["reason"]
-                        for t in trial_runs
-                        if t["verdict"]["status"] == CaseVerdictStatus.FAILED.value
-                    )
                 else:
                     agg_status = CaseVerdictStatus.INDETERMINATE.value
-                    agg_reason = rep["verdict"]["reason"]
+                rep = next(
+                    (t for t in trial_runs if t["verdict"]["status"] == agg_status),
+                    trial_runs[0],
+                )
+                agg_reason = rep["verdict"]["reason"]
 
                 passed_bool = agg_status == CaseVerdictStatus.PASSED.value
                 exp = case.get("expected") or {}

@@ -150,6 +150,9 @@ def test_local_dev_and_bootstrap_catalog_cover_all_four_mcp_servers() -> None:
     assert write_tools == [
         ("commerce-mcp", "issue_refund", "ALWAYS", "HIGH"),
         ("ops-mcp", "rollback_deployment", "ALWAYS", "HIGH"),
+        ("literature-mcp", "save_paper_to_library", "ALWAYS", "LOW"),
+        ("literature-mcp", "ingest_paper_to_rag", "ALWAYS", "LOW"),
+        ("literature-mcp", "download_paper_pdf", "ALWAYS", "LOW"),
     ]
     assert {c["customer_ref"] for c in SEEDED_SUPPORT_CUSTOMERS} == {
         "CUS-10291",
