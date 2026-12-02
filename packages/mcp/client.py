@@ -234,9 +234,9 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
     The pre-flight check authorizes the configured endpoint. This guard covers
     what happens afterwards: any URL the transport derives from it must still
     be http/https, and the address the connection landed on must still be one
-    AgentHub is allowed to reach. Redirects are handled above us — the SDK
-    follows one only when it stays on the endpoint's origin — so this guard is
-    about the socket, not about where a ``Location`` header points.
+    AgentHub is allowed to reach. The SDK may follow same-origin redirects.
+    When a call carries workspace context, this guard also binds each request
+    to the configured endpoint URL.
     """
 
     def __init__(
@@ -245,12 +245,17 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
         *,
         allow_private_targets: bool,
         observation: _Observation,
+        fixed_endpoint: httpx2.URL | None = None,
     ) -> None:
         self._inner = inner
         self._allow_private_targets = allow_private_targets
         self._observation = observation
+        self._fixed_endpoint = fixed_endpoint
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        if self._fixed_endpoint is not None and request.url != self._fixed_endpoint:
+            self._observation.blocked_code = MCP_TARGET_FORBIDDEN
+            raise McpRemoteError(MCP_TARGET_FORBIDDEN)
         peer_authorizer = getattr(self._inner, "authorize_request_peer", None)
         try:
             parse_endpoint_url(str(request.url))
@@ -753,6 +758,7 @@ class McpClientAdapter:
             safe_transport,
             allow_private_targets=allow_private,
             observation=observation,
+            fixed_endpoint=httpx2.URL(endpoint.url) if observation.context_headers else None,
         )
         async with httpx2.AsyncClient(
             headers=headers,

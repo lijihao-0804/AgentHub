@@ -51,7 +51,7 @@ The server runs on loopback, which the outbound SSRF policy treats as a private
 target and refuses by design. Local development opts in explicitly:
 
 ```text
-mcp_allow_private_targets = true
+AGENTHUB_MCP_ALLOW_PRIVATE_TARGETS=true
 ```
 
 The policy code is not modified and there is no `if environment == local`
@@ -72,6 +72,30 @@ be reached there by accident.
 
 Then `POST .../{id}/test`. A failure comes back as `200` with a failed status,
 not as a `5xx` — the request succeeded, the remote did not.
+
+### Enable workspace-scoped library tools
+
+Copy the `id` from the connection creation response or find the existing
+connection using `GET /api/v1/workspaces/{workspace_id}/mcp-connections`.
+Set these in the local repository's `.env` and restart the API and worker:
+
+```dotenv
+AGENTHUB_MCP_CONTEXT_TRUSTED_CONNECTION_ID=<connection-uuid>
+AGENTHUB_MCP_CONTEXT_TRUSTED_ENDPOINT_URL=http://127.0.0.1:8931/mcp
+```
+
+Use the exact registered URL, including scheme, port, and path. Point it
+directly at the MCP endpoint without redirects. The binding selects one
+connection per deployment. If the connection is recreated or its endpoint
+changes, review and update the binding explicitly. Signing is off until both
+values and a shared secret are available. Public literature tools can still
+run without signed workspace context.
+
+`start-agenthub.bat` supplies a shared secret to the local API, worker, and
+literature server. For separate launches, set the same `AGENTHUB_MCP_CONTEXT_SECRET`
+in the process environment of all three, using a randomly generated secret.
+For containers, pass the binding to the API and worker and the secret to all
+three processes. Use the exact endpoint reachable from the API and worker.
 
 ## 4. Discover and import
 
