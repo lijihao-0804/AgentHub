@@ -659,6 +659,12 @@ class ExperimentService:
                 "Every selected pilot item needs a funded interactive case cap.", 409,
             )
         variants = experiment.spec_json["variants"]
+        metered = pilot.metered_basis is not None
+        if stage == "HOLDOUT" and metered and not check_available:
+            # The API validated the case envelope before recording exposure.
+            # The worker enforces every actual reservation against the shared pilot cap.
+            return
+        first_attempt_quote: Decimal | None = None
         if stage == "HOLDOUT" and check_available:
             try:
                 registry = load_case_budget_registry(
@@ -693,7 +699,14 @@ class ExperimentService:
                     "HOLDOUT requires a reviewed dispatch limit and full coverage for each case.",
                     409,
                 )
-        maximum = sum(caps, Decimal(0)) * len(variants) * experiment.repetitions
+            first_attempt_quote = quote
+        # For usage-metered HOLDOUT, a confirmed receipt takes the place of a
+        # hold in the shared ledger. Only a request about to run needs its full
+        # hold, even though each case retains its own cumulative ceiling.
+        maximum = (
+            first_attempt_quote if first_attempt_quote is not None and metered
+            else sum(caps, Decimal(0)) * len(variants) * experiment.repetitions
+        )
         if maximum > SUPPORT_PILOT_LIMITS[stage]:
             raise AgentHubError(
                 "SUPPORT_PILOT_PLAN_UNFUNDED",
@@ -702,7 +715,7 @@ class ExperimentService:
         if check_available:
             try:
                 await check_support_pilot_available(
-                    session, experiment.workspace_id, stage, maximum
+                    session, experiment.workspace_id, stage, maximum, metered=metered
                 )
             except RunBudgetLedgerError as error:
                 raise AgentHubError(error.code, error.message, 409) from None

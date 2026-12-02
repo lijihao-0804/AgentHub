@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -70,6 +70,8 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
     class Provider:
         calls = 0
         empty = False
+        missing_receipt = False
+        unknown = False
 
         async def complete(self, profile, credential, request):
             self.calls += 1
@@ -82,12 +84,16 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
                     )
                     == self.calls
                 )
+            if self.unknown:
+                raise TimeoutError("synthetic provider outcome is unknown")
             return ModelResponse(
                 content="" if self.empty else "Please provide a customer reference.",
                 provider=proof.route.provider,
                 model=proof.route.model,
                 usage=ModelUsage(input_tokens=10, output_tokens=4, total_tokens=14),
-                provider_response_id=f"synthetic-receipt-{self.calls}",
+                provider_response_id=(
+                    None if self.missing_receipt else f"synthetic-receipt-{self.calls}"
+                ),
             )
 
     provider = Provider()
@@ -201,9 +207,71 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
             dev = (await read_support_pilot_balances(session, workspace))["DEV"]
             assert dev == SupportPilotBalance(Decimal(0), Decimal("0.00000720"), Decimal(0), 0)
 
-    ledger = RunBudgetLedger()
+        provider.empty = False
+        provider.missing_receipt = True
+        missing_receipt = await client.post(explicit_path, json=explicit_input)
+        assert missing_receipt.status_code == 201, missing_receipt.text
+        assert missing_receipt.json()["status"] == "SUCCEEDED"
+        assert missing_receipt.json()["final_output"]
+        assert provider.calls == 7
+        async with factory() as session:
+            dev = (await read_support_pilot_balances(session, workspace))["DEV"]
+            attempt = await session.scalar(
+                select(RunBudgetAttempt).where(
+                    RunBudgetAttempt.workspace_id == workspace,
+                    RunBudgetAttempt.run_id == UUID(missing_receipt.json()["id"]),
+                )
+            )
+            assert attempt is not None
+            assert attempt.status == "RESERVED"
+            assert dev.held == attempt.reserved_amount
+            assert dev.unconfirmed_attempts == 1
+            assert dev.blocking_attempts == 0
+
+        provider.missing_receipt = False
+        continued = await client.post(explicit_path, json=explicit_input)
+        assert continued.status_code == 201, continued.text
+        assert continued.json()["status"] == "SUCCEEDED"
+        assert provider.calls == 8
+
+        provider.unknown = True
+        unknown = await client.post(explicit_path, json=explicit_input)
+        assert unknown.status_code == 201, unknown.text
+        assert unknown.json()["status"] == "NEEDS_ATTENTION"
+        assert unknown.json()["failure_code"] == "RUN_BUDGET_RECONCILIATION_REQUIRED"
+        assert provider.calls == 9
+
+        provider.unknown = False
+        blocked = await client.post(explicit_path, json=explicit_input)
+        assert blocked.status_code == 201, blocked.text
+        assert blocked.json()["failure_code"] == "SUPPORT_PILOT_RECONCILIATION_REQUIRED"
+        assert provider.calls == 9
+
+    async with factory() as session:
+        unknown_attempt = await session.scalar(
+            select(RunBudgetAttempt).where(
+                RunBudgetAttempt.workspace_id == workspace,
+                RunBudgetAttempt.run_id == UUID(unknown.json()["id"]),
+            )
+        )
+        assert unknown_attempt is not None
+        assert unknown_attempt.status == "UNKNOWN_OUTCOME"
+    bill = VerifiedBillLine(
+        workspace_id=workspace,
+        agent_run_id=unknown_attempt.run_id,
+        attempt_identity=unknown_attempt.attempt_identity,
+        billed_amount="0.00000001",
+        bill_line_reference=f"synthetic-invoice-{uuid4()}",
+        currency="CNY",
+    )
+    async with factory() as session, session.begin():
+        assert (await reconcile(session, bill))["posted"]
+    async with factory() as session, session.begin():
+        assert not (await reconcile(session, bill))["posted"]
+
     run_ids = []
-    for _ in range(3):
+    ledger = RunBudgetLedger()
+    for index in range(2):
         async with factory() as session, session.begin():
             run_id = uuid4()
             session.add(
@@ -211,7 +279,7 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
                     id=run_id,
                     workspace_id=workspace,
                     agent_version_id=setup.base["version"].id,
-                    input_text="Synthetic budget concurrency check.",
+                    input_text=f"Synthetic budget check {index}.",
                     created_by=setup.base["user"].id,
                     execution_owner=uuid4().hex,
                     execution_lease_expires_at=datetime.now(UTC) + timedelta(minutes=2),
@@ -230,51 +298,49 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
             )
             run_ids.append(run_id)
 
-    async def reserve(run_id, amount):
+    async def reserve(run_id, amount, identity):
         async with factory() as session, session.begin():
-            return await RunBudgetLedger().reserve(
+            return await ledger.reserve(
                 session,
                 workspace_id=workspace,
                 run_id=run_id,
-                attempt_identity="synthetic-check",
+                attempt_identity=identity,
                 attempt_kind=RunBudgetAttemptKind.MAIN_MODEL,
                 amount=Decimal(amount),
                 currency="CNY",
                 reservation_basis=RunBudgetReservationBasis.CONSERVATIVE_MAXIMUM,
             )
 
+    async with factory() as session, session.begin():
+        pilot = await session.get(SupportPilotBudget, workspace)
+        pilot.metered_basis = None
+        pilot.metered_input_rate = None
+        pilot.metered_output_rate = None
+    with pytest.raises(RunBudgetLedgerError) as unmetered_blocked:
+        await reserve(run_ids[0], "0.01", "unmetered-missing-receipt")
+    assert unmetered_blocked.value.code == "SUPPORT_PILOT_RECONCILIATION_REQUIRED"
+    async with factory() as session, session.begin():
+        pilot = await session.get(SupportPilotBudget, workspace)
+        pilot.metered_basis = proof.basis_identity
+        pilot.metered_input_rate = proof.input_price_per_1m
+        pilot.metered_output_rate = proof.output_price_per_1m
     competing = await asyncio.gather(
-        *(reserve(run_id, "4") for run_id in run_ids[:2]), return_exceptions=True
+        reserve(run_ids[0], "4", "concurrent-a"),
+        reserve(run_ids[1], "4", "concurrent-b"),
+        return_exceptions=True,
     )
     [denied] = [result for result in competing if isinstance(result, RunBudgetLedgerError)]
     assert denied.code == "SUPPORT_PILOT_INSUFFICIENT_FUNDS"
     [retained] = [result for result in competing if not isinstance(result, Exception)]
-    # A new session after execution lease expiry sees the retained commit and stops.
-    async with factory() as session, session.begin():
-        run = await session.get(AgentRun, retained.attempt.run_id)
-        run.execution_lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-    with pytest.raises(RunBudgetLedgerError) as blocked:
-        await reserve(run_ids[2], "1")
-    assert blocked.value.code == "SUPPORT_PILOT_RECONCILIATION_REQUIRED"
-    async with factory() as session, session.begin():
-        balances = await read_support_pilot_balances(session, workspace)
-        dev = balances["DEV"]
-        assert dev == SupportPilotBalance(Decimal(0), Decimal("0.00000720"), Decimal(4), 1)
-        pilot = await session.get(SupportPilotBudget, workspace)
-        pilot.prior_metered_bases = [proof.basis_identity]
-        pilot.attestation_id = "new-proof"
-        pilot.metered_basis = "new-metered-basis"
-        assert await read_support_pilot_balances(session, workspace) == balances
-    bill = VerifiedBillLine(
+    retained_bill = VerifiedBillLine(
         workspace_id=workspace,
         agent_run_id=retained.attempt.run_id,
         attempt_identity=retained.attempt.attempt_identity,
         billed_amount="0.10",
-        bill_line_reference=f"synthetic-invoice-{uuid4()}",
+        bill_line_reference=f"synthetic-retained-invoice-{uuid4()}",
         currency="CNY",
     )
     async with factory() as session, session.begin():
-        assert (await reconcile(session, bill))["posted"]
-        assert not (await reconcile(session, bill))["posted"]
-    assert (await reserve(run_ids[2], "5")).created
-    assert provider.calls == 6
+        assert (await reconcile(session, retained_bill))["posted"]
+    async with factory() as session, session.begin():
+        assert not (await reconcile(session, retained_bill))["posted"]

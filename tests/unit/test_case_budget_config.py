@@ -71,10 +71,9 @@ async def test_narrowed_pilot_proof_keeps_old_basis_and_funds_sample_batch(tmp_p
     old, new = sorted(proofs, key=conservative_case_attempt_maximum, reverse=True)
     assert old is not None and new is not None
     assert conservative_case_attempt_maximum(new) == Decimal("0.048")
-    assert (
-        conservative_case_attempt_maximum(new) * new.request_evidence.max_attempts_per_episode * 96
-        == Decimal("13.824")
-    )
+    assert conservative_case_attempt_maximum(
+        new
+    ) * new.request_evidence.max_attempts_per_episode * 96 == Decimal("13.824")
     root = SupportPilotBudget(
         workspace_id=old.workspace_id,
         attestation_id=old.identity,
@@ -103,24 +102,111 @@ async def test_narrowed_pilot_proof_keeps_old_basis_and_funds_sample_batch(tmp_p
         "pricing_snapshot_hash": new.pricing_snapshot_hash,
     }
     experiment = SimpleNamespace(
-        workspace_id=root.workspace_id, dataset_version_id=root.workspace_id,
-        split="HOLDOUT", purpose="RELEASE_GATE", repetitions=2,
+        workspace_id=root.workspace_id,
+        dataset_version_id=root.workspace_id,
+        split="HOLDOUT",
+        purpose="RELEASE_GATE",
+        repetitions=2,
         spec_json={"variants": [variant, variant]},
     )
     session.scalar.return_value = root
     session.scalars.return_value = [
-        SimpleNamespace(input={"max_cost_cny": "0.144"}, category="INTERACTIVE")
-        for _ in range(24)
+        SimpleNamespace(input={"max_cost_cny": "0.144"}, category="INTERACTIVE") for _ in range(24)
     ]
     session.execute.return_value = []
     await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
     experiment.repetitions = 3
-    with pytest.raises(AgentHubError, match="stage ceiling"):
-        await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
+    await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
     experiment.repetitions = 2
     session.scalars.return_value[0].input["max_cost_cny"] = "0.143"
     with pytest.raises(AgentHubError, match="full coverage"):
         await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
+
+
+@pytest.mark.asyncio
+async def test_metered_holdout_plan_checks_one_quote_but_keeps_case_fences(tmp_path, monkeypatch):
+    narrowed = contract(
+        input_price_per_1m="5.242880",
+        output_price_per_1m="0",
+        max_billable_input_tokens=1_000_000,
+        max_billable_output_tokens=1,
+        max_attempts_per_episode=3,
+    )
+    registry = load(tmp_path, narrowed)
+    proof = registry.get(registry.attestation_ids[0])
+    assert proof is not None
+    quote = conservative_case_attempt_maximum(proof)
+    assert quote == Decimal("5.242880")
+    case_cap = quote * proof.request_evidence.max_attempts_per_episode
+    assert case_cap * 96 == Decimal("1509.949440")
+
+    pilot = SupportPilotBudget(
+        workspace_id=proof.workspace_id,
+        attestation_id=proof.identity,
+        metered_basis=proof.basis_identity,
+        metered_input_rate=proof.input_price_per_1m,
+        metered_output_rate=proof.output_price_per_1m,
+        prior_metered_bases=[],
+    )
+    monkeypatch.setattr(
+        "packages.core.config.settings.get_settings",
+        lambda: SimpleNamespace(evaluation_case_budget_attestations_path=tmp_path / "billing.json"),
+    )
+    variant = {
+        "pricing_snapshot_id": str(proof.pricing_snapshot_id),
+        "pricing_snapshot_hash": proof.pricing_snapshot_hash,
+    }
+    experiment = SimpleNamespace(
+        workspace_id=pilot.workspace_id,
+        dataset_version_id=pilot.workspace_id,
+        split="HOLDOUT",
+        purpose="RELEASE_GATE",
+        repetitions=2,
+        spec_json={"variants": [variant, variant]},
+    )
+    items = [
+        SimpleNamespace(input={"max_cost_cny": str(case_cap)}, category="INTERACTIVE")
+        for _ in range(24)
+    ]
+    session = AsyncMock()
+    session.scalar.return_value = pilot
+    session.scalars.return_value = items
+    session.execute.return_value = []
+    checked_availability = []
+
+    async def capture_available(*args, **kwargs):
+        checked_availability.append((kwargs.get("amount", args[-1]), kwargs.get("metered")))
+
+    monkeypatch.setattr(
+        "packages.agent_runtime.support_pilot_budget.check_support_pilot_available",
+        capture_available,
+    )
+
+    await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
+    assert checked_availability == [(quote, True)]
+    await ExperimentService.check_support_pilot_plan(session, experiment, check_available=False)
+    assert checked_availability == [(quote, True)]
+
+    items[0].input["max_cost_cny"] = str(case_cap - Decimal("0.00000001"))
+    with pytest.raises(AgentHubError, match="full coverage"):
+        await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
+    items[0].input["max_cost_cny"] = str(case_cap)
+
+    experiment.spec_json["variants"][-1]["pricing_snapshot_hash"] = "b" * 64
+    with pytest.raises(AgentHubError, match="full coverage"):
+        await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
+    experiment.spec_json["variants"][-1]["pricing_snapshot_hash"] = proof.pricing_snapshot_hash
+
+    pilot.attestation_id = "f" * 64
+    with pytest.raises(AgentHubError, match="full coverage"):
+        await ExperimentService.check_support_pilot_plan(session, experiment, check_available=True)
+    pilot.attestation_id = proof.identity
+
+    pilot.metered_basis = None
+    pilot.metered_input_rate = None
+    pilot.metered_output_rate = None
+    with pytest.raises(AgentHubError, match="stage ceiling"):
+        await ExperimentService.check_support_pilot_plan(session, experiment, check_available=False)
 
 
 def test_binding_and_actual_request_envelope(tmp_path):

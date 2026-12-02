@@ -36,6 +36,7 @@ class SupportPilotBalance:
     estimated: Decimal
     held: Decimal
     unconfirmed_attempts: int
+    blocking_attempts: int = 0
 
     @property
     def occupied(self) -> Decimal:
@@ -85,18 +86,23 @@ async def check_support_pilot_reservation(
         raise RunBudgetLedgerError(
             "SUPPORT_PILOT_BINDING_REQUIRED", "This Run has no CNY pilot budget binding."
         )
-    await check_support_pilot_available(session, workspace_id, binding.stage, amount)
+    await check_support_pilot_available(
+        session, workspace_id, binding.stage, amount, metered=pilot.metered_basis is not None
+    )
 
 
 async def check_support_pilot_available(
-    session: AsyncSession, workspace_id: UUID, stage: str, amount: Decimal
+    session: AsyncSession, workspace_id: UUID, stage: str, amount: Decimal, *, metered: bool
 ) -> None:
     """Check affordability after the caller locks the pilot row."""
     balances = await read_support_pilot_balances(session, workspace_id)
-    if any(balance.unconfirmed_attempts for balance in balances.values()):
+    if any(
+        balance.blocking_attempts if metered else balance.unconfirmed_attempts
+        for balance in balances.values()
+    ):
         raise RunBudgetLedgerError(
             "SUPPORT_PILOT_RECONCILIATION_REQUIRED",
-            "A prior pilot attempt has unconfirmed usage or exceeded its hold.",
+            "A prior pilot attempt needs reconciliation before further dispatch.",
         )
     stage_total = balances[stage].occupied if stage in balances else Decimal(0)
     if (
@@ -131,9 +137,12 @@ async def read_support_pilot_balances(
     )
     billed = attempt.status == "SETTLED"
     estimated = and_(metered_reservation, metered <= attempt.reserved_amount)
-    unconfirmed = or_(
+    blocking = or_(
         attempt.status == "UNKNOWN_OUTCOME",
         and_(metered_reservation, metered > attempt.reserved_amount),
+    )
+    unconfirmed = or_(
+        blocking,
         and_(
             attempt.status == "RESERVED",
             receipt.attempt_identity.is_(None),
@@ -151,6 +160,7 @@ async def read_support_pilot_balances(
             func.sum(case((estimated, metered), else_=0)),
             func.sum(case((or_(billed, estimated), 0), else_=attempt.reserved_amount)),
             func.count().filter(unconfirmed),
+            func.count().filter(blocking),
         )
         .select_from(attempt)
         .join(pilot, pilot.workspace_id == attempt.workspace_id)
@@ -177,8 +187,11 @@ async def read_support_pilot_balances(
         .group_by(SupportPilotRun.stage)
     )
     return {
-        stage: SupportPilotBalance(billed_amount, estimate_amount, held_amount, unknown_count)
-        for stage, billed_amount, estimate_amount, held_amount, unknown_count in totals
+        stage: SupportPilotBalance(
+            billed_amount, estimate_amount, held_amount, unknown_count, blocking_count
+        )
+        for stage, billed_amount, estimate_amount, held_amount, unknown_count, blocking_count
+        in totals
     }
 
 
@@ -190,11 +203,15 @@ async def record_support_pilot_receipt(
     max_input_tokens: int,
     max_output_tokens: int,
 ) -> bool:
-    """Retain provider token evidence for the pilot budget projection."""
+    """Retain provider token evidence and report whether the run must stop."""
     scope = (reservation.workspace_id, reservation.run_id)
     if await session.get(SupportPilotRun, scope) is None:
         return False
     usage, provider_id = response.usage, response.provider_response_id
+    if usage is not None and (
+        usage.input_tokens > max_input_tokens or usage.output_tokens > max_output_tokens
+    ):
+        return True
     if (
         usage is None
         or not isinstance(provider_id, str)
@@ -202,10 +219,11 @@ async def record_support_pilot_receipt(
         or not provider_id.isascii()
         or not provider_id.isprintable()
         or usage.total_tokens != usage.input_tokens + usage.output_tokens
-        or usage.input_tokens > max_input_tokens
-        or usage.output_tokens > max_output_tokens
     ):
-        return True
+        # A received model reply can still be usable when its cost is unknown.
+        # Keep the full reservation so subsequent dispatches account for it.
+        pilot = await session.get(SupportPilotBudget, reservation.workspace_id)
+        return pilot is None or pilot.metered_basis is None
     await session.execute(
         insert(SupportPilotReceipt)
         .values(
