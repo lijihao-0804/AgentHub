@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -13,6 +14,25 @@ from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.evaluation.case_budget_config import load_case_budget_registry
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget
+
+
+def is_bailian_beijing_chat_endpoint(value: str) -> bool:
+    parts = urlsplit(value)
+    host = parts.hostname or ""
+    return (
+        parts.scheme == "https"
+        and parts.port in {None, 443}
+        and parts.username is None
+        and parts.password is None
+        and parts.path.rstrip("/") == "/compatible-mode/v1"
+        and not parts.query
+        and not parts.fragment
+        and (
+            host == "dashscope.aliyuncs.com"
+            or re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.cn-beijing\.maas\.aliyuncs\.com", host)
+            is not None
+        )
+    )
 
 
 async def enable(workspace_id: UUID, attestation_id: str) -> None:
@@ -26,7 +46,7 @@ async def enable(workspace_id: UUID, attestation_id: str) -> None:
         or proof.workspace_id != workspace_id
         or proof.route.provider != "openai-compatible"
         or not proof.route.model.startswith("deepseek-")
-        or urlsplit(proof.route.effective_endpoint).hostname != "dashscope.aliyuncs.com"
+        or not is_bailian_beijing_chat_endpoint(proof.route.effective_endpoint)
         or not proof.request_evidence.supports_local_function_tools
     ):
         raise ValueError("Supply a valid China-mainland Bailian DeepSeek support-tool proof.")
