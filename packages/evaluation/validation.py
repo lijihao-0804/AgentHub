@@ -128,7 +128,7 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
     optional_input = (
         {"scenario"}
         if category == "MULTI_STEP"
-        else {"seed", "max_turns", "max_tokens", "max_cost_cny"}
+        else {"seed", "max_turns", "max_tokens", "max_cost_cny", "seed_open_ticket"}
         if category == "INTERACTIVE"
         else {
             "prefix_observations",
@@ -339,6 +339,13 @@ def _validate_category_types(
         if not isinstance(input_value["simulator"], Mapping):
             raise AgentHubError(
                 "EVALUATION_DATASET_INVALID", "Interactive simulator is invalid.", 422
+            )
+        if "seed_open_ticket" in input_value and (
+            not isinstance(input_value["seed_open_ticket"], Mapping)
+            or not input_value["seed_open_ticket"]
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "Interactive seed_open_ticket is invalid.", 422
             )
         if not isinstance(expected_value["assertions"], Mapping):
             raise AgentHubError(

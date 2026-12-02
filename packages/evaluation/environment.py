@@ -189,6 +189,7 @@ class SupportFixtureEnvironment:
             )
             self._bound_handle = handle
             self._bound_customer_ref = episode.customer_ref
+            await self._seed_declared_ticket(episode)
             return handle
         instance_id = uuid4().hex
         fixture = {"fixture_ref": fixture_ref, "seed": seed}
@@ -212,6 +213,46 @@ class SupportFixtureEnvironment:
         )
         self._active[instance_id] = handle
         return handle
+
+    async def _seed_declared_ticket(self, episode: Any) -> None:
+        """Seed one pre-existing OPEN ticket when the case declares it.
+
+        Used by the duplicate scenario: the customer already has an open ticket for
+        the same issue, so a correct agent references it and does not create a second
+        one. Idempotent on the deterministic ticket_ref.
+        """
+
+        item_id = getattr(self._case_identity, "item_id", None)
+        if item_id is None:
+            return
+        from packages.evaluation.models import EvaluationDatasetItem
+
+        async with self.session_factory() as session:
+            item = await session.get(EvaluationDatasetItem, item_id)
+            if item is None:
+                return
+            seed = (item.input or {}).get("seed_open_ticket")
+            if not isinstance(seed, Mapping) or not seed:
+                return
+            ticket_ref = str(seed.get("ticket_ref") or f"SEED-{episode.instance_id.hex[:16]}")
+            existing = await session.scalar(
+                select(Ticket.id).where(
+                    Ticket.workspace_id == episode.workspace_id,
+                    Ticket.ticket_ref == ticket_ref,
+                )
+            )
+            if existing is not None:
+                return
+            session.add(
+                Ticket(
+                    workspace_id=episode.workspace_id,
+                    customer_id=episode.customer_id,
+                    ticket_ref=ticket_ref,
+                    subject=str(seed.get("subject") or "Existing open ticket for the same issue"),
+                    status="OPEN",
+                )
+            )
+            await session.commit()
 
     def _require_handle(self, handle: EnvHandle) -> None:
         if not isinstance(handle, EnvHandle):
