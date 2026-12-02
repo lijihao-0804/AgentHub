@@ -8,6 +8,7 @@ import re
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from packages.core.config.settings import get_settings
@@ -35,7 +36,7 @@ def is_bailian_beijing_chat_endpoint(value: str) -> bool:
     )
 
 
-async def enable(workspace_id: UUID, attestation_id: str) -> None:
+async def enable(workspace_id: UUID, attestation_id: str, *, meter_usage: bool = False) -> None:
     settings = get_settings()
     if workspace_id not in settings.evaluation_sandbox_workspace_ids:
         raise ValueError("The workspace is not in the configured evaluation sandbox.")
@@ -44,6 +45,7 @@ async def enable(workspace_id: UUID, attestation_id: str) -> None:
     if (
         proof is None
         or proof.workspace_id != workspace_id
+        or proof.currency != "CNY"
         or proof.route.provider != "openai-compatible"
         or not proof.route.model.startswith("deepseek-")
         or not is_bailian_beijing_chat_endpoint(proof.route.effective_endpoint)
@@ -61,9 +63,28 @@ async def enable(workspace_id: UUID, attestation_id: str) -> None:
                 )
                 .on_conflict_do_nothing()
             )
-            current = await session.get(SupportPilotBudget, workspace_id)
+            current = await session.scalar(
+                select(SupportPilotBudget)
+                .where(SupportPilotBudget.workspace_id == workspace_id)
+                .with_for_update()
+            )
             if current is None or current.attestation_id != attestation_id:
                 raise ValueError("A different workspace or billing proof already owns the pilot.")
+            if meter_usage:
+                input_rate = max(
+                    proof.input_price_per_1m,
+                    proof.cached_input_price_per_1m or proof.input_price_per_1m,
+                )
+                if current.metered_basis is None:
+                    current.metered_basis = proof.basis_identity
+                    current.metered_input_rate = input_rate
+                    current.metered_output_rate = proof.output_price_per_1m
+                elif (
+                    current.metered_basis != proof.basis_identity
+                    or current.metered_input_rate != input_rate
+                    or current.metered_output_rate != proof.output_price_per_1m
+                ):
+                    raise ValueError("The pilot already has a different frozen metering basis.")
     finally:
         await engine.dispose()
 
@@ -72,9 +93,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace_id", type=UUID)
     parser.add_argument("attestation_id")
+    parser.add_argument(
+        "--meter-usage",
+        action="store_true",
+        help="Count confirmed usage at the frozen proof rates for the pilot caps.",
+    )
     args = parser.parse_args()
     try:
-        asyncio.run(enable(args.workspace_id, args.attestation_id))
+        asyncio.run(enable(args.workspace_id, args.attestation_id, meter_usage=args.meter_usage))
     except ValueError as error:
         parser.exit(2, f"{error}\n")
     print("Support pilot budget enabled for the isolated workspace.")

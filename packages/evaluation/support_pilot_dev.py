@@ -8,8 +8,9 @@ from sqlalchemy import func, select
 
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import Agent, AgentRun, AgentVersion
 from packages.agent_runtime.run_budget_ledger import RunBudgetLedger
+from packages.agent_runtime.runtime_config import DEFAULT_RUNTIME_LIMITS
 from packages.agent_runtime.support_pilot_budget import (
     SUPPORT_PILOT_LIMITS,
     bind_support_pilot_run,
@@ -31,15 +32,33 @@ from packages.tools.runtime import PublishedToolResolver
 
 
 async def bind_ordinary_support_run(session, run: AgentRun, spec: FrozenAgentSpec | None) -> None:
-    thread_kind = await session.scalar(
-        select(AgentThread.kind).where(
-            AgentThread.workspace_id == run.workspace_id, AgentThread.id == run.thread_id
+    if run.thread_id is None:
+        # The explicit version endpoint runs without a conversation. Only agents
+        # enrolled in the release gate can use that path in this pilot.
+        supported_entrypoint = await session.scalar(
+            select(Agent.id)
+            .join(AgentVersion, AgentVersion.agent_id == Agent.id)
+            .where(
+                Agent.workspace_id == run.workspace_id,
+                AgentVersion.workspace_id == run.workspace_id,
+                AgentVersion.id == run.agent_version_id,
+                Agent.release_gate_policy_id.is_not(None),
+            )
+        ) is not None
+    else:
+        supported_entrypoint = (
+            await session.scalar(
+                select(AgentThread.kind).where(
+                    AgentThread.workspace_id == run.workspace_id,
+                    AgentThread.id == run.thread_id,
+                )
+            )
+            == "support"
         )
-    )
     memory = (spec.runtime.get("memory") if spec is not None else None) or {}
     summary = (spec.runtime.get("summary_policy") if spec is not None else None) or {}
     if (
-        thread_kind != "support"
+        not supported_entrypoint
         or spec is None
         or spec.knowledge_bindings
         or spec.wiki_binding is not None
@@ -53,7 +72,7 @@ async def bind_ordinary_support_run(session, run: AgentRun, spec: FrozenAgentSpe
     ):
         raise AgentHubError(
             "SUPPORT_PILOT_RUNTIME_UNSUPPORTED",
-            "Use an isolated support thread with the frozen single model and local tools.",
+            "Use an isolated support thread or a gated version with one model and local tools.",
             409,
         )
     tools = await PublishedToolResolver(session).list_definitions(
@@ -65,12 +84,18 @@ async def bind_ordinary_support_run(session, run: AgentRun, spec: FrozenAgentSpe
             "The pilot permits only its local support tools.",
             409,
         )
+    pilot = await session.get(SupportPilotBudget, run.workspace_id)
+    limit = SUPPORT_PILOT_LIMITS["DEV"]
+    if pilot is not None and pilot.metered_basis is not None:
+        # This ledger retains gross reservations. The shared stage cap applies to every
+        # round and reuses only the difference supported by a receipt.
+        limit *= spec.runtime.get("max_steps", DEFAULT_RUNTIME_LIMITS["max_steps"])
     await RunBudgetLedger().create_account(
         session,
         workspace_id=run.workspace_id,
         run_id=run.id,
         currency="CNY",
-        limit_amount=SUPPORT_PILOT_LIMITS["DEV"],
+        limit_amount=limit,
     )
     await bind_support_pilot_run(session, workspace_id=run.workspace_id, run_id=run.id, stage="DEV")
 
@@ -99,7 +124,12 @@ async def ordinary_support_attempt(
         route = FrozenProviderRoute.from_provider_egress(
             provider=primary.provider, model=primary.model, provider_egress=primary.provider_egress
         )
-        if proof is None or proof.workspace_id != run.workspace_id or proof.route != route:
+        if (
+            proof is None
+            or proof.workspace_id != run.workspace_id
+            or proof.route != route
+            or (pilot.metered_basis is not None and pilot.metered_basis != proof.basis_identity)
+        ):
             raise _unavailable()
     except CaseBudgetPricingError:
         raise _unavailable() from None

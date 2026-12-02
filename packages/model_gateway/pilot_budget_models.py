@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKeyConstraint, Integer, String, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKeyConstraint,
+    Integer,
+    Numeric,
+    String,
+    func,
+    text,
+)
 from sqlalchemy import Uuid as SQLUuid
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +32,15 @@ class SupportPilotBudget(Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint("pilot_slot = 1", name="ck_support_pilot_single_slot"),
+        CheckConstraint(
+            "(metered_basis IS NULL AND metered_input_rate IS NULL AND "
+            "metered_output_rate IS NULL) OR "
+            "(metered_basis IS NOT NULL AND metered_input_rate IS NOT NULL AND "
+            "metered_output_rate IS NOT NULL AND metered_input_rate >= 0 AND "
+            "metered_output_rate >= 0 AND metered_input_rate <> 'NaN'::numeric AND "
+            "metered_output_rate <> 'NaN'::numeric)",
+            name="ck_support_pilot_metered_rates",
+        ),
     )
 
     workspace_id: Mapped[UUID] = mapped_column(SQLUuid, primary_key=True)
@@ -29,6 +48,9 @@ class SupportPilotBudget(Base):
         Integer, nullable=False, unique=True, server_default=text("1")
     )
     attestation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    metered_basis: Mapped[str | None] = mapped_column(String(256))
+    metered_input_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    metered_output_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

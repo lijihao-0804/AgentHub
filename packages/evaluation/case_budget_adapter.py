@@ -221,7 +221,9 @@ class CaseBudgetAttemptAdapter(RunBudgetAttemptAdapter):
             evaluation = await session.get(EvaluationExperimentRun, self._identity.run_id)
             if evaluation is None or evaluation.workspace_id != self._workspace_id:
                 raise _frozen_binding_invalid()
-            if pilot.attestation_id != proof.identity:
+            if pilot.attestation_id != proof.identity or (
+                pilot.metered_basis is not None and pilot.metered_basis != proof.basis_identity
+            ):
                 raise ModelAttemptBudgetError(
                     "SUPPORT_PILOT_PRICE_MISMATCH", "The pilot billing proof differs."
                 )

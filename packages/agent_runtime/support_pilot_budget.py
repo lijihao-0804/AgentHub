@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -27,6 +28,18 @@ SUPPORT_PILOT_LIMITS: dict[str, Decimal] = {
     "HOLDOUT": Decimal("18"),
     "RESERVE": Decimal("6"),
 }
+
+
+@dataclass(frozen=True)
+class SupportPilotBalance:
+    billed: Decimal
+    estimated: Decimal
+    held: Decimal
+    unconfirmed_attempts: int
+
+    @property
+    def occupied(self) -> Decimal:
+        return self.billed + self.estimated + self.held
 
 
 async def lock_support_pilot(
@@ -72,13 +85,44 @@ async def check_support_pilot_available(
     session: AsyncSession, workspace_id: UUID, stage: str, amount: Decimal
 ) -> None:
     """Check affordability after the caller locks the pilot row."""
+    balances = await read_support_pilot_balances(session, workspace_id)
+    if any(balance.unconfirmed_attempts for balance in balances.values()):
+        raise RunBudgetLedgerError(
+            "SUPPORT_PILOT_RECONCILIATION_REQUIRED",
+            "A prior pilot attempt has unconfirmed usage or exceeded its hold.",
+        )
+    stage_total = balances[stage].occupied if stage in balances else Decimal(0)
+    if (
+        stage_total + amount > SUPPORT_PILOT_LIMITS[stage]
+        or sum(balance.occupied for balance in balances.values()) + amount > SUPPORT_PILOT_TOTAL
+    ):
+        raise RunBudgetLedgerError(
+            "SUPPORT_PILOT_INSUFFICIENT_FUNDS",
+            "The support pilot cannot reserve this request under its stage and total caps.",
+        )
+
+
+async def read_support_pilot_balances(
+    session: AsyncSession, workspace_id: UUID
+) -> dict[str, SupportPilotBalance]:
     attempt = RunBudgetAttempt
     receipt = SupportPilotReceipt
-    occupied = case(
-        (attempt.status == "SETTLED", attempt.settlement_amount), else_=attempt.reserved_amount
+    pilot = SupportPilotBudget
+    metered = func.ceil(
+        receipt.input_tokens * pilot.metered_input_rate * 100
+        + receipt.output_tokens * pilot.metered_output_rate * 100
+    ) / 100_000_000
+    metered_reservation = and_(
+        attempt.status == "RESERVED",
+        receipt.attempt_identity.is_not(None),
+        pilot.metered_basis.is_not(None),
+        or_(attempt.case_id.is_(None), attempt.basis_identity == pilot.metered_basis),
     )
+    billed = attempt.status == "SETTLED"
+    estimated = and_(metered_reservation, metered <= attempt.reserved_amount)
     unconfirmed = or_(
         attempt.status == "UNKNOWN_OUTCOME",
+        and_(metered_reservation, metered > attempt.reserved_amount),
         and_(
             attempt.status == "RESERVED",
             receipt.attempt_identity.is_(None),
@@ -92,10 +136,13 @@ async def check_support_pilot_available(
     totals = await session.execute(
         select(
             SupportPilotRun.stage,
-            func.sum(occupied),
+            func.sum(case((billed, attempt.settlement_amount), else_=0)),
+            func.sum(case((estimated, metered), else_=0)),
+            func.sum(case((or_(billed, estimated), 0), else_=attempt.reserved_amount)),
             func.count().filter(unconfirmed),
         )
         .select_from(attempt)
+        .join(pilot, pilot.workspace_id == attempt.workspace_id)
         .join(
             SupportPilotRun,
             and_(
@@ -118,22 +165,10 @@ async def check_support_pilot_available(
         .where(attempt.workspace_id == workspace_id)
         .group_by(SupportPilotRun.stage)
     )
-    balances = {}
-    for stage_name, total, unknown_count in totals:
-        if unknown_count:
-            raise RunBudgetLedgerError(
-                "SUPPORT_PILOT_RECONCILIATION_REQUIRED",
-                "A prior pilot attempt has no confirmed outcome. Reconcile it before dispatch.",
-            )
-        balances[stage_name] = total
-    if (
-        balances.get(stage, Decimal(0)) + amount > SUPPORT_PILOT_LIMITS[stage]
-        or sum(balances.values(), Decimal(0)) + amount > SUPPORT_PILOT_TOTAL
-    ):
-        raise RunBudgetLedgerError(
-            "SUPPORT_PILOT_INSUFFICIENT_FUNDS",
-            "The support pilot cannot reserve this request under its stage and total caps.",
-        )
+    return {
+        stage: SupportPilotBalance(billed_amount, estimate_amount, held_amount, unknown_count)
+        for stage, billed_amount, estimate_amount, held_amount, unknown_count in totals
+    }
 
 
 async def record_support_pilot_receipt(
@@ -144,7 +179,7 @@ async def record_support_pilot_receipt(
     max_input_tokens: int,
     max_output_tokens: int,
 ) -> bool:
-    """Retain token evidence without releasing or settling the original hold."""
+    """Retain provider token evidence for the pilot budget projection."""
     scope = (reservation.workspace_id, reservation.run_id)
     if await session.get(SupportPilotRun, scope) is None:
         return False
@@ -155,6 +190,7 @@ async def record_support_pilot_receipt(
         or not 1 <= len(provider_id) <= 256
         or not provider_id.isascii()
         or not provider_id.isprintable()
+        or usage.total_tokens != usage.input_tokens + usage.output_tokens
         or usage.input_tokens > max_input_tokens
         or usage.output_tokens > max_output_tokens
     ):

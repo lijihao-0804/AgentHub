@@ -21,10 +21,15 @@ from packages.agent_runtime.run_budget_ledger import (
     RunBudgetReservationBasis,
 )
 from packages.agent_runtime.runtime import AgentRunService
-from packages.agent_runtime.support_pilot_budget import bind_support_pilot_run
+from packages.agent_runtime.support_pilot_budget import (
+    SupportPilotBalance,
+    bind_support_pilot_run,
+    read_support_pilot_balances,
+)
 from packages.evaluation import support_pilot_dev
 from packages.evaluation.case_budget_config import load_case_budget_registry
 from packages.evaluation.models import EvaluationExperimentCaseResult
+from packages.evaluation.release_gate import EvaluationReleaseGateService
 from packages.model_gateway.contracts import ModelMessage, ModelRequest, ModelResponse, ModelUsage
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.model_gateway.pilot_budget_models import (
@@ -147,6 +152,43 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
             == 4
         )
         assert provider.calls == 4
+        before_metering = await read_support_pilot_balances(session, workspace)
+        assert all(
+            balance.held > 0 and balance.estimated == 0 for balance in before_metering.values()
+        )
+
+    async with factory() as session, session.begin():
+        pilot = await session.get(SupportPilotBudget, workspace)
+        pilot.metered_basis = proof.basis_identity
+        pilot.metered_input_rate = proof.input_price_per_1m
+        pilot.metered_output_rate = proof.output_price_per_1m
+        metered = await read_support_pilot_balances(session, workspace)
+        expected = SupportPilotBalance(Decimal(0), Decimal("0.00000360"), Decimal(0), 0)
+        assert metered == {"DEV": expected, "HOLDOUT": expected}
+
+    explicit_path = f"{prefix}/agent-versions/{setup.base['version'].id}/runs"
+    explicit_input = {"input_text": "Check this published synthetic support version."}
+    async with _client(app, setup.base["user"].id, settings) as client:
+        ungated = await client.post(explicit_path, json=explicit_input)
+        assert ungated.status_code == 409, ungated.text
+        assert provider.calls == 4
+        async with factory() as session:
+            policy = await EvaluationReleaseGateService().create_policy(
+                session,
+                context=setup.context,
+                name="Pilot explicit version gate",
+                description=None,
+                policy_json={"rules": [{"metric": "task_success", "rule": "NO_REGRESSION"}]},
+            )
+        enabled = await client.post(
+            f"{prefix}/agents/{agent_id}/release/enable", json={"policy_id": str(policy.id)}
+        )
+        assert enabled.status_code == 200, enabled.text
+        explicit = await client.post(explicit_path, json=explicit_input)
+        assert explicit.status_code == 201, explicit.text
+        assert explicit.json()["status"] == "SUCCEEDED"
+        assert explicit.json()["agent_version_id"] == str(setup.base["version"].id)
+        assert provider.calls == 5
 
     ledger = RunBudgetLedger()
     run_ids = []
@@ -203,6 +245,9 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
     with pytest.raises(RunBudgetLedgerError) as blocked:
         await reserve(run_ids[2], "1")
     assert blocked.value.code == "SUPPORT_PILOT_RECONCILIATION_REQUIRED"
+    async with factory() as session:
+        dev = (await read_support_pilot_balances(session, workspace))["DEV"]
+        assert dev == SupportPilotBalance(Decimal(0), Decimal("0.00000540"), Decimal(4), 1)
     bill = VerifiedBillLine(
         workspace_id=workspace,
         agent_run_id=retained.attempt.run_id,
@@ -215,4 +260,4 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
         assert (await reconcile(session, bill))["posted"]
         assert not (await reconcile(session, bill))["posted"]
     assert (await reserve(run_ids[2], "5")).created
-    assert provider.calls == 4
+    assert provider.calls == 5
