@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import ContextPolicyEditor from "@/components/agents/context-policy-editor";
+import AgentReleasePanel from "@/components/agents/agent-release-panel";
 import WikiBindingEditor from "@/components/agents/wiki-binding-editor";
 import { handleTabListKeyDown } from "@/components/ui/tab-keyboard";
 import Breadcrumbs from "@/components/layout/breadcrumbs";
@@ -1352,6 +1353,8 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
       )}
 
       {tab === "versions" && (
+        <>
+        <AgentReleasePanel key={scope} agentId={agentId} versions={versionList} />
         <Panel ariaLabel={t("agents.tab.versions")} title={t("agents.tab.versions")}>
           {versions.error && (
             <ErrorState
@@ -1418,6 +1421,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
             </div>
           )}
         </Panel>
+        </>
       )}
       </div>
     </div>

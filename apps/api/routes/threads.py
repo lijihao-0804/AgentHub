@@ -157,6 +157,7 @@ async def list_turns(
             sequence=turn.sequence,
             user_input=turn.user_input if may_read_content else None,
             agent_run_id=turn.agent_run_id,
+            agent_version_id=run.agent_version_id if run is not None else None,
             created_at=turn.created_at,
             status=run.status if run is not None else None,
             final_output=run.final_output if run is not None and may_read_content else None,
@@ -213,12 +214,13 @@ async def stream_turn(
     del workspace_id
     service = _service(request)
     run_service = get_production_agent_run_service(request)
-    thread, agent_version_id = await service.resolve_agent_version(context, thread_id)
+    _, agent_version_id = await service.resolve_agent_version(context, thread_id)
     turn = await service.open_turn(
         context,
         thread_id,
         user_input=payload.input_text,
         client_token=payload.client_token,
+        agent_version_id=agent_version_id,
     )
     prepared_run = await service.ensure_stream_run(
         context,
@@ -251,9 +253,10 @@ async def stream_turn(
             ) from error
         stream = run_service.attach_stream(context, run_id=prepared_run.run_id)
     else:
+        assert prepared_run.run is not None
         stream = run_service.stream(
             context,
-            agent_version_id=agent_version_id,
+            agent_version_id=prepared_run.run.agent_version_id,
             input_text=turn.user_input,
             prepared_run=prepared_run.run,
             graceful_disconnect=True,

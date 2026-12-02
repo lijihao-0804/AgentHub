@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import NoReturn
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, case, cast, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import with_expression
@@ -355,9 +355,8 @@ class ThreadService:
     ) -> tuple[AgentThread, UUID]:
         """Find the version this thread's next turn should run against.
 
-        The thread stores an agent, not a version. Resolving at submission time
-        is what lets a long thread pick up a newer published version, and what
-        keeps the run — not the thread — the reproducible unit.
+        Resolve the gated active version or, for legacy agents, the newest
+        publication. Each submitted turn then keeps that version through recovery.
         """
 
         workspace_id = _require(context, AGENT_RUN)
@@ -385,14 +384,23 @@ class ThreadService:
                         "Only the evaluation executor can submit turns to this budgeted episode.",
                         409,
                     )
-            version_id = await session.scalar(
+            latest_version = (
                 select(AgentVersion.id)
                 .where(
-                    AgentVersion.workspace_id == workspace_id,
-                    AgentVersion.agent_id == thread.agent_id,
+                    AgentVersion.workspace_id == Agent.workspace_id,
+                    AgentVersion.agent_id == Agent.id,
                 )
                 .order_by(AgentVersion.version_number.desc())
                 .limit(1)
+                .scalar_subquery()
+            )
+            version_id = await session.scalar(
+                select(
+                    case(
+                        (Agent.release_gate_policy_id.is_not(None), Agent.active_version_id),
+                        else_=latest_version,
+                    )
+                ).where(Agent.workspace_id == workspace_id, Agent.id == thread.agent_id)
             )
             if version_id is None:
                 raise AgentHubError(
@@ -410,6 +418,7 @@ class ThreadService:
         *,
         user_input: str,
         client_token: str | None = None,
+        agent_version_id: UUID | None = None,
     ) -> ThreadTurn:
         """Record the question before anything is executed.
 
@@ -462,6 +471,7 @@ class ThreadService:
                 user_input=text,
                 client_token=token,
                 input_hash=digest,
+                agent_version_id=agent_version_id,
             )
             session.add(turn)
             try:
@@ -540,9 +550,13 @@ class ThreadService:
 
         if self.run_service is None:
             raise AgentHubError("DATABASE_NOT_CONFIGURED", "Runs are not configured.", 503)
-        thread, agent_version_id = await self.resolve_agent_version(context, thread_id)
+        _, agent_version_id = await self.resolve_agent_version(context, thread_id)
         turn = await self.open_turn(
-            context, thread_id, user_input=user_input, client_token=client_token
+            context,
+            thread_id,
+            user_input=user_input,
+            client_token=client_token,
+            agent_version_id=agent_version_id,
         )
         return await self._submit_prepared_turn(
             context,
@@ -582,7 +596,7 @@ class ThreadService:
         try:
             prepared_run = await self.run_service.prepare_run(
                 context,
-                agent_version_id=agent_version_id,
+                agent_version_id=turn.agent_version_id or agent_version_id,
                 input_text=turn.user_input,
                 thread_id=thread_id,
                 thread_turn_id=turn.id,
@@ -613,7 +627,7 @@ class ThreadService:
         return SubmittedTurn(
             turn=turn,
             run_id=result.run_id,
-            agent_version_id=agent_version_id,
+            agent_version_id=prepared_run.agent_version_id,
             reused=False,
         )
 
@@ -648,7 +662,7 @@ class ThreadService:
         try:
             prepared = await self.run_service.prepare_stream(
                 context,
-                agent_version_id=agent_version_id,
+                agent_version_id=turn.agent_version_id or agent_version_id,
                 input_text=turn.user_input,
                 thread_id=thread_id,
                 thread_turn_id=turn.id,
@@ -718,12 +732,17 @@ class ThreadService:
                 )
             )
             if stable is not None:
-                if stable.input_text != turn.user_input or (
-                    turn.agent_run_id is not None and turn.agent_run_id != stable.id
+                if (
+                    stable.input_text != turn.user_input
+                    or (turn.agent_run_id is not None and turn.agent_run_id != stable.id)
+                    or (
+                        turn.agent_version_id is not None
+                        and turn.agent_version_id != stable.agent_version_id
+                    )
                 ):
                     raise AgentHubError(
                         "THREAD_TURN_RECOVERY_REQUIRED",
-                        "The turn's stable and legacy Run bindings disagree.",
+                        "The turn and Run bindings disagree.",
                         409,
                     )
                 return stable

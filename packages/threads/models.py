@@ -92,6 +92,12 @@ class ThreadTurn(Base):
             name="fk_thread_turns_run_workspace",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "agent_version_id"],
+            ["agent_versions.workspace_id", "agent_versions.id"],
+            name="fk_thread_turns_agent_version_workspace",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("workspace_id", "id", name="uq_thread_turns_workspace_id"),
         UniqueConstraint("thread_id", "sequence", name="uq_thread_turns_sequence"),
         UniqueConstraint("thread_id", "client_token", name="uq_thread_turns_client_token"),
@@ -104,6 +110,7 @@ class ThreadTurn(Base):
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     user_input: Mapped[str] = mapped_column(Text, nullable=False)
     agent_run_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    agent_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     # Client-minted request identity. It survives an unknown response; a
     # changed body under one token is a conflict, while a deliberate new
     # question with a new token is a new turn even when the text repeats.

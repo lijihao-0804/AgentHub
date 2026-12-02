@@ -44,6 +44,7 @@ export type ThreadTurn = {
   user_input: string | null;
   /** Null only while the turn has not been attached to its run yet. */
   agent_run_id: string | null;
+  agent_version_id?: string | null;
   created_at: string;
   status: string | null;
   final_output: string | null;

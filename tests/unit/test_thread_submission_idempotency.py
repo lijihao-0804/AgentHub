@@ -128,10 +128,13 @@ class _OrphanRecoveryService(_RetryService):
         self.attached = (turn_id, run_id)
 
 
-def _turn(*, legacy_recovery_required=False, agent_run_id=None) -> SimpleNamespace:
+def _turn(
+    *, legacy_recovery_required=False, agent_run_id=None, agent_version_id=None
+) -> SimpleNamespace:
     return SimpleNamespace(
         id=_TURN_ID,
         agent_run_id=agent_run_id,
+        agent_version_id=agent_version_id,
         user_input="question",
         legacy_recovery_required=legacy_recovery_required,
     )
@@ -224,6 +227,19 @@ async def test_new_unbound_turn_prepares_a_run_with_stable_turn_identity() -> No
         "thread_turn_id": _TURN_ID,
     }
     assert service.attached == (_TURN_ID, _RUN_ID)
+
+
+@pytest.mark.asyncio
+async def test_retry_before_run_creation_preserves_the_turn_version() -> None:
+    run_service = _PreparingRunService()
+    service = _OrphanRecoveryService(_turn(agent_version_id=_RUN_VERSION_ID), run_service)
+
+    submitted = await service.submit_turn(
+        _context(), _THREAD_ID, user_input="question", client_token="token-1"
+    )
+
+    assert submitted.agent_version_id == _RUN_VERSION_ID
+    assert run_service.prepared["agent_version_id"] == _RUN_VERSION_ID
 
 
 @pytest.mark.asyncio

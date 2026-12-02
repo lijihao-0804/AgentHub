@@ -53,7 +53,12 @@ def test_viewer_gets_redacted_turn_metadata_instead_of_internal_error(monkeypatc
         agent_run_id=uuid4(),
         created_at=datetime.now(UTC),
     )
-    run = SimpleNamespace(status="SUCCEEDED", final_output="sensitive answer", failure_code=None)
+    run = SimpleNamespace(
+        agent_version_id=uuid4(),
+        status="SUCCEEDED",
+        final_output="sensitive answer",
+        failure_code=None,
+    )
     client = _client(
         monkeypatch,
         context=SimpleNamespace(permissions=frozenset({"workspace_read"})),
@@ -67,6 +72,7 @@ def test_viewer_gets_redacted_turn_metadata_instead_of_internal_error(monkeypatc
     [item] = response.json()
     assert item["id"] == str(turn.id)
     assert item["agent_run_id"] == str(turn.agent_run_id)
+    assert item["agent_version_id"] == str(run.agent_version_id)
     assert item["status"] == "SUCCEEDED"
     assert item["user_input"] is None
     assert item["final_output"] is None
@@ -87,7 +93,12 @@ def test_agent_run_permission_still_reads_turn_content(monkeypatch) -> None:
         agent_run_id=uuid4(),
         created_at=datetime.now(UTC),
     )
-    run = SimpleNamespace(status="SUCCEEDED", final_output="allowed answer", failure_code=None)
+    run = SimpleNamespace(
+        agent_version_id=uuid4(),
+        status="SUCCEEDED",
+        final_output="allowed answer",
+        failure_code=None,
+    )
     client = _client(
         monkeypatch,
         context=SimpleNamespace(permissions=frozenset({"workspace_read", "agent_run"})),

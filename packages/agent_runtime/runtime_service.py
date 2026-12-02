@@ -1587,6 +1587,12 @@ class AgentRunService:
                     input_text=input_text,
                 )
             if turn is not None and thread_id is not None:
+                if turn.agent_version_id is not None and turn.agent_version_id != agent_version_id:
+                    raise AgentHubError(
+                        "THREAD_TURN_BINDING_INVALID",
+                        "The requested version does not match the version recorded for the turn.",
+                        409,
+                    )
                 if turn.agent_run_id is not None:
                     legacy_run = await session.scalar(
                         select(AgentRun).where(
