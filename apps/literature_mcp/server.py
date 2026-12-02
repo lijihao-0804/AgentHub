@@ -17,8 +17,11 @@ All 10 tools are READ (effect=READ / risk=LOW / approval_policy=NEVER).
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
 import os
+from collections.abc import Iterator
 from typing import Any
 
 import mcp_types
@@ -223,7 +226,6 @@ SAVE_LIBRARY_INPUT_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": "Verified paper ID ('openalex:W...' or 'arxiv:...').",
         },
-        "workspace_id": {"type": "string", "default": "default"},
         "collection": {"type": "string"},
         "method_category": {"type": "string"},
         "tags": {"type": "array", "items": {"type": "string"}},
@@ -246,7 +248,6 @@ SAVE_LIBRARY_INPUT_SCHEMA: dict[str, Any] = {
 LIST_LIBRARY_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "workspace_id": {"type": "string", "default": "default"},
         "collection": {"type": "string"},
         "method_category": {"type": "string"},
         "reading_status": {"type": "string", "enum": sorted(ALLOWED_READING_STATUSES)},
@@ -260,7 +261,6 @@ INGEST_RAG_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "paper_id": {"type": "string"},
-        "workspace_id": {"type": "string", "default": "default"},
     },
     "required": ["paper_id"],
     "additionalProperties": False,
@@ -270,7 +270,6 @@ QUERY_RAG_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS},
-        "workspace_id": {"type": "string", "default": "default"},
         "collection": {"type": "string"},
         "method_category": {"type": "string"},
         "reading_status": {"type": "string", "enum": sorted(ALLOWED_READING_STATUSES)},
@@ -1015,6 +1014,40 @@ async def _search_europepmc(sources: Any, arguments: dict[str, Any]) -> dict[str
     }
 
 
+WORKSPACE_CONTEXT_HEADER = "x-agenthub-workspace-id"
+_TRUSTED_WORKSPACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "literature_mcp_trusted_workspace_id", default=None
+)
+
+
+@contextlib.contextmanager
+def bind_trusted_workspace(workspace_id: str | None) -> Iterator[None]:
+    """Bind the authenticated workspace_id for the duration of a request or test."""
+    cleaned = workspace_id.strip() if isinstance(workspace_id, str) and workspace_id.strip() else None
+    token = _TRUSTED_WORKSPACE_ID.set(cleaned)
+    try:
+        yield
+    finally:
+        _TRUSTED_WORKSPACE_ID.reset(token)
+
+
+def _resolve_trusted_workspace(arguments: dict[str, Any]) -> str:
+    """Resolve tenant workspace exclusively from trusted execution context (fail-closed)."""
+    trusted = _TRUSTED_WORKSPACE_ID.get()
+    if not trusted or trusted.lower() == "default":
+        raise OpenAlexError(
+            "Trusted workspace context (X-AgentHub-Workspace-Id) is required for library operations."
+        )
+    supplied = arguments.get("workspace_id")
+    if supplied is not None:
+        supplied_clean = str(supplied).strip()
+        if supplied_clean and supplied_clean != trusted:
+            raise OpenAlexError(
+                "workspace_id argument does not match the authenticated workspace context."
+            )
+    return trusted
+
+
 async def _save_to_library(
     client: Any,
     sources: Any,
@@ -1025,7 +1058,7 @@ async def _save_to_library(
     paper_id = arguments.get("paper_id")
     if not isinstance(paper_id, str) or not paper_id.strip():
         raise OpenAlexError("paper_id is required and must be a string.")
-    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    ws = _resolve_trusted_workspace(arguments)
     record = await _resolve_any_paper(client, sources, paper_id.strip())
     sections: list[dict[str, str]] = []
     if arguments.get("fetch_sections", True):
@@ -1051,7 +1084,7 @@ async def _save_to_library(
 
 
 def _list_library(library: LiteratureLibraryStore, arguments: dict[str, Any]) -> dict[str, Any]:
-    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    ws = _resolve_trusted_workspace(arguments)
     limit = _optional_int(arguments.get("limit"), "limit") or 25
     items = library.list_papers(
         workspace_id=ws,
@@ -1072,7 +1105,7 @@ def _ingest_to_rag(library: LiteratureLibraryStore, arguments: dict[str, Any]) -
     paper_id = arguments.get("paper_id")
     if not isinstance(paper_id, str) or not paper_id.strip():
         raise OpenAlexError("paper_id is required and must be a string.")
-    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    ws = _resolve_trusted_workspace(arguments)
     try:
         res = library.index_paper_chunks(workspace_id=ws, paper_id=paper_id.strip())
     except ValueError as exc:
@@ -1086,7 +1119,7 @@ def _query_library_rag(
     query = arguments.get("query")
     if not isinstance(query, str) or not query.strip():
         raise OpenAlexError("query is required and must be a non-empty string.")
-    ws = str(arguments.get("workspace_id") or "default").strip() or "default"
+    ws = _resolve_trusted_workspace(arguments)
     top_k = _optional_int(arguments.get("top_k"), "top_k") or 5
     hits = library.query_rag(
         workspace_id=ws,
@@ -1193,6 +1226,25 @@ def _tool_error(message: str) -> mcp_types.CallToolResult:
     return mcp_types.CallToolResult(content=[mcp_types.TextContent(text=message)], isError=True)
 
 
+class _TrustedWorkspaceMiddleware:
+    """ASGI middleware binding X-AgentHub-Workspace-Id into a per-request ContextVar."""
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+        workspace_id: str | None = None
+        for raw_name, raw_value in scope.get("headers") or ():
+            if raw_name.decode("latin-1").lower() == WORKSPACE_CONTEXT_HEADER:
+                workspace_id = raw_value.decode("latin-1").strip() or None
+                break
+        with bind_trusted_workspace(workspace_id):
+            await self._app(scope, receive, send)
+
+
 def create_app(
     *,
     host: str | None = None,
@@ -1214,10 +1266,11 @@ def create_app(
             base_url=base_url or _env_base_url(),
         )
     )
-    return build_server(active_client, library_store=library_store).streamable_http_app(
+    inner = build_server(active_client, library_store=library_store).streamable_http_app(
         streamable_http_path=path or DEFAULT_PATH,
         host=host or _env_host(),
     )
+    return _TrustedWorkspaceMiddleware(inner)
 
 
 def _env_host() -> str:

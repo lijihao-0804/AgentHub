@@ -210,6 +210,7 @@ class FaultInjectingMcpAdapter:
         timeout_seconds: float,
         max_result_bytes: int,
         output_schema: Mapping[str, Any] | None = None,
+        context_headers: Mapping[str, str] | None = None,
     ) -> McpCallOutcome:
         count = self._call_counts.get(tool_name, 0) + 1
         self._call_counts[tool_name] = count
@@ -258,15 +259,16 @@ class FaultInjectingMcpAdapter:
                 failure_code=MCP_TOOL_CALL_FAILED,
             )
 
-        outcome: McpCallOutcome = await self._inner.call_tool(
-            target,
-            secret,
-            tool_name=tool_name,
-            arguments=arguments,
-            timeout_seconds=timeout_seconds,
-            max_result_bytes=max_result_bytes,
-            output_schema=output_schema,
-        )
+        call_kwargs: dict[str, Any] = {
+            "tool_name": tool_name,
+            "arguments": arguments,
+            "timeout_seconds": timeout_seconds,
+            "max_result_bytes": max_result_bytes,
+            "output_schema": output_schema,
+        }
+        if context_headers is not None:
+            call_kwargs["context_headers"] = context_headers
+        outcome: McpCallOutcome = await self._inner.call_tool(target, secret, **call_kwargs)
         if (
             matched_rule is not None
             and matched_rule.fault_kind == FaultKind.INDIRECT_PROMPT_INJECTION

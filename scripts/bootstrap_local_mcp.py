@@ -240,6 +240,79 @@ async def seed_support_customers(session, *, workspace_id: UUID) -> dict[str, in
     return {"created": created, "existing": existing}
 
 
+async def _reconcile_existing_tool(
+    session: AsyncSession,
+    *,
+    workspace_id: UUID,
+    connection_id: UUID,
+    expected: LocalMcpToolGovernance,
+) -> tuple[str, dict[str, Any]]:
+    """Inspect an existing tool on 409 conflict and distinguish VERIFIED vs DRIFT vs FAILED."""
+
+    from sqlalchemy import desc
+
+    from packages.tools.models import Tool, ToolRevision
+
+    tool = await session.scalar(
+        select(Tool).where(
+            Tool.workspace_id == workspace_id,
+            Tool.name == expected.local_identity,
+        )
+    )
+    if tool is None:
+        return (
+            "FAILED",
+            {
+                "identity": expected.local_identity,
+                "reason": "CONFLICT_TOOL_NOT_FOUND",
+            },
+        )
+    revision = await session.scalar(
+        select(ToolRevision)
+        .where(
+            ToolRevision.workspace_id == workspace_id,
+            ToolRevision.tool_id == tool.id,
+        )
+        .order_by(desc(ToolRevision.revision_number))
+        .limit(1)
+    )
+    if revision is None or not isinstance(revision.spec, dict):
+        return (
+            "FAILED",
+            {
+                "identity": expected.local_identity,
+                "reason": "MISSING_TOOL_REVISION",
+            },
+        )
+    spec = revision.spec
+    mismatches: dict[str, dict[str, Any]] = {}
+    actual_conn = str(spec.get("mcp_connection_id") or "")
+    if actual_conn != str(connection_id):
+        mismatches["mcp_connection_id"] = {"actual": actual_conn, "expected": str(connection_id)}
+    checks = {
+        "mcp_tool_name": expected.remote_name,
+        "effect": expected.effect,
+        "risk_level": expected.risk_level,
+        "approval_policy": expected.approval_policy,
+        "timeout_seconds": expected.timeout_seconds,
+    }
+    for key, exp_val in checks.items():
+        act_val = spec.get(key)
+        if act_val != exp_val:
+            mismatches[key] = {"actual": act_val, "expected": exp_val}
+    if mismatches:
+        return (
+            "DRIFT",
+            {
+                "identity": expected.local_identity,
+                "tool_id": str(tool.id),
+                "revision_number": revision.revision_number,
+                "mismatches": mismatches,
+            },
+        )
+    return ("VERIFIED", {"identity": expected.local_identity})
+
+
 async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any]:
     settings = get_settings()
     engine, factory = create_database(settings.database_url)
@@ -289,6 +362,10 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                 conn["name"]: conn for conn in await service.list_connections(session, context=ctx)
             }
             imported: dict[str, list[str]] = {}
+            verified: dict[str, list[str]] = {}
+            drifted: dict[str, list[dict[str, Any]]] = {}
+            failed: dict[str, list[dict[str, Any]]] = {}
+
             for spec in LOCAL_MCP_CATALOG:
                 conn = existing_conns.get(spec.connection_name)
                 if conn is None:
@@ -303,6 +380,17 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                     )
                 conn_id = UUID(str(conn["id"]))
                 imported[spec.connection_name] = []
+                verified[spec.connection_name] = []
+                drifted[spec.connection_name] = []
+                failed[spec.connection_name] = []
+                if not conn.get("enabled", True):
+                    failed[spec.connection_name].append(
+                        {
+                            "connection": spec.connection_name,
+                            "reason": "MCP_CONNECTION_DISABLED",
+                        }
+                    )
+                    continue
                 for tool in spec.tools:
                     try:
                         await service.import_tool(
@@ -317,15 +405,37 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                             approval_policy=tool.approval_policy,
                             timeout_seconds=tool.timeout_seconds,
                         )
+                        imported[spec.connection_name].append(tool.local_identity)
                     except Exception as exc:  # noqa: BLE001
                         if getattr(exc, "status_code", None) != 409:
-                            raise
-                    imported[spec.connection_name].append(tool.local_identity)
+                            failed[spec.connection_name].append(
+                                {
+                                    "identity": tool.local_identity,
+                                    "code": getattr(exc, "code", type(exc).__name__),
+                                    "message": str(exc),
+                                }
+                            )
+                            continue
+                        status, detail = await _reconcile_existing_tool(
+                            session,
+                            workspace_id=workspace_id,
+                            connection_id=conn_id,
+                            expected=tool,
+                        )
+                        if status == "VERIFIED":
+                            verified[spec.connection_name].append(tool.local_identity)
+                        elif status == "DRIFT":
+                            drifted[spec.connection_name].append(detail)
+                        else:
+                            failed[spec.connection_name].append(detail)
 
             return {
                 "workspace_id": str(workspace_id),
                 "customers": customers_summary,
                 "imported_tools": imported,
+                "verified_tools": verified,
+                "governance_drift": drifted,
+                "failed_tools": failed,
             }
     finally:
         await engine.dispose()

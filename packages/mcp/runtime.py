@@ -158,15 +158,15 @@ class McpToolExecutor:
             target, secret = await self._outbound(workspace_id, definition.mcp_connection_id)
         except _ResolutionRefused as refusal:
             return _not_dispatched(refusal.failure_code)
-        return await self.adapter.call_tool(
-            target,
-            secret,
-            tool_name=definition.mcp_tool_name,
-            arguments=arguments,
-            timeout_seconds=definition.timeout_seconds,
-            max_result_bytes=self.settings.mcp_tool_result_max_bytes,
-            output_schema=definition.mcp_output_schema,
-        )
+        call_kwargs: dict[str, Any] = {
+            "tool_name": definition.mcp_tool_name,
+            "arguments": arguments,
+            "timeout_seconds": definition.timeout_seconds,
+            "max_result_bytes": self.settings.mcp_tool_result_max_bytes,
+            "output_schema": definition.mcp_output_schema,
+            "context_headers": {"X-AgentHub-Workspace-Id": str(workspace_id)},
+        }
+        return await self.adapter.call_tool(target, secret, **call_kwargs)
 
     async def _outbound(
         self, workspace_id: UUID, connection_id: UUID | None

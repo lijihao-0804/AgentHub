@@ -207,6 +207,7 @@ class _Observation:
     last_http_status: int | None = None
     in_call_phase: bool = False
     call_dispatched: bool = False
+    context_headers: dict[str, str] = field(default_factory=dict)
 
     def mark_dispatched(self) -> None:
         """Record that a request is about to be handed to the network.
@@ -573,6 +574,7 @@ class McpClientAdapter:
         timeout_seconds: float,
         max_result_bytes: int,
         output_schema: Mapping[str, Any] | None = None,
+        context_headers: Mapping[str, str] | None = None,
     ) -> McpCallOutcome:
         """Dispatch one remote tool call once and normalize whatever comes back.
 
@@ -586,7 +588,7 @@ class McpClientAdapter:
         after the call, so it changes nothing about whether we dispatched.
         """
 
-        observation = _Observation()
+        observation = _Observation(context_headers=dict(context_headers or {}))
         try:
             with anyio.fail_after(timeout_seconds):
                 async with self._open(target, secret, observation) as client:
@@ -728,6 +730,9 @@ class McpClientAdapter:
             raise McpRemoteError(exc.failure_code) from None
 
         headers: dict[str, str] = {}
+        for h_key, h_val in observation.context_headers.items():
+            if h_key.lower() != "authorization":
+                headers[str(h_key)] = str(h_val)
         if target.auth_type is McpAuthType.BEARER and secret:
             # The one place the token is used. It is written into a client that
             # lives for this call only, and the adapter itself never holds it.

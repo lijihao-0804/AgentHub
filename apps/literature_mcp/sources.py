@@ -10,12 +10,15 @@ Covers:
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
+import tempfile
 import urllib.parse
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
@@ -30,6 +33,85 @@ from apps.literature_mcp.openalex import (
     OpenAlexError,
     normalize_doi,
 )
+from packages.core.network_address import is_strict_global_address
+
+MAX_PDF_REDIRECTS = 5
+_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+_ACCESS_RESTRICTED_STATUSES = frozenset({401, 402, 403, 451})
+_ALLOWED_DIRECT_PDF_HOSTS = frozenset(
+    {
+        "proceedings.mlr.press",
+        "openaccess.thecvf.com",
+        "proceedings.neurips.cc",
+    }
+)
+DnsResolver = Callable[[str, int], Sequence[str]]
+
+
+class OutboundPolicyError(Exception):
+    """Raised when an outbound scholarly URL violates SSRF or redirect policy."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _default_dns_resolver(host: str, port: int) -> tuple[str, ...]:
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    ips: list[str] = []
+    for _family, _type, _proto, _canon, sockaddr in infos:
+        ip = str(sockaddr[0]).split("%", 1)[0]
+        if ip not in ips:
+            ips.append(ip)
+    return tuple(ips)
+
+
+def validate_outbound_url(
+    url: str,
+    *,
+    dns_resolver: DnsResolver | None = None,
+) -> tuple[str, str, tuple[str, ...]]:
+    """Validate scheme, host, and every resolved IP against strict global egress rules."""
+
+    cleaned = (url or "").strip()
+    if not cleaned or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        raise OutboundPolicyError("OUTBOUND_URL_INVALID", "Malformed outbound URL.")
+    parsed = urllib.parse.urlsplit(cleaned)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
+        raise OutboundPolicyError("OUTBOUND_SCHEME_BLOCKED", f"Scheme {scheme!r} is not allowed.")
+    if parsed.username is not None or parsed.password is not None:
+        raise OutboundPolicyError("OUTBOUND_USERINFO_BLOCKED", "URL credentials are not allowed.")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise OutboundPolicyError("OUTBOUND_HOST_BLOCKED", "URL host is required.")
+    if host in {"localhost"} or host.endswith(".localhost") or host.endswith(".local"):
+        raise OutboundPolicyError("OUTBOUND_HOST_BLOCKED", f"Host {host!r} is blocked.")
+    port = parsed.port or (443 if scheme == "https" else 80)
+
+    resolved_ips: list[str] = []
+    try:
+        literal = ipaddress.ip_address(host.split("%", 1)[0])
+        resolved_ips = [str(literal)]
+    except ValueError:
+        resolver = dns_resolver or _default_dns_resolver
+        try:
+            resolved_ips = [str(ip).split("%", 1)[0] for ip in resolver(host, port)]
+        except OSError:
+            raise OutboundPolicyError("OUTBOUND_DNS_FAILED", f"Could not resolve {host!r}.") from None
+    if not resolved_ips:
+        raise OutboundPolicyError("OUTBOUND_DNS_FAILED", f"No addresses resolved for {host!r}.")
+    for ip_str in resolved_ips:
+        try:
+            addr = ipaddress.ip_address(ip_str)
+        except ValueError:
+            raise OutboundPolicyError("OUTBOUND_IP_BLOCKED", "Invalid resolved IP address.") from None
+        if not is_strict_global_address(addr):
+            raise OutboundPolicyError(
+                "OUTBOUND_IP_BLOCKED",
+                f"Resolved address for {host!r} is not globally routable.",
+            )
+    return cleaned, host, tuple(resolved_ips)
 
 ARXIV_API_URL = "https://export.arxiv.org/api/query"
 ARXIV_HTML_BASE_URL = "https://arxiv.org/html"
@@ -74,7 +156,14 @@ def build_institutional_access_hint(
     target_url = f"https://doi.org/{doi}" if doi else (url or "")
     proxied_url: str | None = None
     if config.ezproxy_prefix and target_url:
-        proxied_url = f"{config.ezproxy_prefix}{urllib.parse.quote(target_url, safe=':/?&=#')}"
+        prefix = config.ezproxy_prefix
+        encoded_target = urllib.parse.quote(target_url, safe="")
+        if "?" in prefix and prefix.endswith("="):
+            proxied_url = f"{prefix}{encoded_target}"
+        elif "?" in prefix:
+            proxied_url = f"{prefix}&url={encoded_target}"
+        else:
+            proxied_url = f"{prefix}?url={encoded_target}"
     return {
         "institution": config.institution_name or None,
         "elsevier_api_configured": bool(config.elsevier_api_key),
@@ -517,9 +606,85 @@ class ExternalScholarlySources:
         *,
         user_agent: str = "agenthub-literature-mcp/0.2.0",
         institutional: InstitutionalAccessConfig | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        dns_resolver: DnsResolver | None = None,
     ) -> None:
         self._user_agent = user_agent
         self.institutional = institutional or InstitutionalAccessConfig.from_env()
+        self._transport = transport
+        self._dns_resolver = dns_resolver
+
+    async def _safe_stream_get(
+        self,
+        url: str,
+        *,
+        params: Mapping[str, str] | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        trust_env: bool = True,
+        timeout: httpx2.Timeout | None = None,
+        max_bytes: int = MAX_RESPONSE_BYTES,
+        max_redirects: int = MAX_PDF_REDIRECTS,
+    ) -> tuple[int, str, bytes, str]:
+        """Perform a hop-by-hop SSRF-validated, streaming-size-bounded HTTP GET."""
+
+        req_timeout = timeout or httpx2.Timeout(
+            connect=CONNECT_TIMEOUT_SECONDS,
+            read=REQUEST_TIMEOUT_SECONDS,
+            write=REQUEST_TIMEOUT_SECONDS,
+            pool=CONNECT_TIMEOUT_SECONDS,
+        )
+        headers = {"User-Agent": self._user_agent, **dict(extra_headers or {})}
+        current_url = url
+        current_params = dict(params or {}) or None
+
+        client_kwargs: dict[str, Any] = {
+            "timeout": req_timeout,
+            "headers": headers,
+            "follow_redirects": False,
+            "trust_env": trust_env,
+        }
+        if self._transport is not None:
+            client_kwargs["transport"] = self._transport
+
+        async with httpx2.AsyncClient(**client_kwargs) as client:
+            for hop in range(max_redirects + 1):
+                validated_url, _host, _ips = validate_outbound_url(
+                    current_url, dns_resolver=self._dns_resolver
+                )
+                async with client.stream(
+                    "GET", validated_url, params=current_params if hop == 0 else None
+                ) as resp:
+                    status = resp.status_code
+                    if status in _REDIRECT_STATUS_CODES:
+                        location = resp.headers.get("location")
+                        if not location:
+                            return status, validated_url, b"", resp.headers.get("content-type", "")
+                        if hop >= max_redirects:
+                            raise OutboundPolicyError(
+                                "OUTBOUND_TOO_MANY_REDIRECTS",
+                                f"Exceeded redirect limit ({max_redirects}).",
+                            )
+                        current_url = urllib.parse.urljoin(validated_url, location.strip())
+                        current_params = None
+                        continue
+
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in resp.aiter_bytes():
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise OverflowError(f"Response exceeded {max_bytes} bytes.")
+                        chunks.append(chunk)
+                    return (
+                        status,
+                        validated_url,
+                        b"".join(chunks),
+                        resp.headers.get("content-type", ""),
+                    )
+
+        raise OutboundPolicyError(
+            "OUTBOUND_TOO_MANY_REDIRECTS", f"Exceeded redirect limit ({max_redirects})."
+        )
 
     async def _get_bytes(
         self,
@@ -529,33 +694,28 @@ class ExternalScholarlySources:
         extra_headers: Mapping[str, str] | None = None,
         trust_env: bool = True,
     ) -> bytes:
-        timeout = httpx2.Timeout(
-            connect=CONNECT_TIMEOUT_SECONDS,
-            read=REQUEST_TIMEOUT_SECONDS,
-            write=REQUEST_TIMEOUT_SECONDS,
-            pool=CONNECT_TIMEOUT_SECONDS,
-        )
-        headers = {"User-Agent": self._user_agent, **dict(extra_headers or {})}
         try:
-            async with httpx2.AsyncClient(
-                timeout=timeout,
-                headers=headers,
-                follow_redirects=True,
+            status, _final_url, data, _ctype = await self._safe_stream_get(
+                url,
+                params=params,
+                extra_headers=extra_headers,
                 trust_env=trust_env,
-            ) as client:
-                resp = await client.get(url, params=dict(params or {}))
+                max_bytes=MAX_RESPONSE_BYTES,
+            )
+        except OutboundPolicyError as exc:
+            raise OpenAlexError(f"Outbound target blocked ({exc.code}).") from None
+        except OverflowError:
+            raise OpenAlexError("The external scholarly source returned too much data.") from None
         except httpx2.TimeoutException:
             raise OpenAlexError("The external scholarly source timed out.") from None
         except httpx2.HTTPError:
             raise OpenAlexError("The external scholarly source could not be reached.") from None
 
-        if resp.status_code == 429:
+        if status == 429:
             raise OpenAlexError("The external scholarly source is rate limiting requests.")
-        if resp.status_code >= 400:
-            raise OpenAlexError(f"The external scholarly source returned HTTP {resp.status_code}.")
-        if len(resp.content) > MAX_RESPONSE_BYTES:
-            raise OpenAlexError("The external scholarly source returned too much data.")
-        return resp.content
+        if status >= 400:
+            raise OpenAlexError(f"The external scholarly source returned HTTP {status}.")
+        return data
 
     async def search_arxiv(
         self,
@@ -568,6 +728,7 @@ class ExternalScholarlySources:
         cleaned = query.strip()
         if not cleaned:
             raise OpenAlexError("query must not be empty.")
+        safe_limit = max(1, min(20, limit))
         search_q = f"all:{cleaned}"
         if category and category.strip():
             search_q = f"({search_q}) AND cat:{category.strip()}"
@@ -577,12 +738,12 @@ class ExternalScholarlySources:
             params={
                 "search_query": search_q,
                 "start": "0",
-                "max_results": str(max(1, min(20, limit))),
+                "max_results": str(safe_limit),
                 "sortBy": arxiv_sort,
                 "sortOrder": "descending",
             },
         )
-        return parse_arxiv_atom(raw.decode("utf-8", errors="replace"))
+        return parse_arxiv_atom(raw.decode("utf-8", errors="replace"))[:safe_limit]
 
     async def get_arxiv_paper(self, arxiv_id: str) -> dict[str, Any]:
         safe_id = parse_arxiv_id(arxiv_id)
@@ -634,20 +795,22 @@ class ExternalScholarlySources:
             q = f"({q}) AND (PUB_YEAR:[{year_from} TO 2100])"
         elif year_to is not None:
             q = f"({q}) AND (PUB_YEAR:[1900 TO {year_to}])"
+        safe_limit = max(1, min(20, limit))
         raw = await self._get_bytes(
             EUROPEPMC_API_URL,
             params={
                 "query": q,
                 "format": "json",
                 "resultType": "core",
-                "pageSize": str(max(1, min(20, limit))),
+                "pageSize": str(safe_limit),
             },
         )
         try:
             data = json.loads(raw.decode("utf-8"))
         except ValueError:
             raise OpenAlexError("Europe PMC returned invalid JSON.") from None
-        return normalize_europepmc_result(data)
+        total, papers = normalize_europepmc_result(data)
+        return total, papers[:safe_limit]
 
     async def fetch_elsevier_fulltext(
         self,
@@ -891,26 +1054,27 @@ class ExternalScholarlySources:
             u = f"https://europepmc.org/backend/ptpmcrender.fcgi?accid={pmcid}&blobtype=pdf"
             candidates.append((u, {}, False))
             candidates.append((u, {}, True))
-        elif paper_id and "openreview.net/forum?id=" in paper_id:
-            or_id = paper_id.split("openreview.net/forum?id=", 1)[1].split("&", 1)[0]
-            u = f"https://openreview.net/pdf?id={or_id}"
-            candidates.append((u, {}, False))
-            candidates.append((u, {}, True))
         elif paper_id and paper_id.strip().lower().startswith("openreview:"):
             or_id = paper_id.strip().split(":", 1)[1]
-            u = f"https://openreview.net/pdf?id={or_id}"
+            u = f"https://openreview.net/pdf?id={urllib.parse.quote(or_id, safe='')}"
             candidates.append((u, {}, False))
             candidates.append((u, {}, True))
-        elif paper_id and (
-            "proceedings.mlr.press/" in paper_id
-            or "openaccess.thecvf.com/" in paper_id
-            or "proceedings.neurips.cc/" in paper_id
-        ):
-            u = paper_id.strip()
-            if u.endswith(".html"):
-                u = u[:-5] + ".pdf"
-            candidates.append((u, {}, False))
-            candidates.append((u, {}, True))
+        elif paper_id:
+            parsed_pid = urllib.parse.urlsplit(paper_id.strip())
+            pid_host = (parsed_pid.hostname or "").lower()
+            if parsed_pid.scheme in {"http", "https"} and pid_host == "openreview.net":
+                qs = urllib.parse.parse_qs(parsed_pid.query)
+                or_ids = qs.get("id")
+                if or_ids and or_ids[0].strip():
+                    u = f"https://openreview.net/pdf?id={urllib.parse.quote(or_ids[0].strip(), safe='')}"
+                    candidates.append((u, {}, False))
+                    candidates.append((u, {}, True))
+            elif parsed_pid.scheme in {"http", "https"} and pid_host in _ALLOWED_DIRECT_PDF_HOSTS:
+                u = paper_id.strip()
+                if u.endswith(".html"):
+                    u = u[:-5] + ".pdf"
+                candidates.append((u, {}, False))
+                candidates.append((u, {}, True))
 
         # 2. CrossRef resolution by DOI or title
         if resolved_doi or resolved_title:
@@ -972,53 +1136,108 @@ class ExternalScholarlySources:
                 candidates.append((oa_pdf_url, {}, True))
 
         timeout = httpx2.Timeout(connect=10.0, read=45.0, write=15.0, pool=10.0)
+        diagnostics: list[dict[str, Any]] = []
+        saw_access_restricted = False
+        saw_policy_blocked = False
         for url, extra_hdrs, use_bypass in candidates:
+            host = (urllib.parse.urlsplit(url).hostname or "").lower()
             headers = {
-                "User-Agent": self._user_agent,
                 "Accept": "application/pdf,*/*",
                 **extra_hdrs,
             }
             try:
-                async with httpx2.AsyncClient(
-                    timeout=timeout,
-                    headers=headers,
-                    follow_redirects=True,
+                status, final_url, data, content_type = await self._safe_stream_get(
+                    url,
+                    extra_headers=headers,
                     trust_env=not use_bypass,
-                ) as client:
-                    resp = await client.get(url)
+                    timeout=timeout,
+                    max_bytes=MAX_PDF_BYTES,
+                    max_redirects=MAX_PDF_REDIRECTS,
+                )
+            except OutboundPolicyError as exc:
+                saw_policy_blocked = True
+                diagnostics.append({"host": host, "reason": "POLICY_BLOCKED", "code": exc.code})
+                continue
+            except OverflowError:
+                diagnostics.append({"host": host, "reason": "SIZE_EXCEEDED"})
+                continue
+            except httpx2.TimeoutException:
+                diagnostics.append({"host": host, "reason": "TIMEOUT"})
+                continue
             except httpx2.HTTPError:
-                continue
-            if resp.status_code != 200:
-                continue
-            data = resp.content
-            if len(data) > MAX_PDF_BYTES or not data.startswith(b"%PDF-"):
+                diagnostics.append({"host": host, "reason": "NETWORK_ERROR"})
                 continue
 
+            if status in _ACCESS_RESTRICTED_STATUSES:
+                saw_access_restricted = True
+                diagnostics.append({"host": host, "reason": "ACCESS_RESTRICTED", "http_status": status})
+                continue
+            if status != 200:
+                diagnostics.append({"host": host, "reason": "HTTP_ERROR", "http_status": status})
+                continue
+            if not data.startswith(b"%PDF-"):
+                is_html = "html" in content_type.lower() or data[:64].lstrip().lower().startswith(
+                    (b"<!doctype", b"<html")
+                )
+                if is_html:
+                    saw_access_restricted = True
+                    diagnostics.append({"host": host, "reason": "PAYWALL_OR_HTML"})
+                else:
+                    diagnostics.append({"host": host, "reason": "INVALID_BODY"})
+                continue
+
+            content_sha = hashlib.sha256(data).hexdigest()
             filename = build_safe_pdf_filename(
-                title=resolved_title, doi=resolved_doi, year=resolved_year
+                title=resolved_title,
+                doi=resolved_doi,
+                year=resolved_year,
+                paper_id=paper_id,
+                content_sha256=content_sha,
             )
             dest = (target_dir / filename).resolve()
-            dest.write_bytes(data)
+            tmp_fd, tmp_name = tempfile.mkstemp(
+                prefix=".pdf_", suffix=".tmp", dir=str(target_dir)
+            )
+            try:
+                with os.fdopen(tmp_fd, "wb") as handle:
+                    handle.write(data)
+                os.replace(tmp_name, dest)
+            except Exception:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+                raise
             return {
                 "status": "DOWNLOADED",
                 "title": resolved_title or filename,
                 "doi": resolved_doi,
                 "year": resolved_year,
                 "journal": resolved_journal,
-                "source_url": url,
+                "source_url": final_url,
                 "saved_path": str(dest),
                 "size_bytes": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(),
+                "sha256": content_sha,
             }
 
+        if not candidates:
+            failure_status = "NO_CANDIDATES"
+        elif saw_access_restricted:
+            failure_status = "ACCESS_REQUIRED"
+        elif saw_policy_blocked and all(d.get("reason") == "POLICY_BLOCKED" for d in diagnostics):
+            failure_status = "POLICY_BLOCKED"
+        else:
+            failure_status = "DOWNLOAD_FAILED"
+
         return {
-            "status": "ACCESS_REQUIRED",
+            "status": failure_status,
             "title": resolved_title or None,
             "doi": resolved_doi,
             "year": resolved_year,
             "journal": resolved_journal,
             "saved_path": None,
             "size_bytes": 0,
+            "diagnostics": diagnostics[:10],
             "one_click_links": build_one_click_download_links(
                 doi=resolved_doi,
                 ieee_arnumber=ieee_arnumber,
@@ -1037,13 +1256,22 @@ def build_safe_pdf_filename(
     title: str | None = None,
     doi: str | None = None,
     year: int | None = None,
+    paper_id: str | None = None,
+    content_sha256: str | None = None,
 ) -> str:
     """Create a filesystem-safe, collision-resistant PDF filename."""
 
-    base = (title or doi or "paper").strip()
-    slug = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff]+", "_", base).strip("_")[:80] or "paper"
+    base = (title or doi or paper_id or "paper").strip()
+    slug = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff]+", "_", base).strip("_")[:72] or "paper"
     prefix = f"{year}_" if isinstance(year, int) else ""
-    return f"{prefix}{slug}.pdf"
+    stable_key = (normalize_doi(doi or "") or (paper_id or "").strip() or "").lower()
+    if stable_key:
+        suffix = "_" + hashlib.sha256(stable_key.encode("utf-8")).hexdigest()[:8]
+    elif content_sha256:
+        suffix = "_" + content_sha256[:8]
+    else:
+        suffix = ""
+    return f"{prefix}{slug}{suffix}.pdf"
 
 
 __all__ = [

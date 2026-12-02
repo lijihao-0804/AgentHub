@@ -285,18 +285,19 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
         assert r_epmc.data["structured_content"]["papers"][0]["paper_id"] == "epmc:PMC11023456"
 
         # 7. Governed library save -> list -> RAG ingest -> section-grounded query
+        ws1_headers = {"X-AgentHub-Workspace-Id": "ws-nju-1"}
         r_save = await adapter.call_tool(
             target,
             None,
             tool_name="save_paper_to_library",
             arguments={
                 "paper_id": "arxiv:2406.12045",
-                "workspace_id": "ws-nju-1",
                 "reading_status": "reading",
                 "notes": "Key pass^k benchmark for agent reliability.",
             },
             timeout_seconds=10.0,
             max_result_bytes=65536,
+            context_headers=ws1_headers,
         )
         assert r_save.status == McpCallStatus.OK
         saved = r_save.data["structured_content"]["paper"]
@@ -309,9 +310,10 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
             target,
             None,
             tool_name="list_library_papers",
-            arguments={"workspace_id": "ws-other"},
+            arguments={},
             timeout_seconds=10.0,
             max_result_bytes=65536,
+            context_headers={"X-AgentHub-Workspace-Id": "ws-other"},
         )
         assert r_other.data["structured_content"]["total"] == 0
 
@@ -319,9 +321,10 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
             target,
             None,
             tool_name="ingest_paper_to_rag",
-            arguments={"paper_id": "arxiv:2406.12045", "workspace_id": "ws-nju-1"},
+            arguments={"paper_id": "arxiv:2406.12045"},
             timeout_seconds=10.0,
             max_result_bytes=65536,
+            context_headers=ws1_headers,
         )
         assert r_ing.status == McpCallStatus.OK
         assert r_ing.data["structured_content"]["chunks_indexed"] >= 4
@@ -332,12 +335,12 @@ async def test_literature_mcp_all_10_tools_over_streamable_http() -> None:
             tool_name="query_library_rag",
             arguments={
                 "query": "pass^8 retail reliability",
-                "workspace_id": "ws-nju-1",
                 "collection": "agent-evaluation",
                 "top_k": 3,
             },
             timeout_seconds=10.0,
             max_result_bytes=65536,
+            context_headers=ws1_headers,
         )
         assert r_rag.status == McpCallStatus.OK
         hits = r_rag.data["structured_content"]["evidence"]

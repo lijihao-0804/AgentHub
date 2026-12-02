@@ -21,13 +21,10 @@ class ToolPolicyDecision(StrEnum):
 class ToolPolicy:
     @staticmethod
     def requires_human(definition: ToolDefinition) -> bool:
-        """Only HIGH-risk tools are permanently locked to mandatory human review.
-
-        Effect and risk are separate dimensions: LOW/MEDIUM-risk MCP WRITE tools
-        still go through the governed approval & execution-claim state machine,
-        but may be delegated by the run actor's personal approval preference.
-        """
-        return definition.risk_level is ToolRisk.HIGH
+        """High-risk tools and remote MCP WRITE tools always require human review."""
+        return definition.risk_level is ToolRisk.HIGH or (
+            definition.source_kind is ToolSourceKind.MCP and definition.effect is ToolEffect.WRITE
+        )
 
     @staticmethod
     def decide(definition: ToolDefinition) -> ToolPolicyDecision:
