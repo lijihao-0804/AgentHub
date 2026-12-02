@@ -370,6 +370,7 @@ export default function AppConversationPane({
                   {turn.status === "WAITING_APPROVAL" && turn.agent_run_id && (
                     <InlineApprovalCard
                       runId={turn.agent_run_id}
+                      refreshKey={`${turn.status}:${turn.ticket_requests?.length ?? 0}:${turns.loading ? 1 : 0}:${turns.data?.length ?? 0}`}
                       onDecided={() => {
                         turns.reload();
                       }}

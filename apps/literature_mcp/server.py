@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import hashlib
+import hmac
 import logging
 import os
 from collections.abc import Iterator
@@ -1015,9 +1017,19 @@ async def _search_europepmc(sources: Any, arguments: dict[str, Any]) -> dict[str
 
 
 WORKSPACE_CONTEXT_HEADER = "x-agenthub-workspace-id"
+WORKSPACE_CONTEXT_SIGNATURE_HEADER = "x-agenthub-context-signature"
 _TRUSTED_WORKSPACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "literature_mcp_trusted_workspace_id", default=None
 )
+
+
+def sign_workspace_context(workspace_id: str, secret: str) -> str:
+    """Compute HMAC-SHA256 caller authentication signature for a workspace header."""
+    return hmac.new(
+        secret.encode("utf-8"),
+        workspace_id.strip().encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
 
 
 @contextlib.contextmanager
@@ -1232,21 +1244,39 @@ def _tool_error(message: str) -> mcp_types.CallToolResult:
 
 
 class _TrustedWorkspaceMiddleware:
-    """ASGI middleware binding X-AgentHub-Workspace-Id into a per-request ContextVar."""
+    """ASGI middleware authenticating X-AgentHub-Workspace-Id via HMAC-SHA256."""
 
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: Any, *, context_secret: str | None = None) -> None:
         self._app = app
+        self._context_secret = (context_secret or "").strip()
+
+    def _effective_secret(self) -> str:
+        return (
+            self._context_secret
+            or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
+            or os.environ.get("AGENTHUB_MCP_CONTEXT_SECRET", "").strip()
+        )
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self._app(scope, receive, send)
             return
-        workspace_id: str | None = None
+        raw_ws: str | None = None
+        raw_sig: str | None = None
         for raw_name, raw_value in scope.get("headers") or ():
-            if raw_name.decode("latin-1").lower() == WORKSPACE_CONTEXT_HEADER:
-                workspace_id = raw_value.decode("latin-1").strip() or None
-                break
-        with bind_trusted_workspace(workspace_id):
+            name = raw_name.decode("latin-1").lower()
+            if name == WORKSPACE_CONTEXT_HEADER:
+                raw_ws = raw_value.decode("latin-1").strip() or None
+            elif name == WORKSPACE_CONTEXT_SIGNATURE_HEADER:
+                raw_sig = raw_value.decode("latin-1").strip() or None
+
+        secret = self._effective_secret()
+        verified_ws: str | None = None
+        if raw_ws and secret and raw_sig:
+            expected = sign_workspace_context(raw_ws, secret)
+            if hmac.compare_digest(raw_sig.lower(), expected.lower()):
+                verified_ws = raw_ws
+        with bind_trusted_workspace(verified_ws):
             await self._app(scope, receive, send)
 
 
@@ -1259,6 +1289,7 @@ def create_app(
     path: str | None = None,
     client: Any | None = None,
     library_store: LiteratureLibraryStore | None = None,
+    context_secret: str | None = None,
 ) -> Any:
     """Build the Starlette app serving this server over Streamable HTTP."""
 
@@ -1275,7 +1306,7 @@ def create_app(
         streamable_http_path=path or DEFAULT_PATH,
         host=host or _env_host(),
     )
-    return _TrustedWorkspaceMiddleware(inner)
+    return _TrustedWorkspaceMiddleware(inner, context_secret=context_secret)
 
 
 def _env_host() -> str:

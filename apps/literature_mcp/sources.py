@@ -602,6 +602,48 @@ def build_one_click_download_links(
     return links
 
 
+class _PinnedOutboundTransport(httpx2.AsyncBaseTransport):
+    """Connect directly to an already-validated IP while preserving Host & TLS SNI."""
+
+    def __init__(
+        self,
+        *,
+        pinned_ip: str,
+        original_host: str,
+        inner: httpx2.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._pinned_ip = pinned_ip
+        self._original_host = original_host
+        self._inner = inner or httpx2.AsyncHTTPTransport()
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        target_host = f"[{self._pinned_ip}]" if ":" in self._pinned_ip else self._pinned_ip
+        orig_port = request.url.port
+        default_port = 443 if request.url.scheme == "https" else 80
+        host_header = (
+            f"{self._original_host}:{orig_port}"
+            if orig_port is not None and orig_port != default_port
+            else self._original_host
+        )
+        pinned_url = request.url.copy_with(host=target_host)
+        headers = request.headers.copy()
+        headers["host"] = host_header
+        extensions = dict(request.extensions)
+        if request.url.scheme == "https":
+            extensions["sni_hostname"] = self._original_host.encode("ascii")
+        pinned_request = httpx2.Request(
+            method=request.method,
+            url=pinned_url,
+            headers=headers,
+            stream=request.stream,
+            extensions=extensions,
+        )
+        return await self._inner.handle_async_request(pinned_request)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 class ExternalScholarlySources:
     """Live HTTP access for arXiv, Europe PMC, and Elsevier Institutional API."""
 
@@ -622,6 +664,7 @@ class ExternalScholarlySources:
         self,
         url: str,
         *,
+        method: str = "GET",
         params: Mapping[str, str] | None = None,
         extra_headers: Mapping[str, str] | None = None,
         trust_env: bool = True,
@@ -629,7 +672,7 @@ class ExternalScholarlySources:
         max_bytes: int = MAX_RESPONSE_BYTES,
         max_redirects: int = MAX_PDF_REDIRECTS,
     ) -> tuple[int, str, bytes, str]:
-        """Perform a hop-by-hop SSRF-validated, streaming-size-bounded HTTP GET."""
+        """Perform a hop-by-hop SSRF-validated, IP-pinned, size-bounded HTTP request."""
 
         req_timeout = timeout or httpx2.Timeout(
             connect=CONNECT_TIMEOUT_SECONDS,
@@ -641,22 +684,24 @@ class ExternalScholarlySources:
         current_url = url
         current_params = dict(params or {}) or None
 
-        client_kwargs: dict[str, Any] = {
-            "timeout": req_timeout,
-            "headers": headers,
-            "follow_redirects": False,
-            "trust_env": trust_env,
-        }
-        if self._transport is not None:
-            client_kwargs["transport"] = self._transport
-
-        async with httpx2.AsyncClient(**client_kwargs) as client:
-            for hop in range(max_redirects + 1):
-                validated_url, _host, _ips = validate_outbound_url(
-                    current_url, dns_resolver=self._dns_resolver
-                )
+        for hop in range(max_redirects + 1):
+            validated_url, host, ips = validate_outbound_url(
+                current_url, dns_resolver=self._dns_resolver
+            )
+            hop_transport = (
+                self._transport
+                if self._transport is not None
+                else _PinnedOutboundTransport(pinned_ip=ips[0], original_host=host)
+            )
+            async with httpx2.AsyncClient(
+                timeout=req_timeout,
+                headers=headers,
+                follow_redirects=False,
+                trust_env=trust_env,
+                transport=hop_transport,
+            ) as client:
                 async with client.stream(
-                    "GET", validated_url, params=current_params if hop == 0 else None
+                    method, validated_url, params=current_params if hop == 0 else None
                 ) as resp:
                     status = resp.status_code
                     if status in _REDIRECT_STATUS_CODES:
@@ -672,6 +717,8 @@ class ExternalScholarlySources:
                         current_params = None
                         continue
 
+                    if method.upper() == "HEAD":
+                        return status, validated_url, b"", resp.headers.get("content-type", "")
                     chunks: list[bytes] = []
                     total = 0
                     async for chunk in resp.aiter_bytes():
@@ -996,17 +1043,18 @@ class ExternalScholarlySources:
         timeout = httpx2.Timeout(connect=8.0, read=15.0, write=10.0, pool=8.0)
         for trust_env in (False, True):
             try:
-                async with httpx2.AsyncClient(
-                    timeout=timeout,
-                    headers={"User-Agent": self._user_agent},
-                    follow_redirects=True,
+                _status, final_url, _data, _ctype = await self._safe_stream_get(
+                    f"https://doi.org/{clean_doi}",
+                    method="HEAD",
                     trust_env=trust_env,
-                ) as client:
-                    resp = await client.head(f"https://doi.org/{clean_doi}")
-                    m = _IEEE_ARNUMBER_RE.search(str(resp.url))
-                    if m:
-                        return m.group(1)
-            except httpx2.HTTPError:
+                    timeout=timeout,
+                    max_bytes=0,
+                    max_redirects=MAX_PDF_REDIRECTS,
+                )
+                m = _IEEE_ARNUMBER_RE.search(final_url)
+                if m:
+                    return m.group(1)
+            except (OutboundPolicyError, OverflowError, httpx2.HTTPError):
                 continue
         return None
 

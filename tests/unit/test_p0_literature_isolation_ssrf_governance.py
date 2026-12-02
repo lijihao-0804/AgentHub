@@ -268,3 +268,100 @@ def test_build_safe_pdf_filename_avoids_same_title_year_collision() -> None:
     assert f1 != f2
     assert f1.startswith("2025_Attention_")
     assert f1.endswith(".pdf")
+
+
+@pytest.mark.asyncio
+async def test_trusted_workspace_middleware_rejects_unsigned_and_forged_headers() -> None:
+    from apps.literature_mcp.server import (
+        _TRUSTED_WORKSPACE_ID,
+        _TrustedWorkspaceMiddleware,
+        sign_workspace_context,
+    )
+
+    observed: list[str | None] = []
+
+    async def inner_app(_scope, _receive, _send) -> None:
+        observed.append(_TRUSTED_WORKSPACE_ID.get())
+
+    mw = _TrustedWorkspaceMiddleware(inner_app, context_secret="shared-secret")
+
+    # Missing signature -> rejected (None)
+    await mw(
+        {"type": "http", "headers": [(b"x-agenthub-workspace-id", b"ws-alpha")]},
+        None,
+        None,
+    )
+    # Forged signature -> rejected (None)
+    await mw(
+        {
+            "type": "http",
+            "headers": [
+                (b"x-agenthub-workspace-id", b"ws-alpha"),
+                (b"x-agenthub-context-signature", b"deadbeef"),
+            ],
+        },
+        None,
+        None,
+    )
+    # Valid HMAC signature -> accepted ("ws-alpha")
+    sig = sign_workspace_context("ws-alpha", "shared-secret").encode("ascii")
+    await mw(
+        {
+            "type": "http",
+            "headers": [
+                (b"x-agenthub-workspace-id", b"ws-alpha"),
+                (b"x-agenthub-context-signature", sig),
+            ],
+        },
+        None,
+        None,
+    )
+    assert observed == [None, None, "ws-alpha"]
+
+
+@pytest.mark.asyncio
+async def test_pinned_outbound_transport_connects_to_validated_ip_with_sni() -> None:
+    from apps.literature_mcp.sources import _PinnedOutboundTransport
+
+    captured: list[httpx2.Request] = []
+
+    class _InnerCapture(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+            captured.append(request)
+            return httpx2.Response(200, content=b"%PDF-1.7\nok")
+
+    transport = _PinnedOutboundTransport(
+        pinned_ip="93.184.216.34",
+        original_host="www.nature.com",
+        inner=_InnerCapture(),
+    )
+    async with httpx2.AsyncClient(transport=transport) as client:
+        resp = await client.get("https://www.nature.com/articles/test.pdf")
+    assert resp.status_code == 200
+    assert len(captured) == 1
+    assert captured[0].url.host == "93.184.216.34"
+    assert captured[0].headers["host"] == "www.nature.com"
+    assert captured[0].extensions.get("sni_hostname") == b"www.nature.com"
+
+
+@pytest.mark.asyncio
+async def test_ieee_arnumber_resolution_blocks_ssrf_redirect() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(str(request.url))
+        if request.url.host == "doi.org":
+            return httpx2.Response(
+                302, headers={"Location": "http://127.0.0.1/document/9999999/"}
+            )
+        return httpx2.Response(200)
+
+    sources = ExternalScholarlySources(
+        transport=httpx2.MockTransport(handler),
+        dns_resolver=lambda host, _port: (
+            ("93.184.216.34",) if host == "doi.org" else ("127.0.0.1",)
+        ),
+    )
+    arnumber = await sources.resolve_ieee_arnumber("10.1109/CVPR.2024.00001")
+    assert arnumber is None
+    assert all("127.0.0.1" not in u for u in seen)

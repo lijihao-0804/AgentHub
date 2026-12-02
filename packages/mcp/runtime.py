@@ -158,13 +158,29 @@ class McpToolExecutor:
             target, secret = await self._outbound(workspace_id, definition.mcp_connection_id)
         except _ResolutionRefused as refusal:
             return _not_dispatched(refusal.failure_code)
+        import hashlib
+        import hmac
+        import os
+
+        ctx_headers: dict[str, str] = {"X-AgentHub-Workspace-Id": str(workspace_id)}
+        ctx_secret = (
+            os.environ.get("AGENTHUB_MCP_CONTEXT_SECRET", "").strip()
+            or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
+            or (secret or "")
+        )
+        if ctx_secret:
+            ctx_headers["X-AgentHub-Context-Signature"] = hmac.new(
+                ctx_secret.encode("utf-8"),
+                str(workspace_id).encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
         call_kwargs: dict[str, Any] = {
             "tool_name": definition.mcp_tool_name,
             "arguments": arguments,
             "timeout_seconds": definition.timeout_seconds,
             "max_result_bytes": self.settings.mcp_tool_result_max_bytes,
             "output_schema": definition.mcp_output_schema,
-            "context_headers": {"X-AgentHub-Workspace-Id": str(workspace_id)},
+            "context_headers": ctx_headers,
         }
         return await self.adapter.call_tool(target, secret, **call_kwargs)
 

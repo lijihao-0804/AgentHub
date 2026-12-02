@@ -987,6 +987,17 @@ def _rebuild_profile(projection: Mapping[str, Any]) -> FrozenJudgeProfile:
                 policy_version=raw_provider_egress["policy_version"],
                 base_url=raw_provider_egress["base_url"],
             )
+        retry_on_unparseable_non_thinking = False
+        if "retry_policy" in projection:
+            raw_retry = projection["retry_policy"]
+            if (
+                not isinstance(raw_retry, Mapping)
+                or set(raw_retry) != {"on_unparseable", "max_retries"}
+                or raw_retry.get("on_unparseable") != "non_thinking"
+                or raw_retry.get("max_retries") != 1
+            ):
+                raise ValueError
+            retry_on_unparseable_non_thinking = True
         return FrozenJudgeProfile(
             provider=str(projection["provider"]),
             model=str(projection["model"]),
@@ -997,6 +1008,7 @@ def _rebuild_profile(projection: Mapping[str, Any]) -> FrozenJudgeProfile:
             credential_ref=str(projection["credential_ref"]),
             rubric=rubric,
             provider_egress=provider_egress,
+            retry_on_unparseable_non_thinking=retry_on_unparseable_non_thinking,
         )
     except (KeyError, TypeError, ValueError):
         raise _judge_manifest_invalid() from None

@@ -379,3 +379,13 @@ async def test_judge_retry_policy_changes_frozen_version_and_records_metadata() 
     assert v2["status"] == "SCORED"
     assert v2["retry_attempted"] is True
     assert v2["retry_reason"] == "judge_output_not_json"
+
+    # Frozen manifest round-trip with retry_on_unparseable_non_thinking=True
+    from packages.evaluation.judge import judge_profile_from_manifest
+    from packages.evaluation.reproducibility import default_evaluator_manifest
+
+    manifest = default_evaluator_manifest(judge_profile=with_retry)
+    rebuilt = judge_profile_from_manifest(manifest)
+    assert rebuilt is not None
+    assert rebuilt.retry_on_unparseable_non_thinking is True
+    assert rebuilt.evaluator_version == with_retry.evaluator_version
