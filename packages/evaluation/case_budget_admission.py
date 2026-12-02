@@ -55,6 +55,7 @@ _INPUT_KEYS = frozenset(
         "max_turns",
         "max_tokens",
         "max_cost_cny",
+        "seed_open_ticket",
     }
 )
 _REQUIRED_INPUT_KEYS = frozenset({"task", "environment_ref", "simulator"})
