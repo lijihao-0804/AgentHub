@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { InlineError } from "@/components/ui/states";
@@ -23,9 +23,11 @@ import { toApiError, type ApiError } from "@/lib/api/client";
  */
 export default function InlineApprovalCard({
   runId,
+  refreshKey,
   onDecided,
 }: {
   runId: string;
+  refreshKey?: string | number | null;
   onDecided: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -37,27 +39,34 @@ export default function InlineApprovalCard({
   const [loading, setLoading] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const requestSeqRef = useRef(0);
 
-  useEffect(() => {
-    if (!canDecide || !workspaceId || !accessToken || !runId) return;
-    let active = true;
+  const loadPendingApprovals = useCallback(async () => {
+    if (!canDecide || !workspaceId || !accessToken || !runId) {
+      setPending([]);
+      return;
+    }
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
-    listRunApprovals(workspaceId, runId, accessToken)
-      .then((items) => {
-        if (!active) return;
-        setPending(items.filter((a) => a.decision_status === "PENDING"));
-      })
-      .catch((err) => {
-        if (active) setError(toApiError(err, t("errors.decideApproval")));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    try {
+      const items = await listRunApprovals(workspaceId, runId, accessToken);
+      if (requestSeqRef.current !== seq) return;
+      setPending(items.filter((a) => a.decision_status === "PENDING"));
+    } catch (err) {
+      if (requestSeqRef.current !== seq) return;
+      setError(toApiError(err, t("errors.decideApproval")));
+    } finally {
+      if (requestSeqRef.current === seq) setLoading(false);
+    }
+  }, [canDecide, workspaceId, accessToken, runId, t]);
+
+  useEffect(() => {
+    void loadPendingApprovals();
     return () => {
-      active = false;
+      requestSeqRef.current += 1;
     };
-  }, [canDecide, workspaceId, accessToken, runId]);
+  }, [loadPendingApprovals, refreshKey]);
 
   async function handleDecision(approvalId: string, decision: "approve" | "deny") {
     if (!workspaceId || !accessToken) return;
@@ -67,6 +76,8 @@ export default function InlineApprovalCard({
       await decideApproval(workspaceId, approvalId, decision, accessToken);
       setPending((prev) => prev.filter((item) => item.id !== approvalId));
       onDecided();
+      // Re-validate approvals immediately in case the same run paused on a second approval
+      await loadPendingApprovals();
     } catch (err) {
       setError(toApiError(err, t("errors.decideApproval")));
     } finally {

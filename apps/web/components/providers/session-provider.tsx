@@ -60,6 +60,7 @@ type FrontendSessionContextValue = {
   signIn: (input: { email: string; password: string }) => Promise<void>;
   signUp: (input: { email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
+  signOutError: ApiError | null;
   setActiveWorkspace: (workspaceId: string) => void;
   reloadTenancy: () => Promise<void>;
   panelOpen: boolean;
@@ -127,6 +128,8 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
   }, []);
   const [tenancyLoading, setTenancyLoading] = useState(false);
   const [tenancyError, setTenancyError] = useState<ApiError | null>(null);
+  const [signOutError, setSignOutError] = useState<ApiError | null>(null);
+  const signingOutRef = useRef(false);
   const [panelOpen, setPanelOpen] = useState(false);
 
   /** Generation for tenancy loads, so a stale list never lands. */
@@ -249,7 +252,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
    */
   const renewAccessToken = useCallback((): Promise<string | null> => {
     const session = authSessionRef.current;
-    if (!session) return Promise.resolve(null);
+    if (!session || signingOutRef.current) return Promise.resolve(null);
     const pending = refreshInFlightRef.current;
     if (pending) {
       if (pending.session === session) return pending.result;
@@ -257,7 +260,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
       return pending.result.then(() => authSessionRef.current === session ? renewRef.current() : null);
     }
     const result = refreshRequest().then((renewed) => {
-      if (authSessionRef.current !== session) return null;
+      if (authSessionRef.current !== session || signingOutRef.current) return null;
       if (renewed.user_id !== session.userId) {
         // Another tab changed accounts. Drop only this tab's old identity.
         resetToUnauthenticated();
@@ -382,14 +385,21 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    signingOutRef.current = true;
+    clearRefreshTimer();
+    setSignOutError(null);
     try {
       await logoutRequest();
-    } catch {
-      // The local session is dropped regardless of the server's answer.
+    } catch (err) {
+      signingOutRef.current = false;
+      const apiErr = toApiError(err, "Logout failed. Your session may still be active.");
+      setSignOutError(apiErr);
+      throw apiErr;
     }
     storeWorkspaceId("");
     resetToUnauthenticated();
-  }, [resetToUnauthenticated]);
+    signingOutRef.current = false;
+  }, [clearRefreshTimer, resetToUnauthenticated]);
 
   const setActiveWorkspace = useCallback(
     (nextWorkspaceId: string) => {
@@ -442,6 +452,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutError,
       setActiveWorkspace,
       reloadTenancy,
       panelOpen,
@@ -468,6 +479,7 @@ export function FrontendSessionProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutError,
       setActiveWorkspace,
       reloadTenancy,
       panelOpen,

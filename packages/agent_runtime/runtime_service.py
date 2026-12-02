@@ -1149,6 +1149,16 @@ class AgentRunService:
             if not graceful_disconnect:
                 await hub.abort_if_unwatched()
 
+    async def prepare_attach_stream(
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        run_id: UUID,
+    ) -> AgentRun:
+        """Validate read permission and run existence before opening an SSE response."""
+        self._require_permission(context, "agent_run")
+        return await self.get_run(context, run_id)
+
     async def attach_stream(
         self,
         context: WorkspaceExecutionContext,
@@ -1156,6 +1166,7 @@ class AgentRunService:
         run_id: UUID,
         after_sequence: int = 0,
         poll_seconds: float = 0.25,
+        prepared_run: AgentRun | None = None,
     ) -> AsyncIterator[AgentEvent]:
         """Follow a run that this consumer did not start.
 
@@ -1171,7 +1182,7 @@ class AgentRunService:
         workspace_id = UUID(context.workspace_id)
         # Reuse the read path so a run in another workspace 404s rather than
         # revealing that the id exists.
-        run = await self.get_run(context, run_id)
+        run = prepared_run if prepared_run is not None else await self.get_run(context, run_id)
         agent_version_id = run.agent_version_id
         cursor = after_sequence
 
