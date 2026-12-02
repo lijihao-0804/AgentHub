@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ssl
 from pathlib import Path
 from typing import Any
 
+import httpcore2
 import httpx2
 import pytest
 
@@ -358,6 +360,126 @@ async def test_pinned_outbound_transport_connects_to_validated_ip_with_sni() -> 
     assert captured[0].headers["host"] == "www.nature.com"
     assert captured[0].extensions.get("sni_hostname") == "www.nature.com"
     assert isinstance(captured[0].extensions.get("sni_hostname"), str)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("url", "pinned_ip", "proxy_scheme", "request_line", "tls_hosts"),
+    [
+        (
+            "https://publisher.example:8443/paper",
+            "93.184.216.34",
+            "http",
+            b"CONNECT 93.184.216.34:8443 HTTP/1.1",
+            ["publisher.example"],
+        ),
+        (
+            "https://publisher.example:8443/paper",
+            "2606:4700::1111",
+            "https",
+            b"CONNECT [2606:4700::1111]:8443 HTTP/1.1",
+            ["proxy.example", "publisher.example"],
+        ),
+        (
+            "http://publisher.example:8080/paper",
+            "2606:4700::1111",
+            "http",
+            b"GET http://[2606:4700::1111]:8080/paper HTTP/1.1",
+            [],
+        ),
+    ],
+)
+async def test_scholarly_proxy_sends_numeric_authority_and_preserves_tls_identity(
+    monkeypatch, url, pinned_ip, proxy_scheme, request_line, tls_hosts
+) -> None:
+    writes: list[bytes] = []
+    handshakes: list[str | None] = []
+    replies = [b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"]
+    if tls_hosts and url.startswith("https:"):
+        replies.insert(0, b"HTTP/1.1 200 Connection Established\r\n\r\n")
+
+    class ProxyStream(httpcore2.AsyncNetworkStream):
+        async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+            return replies.pop(0)
+
+        async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+            if buffer:
+                writes.append(buffer)
+
+        async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+            assert ssl_context.verify_mode == ssl.CERT_REQUIRED
+            assert ssl_context.check_hostname
+            handshakes.append(server_hostname)
+            return self
+
+        async def aclose(self) -> None:
+            pass
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        assert (host, port) == ("proxy.example", 8081)
+        return ProxyStream()
+
+    monkeypatch.setattr(httpcore2.AnyIOBackend, "connect_tcp", connect_tcp)
+    monkeypatch.setenv(f"{httpx2.URL(url).scheme}_proxy", f"{proxy_scheme}://proxy.example:8081")
+    monkeypatch.setenv("no_proxy", "unrelated.example")
+    sources = ExternalScholarlySources(dns_resolver=lambda _host, _port: (pinned_ip,))
+    status, _, body, _ = await sources._safe_stream_get(url)
+
+    assert (status, body) == (200, b"ok")
+    assert writes[0].split(b"\r\n", 1)[0] == request_line
+    assert b"host: " + httpx2.URL(url).netloc in writes[-1].lower()
+    assert handshakes == tls_hosts
+
+
+@pytest.mark.parametrize("no_proxy", ["publisher.example", "publisher.example:8443", "*"])
+def test_scholarly_environment_proxy_honors_no_proxy(monkeypatch, no_proxy) -> None:
+    from apps.literature_mcp.sources import _environment_proxy
+
+    monkeypatch.setenv("https_proxy", "proxy.example:8081")
+    monkeypatch.setenv("no_proxy", no_proxy)
+    assert _environment_proxy(httpx2.URL("https://publisher.example:8443/paper")) is None
+    if no_proxy != "*":
+        proxy = _environment_proxy(httpx2.URL("https://unrelated.example/paper"))
+        assert proxy is not None
+        assert proxy.url.host == "proxy.example"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "other_origin",
+    [
+        "https://cdn.example/paper",
+        "https://publisher.example:8443/paper",
+        "http://publisher.example/paper",
+    ],
+)
+async def test_redirect_preserves_headers_only_until_first_origin_change(other_origin) -> None:
+    requests: list[httpx2.Request] = []
+    destinations = ["/same-origin", other_origin, "https://publisher.example/final"]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if destinations:
+            return httpx2.Response(302, headers={"Location": destinations.pop(0)})
+        return httpx2.Response(200)
+
+    sources = ExternalScholarlySources(
+        transport=httpx2.MockTransport(handler),
+        dns_resolver=lambda _host, _port: ("93.184.216.34",),
+    )
+    credentials = {"X-ELS-APIKey": "key", "x-els-insttoken": "token", "Authorization": "Bearer t"}
+    status, _, _, _ = await sources._safe_stream_get(
+        "https://publisher.example/start",
+        extra_headers=credentials,
+    )
+
+    assert status == 200
+    assert len(requests) == 4
+    for key, value in credentials.items():
+        assert [request.headers.get(key) for request in requests] == [value, value, None, None]
+    assert all(
+        request.headers["User-Agent"] == "agenthub-literature-mcp/0.2.0" for request in requests
+    )
 
 
 @pytest.mark.asyncio

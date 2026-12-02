@@ -34,6 +34,7 @@ from apps.literature_mcp.openalex import (
     OpenAlexError,
     normalize_doi,
 )
+from apps.literature_mcp.outbound_proxy import PinnedHttpProxyTransport
 from packages.core.network_address import is_strict_global_address
 
 MAX_PDF_REDIRECTS = 5
@@ -604,7 +605,7 @@ def build_one_click_download_links(
 
 
 class _PinnedOutboundTransport(httpx2.AsyncBaseTransport):
-    """Connect directly to an already-validated IP while preserving Host & TLS SNI."""
+    """Send to an already-validated IP while preserving Host and origin TLS identity."""
 
     def __init__(
         self,
@@ -612,25 +613,24 @@ class _PinnedOutboundTransport(httpx2.AsyncBaseTransport):
         pinned_ip: str,
         original_host: str,
         inner: httpx2.AsyncBaseTransport | None = None,
+        proxy: httpx2.Proxy | None = None,
     ) -> None:
         self._pinned_ip = pinned_ip
-        self._original_host = original_host
-        self._inner = inner or httpx2.AsyncHTTPTransport()
+        self._original_host = original_host.encode("idna").decode("ascii")
+        self._http_proxy = proxy is not None and proxy.url.scheme in {"http", "https"}
+        if self._http_proxy:
+            assert proxy is not None
+            self._inner = PinnedHttpProxyTransport(proxy, self._original_host)
+        else:
+            self._inner = inner or httpx2.AsyncHTTPTransport(proxy=proxy)
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         target_host = f"[{self._pinned_ip}]" if ":" in self._pinned_ip else self._pinned_ip
-        orig_port = request.url.port
-        default_port = 443 if request.url.scheme == "https" else 80
-        host_header = (
-            f"{self._original_host}:{orig_port}"
-            if orig_port is not None and orig_port != default_port
-            else self._original_host
-        )
         pinned_url = request.url.copy_with(host=target_host)
         headers = request.headers.copy()
-        headers["host"] = host_header
+        headers["host"] = request.url.netloc.decode("ascii")
         extensions = dict(request.extensions)
-        if request.url.scheme == "https":
+        if request.url.scheme == "https" and not self._http_proxy:
             extensions["sni_hostname"] = self._original_host
         pinned_request = httpx2.Request(
             method=request.method,
@@ -643,6 +643,16 @@ class _PinnedOutboundTransport(httpx2.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self._inner.aclose()
+
+
+def _environment_proxy(url: httpx2.URL) -> httpx2.Proxy | None:
+    if urllib.request.proxy_bypass(url.netloc.decode("ascii")):
+        return None
+    proxies = urllib.request.getproxies()
+    value = proxies.get(url.scheme) or proxies.get("all")
+    if not value:
+        return None
+    return httpx2.Proxy(value if "://" in value else f"http://{value}")
 
 
 class ExternalScholarlySources:
@@ -681,25 +691,28 @@ class ExternalScholarlySources:
             write=REQUEST_TIMEOUT_SECONDS,
             pool=CONNECT_TIMEOUT_SECONDS,
         )
-        headers = {"User-Agent": self._user_agent, **dict(extra_headers or {})}
+        default_headers = {"User-Agent": self._user_agent}
+        headers = {**default_headers, **dict(extra_headers or {})}
         current_url = url
-        current_params = dict(params or {}) or None
+        previous_origin: tuple[str, bytes, int | None] | None = None
 
         for hop in range(max_redirects + 1):
             validated_url, host, ips = validate_outbound_url(
                 current_url, dns_resolver=self._dns_resolver
             )
-            scheme = urllib.parse.urlsplit(validated_url).scheme.lower()
-            env_proxy: str | None = None
-            if trust_env and self._transport is None:
-                proxies = urllib.request.getproxies()
-                env_proxy = proxies.get(scheme) or proxies.get("all") or None
+            origin_url = httpx2.URL(validated_url)
+            origin = (origin_url.scheme, origin_url.raw_host, origin_url.port)
+            if previous_origin is not None and origin != previous_origin:
+                headers = default_headers
+            previous_origin = origin
             if self._transport is not None:
                 hop_transport: httpx2.AsyncBaseTransport = self._transport
-            elif env_proxy:
-                hop_transport = httpx2.AsyncHTTPTransport(proxy=env_proxy)
             else:
-                hop_transport = _PinnedOutboundTransport(pinned_ip=ips[0], original_host=host)
+                hop_transport = _PinnedOutboundTransport(
+                    pinned_ip=ips[0],
+                    original_host=host,
+                    proxy=_environment_proxy(origin_url) if trust_env else None,
+                )
             async with httpx2.AsyncClient(
                 timeout=req_timeout,
                 headers=headers,
@@ -708,7 +721,7 @@ class ExternalScholarlySources:
                 transport=hop_transport,
             ) as client:
                 async with client.stream(
-                    method, validated_url, params=current_params if hop == 0 else None
+                    method, validated_url, params=params if hop == 0 else None
                 ) as resp:
                     status = resp.status_code
                     if status in _REDIRECT_STATUS_CODES:
@@ -721,7 +734,6 @@ class ExternalScholarlySources:
                                 f"Exceeded redirect limit ({max_redirects}).",
                             )
                         current_url = urllib.parse.urljoin(validated_url, location.strip())
-                        current_params = None
                         continue
 
                     if method.upper() == "HEAD":
