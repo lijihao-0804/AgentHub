@@ -513,7 +513,7 @@ async def _rollback(arguments: dict[str, Any], mode: str) -> dict[str, Any]:
     # The reason is required by the schema and validated again here. It is not
     # used to decide anything — it exists so the record of a production change
     # carries why it was made, which is the first question asked afterwards.
-    reason = _require_string(arguments.get("reason"), "reason")
+    _require_string(arguments.get("reason"), "reason")
     # Arguments are checked before the mode branches, so a malformed request is
     # refused immediately even under "hang": a caller that gets a timeout after
     # ten minutes should never find out afterwards that the version was a typo.

@@ -1,4 +1,4 @@
-"""P2 regression tests: warehouse atomic rebuild, ops baseline/log redaction, commerce Decimal precision."""
+"""P2 tests: warehouse rebuild, ops baseline/log redaction, commerce Decimal precision."""
 
 from __future__ import annotations
 

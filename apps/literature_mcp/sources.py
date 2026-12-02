@@ -98,14 +98,18 @@ def validate_outbound_url(
         try:
             resolved_ips = [str(ip).split("%", 1)[0] for ip in resolver(host, port)]
         except OSError:
-            raise OutboundPolicyError("OUTBOUND_DNS_FAILED", f"Could not resolve {host!r}.") from None
+            raise OutboundPolicyError(
+                "OUTBOUND_DNS_FAILED", f"Could not resolve {host!r}."
+            ) from None
     if not resolved_ips:
         raise OutboundPolicyError("OUTBOUND_DNS_FAILED", f"No addresses resolved for {host!r}.")
     for ip_str in resolved_ips:
         try:
             addr = ipaddress.ip_address(ip_str)
         except ValueError:
-            raise OutboundPolicyError("OUTBOUND_IP_BLOCKED", "Invalid resolved IP address.") from None
+            raise OutboundPolicyError(
+                "OUTBOUND_IP_BLOCKED", "Invalid resolved IP address."
+            ) from None
         if not is_strict_global_address(addr):
             raise OutboundPolicyError(
                 "OUTBOUND_IP_BLOCKED",
@@ -1066,7 +1070,8 @@ class ExternalScholarlySources:
                 qs = urllib.parse.parse_qs(parsed_pid.query)
                 or_ids = qs.get("id")
                 if or_ids and or_ids[0].strip():
-                    u = f"https://openreview.net/pdf?id={urllib.parse.quote(or_ids[0].strip(), safe='')}"
+                    quoted_or = urllib.parse.quote(or_ids[0].strip(), safe="")
+                    u = f"https://openreview.net/pdf?id={quoted_or}"
                     candidates.append((u, {}, False))
                     candidates.append((u, {}, True))
             elif parsed_pid.scheme in {"http", "https"} and pid_host in _ALLOWED_DIRECT_PDF_HOSTS:
@@ -1170,7 +1175,9 @@ class ExternalScholarlySources:
 
             if status in _ACCESS_RESTRICTED_STATUSES:
                 saw_access_restricted = True
-                diagnostics.append({"host": host, "reason": "ACCESS_RESTRICTED", "http_status": status})
+                diagnostics.append(
+                    {"host": host, "reason": "ACCESS_RESTRICTED", "http_status": status}
+                )
                 continue
             if status != 200:
                 diagnostics.append({"host": host, "reason": "HTTP_ERROR", "http_status": status})

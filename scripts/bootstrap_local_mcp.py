@@ -241,7 +241,7 @@ async def seed_support_customers(session, *, workspace_id: UUID) -> dict[str, in
 
 
 async def _reconcile_existing_tool(
-    session: AsyncSession,
+    session: Any,
     *,
     workspace_id: UUID,
     connection_id: UUID,

@@ -1023,7 +1023,11 @@ _TRUSTED_WORKSPACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextV
 @contextlib.contextmanager
 def bind_trusted_workspace(workspace_id: str | None) -> Iterator[None]:
     """Bind the authenticated workspace_id for the duration of a request or test."""
-    cleaned = workspace_id.strip() if isinstance(workspace_id, str) and workspace_id.strip() else None
+    cleaned = (
+        workspace_id.strip()
+        if isinstance(workspace_id, str) and workspace_id.strip()
+        else None
+    )
     token = _TRUSTED_WORKSPACE_ID.set(cleaned)
     try:
         yield
@@ -1036,7 +1040,8 @@ def _resolve_trusted_workspace(arguments: dict[str, Any]) -> str:
     trusted = _TRUSTED_WORKSPACE_ID.get()
     if not trusted or trusted.lower() == "default":
         raise OpenAlexError(
-            "Trusted workspace context (X-AgentHub-Workspace-Id) is required for library operations."
+            "Trusted workspace context (X-AgentHub-Workspace-Id) "
+            "is required for library operations."
         )
     supplied = arguments.get("workspace_id")
     if supplied is not None:

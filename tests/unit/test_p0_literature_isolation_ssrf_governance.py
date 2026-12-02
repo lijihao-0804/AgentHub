@@ -136,7 +136,12 @@ async def test_literature_library_isolates_workspaces_and_fails_closed(tmp_path:
     from apps.literature_mcp.server import TOOLS
 
     tool_map = {t.name: t for t in TOOLS}
-    for name in (SAVE_PAPER_TO_LIBRARY, LIST_LIBRARY_PAPERS, INGEST_PAPER_TO_RAG, QUERY_LIBRARY_RAG):
+    for name in (
+        SAVE_PAPER_TO_LIBRARY,
+        LIST_LIBRARY_PAPERS,
+        INGEST_PAPER_TO_RAG,
+        QUERY_LIBRARY_RAG,
+    ):
         assert "workspace_id" not in tool_map[name].input_schema["properties"]
 
 
