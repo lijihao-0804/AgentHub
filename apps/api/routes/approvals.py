@@ -4,6 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.agent_runtime_dependencies import get_production_agent_run_service
@@ -15,11 +16,15 @@ from apps.api.schemas.approvals import (
     ApprovalListResponse,
     ApprovalPreferencesRequest,
     ApprovalPreferencesResponse,
+    ApprovalReceiptResponse,
+    ApprovalReconcileRequest,
     ApprovalResponse,
 )
+from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
-from packages.approvals import ApprovalDecisionStatus, ApprovalService
+from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus, ApprovalService
 from packages.approvals.delegation import read_preferences, write_preferences
+from packages.approvals.receipt_connector import demo_receipt_connector
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["approvals"])
@@ -149,6 +154,79 @@ async def deny_approval(
         approval=ApprovalResponse.for_reader(approval, context),
         run_id=result.run_id,
         run_status=result.status,
+    )
+
+
+@router.post(
+    "/approvals/{approval_id}/reconcile",
+    response_model=ApprovalDecisionResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def reconcile_approval(
+    workspace_id: UUID,
+    approval_id: UUID,
+    payload: ApprovalReconcileRequest,
+    request: Request,
+    session: AsyncSession = session_dependency,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> ApprovalDecisionResponse:
+    """Human reconciliation of an UNKNOWN_OUTCOME approval.
+
+    Records the external receipt and the definitive conclusion and advances the
+    owning Run out of NEEDS_ATTENTION. It never re-dispatches the write.
+    """
+    del workspace_id
+    approval = await _approval_service(request).reconcile(
+        context,
+        approval_id,
+        conclusion=ApprovalExecutionStatus(payload.conclusion),
+        receipt=payload.receipt,
+        note=payload.note,
+    )
+    run_status = await session.scalar(
+        select(AgentRun.status).where(
+            AgentRun.workspace_id == approval.workspace_id,
+            AgentRun.id == approval.run_id,
+        )
+    )
+    return ApprovalDecisionResponse(
+        approval=ApprovalResponse.for_reader(approval, context),
+        run_id=approval.run_id,
+        run_status=run_status,
+    )
+
+
+@router.get(
+    "/approvals/{approval_id}/external-receipt",
+    response_model=ApprovalReceiptResponse,
+)
+async def get_approval_external_receipt(
+    workspace_id: UUID,
+    approval_id: UUID,
+    request: Request,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> ApprovalReceiptResponse:
+    """Read-only lookup of the external receipt for an approval.
+
+    Never changes approval/run state and never re-dispatches the write; it only
+    surfaces what the external system reports for this logical action.
+    """
+    del workspace_id
+    approval = await _approval_service(request).get(context, approval_id)
+    connector = getattr(request.app.state, "receipt_connector", None) or demo_receipt_connector
+    evidence = await connector.query(
+        workspace_id=approval.workspace_id,
+        logical_action_id=approval.logical_action_id,
+        idempotency_key=approval.idempotency_key,
+    )
+    return ApprovalReceiptResponse(
+        logical_action_id=evidence.logical_action_id,
+        idempotency_key=evidence.idempotency_key,
+        found=evidence.found,
+        external_status=evidence.external_status,
+        receipt=evidence.receipt,
+        source=evidence.source,
+        retrieved_at=evidence.retrieved_at,
     )
 
 

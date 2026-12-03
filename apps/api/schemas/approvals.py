@@ -81,3 +81,27 @@ class ApprovalPreferencesResponse(ApprovalPreferencesRequest):
     model_config = ConfigDict(extra="forbid", from_attributes=True)
     identity_ceiling: DelegationLevel
     effective_level: DelegationLevel
+
+
+class ApprovalReconcileRequest(BaseModel):
+    """Human reconciliation of an UNKNOWN_OUTCOME approval (no re-dispatch)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conclusion: Literal["CONFIRMED_SUCCEEDED", "CONFIRMED_NOT_EXECUTED"]
+    receipt: dict[str, Any] | None = Field(default=None)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ApprovalReceiptResponse(BaseModel):
+    """Read-only external receipt evidence for an approval (query only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    logical_action_id: str
+    idempotency_key: str
+    found: bool
+    external_status: str
+    receipt: dict[str, Any] | None
+    source: str
+    retrieved_at: str
