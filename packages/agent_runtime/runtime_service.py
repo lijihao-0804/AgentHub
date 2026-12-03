@@ -914,13 +914,19 @@ class AgentRunService:
                 raise AgentHubError(
                     "RUN_ACTOR_ACCESS_REVOKED", "The original run actor is no longer active.", 403
                 )
-            return (
+            access = (
                 await TenantService().get_workspace_access(
                     session,
                     principal=principal,
                     workspace_id=run.workspace_id,
                 )
             ).context
+            # Durability: the run carries the discipline profile, so a worker that
+            # rebuilds context from the run (no request body) still forwards it.
+            profile = run.research_profile or request_context.research_profile
+            if profile and profile != access.research_profile:
+                return access.model_copy(update={"research_profile": profile})
+            return access
 
     async def cancel(self, context: WorkspaceExecutionContext, *, run_id: UUID) -> AgentRunResult:
         self._require_permission(context, "agent_run")
@@ -1708,6 +1714,7 @@ class AgentRunService:
                 thread_id=thread_id,
                 thread_turn_id=thread_turn_id,
                 input_text=input_text,
+                research_profile=context.research_profile,
                 created_by=created_by,
                 resolved_spec_hash=published_hash,
                 effective_knowledge_snapshots=effective_snapshots,
