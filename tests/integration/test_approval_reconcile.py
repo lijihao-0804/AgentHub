@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.api.app import create_app
 from packages.agent_runtime.models import AgentRun
 from packages.approvals import (
     ApprovalDecisionStatus,
@@ -15,9 +16,12 @@ from packages.approvals import (
     ApprovalService,
 )
 from packages.approvals.models import Approval as ApprovalModel
+from packages.approvals.receipt_connector import demo_receipt_connector
 from packages.control_plane.models import AuditLog
+from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.tools.models import Ticket
+from tests.integration.test_ae10_evidence_view import _client
 from tests.integration.test_approval_resume_and_binding_safety import (
     _seed_approval,
     _waiting_approval,
@@ -160,3 +164,45 @@ async def test_reconcile_cross_workspace_is_not_found(db_factory) -> None:
             foreign, approval.id, conclusion=ApprovalExecutionStatus.CONFIRMED_SUCCEEDED
         )
     assert exc.value.code == "APPROVAL_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_http_receipt_read_only_and_reconcile_endpoints(db_factory) -> None:
+    base, _context, _svc, waiting, approval = await _unknown_outcome(db_factory)
+    settings = Settings(testing=True)
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    demo_receipt_connector.reset()
+    demo_receipt_connector.register(
+        approval.idempotency_key, external_status="SUCCEEDED", receipt={"refund_ref": "REF-1"}
+    )
+    app.state.receipt_connector = demo_receipt_connector
+    prefix = f"/api/v1/workspaces/{base['workspace_id']}"
+    async with _client(app, base["user"].id, settings) as cl:
+        receipt = await cl.get(f"{prefix}/approvals/{approval.id}/external-receipt")
+        assert receipt.status_code == 200, receipt.text
+        rbody = receipt.json()
+        assert rbody["found"] is True and rbody["external_status"] == "SUCCEEDED"
+        # read-only: approval is still UNKNOWN_OUTCOME after querying the receipt
+        async with db_factory() as s:
+            assert (await s.get(ApprovalModel, approval.id)).execution_status == "UNKNOWN_OUTCOME"
+
+        reconciled = await cl.post(
+            f"{prefix}/approvals/{approval.id}/reconcile",
+            json={
+                "conclusion": "CONFIRMED_SUCCEEDED",
+                "receipt": {"refund_ref": "REF-1"},
+                "note": "verified via console",
+            },
+        )
+        assert reconciled.status_code == 200, reconciled.text
+        body = reconciled.json()
+        assert body["approval"]["execution_status"] == "CONFIRMED_SUCCEEDED"
+        assert body["run_status"] == "SUCCEEDED" and body["run_id"] == str(waiting.run_id)
+
+        # cross-workspace access is denied
+        foreign = await cl.get(
+            f"/api/v1/workspaces/{uuid4()}/approvals/{approval.id}/external-receipt"
+        )
+        assert foreign.status_code in (403, 404)
+
