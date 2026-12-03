@@ -4,6 +4,8 @@
 
 | 主题 | 文档 | 说明 |
 | --- | --- | --- |
+| AgentHub 缺陷调研与修复方案 | [agenthub-defect-investigation-20261202.md](agenthub-defect-investigation-20261202.md) | 评测、科研、会话、知识库和业务工具的缺陷证据与验收条件 |
+| 客服发布门禁试点（HOLDOUT-v3 PASS 与 A4 切换） | [support-pilot-holdout-v3-gate-20261203.md](support-pilot-holdout-v3-gate-20261203.md) | 96 回合正式门禁 PASS（v2 24/24 vs v1 22/24）、授权切换与回滚演练 |
 | RAG 演进总进度 | [AGENTHUB_RAG_PROGRESS.md](AGENTHUB_RAG_PROGRESS.md) | 历史基线、配对评测与最新策略结论唯一入口 |
 | Qwen3.7 Embedding / Rerank / MuSiQue 基准 | [rag-qwen37-api-benchmark-20261124.md](rag-qwen37-api-benchmark-20261124.md) | 2026-11-24 SciFact / QASPER / MuSiQue 完整对比实验 |
 | 四个业务场景实测 | [business-agent-api-20261120.md](business-agent-api-20261120.md) | 客服、事件响应、数据分析、文献研究端到端验证 |
