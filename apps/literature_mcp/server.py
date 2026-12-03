@@ -44,7 +44,11 @@ from apps.literature_mcp.openalex import (
     normalize_search_result,
     parse_paper_id,
 )
-from apps.literature_mcp.profiles import list_research_profiles
+from apps.literature_mcp.profiles import (
+    get_research_profile,
+    list_research_profiles,
+    resolve_source_order,
+)
 from apps.literature_mcp.sources import (
     ExternalScholarlySources,
     InstitutionalAccessConfig,
@@ -97,6 +101,10 @@ SEARCH_INPUT_SCHEMA: dict[str, Any] = {
             "minimum": MIN_LIMIT,
             "maximum": MAX_LIMIT,
             "default": DEFAULT_LIMIT,
+        },
+        "research_profile": {
+            "type": "string",
+            "enum": ["general", "cs_ai", "materials_energy", "biomed", "physics_math"],
         },
     },
     "required": ["query"],
@@ -751,7 +759,14 @@ async def _search(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
         year_to=_optional_int(arguments.get("year_to"), "year_to"),
         limit=limit,
     )
-    return normalize_search_result(payload, query=query.strip(), limit=limit)
+    result = normalize_search_result(payload, query=query.strip(), limit=limit)
+    # Discipline source order drives which sources a caller should consult first
+    # (e.g. cs_ai -> arXiv/OpenReview first, biomed -> Europe PMC first). It is
+    # surfaced so the search response is auditable against the chosen profile.
+    profile = get_research_profile(arguments.get("research_profile"))
+    result["research_profile"] = profile.key
+    result["source_order"] = list(resolve_source_order(profile.key))
+    return result
 
 
 async def _resolve_any_paper(client: Any, sources: Any, paper_id: str) -> dict[str, Any]:

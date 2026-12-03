@@ -1,0 +1,37 @@
+"""Discipline research profiles resolve to observably different source orders."""
+
+from apps.literature_mcp.profiles import (
+    get_research_profile,
+    resolve_download_order,
+    resolve_source_order,
+)
+
+
+def test_cs_ai_and_biomed_have_different_source_order() -> None:
+    cs = resolve_source_order("cs_ai")
+    biomed = resolve_source_order("biomed")
+    # Same query, different discipline -> observably different order.
+    assert cs[0] == "arxiv" and "openreview" in cs
+    assert biomed[0] == "europepmc" and "pmc" in biomed
+    assert cs[0] != biomed[0]
+    assert cs != biomed
+
+
+def test_other_disciplines_and_default() -> None:
+    assert resolve_source_order("general")[0] == "openalex"
+    assert resolve_source_order("materials_energy")[0] == "nature"
+    # Unknown profile falls back to general.
+    assert resolve_source_order("not-a-profile") == resolve_source_order("general")
+
+
+def test_download_order_follows_discipline_priority() -> None:
+    assert resolve_download_order("cs_ai")[0] == "arxiv"
+    assert resolve_download_order("biomed")[0] == "europepmc"
+    assert resolve_download_order("cs_ai") == get_research_profile("cs_ai").source_priority
+
+
+def test_profile_labels_and_keys() -> None:
+    for key in ("general", "cs_ai", "materials_energy", "biomed", "physics_math"):
+        profile = get_research_profile(key)
+        assert profile.key == key
+        assert profile.source_priority  # non-empty ordering

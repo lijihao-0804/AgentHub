@@ -258,9 +258,25 @@ def list_research_profiles() -> list[dict[str, Any]]:
     return [p.to_dict() for p in RESEARCH_SOURCE_PROFILES.values()]
 
 
+def resolve_source_order(profile_key: str | None) -> tuple[str, ...]:
+    """Ordered scholarly sources for a discipline (multi-source search priority)."""
+    return get_research_profile(profile_key).source_priority
+
+
+def resolve_download_order(profile_key: str | None) -> tuple[str, ...]:
+    """Ordered candidate sources for PDF / one-click download.
+
+    Uses the discipline's source priority so ``cs_ai`` tries arXiv/OpenReview
+    before IEEE/ACM, while ``biomed`` tries Europe PMC first.
+    """
+    return get_research_profile(profile_key).source_priority
+
+
 __all__ = [
     "RESEARCH_SOURCE_PROFILES",
     "ResearchSourceProfile",
     "get_research_profile",
     "list_research_profiles",
+    "resolve_download_order",
+    "resolve_source_order",
 ]
