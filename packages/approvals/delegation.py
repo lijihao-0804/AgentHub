@@ -189,7 +189,9 @@ async def route_new_approval(
     definition: ToolDefinition,
 ) -> None:
     """Route only a new proposal, inside the transaction that inserts it."""
-    if ToolPolicy.requires_human(definition):
+    # Any WRITE is a human decision: never auto-approved by delegation,
+    # regardless of risk label. Delegation only speeds up governed reads.
+    if ToolPolicy.requires_human(definition) or definition.effect is ToolEffect.WRITE:
         approval.routing_reason = "SENSITIVE_OPERATION"
         return
     permissions = await locked_actor_permissions(session, context)
@@ -203,9 +205,25 @@ async def route_new_approval(
     if definition.identity in {"search_knowledge", "query_wiki"}:
         required.add("knowledge_run")
     if not required.issubset(permissions):
-        raise AgentHubError(
-            "RUN_ACTOR_ACCESS_REVOKED", "The run actor can no longer use this tool.", 403
+        # The delegated actor lost a tool-level grant: degrade to human review
+        # instead of failing the whole run.
+        approval.routing_reason = "ACTOR_PERMISSION_REVOKED"
+        append_audit(
+            session,
+            action="approval.escalate",
+            resource_type="approval",
+            resource_id=str(approval.id),
+            request_id=context.request_id,
+            actor_user_id=approval.requested_by,
+            organization_id=UUID(context.organization.organization_id),
+            workspace_id=approval.workspace_id,
+            safe_metadata={
+                "logical_action_id": approval.logical_action_id,
+                "tool_revision_id": str(definition.revision_id),
+                "routing_reason": "ACTOR_PERMISSION_REVOKED",
+            },
         )
+        return
     if APPROVE_ACTION not in permissions:
         approval.routing_reason = "IDENTITY_CEILING"
         return

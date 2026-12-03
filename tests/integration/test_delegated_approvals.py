@@ -40,7 +40,7 @@ pytestmark = [
 ]
 
 
-def _spec(identity="create_ticket", risk="MEDIUM", policy="ALWAYS"):
+def _spec(identity="create_ticket", risk="HIGH", policy="ALWAYS"):
     keys = ["expression"] if identity == "calculator" else ["customer_ref", "subject"]
     return {
         "kind": "builtin",
@@ -118,7 +118,7 @@ async def _propose(factory, base, ctx, **kwargs):
     return runtime, result, rows[0]
 
 
-async def test_delegated_execution_persists_one_decision_claim_and_ticket(db_factory):
+async def test_write_is_never_delegated_and_a_human_approves_it(db_factory):
     base, ctx = await _fixture(db_factory)
     async with db_factory() as session:
         assert (await read_preferences(session, ctx)).level == "MANUAL"
@@ -138,18 +138,20 @@ async def test_delegated_execution_persists_one_decision_claim_and_ticket(db_fac
     assert (
         await eval_service.execute_prepared_run(ctx, run_id=evaluation.id)
     ).status == "WAITING_APPROVAL"
+    # A WRITE is never auto-approved by delegation, even at MEDIUM level.
     runtime, result, row = await _propose(db_factory, base, ctx)
     assert (
         result.status,
         row.decision_status,
         row.execution_status,
         row.execution_attempt_count,
-    ) == ("SUCCEEDED", "APPROVED", "SUCCEEDED", 1)
-    assert (row.decision_source, row.routing_reason, row.decided_by) == (
-        "DELEGATED",
-        "WITHIN_LEVEL",
-        base["user"].id,
+    ) == ("WAITING_APPROVAL", "PENDING", "NOT_STARTED", 0)
+    assert row.routing_reason == "SENSITIVE_OPERATION" and row.decision_source is None
+    # A human with approval authority decides, then execution proceeds exactly once.
+    decided = await ApprovalService(db_factory).decide(
+        ctx, row.id, decision=ApprovalDecisionStatus.APPROVED
     )
+    assert decided.decision_source == "HUMAN"
     assert (
         await runtime.resume(ctx, run_id=result.run_id, approval_id=row.id)
     ).status == "SUCCEEDED"
@@ -169,16 +171,20 @@ async def test_delegated_execution_persists_one_decision_claim_and_ticket(db_fac
                 )
             )
         ).all()
-        assert len(audits) == 1 and audits[0].safe_metadata["level"] == "MEDIUM"
+        assert len(audits) == 1
         assert "Synthetic request" not in str(audits[0].safe_metadata)
 
 
-async def test_same_operation_concurrent_refusals_escalate_and_a_human_resets_only_that_streak(
-    db_factory,
-):
-    base, ctx = await _fixture(db_factory)
+async def test_concurrent_refusals_escalate_and_a_human_resets_only_that_streak(db_factory):
+    # Delegation only speeds governed READS; a MEDIUM-risk read above a LOW level
+    # is auto-DENIED until the denial limit escalates it to a human.
+    base, ctx = await _fixture(db_factory, _spec("calculator", "MEDIUM", "ALWAYS"))
     await _set(db_factory, ctx, "LOW", limit=1)
-    results = await asyncio.gather(_propose(db_factory, base, ctx), _propose(db_factory, base, ctx))
+    args = {"expression": "20+22"}
+    results = await asyncio.gather(
+        _propose(db_factory, base, ctx, identity="calculator", arguments=args),
+        _propose(db_factory, base, ctx, identity="calculator", arguments=args),
+    )
     decisions = {row.decision_status: (runtime, result, row) for runtime, result, row in results}
     assert set(decisions) == {"DENIED", "PENDING"}
     refused, waiting = decisions["DENIED"][2], decisions["PENDING"][2]
@@ -186,8 +192,10 @@ async def test_same_operation_concurrent_refusals_escalate_and_a_human_resets_on
     assert waiting.routing_reason == "DENIAL_LIMIT_REACHED" and waiting.decision_source is None
     assert decisions["PENDING"][1].status == "WAITING_APPROVAL"
     # Another request and another principal/workspace cannot consume the streak.
-    other = {"subject": "different", "customer_ref": "local-1"}
-    assert (await _propose(db_factory, base, ctx, arguments=other))[2].decision_status == "DENIED"
+    other = {"expression": "1+1"}
+    assert (
+        await _propose(db_factory, base, ctx, identity="calculator", arguments=other)
+    )[2].decision_status == "DENIED"
     approvals = ApprovalService(db_factory)
     decided = await approvals.decide(ctx, waiting.id, decision=ApprovalDecisionStatus.APPROVED)
     assert decided.decision_source == "HUMAN"
@@ -195,14 +203,18 @@ async def test_same_operation_concurrent_refusals_escalate_and_a_human_resets_on
         ctx, run_id=waiting.run_id, approval_id=waiting.id
     )
     assert resumed.status == "SUCCEEDED"
-    assert (await _propose(db_factory, base, ctx))[2].decision_status == "DENIED"
-    assert (await _propose(db_factory, base, ctx, arguments=other))[
-        2
-    ].routing_reason == "DENIAL_LIMIT_REACHED"
+    assert (
+        await _propose(db_factory, base, ctx, identity="calculator", arguments=args)
+    )[2].decision_status == "DENIED"
+    assert (
+        await _propose(db_factory, base, ctx, identity="calculator", arguments=other)
+    )[2].routing_reason == "DENIAL_LIMIT_REACHED"
     await _set(db_factory, ctx, "LOW", limit=0)
-    assert (await _propose(db_factory, base, ctx, arguments={**other, "subject": "fresh"}))[
-        2
-    ].routing_reason == "DENIAL_LIMIT_REACHED"
+    assert (
+        await _propose(
+            db_factory, base, ctx, identity="calculator", arguments={"expression": "2+2"}
+        )
+    )[2].routing_reason == "DENIAL_LIMIT_REACHED"
 
 
 @pytest.mark.parametrize("risk,policy,human", [("HIGH", "NEVER", True), ("LOW", "ALWAYS", False)])
@@ -245,7 +257,7 @@ async def test_governed_read_requires_its_exact_claim_then_returns_real_data(
     ).error_code == "TOOL_APPROVAL_NOT_AVAILABLE"
 
 
-async def test_delegated_write_keeps_the_automatic_read_in_the_same_model_batch(db_factory):
+async def test_batch_with_write_and_read_waits_for_human_on_the_write(db_factory):
     base, ctx = await _fixture(db_factory)
     await _set(db_factory, ctx, "MEDIUM")
     source = base["version"]
@@ -306,13 +318,17 @@ async def test_delegated_write_keeps_the_automatic_read_in_the_same_model_batch(
     service = _service(db_factory)
     service.model_gateway_factory = lambda _: gateway
     result = await service.run(ctx, agent_version_id=version.id, input_text="Synthetic batch")
-    assert result.status == "SUCCEEDED"
-    observations = {
-        message.tool_call_id: message.content
-        for message in gateway.requests[1].messages
-        if message.role == "tool"
-    }
-    assert "42" in observations["read"] and '"APPROVED"' in observations["write"]
+    # The read may auto-execute, but the write must wait for a human decision.
+    assert result.status == "WAITING_APPROVAL"
+    rows = await ApprovalService(db_factory).list_for_run(ctx, result.run_id)
+    assert len(rows) == 1 and rows[0].tool_identity == "create_ticket"
+    assert rows[0].decision_status == "PENDING" and rows[0].routing_reason == "SENSITIVE_OPERATION"
+    await ApprovalService(db_factory).decide(
+        ctx, rows[0].id, decision=ApprovalDecisionStatus.APPROVED
+    )
+    assert (
+        await service.resume(ctx, run_id=result.run_id, approval_id=rows[0].id)
+    ).status == "SUCCEEDED"
 
 
 async def _demote(factory, base):
@@ -330,9 +346,9 @@ async def _demote(factory, base):
 async def test_failed_decision_transaction_and_concurrent_replay_do_not_consume_extra_denials(
     db_factory, monkeypatch
 ):
-    base, ctx = await _fixture(db_factory)
+    base, ctx = await _fixture(db_factory, _spec("calculator", "MEDIUM", "ALWAYS"))
     await _set(db_factory, ctx, "LOW", limit=1)
-    runtime = _service(db_factory)
+    runtime = _service(db_factory, identity="calculator", arguments={"expression": "20+22"})
     run = await runtime.prepare_run(
         ctx, agent_version_id=base["version"].id, input_text="Atomic proposal"
     )
@@ -340,7 +356,7 @@ async def test_failed_decision_transaction_and_concurrent_replay_do_not_consume_
         definition = await PublishedToolResolver(session).resolve(
             workspace_id=run.workspace_id,
             agent_version_id=run.agent_version_id,
-            tool_identity="create_ticket",
+            tool_identity="calculator",
         )
     approvals = ApprovalService(db_factory)
     params = dict(
@@ -348,7 +364,7 @@ async def test_failed_decision_transaction_and_concurrent_replay_do_not_consume_
         agent_version_id=run.agent_version_id,
         tool_revision_id=definition.revision_id,
         tool_identity=definition.identity,
-        arguments={"customer_ref": "local-1", "subject": "same"},
+        arguments={"expression": "20+22"},
         input_schema=definition.input_schema,
         proposal_ordinal=1,
         definition=definition,
@@ -396,27 +412,11 @@ async def test_failed_decision_transaction_and_concurrent_replay_do_not_consume_
         )
 
 
-async def test_revocation_after_delegated_decision_blocks_the_execution_claim(
-    db_factory, monkeypatch
-):
+async def test_demoted_actor_cannot_delegate_or_approve(db_factory):
     base, ctx = await _fixture(db_factory)
     await _set(db_factory, ctx, "MEDIUM")
-    approvals = ApprovalService(db_factory)
-    create = approvals.create_or_get
-
-    async def demote_immediately_after_decision(*args, **kwargs):
-        row = await create(*args, **kwargs)
-        await _demote(db_factory, base)
-        return row
-
-    monkeypatch.setattr(approvals, "create_or_get", demote_immediately_after_decision)
-    _, result, row = await _propose(db_factory, base, ctx, approvals=approvals)
-    assert (result.status, result.failure_code, row.execution_attempt_count) == (
-        "NEEDS_ATTENTION",
-        "RUN_ACTOR_ACCESS_REVOKED",
-        0,
-    )
-    # Stale elevated context cannot delegate or approve, even after reaching a refusal limit.
+    await _demote(db_factory, base)
+    # A revoked/demoted actor loses the approval authority that delegated mode needs.
     async with db_factory() as session:
         view = await read_preferences(session, ctx)
         assert (view.level, view.effective_level, view.identity_ceiling) == (
@@ -427,14 +427,14 @@ async def test_revocation_after_delegated_decision_blocks_the_execution_claim(
     with pytest.raises(AgentHubError, match="authority"):
         await _set(db_factory, ctx, "LOW", 0)
     _, result, pending = await _propose(db_factory, base, ctx)
-    assert (result.status, pending.routing_reason) == ("WAITING_APPROVAL", "IDENTITY_CEILING")
+    assert (result.status, pending.routing_reason) == ("WAITING_APPROVAL", "SENSITIVE_OPERATION")
     with pytest.raises(AgentHubError, match="permission"):
         await ApprovalService(db_factory).decide(
             ctx, pending.id, decision=ApprovalDecisionStatus.APPROVED
         )
 
 
-async def test_delegated_unknown_outcome_never_retries(db_factory):
+async def test_unknown_outcome_never_retries(db_factory):
     class Unconfirmed:
         calls = 0
 
@@ -446,12 +446,17 @@ async def test_delegated_unknown_outcome_never_retries(db_factory):
     await _set(db_factory, ctx, "MEDIUM")
     executor = Unconfirmed()
     runtime, result, row = await _propose(db_factory, base, ctx, executor=executor)
-    assert (row.decision_status, row.execution_status, result.status, result.failure_code) == (
-        "APPROVED",
-        "UNKNOWN_OUTCOME",
+    assert result.status == "WAITING_APPROVAL"
+    await ApprovalService(db_factory).decide(
+        ctx, row.id, decision=ApprovalDecisionStatus.APPROVED
+    )
+    resumed = await runtime.resume(ctx, run_id=row.run_id, approval_id=row.id)
+    assert (resumed.status, resumed.failure_code) == (
         "NEEDS_ATTENTION",
         "ACTION_RECONCILIATION_REQUIRED",
     )
+    stored = await ApprovalService(db_factory).get(ctx, row.id)
+    assert stored.execution_status == "UNKNOWN_OUTCOME"
     assert (
         await runtime.resume(ctx, run_id=row.run_id, approval_id=row.id)
     ).status == "NEEDS_ATTENTION"

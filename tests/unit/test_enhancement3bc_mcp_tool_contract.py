@@ -264,7 +264,16 @@ def test_source_kind_defaults_to_builtin() -> None:
     ("spec", "expected_execution_kind", "expected_source_kind"),
     [
         (builtin_spec(), "builtin", "builtin"),
-        (builtin_spec(identity="create_ticket", effect="WRITE"), "action", "builtin"),
+        (
+            builtin_spec(
+                identity="create_ticket",
+                effect="WRITE",
+                risk_level="HIGH",
+                approval_policy="ALWAYS",
+            ),
+            "action",
+            "builtin",
+        ),
         (mcp_spec(), "mcp", "mcp"),
         (
             mcp_spec(effect="WRITE", risk_level="HIGH", approval_policy="ALWAYS"),
