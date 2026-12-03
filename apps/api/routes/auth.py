@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.api.auth_dependencies import get_current_principal
 from apps.api.dependencies import get_db_session
 from apps.api.schemas.auth import AuthResponse, CredentialsRequest, LogoutResponse
 from packages.core.auth.service import AuthService
 from packages.core.config.settings import Settings
+from packages.core.execution_context.models import PrincipalContext
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 db_session_dependency = Depends(get_db_session)
+principal_dependency = Depends(get_current_principal)
 
 
 def set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
@@ -109,6 +114,23 @@ async def logout(
     await AuthService(settings).logout(
         session,
         refresh_token=request.cookies.get(settings.auth_refresh_cookie_name),
+        request_id=request.state.request_id,
+    )
+    delete_refresh_cookie(response, settings)
+    return LogoutResponse()
+
+
+@router.post("/logout-all", response_model=LogoutResponse)
+async def logout_all(
+    request: Request,
+    response: Response,
+    principal: PrincipalContext = principal_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> LogoutResponse:
+    settings: Settings = request.app.state.settings
+    await AuthService(settings).logout_all(
+        session,
+        user_id=UUID(principal.user_id),
         request_id=request.state.request_id,
     )
     delete_refresh_cookie(response, settings)
