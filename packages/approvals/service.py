@@ -15,8 +15,10 @@ from packages.agent_runtime.models import AgentRun
 from packages.approvals.contracts import (
     ApprovalDecisionStatus,
     ApprovalExecutionStatus,
+    ApprovalTransitionError,
     canonicalize_arguments,
     compute_logical_action_id,
+    transition_execution,
 )
 from packages.approvals.delegation import (
     lock_preferences,
@@ -427,6 +429,119 @@ class ApprovalService:
             approval.failure_code = failure_code
             approval.safe_failure_message = safe_failure_message
             approval.executed_at = datetime.now(UTC)
+            await session.commit()
+            await session.refresh(approval)
+            return approval
+
+    async def reconcile(
+        self,
+        context: WorkspaceExecutionContext,
+        approval_id: UUID,
+        *,
+        conclusion: ApprovalExecutionStatus,
+        receipt: Mapping[str, Any] | None = None,
+        note: str | None = None,
+    ) -> Approval:
+        """Close an UNKNOWN_OUTCOME by human reconciliation — never by re-dispatch.
+
+        The caller supplies (or has ingested) the external receipt evidence and a
+        definitive conclusion. We only advance the approval/run state and audit;
+        we never invoke the tool executor again, so no duplicate write can occur.
+        """
+        if "approve_action" not in context.permissions:
+            raise AgentHubError(
+                "FORBIDDEN", "You do not have permission to reconcile approvals.", 403
+            )
+        if conclusion not in {
+            ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+            ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED,
+        }:
+            raise AgentHubError(
+                "INVALID_RECONCILE_CONCLUSION", "The reconciliation conclusion is invalid.", 422
+            )
+        workspace_id = _workspace_uuid(context)
+        user_id = _user_uuid(context)
+        async with self.session_factory() as session:
+            # Match reconciliation/cancellation lock order: Run, then Approval.
+            run = await session.scalar(
+                select(AgentRun)
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.id
+                    == select(Approval.run_id)
+                    .where(
+                        Approval.workspace_id == workspace_id,
+                        Approval.id == approval_id,
+                    )
+                    .scalar_subquery(),
+                )
+                .with_for_update()
+            )
+            approval = await session.scalar(
+                select(Approval)
+                .where(Approval.workspace_id == workspace_id, Approval.id == approval_id)
+                .with_for_update()
+            )
+            if approval is None:
+                raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
+            current = ApprovalExecutionStatus(approval.execution_status)
+            if current in {
+                ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+                ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED,
+            }:
+                if current == conclusion:
+                    return approval
+                raise AgentHubError(
+                    "APPROVAL_ALREADY_RECONCILED",
+                    "This approval was already reconciled with a different conclusion.",
+                    409,
+                )
+            try:
+                transition_execution(current, conclusion)
+            except ApprovalTransitionError:
+                raise AgentHubError(
+                    "APPROVAL_NOT_RECONCILABLE",
+                    "Only an UNKNOWN_OUTCOME approval can be reconciled.",
+                    409,
+                ) from None
+            now = await session.scalar(select(func.clock_timestamp()))
+            approval.execution_status = conclusion.value
+            approval.executed_at = approval.executed_at or now
+            if conclusion is ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED:
+                approval.failure_code = approval.failure_code or "CONFIRMED_NOT_EXECUTED"
+            merged = dict(approval.safe_result or {})
+            merged["reconciliation"] = {
+                "conclusion": conclusion.value,
+                "reconciled_by": str(user_id),
+                "receipt": dict(receipt) if receipt else None,
+                "note": (note or "").strip()[:500] or None,
+                "reconciled_at": now.isoformat(),
+            }
+            approval.safe_result = merged
+            if run is not None and run.status == "NEEDS_ATTENTION" and run.completed_at is None:
+                run.status = (
+                    "SUCCEEDED"
+                    if conclusion is ApprovalExecutionStatus.CONFIRMED_SUCCEEDED
+                    else "FAILED"
+                )
+                run.completed_at = now
+            append_audit(
+                session,
+                action="approval.reconcile",
+                resource_type="approval",
+                resource_id=str(approval.id),
+                request_id=context.request_id,
+                actor_user_id=user_id,
+                organization_id=_organization_uuid(context),
+                workspace_id=workspace_id,
+                safe_metadata={
+                    "approval_id": str(approval.id),
+                    "logical_action_id": approval.logical_action_id,
+                    "conclusion": conclusion.value,
+                    "reconciled_by": str(user_id),
+                    "receipt_present": bool(receipt),
+                },
+            )
             await session.commit()
             await session.refresh(approval)
             return approval

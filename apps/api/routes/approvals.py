@@ -4,6 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.agent_runtime_dependencies import get_production_agent_run_service
@@ -15,10 +16,12 @@ from apps.api.schemas.approvals import (
     ApprovalListResponse,
     ApprovalPreferencesRequest,
     ApprovalPreferencesResponse,
+    ApprovalReconcileRequest,
     ApprovalResponse,
 )
+from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
-from packages.approvals import ApprovalDecisionStatus, ApprovalService
+from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus, ApprovalService
 from packages.approvals.delegation import read_preferences, write_preferences
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
@@ -149,6 +152,45 @@ async def deny_approval(
         approval=ApprovalResponse.for_reader(approval, context),
         run_id=result.run_id,
         run_status=result.status,
+    )
+
+
+@router.post(
+    "/approvals/{approval_id}/reconcile",
+    response_model=ApprovalDecisionResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def reconcile_approval(
+    workspace_id: UUID,
+    approval_id: UUID,
+    payload: ApprovalReconcileRequest,
+    request: Request,
+    session: AsyncSession = session_dependency,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> ApprovalDecisionResponse:
+    """Human reconciliation of an UNKNOWN_OUTCOME approval.
+
+    Records the external receipt and the definitive conclusion and advances the
+    owning Run out of NEEDS_ATTENTION. It never re-dispatches the write.
+    """
+    del workspace_id
+    approval = await _approval_service(request).reconcile(
+        context,
+        approval_id,
+        conclusion=ApprovalExecutionStatus(payload.conclusion),
+        receipt=payload.receipt,
+        note=payload.note,
+    )
+    run_status = await session.scalar(
+        select(AgentRun.status).where(
+            AgentRun.workspace_id == approval.workspace_id,
+            AgentRun.id == approval.run_id,
+        )
+    )
+    return ApprovalDecisionResponse(
+        approval=ApprovalResponse.for_reader(approval, context),
+        run_id=approval.run_id,
+        run_status=run_status,
     )
 
 
