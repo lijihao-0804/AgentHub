@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import MetricEvidenceCard, { isMetricEvidence } from "@/components/analytics/metric-evidence-card";
 import type { WorkspaceQuery } from "@/hooks/use-workspace-data";
 import { errorHintKey } from "@/lib/api/client";
 import {
@@ -156,6 +157,8 @@ export default function QueriesPane({
 
                 {query.rows.length === 0 ? (
                   <p className="state-hint">{t("analytics.queries.noRows")}</p>
+                ) : isMetricEvidence(query) ? (
+                  <MetricEvidenceCard query={query} />
                 ) : (
                   <div className="data-table query-table">
                     <table>
