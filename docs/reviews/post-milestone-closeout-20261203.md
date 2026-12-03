@@ -35,3 +35,15 @@ Branch: `chore/post-milestone-closeout`.
 - **Task 8 — historical literature "default" ownership migration (N/A unless stock data).** No stock
   `saved_papers` exist under a "default" workspace in this environment; migration only applies to real
   pre-existing data. Confirm on the target deployment before running any backfill.
+
+## Update — Task 4 completed (`a3b839a`)
+- Persist `research_profile` on `agent_runs` (nullable column + migration `0068`), set from the request
+  context at run creation, and forward it in `_authoritative_run_context` (the worker's rebuild-from-run
+  path) so `X-AgentHub-Research-Profile` still reaches literature-mcp without the original request body.
+- Verified: `tests/integration/test_run_research_profile_durability.py` proves the profile persists and
+  survives a worker-style context rebuild (request context with no profile → rebuilt context keeps it);
+  approval resume + m5a suites stay green.
+
+Status: tasks 1, 2, 3, 4, 5 done/verified; 6/7/8 documented as environment/conditional (connector port
+ready; Windows shutdown needs a live session; historical backfill is N/A absent stock data).
+
