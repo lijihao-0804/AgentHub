@@ -1,5 +1,6 @@
 import { apiRequest, type AuthInput } from "@/lib/api/client";
 import { listItems } from "@/lib/api/tenancy";
+import { readResearchProfilePreference } from "@/lib/research/profiles";
 
 /**
  * Thread and turn client for the research workbench.
@@ -147,6 +148,9 @@ export function submitThreadTurn(
   return apiRequest<ThreadTurnSubmitResult>(
     `${workspaceBase(input.workspaceId)}/threads/${encodeURIComponent(threadId)}/turns`,
     input.accessToken,
-    { method: "POST", body },
+    {
+      method: "POST",
+      body: { ...body, research_profile: readResearchProfilePreference(input.workspaceId) },
+    },
   );
 }

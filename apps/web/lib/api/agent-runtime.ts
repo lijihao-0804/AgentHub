@@ -1,4 +1,5 @@
 import { ApiError, apiBaseUrl, apiRequest, isRecord, type AuthInput } from "@/lib/api/client";
+import { readResearchProfilePreference } from "@/lib/research/profiles";
 
 /**
  * Runtime API client for the Agent Playground.
@@ -434,6 +435,9 @@ export async function streamThreadTurn(
     const requestBody = {
       input_text: options.inputText,
       ...(options.clientToken ? { client_token: options.clientToken } : {}),
+      // Discipline profile chosen in the research workbench (localStorage),
+      // carried to the server so literature-mcp can order sources per discipline.
+      research_profile: readResearchProfilePreference(input.workspaceId),
     };
     const response = await fetch(`${apiBaseUrl}${path}`, {
       method: "POST",

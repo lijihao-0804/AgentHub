@@ -181,6 +181,8 @@ async def submit_turn(
     context: WorkspaceExecutionContext = context_dependency,
 ) -> ThreadTurnSubmitResponse:
     del workspace_id
+    if payload.research_profile:
+        context = context.model_copy(update={"research_profile": payload.research_profile})
     submitted = await _service(request).submit_turn(
         context,
         thread_id,
@@ -212,6 +214,8 @@ async def stream_turn(
     """
 
     del workspace_id
+    if payload.research_profile:
+        context = context.model_copy(update={"research_profile": payload.research_profile})
     service = _service(request)
     run_service = get_production_agent_run_service(request)
     _, agent_version_id = await service.resolve_agent_version(context, thread_id)

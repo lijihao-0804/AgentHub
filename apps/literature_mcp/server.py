@@ -44,7 +44,13 @@ from apps.literature_mcp.openalex import (
     normalize_search_result,
     parse_paper_id,
 )
-from apps.literature_mcp.profiles import list_research_profiles
+from apps.literature_mcp.profiles import (
+    RESEARCH_SOURCE_PROFILES,
+    get_research_profile,
+    list_research_profiles,
+    resolve_download_order,
+    resolve_source_order,
+)
 from apps.literature_mcp.sources import (
     ExternalScholarlySources,
     InstitutionalAccessConfig,
@@ -97,6 +103,10 @@ SEARCH_INPUT_SCHEMA: dict[str, Any] = {
             "minimum": MIN_LIMIT,
             "maximum": MAX_LIMIT,
             "default": DEFAULT_LIMIT,
+        },
+        "research_profile": {
+            "type": "string",
+            "enum": ["general", "cs_ai", "materials_energy", "biomed", "physics_math"],
         },
     },
     "required": ["query"],
@@ -660,7 +670,7 @@ def build_server(
         try:
             if params.name == SEARCH_PAPERS:
                 _reject_unknown(arguments, SEARCH_INPUT_SCHEMA)
-                payload = await _search(client, arguments)
+                payload = await _search(client, sources, arguments)
             elif params.name == GET_PAPER:
                 _reject_unknown(arguments, GET_PAPER_INPUT_SCHEMA)
                 payload = await _get_paper(client, sources, inst_cfg, arguments)
@@ -740,18 +750,87 @@ def _reject_unknown(arguments: dict[str, Any], schema: dict[str, Any]) -> None:
         raise OpenAlexError(f"Unknown argument(s): {', '.join(unknown)}.")
 
 
-async def _search(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+async def _ordered_search(
+    client: Any,
+    sources: Any,
+    query: str,
+    limit: int,
+    profile_key: str,
+) -> dict[str, Any]:
+    """Gather from sources in the discipline's priority order (multi-source).
+
+    Only sources with a wired resolver participate (arXiv, Europe PMC, OpenAlex);
+    venue-only priorities are skipped. Results are tagged with the source that
+    produced them so the response is auditable against the profile order.
+    """
+    order = resolve_source_order(profile_key)
+    collected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    searched: list[str] = []
+    for source in order:
+        if len(collected) >= limit:
+            break
+        remaining = limit - len(collected)
+        papers: list[dict[str, Any]] = []
+        try:
+            if source == "arxiv":
+                papers = await sources.search_arxiv(query, limit=remaining)
+                searched.append("arxiv")
+            elif source == "europepmc":
+                _total, papers = await sources.search_europepmc(query, limit=remaining)
+                searched.append("europepmc")
+            elif source in ("openalex", "crossref"):
+                raw = await client.search_works(query, limit=remaining)
+                papers = normalize_search_result(raw, query=query, limit=remaining)["papers"]
+                searched.append(source)
+            else:
+                continue
+        except Exception:  # noqa: BLE001 - one source failing must not sink the search
+            continue
+        for paper in papers:
+            if not isinstance(paper, dict):
+                continue
+            pid = paper.get("paper_id")
+            if isinstance(pid, str):
+                if pid in seen:
+                    continue
+                seen.add(pid)
+            collected.append({**paper, "source": source})
+            if len(collected) >= limit:
+                break
+    return {
+        "source": profile_key,
+        "query": query,
+        "total": len(collected),
+        "papers": collected,
+        "research_profile": profile_key,
+        "source_order": list(order),
+        "sources_searched": searched,
+    }
+
+
+async def _search(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     query = arguments.get("query")
     if not isinstance(query, str) or not query.strip():
         raise OpenAlexError("query is required and must be a non-empty string.")
     limit = clamp_limit(_optional_int(arguments.get("limit"), "limit"))
+    profile_key = get_research_profile(
+        arguments.get("research_profile") or _trusted_research_profile()
+    ).key
+    # A discipline (other than general) with wired sources drives real multi-source
+    # ordering; general keeps the single OpenAlex call.
+    if sources is not None and profile_key != "general":
+        return await _ordered_search(client, sources, query.strip(), limit, profile_key)
     payload = await client.search_works(
         query,
         year_from=_optional_int(arguments.get("year_from"), "year_from"),
         year_to=_optional_int(arguments.get("year_to"), "year_to"),
         limit=limit,
     )
-    return normalize_search_result(payload, query=query.strip(), limit=limit)
+    result = normalize_search_result(payload, query=query.strip(), limit=limit)
+    result["research_profile"] = profile_key
+    result["source_order"] = list(resolve_source_order(profile_key))
+    return result
 
 
 async def _resolve_any_paper(client: Any, sources: Any, paper_id: str) -> dict[str, Any]:
@@ -1021,6 +1100,31 @@ WORKSPACE_CONTEXT_SIGNATURE_HEADER = "x-agenthub-context-signature"
 _TRUSTED_WORKSPACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "literature_mcp_trusted_workspace_id", default=None
 )
+RESEARCH_PROFILE_HEADER = "x-agenthub-research-profile"
+_TRUSTED_RESEARCH_PROFILE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "literature_mcp_trusted_research_profile", default=None
+)
+
+
+def _trusted_research_profile() -> str | None:
+    return _TRUSTED_RESEARCH_PROFILE.get()
+
+
+@contextlib.contextmanager
+def bind_research_profile(profile_key: str | None):
+    """Bind the caller's whitelisted discipline profile for this request."""
+    cleaned = (
+        profile_key.strip().lower()
+        if isinstance(profile_key, str) and profile_key.strip()
+        else None
+    )
+    if cleaned not in RESEARCH_SOURCE_PROFILES:
+        cleaned = None
+    token = _TRUSTED_RESEARCH_PROFILE.set(cleaned)
+    try:
+        yield
+    finally:
+        _TRUSTED_RESEARCH_PROFILE.reset(token)
 
 
 def sign_workspace_context(
@@ -1160,6 +1264,46 @@ def _query_library_rag(
     }
 
 
+_DOWNLOAD_LINK_SOURCE_HINTS: tuple[tuple[str, str], ...] = (
+    ("openreview", "openreview"),
+    ("acl anthology", "acl_anthology"),
+    ("chemrxiv", "chemrxiv"),
+    ("biorxiv", "biorxiv"),
+    ("medrxiv", "medrxiv"),
+    ("nature", "nature"),
+    ("springer", "springer"),
+    ("ieee", "ieee"),
+    ("acs", "acs"),
+    ("wiley", "wiley"),
+    ("rsc", "rsc"),
+    ("science", "science"),
+    ("open access", "unpaywall"),
+)
+
+
+def _download_link_source_key(label: str) -> str | None:
+    low = (label or "").lower()
+    for needle, key in _DOWNLOAD_LINK_SOURCE_HINTS:
+        if needle in low:
+            return key
+    return None
+
+
+def _order_one_click_links(
+    links: list[dict[str, Any]], profile_key: str
+) -> list[dict[str, Any]]:
+    """Stable-sort one-click download links by the discipline's download order."""
+    order = resolve_download_order(profile_key)
+    rank = {source: index for index, source in enumerate(order)}
+    big = len(order) + 10
+    return sorted(
+        links,
+        key=lambda link: rank.get(
+            _download_link_source_key(str(link.get("label", ""))) or "", big
+        ),
+    )
+
+
 async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     doi = arguments.get("doi")
     title = arguments.get("title")
@@ -1174,11 +1318,20 @@ async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) ->
         rec = await _resolve_any_paper(client, sources, paper_id.strip())
         doi = rec.get("doi")
         title = title or rec.get("title")
-    return await sources.download_paper_pdf(
+    result = await sources.download_paper_pdf(
         doi=doi.strip() if isinstance(doi, str) and doi.strip() else None,
         title=title.strip() if isinstance(title, str) and title.strip() else None,
         paper_id=paper_id.strip() if isinstance(paper_id, str) and paper_id.strip() else None,
     )
+    profile_key = get_research_profile(
+        arguments.get("research_profile") or _trusted_research_profile()
+    ).key
+    if isinstance(result, dict):
+        links = result.get("one_click_links")
+        if isinstance(links, list) and links:
+            result["one_click_links"] = _order_one_click_links(links, profile_key)
+        result["research_profile"] = profile_key
+    return result
 
 
 def _optional_int(value: Any, field: str) -> int | None:
@@ -1269,12 +1422,15 @@ class _TrustedWorkspaceMiddleware:
             return
         raw_ws: str | None = None
         raw_sig: str | None = None
+        raw_profile: str | None = None
         for raw_name, raw_value in scope.get("headers") or ():
             name = raw_name.decode("latin-1").lower()
             if name == WORKSPACE_CONTEXT_HEADER:
                 raw_ws = raw_value.decode("latin-1").strip() or None
             elif name == WORKSPACE_CONTEXT_SIGNATURE_HEADER:
                 raw_sig = raw_value.decode("latin-1").strip() or None
+            elif name == RESEARCH_PROFILE_HEADER:
+                raw_profile = raw_value.decode("latin-1").strip() or None
 
         secret = self._effective_secret()
         verified_ws: str | None = None
@@ -1282,8 +1438,12 @@ class _TrustedWorkspaceMiddleware:
             expected = sign_workspace_context(raw_ws, secret)
             if hmac.compare_digest(raw_sig.lower(), expected.lower()):
                 verified_ws = raw_ws
+        # The profile header is only honoured inside an authenticated workspace
+        # channel; outside it, it is ignored (never trusted from an open caller).
+        profile = raw_profile if verified_ws else None
         with bind_trusted_workspace(verified_ws):
-            await self._app(scope, receive, send)
+            with bind_research_profile(profile):
+                await self._app(scope, receive, send)
 
 
 def create_app(

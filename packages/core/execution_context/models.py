@@ -26,6 +26,9 @@ class WorkspaceExecutionContext(BaseModel):
     workspace_id: str = Field(min_length=1)
     workspace_role: str | None = None
     permissions: frozenset[str] = frozenset()
+    # Optional, whitelisted discipline profile carried from the request into the
+    # tool runtime so literature-mcp can order its sources per discipline.
+    research_profile: str | None = None
 
     @property
     def request_id(self) -> str:
