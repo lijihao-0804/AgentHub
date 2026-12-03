@@ -353,3 +353,27 @@
   .artifact-toolbar { grid-template-columns: minmax(0, 1fr); }
   .research-pane-conversation .research-pane-body { max-height: 60dvh; }
 }
+
+/* Structured metric evidence card (analytics registration-conversion). */
+.metric-evidence { display: flex; flex-direction: column; gap: 0.5rem; }
+.metric-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.5rem;
+}
+.metric-evidence .metric-card {
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.metric-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem 0.6rem;
+  margin: 0.3rem 0 0;
+}
+.metric-values > div { min-width: 0; }
+.metric-values dt { font-size: 0.72rem; opacity: 0.75; }
+.metric-values dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
