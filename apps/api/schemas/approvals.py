@@ -91,3 +91,17 @@ class ApprovalReconcileRequest(BaseModel):
     conclusion: Literal["CONFIRMED_SUCCEEDED", "CONFIRMED_NOT_EXECUTED"]
     receipt: dict[str, Any] | None = Field(default=None)
     note: str | None = Field(default=None, max_length=500)
+
+
+class ApprovalReceiptResponse(BaseModel):
+    """Read-only external receipt evidence for an approval (query only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    logical_action_id: str
+    idempotency_key: str
+    found: bool
+    external_status: str
+    receipt: dict[str, Any] | None
+    source: str
+    retrieved_at: str
