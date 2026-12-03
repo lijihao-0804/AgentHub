@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { QueryTruncation, queryResults } from "@/components/analytics/queries-pane";
+import MetricEvidenceCard, { isMetricEvidence } from "@/components/analytics/metric-evidence-card";
 import { EmptyState, InlineError } from "@/components/ui/states";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceMutation, type WorkspaceQuery } from "@/hooks/use-workspace-data";
@@ -209,7 +210,10 @@ export default function FindingPane({
               </header>
               <p className="artifact-note">{finding.conclusion}</p>
               {finding.queries.map((query, index) => (
-                <QueryTruncation key={index} query={query} />
+                <div key={index}>
+                  <QueryTruncation query={query} />
+                  {isMetricEvidence(query) && <MetricEvidenceCard query={query} />}
+                </div>
               ))}
               {finding.evidence.length > 0 && (
                 <ul className="string-list-items">
