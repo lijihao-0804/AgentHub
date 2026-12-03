@@ -114,7 +114,11 @@ async def main() -> int:
             profile.temperature = 0
             profile.max_tokens = 1200
             profile.timeout_seconds = 120
-            profile.capabilities = {"tool_calling": True, "max_context_tokens": 32768}
+            profile.capabilities = {
+                "tool_calling": True,
+                "streaming": True,
+                "max_context_tokens": 32768,
+            }
 
             read_tool = Tool(workspace_id=workspace_id, name="query_customer")
             session.add(read_tool)
@@ -150,7 +154,11 @@ async def main() -> int:
                 "temperature": 0,
                 "max_tokens": 1200,
                 "timeout_seconds": 120,
-                "capabilities": {"tool_calling": True, "max_context_tokens": 32768},
+                "capabilities": {
+                    "tool_calling": True,
+                    "streaming": True,
+                    "max_context_tokens": 32768,
+                },
                 "retry_policy": {"max_attempts": 1},
                 "fallback_chain": [],
                 "fallback_profiles": [],
