@@ -28,6 +28,11 @@ class ApprovalExecutionStatus(StrEnum):
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
     UNKNOWN_OUTCOME = "UNKNOWN_OUTCOME"
+    # Manual reconciliation terminals for UNKNOWN_OUTCOME. A human, after
+    # inspecting the external receipt, records the definitive outcome without
+    # ever re-dispatching the write.
+    CONFIRMED_SUCCEEDED = "CONFIRMED_SUCCEEDED"
+    CONFIRMED_NOT_EXECUTED = "CONFIRMED_NOT_EXECUTED"
 
 
 class ApprovalTransitionError(ValueError):
@@ -140,6 +145,12 @@ def transition_execution(
             ApprovalExecutionStatus.SUCCEEDED,
             ApprovalExecutionStatus.FAILED,
             ApprovalExecutionStatus.UNKNOWN_OUTCOME,
+        },
+        # An unknown external outcome is closed only by an explicit human
+        # reconciliation conclusion; it is never resolved by re-dispatch.
+        ApprovalExecutionStatus.UNKNOWN_OUTCOME: {
+            ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+            ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED,
         },
     }
     if target not in allowed.get(current, set()):

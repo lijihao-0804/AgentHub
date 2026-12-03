@@ -91,7 +91,7 @@ class Approval(Base):
         ),
         CheckConstraint(
             "execution_status IN ('NOT_STARTED', 'CLAIMED', 'SUCCEEDED', 'FAILED', "
-            "'UNKNOWN_OUTCOME')",
+            "'UNKNOWN_OUTCOME', 'CONFIRMED_SUCCEEDED', 'CONFIRMED_NOT_EXECUTED')",
             name="ck_approvals_execution_status",
         ),
         UniqueConstraint(

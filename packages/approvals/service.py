@@ -418,6 +418,8 @@ class ApprovalService:
                 ApprovalExecutionStatus.SUCCEEDED,
                 ApprovalExecutionStatus.FAILED,
                 ApprovalExecutionStatus.UNKNOWN_OUTCOME,
+                ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+                ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED,
             }:
                 return approval
             approval.execution_status = status.value
