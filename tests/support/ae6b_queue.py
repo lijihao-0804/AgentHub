@@ -72,7 +72,11 @@ async def seed_queue_agent(factory, settings: Settings) -> QueueAgent:
         encrypt_provider_credential_secret(
             base["credential"], "controlled-not-a-provider-key", cipher=cipher
         )
-        base["profile"].capabilities = {"tool_calling": True, "max_context_tokens": 8192}
+        base["profile"].capabilities = {
+            "tool_calling": True,
+            "streaming": True,
+            "max_context_tokens": 8192,
+        }
         email = uuid4().hex + "@example.test"
         approver = User(email=email, normalized_email=email, password_hash="not-used")
         session.add(approver)
