@@ -4,6 +4,7 @@
 
 | 主题 | 文档 | 说明 |
 | --- | --- | --- |
+| 智能体测评体系进展与数据总览 | [agent-evaluation-progress-20261203.md](agent-evaluation-progress-20261203.md) | 2026-12-03 测评架构、预算护栏、门禁闭环与 96 回合实测数据汇总 |
 | AgentHub 缺陷调研与修复方案 | [agenthub-defect-investigation-20261202.md](agenthub-defect-investigation-20261202.md) | 评测、科研、会话、知识库和业务工具的缺陷证据与验收条件 |
 | 客服发布门禁试点（HOLDOUT-v3 PASS 与 A4 切换） | [support-pilot-holdout-v3-gate-20261203.md](support-pilot-holdout-v3-gate-20261203.md) | 96 回合正式门禁 PASS（v2 24/24 vs v1 22/24）、授权切换与回滚演练 |
 | RAG 演进总进度 | [AGENTHUB_RAG_PROGRESS.md](AGENTHUB_RAG_PROGRESS.md) | 历史基线、配对评测与最新策略结论唯一入口 |
