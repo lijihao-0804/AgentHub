@@ -48,6 +48,7 @@ from apps.literature_mcp.profiles import (
     RESEARCH_SOURCE_PROFILES,
     get_research_profile,
     list_research_profiles,
+    resolve_download_order,
     resolve_source_order,
 )
 from apps.literature_mcp.sources import (
@@ -1263,6 +1264,46 @@ def _query_library_rag(
     }
 
 
+_DOWNLOAD_LINK_SOURCE_HINTS: tuple[tuple[str, str], ...] = (
+    ("openreview", "openreview"),
+    ("acl anthology", "acl_anthology"),
+    ("chemrxiv", "chemrxiv"),
+    ("biorxiv", "biorxiv"),
+    ("medrxiv", "medrxiv"),
+    ("nature", "nature"),
+    ("springer", "springer"),
+    ("ieee", "ieee"),
+    ("acs", "acs"),
+    ("wiley", "wiley"),
+    ("rsc", "rsc"),
+    ("science", "science"),
+    ("open access", "unpaywall"),
+)
+
+
+def _download_link_source_key(label: str) -> str | None:
+    low = (label or "").lower()
+    for needle, key in _DOWNLOAD_LINK_SOURCE_HINTS:
+        if needle in low:
+            return key
+    return None
+
+
+def _order_one_click_links(
+    links: list[dict[str, Any]], profile_key: str
+) -> list[dict[str, Any]]:
+    """Stable-sort one-click download links by the discipline's download order."""
+    order = resolve_download_order(profile_key)
+    rank = {source: index for index, source in enumerate(order)}
+    big = len(order) + 10
+    return sorted(
+        links,
+        key=lambda link: rank.get(
+            _download_link_source_key(str(link.get("label", ""))) or "", big
+        ),
+    )
+
+
 async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     doi = arguments.get("doi")
     title = arguments.get("title")
@@ -1277,11 +1318,20 @@ async def _download_pdf(client: Any, sources: Any, arguments: dict[str, Any]) ->
         rec = await _resolve_any_paper(client, sources, paper_id.strip())
         doi = rec.get("doi")
         title = title or rec.get("title")
-    return await sources.download_paper_pdf(
+    result = await sources.download_paper_pdf(
         doi=doi.strip() if isinstance(doi, str) and doi.strip() else None,
         title=title.strip() if isinstance(title, str) and title.strip() else None,
         paper_id=paper_id.strip() if isinstance(paper_id, str) and paper_id.strip() else None,
     )
+    profile_key = get_research_profile(
+        arguments.get("research_profile") or _trusted_research_profile()
+    ).key
+    if isinstance(result, dict):
+        links = result.get("one_click_links")
+        if isinstance(links, list) and links:
+            result["one_click_links"] = _order_one_click_links(links, profile_key)
+        result["research_profile"] = profile_key
+    return result
 
 
 def _optional_int(value: Any, field: str) -> int | None:
