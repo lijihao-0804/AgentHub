@@ -122,3 +122,49 @@ export function decideApproval(
     { method: "POST", body },
   );
 }
+
+export type ApprovalReceipt = {
+  logical_action_id: string;
+  idempotency_key: string;
+  found: boolean;
+  external_status: string;
+  receipt: Record<string, unknown> | null;
+  source: string;
+  retrieved_at: string;
+};
+
+export type ReconcileConclusion = "CONFIRMED_SUCCEEDED" | "CONFIRMED_NOT_EXECUTED";
+
+/**
+ * Read-only external receipt lookup for an UNKNOWN_OUTCOME approval. Never
+ * mutates state or re-dispatches the write; it only surfaces what the external
+ * system reports for this logical action.
+ */
+export function getExternalReceipt(
+  workspaceId: string,
+  approvalId: string,
+  accessToken: string,
+): Promise<ApprovalReceipt> {
+  return apiRequest<ApprovalReceipt>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/approvals/${encodeURIComponent(approvalId)}/external-receipt`,
+    accessToken,
+  );
+}
+
+/**
+ * Close an UNKNOWN_OUTCOME by recording the external receipt and a definitive
+ * conclusion. The backend advances the Run out of NEEDS_ATTENTION without ever
+ * re-dispatching the external write.
+ */
+export function reconcileApproval(
+  workspaceId: string,
+  approvalId: string,
+  body: { conclusion: ReconcileConclusion; receipt?: Record<string, unknown> | null; note?: string | null },
+  accessToken: string,
+): Promise<ApprovalDecision> {
+  return apiRequest<ApprovalDecision>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/approvals/${encodeURIComponent(approvalId)}/reconcile`,
+    accessToken,
+    { method: "POST", body },
+  );
+}

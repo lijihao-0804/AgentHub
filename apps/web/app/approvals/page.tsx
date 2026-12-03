@@ -5,6 +5,7 @@ import { useCallback, useDeferredValue, useEffect, useRef, useState } from "reac
 
 import StatusBadge from "@/components/ui/status-badge";
 import PersonalApprovalPreference from "@/components/approvals/personal-preference";
+import ReconcileApproval from "@/components/approvals/reconcile-approval";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import {
   CatalogEmptyNotice,
@@ -455,6 +456,10 @@ export default function ApprovalsPage() {
                     )}
                   </div>
                 </div>
+
+                {approval.execution_status === "UNKNOWN_OUTCOME" && (
+                  <ReconcileApproval approval={approval} onReconciled={() => void refresh()} />
+                )}
 
                 {lastDecisionId === approval.id && approval.decision_status !== "PENDING" && (
                   <p className="inline-notice" role="status">
