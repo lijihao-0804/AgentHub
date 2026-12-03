@@ -52,6 +52,26 @@ class SqlAlchemyAuthSessionRepository:
             .values(revoked_at=revoked_at)
         )
 
+    async def revoke_user_families(self, user_id: UUID, revoked_at: datetime) -> None:
+        await self.session.execute(
+            update(AuthSession)
+            .where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+            .values(revoked_at=revoked_at)
+        )
+
+    async def is_family_active(self, user_id: UUID, family_id: UUID, now: datetime) -> bool:
+        result = await self.session.execute(
+            select(AuthSession.id)
+            .where(
+                AuthSession.user_id == user_id,
+                AuthSession.family_id == family_id,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.expires_at > now,
+            )
+            .limit(1)
+        )
+        return result.first() is not None
+
 
 class SqlAlchemyTenantRepository:
     def __init__(self, session: AsyncSession) -> None:

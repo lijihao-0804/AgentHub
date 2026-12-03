@@ -175,7 +175,9 @@ class AuthService:
         await session.commit()
         return AuthenticationResult(
             user_id=current.user_id,
-            access_token=issue_access_token(current.user_id, self.settings, now),
+            access_token=issue_access_token(
+                current.user_id, self.settings, now, family_id=current.family_id
+            ),
             refresh_token=raw_next,
             expires_in=self.settings.auth_access_token_ttl_seconds,
         )
@@ -203,6 +205,31 @@ class AuthService:
             request_id=request_id,
             actor_user_id=current.user_id,
             safe_metadata={"outcome": "family_revoked"},
+        )
+        await session.commit()
+
+    async def logout_all(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: UUID,
+        request_id: str,
+    ) -> None:
+        """Revoke every refresh family for the user (logout everywhere).
+
+        Outstanding access tokens bound to any of those families become invalid
+        immediately via the per-request session-family check.
+        """
+        now = datetime.now(UTC)
+        await SqlAlchemyAuthSessionRepository(session).revoke_user_families(user_id, now)
+        append_audit(
+            session,
+            action="logout_all",
+            resource_type="user",
+            resource_id=str(user_id),
+            request_id=request_id,
+            actor_user_id=user_id,
+            safe_metadata={"outcome": "all_families_revoked"},
         )
         await session.commit()
 
@@ -235,7 +262,9 @@ class AuthService:
         )
         return AuthenticationResult(
             user_id=user.id,
-            access_token=issue_access_token(user.id, self.settings, now),
+            access_token=issue_access_token(
+                user.id, self.settings, now, family_id=auth_session.family_id
+            ),
             refresh_token=raw_refresh,
             expires_in=self.settings.auth_access_token_ttl_seconds,
         )

@@ -52,6 +52,8 @@ def issue_access_token(
     user_id: UUID,
     settings: Settings,
     now: datetime | None = None,
+    *,
+    family_id: UUID | None = None,
 ) -> str:
     issued_at = now or datetime.now(UTC)
     claims = {
@@ -62,6 +64,10 @@ def issue_access_token(
             (issued_at + timedelta(seconds=settings.auth_access_token_ttl_seconds)).timestamp()
         ),
     }
+    # Bind the access token to its refresh-session family so it can be revoked
+    # before expiry (logout / reuse detection / admin revoke-all).
+    if family_id is not None:
+        claims["fid"] = str(family_id)
     return jwt.encode(claims, settings.auth_jwt_secret, algorithm="HS256")
 
 
@@ -78,7 +84,7 @@ def decode_access_token(token: str, settings: Settings) -> dict[str, object]:
     except jwt.InvalidTokenError as exc:
         raise InvalidAccessToken("invalid access token") from exc
 
-    if set(claims) != {"sub", "jti", "iat", "exp"}:
+    if set(claims) - {"fid"} != {"sub", "jti", "iat", "exp"}:
         raise InvalidAccessToken("unsupported access token claims")
     if not isinstance(claims["sub"], str) or not isinstance(claims["jti"], str):
         raise InvalidAccessToken("invalid access token identity claims")
@@ -86,4 +92,9 @@ def decode_access_token(token: str, settings: Settings) -> dict[str, object]:
         UUID(claims["sub"])
     except ValueError as exc:
         raise InvalidAccessToken("invalid access token subject") from exc
+    if "fid" in claims:
+        try:
+            UUID(str(claims["fid"]))
+        except (ValueError, TypeError) as exc:
+            raise InvalidAccessToken("invalid access token family") from exc
     return claims

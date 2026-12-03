@@ -27,6 +27,12 @@ class AuthSessionRepository(Protocol):
 
     async def revoke_family(self, family_id: UUID, revoked_at: datetime) -> None: ...
 
+    async def revoke_user_families(self, user_id: UUID, revoked_at: datetime) -> None: ...
+
+    async def is_family_active(
+        self, user_id: UUID, family_id: UUID, now: datetime
+    ) -> bool: ...
+
 
 class TenantRepository(Protocol):
     async def get_organization_membership(
