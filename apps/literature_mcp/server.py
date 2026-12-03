@@ -669,7 +669,7 @@ def build_server(
         try:
             if params.name == SEARCH_PAPERS:
                 _reject_unknown(arguments, SEARCH_INPUT_SCHEMA)
-                payload = await _search(client, arguments)
+                payload = await _search(client, sources, arguments)
             elif params.name == GET_PAPER:
                 _reject_unknown(arguments, GET_PAPER_INPUT_SCHEMA)
                 payload = await _get_paper(client, sources, inst_cfg, arguments)
@@ -749,11 +749,77 @@ def _reject_unknown(arguments: dict[str, Any], schema: dict[str, Any]) -> None:
         raise OpenAlexError(f"Unknown argument(s): {', '.join(unknown)}.")
 
 
-async def _search(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+async def _ordered_search(
+    client: Any,
+    sources: Any,
+    query: str,
+    limit: int,
+    profile_key: str,
+) -> dict[str, Any]:
+    """Gather from sources in the discipline's priority order (multi-source).
+
+    Only sources with a wired resolver participate (arXiv, Europe PMC, OpenAlex);
+    venue-only priorities are skipped. Results are tagged with the source that
+    produced them so the response is auditable against the profile order.
+    """
+    order = resolve_source_order(profile_key)
+    collected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    searched: list[str] = []
+    for source in order:
+        if len(collected) >= limit:
+            break
+        remaining = limit - len(collected)
+        papers: list[dict[str, Any]] = []
+        try:
+            if source == "arxiv":
+                papers = await sources.search_arxiv(query, limit=remaining)
+                searched.append("arxiv")
+            elif source == "europepmc":
+                _total, papers = await sources.search_europepmc(query, limit=remaining)
+                searched.append("europepmc")
+            elif source in ("openalex", "crossref"):
+                raw = await client.search_works(query, limit=remaining)
+                papers = normalize_search_result(raw, query=query, limit=remaining)["papers"]
+                searched.append(source)
+            else:
+                continue
+        except Exception:  # noqa: BLE001 - one source failing must not sink the search
+            continue
+        for paper in papers:
+            if not isinstance(paper, dict):
+                continue
+            pid = paper.get("paper_id")
+            if isinstance(pid, str):
+                if pid in seen:
+                    continue
+                seen.add(pid)
+            collected.append({**paper, "source": source})
+            if len(collected) >= limit:
+                break
+    return {
+        "source": profile_key,
+        "query": query,
+        "total": len(collected),
+        "papers": collected,
+        "research_profile": profile_key,
+        "source_order": list(order),
+        "sources_searched": searched,
+    }
+
+
+async def _search(client: Any, sources: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     query = arguments.get("query")
     if not isinstance(query, str) or not query.strip():
         raise OpenAlexError("query is required and must be a non-empty string.")
     limit = clamp_limit(_optional_int(arguments.get("limit"), "limit"))
+    profile_key = get_research_profile(
+        arguments.get("research_profile") or _trusted_research_profile()
+    ).key
+    # A discipline (other than general) with wired sources drives real multi-source
+    # ordering; general keeps the single OpenAlex call.
+    if sources is not None and profile_key != "general":
+        return await _ordered_search(client, sources, query.strip(), limit, profile_key)
     payload = await client.search_works(
         query,
         year_from=_optional_int(arguments.get("year_from"), "year_from"),
@@ -761,14 +827,8 @@ async def _search(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
         limit=limit,
     )
     result = normalize_search_result(payload, query=query.strip(), limit=limit)
-    # Discipline source order drives which sources a caller should consult first
-    # (e.g. cs_ai -> arXiv/OpenReview first, biomed -> Europe PMC first). It is
-    # surfaced so the search response is auditable against the chosen profile.
-    profile = get_research_profile(
-        arguments.get("research_profile") or _trusted_research_profile()
-    )
-    result["research_profile"] = profile.key
-    result["source_order"] = list(resolve_source_order(profile.key))
+    result["research_profile"] = profile_key
+    result["source_order"] = list(resolve_source_order(profile_key))
     return result
 
 

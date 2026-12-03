@@ -50,3 +50,31 @@ def test_trusted_profile_binding_accepts_whitelist_and_drops_unknown() -> None:
         assert _trusted_research_profile() is None
     assert _trusted_research_profile() is None
 
+
+def test_multi_source_search_order_differs_by_discipline() -> None:
+    import asyncio
+
+    from apps.literature_mcp.fixture_client import FixtureOpenAlexClient
+    from apps.literature_mcp.server import _search
+
+    client = FixtureOpenAlexClient()
+    cs = asyncio.run(
+        _search(
+            client,
+            client,
+            {"query": "agent evaluation", "research_profile": "cs_ai", "limit": 5},
+        )
+    )
+    biomed = asyncio.run(
+        _search(
+            client,
+            client,
+            {"query": "agent evaluation", "research_profile": "biomed", "limit": 5},
+        )
+    )
+    # Same query, different discipline -> the first source actually searched differs.
+    assert cs["sources_searched"][0] == "arxiv"
+    assert biomed["sources_searched"][0] == "europepmc"
+    assert cs["source_order"] != biomed["source_order"]
+
+
