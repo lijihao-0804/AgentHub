@@ -47,6 +47,7 @@ class EvaluationDatasetCategory(StrEnum):
     MULTI_STEP = "MULTI_STEP"
     FAILURE = "FAILURE"
     INTERACTIVE = "INTERACTIVE"
+    PREFIX_REGRESSION = "PREFIX_REGRESSION"
 
 
 class EvaluationDataset(Base):
@@ -162,7 +163,7 @@ class EvaluationDatasetItem(Base):
         ),
         CheckConstraint(
             "category IN ('RETRIEVAL', 'KNOWLEDGE_QA', 'TOOL', 'NO_ANSWER', 'APPROVAL', "
-            "'MULTI_STEP', 'FAILURE', 'INTERACTIVE')",
+            "'MULTI_STEP', 'FAILURE', 'INTERACTIVE', 'PREFIX_REGRESSION')",
             name="ck_evaluation_dataset_items_category",
         ),
         CheckConstraint("ordinal >= 0", name="ck_evaluation_dataset_items_ordinal_nonnegative"),

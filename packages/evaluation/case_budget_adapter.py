@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
 from packages.agent_runtime.models import AgentVersion
+from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
+from packages.agent_runtime.support_pilot_budget import (
+    bind_support_pilot_run,
+    record_support_pilot_receipt,
+)
 from packages.evaluation.case_budget_fence import lock_case_budget_dispatch
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
 from packages.evaluation.case_budget_pricing import (
@@ -18,8 +24,10 @@ from packages.evaluation.case_budget_pricing import (
     InteractiveCaseAttemptPriceSource,
 )
 from packages.evaluation.interactive_lifecycle import CaseExecutionIdentity
+from packages.evaluation.models import EvaluationExperimentRun
 from packages.model_gateway.contracts import ModelResponse
 from packages.model_gateway.egress import effective_provider_base_url
+from packages.model_gateway.pilot_budget_models import SupportPilotBudget
 from packages.model_gateway.run_budget_adapter import (
     ModelAttemptBudgetError,
     ModelAttemptBudgetReservation,
@@ -29,6 +37,8 @@ from packages.model_gateway.run_budget_adapter import (
 
 class CaseBudgetAttemptAdapter(RunBudgetAttemptAdapter):
     """Commit a fenced cross-Run hold before one synchronous provider attempt."""
+
+    supports_pilot_budget = True
 
     def __init__(
         self,
@@ -208,13 +218,52 @@ class CaseBudgetAttemptAdapter(RunBudgetAttemptAdapter):
             raise ModelAttemptBudgetError(
                 "CASE_BUDGET_PRICE_BINDING_INVALID", "The frozen case price binding differs."
             )
-        return {
+        attempt_limit = proof.request_evidence.max_attempts_per_episode
+        if attempt_limit is not None:
+            # The dispatch fence holds the case row across this count and the
+            # committed reservation. All turns and approval resumes share it.
+            attempts = await session.scalar(
+                select(func.count()).select_from(RunBudgetAttempt).where(
+                    RunBudgetAttempt.workspace_id == self._workspace_id,
+                    RunBudgetAttempt.case_id == self._identity.case_id,
+                )
+            )
+            if attempts >= attempt_limit:
+                raise ModelAttemptBudgetError(
+                    "CASE_BUDGET_ATTEMPT_LIMIT", "The case reached its model request limit."
+                )
+        pilot = await session.get(SupportPilotBudget, self._workspace_id)
+        if pilot is not None:
+            evaluation = await session.get(EvaluationExperimentRun, self._identity.run_id)
+            if evaluation is None or evaluation.workspace_id != self._workspace_id:
+                raise _frozen_binding_invalid()
+            if pilot.attestation_id != proof.identity or (
+                pilot.metered_basis is not None and pilot.metered_basis != proof.basis_identity
+            ):
+                raise ModelAttemptBudgetError(
+                    "SUPPORT_PILOT_PRICE_MISMATCH", "The pilot billing proof differs."
+                )
+            if evaluation.split == "DEV" and evaluation.purpose == "DEVELOPMENT":
+                stage = "DEV"
+            elif evaluation.split == "HOLDOUT" and evaluation.purpose == "RELEASE_GATE":
+                stage = "HOLDOUT"
+            else:
+                raise ModelAttemptBudgetError(
+                    "SUPPORT_PILOT_STAGE_UNSUPPORTED", "This evaluation has no funded pilot stage."
+                )
+            await bind_support_pilot_run(
+                session, workspace_id=self._workspace_id, run_id=self._run_id, stage=stage
+            )
+        evidence = {
             "case_attempt_identity": (
                 f"interactive-v1:turn-{self._turn_index}:round-{self._model_round}"
                 ":generate:profile-0:attempt-0"
             ),
             "basis_identity": quote.basis_identity,
         }
+        if pilot is not None:
+            evidence["pilot_attestation_id"] = proof.identity
+        return evidence
 
     async def mark_unknown_outcome(self, reservation: ModelAttemptBudgetReservation) -> None:
         try:
@@ -275,6 +324,18 @@ class CaseBudgetAttemptAdapter(RunBudgetAttemptAdapter):
                     cost_amount=cost.amount if cost else None,
                     cost_currency=cost.currency if cost else None,
                 )
+                bounds = self._attestation.request_evidence
+                unconfirmed = await record_support_pilot_receipt(
+                    session, reservation, response,
+                    max_input_tokens=bounds.max_billable_input_tokens,
+                    max_output_tokens=bounds.max_billable_output_tokens,
+                )
+        if unconfirmed:
+            await self.mark_unknown_outcome(reservation)
+            raise ModelAttemptBudgetError(
+                "CASE_BUDGET_ATTEMPT_RECONCILIATION_REQUIRED",
+                "The pilot provider response has no usable receipt.",
+            )
 
 
 def _frozen_binding_invalid() -> ModelAttemptBudgetError:

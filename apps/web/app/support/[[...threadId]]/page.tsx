@@ -26,7 +26,7 @@ export default function SupportWorkbenchPage() {
       {(context) => (
         <div className="app-pane-stack">
           <ContextPane artifacts={context.artifacts} />
-          <ActivityPane turns={context.turns} />
+          <ActivityPane turns={context.turns} agentId={context.thread?.agent_id} />
           <HandoffPane threadId={context.threadId} artifacts={context.artifacts} />
         </div>
       )}

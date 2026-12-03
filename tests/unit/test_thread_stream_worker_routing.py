@@ -16,6 +16,7 @@ _THREAD_ID = UUID("00000000-0000-0000-0000-000000000020")
 _TURN_ID = UUID("00000000-0000-0000-0000-000000000030")
 _VERSION_ID = UUID("00000000-0000-0000-0000-000000000040")
 _RUN_ID = UUID("00000000-0000-0000-0000-000000000050")
+_PREPARED_VERSION_ID = UUID("00000000-0000-0000-0000-000000000060")
 _REQUEST_ID = "thread-stream-request"
 
 
@@ -66,10 +67,11 @@ class _ThreadService:
         return self.prepared_run
 
 
-def _prepared(*, dispatchable: bool) -> PreparedTurnRun:
+def _prepared(*, dispatchable: bool, agent_version_id: UUID = _VERSION_ID) -> PreparedTurnRun:
     run = (
         SimpleNamespace(
             id=_RUN_ID,
+            agent_version_id=agent_version_id,
             status="RUNNING",
             execution_owner=None,
         )
@@ -177,7 +179,7 @@ async def test_stream_turn_runs_locally_when_worker_gate_is_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = _Queue()
-    prepared = _prepared(dispatchable=True)
+    prepared = _prepared(dispatchable=True, agent_version_id=_PREPARED_VERSION_ID)
 
     _, _, run_service = await _stream_turn(
         monkeypatch,
@@ -191,7 +193,7 @@ async def test_stream_turn_runs_locally_when_worker_gate_is_disabled(
     assert run_service.streamed == [
         {
             "context": _context(),
-            "agent_version_id": _VERSION_ID,
+            "agent_version_id": _PREPARED_VERSION_ID,
             "input_text": "hello",
             "prepared_run": prepared.run,
             "graceful_disconnect": True,

@@ -114,6 +114,8 @@ async def create_interactive_driver_experiment(
     *,
     assertions: Mapping[str, object] | None = None,
     items: list[dict[str, object]] | None = None,
+    split: str = "DEV",
+    purpose: str = "DEVELOPMENT",
 ) -> InteractiveExperimentSetup:
     """Create one frozen interactive dataset and an unclaimed queued run."""
 
@@ -140,8 +142,8 @@ async def create_interactive_driver_experiment(
             name=f"AE-6b interactive driver {uuid4().hex}",
             description=None,
             dataset_version_id=dataset_version.id,
-            split="DEV",
-            purpose="DEVELOPMENT",
+            split=split,
+            purpose=purpose,
             repetitions=1,
         )
         require_interactive_protocol(experiment.evaluator_manifest)

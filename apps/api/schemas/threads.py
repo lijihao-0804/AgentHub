@@ -93,6 +93,7 @@ class ThreadTurnDetailResponse(ThreadTurnResponse):
 
     # Workspace viewers may read turn metadata while the prompt stays redacted.
     user_input: str | None
+    agent_version_id: UUID | None = None
     status: str | None = None
     final_output: str | None = None
     failure_code: str | None = None

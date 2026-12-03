@@ -172,6 +172,26 @@ def _message_payload(message: ModelMessage) -> dict[str, Any]:
     return payload
 
 
+def openai_compatible_model_input(request: ModelRequest) -> dict[str, Any]:
+    """Project the messages and local function declarations sent to the provider."""
+    payload: dict[str, Any] = {
+        "messages": [_message_payload(message) for message in request.messages]
+    }
+    if request.tools:
+        payload["tools"] = [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": _canonicalize_json(tool.parameters),
+                },
+            }
+            for tool in request.tools
+        ]
+    return payload
+
+
 _EPHEMERAL_CACHE_CONTROL = {"type": "ephemeral"}
 
 
@@ -241,7 +261,7 @@ def _request_payload(
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "model": _provider_model(credential, profile.model),
-        "messages": [_message_payload(message) for message in request.messages],
+        **openai_compatible_model_input(request),
         "temperature": float(profile.temperature),
         "max_tokens": profile.max_tokens,
         "timeout": float(profile.timeout_seconds),
@@ -259,18 +279,6 @@ def _request_payload(
         payload["stream_options"] = {"include_usage": True}
     if credential.base_url:
         payload["api_base"] = credential.base_url
-    if request.tools:
-        payload["tools"] = [
-            {
-                "type": "function",
-                "function": {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": _canonicalize_json(tool.parameters),
-                },
-            }
-            for tool in request.tools
-        ]
     if _explicit_prompt_cache_enabled(profile):
         _apply_explicit_cache_breakpoints(payload["messages"], payload.get("tools"))
     if request.response_schema is not None:
@@ -426,6 +434,7 @@ def _normalize_response(
     )
     raw_usage = _value(response, "usage")
     usage = _normalize_usage(raw_usage)
+    response_id = _value(response, "id")
     return ModelResponse(
         content=_value(message, "content", "") or _value(message, "refusal", "") or "",
         provider=provider,
@@ -434,6 +443,7 @@ def _normalize_response(
         finish_reason=_value(choice, "finish_reason"),
         usage=usage,
         cost_estimate=_normalize_cost(response) if raw_usage is None or usage is not None else None,
+        provider_response_id=response_id if isinstance(response_id, str) else None,
     )
 
 

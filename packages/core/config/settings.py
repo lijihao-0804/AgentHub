@@ -142,6 +142,9 @@ class Settings(BaseSettings):
     # A tool result goes straight into a model's context, so this bounds what a
     # remote server can spend of a run's context budget in one answer.
     mcp_tool_result_max_bytes: int = Field(default=1_048_576, ge=1_024, le=8_388_608)
+    # Deployment-owned binding for signing workspace context for literature-mcp.
+    mcp_context_trusted_connection_id: UUID | None = None
+    mcp_context_trusted_endpoint_url: str | None = None
     langfuse_enabled: bool = False
     request_id_header: str = "X-Request-ID"
     ready_timeout_ms: int = Field(default=500, ge=50, le=10_000)

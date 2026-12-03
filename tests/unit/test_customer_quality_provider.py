@@ -208,11 +208,14 @@ def _payload(max_tokens: int = 2_048) -> dict[str, object]:
 
 
 def _profile():
+    from packages.model_gateway.contracts import ModelCapabilities
+
     return SimpleNamespace(
         model=MODEL,
         temperature=0,
         max_tokens=2_048,
         timeout_seconds=30,
+        capabilities=ModelCapabilities(),
     )
 
 

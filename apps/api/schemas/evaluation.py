@@ -64,6 +64,8 @@ class EvaluationDatasetVersionFromRunRequest(BaseModel):
     category: str
     expected: dict[str, Any]
     tags: list[str] = Field(default_factory=list)
+    cutoff_step_index: int | None = Field(default=None, ge=0)
+    available_actions: list[str] | None = None
 
 
 class EvaluationDatasetVersionResponse(BaseModel):

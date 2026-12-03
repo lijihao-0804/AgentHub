@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation.case_budget_pricing import (
@@ -21,6 +21,7 @@ from packages.evaluation.case_budget_pricing import (
     FrozenProviderRoute,
     RequestAdmissibilityEvidence,
 )
+from packages.model_gateway.adapters.litellm.adapter import openai_compatible_model_input
 from packages.model_gateway.contracts import (
     PROVIDER_EGRESS_POLICY_VERSION,
     AliyunDeepSeekRequestMode,
@@ -50,18 +51,38 @@ class _Contract(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)
     ]
     valid_until: AwareDatetime
-    billing_terms: Literal["text_tokens_only_including_failed_requests_v1"]
+    billing_terms: Literal[
+        "text_tokens_only_including_failed_requests_v1",
+        "local_function_tokens_only_including_failed_requests_v1",
+    ]
     request_mode: AliyunDeepSeekRequestMode
     max_billable_input_tokens: _TOKEN_BOUND
     max_billable_output_tokens: _TOKEN_BOUND
-    input_bound: Literal["utf8_bytes_plus_attested_framing_v1"]
+    input_bound: Literal[
+        "utf8_bytes_plus_attested_framing_v1",
+        "openai_function_json_bytes_plus_attested_framing_v1",
+    ]
     tokens_per_utf8_byte: _TOKEN_BOUND
     tokens_per_message: _OVERHEAD
     tokens_per_request: _OVERHEAD
+    max_attempts_per_episode: _TOKEN_BOUND | None = None
 
     @property
     def identity(self) -> str:
-        return canonical_json_hash(self.model_dump(mode="json"))
+        excluded = {"max_attempts_per_episode"} if self.max_attempts_per_episode is None else set()
+        return canonical_json_hash(self.model_dump(mode="json", exclude=excluded))
+
+    @property
+    def supports_local_function_tools(self) -> bool:
+        return self.billing_terms == "local_function_tokens_only_including_failed_requests_v1"
+
+    @model_validator(mode="after")
+    def match_billing_bound(self) -> _Contract:
+        if self.supports_local_function_tools != (
+            self.input_bound == "openai_function_json_bytes_plus_attested_framing_v1"
+        ):
+            raise ValueError("The billing terms and input bound must describe the same envelope.")
+        return self
 
     def attestation(self) -> BillingAttestation:
         if not self.base_url.startswith("https://"):
@@ -88,6 +109,8 @@ class _Contract(BaseModel):
                 SUPPORTED_FEE_COVERAGE,
                 self.request_mode,
                 self.identity,
+                supports_local_function_tools=self.supports_local_function_tools,
+                max_attempts_per_episode=self.max_attempts_per_episode,
             ),
             valid_until=self.valid_until,
         )
@@ -106,16 +129,26 @@ class _InputBound:
             max_billable_input_tokens != self.contract.max_billable_input_tokens
             or request.request_mode != self.contract.request_mode
             or not request.messages
-            or request.tools
             or request.response_schema is not None
             or request.retry_policy.max_attempts != 1
-            or request.required_capabilities.required
         ):
             return False
         bound = (
             self.contract.tokens_per_request
             + len(request.messages) * self.contract.tokens_per_message
         )
+        if self.contract.supports_local_function_tools:
+            if request.required_capabilities.required - {"tool_calling"} or any(
+                tool.name not in {"query_customer", "create_ticket"} for tool in request.tools
+            ):
+                return False
+            payload = json.dumps(
+                openai_compatible_model_input(request), ensure_ascii=True, allow_nan=False
+            )
+            bound += len(payload.encode("utf-8")) * self.contract.tokens_per_utf8_byte
+            return bound <= max_billable_input_tokens
+        if request.tools or request.required_capabilities.required:
+            return False
         for message in request.messages:
             if (
                 message.role not in {"user", "system", "assistant"}

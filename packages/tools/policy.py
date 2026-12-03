@@ -21,6 +21,7 @@ class ToolPolicyDecision(StrEnum):
 class ToolPolicy:
     @staticmethod
     def requires_human(definition: ToolDefinition) -> bool:
+        """High-risk tools and remote MCP WRITE tools always require human review."""
         return definition.risk_level is ToolRisk.HIGH or (
             definition.source_kind is ToolSourceKind.MCP and definition.effect is ToolEffect.WRITE
         )

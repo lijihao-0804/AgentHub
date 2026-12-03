@@ -97,7 +97,10 @@ class _CountingDriver:
         )
 
 
-async def _release_run(session: AsyncSession, base: dict[str, object], case_keys=("holdout",)):
+async def _release_run(
+    session: AsyncSession, base: dict[str, object], case_keys=("holdout",),
+    *, published_candidate: AgentVersion | None = None,
+):
     context = _manager_context(base)
     dataset = await EvaluationDatasetService().create_dataset(
         session, context=context, name=f"m7ef-{uuid4().hex}"
@@ -124,21 +127,23 @@ async def _release_run(session: AsyncSession, base: dict[str, object], case_keys
     )
     before = base["version"]
     assert isinstance(before, AgentVersion)
-    candidate_spec = {
-        **before.resolved_spec,
-        "prompt": {**before.resolved_spec["prompt"], "prompt_version": 2},
-    }
-    candidate = AgentVersion(
-        workspace_id=before.workspace_id,
-        agent_id=before.agent_id,
-        version_number=before.version_number + 1,
-        spec_schema_version=before.spec_schema_version,
-        resolved_spec=candidate_spec,
-        resolved_spec_hash=canonical_json_hash(candidate_spec),
-        created_by=before.created_by,
-    )
-    session.add(candidate)
-    await session.flush()
+    candidate = published_candidate
+    if candidate is None:
+        candidate_spec = {
+            **before.resolved_spec,
+            "prompt": {**before.resolved_spec["prompt"], "prompt_version": 2},
+        }
+        candidate = AgentVersion(
+            workspace_id=before.workspace_id,
+            agent_id=before.agent_id,
+            version_number=before.version_number + 1,
+            spec_schema_version=before.spec_schema_version,
+            resolved_spec=candidate_spec,
+            resolved_spec_hash=canonical_json_hash(candidate_spec),
+            created_by=before.created_by,
+        )
+        session.add(candidate)
+        await session.flush()
     baseline_variant = await experiment_service.add_variant(
         session,
         context=context,

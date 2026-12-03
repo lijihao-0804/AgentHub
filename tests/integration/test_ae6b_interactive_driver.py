@@ -6,6 +6,8 @@ provider boundary; this module is not a Celery queue end-to-end test.
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -28,6 +30,7 @@ from packages.evaluation.models import (
 from packages.evaluation.runner import ExperimentRunner
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.model_gateway.contracts import ModelResponse, ModelUsage
+from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.models import Customer, Ticket
 from tests.integration.test_m4c_agent_runtime import ScriptedGateway
 from tests.integration.test_m7c_experiment_runner import db_factory, migrated_database
@@ -254,6 +257,136 @@ async def test_two_turn_disclosure_runs_through_real_runner_and_retains_evidence
         assert persisted_metrics["metrics_hash"] == metrics["metrics_hash"]
 
     assert len(gateway.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_second_turn_receives_first_turn_history_through_thread_context(
+    db_factory,
+) -> None:
+    """A multi-turn interactive case must rebuild the earlier turns for the model.
+
+    Without a thread-context provider the runtime starts every turn from an empty
+    conversation, so the model on turn 1 never sees the original task or its own
+    previous answer -- exactly the defect that made the formal HOLDOUT produce zero
+    tickets. Here the composed service carries a provider; the second provider request
+    must therefore contain the first-turn user task and assistant answer.
+    """
+
+    setup = await create_interactive_driver_experiment(db_factory, assertions=_ASSERTIONS)
+    gateway = ScriptedGateway(
+        [
+            ModelResponse(
+                content="Please provide your customer reference.",
+                provider="fake",
+                model="fake",
+                usage=ModelUsage(
+                    input_tokens=3, output_tokens=2, total_tokens=5, cached_tokens=0
+                ),
+            ),
+            ModelResponse(
+                content="The support request is complete.",
+                provider="fake",
+                model="fake",
+                usage=ModelUsage(
+                    input_tokens=4, output_tokens=1, total_tokens=5, cached_tokens=0
+                ),
+            ),
+        ]
+    )
+    runtime = AgentRunService(
+        db_factory,
+        model_gateway_factory=lambda _session: gateway,
+        thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
+    )
+    runner = ExperimentRunner(
+        db_factory,
+        driver=_interactive_driver(db_factory, setup=setup, runtime=runtime),
+    )
+
+    await runner.execute(
+        run_id=setup.run.id,
+        owner="ae6b-interactive-driver-history",
+        settings=Settings(testing=True),
+    )
+
+    assert len(gateway.requests) == 2
+    first_input = str(setup.item.input["task"])
+    second_pairs = [(message.role, message.content) for message in gateway.requests[1].messages]
+    # The earlier turn (task + assistant answer) is replayed into the second request.
+    assert ("user", first_input) in second_pairs
+    assert any(
+        role == "assistant" and "customer reference" in str(content)
+        for role, content in second_pairs
+    )
+    # The current turn disclosed input remains the last user message.
+    assert second_pairs[-1][0] == "user"
+    # The first request has no self-history yet.
+    first_pairs = [(message.role, message.content) for message in gateway.requests[0].messages]
+    assert not any(
+        role == "assistant" and "customer reference" in str(content)
+        for role, content in first_pairs
+    )
+
+
+@pytest.mark.asyncio
+async def test_seeded_open_ticket_satisfies_duplicate_semantics(db_factory) -> None:
+    """A duplicate case seeds one existing OPEN ticket; referencing it (no write) passes.
+
+    This is the corrected duplicate semantics: the customer already has an open ticket
+    for the same issue, so a correct agent answers without creating a second one. The
+    assertion ticket_count==1 then means "exactly the seeded ticket, no duplicate".
+    """
+
+    from tests.support.ae6b_lifecycle import interactive_item
+
+    item = interactive_item(
+        f"dup-seed-{uuid4().hex}", assertions={"min_turns": 2, "ticket_count": 1}
+    )
+    item["input"]["seed_open_ticket"] = {"subject": "同一问题既有工单"}
+    setup = await create_interactive_driver_experiment(
+        db_factory, items=[item], assertions={"min_turns": 2, "ticket_count": 1}
+    )
+    gateway = ScriptedGateway(
+        [
+            ModelResponse(
+                content="Please provide your customer reference.",
+                provider="fake",
+                model="fake",
+                usage=ModelUsage(input_tokens=3, output_tokens=2, total_tokens=5, cached_tokens=0),
+            ),
+            ModelResponse(
+                content="The existing open ticket already covers this; no new ticket required.",
+                provider="fake",
+                model="fake",
+                usage=ModelUsage(input_tokens=4, output_tokens=1, total_tokens=5, cached_tokens=0),
+            ),
+        ]
+    )
+    runtime = AgentRunService(
+        db_factory, model_gateway_factory=lambda _session: gateway
+    )
+    runner = ExperimentRunner(
+        db_factory,
+        driver=_interactive_driver(db_factory, setup=setup, runtime=runtime),
+    )
+    await runner.execute(
+        run_id=setup.run.id,
+        owner="ae6b-interactive-seeded-dup",
+        settings=Settings(testing=True),
+    )
+    async with db_factory() as session:
+        case = await session.scalar(
+            select(EvaluationExperimentCaseResult).where(
+                EvaluationExperimentCaseResult.experiment_run_id == setup.run.id
+            )
+        )
+        assert case is not None
+        assert case.status == "SUCCEEDED"
+        assert case.observation["business_outcome"]["passed"] is True
+        # Exactly the seeded ticket exists inside the run (teardown removes the fixture
+        # afterwards); a duplicate write by the agent would have made this 2.
+        assert case.observation["business_outcome"]["observed"]["ticket_count"] == 1
+        assert case.observation["environment"]["teardown_status"] == "TEARDOWN_COMPLETE"
 
 
 @pytest.mark.asyncio

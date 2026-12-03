@@ -28,7 +28,7 @@ const UserGlyph = (
 /** Topbar identity menu: who is signed in, and how to sign out. */
 export default function UserMenu() {
   const { t } = useI18n();
-  const { userId, signOut } = useFrontendSession();
+  const { userId, signOut, signOutError } = useFrontendSession();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -55,10 +55,15 @@ export default function UserMenu() {
 
   async function handleSignOut() {
     setSigningOut(true);
-    await signOut();
-    setOpen(false);
-    setSigningOut(false);
-    router.push("/login");
+    try {
+      await signOut();
+      setOpen(false);
+      router.push("/login");
+    } catch {
+      // Keep the menu open so the user sees signOutError and can retry.
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   return (
@@ -99,6 +104,11 @@ export default function UserMenu() {
           >
             {signingOut ? t("common.loading") : t("user.signOut")}
           </button>
+          {signOutError && (
+            <p className="ws-menu-error" role="alert">
+              {signOutError.message}
+            </p>
+          )}
         </div>
       )}
     </div>

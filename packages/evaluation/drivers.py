@@ -138,6 +138,15 @@ class DeterministicEvaluationDriver:
             observation["steps"] = list(item.expected.get("steps", []))
             if "terminal_status" in item.expected:
                 observation["terminal_status"] = item.expected["terminal_status"]
+        elif category == "PREFIX_REGRESSION":
+            acceptable = list(item.expected.get("acceptable_actions", []))
+            observation["proposed_action"] = acceptable[0] if acceptable else None
+            observation["proposed_actions"] = acceptable[:1]
+            if "decision_category" in item.expected:
+                observation["decision_category"] = item.expected["decision_category"]
+            if "required_evidence" in item.expected:
+                observation["evidence_refs"] = list(item.expected["required_evidence"])
+            observation["decision_parse_status"] = "PARSED"
         elif category == "FAILURE":
             expected_status = item.expected.get("status")
             expected_failure_code = item.expected.get("failure_code")

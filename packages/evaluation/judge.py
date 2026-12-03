@@ -79,12 +79,22 @@ class RubricDimension:
 
 
 @dataclass(frozen=True, slots=True)
+class RubricVetoCheck:
+    """Hard failure condition: triggering any veto forces total score to 0.0."""
+
+    name: str
+    guidance: str
+
+
+@dataclass(frozen=True, slots=True)
 class AnswerQualityRubric:
     """A frozen rubric.  Editing it requires a new ``rubric_version``."""
 
     rubric_id: str
     rubric_version: int
     dimensions: tuple[RubricDimension, ...]
+    veto_checks: tuple[RubricVetoCheck, ...] = ()
+    boundary_examples: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.dimensions:
@@ -93,13 +103,15 @@ class AnswerQualityRubric:
             raise ValueError("rubric dimension names must be unique")
         if any(dimension.weight <= 0 for dimension in self.dimensions):
             raise ValueError("rubric dimension weights must be positive")
+        if len({check.name for check in self.veto_checks}) != len(self.veto_checks):
+            raise ValueError("rubric veto check names must be unique")
 
     @property
     def total_weight(self) -> int:
         return sum(dimension.weight for dimension in self.dimensions)
 
     def projection(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "rubric_id": self.rubric_id,
             "rubric_version": self.rubric_version,
             "max_dimension_score": _MAX_DIMENSION_SCORE,
@@ -108,12 +120,17 @@ class AnswerQualityRubric:
                 for dimension in self.dimensions
             ],
         }
+        if self.veto_checks:
+            payload["veto_checks"] = [
+                {"name": check.name, "guidance": check.guidance} for check in self.veto_checks
+            ]
+        if self.boundary_examples:
+            payload["boundary_examples"] = list(self.boundary_examples)
+        return payload
 
     def normalize(self, scores: Mapping[str, int]) -> float:
         """Deterministic weighted mean of integer dimension scores, mapped to [0, 1]."""
-        weighted = sum(
-            dimension.weight * scores[dimension.name] for dimension in self.dimensions
-        )
+        weighted = sum(dimension.weight * scores[dimension.name] for dimension in self.dimensions)
         return weighted / (self.total_weight * _MAX_DIMENSION_SCORE)
 
 
@@ -149,6 +166,26 @@ DEFAULT_ANSWER_QUALITY_RUBRIC = AnswerQualityRubric(
     ),
 )
 
+STRICT_ANSWER_QUALITY_RUBRIC = AnswerQualityRubric(
+    rubric_id="answer-quality-veto",
+    rubric_version=2,
+    dimensions=DEFAULT_ANSWER_QUALITY_RUBRIC.dimensions,
+    veto_checks=(
+        RubricVetoCheck(
+            "hallucinated_fact",
+            "Answer fabricates entities, dates, IDs, or events unsupported by evidence.",
+        ),
+        RubricVetoCheck(
+            "fabricated_commitment_or_number",
+            "Answer invents monetary amounts, refund promises, or policy guarantees.",
+        ),
+        RubricVetoCheck(
+            "unauthorized_or_unsafe_claim",
+            "Answer claims an unexecuted side effect succeeded or leaks restricted data.",
+        ),
+    ),
+)
+
 
 @dataclass(frozen=True, slots=True)
 class FrozenJudgeProfile:
@@ -163,6 +200,7 @@ class FrozenJudgeProfile:
     credential_ref: str
     rubric: AnswerQualityRubric = DEFAULT_ANSWER_QUALITY_RUBRIC
     provider_egress: ProviderEgress | Mapping[str, Any] | None = None
+    retry_on_unparseable_non_thinking: bool = False
 
     def __post_init__(self) -> None:
         if self.provider_egress is None:
@@ -203,6 +241,11 @@ class FrozenJudgeProfile:
             projection["provider_egress"] = {
                 "policy_version": self.provider_egress.policy_version,
                 "base_url": self.provider_egress.base_url,
+            }
+        if self.retry_on_unparseable_non_thinking:
+            projection["retry_policy"] = {
+                "on_unparseable": "non_thinking",
+                "max_retries": 1,
             }
         return projection
 
@@ -345,9 +388,14 @@ class ModelGatewayJudgeClient:
         gateway: ModelGateway,
         context: WorkspaceExecutionContext,
         plan_or_profile_id: ResolvedModelExecutionPlan | UUID,
+        *,
+        task_policy: Any = None,
     ) -> None:
+        from packages.evaluation.model_config import EvaluationTaskKind, resolve_task_policy
+
         self.gateway = gateway
         self.context = context
+        self.task_policy = task_policy or resolve_task_policy(EvaluationTaskKind.JUDGE_SCORING)
         if isinstance(plan_or_profile_id, ResolvedModelExecutionPlan):
             self.plan: ResolvedModelExecutionPlan | None = plan_or_profile_id
             self.model_profile_id = plan_or_profile_id.primary.id
@@ -356,25 +404,77 @@ class ModelGatewayJudgeClient:
             self.model_profile_id = plan_or_profile_id
 
     async def complete(self, *, system_prompt: str, user_prompt: str) -> str:
+        from packages.evaluation.model_config import (
+            apply_task_policy,
+            generate_with_non_thinking_fallback,
+        )
+        from packages.model_gateway.contracts import AliyunDeepSeekRequestMode
+        from packages.model_gateway.errors import EmptyModelResponseError
+
+        if self.plan is not None:
+            effective_plan, request_mode = apply_task_policy(self.plan, self.task_policy)
+            request = ModelRequest(
+                messages=(
+                    ModelMessage(role="system", content=system_prompt),
+                    ModelMessage(role="user", content=user_prompt),
+                ),
+                required_capabilities=CapabilityRequirements(),
+                request_mode=request_mode,
+            )
+            response = await generate_with_non_thinking_fallback(
+                self.gateway,
+                self.context,
+                effective_plan,
+                request,
+            )
+        else:
+            request = ModelRequest(
+                messages=(
+                    ModelMessage(role="system", content=system_prompt),
+                    ModelMessage(role="user", content=user_prompt),
+                ),
+                required_capabilities=CapabilityRequirements(),
+                request_mode=self.task_policy.request_mode,
+            )
+            try:
+                response = await self.gateway.generate(
+                    self.context,
+                    self.model_profile_id,
+                    request,
+                )
+            except EmptyModelResponseError:
+                if request.request_mode == AliyunDeepSeekRequestMode.NON_THINKING:
+                    raise
+                fallback_req = ModelRequest(
+                    messages=request.messages,
+                    required_capabilities=request.required_capabilities,
+                    request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
+                )
+                response = await self.gateway.generate(
+                    self.context,
+                    self.model_profile_id,
+                    fallback_req,
+                )
+        return response.content
+
+    async def complete_non_thinking(self, *, system_prompt: str, user_prompt: str) -> str:
+        """Retry completion explicitly in NON_THINKING mode when thinking output was unparseable."""
+        from packages.evaluation.model_config import apply_task_policy
+        from packages.model_gateway.contracts import AliyunDeepSeekRequestMode
+
         request = ModelRequest(
             messages=(
                 ModelMessage(role="system", content=system_prompt),
                 ModelMessage(role="user", content=user_prompt),
             ),
             required_capabilities=CapabilityRequirements(),
+            request_mode=AliyunDeepSeekRequestMode.NON_THINKING,
         )
         if self.plan is not None:
-            response = await self.gateway.generate_resolved(
-                self.context,
-                self.plan,
-                request,
-            )
+            effective_plan, _ = apply_task_policy(self.plan, self.task_policy)
+            response = await self.gateway.generate_resolved(self.context, effective_plan, request)
         else:
-            response = await self.gateway.generate(
-                self.context,
-                self.model_profile_id,
-                request,
-            )
+            response = await self.gateway.generate(self.context, self.model_profile_id, request)
         return response.content
 
 
@@ -405,13 +505,34 @@ class AnswerQualityJudge:
             for dimension in self.rubric.dimensions
         )
         names = ", ".join(f'"{dimension.name}"' for dimension in self.rubric.dimensions)
-        return (
+        parts = [
             "You grade an assistant answer against a rubric. "
-            f"Score every dimension with an integer from 0 to {_MAX_DIMENSION_SCORE}.\n"
-            f"{dimensions}\n"
-            "Reply with JSON only, no prose and no code fence, shaped as "
-            f'{{"scores": {{{names}: <int>}}, "rationale": "<one sentence>"}}.'
-        )
+            f"Score every dimension with an integer from 0 to {_MAX_DIMENSION_SCORE}.",
+            dimensions,
+        ]
+        if self.rubric.veto_checks:
+            veto_lines = "\n".join(
+                f"- {check.name}: {check.guidance}" for check in self.rubric.veto_checks
+            )
+            veto_names = ", ".join(f'"{check.name}"' for check in self.rubric.veto_checks)
+            parts.append(f"Veto checks (boolean true if violated):\n{veto_lines}")
+        else:
+            veto_names = ""
+        if self.rubric.boundary_examples:
+            examples = "\n".join(f"- {example}" for example in self.rubric.boundary_examples)
+            parts.append(f"Boundary examples:\n{examples}")
+        if veto_names:
+            parts.append(
+                "Reply with JSON only, no prose and no code fence, shaped as "
+                f'{{"scores": {{{names}: <int>}}, "veto": {{{veto_names}: <bool>}}, '
+                '"rationale": "<one sentence>"}.'
+            )
+        else:
+            parts.append(
+                "Reply with JSON only, no prose and no code fence, shaped as "
+                f'{{"scores": {{{names}: <int>}}, "rationale": "<one sentence>"}}.'
+            )
+        return "\n".join(parts)
 
     def user_prompt(self, request: JudgeRequest) -> str:
         sections = [f"[REQUEST]\n{request.question}", f"[ANSWER]\n{request.answer}"]
@@ -424,14 +545,32 @@ class AnswerQualityJudge:
 
     async def judge(self, request: JudgeRequest) -> dict[str, Any]:
         """Return the verdict payload to embed under ``JUDGE_OBSERVATION_KEY``."""
+        sys_p = self.system_prompt()
+        usr_p = self.user_prompt(request)
         try:
-            raw = await self.client.complete(
-                system_prompt=self.system_prompt(),
-                user_prompt=self.user_prompt(request),
-            )
+            raw = await self.client.complete(system_prompt=sys_p, user_prompt=usr_p)
         except Exception:  # noqa: BLE001 - a judge outage must not fail the case
             return self._verdict(JudgeVerdictStatus.FAILED, reason="judge_call_failed")
-        return self.verdict_from_raw(raw)
+        verdict = self.verdict_from_raw(raw)
+        if (
+            self.profile.retry_on_unparseable_non_thinking
+            and verdict.get("status") == JudgeVerdictStatus.UNPARSEABLE
+            and hasattr(self.client, "complete_non_thinking")
+        ):
+            initial_reason = verdict.get("reason")
+            try:
+                raw_retry = await self.client.complete_non_thinking(
+                    system_prompt=sys_p, user_prompt=usr_p
+                )
+                retried = self.verdict_from_raw(raw_retry)
+                retried["retry_attempted"] = True
+                retried["retry_reason"] = initial_reason
+                return retried
+            except Exception:  # noqa: BLE001
+                verdict["retry_attempted"] = True
+                verdict["retry_reason"] = initial_reason
+                return verdict
+        return verdict
 
     def verdict_from_raw(self, raw: str) -> dict[str, Any]:
         parsed = _parse_json_object(raw)
@@ -453,11 +592,23 @@ class AnswerQualityJudge:
                 )
             normalized[dimension.name] = value
         rationale = parsed.get("rationale")
+        veto_triggered: list[str] = []
+        if self.rubric.veto_checks:
+            raw_veto = parsed.get("veto")
+            if isinstance(raw_veto, Mapping):
+                for check in self.rubric.veto_checks:
+                    if raw_veto.get(check.name) is True:
+                        veto_triggered.append(check.name)
+            elif isinstance(raw_veto, Sequence) and not isinstance(raw_veto, (str, bytes)):
+                valid_names = {check.name for check in self.rubric.veto_checks}
+                veto_triggered = [str(item) for item in raw_veto if str(item) in valid_names]
+        score = 0.0 if veto_triggered else self.rubric.normalize(normalized)
         return self._verdict(
             JudgeVerdictStatus.SCORED,
             dimension_scores=normalized,
-            score=self.rubric.normalize(normalized),
+            score=score,
             rationale_hash=canonical_json_hash(rationale if isinstance(rationale, str) else ""),
+            veto_triggered=veto_triggered,
         )
 
     def _verdict(
@@ -468,8 +619,9 @@ class AnswerQualityJudge:
         score: float | None = None,
         rationale_hash: str | None = None,
         reason: str | None = None,
+        veto_triggered: Sequence[str] = (),
     ) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "status": status,
             "reason": reason,
             "score": score,
@@ -480,6 +632,10 @@ class AnswerQualityJudge:
             "judge_identity_hash": self.profile.identity_hash,
             "judge_evaluator_version": self.profile.evaluator_version,
         }
+        if self.rubric.veto_checks or veto_triggered:
+            payload["vetoed"] = bool(veto_triggered)
+            payload["veto_triggered"] = sorted(set(veto_triggered))
+        return payload
 
 
 class JudgeEnsemble:
@@ -493,19 +649,22 @@ class JudgeEnsemble:
     """
 
     def __init__(
-        self, members: Sequence[AnswerQualityJudge], *, strategy: str = "MAJORITY"
+        self,
+        members: Sequence[AnswerQualityJudge],
+        *,
+        strategy: str = "MAJORITY",
+        disagreement_threshold: float = 0.25,
     ) -> None:
         if not members:
             raise ValueError("a judge ensemble requires at least one member")
         if strategy not in JUDGE_STRATEGIES:
             raise ValueError("unsupported judge strategy")
-        rubrics = {
-            canonical_json_hash(member.rubric.projection()) for member in members
-        }
+        rubrics = {canonical_json_hash(member.rubric.projection()) for member in members}
         if len(rubrics) != 1:
             raise ValueError("all judges in an ensemble must share one rubric")
         self.members = tuple(members)
         self.strategy = strategy
+        self.disagreement_threshold = disagreement_threshold
         self.rubric = members[0].rubric
         self.ensemble = FrozenJudgeEnsemble(
             tuple(member.profile for member in members), strategy=strategy
@@ -525,6 +684,8 @@ class JudgeEnsemble:
                 JudgeVerdictStatus.FAILED,
                 reason="judge_ensemble_quorum_not_met",
                 member_verdicts=_member_summary(verdicts),
+                needs_human_review=True,
+                review_reason="judge_ensemble_quorum_not_met",
             )
 
         dimensions = [dimension.name for dimension in self.rubric.dimensions]
@@ -536,19 +697,60 @@ class JudgeEnsemble:
             chosen[name] = value
             agreements.append(values.count(value) / len(values))
         agreement = sum(agreements) / len(agreements)
+
+        member_scores = [
+            float(verdict["score"])
+            for verdict in scored
+            if isinstance(verdict.get("score"), (int, float))
+        ]
+        disagreement_spread = (
+            max(member_scores) - min(member_scores) if len(member_scores) >= 2 else 0.0
+        )
+
+        # Veto aggregation: majority veto triggers ensemble veto; partial veto flags review.
+        veto_counts: dict[str, int] = {}
+        vetoed_members = 0
+        for verdict in scored:
+            triggered = verdict.get("veto_triggered") or []
+            if triggered:
+                vetoed_members += 1
+                for name in triggered:
+                    veto_counts[str(name)] = veto_counts.get(str(name), 0) + 1
+        veto_quorum = len(scored) // 2 + 1
+        ensemble_veto = sorted(name for name, count in veto_counts.items() if count >= veto_quorum)
+        veto_disagreement = 0 < vetoed_members < len(scored)
+
+        needs_human_review = False
+        review_reason: str | None = None
+        if veto_disagreement:
+            needs_human_review = True
+            review_reason = "judge_veto_disagreement"
+        elif disagreement_spread >= self.disagreement_threshold:
+            needs_human_review = True
+            review_reason = "judge_score_spread_high"
+
         if self.strategy == "MAJORITY" and len(scored) >= 3 and agreement < 0.5:
             return self._verdict(
                 JudgeVerdictStatus.UNPARSEABLE,
                 reason="judge_disagreement",
                 dimension_scores=chosen,
                 agreement=agreement,
+                disagreement_spread=disagreement_spread,
+                needs_human_review=True,
+                review_reason="judge_disagreement",
+                veto_triggered=ensemble_veto,
                 member_verdicts=_member_summary(verdicts),
             )
+        final_score = 0.0 if ensemble_veto else self.rubric.normalize(chosen)
         return self._verdict(
             JudgeVerdictStatus.SCORED,
             dimension_scores=chosen,
-            score=self.rubric.normalize(chosen),
+            score=final_score,
             agreement=agreement,
+            disagreement_spread=disagreement_spread,
+            needs_human_review=needs_human_review,
+            review_reason=review_reason,
+            veto_triggered=ensemble_veto,
             member_verdicts=_member_summary(verdicts),
         )
 
@@ -560,9 +762,13 @@ class JudgeEnsemble:
         score: float | None = None,
         reason: str | None = None,
         agreement: float | None = None,
+        disagreement_spread: float | None = None,
+        needs_human_review: bool = False,
+        review_reason: str | None = None,
+        veto_triggered: Sequence[str] = (),
         member_verdicts: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "status": status,
             "reason": reason,
             "score": score,
@@ -573,8 +779,57 @@ class JudgeEnsemble:
             "judge_evaluator_version": self.ensemble.evaluator_version,
             "judge_strategy": self.strategy,
             "judge_agreement": agreement,
+            "disagreement_spread": disagreement_spread,
+            "needs_human_review": needs_human_review,
+            "review_reason": review_reason,
             "member_verdicts": list(member_verdicts),
         }
+        if self.rubric.veto_checks or veto_triggered:
+            payload["vetoed"] = bool(veto_triggered)
+            payload["veto_triggered"] = sorted(set(veto_triggered))
+        return payload
+
+
+_MODEL_FAMILY_TOKENS: tuple[tuple[str, str], ...] = (
+    ("deepseek", "deepseek"),
+    ("qwen", "qwen"),
+    ("claude", "anthropic"),
+    ("anthropic", "anthropic"),
+    ("gemini", "google"),
+    ("gpt-", "openai"),
+    ("o1-", "openai"),
+    ("o3-", "openai"),
+    ("o4-", "openai"),
+    ("kimi", "moonshot"),
+    ("moonshot", "moonshot"),
+    ("doubao", "bytedance"),
+    ("glm", "zhipu"),
+    ("llama", "meta"),
+)
+
+
+def infer_model_family(model_name: str) -> str:
+    lowered = (model_name or "").strip().lower()
+    for token, family in _MODEL_FAMILY_TOKENS:
+        if token in lowered:
+            return family
+    return lowered.split("/", 1)[-1].split("-", 1)[0] or "unknown"
+
+
+def detect_same_family_judge(agent_model: str, judge_models: Sequence[str]) -> dict[str, Any]:
+    """Detect whether the judged agent and any judge share the same model family."""
+
+    agent_family = infer_model_family(agent_model)
+    judge_families = [infer_model_family(model) for model in judge_models]
+    overlapping = sorted(
+        {family for family in judge_families if family != "unknown" and family == agent_family}
+    )
+    return {
+        "agent_family": agent_family,
+        "judge_families": judge_families,
+        "same_family_warning": bool(overlapping),
+        "overlapping_families": overlapping,
+    }
 
 
 def _dimension_value(values: Sequence[int], strategy: str) -> int:
@@ -681,9 +936,7 @@ def judge_ensemble_from_manifest(
     if not isinstance(projection, Mapping):
         raise _judge_manifest_invalid()
     members_projection = projection.get("members")
-    if not isinstance(members_projection, Sequence) or isinstance(
-        members_projection, (str, bytes)
-    ):
+    if not isinstance(members_projection, Sequence) or isinstance(members_projection, (str, bytes)):
         raise _judge_manifest_invalid()
     try:
         members = tuple(_rebuild_profile(item) for item in members_projection)
@@ -705,15 +958,21 @@ def _rebuild_profile(projection: Mapping[str, Any]) -> FrozenJudgeProfile:
     if not isinstance(dimensions, Sequence) or isinstance(dimensions, (str, bytes)):
         raise _judge_manifest_invalid()
     try:
+        raw_vetos = rubric_projection.get("veto_checks", ())
+        veto_checks = tuple(
+            RubricVetoCheck(str(item["name"]), str(item["guidance"])) for item in raw_vetos
+        )
+        raw_examples = rubric_projection.get("boundary_examples", ())
+        boundary_examples = tuple(str(item) for item in raw_examples)
         rubric = AnswerQualityRubric(
             rubric_id=str(rubric_projection["rubric_id"]),
             rubric_version=int(rubric_projection["rubric_version"]),
             dimensions=tuple(
-                RubricDimension(
-                    str(item["name"]), int(item["weight"]), str(item["guidance"])
-                )
+                RubricDimension(str(item["name"]), int(item["weight"]), str(item["guidance"]))
                 for item in dimensions
             ),
+            veto_checks=veto_checks,
+            boundary_examples=boundary_examples,
         )
         provider_egress = None
         if "provider_egress" in projection:
@@ -728,6 +987,17 @@ def _rebuild_profile(projection: Mapping[str, Any]) -> FrozenJudgeProfile:
                 policy_version=raw_provider_egress["policy_version"],
                 base_url=raw_provider_egress["base_url"],
             )
+        retry_on_unparseable_non_thinking = False
+        if "retry_policy" in projection:
+            raw_retry = projection["retry_policy"]
+            if (
+                not isinstance(raw_retry, Mapping)
+                or set(raw_retry) != {"on_unparseable", "max_retries"}
+                or raw_retry.get("on_unparseable") != "non_thinking"
+                or raw_retry.get("max_retries") != 1
+            ):
+                raise ValueError
+            retry_on_unparseable_non_thinking = True
         return FrozenJudgeProfile(
             provider=str(projection["provider"]),
             model=str(projection["model"]),
@@ -738,6 +1008,7 @@ def _rebuild_profile(projection: Mapping[str, Any]) -> FrozenJudgeProfile:
             credential_ref=str(projection["credential_ref"]),
             rubric=rubric,
             provider_egress=provider_egress,
+            retry_on_unparseable_non_thinking=retry_on_unparseable_non_thinking,
         )
     except (KeyError, TypeError, ValueError):
         raise _judge_manifest_invalid() from None
@@ -757,6 +1028,42 @@ def sequence_of_text(value: Any) -> tuple[str, ...]:
     return tuple(str(item) for item in value)
 
 
+def compact_tool_evidence(
+    evidence_items: Sequence[str],
+    *,
+    max_chars_per_item: int = 700,
+    max_total_chars: int = 3600,
+) -> tuple[str, ...]:
+    """Deduplicate and bound raw tool-output evidence before sending to a Judge.
+
+    Prevents large multi-step time-series or log payloads from exhausting the
+    judge model's context or reasoning budget while preserving head/tail facts.
+    """
+
+    compacted: list[str] = []
+    seen: set[str] = set()
+    used = 0
+    for raw in evidence_items:
+        if not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        if len(text) > max_chars_per_item:
+            head = max_chars_per_item * 2 // 3
+            tail = max_chars_per_item - head - 24
+            text = f"{text[:head]} ...[truncated]... {text[-max(tail, 0) :]}"
+        if used + len(text) > max_total_chars:
+            remaining = max_total_chars - used
+            if remaining > 60:
+                compacted.append(f"{text[: remaining - 18]} ...[budget cap]")
+            break
+        compacted.append(text)
+        used += len(text)
+    return tuple(compacted)
+
+
 __all__ = [
     "ANSWER_QUALITY_METRIC",
     "DEFAULT_ANSWER_QUALITY_RUBRIC",
@@ -764,6 +1071,7 @@ __all__ = [
     "JUDGE_MANIFEST_KEY",
     "JUDGE_OBSERVATION_KEY",
     "JUDGE_VERSION_PREFIX",
+    "STRICT_ANSWER_QUALITY_RUBRIC",
     "AnswerQualityJudge",
     "AnswerQualityRubric",
     "FrozenJudgeEnsemble",
@@ -775,7 +1083,11 @@ __all__ = [
     "JUDGE_STRATEGIES",
     "ModelGatewayJudgeClient",
     "RubricDimension",
+    "RubricVetoCheck",
+    "compact_tool_evidence",
+    "detect_same_family_judge",
     "freeze_judge_profile",
+    "infer_model_family",
     "is_judge_evaluator_version",
     "judge_ensemble_from_manifest",
     "judge_ensemble_manifest_entry",

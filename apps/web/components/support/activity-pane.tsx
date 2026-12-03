@@ -19,7 +19,9 @@ const PENDING_STATUSES = new Set(["RUNNING", "WAITING_APPROVAL", "CANCEL_REQUEST
  * and the writes behind it — which is the only place the actual tool calls
  * can be checked.
  */
-export default function ActivityPane({ turns }: { turns: WorkspaceQuery<ThreadTurn[]> }) {
+export default function ActivityPane({
+  turns, agentId,
+}: { turns: WorkspaceQuery<ThreadTurn[]>; agentId?: string }) {
   const { t, formatDateTime } = useI18n();
 
   const completed = [...(turns.data ?? [])]
@@ -62,6 +64,12 @@ export default function ActivityPane({ turns }: { turns: WorkspaceQuery<ThreadTu
                   </Link>
                 ) : (
                   <span>{t("appThread.conversation.noRun")}</span>
+                )}
+                {agentId && turn.agent_version_id && (
+                  <Link href={`/agents/${agentId}/versions/${turn.agent_version_id}`}
+                    title={turn.agent_version_id}>
+                    {t("agents.version")} {turn.agent_version_id.slice(0, 8)}
+                  </Link>
                 )}
               </span>
             </li>

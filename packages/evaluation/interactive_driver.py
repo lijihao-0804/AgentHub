@@ -327,6 +327,13 @@ class InteractiveScenarioDriver:
                         if approval is None or self.scenarios.runtime.approval_service is None:
                             stop_reason = "approval_unavailable"
                             break
+                        if current_budget is not None and (
+                            approval.tool_identity != "create_ticket"
+                            or approval.canonical_arguments.get("customer_ref")
+                            != environment.customer_ref(handle)
+                        ):
+                            stop_reason = "approval_outside_case_fixture"
+                            break
                         if self.approval_context_factory is None:
                             raise AgentHubError(
                                 "EVALUATION_APPROVAL_ACTOR_UNAVAILABLE",
@@ -346,9 +353,13 @@ class InteractiveScenarioDriver:
                         )
                         decision_index += 1
                         await lifecycle.ensure_current(case_identity)
-                        result = await self.scenarios.runtime.resume(
-                            context, run_id=result.run_id, approval_id=approval.id
-                        )
+                        resume_args = {"run_id": result.run_id, "approval_id": approval.id}
+                        if current_budget is None:
+                            result = await self.scenarios.runtime.resume(context, **resume_args)
+                        else:
+                            result = await self.scenarios.runtime.resume(
+                                context, **resume_args, case_budget=current_budget
+                            )
                     if result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
                         result = await self.scenarios.runtime.cancel(context, run_id=result.run_id)
@@ -506,7 +517,11 @@ class InteractiveScenarioDriver:
                         stop_reason = (
                             "budget_exhausted"
                             if result.failure_code
-                            in {"RUN_BUDGET_INSUFFICIENT_FUNDS", "CASE_BUDGET_INSUFFICIENT_FUNDS"}
+                            in {
+                                "RUN_BUDGET_INSUFFICIENT_FUNDS", "CASE_BUDGET_INSUFFICIENT_FUNDS",
+                                "SUPPORT_PILOT_INSUFFICIENT_FUNDS",
+                                "CASE_BUDGET_ATTEMPT_LIMIT",
+                            }
                             else stop_reason or f"agent_{result.status.lower()}"
                         )
                         await retain_turn()

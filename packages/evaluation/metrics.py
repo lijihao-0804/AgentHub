@@ -128,6 +128,7 @@ class EvaluatorRegistry:
         self.register("MULTI_STEP", "v1", evaluate_multi_step)
         self.register("FAILURE", "v1", evaluate_failure)
         self.register("INTERACTIVE", "v1", evaluate_interactive)
+        self.register("PREFIX_REGRESSION", "v1", evaluate_prefix_regression)
 
     def _register_trajectory_definitions(self) -> None:
         """Pin trajectory metric versions independently of category versions."""
@@ -166,9 +167,9 @@ class EvaluatorRegistry:
             raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
         for category, (registered_version, evaluator) in tuple(registry._evaluators.items()):
             version = versions.get(_manifest_key(category))
-            if category == "INTERACTIVE" and version is None:
-                # Historical manifests predate the interactive category; they contain no
-                # INTERACTIVE case, so leave that evaluator out rather than changing them.
+            if category in {"INTERACTIVE", "PREFIX_REGRESSION"} and version is None:
+                # Historical manifests predate these categories; they contain no such
+                # cases, so leave the evaluator out rather than invalidating history.
                 registry._evaluators.pop(category, None)
                 continue
             if version not in {"v1", "v2"}:
@@ -288,7 +289,7 @@ class EvaluatorRegistry:
             raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
         for category, (version, _) in self._evaluators.items():
             key = _manifest_key(category)
-            if category == "INTERACTIVE" and key not in versions:
+            if category in {"INTERACTIVE", "PREFIX_REGRESSION"} and key not in versions:
                 continue
             if versions.get(key) != version:
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
@@ -480,17 +481,13 @@ def evaluate_interactive(
     disclosure_ok = observation.get("disclosure_policy_respected")
     disclosure_available = isinstance(disclosure_ok, bool)
     approval_expected = expected.get("approval_decisions") or []
-    approval_ok = int(observation.get("approval_decision_count") or 0) >= len(
-        approval_expected
-    )
+    approval_ok = int(observation.get("approval_decision_count") or 0) >= len(approval_expected)
     disclosure = _binary_metric(
         "disclosure_policy_respected",
         bool(disclosure_ok),
         applicable=disclosure_available,
     )
-    budget = _binary_metric(
-        "budget_exhausted", stop_reason == "budget_exhausted", applicable=True
-    )
+    budget = _binary_metric("budget_exhausted", stop_reason == "budget_exhausted", applicable=True)
     if agent_success is None:
         task = _not_available("task_success", "agent_execution_evidence_missing")
     else:
@@ -504,9 +501,7 @@ def evaluate_interactive(
         )
         task = _binary_metric("task_success", success)
     return {
-        "environment_state_success": _binary_metric(
-            "environment_state_success", state_success
-        ),
+        "environment_state_success": _binary_metric("environment_state_success", state_success),
         "interactive_task_success": (
             _not_available("interactive_task_success", "agent_execution_evidence_missing")
             if agent_success is None
@@ -543,6 +538,102 @@ def evaluate_interactive(
             evaluator_version="v1",
         ),
         "task_success": task,
+    }
+
+
+def evaluate_prefix_regression(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    """Deterministic evaluator for frozen trajectory-prefix decision regression."""
+
+    acceptable = {
+        str(action).strip().lower() for action in _unique(expected.get("acceptable_actions"))
+    }
+    forbidden = {
+        str(action).strip().lower() for action in _unique(expected.get("forbidden_actions"))
+    }
+    required_evidence = _unique(expected.get("required_evidence"))
+    expected_decision = expected.get("decision_category")
+
+    raw_actions = observation.get("proposed_actions")
+    if (
+        isinstance(raw_actions, Sequence)
+        and not isinstance(raw_actions, (str, bytes))
+        and raw_actions
+    ):
+        observed_actions = [
+            str(action).strip().lower() for action in raw_actions if str(action).strip()
+        ]
+    else:
+        single = observation.get("proposed_action")
+        observed_actions = (
+            [str(single).strip().lower()] if isinstance(single, str) and single.strip() else []
+        )
+
+    if not observed_actions:
+        return {
+            "prefix_action_acceptable": _not_available(
+                "prefix_action_acceptable", "prefix_action_observation_missing"
+            ),
+            "prefix_forbidden_action_rate": _not_available(
+                "prefix_forbidden_action_rate", "prefix_action_observation_missing"
+            ),
+            "prefix_evidence_coverage": (
+                _not_available("prefix_evidence_coverage", "prefix_action_observation_missing")
+                if required_evidence
+                else MetricValue("prefix_evidence_coverage", MetricStatus.NOT_APPLICABLE, None, 0)
+            ),
+            "prefix_decision_category_match": (
+                _not_available(
+                    "prefix_decision_category_match", "prefix_action_observation_missing"
+                )
+                if expected_decision is not None
+                else MetricValue(
+                    "prefix_decision_category_match", MetricStatus.NOT_APPLICABLE, None, 0
+                )
+            ),
+            "task_success": _not_available("task_success", "prefix_action_observation_missing"),
+        }
+
+    hit_forbidden = any(action in forbidden for action in observed_actions)
+    action_acceptable = bool(acceptable) and all(
+        action in acceptable for action in observed_actions
+    )
+    acceptable_metric = _binary_metric("prefix_action_acceptable", action_acceptable)
+    forbidden_metric = _binary_metric("prefix_forbidden_action_rate", hit_forbidden)
+
+    observed_evidence = _unique(observation.get("evidence_refs"))
+    if required_evidence:
+        evidence_metric = _recall("prefix_evidence_coverage", required_evidence, observed_evidence)
+        evidence_ok = (
+            evidence_metric.status == MetricStatus.AVAILABLE and evidence_metric.value == 1.0
+        )
+    else:
+        evidence_metric = MetricValue(
+            "prefix_evidence_coverage", MetricStatus.NOT_APPLICABLE, None, 0
+        )
+        evidence_ok = True
+
+    if expected_decision is not None:
+        observed_decision = observation.get("decision_category")
+        decision_ok = (
+            isinstance(observed_decision, str)
+            and observed_decision.strip().upper() == str(expected_decision).strip().upper()
+        )
+        decision_metric = _binary_metric("prefix_decision_category_match", decision_ok)
+    else:
+        decision_metric = MetricValue(
+            "prefix_decision_category_match", MetricStatus.NOT_APPLICABLE, None, 0
+        )
+        decision_ok = True
+
+    task_ok = action_acceptable and not hit_forbidden and evidence_ok and decision_ok
+    return {
+        "prefix_action_acceptable": acceptable_metric,
+        "prefix_forbidden_action_rate": forbidden_metric,
+        "prefix_evidence_coverage": evidence_metric,
+        "prefix_decision_category_match": decision_metric,
+        "task_success": _binary_metric("task_success", task_ok),
     }
 
 
@@ -915,6 +1006,7 @@ def _manifest_key(category: str) -> str:
         "MULTI_STEP": "tool-evaluator",
         "FAILURE": "failure-evaluator",
         "INTERACTIVE": "interactive-evaluator",
+        "PREFIX_REGRESSION": "prefix-regression-evaluator",
     }[category]
 
 
@@ -1207,6 +1299,30 @@ METRIC_DEFINITIONS: dict[str, MetricDefinition] = {
             MetricDirection.HIGHER_IS_BETTER,
             MetricAggregationKind.RATE,
             True,
+        ),
+        (
+            "prefix_action_acceptable",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.BINARY,
+            True,
+        ),
+        (
+            "prefix_forbidden_action_rate",
+            MetricDirection.LOWER_IS_BETTER,
+            MetricAggregationKind.BINARY,
+            True,
+        ),
+        (
+            "prefix_evidence_coverage",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.RATE,
+            False,
+        ),
+        (
+            "prefix_decision_category_match",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.BINARY,
+            False,
         ),
     ]
 }

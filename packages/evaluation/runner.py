@@ -998,18 +998,27 @@ class ExperimentRunner:
                 )
             )
         )
+        from packages.model_gateway.pilot_budget_models import SupportPilotBudget
+
+        pilot = await session.get(SupportPilotBudget, run.workspace_id)
+        if pilot is not None:
+            from packages.evaluation.experiments import ExperimentService
+
+            await ExperimentService.check_support_pilot_plan(session, experiment)
         preflight = getattr(self.driver, "preflight_case_budget", None)
         if capped_items and preflight is None:
             raise reservation_unavailable()
         for variant in variants:
             await self._validate_variant(session, run.workspace_id, variant)
             for item in capped_items:
-                await preflight(
+                attested = await preflight(
                     session,
                     variant=variant,
                     item=item,
                     evaluator_manifest=experiment.evaluator_manifest,
                 )
+                if pilot is not None and attested.proof.identity != pilot.attestation_id:
+                    raise reservation_unavailable("SUPPORT_PILOT_PRICE_MISMATCH")
 
     async def _validate_variant(
         self,

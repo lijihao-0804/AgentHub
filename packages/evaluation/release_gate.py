@@ -334,7 +334,7 @@ class EvaluationReleaseGateService:
                 self._invalid_policy()
             allowed = _BASE_RULE_KEYS | ({"tolerance"} if rule in _TOLERANCE_RULES else set())
             if rule in {"MIN_VALUE", "MAX_VALUE"}:
-                allowed.add("threshold")
+                allowed |= {"threshold"}
             if rule == "TRADEOFF":
                 allowed |= {"compensation_metric", "min_compensation_gain"}
             if rule == "REQUIRED_EVIDENCE_LEVEL":

@@ -673,6 +673,7 @@ class RunBudgetLedger:
         reservation_basis: RunBudgetReservationBasis,
         case_attempt_identity: str | None = None,
         basis_identity: str | None = None,
+        pilot_attestation_id: str | None = None,
     ) -> RunBudgetReservation:
         """Hold the worst-case amount before one provider attempt.
 
@@ -794,6 +795,12 @@ class RunBudgetLedger:
                 created=False,
             )
 
+        from packages.agent_runtime.support_pilot_budget import check_support_pilot_reservation
+
+        await check_support_pilot_reservation(
+            session, workspace_id=workspace_id, run_id=run_id, amount=normalized_amount,
+            currency=currency, attestation_id=pilot_attestation_id,
+        )
         new_reserved = account.reserved_amount + normalized_amount
         if new_reserved + account.settled_amount > account.limit_amount:
             raise RunBudgetLedgerError(
@@ -868,6 +875,9 @@ class RunBudgetLedger:
                 "RUN_BUDGET_ACCOUNT_INVARIANT",
                 "The Run account case binding changed during unknown marking.",
             )
+        from packages.agent_runtime.support_pilot_budget import lock_support_pilot
+
+        await lock_support_pilot(session, workspace_id)
         attempt = await self._lock_attempt(
             session,
             workspace_id=workspace_id,
@@ -969,6 +979,9 @@ class RunBudgetLedger:
                 "RUN_BUDGET_ACCOUNT_INVARIANT",
                 "The Run account case binding changed during settlement.",
             )
+        from packages.agent_runtime.support_pilot_budget import lock_support_pilot
+
+        await lock_support_pilot(session, workspace_id)
         attempt = await self._lock_attempt(
             session,
             workspace_id=workspace_id,

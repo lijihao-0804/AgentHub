@@ -57,6 +57,9 @@ def foundation_metrics(rows: Sequence[tuple[Any, Any, Any]]) -> dict[str, Metric
         value = timing.get("server_ttft_ms")
         if _finite(value):
             timings["server_ttft"].append(float(value))
+        visible_value = timing.get("first_visible_answer_ms")
+        if _finite(visible_value):
+            timings["first_visible_answer"].append(float(visible_value))
         stages = timing.get("stage_durations_ms", {})
         if not isinstance(stages, dict):
             continue
@@ -75,6 +78,7 @@ def foundation_metrics(rows: Sequence[tuple[Any, Any, Any]]) -> dict[str, Metric
                 )
     for prefix in {
         "server_ttft",
+        "first_visible_answer",
         "stage_model_generate",
         "stage_tool_execute",
         "stage_dense",
@@ -206,4 +210,72 @@ def foundation_metrics(rows: Sequence[tuple[Any, Any, Any]]) -> dict[str, Metric
         if name.startswith("effective_task_cost_") and metric.status == MetricStatus.AVAILABLE:
             metric.details["provider_cost_complete"] = complete_provider_cost
             metric.details["partial_known_cost"] |= not complete_provider_cost
+
+    # Additive KV-cache & reasoning token observability (E5).
+    total_input = 0
+    total_cached = 0
+    cache_observed_cases = 0
+    reasoning_total = 0
+    reasoning_observed_cases = 0
+    for case, _, _ in rows:
+        inp = getattr(case, "input_tokens", None)
+        cached = getattr(case, "cached_tokens", None)
+        if (
+            isinstance(inp, int)
+            and not isinstance(inp, bool)
+            and inp > 0
+            and isinstance(cached, int)
+            and not isinstance(cached, bool)
+            and 0 <= cached <= inp
+        ):
+            total_input += inp
+            total_cached += cached
+            cache_observed_cases += 1
+        obs_reasoning = case.observation.get("reasoning_tokens")
+        if obs_reasoning is None and isinstance(case.observation.get("timing"), dict):
+            obs_reasoning = case.observation["timing"].get("reasoning_tokens")
+        if (
+            isinstance(obs_reasoning, int)
+            and not isinstance(obs_reasoning, bool)
+            and obs_reasoning >= 0
+        ):
+            reasoning_total += obs_reasoning
+            reasoning_observed_cases += 1
+
+    output["prompt_cache_hit_rate"] = (
+        MetricValue(
+            "prompt_cache_hit_rate",
+            MetricStatus.AVAILABLE,
+            total_cached / total_input,
+            cache_observed_cases,
+            total_cached,
+            total_input,
+            evaluator_version="v2",
+            details={"uncached_input_tokens": total_input - total_cached},
+        )
+        if total_input > 0
+        else _not_available("prompt_cache_hit_rate", "cache_tokens_not_observed", version="v2")
+    )
+    output["uncached_input_tokens"] = (
+        MetricValue(
+            "uncached_input_tokens",
+            MetricStatus.AVAILABLE,
+            total_input - total_cached,
+            cache_observed_cases,
+            evaluator_version="v2",
+        )
+        if cache_observed_cases > 0
+        else _not_available("uncached_input_tokens", "cache_tokens_not_observed", version="v2")
+    )
+    output["reasoning_tokens"] = (
+        MetricValue(
+            "reasoning_tokens",
+            MetricStatus.AVAILABLE,
+            reasoning_total,
+            reasoning_observed_cases,
+            evaluator_version="v2",
+        )
+        if reasoning_observed_cases > 0
+        else _not_available("reasoning_tokens", "reasoning_tokens_not_observed", version="v2")
+    )
     return output

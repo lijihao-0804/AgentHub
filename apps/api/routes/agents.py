@@ -16,11 +16,18 @@ from apps.api.schemas.agents import (
     AgentPatchRequest,
     AgentPreflightResponse,
     AgentPublishResponse,
+    AgentReleaseActivateRequest,
+    AgentReleaseEnableRequest,
+    AgentReleaseResponse,
+    AgentReleaseTransitionRequest,
+    AgentReleaseTransitionResponse,
     AgentResponse,
     AgentVersionResponse,
 )
 from packages.agent_runtime.models import Agent
 from packages.agent_runtime.publish import AgentPublishService
+from packages.agent_runtime.release import AgentReleaseService, AgentReleaseState
+from packages.control_plane.rbac import WORKSPACE_ADMIN
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.memory.models import WorkspaceMemory
 from packages.memory.service import MAX_PAGE_SIZE, MAX_SEARCH_LENGTH, MemoryAdminService
@@ -45,6 +52,21 @@ def _agent_response(agent: Agent) -> AgentResponse:
 
 def _memory_response(memory: WorkspaceMemory) -> AgentMemoryResponse:
     return AgentMemoryResponse.model_validate(memory, from_attributes=True)
+
+
+def _release_response(
+    release: AgentReleaseState, context: WorkspaceExecutionContext
+) -> AgentReleaseResponse:
+    return AgentReleaseResponse(
+        active_version_id=release.active_version_id,
+        policy_id=release.policy_id,
+        last_transition=(
+            AgentReleaseTransitionResponse.model_validate(release.last_transition)
+            if release.last_transition is not None
+            else None
+        ),
+        can_manage=WORKSPACE_ADMIN in context.permissions,
+    )
 
 
 @router.post("", response_model=AgentResponse, status_code=status.HTTP_201_CREATED)
@@ -154,6 +176,55 @@ async def list_agent_versions(
     return [
         AgentVersionResponse.model_validate(version, from_attributes=True) for version in versions
     ]
+
+
+@router.get("/{agent_id}/release", response_model=AgentReleaseResponse)
+async def get_agent_release(
+    agent_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> AgentReleaseResponse:
+    release = await AgentReleaseService().get_state(session, context, agent_id)
+    return _release_response(release, context)
+
+
+@router.post("/{agent_id}/release/enable", response_model=AgentReleaseResponse)
+async def enable_agent_release(
+    agent_id: UUID,
+    payload: AgentReleaseEnableRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> AgentReleaseResponse:
+    release = await AgentReleaseService().enable(
+        session, context, agent_id, policy_id=payload.policy_id
+    )
+    return _release_response(release, context)
+
+
+@router.post("/{agent_id}/release/activate", response_model=AgentReleaseResponse)
+async def activate_agent_release(
+    agent_id: UUID,
+    payload: AgentReleaseActivateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> AgentReleaseResponse:
+    release = await AgentReleaseService().activate(
+        session, context, agent_id, **payload.model_dump()
+    )
+    return _release_response(release, context)
+
+
+@router.post("/{agent_id}/release/rollback", response_model=AgentReleaseResponse)
+async def rollback_agent_release(
+    agent_id: UUID,
+    payload: AgentReleaseTransitionRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> AgentReleaseResponse:
+    release = await AgentReleaseService().rollback(
+        session, context, agent_id, **payload.model_dump()
+    )
+    return _release_response(release, context)
 
 
 @router.get(

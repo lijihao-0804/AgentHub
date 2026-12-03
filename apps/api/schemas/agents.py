@@ -14,6 +14,47 @@ from packages.agent_runtime.runtime_config import (
 from packages.knowledge.contracts import RetrievalStrategy
 
 
+class AgentReleaseEnableRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    policy_id: UUID
+
+
+class AgentReleaseTransitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    operation_id: UUID
+    expected_active_version_id: UUID
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class AgentReleaseActivateRequest(AgentReleaseTransitionRequest):
+    candidate_version_id: UUID
+    run_id: UUID
+    comparison_id: UUID
+
+
+class AgentReleaseTransitionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    operation_id: UUID
+    kind: Literal["ACTIVATE", "ROLLBACK"]
+    from_version_id: UUID
+    to_version_id: UUID
+    gate_decision_id: UUID | None
+    actor_user_id: UUID
+    reason: str
+    created_at: datetime
+
+
+class AgentReleaseResponse(BaseModel):
+    active_version_id: UUID | None
+    policy_id: UUID | None
+    last_transition: AgentReleaseTransitionResponse | None
+    can_manage: bool
+
+
 class ModelRetryPolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -189,6 +189,21 @@ async def test_document_title_and_knowledge_base_filters() -> None:
     )
     assert [ref["chunk_id"] for ref in out_title["evidence_refs"]] == ["c1"]
 
+    # Ranked #2 document must still be returned when limit=1 and retriever enforces final_top_k
+    class _CappedRetriever:
+        async def retrieve_with_trace(self, _ctx, query):
+            res = await retriever.retrieve_with_trace(_ctx, query)
+            return RetrievalResult(evidence=res.evidence[: query.final_top_k], trace=res.trace)
+
+    out_rank2 = await search_knowledge(
+        ctx,
+        definition,
+        {"query": "sla", "knowledge_base_id": kb_a, "document_title": "SLA Handbook", "limit": 1},
+        sf,
+        retriever=_CappedRetriever(),
+    )
+    assert [ref["chunk_id"] for ref in out_rank2["evidence_refs"]] == ["c2"]
+
     out_missing_kb = await search_knowledge(
         ctx,
         definition,

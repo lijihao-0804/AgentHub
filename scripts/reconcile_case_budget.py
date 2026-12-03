@@ -18,12 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.agent_runtime.run_budget_ledger import (
     RunBudgetAttempt,
+    RunBudgetLedger,
     RunBudgetLedgerError,
     RunBudgetSettlementEvidence,
 )
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
+from packages.model_gateway.pilot_budget_models import SupportPilotRun
 
 
 class VerifiedBillLine(BaseModel):
@@ -31,8 +33,8 @@ class VerifiedBillLine(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     workspace_id: UUID
-    case_id: UUID
-    turn_index: Annotated[int, Field(strict=True, ge=0)]
+    case_id: UUID | None = None
+    turn_index: Annotated[int, Field(strict=True, ge=0)] | None = None
     agent_run_id: UUID
     attempt_identity: Annotated[str, StringConstraints(min_length=1, max_length=256)]
     # Include the billing account, invoice period and line ID. Keep identifiers out of logs.
@@ -44,12 +46,27 @@ class VerifiedBillLine(BaseModel):
 
 
 async def reconcile(session: AsyncSession, line: VerifiedBillLine) -> dict:
-    ledger = CaseBudgetLedger()
-    binding = await ledger.get_case_run_binding(
-        session, workspace_id=line.workspace_id, case_id=line.case_id, turn_index=line.turn_index
-    )
-    if binding.agent_run_id != line.agent_run_id:
+    if (line.case_id is None) != (line.turn_index is None):
         raise RunBudgetLedgerError("BILL_RUN_MISMATCH", "The bill allocation and Run differ.")
+    if line.case_id is None:
+        scope = await session.get(SupportPilotRun, (line.workspace_id, line.agent_run_id))
+        ledger = RunBudgetLedger()
+        if scope is None or scope.stage != "DEV":
+            raise RunBudgetLedgerError("BILL_RUN_MISMATCH", "The bill has no ordinary pilot Run.")
+        account = await ledger.get_account(
+            session, workspace_id=line.workspace_id, run_id=line.agent_run_id
+        )
+        if account.case_id is not None:
+            raise RunBudgetLedgerError("BILL_RUN_MISMATCH", "The bill requires its case binding.")
+    else:
+        assert line.turn_index is not None
+        ledger = CaseBudgetLedger()
+        binding = await ledger.get_case_run_binding(
+            session, workspace_id=line.workspace_id, case_id=line.case_id,
+            turn_index=line.turn_index,
+        )
+        if binding.agent_run_id != line.agent_run_id:
+            raise RunBudgetLedgerError("BILL_RUN_MISMATCH", "The bill allocation and Run differ.")
     # Serialize imports of the same bill line, including allocations racing across tenants.
     digest = hashlib.sha256(line.bill_line_reference.encode("ascii")).hexdigest()
     identity = "provider-invoice-line-v1:" + digest
@@ -81,6 +98,16 @@ async def reconcile(session: AsyncSession, line: VerifiedBillLine) -> dict:
         evidence=RunBudgetSettlementEvidence.PROVIDER_BILL,
         evidence_identity=identity,
     )
+    if line.case_id is None:
+        return {
+            "posted": settled.created,
+            "run_id": str(line.agent_run_id),
+            "currency": settled.account.currency,
+            "reserved_amount": str(settled.account.reserved_amount),
+            "settled_amount": str(settled.account.settled_amount),
+            "available_amount": str(settled.account.available_amount),
+            "overage_amount": str(settled.account.overage_amount),
+        }
     account = await ledger.get_case_account(
         session, workspace_id=line.workspace_id, case_id=line.case_id
     )

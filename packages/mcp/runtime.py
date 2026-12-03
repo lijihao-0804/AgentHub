@@ -14,6 +14,9 @@ as indeterminate and a human is asked to reconcile it.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import os
 from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
@@ -41,6 +44,7 @@ MCP_CONNECTION_DISABLED = "MCP_CONNECTION_DISABLED"
 MCP_AUTH_NOT_CONFIGURED = "MCP_AUTH_NOT_CONFIGURED"
 MCP_SECRET_DECRYPTION_FAILED = "MCP_SECRET_DECRYPTION_FAILED"
 MCP_TOOL_NOT_PUBLISHED = "MCP_TOOL_NOT_PUBLISHED"
+LITERATURE_MCP_CONTEXT_AUDIENCE = "literature-mcp"
 
 
 class McpToolExecutor:
@@ -158,15 +162,38 @@ class McpToolExecutor:
             target, secret = await self._outbound(workspace_id, definition.mcp_connection_id)
         except _ResolutionRefused as refusal:
             return _not_dispatched(refusal.failure_code)
-        return await self.adapter.call_tool(
-            target,
-            secret,
-            tool_name=definition.mcp_tool_name,
-            arguments=arguments,
-            timeout_seconds=definition.timeout_seconds,
-            max_result_bytes=self.settings.mcp_tool_result_max_bytes,
-            output_schema=definition.mcp_output_schema,
-        )
+
+        settings = self.settings
+        ctx_headers: dict[str, str] | None = None
+        if (
+            target.connection_id == settings.mcp_context_trusted_connection_id
+            and settings.mcp_context_trusted_endpoint_url
+            and target.endpoint_url == settings.mcp_context_trusted_endpoint_url
+        ):
+            ctx_secret = (
+                os.environ.get("AGENTHUB_MCP_CONTEXT_SECRET", "").strip()
+                or os.environ.get("LITERATURE_MCP_CONTEXT_SECRET", "").strip()
+            )
+            if ctx_secret:
+                sig = hmac.new(
+                    ctx_secret.encode("utf-8"),
+                    f"{LITERATURE_MCP_CONTEXT_AUDIENCE}:{workspace_id}".encode(),
+                    hashlib.sha256,
+                ).hexdigest()
+                ctx_headers = {
+                    "X-AgentHub-Workspace-Id": str(workspace_id),
+                    "X-AgentHub-Context-Signature": sig,
+                }
+        call_kwargs: dict[str, Any] = {
+            "tool_name": definition.mcp_tool_name,
+            "arguments": arguments,
+            "timeout_seconds": definition.timeout_seconds,
+            "max_result_bytes": settings.mcp_tool_result_max_bytes,
+            "output_schema": definition.mcp_output_schema,
+        }
+        if ctx_headers is not None:
+            call_kwargs["context_headers"] = ctx_headers
+        return await self.adapter.call_tool(target, secret, **call_kwargs)
 
     async def _outbound(
         self, workspace_id: UUID, connection_id: UUID | None

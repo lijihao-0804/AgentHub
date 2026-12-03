@@ -260,6 +260,54 @@ class ExperimentService:
         )
         return list(result)
 
+    async def verify_release_variants(
+        self,
+        session: AsyncSession,
+        *,
+        context: WorkspaceExecutionContext,
+        run: EvaluationExperimentRun,
+        variant_ids: tuple[UUID, UUID],
+    ) -> tuple[EvaluationExperimentVariant, EvaluationExperimentVariant]:
+        """Read the two immutable variants that actually belonged to a completed holdout."""
+        experiment = await self.get_experiment(
+            session, context=context, experiment_id=run.experiment_id
+        )
+        if (
+            not experiment.spec_json
+            or experiment.spec_hash != experiment_spec_hash(experiment.spec_json)
+            or experiment.spec_hash != run.experiment_spec_hash
+            or experiment.dataset_version_id != run.dataset_version_id
+            or experiment.dataset_content_hash != run.dataset_hash
+            or experiment.split != run.split
+            or experiment.purpose != run.purpose
+            or experiment.repetitions != run.repetitions
+            or experiment.evidence_level != run.evidence_level
+            or experiment.build_sha != run.git_commit
+        ):
+            raise AgentHubError(
+                "EVALUATION_EXPERIMENT_INTEGRITY_ERROR",
+                "The holdout run does not match the frozen experiment.",
+                409,
+            )
+        variants = await self.list_variants(session, context=context, experiment_id=experiment.id)
+        if experiment.spec_json.get("variants") != [self._variant_spec(item) for item in variants]:
+            raise AgentHubError(
+                "EVALUATION_VARIANT_INTEGRITY_ERROR",
+                "The experiment variants do not match the frozen manifest.",
+                409,
+            )
+        by_id = {item.id: item for item in variants}
+        baseline, candidate = (by_id.get(variant_id) for variant_id in variant_ids)
+        if baseline is None or candidate is None or baseline.id == candidate.id:
+            raise AgentHubError(
+                "EVALUATION_VARIANT_INTEGRITY_ERROR",
+                "The comparison does not identify two variants of the holdout run.",
+                409,
+            )
+        for variant in (baseline, candidate):
+            await self._validate_stored_variant(session, context, variant, experiment.workspace_id)
+        return baseline, candidate
+
     async def add_variant(
         self,
         session: AsyncSession,
@@ -495,6 +543,7 @@ class ExperimentService:
                 "The experiment specification hash is invalid.",
                 409,
             )
+        await self.check_support_pilot_plan(session, experiment, check_available=True)
         run = EvaluationExperimentRun(
             workspace_id=experiment.workspace_id,
             experiment_id=experiment.id,
@@ -565,6 +614,111 @@ class ExperimentService:
                 409,
             ) from exc
         return run, exposure_index
+
+    @staticmethod
+    async def check_support_pilot_plan(
+        session: AsyncSession, experiment: EvaluationExperiment, *, check_available: bool = False
+    ) -> None:
+        from decimal import Decimal, InvalidOperation
+
+        from packages.agent_runtime.run_budget_ledger import RunBudgetLedgerError
+        from packages.agent_runtime.support_pilot_budget import (
+            SUPPORT_PILOT_LIMITS,
+            check_support_pilot_available,
+            lock_support_pilot,
+        )
+        from packages.core.config.settings import get_settings
+        from packages.evaluation.case_budget_config import load_case_budget_registry
+        from packages.evaluation.case_budget_pricing import (
+            CaseBudgetPricingError,
+            conservative_case_attempt_maximum,
+        )
+        pilot = await lock_support_pilot(session, experiment.workspace_id)
+        if pilot is None:
+            return
+        stage = {
+            ("DEV", "DEVELOPMENT"): "DEV",
+            ("HOLDOUT", "RELEASE_GATE"): "HOLDOUT",
+        }.get((experiment.split, experiment.purpose))
+        items = list(await session.scalars(select(EvaluationDatasetItem).where(
+            EvaluationDatasetItem.workspace_id == experiment.workspace_id,
+            EvaluationDatasetItem.dataset_version_id == experiment.dataset_version_id,
+            EvaluationDatasetItem.split == experiment.split,
+        )))
+        try:
+            caps = [Decimal(item.input["max_cost_cny"]) for item in items]
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            caps = []
+        if (
+            stage is None or not caps
+            or any(item.category != "INTERACTIVE" for item in items)
+            or any(not cap.is_finite() or cap <= 0 for cap in caps)
+        ):
+            raise AgentHubError(
+                "SUPPORT_PILOT_PLAN_UNFUNDED",
+                "Every selected pilot item needs a funded interactive case cap.", 409,
+            )
+        variants = experiment.spec_json["variants"]
+        metered = pilot.metered_basis is not None
+        if stage == "HOLDOUT" and metered and not check_available:
+            # The API validated the case envelope before recording exposure.
+            # The worker enforces every actual reservation against the shared pilot cap.
+            return
+        first_attempt_quote: Decimal | None = None
+        if stage == "HOLDOUT" and check_available:
+            try:
+                registry = load_case_budget_registry(
+                    get_settings().evaluation_case_budget_attestations_path
+                )
+                proof = registry.get(pilot.attestation_id)
+                if proof is not None and registry.for_binding(
+                    workspace_id=experiment.workspace_id,
+                    route=proof.route,
+                    pricing_snapshot_id=proof.pricing_snapshot_id,
+                    pricing_snapshot_hash=proof.pricing_snapshot_hash,
+                ) != proof:
+                    proof = None
+                quote = conservative_case_attempt_maximum(proof) if proof is not None else None
+            except CaseBudgetPricingError:
+                proof, quote = None, None
+            limit = proof.request_evidence.max_attempts_per_episode if proof else None
+            if (
+                proof is None
+                or proof.workspace_id != experiment.workspace_id
+                or quote is None
+                or limit is None
+                or any(cap < quote * limit for cap in caps)
+                or any(
+                    variant.get("pricing_snapshot_id") != str(proof.pricing_snapshot_id)
+                    or variant.get("pricing_snapshot_hash") != proof.pricing_snapshot_hash
+                    for variant in variants
+                )
+            ):
+                raise AgentHubError(
+                    "SUPPORT_PILOT_PLAN_UNFUNDED",
+                    "HOLDOUT requires a reviewed dispatch limit and full coverage for each case.",
+                    409,
+                )
+            first_attempt_quote = quote
+        # For usage-metered HOLDOUT, a confirmed receipt takes the place of a
+        # hold in the shared ledger. Only a request about to run needs its full
+        # hold, even though each case retains its own cumulative ceiling.
+        maximum = (
+            first_attempt_quote if first_attempt_quote is not None and metered
+            else sum(caps, Decimal(0)) * len(variants) * experiment.repetitions
+        )
+        if maximum > SUPPORT_PILOT_LIMITS[stage]:
+            raise AgentHubError(
+                "SUPPORT_PILOT_PLAN_UNFUNDED",
+                "The frozen pilot plan exceeds its stage ceiling.", 409,
+            )
+        if check_available:
+            try:
+                await check_support_pilot_available(
+                    session, experiment.workspace_id, stage, maximum, metered=metered
+                )
+            except RunBudgetLedgerError as error:
+                raise AgentHubError(error.code, error.message, 409) from None
 
     async def get_run(
         self,

@@ -549,6 +549,37 @@ async def test_guard_uses_the_peer_pinned_by_the_safe_transport() -> None:
     assert delegate.connected == [("93.184.216.34", 443)]
 
 
+async def test_guard_keeps_workspace_context_on_the_fixed_endpoint() -> None:
+    endpoint = parse_endpoint_url("https://mcp.example.com/mcp")
+    delegate = _NetworkBackend("93.184.216.34")
+
+    async def resolver(_host: str, _port: int) -> tuple[str, ...]:
+        return ("93.184.216.34",)
+
+    observation = _Observation(in_call_phase=True)
+    transport = _PinnedAsyncHTTPTransport(
+        endpoint,
+        observation=observation,
+        allow_private_targets=False,
+        resolver=resolver,
+        network_backend=delegate,
+    )
+    guard = GuardedAsyncTransport(
+        transport,
+        allow_private_targets=False,
+        observation=observation,
+        fixed_endpoint=httpx2.URL(endpoint.url),
+    )
+    try:
+        with pytest.raises(McpRemoteError) as excinfo:
+            await guard.handle_async_request(httpx2.Request("POST", f"{endpoint.url}/other"))
+        assert excinfo.value.failure_code == MCP_TARGET_FORBIDDEN
+        assert delegate.connected == []
+        assert not observation.call_dispatched
+    finally:
+        await guard.aclose()
+
+
 async def test_rebinding_to_a_forbidden_address_sends_no_request_or_bearer() -> None:
     endpoint = parse_endpoint_url("https://mcp.example.com/mcp")
     delegate = _NetworkBackend("93.184.216.34")

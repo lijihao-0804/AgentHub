@@ -225,7 +225,9 @@ async def search_knowledge(
         raise ToolHandlerError("SEARCH_INVALID_ARGUMENT", "The result limit is invalid.")
     kb_filter = _optional_str_filter(arguments, "knowledge_base_id")
     title_filter = _optional_str_filter(arguments, "document_title")
-    seen_chunk_ids = context.seen_chunk_ids | _optional_exclude_ids(arguments)
+    seen_chunk_ids = getattr(context, "seen_chunk_ids", frozenset()) | _optional_exclude_ids(
+        arguments
+    )
     mismatches = retrieval_model_identity_mismatches(definition.retrieval_config, retriever)
     if mismatches:
         raise ToolHandlerError(
@@ -247,8 +249,16 @@ async def search_knowledge(
         retriever = EvidenceSetKnowledgeRetriever.for_product(
             retriever, context.selector_binding, context.workspace_context
         )
+    needs_refill = title_filter is not None or bool(seen_chunk_ids)
+    fetch_limit = (
+        min(_MAX_RESULTS, max(limit, limit + len(seen_chunk_ids) + (10 if title_filter else 0)))
+        if needs_refill
+        else limit
+    )
     async with session_factory() as session:
-        queries = await _snapshot_queries(session, context, definition, text=text, limit=limit)
+        queries = await _snapshot_queries(
+            session, context, definition, text=text, limit=fetch_limit
+        )
     if kb_filter is not None:
         queries = [q for q in queries if q.knowledge_base_id == kb_filter]
         if not queries:
@@ -332,6 +342,8 @@ async def search_knowledge(
             ],
             [ref for _, ref in evidence],
         )
+        records = records[:limit]
+        references = references[:limit]
     payload: dict[str, Any] = {
         "evidence_refs": references[:limit],
         "results": records[:limit],

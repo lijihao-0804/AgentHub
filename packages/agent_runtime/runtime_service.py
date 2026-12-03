@@ -69,6 +69,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
+from packages.evaluation.support_pilot_dev import bind_ordinary_support_run
 from packages.knowledge.models import KnowledgeSnapshot
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.memory.contracts import (
@@ -82,6 +83,7 @@ from packages.model_gateway.contracts import (
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.errors import ModelGatewayError
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
+from packages.model_gateway.pilot_budget_models import SupportPilotBudget, SupportPilotRun
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudget
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink
@@ -224,16 +226,22 @@ class AgentRunService:
         ) as owner:
             if owner is None:
                 return _run_result(await self.get_run(context, run_id))
-            executor = self
-            if case_budget is not None:
-                # Bind this lease token without changing the service shared by other cases.
-                executor = copy.copy(self)
-                executor.model_attempt_budget_factory = lambda run, model_round: (
-                    case_budget.attempt_budget(run, model_round, owner)
-                )
+            executor = self._with_case_budget(case_budget, owner)
             return await executor._execute_prepared_run_owned(
                 context, run_id=run_id, execution_owner_token=owner
             )
+
+    def _with_case_budget(
+        self, case_budget: CaseRunBudget | None, execution_owner: str
+    ) -> AgentRunService:
+        if case_budget is None:
+            return self
+        # Bind the current lease without changing the service shared by other cases.
+        executor = copy.copy(self)
+        executor.model_attempt_budget_factory = lambda run, model_round: (
+            case_budget.attempt_budget(run, model_round, execution_owner)
+        )
+        return executor
 
     async def _execute_prepared_run_owned(
         self,
@@ -389,6 +397,7 @@ class AgentRunService:
         *,
         run_id: UUID,
         approval_id: UUID,
+        case_budget: CaseRunBudget | None = None,
     ) -> AgentRunResult:
         self._require_permission(context, "agent_run")
         async with run_execution_lease(
@@ -396,10 +405,12 @@ class AgentRunService:
             UUID(context.workspace_id),
             run_id,
             allowed_statuses={"WAITING_APPROVAL"},
+            case_id=case_budget.case_id if case_budget is not None else None,
         ) as owner:
             if owner is None:
                 return _run_result(await self.get_run(context, run_id))
-            return await self._resume_owned(
+            executor = self._with_case_budget(case_budget, owner)
+            return await executor._resume_owned(
                 context,
                 run_id=run_id,
                 approval_id=approval_id,
@@ -1149,6 +1160,16 @@ class AgentRunService:
             if not graceful_disconnect:
                 await hub.abort_if_unwatched()
 
+    async def prepare_attach_stream(
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        run_id: UUID,
+    ) -> AgentRun:
+        """Validate read permission and run existence before opening an SSE response."""
+        self._require_permission(context, "agent_run")
+        return await self.get_run(context, run_id)
+
     async def attach_stream(
         self,
         context: WorkspaceExecutionContext,
@@ -1156,6 +1177,7 @@ class AgentRunService:
         run_id: UUID,
         after_sequence: int = 0,
         poll_seconds: float = 0.25,
+        prepared_run: AgentRun | None = None,
     ) -> AsyncIterator[AgentEvent]:
         """Follow a run that this consumer did not start.
 
@@ -1171,7 +1193,7 @@ class AgentRunService:
         workspace_id = UUID(context.workspace_id)
         # Reuse the read path so a run in another workspace 404s rather than
         # revealing that the id exists.
-        run = await self.get_run(context, run_id)
+        run = prepared_run if prepared_run is not None else await self.get_run(context, run_id)
         agent_version_id = run.agent_version_id
         cursor = after_sequence
 
@@ -1576,6 +1598,12 @@ class AgentRunService:
                     input_text=input_text,
                 )
             if turn is not None and thread_id is not None:
+                if turn.agent_version_id is not None and turn.agent_version_id != agent_version_id:
+                    raise AgentHubError(
+                        "THREAD_TURN_BINDING_INVALID",
+                        "The requested version does not match the version recorded for the turn.",
+                        409,
+                    )
                 if turn.agent_run_id is not None:
                     legacy_run = await session.scalar(
                         select(AgentRun).where(
@@ -1642,6 +1670,7 @@ class AgentRunService:
                     422,
                 )
             published_hash = version.resolved_spec_hash
+            spec = None
             try:
                 spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace_id)
                 if version.spec_schema_version != version.resolved_spec.get("spec_schema_version"):
@@ -1657,6 +1686,7 @@ class AgentRunService:
                 # prepare phase will return the same safe binding error without executing.
                 effective_snapshots = []
                 effective_wiki_publications = []
+                spec = None
             else:
                 if execution_overrides is None:
                     effective_snapshots = await self._resolve_effective_snapshots(
@@ -1686,6 +1716,11 @@ class AgentRunService:
             turn_agent_run_id = turn.agent_run_id if turn is not None else None
             session.add(run)
             try:
+                if execution_overrides is None and await session.get(
+                    SupportPilotBudget, workspace_id
+                ) is not None:
+                    await session.flush()
+                    await bind_ordinary_support_run(session, run, spec)
                 # Formal experiments and pre-existing runs never adopt a user's
                 # mutable preference. Opt-in belongs to a new ordinary run.
                 if execution_overrides is None:
@@ -2157,7 +2192,10 @@ class AgentRunService:
                 or isinstance(claim, UUID)
             )
             budget_unknown = False
-            if getattr(self, "model_attempt_budget_factory", None) is not None:
+            if (
+                getattr(self, "model_attempt_budget_factory", None) is not None
+                or await session.get(SupportPilotRun, (run.workspace_id, run.id)) is not None
+            ):
                 budget_unknown = (
                     await session.scalar(
                         select(RunBudgetAttempt.id)
@@ -2310,6 +2348,7 @@ class AgentRunService:
                 getattr(self, "memory_writer", None) is not None
                 and effective_status == "SUCCEEDED"
                 and run.thread_id is not None
+                and await session.get(SupportPilotBudget, run.workspace_id) is None
             ):
                 # Commit a durable dispatch intent with the successful Run.
                 # The unique key makes a repeated completion harmless and
@@ -2326,7 +2365,8 @@ class AgentRunService:
             run.completed_at = datetime.now(UTC)
             await session.commit()
             await session.refresh(run)
-            await self._enqueue_memory_extraction(context, run)
+            if await session.get(SupportPilotBudget, run.workspace_id) is None:
+                await self._enqueue_memory_extraction(context, run)
             return AgentRunResult(
                 run_id=run.id,
                 agent_version_id=run.agent_version_id,

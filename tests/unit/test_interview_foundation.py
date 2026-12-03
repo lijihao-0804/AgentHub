@@ -37,9 +37,10 @@ def registry(version="v2"):
     for key in LEGACY_CATEGORY_EVALUATORS:
         manifest["evaluator_versions"][key] = version
     if version == "v1":
-        # v1 manifests predate INTERACTIVE. Omit that later category without
-        # rewriting the independent trajectory, postcondition and judge entries.
+        # v1 manifests predate INTERACTIVE and PREFIX_REGRESSION. Omit those later
+        # categories without rewriting the independent trajectory/postcondition/judge entries.
         manifest["evaluator_versions"].pop("interactive-evaluator", None)
+        manifest["evaluator_versions"].pop("prefix-regression-evaluator", None)
     return EvaluatorRegistry().for_manifest(manifest)
 
 

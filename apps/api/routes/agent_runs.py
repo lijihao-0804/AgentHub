@@ -153,7 +153,10 @@ async def follow_agent_run(
 
     del workspace_id
     service = _service(request)
-    stream = service.attach_stream(context, run_id=run_id, after_sequence=after_sequence)
+    prepared_run = await service.prepare_attach_stream(context, run_id=run_id)
+    stream = service.attach_stream(
+        context, run_id=run_id, after_sequence=after_sequence, prepared_run=prepared_run
+    )
     return StreamingResponse(
         _sse_frames(stream, request),
         media_type="text/event-stream",

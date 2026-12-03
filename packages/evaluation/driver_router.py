@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from packages.evaluation.runner import PreparedCaseExecution
 
 INTERACTIVE_CATEGORY = "INTERACTIVE"
+PREFIX_REGRESSION_CATEGORY = "PREFIX_REGRESSION"
 SUPPORT_FIXTURE_REF = "support_customer"
 EVALUATION_SANDBOX_REQUIRED = "EVALUATION_SANDBOX_REQUIRED"
 
@@ -63,9 +64,11 @@ class EvaluationDriverRouter:
         interactive_driver: Any,
         runtime_driver: Any,
         sandbox_workspace_ids: Iterable[UUID],
+        prefix_driver: Any = None,
     ) -> None:
         self.interactive_driver = interactive_driver
         self.runtime_driver = runtime_driver
+        self.prefix_driver = prefix_driver
         self.sandbox_workspace_ids = frozenset(sandbox_workspace_ids)
 
     async def preflight_case_budget(self, session, *, variant, item, evaluator_manifest):
@@ -86,6 +89,8 @@ class EvaluationDriverRouter:
         item: EvaluationDatasetItem,
         case_identity: CaseExecutionIdentity | None = None,
     ) -> PreparedCaseExecution:
+        if item.category == PREFIX_REGRESSION_CATEGORY and self.prefix_driver is not None:
+            return await self.prefix_driver.prepare(run=run, variant=variant, item=item)
         if item.category != INTERACTIVE_CATEGORY:
             return await self.runtime_driver.prepare(run=run, variant=variant, item=item)
 
@@ -106,6 +111,7 @@ __all__ = [
     "EVALUATION_SANDBOX_REQUIRED",
     "EvaluationDriverRouter",
     "INTERACTIVE_CATEGORY",
+    "PREFIX_REGRESSION_CATEGORY",
     "SUPPORT_FIXTURE_REF",
     "require_interactive_sandbox",
 ]

@@ -68,6 +68,11 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
         frozenset({"assertions"}),
         frozenset({"canary", "approval_decisions", "required_tools", "forbidden_tools"}),
     ),
+    "PREFIX_REGRESSION": (
+        frozenset({"prefix_messages"}),
+        frozenset({"acceptable_actions"}),
+        frozenset({"forbidden_actions", "required_evidence", "decision_category"}),
+    ),
 }
 
 
@@ -123,8 +128,17 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
     optional_input = (
         {"scenario"}
         if category == "MULTI_STEP"
-        else {"seed", "max_turns", "max_tokens", "max_cost_cny"}
+        else {"seed", "max_turns", "max_tokens", "max_cost_cny", "seed_open_ticket"}
         if category == "INTERACTIVE"
+        else {
+            "prefix_observations",
+            "memory_context",
+            "state_snapshot",
+            "cutoff_step_index",
+            "source_run_id",
+            "available_actions",
+        }
+        if category == "PREFIX_REGRESSION"
         else set()
     )
     if (
@@ -326,6 +340,13 @@ def _validate_category_types(
             raise AgentHubError(
                 "EVALUATION_DATASET_INVALID", "Interactive simulator is invalid.", 422
             )
+        if "seed_open_ticket" in input_value and (
+            not isinstance(input_value["seed_open_ticket"], Mapping)
+            or not input_value["seed_open_ticket"]
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "Interactive seed_open_ticket is invalid.", 422
+            )
         if not isinstance(expected_value["assertions"], Mapping):
             raise AgentHubError(
                 "EVALUATION_DATASET_INVALID", "Interactive assertions are invalid.", 422
@@ -340,6 +361,119 @@ def _validate_category_types(
                 "Interactive approval decisions are invalid.",
                 422,
             )
+    if category == "PREFIX_REGRESSION":
+        _validate_prefix_regression(input_value, expected_value)
+
+
+def _validate_prefix_regression(
+    input_value: Mapping[str, Any], expected_value: Mapping[str, Any]
+) -> None:
+    messages = input_value.get("prefix_messages")
+    if not isinstance(messages, list) or not messages:
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "Prefix regression requires a non-empty prefix_messages list.",
+            422,
+        )
+    for msg in messages:
+        if (
+            not isinstance(msg, Mapping)
+            or msg.get("role") not in {"user", "assistant", "tool"}
+            or not isinstance(msg.get("content"), str)
+            or not msg["content"].strip()
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "Each prefix message must have role in {user, assistant, tool} "
+                "and non-empty content.",
+                422,
+            )
+    if "prefix_observations" in input_value:
+        obs = input_value["prefix_observations"]
+        if not isinstance(obs, list) or any(not isinstance(item, Mapping) for item in obs):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "prefix_observations must be a list of objects.",
+                422,
+            )
+    if "memory_context" in input_value and not isinstance(
+        input_value["memory_context"], (list, Mapping)
+    ):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "memory_context must be a list or object.",
+            422,
+        )
+    if "state_snapshot" in input_value and not isinstance(input_value["state_snapshot"], Mapping):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "state_snapshot must be an object.",
+            422,
+        )
+    if "cutoff_step_index" in input_value:
+        cutoff = input_value["cutoff_step_index"]
+        if isinstance(cutoff, bool) or not isinstance(cutoff, int) or cutoff < 0:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "cutoff_step_index must be a non-negative integer.",
+                422,
+            )
+    if "source_run_id" in input_value and (
+        not isinstance(input_value["source_run_id"], str)
+        or not input_value["source_run_id"].strip()
+    ):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "source_run_id must be a non-empty string.",
+            422,
+        )
+    if "available_actions" in input_value and (
+        not _string_list(input_value["available_actions"]) or not input_value["available_actions"]
+    ):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "available_actions must be a non-empty list of strings.",
+            422,
+        )
+
+    acceptable = expected_value.get("acceptable_actions")
+    if not _string_list(acceptable) or not acceptable:
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "Prefix regression requires a non-empty acceptable_actions list.",
+            422,
+        )
+    if "forbidden_actions" in expected_value:
+        forbidden = expected_value["forbidden_actions"]
+        if not _string_list(forbidden):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "forbidden_actions must be a list of non-empty strings.",
+                422,
+            )
+        if set(acceptable) & set(forbidden):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "acceptable_actions and forbidden_actions must be disjoint.",
+                422,
+            )
+    if "required_evidence" in expected_value and not _string_list(
+        expected_value["required_evidence"]
+    ):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "required_evidence must be a list of non-empty strings.",
+            422,
+        )
+    if "decision_category" in expected_value and (
+        not isinstance(expected_value["decision_category"], str)
+        or not expected_value["decision_category"].strip()
+    ):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "decision_category must be a non-empty string.",
+            422,
+        )
 
 
 def _string_list(value: Any) -> bool:

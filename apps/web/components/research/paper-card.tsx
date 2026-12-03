@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { PaperRecord } from "@/lib/api/artifacts";
+import { resolveDirectPdfUrl } from "@/lib/research/profiles";
 import { useI18n } from "@/i18n/provider";
 
 /**
@@ -23,8 +24,9 @@ export default function PaperCard({
   actions?: ReactNode;
   showProvenance?: boolean;
 }) {
-  const { t, formatNumber } = useI18n();
+  const { t, locale, formatNumber } = useI18n();
   const link = paper.url ?? (paper.doi ? `https://doi.org/${encodeURIComponent(paper.doi)}` : null);
+  const pdfUrl = resolveDirectPdfUrl(paper);
 
   return (
     <article className="paper-card">
@@ -38,7 +40,22 @@ export default function PaperCard({
             paper.title
           )}
         </h4>
-        {actions && <div className="paper-card-actions">{actions}</div>}
+        {(actions || pdfUrl) && (
+          <div className="paper-card-actions">
+            {pdfUrl && (
+              <a
+                className="button button-ghost"
+                href={pdfUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                title={locale === "zh-CN" ? "一键打开/下载 PDF" : "Open / download PDF"}
+              >
+                PDF
+              </a>
+            )}
+            {actions}
+          </div>
+        )}
       </div>
 
       <p className="paper-card-authors">

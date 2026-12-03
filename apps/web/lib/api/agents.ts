@@ -15,6 +15,57 @@ function agentsBase(workspaceId: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/agents`;
 }
 
+export type AgentReleaseState = {
+  active_version_id: string | null;
+  policy_id: string | null;
+  can_manage: boolean;
+  last_transition: {
+    id: string;
+    kind: "ACTIVATE" | "ROLLBACK";
+    operation_id: string;
+    from_version_id: string;
+    to_version_id: string;
+    gate_decision_id: string | null;
+    actor_user_id: string;
+    reason: string;
+    created_at: string;
+  } | null;
+};
+
+type ReleaseTransition = {
+  operation_id: string;
+  expected_active_version_id: string;
+  reason: string;
+};
+
+type ReleaseActivation = ReleaseTransition & {
+  candidate_version_id: string;
+  run_id: string;
+  comparison_id: string;
+};
+
+function agentReleasePath(input: AuthInput, agentId: string): string {
+  return `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/release`;
+}
+
+export function getAgentRelease(input: AuthInput, agentId: string): Promise<AgentReleaseState> {
+  return apiRequest(agentReleasePath(input, agentId), input.accessToken);
+}
+
+export function setAgentRelease(
+  input: AuthInput,
+  agentId: string,
+  request:
+    | { action: "enable"; body: { policy_id: string } }
+    | { action: "activate"; body: ReleaseActivation }
+    | { action: "rollback"; body: ReleaseTransition },
+): Promise<AgentReleaseState> {
+  return apiRequest(`${agentReleasePath(input, agentId)}/${request.action}`, input.accessToken, {
+    method: "POST",
+    body: request.body,
+  });
+}
+
 export type ModelRetryPolicy = { max_attempts?: number };
 
 export type RetrievalConfig = {

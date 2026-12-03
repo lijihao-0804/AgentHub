@@ -43,6 +43,25 @@ class Agent(Base):
             name="fk_agents_model_profile_workspace",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "id", "active_version_id"],
+            ["agent_versions.workspace_id", "agent_versions.agent_id", "agent_versions.id"],
+            name="fk_agents_active_release_version",
+            use_alter=True,
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "release_gate_policy_id"],
+            [
+                "evaluation_release_gate_policies.workspace_id",
+                "evaluation_release_gate_policies.id",
+            ],
+            name="fk_agents_release_gate_policy",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(active_version_id IS NULL) = (release_gate_policy_id IS NULL)",
+            name="ck_agents_release_binding_pair",
+        ),
         CheckConstraint("prompt_version > 0", name="ck_agents_prompt_version_positive"),
         CheckConstraint(
             "knowledge_binding_mode IN ('PINNED', 'LATEST')",
@@ -59,6 +78,8 @@ class Agent(Base):
     system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
     prompt_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     model_profile_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    active_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    release_gate_policy_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     knowledge_binding_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default="PINNED"
     )
@@ -102,6 +123,7 @@ class AgentVersion(Base):
             "spec_schema_version > 0", name="ck_agent_versions_schema_version_positive"
         ),
         UniqueConstraint("workspace_id", "id", name="uq_agent_versions_workspace_id"),
+        UniqueConstraint("workspace_id", "agent_id", "id", name="uq_agent_versions_agent_id"),
         UniqueConstraint("agent_id", "version_number", name="uq_agent_versions_agent_version"),
         Index("ix_agent_versions_agent_id", "workspace_id", "agent_id", "version_number"),
     )
@@ -117,6 +139,66 @@ class AgentVersion(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     created_by: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+
+
+class AgentReleaseTransition(Base):
+    __tablename__ = "agent_release_transitions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "agent_id"], ["agents.workspace_id", "agents.id"],
+            name="fk_agent_release_transitions_agent", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "agent_id", "from_version_id"],
+            ["agent_versions.workspace_id", "agent_versions.agent_id", "agent_versions.id"],
+            name="fk_agent_release_transitions_from_version",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "agent_id", "to_version_id"],
+            ["agent_versions.workspace_id", "agent_versions.agent_id", "agent_versions.id"],
+            name="fk_agent_release_transitions_to_version",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "gate_decision_id"],
+            [
+                "evaluation_release_gate_decisions.workspace_id",
+                "evaluation_release_gate_decisions.id",
+            ],
+            name="fk_agent_release_transitions_decision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["actor_user_id"], ["users.id"], name="fk_agent_release_transitions_actor",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(kind = 'ACTIVATE' AND gate_decision_id IS NOT NULL) OR "
+            "(kind = 'ROLLBACK' AND gate_decision_id IS NULL)",
+            name="ck_agent_release_transition_kind",
+        ),
+        CheckConstraint(
+            "from_version_id <> to_version_id AND sequence > 0",
+            name="ck_agent_release_transition_order",
+        ),
+        UniqueConstraint("agent_id", "operation_id", name="uq_agent_release_operation"),
+        UniqueConstraint("agent_id", "sequence", name="uq_agent_release_sequence"),
+    )
+
+    id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    agent_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    operation_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    from_version_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    to_version_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    gate_decision_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    actor_user_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    reason: Mapped[str] = mapped_column(String(1000), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class AgentKnowledgeBinding(Base):

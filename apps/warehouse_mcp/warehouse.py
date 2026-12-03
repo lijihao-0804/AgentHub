@@ -285,14 +285,20 @@ class Warehouse:
         return self._path
 
     def build(self) -> None:
-        """Create the schema and write the deterministic seed."""
+        """Create the schema and write the deterministic seed atomically."""
+
+        import os
+        import tempfile
 
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self._path)
+        tmp_fd, tmp_name = tempfile.mkstemp(
+            prefix=".warehouse_", suffix=".sqlite3.tmp", dir=str(self._path.parent)
+        )
+        os.close(tmp_fd)
+        tmp_path = Path(tmp_name)
+        connection = sqlite3.connect(tmp_path)
         try:
             with connection:
-                for table in TABLE_NAMES:
-                    connection.execute(f"DROP TABLE IF EXISTS {table}")
                 connection.executescript(SCHEMA_SQL)
                 views, signups, orders, payments = build_seed()
                 connection.executemany(
@@ -301,8 +307,18 @@ class Warehouse:
                 connection.executemany("INSERT INTO signups VALUES (?, ?, ?, ?, ?)", signups)
                 connection.executemany("INSERT INTO orders VALUES (?, ?, ?, ?, ?)", orders)
                 connection.executemany("INSERT INTO payments VALUES (?, ?, ?, ?, ?)", payments)
-        finally:
+            for table in TABLE_NAMES:
+                if _count_rows(connection, table) <= 0:
+                    raise WarehouseError(f"Warehouse seed produced 0 rows for table {table!r}.")
             connection.close()
+            os.replace(tmp_path, self._path)
+        except Exception:
+            connection.close()
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
     def list_tables(self) -> dict[str, Any]:
         connection = connect_read_only(self._path)
