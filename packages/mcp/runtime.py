@@ -184,6 +184,9 @@ class McpToolExecutor:
                     "X-AgentHub-Workspace-Id": str(workspace_id),
                     "X-AgentHub-Context-Signature": sig,
                 }
+                profile = getattr(context, "research_profile", None)
+                if profile:
+                    ctx_headers["X-AgentHub-Research-Profile"] = str(profile)
         call_kwargs: dict[str, Any] = {
             "tool_name": definition.mcp_tool_name,
             "arguments": arguments,

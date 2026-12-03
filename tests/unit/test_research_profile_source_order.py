@@ -35,3 +35,18 @@ def test_profile_labels_and_keys() -> None:
         profile = get_research_profile(key)
         assert profile.key == key
         assert profile.source_priority  # non-empty ordering
+
+
+def test_trusted_profile_binding_accepts_whitelist_and_drops_unknown() -> None:
+    from apps.literature_mcp.server import _trusted_research_profile, bind_research_profile
+
+    assert _trusted_research_profile() is None
+    with bind_research_profile("cs_ai"):
+        assert _trusted_research_profile() == "cs_ai"
+    with bind_research_profile("biomed"):
+        assert _trusted_research_profile() == "biomed"
+    # A non-whitelisted value is dropped, never trusted.
+    with bind_research_profile("evil_profile"):
+        assert _trusted_research_profile() is None
+    assert _trusted_research_profile() is None
+

@@ -45,6 +45,7 @@ from apps.literature_mcp.openalex import (
     parse_paper_id,
 )
 from apps.literature_mcp.profiles import (
+    RESEARCH_SOURCE_PROFILES,
     get_research_profile,
     list_research_profiles,
     resolve_source_order,
@@ -763,7 +764,9 @@ async def _search(client: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     # Discipline source order drives which sources a caller should consult first
     # (e.g. cs_ai -> arXiv/OpenReview first, biomed -> Europe PMC first). It is
     # surfaced so the search response is auditable against the chosen profile.
-    profile = get_research_profile(arguments.get("research_profile"))
+    profile = get_research_profile(
+        arguments.get("research_profile") or _trusted_research_profile()
+    )
     result["research_profile"] = profile.key
     result["source_order"] = list(resolve_source_order(profile.key))
     return result
@@ -1036,6 +1039,31 @@ WORKSPACE_CONTEXT_SIGNATURE_HEADER = "x-agenthub-context-signature"
 _TRUSTED_WORKSPACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "literature_mcp_trusted_workspace_id", default=None
 )
+RESEARCH_PROFILE_HEADER = "x-agenthub-research-profile"
+_TRUSTED_RESEARCH_PROFILE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "literature_mcp_trusted_research_profile", default=None
+)
+
+
+def _trusted_research_profile() -> str | None:
+    return _TRUSTED_RESEARCH_PROFILE.get()
+
+
+@contextlib.contextmanager
+def bind_research_profile(profile_key: str | None):
+    """Bind the caller's whitelisted discipline profile for this request."""
+    cleaned = (
+        profile_key.strip().lower()
+        if isinstance(profile_key, str) and profile_key.strip()
+        else None
+    )
+    if cleaned not in RESEARCH_SOURCE_PROFILES:
+        cleaned = None
+    token = _TRUSTED_RESEARCH_PROFILE.set(cleaned)
+    try:
+        yield
+    finally:
+        _TRUSTED_RESEARCH_PROFILE.reset(token)
 
 
 def sign_workspace_context(
@@ -1284,12 +1312,15 @@ class _TrustedWorkspaceMiddleware:
             return
         raw_ws: str | None = None
         raw_sig: str | None = None
+        raw_profile: str | None = None
         for raw_name, raw_value in scope.get("headers") or ():
             name = raw_name.decode("latin-1").lower()
             if name == WORKSPACE_CONTEXT_HEADER:
                 raw_ws = raw_value.decode("latin-1").strip() or None
             elif name == WORKSPACE_CONTEXT_SIGNATURE_HEADER:
                 raw_sig = raw_value.decode("latin-1").strip() or None
+            elif name == RESEARCH_PROFILE_HEADER:
+                raw_profile = raw_value.decode("latin-1").strip() or None
 
         secret = self._effective_secret()
         verified_ws: str | None = None
@@ -1297,8 +1328,12 @@ class _TrustedWorkspaceMiddleware:
             expected = sign_workspace_context(raw_ws, secret)
             if hmac.compare_digest(raw_sig.lower(), expected.lower()):
                 verified_ws = raw_ws
+        # The profile header is only honoured inside an authenticated workspace
+        # channel; outside it, it is ignored (never trusted from an open caller).
+        profile = raw_profile if verified_ws else None
         with bind_trusted_workspace(verified_ws):
-            await self._app(scope, receive, send)
+            with bind_research_profile(profile):
+                await self._app(scope, receive, send)
 
 
 def create_app(

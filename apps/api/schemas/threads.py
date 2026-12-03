@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -61,6 +62,10 @@ class ThreadTurnCreateRequest(BaseModel):
     # Optional, and the only defense against a retried submission turning one
     # follow-up question into two runs.
     client_token: str | None = Field(default=None, min_length=1, max_length=64)
+    # Whitelisted discipline profile for this turn (drives literature source order).
+    research_profile: Literal[
+        "general", "cs_ai", "materials_energy", "biomed", "physics_math"
+    ] | None = None
 
 
 class ThreadTurnResponse(BaseModel):
