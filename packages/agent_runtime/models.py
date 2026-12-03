@@ -465,6 +465,9 @@ class AgentRun(Base):
     event_log_failed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="RUNNING")
     input_text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Discipline research profile captured at run creation so worker execution,
+    # which rebuilds context from the run, still carries it to literature-mcp.
+    research_profile: Mapped[str | None] = mapped_column(String(32))
     final_output: Mapped[str | None] = mapped_column(Text)
     failure_code: Mapped[str | None] = mapped_column(String(96))
     resolved_spec_hash: Mapped[str | None] = mapped_column(String(64))
