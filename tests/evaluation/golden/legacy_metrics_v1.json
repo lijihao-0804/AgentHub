@@ -1,0 +1,265 @@
+{
+  "schema": "evaluation-golden-fixtures/v1",
+  "baseline_sha": "347480fc7b831f0e25a620d383d3b90d999fcae4",
+  "note": "Deterministic evaluator outputs frozen for compatibility. If any value changes, a metric version bump is required; do not rewrite history.",
+  "cases": [
+    {
+      "id": "kqa_exact_match",
+      "evaluator": "evaluate_knowledge_qa",
+      "expected": {
+        "answer": "Paris",
+        "answer_hash": "6e36e9be37fd72568e933e2f3c2b51a98a769dd51b2560be58a2ac656e1767e1"
+      },
+      "observation": {
+        "answer_hash": "6e36e9be37fd72568e933e2f3c2b51a98a769dd51b2560be58a2ac656e1767e1"
+      },
+      "metrics": {
+        "answer_correctness": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "citation_coverage": {
+          "status": "NOT_APPLICABLE",
+          "value": null
+        },
+        "citation_precision": {
+          "status": "NOT_APPLICABLE",
+          "value": null
+        },
+        "faithfulness": {
+          "status": "NOT_AVAILABLE",
+          "value": null
+        },
+        "task_success": {
+          "status": "AVAILABLE",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "kqa_normalized_match",
+      "evaluator": "evaluate_knowledge_qa",
+      "expected": {
+        "answer": "Paris",
+        "normalized_match": true
+      },
+      "observation": {
+        "answer": "paris"
+      },
+      "metrics": {
+        "answer_correctness": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "citation_coverage": {
+          "status": "NOT_APPLICABLE",
+          "value": null
+        },
+        "citation_precision": {
+          "status": "NOT_APPLICABLE",
+          "value": null
+        },
+        "faithfulness": {
+          "status": "NOT_AVAILABLE",
+          "value": null
+        },
+        "task_success": {
+          "status": "AVAILABLE",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "retrieval_basic",
+      "evaluator": "evaluate_retrieval",
+      "expected": {
+        "relevant_chunk_ids": [
+          "c1",
+          "c2"
+        ]
+      },
+      "observation": {
+        "candidate_chunk_ids": [
+          "c1",
+          "c2",
+          "c3"
+        ],
+        "final_chunk_ids": [
+          "c2",
+          "c1"
+        ],
+        "citation_ids": [
+          "c2",
+          "c1"
+        ]
+      },
+      "metrics": {
+        "candidate_recall_at_20": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        },
+        "citation_coverage": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        },
+        "citation_precision": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        },
+        "final_recall_at_5": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        },
+        "mrr_at_5": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        },
+        "task_success": {
+          "status": "AVAILABLE",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "multistep_structured_pass",
+      "evaluator": "evaluate_multi_step",
+      "expected": {
+        "trajectory": {
+          "required_tools": [
+            "a",
+            "b"
+          ],
+          "forbidden_tools": [
+            "x"
+          ],
+          "ordering_constraints": [
+            [
+              "a",
+              "b"
+            ]
+          ],
+          "max_redundant_calls": 0,
+          "postcondition": {
+            "done": true
+          }
+        }
+      },
+      "observation": {
+        "steps": [
+          "a",
+          "b"
+        ],
+        "business_outcome": {
+          "done": true
+        }
+      },
+      "metrics": {
+        "task_success": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_forbidden_clear": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_ordering_ok": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_postcondition_ok": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_redundancy_ok": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_required_coverage": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        }
+      }
+    },
+    {
+      "id": "multistep_postcondition_missing",
+      "evaluator": "evaluate_multi_step",
+      "expected": {
+        "trajectory": {
+          "required_tools": [
+            "a"
+          ],
+          "postcondition": {
+            "done": true
+          }
+        }
+      },
+      "observation": {
+        "steps": [
+          "a"
+        ]
+      },
+      "metrics": {
+        "task_success": {
+          "status": "NOT_AVAILABLE",
+          "value": null
+        },
+        "tool_trajectory_forbidden_clear": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_ordering_ok": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_postcondition_ok": {
+          "status": "NOT_AVAILABLE",
+          "value": null
+        },
+        "tool_trajectory_required_coverage": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        }
+      }
+    },
+    {
+      "id": "multistep_ordering_missing_participant",
+      "evaluator": "evaluate_multi_step",
+      "expected": {
+        "trajectory": {
+          "required_tools": [
+            "a"
+          ],
+          "ordering_constraints": [
+            [
+              "a",
+              "b"
+            ]
+          ]
+        }
+      },
+      "observation": {
+        "steps": [
+          "a"
+        ]
+      },
+      "metrics": {
+        "task_success": {
+          "status": "AVAILABLE",
+          "value": 0
+        },
+        "tool_trajectory_forbidden_clear": {
+          "status": "AVAILABLE",
+          "value": 1
+        },
+        "tool_trajectory_ordering_ok": {
+          "status": "AVAILABLE",
+          "value": 0
+        },
+        "tool_trajectory_required_coverage": {
+          "status": "AVAILABLE",
+          "value": 1.0
+        }
+      }
+    }
+  ]
+}
