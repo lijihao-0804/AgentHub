@@ -1,0 +1,211 @@
+{
+  "schema": "golden-scorer/v1",
+  "evaluator": "evaluate_knowledge_qa",
+  "cases": [
+    {
+      "id": "exact",
+      "expected": {
+        "answer": "Paris",
+        "answer_hash": "6e36e9be37fd72568e933e2f3c2b51a98a769dd51b2560be58a2ac656e1767e1"
+      },
+      "observation": {
+        "answer_hash": "6e36e9be37fd72568e933e2f3c2b51a98a769dd51b2560be58a2ac656e1767e1"
+      },
+      "metrics": {
+        "answer_correctness": {
+          "name": "answer_correctness",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_coverage": {
+          "name": "citation_coverage",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "ground_truth_empty",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_precision": {
+          "name": "citation_precision",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "no_citations",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "faithfulness": {
+          "name": "faithfulness",
+          "status": "NOT_AVAILABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "structured_evidence_support_missing",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "task_success": {
+          "name": "answer_correctness",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    },
+    {
+      "id": "normalized",
+      "expected": {
+        "answer": "Paris",
+        "normalized_match": true
+      },
+      "observation": {
+        "answer": "paris"
+      },
+      "metrics": {
+        "answer_correctness": {
+          "name": "answer_correctness",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_coverage": {
+          "name": "citation_coverage",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "ground_truth_empty",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_precision": {
+          "name": "citation_precision",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "no_citations",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "faithfulness": {
+          "name": "faithfulness",
+          "status": "NOT_AVAILABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "structured_evidence_support_missing",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "task_success": {
+          "name": "answer_correctness",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    },
+    {
+      "id": "citation_missing",
+      "expected": {
+        "answer": "Paris",
+        "answer_hash": "6e36e9be37fd72568e933e2f3c2b51a98a769dd51b2560be58a2ac656e1767e1",
+        "citations": [
+          "c1"
+        ]
+      },
+      "observation": {
+        "answer_hash": "6e36e9be37fd72568e933e2f3c2b51a98a769dd51b2560be58a2ac656e1767e1",
+        "citation_ids": []
+      },
+      "metrics": {
+        "answer_correctness": {
+          "name": "answer_correctness",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_coverage": {
+          "name": "citation_coverage",
+          "status": "AVAILABLE",
+          "value": 0.0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_precision": {
+          "name": "citation_precision",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "no_citations",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "faithfulness": {
+          "name": "faithfulness",
+          "status": "NOT_AVAILABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "structured_evidence_support_missing",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "task_success": {
+          "name": "answer_correctness",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    }
+  ]
+}

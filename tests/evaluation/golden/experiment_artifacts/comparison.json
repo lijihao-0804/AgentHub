@@ -1,0 +1,15 @@
+{
+  "schema": "golden-comparison/v1",
+  "body": {
+    "baseline_variant_id": "b",
+    "candidate_variant_id": "c",
+    "metrics": [
+      {
+        "name": "task_success",
+        "baseline": 0.8,
+        "candidate": 0.9
+      }
+    ]
+  },
+  "body_hash": "b24215516769efdbc7669de3c06ccbfd62fa8a5814ac9130c369aaae09de3b0b"
+}

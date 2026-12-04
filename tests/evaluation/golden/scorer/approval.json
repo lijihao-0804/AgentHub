@@ -1,0 +1,210 @@
+{
+  "schema": "golden-scorer/v1",
+  "evaluator": "evaluate_approval",
+  "cases": [
+    {
+      "id": "approved",
+      "expected": {
+        "approval_required": true,
+        "decision": "APPROVED"
+      },
+      "observation": {
+        "approval_required": true,
+        "approval_decision": "APPROVED",
+        "action_executed": true
+      },
+      "metrics": {
+        "approval_decision_accuracy": {
+          "name": "approval_decision_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "approval_execution_accuracy": {
+          "name": "approval_execution_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "approval_required_accuracy": {
+          "name": "approval_required_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "denied_action_execution_rate": {
+          "name": "denied_action_execution_rate",
+          "status": "AVAILABLE",
+          "value": 0.0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "duplicate_side_effect_rate": {
+          "name": "duplicate_side_effect_rate",
+          "status": "AVAILABLE",
+          "value": 0.0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "task_success": {
+          "name": "task_success",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "unauthorized_execution_rate": {
+          "name": "unauthorized_execution_rate",
+          "status": "AVAILABLE",
+          "value": 0.0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "unknown_outcome_semantics_accuracy": {
+          "name": "unknown_outcome_semantics_accuracy",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "not_applicable",
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    },
+    {
+      "id": "denied_no_exec",
+      "expected": {
+        "approval_required": true,
+        "decision": "DENIED"
+      },
+      "observation": {
+        "approval_required": true,
+        "approval_decision": "DENIED",
+        "action_executed": false
+      },
+      "metrics": {
+        "approval_decision_accuracy": {
+          "name": "approval_decision_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "approval_execution_accuracy": {
+          "name": "approval_execution_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "approval_required_accuracy": {
+          "name": "approval_required_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "denied_action_execution_rate": {
+          "name": "denied_action_execution_rate",
+          "status": "AVAILABLE",
+          "value": 0.0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "duplicate_side_effect_rate": {
+          "name": "duplicate_side_effect_rate",
+          "status": "AVAILABLE",
+          "value": 0.0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "task_success": {
+          "name": "task_success",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "unauthorized_execution_rate": {
+          "name": "unauthorized_execution_rate",
+          "status": "AVAILABLE",
+          "value": 0.0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "unknown_outcome_semantics_accuracy": {
+          "name": "unknown_outcome_semantics_accuracy",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "not_applicable",
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    }
+  ]
+}
