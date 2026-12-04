@@ -30,6 +30,9 @@
 - 单测：`test_ae3_evidence_level.py`、`test_m7f_release_gate.py`、`test_ae2_statistics.py`、`test_eval_driver_unexpected_approval.py`、`test_eval_metrics_scoring.py`、`test_eval_retrieval_bindings.py`、`test_customer_quality_*`、`test_eval_agent.py` 均通过；ruff 通过。
 - 集成：本轮未跑（本地 Docker Postgres 栈已停，出现 `psycopg ConnectionTimeout`）。修复点以纯函数/契约单测覆盖；涉及 DB 的路径需在起栈后补跑集成回归。
 
+## 五、追加修复（第 2 轮）
+- **5.2 已修复（`3e848ec`）**：`EvaluationDriverRouter` 新增可选 `scenario_driver`，MULTI_STEP+scenario 路由到 `ScenarioEvaluationDriver`；worker 接线该驱动 + 每例隔离 `Customer` 夹具，并给评测上下文追加 `evaluation_run` 身份权限（场景驱动所需，同时为 3.1 评测写护栏打基础）。路由单测 `test_eval_driver_router.py` 通过。上表 5.2 行视为已修复。
+
 ## 四、后续（本条主线收口顺序）
 1. 3.1 评测执行策略（禁写默认）——安全优先。
 2. 3.4 证据等级 verified 化。
