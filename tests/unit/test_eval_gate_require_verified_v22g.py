@@ -50,7 +50,10 @@ def test_require_verified_integrity_fail() -> None:
 
 
 def test_require_verified_dimension_fail() -> None:
-    policy = _policy(require_verified=True, required_dimensions={"inference_origin": ["REAL_REMOTE"]})
+    policy = _policy(
+        require_verified=True,
+        required_dimensions={"inference_origin": ["REAL_REMOTE"]},
+    )
     result = SVC._evaluate_evidence_verification(policy, _assessment(inference="MOCK"))
     assert result["status"] == "FAIL"
     assert result["reason"] == "dimension_not_allowed:inference_origin"
