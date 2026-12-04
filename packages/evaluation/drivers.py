@@ -292,12 +292,7 @@ class AgentRuntimeEvaluationDriver:
                     )
                 if approval is None:
                     raise RuntimeError("EVALUATION_APPROVAL_NOT_FOUND")
-                expected_decision = str(item.expected["decision"]).upper()
-                decision = (
-                    ApprovalDecisionStatus.APPROVED
-                    if expected_decision == "APPROVED"
-                    else ApprovalDecisionStatus.DENIED
-                )
+                decision = _require_approval_decision(item)
                 if self.agent_run_service.approval_service is None:
                     raise RuntimeError("EVALUATION_APPROVAL_SERVICE_NOT_CONFIGURED")
                 approval_context = (
@@ -486,15 +481,24 @@ class AgentRuntimeEvaluationDriver:
                         session, context, postcondition, run_id=prepared_run.id
                     )
                 observation["field_sources"]["business_outcome"] = "workspace_scoped_ticket_query"
+            # Agent latency is measured before any judge call so a slow judge does not
+            # get attributed to the agent under test.
+            agent_latency_ms = max(0, round((time.perf_counter() - started) * 1000))
             # Supplementary only: the verdict carries scores, identities and hashes, never
             # the judged text, so the observation stays the safe projection it already was.
+            judge_started = time.perf_counter()
             judgement = await self.judge_answer(item, result.final_output)
             if judgement is not None:
                 observation[JUDGE_OBSERVATION_KEY] = judgement
+            judge_latency_ms = max(0, round((time.perf_counter() - judge_started) * 1000))
+            observation["agent_latency_ms"] = agent_latency_ms
+            observation["judge_latency_ms"] = judge_latency_ms
+            observation["field_sources"]["agent_latency_ms"] = "agent_execution_window"
+            observation["field_sources"]["judge_latency_ms"] = "judge_only_window"
             return CaseExecutionObservation(
                 observation=observation,
                 agent_run_id=result.run_id,
-                latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
+                latency_ms=agent_latency_ms,
                 input_tokens=(
                     persisted.total_input_tokens if persisted else result.total_input_tokens
                 ),
@@ -548,6 +552,26 @@ async def _timed_execution(
                 "timing": "request_local_trace_span",
             },
         },
+    )
+
+
+def _require_approval_decision(item: EvaluationDatasetItem) -> ApprovalDecisionStatus:
+    """Resolve the decision an APPROVAL case expects; reject unexpected approvals cleanly.
+
+    A non-APPROVAL case that unexpectedly waits for approval (e.g. a TOOL case whose
+    tool is write/governed) must not raise a bare KeyError on a missing "decision".
+    """
+    decision = str(item.expected.get("decision", "")).upper()
+    if item.category != "APPROVAL" or decision not in {"APPROVED", "DENIED"}:
+        raise AgentHubError(
+            "EVALUATION_UNEXPECTED_APPROVAL_REQUIRED",
+            "A non-approval case unexpectedly required human approval.",
+            422,
+        )
+    return (
+        ApprovalDecisionStatus.APPROVED
+        if decision == "APPROVED"
+        else ApprovalDecisionStatus.DENIED
     )
 
 
