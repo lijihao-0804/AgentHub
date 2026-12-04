@@ -55,3 +55,18 @@
 4. **4.3 审批指标拆分/重命名**：现状 `approval_decision_accuracy` 语义易误导（评测自行下发审批决定）。待决策点：拆分为“Agent 决策能力 / Runtime 治理 / 人工审批机制 / 业务副作用”指标并重命名（会影响历史快照与对比口径）。
 
 > 你给出具体选择后，我将逐项实施、补失败优先的回归测试、起 DB 跑评测集成回归，并再次合并推送。
+
+## 八、第 4 轮（复审 FIX 清单）
+已修复（含回归测试，单测 62 项绿）：
+- FIX-01 注册 `case_mean_latency_p95_ms`/`case_mean_latency_stddev_ms` 与 `tool_trajectory_*` 指标定义，MetricSnapshot 持久化不再 `UNKNOWN_METRIC_DEFINITION`。
+- FIX-02 结构化轨迹缺 `business_outcome` 时 `task_success`=NOT_AVAILABLE（不再“调用工具=成功”）。
+- FIX-03 场景夹具 Customer 写入要求沙箱工作区（`require_sandbox_workspace`）。
+- FIX-04 数据集校验接受并类型校验 `success_conditions`/`trajectory`/`normalized_match`/`scoring_strategy`/`knowledge_base_id`。
+- FIX-06 门禁普通规则 INCONCLUSIVE 与 INCOMPLETE 也按 `safety` blocking。
+- FIX-08 归一化保留内部数字/标点（1.5≠15）。
+- FIX-09 `success_conditions` 恒要求答案正确 + 阈值有限校验。
+- FIX-12 Scenario 传递冻结 Wiki 快照。
+- FIX-13 轨迹顺序需参与者、纳入 terminal_status、冗余优先用 tool_identity+args-hash。
+- FIX-14（部分）MIN_PASS_HAT_K 取消 pass_hat_k 兼容回退，缺 all-cases→INCONCLUSIVE。
+
+仍待办（下一轮）：FIX-05 跨库检索保序与 top-K 观测；FIX-07 真实 Runtime 归一化答案哈希；FIX-10 意外审批悬挂审批/运行取消；FIX-11 评测身份与 RBAC 分离（execution_origin）；FIX-14 完整（指标/门禁方法版本区分）；FIX-15 起 DB 跑集成回归。
