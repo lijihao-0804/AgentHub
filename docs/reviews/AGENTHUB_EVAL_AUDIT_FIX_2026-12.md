@@ -90,3 +90,13 @@
 ## 十一、第 6 轮（FIX-14 完成 + FIX-15 集成回归）
 - FIX-14 完整：新增 `evaluation_release_gate_decisions.method_version` 列 + 迁移 `0069`，新决策写 `release_gate_v2`；历史行为 NULL=遗留口径。`_verify_decision` 只按存储字段校验哈希（不重算），因此历史决策不会被新逻辑静默重解释；指标版本 `latency-v2` 已分离。`MIN_PASS_HAT_K` 已取消 `pass_hat_k` 回退。
 - FIX-15 已执行：启动 Docker（Postgres/Redis/Qdrant 容器）、迁移测试库到 `0069`，运行评测集成回归：`test_m7c_experiment_runner`（指标持久化）、`test_scripted_scenario_driver`（场景驱动/夹具/身份）、`test_m7ef_ablation_release_gate`、`test_m7h_unified_evaluation`、`test_agent_release_activation`、`test_delegated_approvals`、`test_approval_reconcile` —— **合计 39 项集成全绿**。
+
+## 十二、第 7 轮（第二次复审 FIX-16..FIX-20）
+- FIX-16 修复 `test_ae3_evidence_level.py` 4 处 E501（第 117/131/145/321 行），解除 CI ruff 阻断。
+- FIX-17（FIX-05）多知识库检索：跨绑定按 `retrieval_score` 降序 + `chunk_id` 稳定 tiebreak 的**全局排序（与绑定顺序无关）**；`candidate_top_k`/`final_top_k` 取配置值（不再沿用首个绑定），并保留 `knowledge_bindings` 每库证据；新增“交换绑定顺序指标不变”单测。
+- FIX-18（FIX-13）冗余检测改为读取真实投影字段 `identity`（此前误读 `tool_identity`/`name`，会把不同工具同参误判为重复）；用真实 `build_trajectory_observation()` 投影测试（不同工具同参≠冗余、同工具同参=冗余）。
+- FIX-19（FIX-10）意外审批改为优先走 `AgentRunService.cancel`（其内部 `cancel_pending_in_session` 在同一事务关闭 PENDING 审批），失败再回退 `cancel_pending_for_run`；新增 PostgreSQL 集成测试：WAITING_APPROVAL → cancel → Run=`CANCELLED` 且 Approval=`CANCELLED`，无悬挂。
+- FIX-20（FIX-14）决策完整性哈希新增 `method_version` 绑定：新决策含版本、历史 NULL 沿用旧公式、未知版本在 `_verify_decision` 拒绝；tamper 后哈希改变。
+- FIX-09 `success_conditions` 阈值限定 `[0,1]`；FIX-07 归一化引入 `NORMALIZER_REGISTRY`（v1→normalize_v1，未知版本拒绝），为将来 v2 冻结实现留位。
+
+验证：ruff 全绿；评测相关单元测试无失败；真实 PostgreSQL 集成批次（m7c / m7ef / m7h / scripted-scenario / agent-release-activation / delegated-approvals / approval-reconcile / fix10-cancel）全绿。

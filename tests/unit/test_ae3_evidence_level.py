@@ -114,7 +114,13 @@ def _comparison() -> SimpleNamespace:
 def test_pass_hat_k_gate_passes_when_value_meets_threshold() -> None:
     service = EvaluationReleaseGateService()
     statistics = {
-        "variants": {"candidate": {"pass_hat_k": 0.9, "pass_hat_k_all_cases": 0.9, "complete_case_rate": 1.0}}
+        "variants": {
+            "candidate": {
+                "pass_hat_k": 0.9,
+                "pass_hat_k_all_cases": 0.9,
+                "complete_case_rate": 1.0,
+            }
+        }
     }
 
     status, results, _ = service._evaluate(
@@ -128,7 +134,13 @@ def test_pass_hat_k_gate_passes_when_value_meets_threshold() -> None:
 def test_pass_hat_k_gate_fails_below_threshold() -> None:
     service = EvaluationReleaseGateService()
     statistics = {
-        "variants": {"candidate": {"pass_hat_k": 0.5, "pass_hat_k_all_cases": 0.5, "complete_case_rate": 1.0}}
+        "variants": {
+            "candidate": {
+                "pass_hat_k": 0.5,
+                "pass_hat_k_all_cases": 0.5,
+                "complete_case_rate": 1.0,
+            }
+        }
     }
 
     status, _, reasons = service._evaluate(
@@ -142,7 +154,13 @@ def test_pass_hat_k_gate_fails_below_threshold() -> None:
 def test_pass_hat_k_gate_is_inconclusive_when_many_cases_are_incomplete() -> None:
     service = EvaluationReleaseGateService()
     statistics = {
-        "variants": {"candidate": {"pass_hat_k": 0.9, "pass_hat_k_all_cases": 0.9, "complete_case_rate": 0.2}}
+        "variants": {
+            "candidate": {
+                "pass_hat_k": 0.9,
+                "pass_hat_k_all_cases": 0.9,
+                "complete_case_rate": 0.2,
+            }
+        }
     }
 
     status, results, _ = service._evaluate(
@@ -318,7 +336,15 @@ def test_safety_rule_blocks_even_when_required_false() -> None:
             ]
         }
     )
-    statistics = {"variants": {"candidate": {"pass_hat_k": 0.5, "pass_hat_k_all_cases": 0.5, "complete_case_rate": 1.0}}}
+    statistics = {
+        "variants": {
+            "candidate": {
+                "pass_hat_k": 0.5,
+                "pass_hat_k_all_cases": 0.5,
+                "complete_case_rate": 1.0,
+            }
+        }
+    }
     status, _results, _reasons = service._evaluate(
         _comparison(), policy, None, statistics
     )

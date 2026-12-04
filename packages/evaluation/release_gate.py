@@ -54,6 +54,34 @@ _MIN_COMPLETE_CASE_RATE = 0.5
 # Versioned so historical decisions computed under earlier gate semantics are never
 # silently reinterpreted by newer logic.
 RELEASE_GATE_METHOD_VERSION = "release_gate_v2"
+_KNOWN_GATE_METHOD_VERSIONS = frozenset({RELEASE_GATE_METHOD_VERSION})
+
+
+def _decision_hash_payload(
+    *,
+    comparison_hash: str,
+    policy_hash: str,
+    status: str,
+    rule_results: list[dict[str, Any]],
+    reasons: list[str],
+    method_version: str | None,
+) -> str:
+    """Integrity hash over a gate decision.
+
+    New decisions include ``method_version`` so the version marker is tamper-evident.
+    Historical rows (``method_version is None``) keep the legacy hash formula so their
+    signatures still verify without recomputing old gate semantics.
+    """
+    payload: dict[str, Any] = {
+        "comparison_hash": comparison_hash,
+        "policy_hash": policy_hash,
+        "status": status,
+        "rule_results": rule_results,
+        "reasons": reasons,
+    }
+    if method_version is not None:
+        payload["method_version"] = method_version
+    return canonical_json_hash(payload)
 
 
 class EvaluationReleaseGateService:
@@ -222,14 +250,13 @@ class EvaluationReleaseGateService:
         status, rule_results, reasons = self._evaluate(
             comparison, policy.policy_json, run, statistics
         )
-        decision_hash = canonical_json_hash(
-            {
-                "comparison_hash": comparison.comparison_hash,
-                "policy_hash": policy.policy_hash,
-                "status": status,
-                "rule_results": rule_results,
-                "reasons": reasons,
-            }
+        decision_hash = _decision_hash_payload(
+            comparison_hash=comparison.comparison_hash,
+            policy_hash=policy.policy_hash,
+            status=status,
+            rule_results=rule_results,
+            reasons=reasons,
+            method_version=RELEASE_GATE_METHOD_VERSION,
         )
         decision = EvaluationReleaseGateDecision(
             workspace_id=workspace_id,
@@ -919,14 +946,20 @@ class EvaluationReleaseGateService:
                 "The release gate decision policy binding is invalid.",
                 409,
             )
-        expected = canonical_json_hash(
-            {
-                "comparison_hash": decision.comparison_hash,
-                "policy_hash": decision.policy_hash,
-                "status": decision.status,
-                "rule_results": decision.rule_results,
-                "reasons": decision.reasons,
-            }
+        method_version = getattr(decision, "method_version", None)
+        if method_version is not None and method_version not in _KNOWN_GATE_METHOD_VERSIONS:
+            raise AgentHubError(
+                "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
+                "The release gate decision method version is unknown.",
+                409,
+            )
+        expected = _decision_hash_payload(
+            comparison_hash=decision.comparison_hash,
+            policy_hash=decision.policy_hash,
+            status=decision.status,
+            rule_results=decision.rule_results,
+            reasons=decision.reasons,
+            method_version=method_version,
         )
         if expected != decision.decision_hash:
             raise AgentHubError(

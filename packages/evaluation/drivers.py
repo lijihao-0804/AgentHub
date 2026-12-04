@@ -264,10 +264,9 @@ class AgentRuntimeEvaluationDriver:
                         ),
                         latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
                     )
-                # Multiple knowledge bindings: evaluate each with its own trace, then
-                # union candidate/final ids preserving per-binding rank order (never
-                # re-sort by chunk id). Top-K fields are preserved for the v2 evaluator.
-                per_binding: list[dict[str, Any]] = []
+                # Multiple knowledge bindings: rank across bindings by retrieval score
+                # (order-invariant) instead of concatenating or sorting by chunk id.
+                entries: list[dict[str, Any]] = []
                 for binding in bindings:
                     query = RetrievalQuery(
                         text=str(item.input["query"]),
@@ -275,11 +274,27 @@ class AgentRuntimeEvaluationDriver:
                         knowledge_snapshot_id=str(binding["snapshot_id"]),
                     )
                     result = await self.retriever.retrieve_with_trace(context, query)
-                    per_binding.append(
-                        retrieval_observation(result, query, variant_hash=variant.variant_hash)
+                    entries.append(
+                        {
+                            "observation": retrieval_observation(
+                                result, query, variant_hash=variant.variant_hash
+                            ),
+                            "candidate_scores": {
+                                entry.chunk_id: float(entry.score)
+                                for entry in result.trace.fusion.results
+                            },
+                            "final_scores": {
+                                entry.chunk_id: float(
+                                    entry.rerank_score
+                                    if entry.rerank_score is not None
+                                    else entry.retrieval_score
+                                )
+                                for entry in result.evidence
+                            },
+                        }
                     )
                 return CaseExecutionObservation(
-                    observation=_union_retrieval_observation(per_binding),
+                    observation=_merge_retrieval_observations(entries),
                     latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
                 )
 
@@ -316,15 +331,17 @@ class AgentRuntimeEvaluationDriver:
                 try:
                     decision = _require_approval_decision(item)
                 except AgentHubError:
-                    # Fail closed without leaving a dangling run + PENDING approval.
-                    if self.agent_run_service.approval_service is not None:
-                        await self.agent_run_service.approval_service.cancel_pending_for_run(
-                            context, result.run_id
-                        )
+                    # Prefer the Runtime's unified cancel: it cancels the run AND its
+                    # pending approvals in one transaction. Only if that fails do we fall
+                    # back to closing approvals directly, so we never leave a dangling
+                    # PENDING approval / WAITING run.
                     try:
                         await self.agent_run_service.cancel(context, run_id=result.run_id)
                     except AgentHubError:
-                        pass
+                        if self.agent_run_service.approval_service is not None:
+                            await self.agent_run_service.approval_service.cancel_pending_for_run(
+                                context, result.run_id
+                            )
                     raise
                 if self.agent_run_service.approval_service is None:
                     raise RuntimeError("EVALUATION_APPROVAL_SERVICE_NOT_CONFIGURED")
@@ -595,37 +612,62 @@ async def _timed_execution(
     )
 
 
-def _union_retrieval_observation(observations: list[dict[str, Any]]) -> dict[str, Any]:
-    """Merge per-binding retrieval observations, preserving each binding's rank order.
+def _merge_retrieval_observations(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge multi-binding retrieval observations into an order-invariant ranking.
 
-    Never re-sorts by chunk id: that would destroy MRR/Recall ranking information.
-    Top-K fields (candidate_top_k/final_top_k) are inherited so the v2 configured-k
-    evaluator stays available.
+    Each binding contributes ``(chunk_id -> score)``; we rank across bindings by score
+    descending with a chunk-id tiebreak, so swapping binding order does NOT change the
+    metrics. Per-binding snapshots are preserved for audit; top_k reflects configured K.
     """
-    if not observations:
+    if not entries:
         raise RuntimeError("EVALUATION_RETRIEVAL_NOT_CONFIGURED")
-    first = observations[0]
-    candidate: list[str] = []
-    final: list[str] = []
-    for observation in observations:
+    first = entries[0]["observation"]
+    candidate_scores: dict[str, float] = {}
+    final_scores: dict[str, float] = {}
+    candidate_order: list[str] = []
+    final_order: list[str] = []
+    bindings: list[dict[str, Any]] = []
+    for entry in entries:
+        observation = entry["observation"]
+        candidate_by_id = entry.get("candidate_scores", {})
+        final_by_id = entry.get("final_scores", {})
         for chunk_id in observation.get("candidate_chunk_ids", []):
-            if chunk_id not in candidate:
-                candidate.append(chunk_id)
+            score = float(candidate_by_id.get(chunk_id, 0.0))
+            candidate_scores[chunk_id] = max(candidate_scores.get(chunk_id, score), score)
+            if chunk_id not in candidate_order:
+                candidate_order.append(chunk_id)
         for chunk_id in observation.get("final_chunk_ids", []):
-            if chunk_id not in final:
-                final.append(chunk_id)
+            score = float(final_by_id.get(chunk_id, 0.0))
+            final_scores[chunk_id] = max(final_scores.get(chunk_id, score), score)
+            if chunk_id not in final_order:
+                final_order.append(chunk_id)
+        bindings.append(
+            {
+                "snapshot_id": observation.get("snapshot_id"),
+                "candidate_top_k": observation.get("candidate_top_k"),
+                "final_top_k": observation.get("final_top_k"),
+                "candidate_chunk_ids": list(observation.get("candidate_chunk_ids", [])),
+                "final_chunk_ids": list(observation.get("final_chunk_ids", [])),
+            }
+        )
+    candidate = sorted(candidate_order, key=lambda c: (-candidate_scores.get(c, 0.0), c))
+    final = sorted(final_order, key=lambda c: (-final_scores.get(c, 0.0), c))
+    observations = [entry["observation"] for entry in entries]
     return {
         **first,
-        "field_sources": {
-            **first.get("field_sources", {}),
-            "candidate_chunk_ids": "union(retrieval_trace.fusion,rank_preserved)",
-            "final_chunk_ids": "union(evidence,rank_preserved)",
-        },
+        "candidate_top_k": max(int(o.get("candidate_top_k") or 0) for o in observations),
+        "final_top_k": max(int(o.get("final_top_k") or 0) for o in observations),
         "candidate_chunk_ids": candidate,
         "final_chunk_ids": final,
         "chunk_ids": final,
-        "knowledge_base_count": len(observations),
-        "union_merge": "rank_preserved_first_occurrence",
+        "knowledge_base_count": len(entries),
+        "knowledge_bindings": bindings,
+        "union_merge": "score_desc_chunkid_tiebreak",
+        "field_sources": {
+            **first.get("field_sources", {}),
+            "candidate_chunk_ids": "union(fusion,score_desc)",
+            "final_chunk_ids": "union(evidence,score_desc)",
+        },
     }
 
 
