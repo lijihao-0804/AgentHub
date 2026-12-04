@@ -56,6 +56,28 @@ def require_interactive_sandbox(
         )
 
 
+def require_sandbox_workspace(
+    *, workspace_id: UUID | str, sandbox_workspace_ids: frozenset[UUID]
+) -> None:
+    """Evaluation fixture writes must run in an assigned sandbox workspace."""
+    try:
+        parsed_workspace_id = (
+            workspace_id if isinstance(workspace_id, UUID) else UUID(str(workspace_id))
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        raise AgentHubError(
+            EVALUATION_SANDBOX_REQUIRED,
+            "Evaluation fixture writes require an assigned sandbox workspace.",
+            403,
+        ) from error
+    if parsed_workspace_id not in sandbox_workspace_ids:
+        raise AgentHubError(
+            EVALUATION_SANDBOX_REQUIRED,
+            "Evaluation fixture writes require an assigned sandbox workspace.",
+            403,
+        )
+
+
 class EvaluationDriverRouter:
     """Select a driver from each case item without changing the run-level shape."""
 
@@ -126,4 +148,5 @@ __all__ = [
     "PREFIX_REGRESSION_CATEGORY",
     "SUPPORT_FIXTURE_REF",
     "require_interactive_sandbox",
+    "require_sandbox_workspace",
 ]

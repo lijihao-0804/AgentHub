@@ -26,6 +26,7 @@ from packages.evaluation.case_budget_pricing import (
 from packages.evaluation.driver_router import (
     EvaluationDriverRouter,
     require_interactive_sandbox,
+    require_sandbox_workspace,
 )
 from packages.evaluation.environment import SupportFixtureEnvironment
 from packages.evaluation.interactive_driver import InteractiveScenarioDriver
@@ -272,6 +273,10 @@ async def _build_driver(
         )
 
     async def scenario_fixture_factory(context):
+        require_sandbox_workspace(
+            workspace_id=context.workspace_id,
+            sandbox_workspace_ids=settings.evaluation_sandbox_workspace_ids,
+        )
         async with factory() as session:
             customer = Customer(
                 workspace_id=UUID(context.workspace_id),
