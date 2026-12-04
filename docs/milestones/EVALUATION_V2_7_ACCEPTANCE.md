@@ -37,7 +37,9 @@ operations (metadata/model import complete).
 - **Judge promotion** (SEMANTIC_JUDGE as REQUIRED) blocked on human-labeled calibration sets.
 - **External benchmarks** (BFCL/SciFact data + license) not bundled; adapters only.
 - **Runner default-LEGACY profile wiring + eval UI** remain engineering follow-ups (not faked).
-- **Final batched CI** on latest head still queued; to be verified when queue drains.
+- **CI**: latest head `8ca1599` **green** — backend + frontend both success (run 47377435493,
+  ~12 min). Earlier heads through `e566d57` (V2-6b/c) also green; intermediate redundant runs were
+  cancelled because linear history means the latest head contains all prior changes.
 
 ## Remaining V2-7 work
 
