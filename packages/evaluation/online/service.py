@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.evaluation.online.models import EvaluationOnlinePolicy, EvaluationOnlineSample
 from packages.evaluation.online.sampling import inclusion_bucket, is_included
+from packages.evaluation.online.scoring import score_online_observation
 
 
 class OnlineEvaluationService:
@@ -83,5 +84,29 @@ class OnlineEvaluationService:
             state="SAMPLED",
         )
         self._session.add(sample)
+        await self._session.flush()
+        return sample
+
+    async def process_sample(
+        self,
+        *,
+        workspace_id: UUID,
+        sample_id: UUID,
+        observation: dict[str, Any],
+        scorer_ids: list[str],
+    ) -> EvaluationOnlineSample:
+        """Idempotent outbox step: score a sampled run once (replays are no-ops)."""
+        sample = await self._session.scalar(
+            select(EvaluationOnlineSample).where(
+                EvaluationOnlineSample.workspace_id == workspace_id,
+                EvaluationOnlineSample.id == sample_id,
+            )
+        )
+        if sample is None:
+            raise ValueError("ONLINE_SAMPLE_NOT_FOUND")
+        if sample.state == "SCORED":
+            return sample
+        sample.scores = score_online_observation(observation, scorer_ids)
+        sample.state = "SCORED"
         await self._session.flush()
         return sample

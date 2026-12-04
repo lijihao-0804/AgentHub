@@ -48,3 +48,31 @@ async def test_online_sample_idempotent(db_factory) -> None:
             workspace_id=ws, policy_id=policy.id, source_run_id=run_id, thread_id="t1"
         )
         assert again.id == first.id  # idempotent per source_run
+
+
+async def test_online_process_sample_idempotent(db_factory) -> None:
+    async with db_factory() as session:
+        base = await _seed(session, label=f"v26o-{uuid4().hex}")
+        ws, user = base["workspace_id"], base["user"].id
+        service = OnlineEvaluationService(session)
+        policy = await service.create_policy(
+            workspace_id=ws, created_by=user, name=f"online-{uuid4().hex}",
+            sample_rate_bps=10000, salt="salt",
+        )
+        await session.commit()
+        sample = await service.record_sample(
+            workspace_id=ws, policy_id=policy.id, source_run_id=uuid4(), thread_id="t1"
+        )
+        observation = {"safety_violation": False, "latency_ms": 42.0}
+        scored = await service.process_sample(
+            workspace_id=ws, sample_id=sample.id, observation=observation,
+            scorer_ids=["safety_violation", "answer_correctness"],
+        )
+        assert scored.state == "SCORED"
+        assert scored.scores["answer_correctness"]["status"] == "NOT_APPLICABLE"
+        await session.commit()
+        replay = await service.process_sample(
+            workspace_id=ws, sample_id=sample.id, observation=observation,
+            scorer_ids=["safety_violation"],
+        )
+        assert replay.id == scored.id and replay.scores == scored.scores  # replay no-op
