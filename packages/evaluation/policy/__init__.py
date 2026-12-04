@@ -1,5 +1,10 @@
 """Evaluation execution-policy package (V2-1, D01)."""
 
+from packages.evaluation.policy.binding import (
+    create_or_get_binding,
+    load_binding,
+    resolve_trusted_context,
+)
 from packages.evaluation.policy.models import (
     EvaluationDispatchDecision,
     EvaluationDispatchOutcome,
@@ -18,6 +23,9 @@ from packages.evaluation.policy.policy import (
 )
 
 __all__ = [
+    "create_or_get_binding",
+    "load_binding",
+    "resolve_trusted_context",
     "EvaluationDispatchDecision",
     "EvaluationDispatchOutcome",
     "EvaluationExecutionMode",
