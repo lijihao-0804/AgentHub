@@ -24,8 +24,15 @@ def _normalize_v1(text: str) -> str:
     return folded.strip(_OUTER_PUNCTUATION)
 
 
+def _normalize_v2(text: str) -> str:
+    # v2 preserves inner digits/spaces/units; only trims outer whitespace/punctuation so
+    # "1 5" never collapses to "15". Numeric equivalence is a separate scorer.
+    return str(text).strip(_OUTER_PUNCTUATION).strip()
+
+
 NORMALIZER_REGISTRY: dict[str, callable] = {
     "answer-normalize-v1": _normalize_v1,
+    "answer-normalize-v2": _normalize_v2,
 }
 
 

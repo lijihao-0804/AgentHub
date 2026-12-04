@@ -29,6 +29,7 @@ SCORER_TYPES = frozenset(
         "PAIRWISE_JUDGE",
         "HUMAN_REVIEW",
         "SAFETY_ASSERTION",
+        "LEGACY_EVALUATOR",
     }
 )
 SCORER_ROLES = frozenset({"REQUIRED", "SAFETY", "QUALITY", "DIAGNOSTIC", "OPERATIONAL"})

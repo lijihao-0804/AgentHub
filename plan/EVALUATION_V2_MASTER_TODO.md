@@ -14,7 +14,7 @@ Plan: `docs/design/EVALUATION_V2_1_IMPLEMENTATION_PLAN.md` (+ §12 PLAN revision
 | V2-0.1 | Legacy closure CLOSE-01..06 / PLAN-01..03 | **DONE** (bounded) | V2-0 | CLOSE-01/02/03 + PLAN-01/02/03 done; CLOSE-04→V2-1, CLOSE-05/06→V2-3; `docs/milestones/EVALUATION_V2_0_1_CLOSURE.md` |
 | V2-1 | Safe execution (D01 + D11 basis) | **DONE** (code; CI batched) | V2-0.1 | V2-1a–h DONE (model/binding/guard/PEP/MCP/SANDBOX/permit/policy API). Next V2-2 evidence |
 | V2-2 | Trusted evidence (D02) | **DONE** (code; CI batched) | V2-1 | V2-2a/e/f/g/h DONE (records+assessments m0072, verifier, service, gate require_verified, read-only API). Gate fixed-assessment binding at decision time → V2-5 |
-| V2-3 | Composite scoring (D03+D04+D07) | **IN PROGRESS** | V2-1, V2-2 | V2-3a/c DONE (scorer registry + profile models/migration 0073 + reducer); next legacy adapter(d), approval four-layer(g), multi-KB(h), templates/API |
+| V2-3 | Composite scoring (D03+D04+D07) | **IN PROGRESS** | V2-1, V2-2 | V2-3a/c/d DONE; numeric + multi-KB component PARTIAL; next approval four-layer(g), structured/business scorers, RUNTIME scope, templates/API |
 | V2-4 | Judge calibration + budget (D05+D11) | TODO | V2-3 | calibration prerequisite; unified budget |
 | V2-5 | History & release governance (D06+D10) | TODO | V2-3 | re-score/re-gate append-only; HOLDOUT |
 | V2-6 | Continuous eval + platform (D08+D09+D12) | TODO | V2-2,V2-3 | online observe; env registry; benchmarks; UI |
