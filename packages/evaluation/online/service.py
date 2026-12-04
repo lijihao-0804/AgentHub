@@ -1,0 +1,87 @@
+"""Online evaluation observe-first service (V2-6, D08)."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from packages.evaluation.online.models import EvaluationOnlinePolicy, EvaluationOnlineSample
+from packages.evaluation.online.sampling import inclusion_bucket, is_included
+
+
+class OnlineEvaluationService:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create_policy(
+        self,
+        *,
+        workspace_id: UUID,
+        created_by: UUID,
+        name: str,
+        sample_rate_bps: int,
+        salt: str,
+        scorers: dict[str, Any] | None = None,
+        status: str = "DRAFT",
+    ) -> EvaluationOnlinePolicy:
+        policy = EvaluationOnlinePolicy(
+            workspace_id=workspace_id,
+            name=name,
+            sample_rate_bps=sample_rate_bps,
+            salt=salt,
+            scorers=scorers or {},
+            status=status,
+            created_by=created_by,
+        )
+        self._session.add(policy)
+        await self._session.flush()
+        return policy
+
+    async def record_sample(
+        self,
+        *,
+        workspace_id: UUID,
+        policy_id: UUID,
+        source_run_id: UUID,
+        thread_id: str,
+    ) -> EvaluationOnlineSample:
+        existing = await self._session.scalar(
+            select(EvaluationOnlineSample).where(
+                EvaluationOnlineSample.workspace_id == workspace_id,
+                EvaluationOnlineSample.policy_id == policy_id,
+                EvaluationOnlineSample.source_run_id == source_run_id,
+            )
+        )
+        if existing is not None:
+            return existing
+        policy = await self._session.scalar(
+            select(EvaluationOnlinePolicy).where(
+                EvaluationOnlinePolicy.workspace_id == workspace_id,
+                EvaluationOnlinePolicy.id == policy_id,
+            )
+        )
+        if policy is None:
+            raise ValueError("ONLINE_POLICY_NOT_FOUND")
+        included = is_included(
+            salt=policy.salt,
+            workspace_id=str(workspace_id),
+            thread_id=thread_id,
+            rate_bps=policy.sample_rate_bps,
+        )
+        sample = EvaluationOnlineSample(
+            workspace_id=workspace_id,
+            policy_id=policy_id,
+            source_run_id=source_run_id,
+            thread_id=thread_id,
+            included=included,
+            inclusion_bucket=inclusion_bucket(
+                salt=policy.salt, workspace_id=str(workspace_id), thread_id=thread_id
+            ),
+            state="SAMPLED",
+        )
+        self._session.add(sample)
+        await self._session.flush()
+        return sample

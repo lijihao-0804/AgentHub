@@ -18,6 +18,7 @@ from packages.evaluation.calibration import models as _evaluation_calibration_mo
 from packages.evaluation.evidence import models as _evaluation_evidence_models  # noqa: F401
 from packages.evaluation.history import holdout as _evaluation_holdout_models  # noqa: F401
 from packages.evaluation.history import models as _evaluation_history_models  # noqa: F401
+from packages.evaluation.online import models as _evaluation_online_models  # noqa: F401
 from packages.evaluation.policy import models as _evaluation_policy_models  # noqa: F401
 from packages.evaluation.scoring import models as _evaluation_scoring_models  # noqa: F401
 from packages.feedback import models as _feedback_models  # noqa: F401
