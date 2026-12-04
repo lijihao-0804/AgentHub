@@ -18,11 +18,21 @@ from packages.evaluation.scoring.registry import (
     validate_profile_config,
     validate_scorer_spec,
 )
-from packages.evaluation.scoring.retrieval import BindingRanking, component_metrics
+from packages.evaluation.scoring.retrieval import (
+    BindingRanking,
+    component_metrics,
+    runtime_evidence_metrics,
+)
+from packages.evaluation.scoring.service import EvaluationProfileService
+from packages.evaluation.scoring.templates import PROFILE_TEMPLATES, get_template
 
 __all__ = [
+    "PROFILE_TEMPLATES",
     "BindingRanking",
+    "EvaluationProfileService",
     "component_metrics",
+    "get_template",
+    "runtime_evidence_metrics",
     "evaluate_legacy_category",
     "legacy_profile_config",
     "normalize_v2",
