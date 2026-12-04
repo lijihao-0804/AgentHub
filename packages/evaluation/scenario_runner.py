@@ -86,6 +86,7 @@ class ScenarioEvaluationDriver:
             agent_version_id=variant.agent_version_id,
             first_input=turns[0],
             knowledge_snapshots=variant.effective_knowledge_snapshots,
+            wiki_publications=list(variant.effective_wiki_publications or []),
         )
 
         async def execute():
@@ -95,6 +96,7 @@ class ScenarioEvaluationDriver:
                 agent_version_id=variant.agent_version_id,
                 user_turns=turns,
                 knowledge_snapshots=variant.effective_knowledge_snapshots,
+                wiki_publications=list(variant.effective_wiki_publications or []),
                 approval_decisions=expected.approval_decisions,
                 prepared_first=handle,
                 approval_context=approver,
