@@ -1142,3 +1142,146 @@ async def get_release_gate_decision(
 
 
 __all__ = ["router"]
+
+# --- V2-1h execution-policy management API (D01) --------------------------------
+from datetime import datetime as _datetime  # noqa: E402
+
+from pydantic import BaseModel  # noqa: E402
+
+from packages.evaluation.policy import EvaluationPolicyService  # noqa: E402
+from packages.evaluation.policy.models import (  # noqa: E402
+    EvaluationExecutionPolicyVersion,
+)
+
+
+class EvaluationPolicyVersionCreateRequest(BaseModel):
+    name: str | None = None
+    mode: str = "READ_ONLY"
+    tool_rules: dict[str, Any] = {}
+    allowed_resource_scopes: list[Any] = []
+    limits: dict[str, Any] = {}
+
+
+class EvaluationPolicyVersionResponse(BaseModel):
+    id: UUID
+    policy_id: UUID
+    revision: int
+    mode: str
+    status: str
+    policy_hash: str
+    published_at: _datetime | None = None
+
+
+def _require_policy_manage(context: WorkspaceExecutionContext) -> None:
+    if EVALUATION_MANAGE not in context.permissions:
+        raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+
+
+@router.post(
+    "/execution-policies",
+    response_model=EvaluationPolicyVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_execution_policy(
+    workspace_id: UUID,
+    payload: EvaluationPolicyVersionCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationPolicyVersionResponse:
+    _require_policy_manage(context)
+    version = await EvaluationPolicyService(session).create_draft(
+        workspace_id=workspace_id,
+        created_by=UUID(str(context.user_id)),
+        name=payload.name or "policy",
+        mode=payload.mode,
+        tool_rules=payload.tool_rules,
+        allowed_resource_scopes=payload.allowed_resource_scopes,
+        limits=payload.limits,
+    )
+    await session.commit()
+    return EvaluationPolicyVersionResponse.model_validate(version, from_attributes=True)
+
+
+@router.post(
+    "/execution-policies/{policy_id}/versions",
+    response_model=EvaluationPolicyVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_execution_policy_revision(
+    workspace_id: UUID,
+    policy_id: UUID,
+    payload: EvaluationPolicyVersionCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationPolicyVersionResponse:
+    _require_policy_manage(context)
+    version = await EvaluationPolicyService(session).create_draft(
+        workspace_id=workspace_id,
+        created_by=UUID(str(context.user_id)),
+        policy_id=policy_id,
+        mode=payload.mode,
+        tool_rules=payload.tool_rules,
+        allowed_resource_scopes=payload.allowed_resource_scopes,
+        limits=payload.limits,
+    )
+    await session.commit()
+    return EvaluationPolicyVersionResponse.model_validate(version, from_attributes=True)
+
+
+@router.post(
+    "/execution-policies/versions/{version_id}/publish",
+    response_model=EvaluationPolicyVersionResponse,
+)
+async def publish_execution_policy(
+    workspace_id: UUID,
+    version_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationPolicyVersionResponse:
+    _require_policy_manage(context)
+    version = await EvaluationPolicyService(session).publish(
+        workspace_id=workspace_id, version_id=version_id
+    )
+    await session.commit()
+    return EvaluationPolicyVersionResponse.model_validate(version, from_attributes=True)
+
+
+@router.post("/execution-policies/versions/{version_id}/revoke")
+async def revoke_execution_policy(
+    workspace_id: UUID,
+    version_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    await EvaluationPolicyService(session).revoke(
+        workspace_id=workspace_id,
+        version_id=version_id,
+        revoked_by=UUID(str(context.user_id)),
+    )
+    await session.commit()
+    return {"revoked": True}
+
+
+@router.get(
+    "/execution-policies", response_model=list[EvaluationPolicyVersionResponse]
+)
+async def list_execution_policies(
+    workspace_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[EvaluationPolicyVersionResponse]:
+    _require_policy_manage(context)
+    rows = list(
+        await session.scalars(
+            select(EvaluationExecutionPolicyVersion)
+            .where(EvaluationExecutionPolicyVersion.workspace_id == workspace_id)
+            .order_by(
+                EvaluationExecutionPolicyVersion.policy_id,
+                EvaluationExecutionPolicyVersion.revision,
+            )
+        )
+    )
+    return [
+        EvaluationPolicyVersionResponse.model_validate(row, from_attributes=True) for row in rows
+    ]
