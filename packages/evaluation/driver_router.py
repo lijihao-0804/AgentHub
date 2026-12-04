@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 INTERACTIVE_CATEGORY = "INTERACTIVE"
 PREFIX_REGRESSION_CATEGORY = "PREFIX_REGRESSION"
+MULTI_STEP_CATEGORY = "MULTI_STEP"
 SUPPORT_FIXTURE_REF = "support_customer"
 EVALUATION_SANDBOX_REQUIRED = "EVALUATION_SANDBOX_REQUIRED"
 
@@ -65,10 +66,12 @@ class EvaluationDriverRouter:
         runtime_driver: Any,
         sandbox_workspace_ids: Iterable[UUID],
         prefix_driver: Any = None,
+        scenario_driver: Any = None,
     ) -> None:
         self.interactive_driver = interactive_driver
         self.runtime_driver = runtime_driver
         self.prefix_driver = prefix_driver
+        self.scenario_driver = scenario_driver
         self.sandbox_workspace_ids = frozenset(sandbox_workspace_ids)
 
     async def preflight_case_budget(self, session, *, variant, item, evaluator_manifest):
@@ -91,6 +94,15 @@ class EvaluationDriverRouter:
     ) -> PreparedCaseExecution:
         if item.category == PREFIX_REGRESSION_CATEGORY and self.prefix_driver is not None:
             return await self.prefix_driver.prepare(run=run, variant=variant, item=item)
+        # A scripted multi-turn scenario needs its dedicated driver, not the
+        # single-run agent runtime (which rejects scenario intent explicitly).
+        if (
+            item.category == MULTI_STEP_CATEGORY
+            and isinstance(item.input, dict)
+            and "scenario" in item.input
+            and self.scenario_driver is not None
+        ):
+            return await self.scenario_driver.prepare(run=run, variant=variant, item=item)
         if item.category != INTERACTIVE_CATEGORY:
             return await self.runtime_driver.prepare(run=run, variant=variant, item=item)
 
