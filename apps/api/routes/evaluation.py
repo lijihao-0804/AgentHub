@@ -1501,3 +1501,117 @@ async def list_profiles(
     return [
         EvaluationProfileVersionResponse.model_validate(row, from_attributes=True) for row in rows
     ]
+
+# --- V2-6e read-only evaluation platform endpoints ---------------------------
+from packages.evaluation.calibration.models import JudgeCalibrationRun  # noqa: E402
+from packages.evaluation.env_registry import EvaluationEnvironmentProfile  # noqa: E402
+from packages.evaluation.history.models import EvaluationScoringRun  # noqa: E402
+from packages.evaluation.online.models import EvaluationOnlinePolicy  # noqa: E402
+
+
+@router.get("/calibration-runs")
+async def list_calibration_runs(
+    workspace_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[dict[str, Any]]:
+    _require_policy_manage(context)
+    rows = list(
+        await session.scalars(
+            select(JudgeCalibrationRun)
+            .where(JudgeCalibrationRun.workspace_id == workspace_id)
+            .order_by(JudgeCalibrationRun.created_at)
+        )
+    )
+    return [
+        {
+            "id": str(row.id),
+            "rubric_version_id": str(row.rubric_version_id),
+            "status": row.status,
+            "report_hash": row.report_hash,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/online-policies")
+async def list_online_policies(
+    workspace_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[dict[str, Any]]:
+    _require_policy_manage(context)
+    rows = list(
+        await session.scalars(
+            select(EvaluationOnlinePolicy)
+            .where(EvaluationOnlinePolicy.workspace_id == workspace_id)
+            .order_by(EvaluationOnlinePolicy.created_at)
+        )
+    )
+    return [
+        {
+            "id": str(row.id),
+            "name": row.name,
+            "sample_rate_bps": row.sample_rate_bps,
+            "status": row.status,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/environment-profiles")
+async def list_environment_profiles(
+    workspace_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[dict[str, Any]]:
+    _require_policy_manage(context)
+    rows = list(
+        await session.scalars(
+            select(EvaluationEnvironmentProfile)
+            .where(EvaluationEnvironmentProfile.workspace_id == workspace_id)
+            .order_by(EvaluationEnvironmentProfile.created_at)
+        )
+    )
+    return [
+        {
+            "id": str(row.id),
+            "name": row.name,
+            "kind": row.kind,
+            "version": row.version,
+            "status": row.status,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/scoring-runs/{source_run_id}")
+async def list_scoring_runs(
+    workspace_id: UUID,
+    source_run_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[dict[str, Any]]:
+    _require_policy_manage(context)
+    rows = list(
+        await session.scalars(
+            select(EvaluationScoringRun)
+            .where(
+                EvaluationScoringRun.workspace_id == workspace_id,
+                EvaluationScoringRun.source_experiment_run_id == source_run_id,
+            )
+            .order_by(EvaluationScoringRun.revision)
+        )
+    )
+    return [
+        {
+            "id": str(row.id),
+            "revision": row.revision,
+            "state": row.state,
+            "method_version": row.method_version,
+            "supersedes_scoring_run_id": str(row.supersedes_scoring_run_id)
+            if row.supersedes_scoring_run_id
+            else None,
+        }
+        for row in rows
+    ]
