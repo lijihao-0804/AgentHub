@@ -246,19 +246,52 @@ class AgentRuntimeEvaluationDriver:
         if item.category == "RETRIEVAL":
             if self.retriever is None or not variant.effective_knowledge_snapshots:
                 raise RuntimeError("EVALUATION_RETRIEVAL_NOT_CONFIGURED")
-            binding = variant.effective_knowledge_snapshots[0]
+            bindings = _retrieval_bindings(variant.effective_knowledge_snapshots, item.input)
 
             async def execute_retrieval() -> CaseExecutionObservation:
-                query = RetrievalQuery(
-                    text=str(item.input["query"]),
-                    knowledge_base_id=str(binding["knowledge_base_id"]),
-                    knowledge_snapshot_id=str(binding["snapshot_id"]),
-                )
-                result = await self.retriever.retrieve_with_trace(context, query)
+                if len(bindings) == 1:
+                    binding = bindings[0]
+                    query = RetrievalQuery(
+                        text=str(item.input["query"]),
+                        knowledge_base_id=str(binding["knowledge_base_id"]),
+                        knowledge_snapshot_id=str(binding["snapshot_id"]),
+                    )
+                    result = await self.retriever.retrieve_with_trace(context, query)
+                    return CaseExecutionObservation(
+                        observation=retrieval_observation(
+                            result, query, variant_hash=variant.variant_hash
+                        ),
+                        latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
+                    )
+                # Multiple knowledge bindings: evaluate the union so an answer held in a
+                # non-primary binding is not counted as a miss.
+                candidate_ids: set[str] = set()
+                final_ids: set[str] = set()
+                for binding in bindings:
+                    query = RetrievalQuery(
+                        text=str(item.input["query"]),
+                        knowledge_base_id=str(binding["knowledge_base_id"]),
+                        knowledge_snapshot_id=str(binding["snapshot_id"]),
+                    )
+                    result = await self.retriever.retrieve_with_trace(context, query)
+                    candidate_ids.update(entry.chunk_id for entry in result.trace.fusion.results)
+                    final_ids.update(entry.chunk_id for entry in result.evidence)
+                field_sources = {
+                    "candidate_chunk_ids": "union(retrieval_trace.fusion)",
+                    "final_chunk_ids": "union(evidence)",
+                    "citation_ids": "union(evidence)",
+                }
+                observation = {
+                    **observation_identity("runtime", field_sources),
+                    "category": "RETRIEVAL",
+                    "variant_hash": variant.variant_hash,
+                    "candidate_chunk_ids": sorted(candidate_ids),
+                    "final_chunk_ids": sorted(final_ids),
+                    "citation_ids": sorted(final_ids),
+                    "knowledge_base_count": len(bindings),
+                }
                 return CaseExecutionObservation(
-                    observation=retrieval_observation(
-                        result, query, variant_hash=variant.variant_hash
-                    ),
+                    observation=observation,
                     latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
                 )
 
@@ -553,6 +586,27 @@ async def _timed_execution(
             },
         },
     )
+
+
+def _retrieval_bindings(bindings: Any, item_input: Any) -> list[dict[str, Any]]:
+    """Choose which knowledge bindings a RETRIEVAL case evaluates.
+
+    An item may pin one binding via ``input['knowledge_base_id']``; otherwise every
+    binding is evaluated (union) so a non-primary knowledge base is never silently
+    ignored.
+    """
+    all_bindings = list(bindings)
+    requested = item_input.get("knowledge_base_id") if hasattr(item_input, "get") else None
+    if requested is not None:
+        chosen = [
+            binding
+            for binding in all_bindings
+            if str(binding.get("knowledge_base_id")) == str(requested)
+        ]
+        if not chosen:
+            raise RuntimeError("EVALUATION_RETRIEVAL_BINDING_NOT_FOUND")
+        return chosen
+    return all_bindings
 
 
 def _require_approval_decision(item: EvaluationDatasetItem) -> ApprovalDecisionStatus:
