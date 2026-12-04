@@ -910,3 +910,50 @@ export function upsertById<T extends { id: string }>(items: T[] | null, item: T)
   if (index < 0) return [...current, item];
   return current.map((existing, currentIndex) => (currentIndex === index ? item : existing));
 }
+
+// --- V2 platform read-only resources ---------------------------------------
+export type CalibrationRunSummary = {
+  id: string;
+  rubric_version_id: string;
+  status: string;
+  report_hash: string | null;
+};
+
+export type OnlinePolicySummary = {
+  id: string;
+  name: string;
+  sample_rate_bps: number;
+  status: string;
+};
+
+export type EnvironmentProfileSummary = {
+  id: string;
+  name: string;
+  kind: string;
+  version: string;
+  status: string;
+};
+
+export type ScoringRunSummary = {
+  id: string;
+  revision: number;
+  state: string;
+  method_version: string;
+  supersedes_scoring_run_id: string | null;
+};
+
+export function listCalibrationRuns(input: AuthInput): Promise<CalibrationRunSummary[]> {
+  return get(input, "/calibration-runs");
+}
+
+export function listOnlinePolicies(input: AuthInput): Promise<OnlinePolicySummary[]> {
+  return get(input, "/online-policies");
+}
+
+export function listEnvironmentProfiles(input: AuthInput): Promise<EnvironmentProfileSummary[]> {
+  return get(input, "/environment-profiles");
+}
+
+export function listScoringRuns(input: AuthInput, sourceRunId: string): Promise<ScoringRunSummary[]> {
+  return get(input, `/scoring-runs/${encodeURIComponent(sourceRunId)}`);
+}
