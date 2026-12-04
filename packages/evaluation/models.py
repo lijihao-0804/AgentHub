@@ -1007,6 +1007,11 @@ class EvaluationReleaseGateDecision(Base):
     # Release-gate method version. NULL = historical decision computed with the legacy
     # evaluator semantics; explicit versions prevent silent semantic drift on old rows.
     method_version: Mapped[str | None] = mapped_column(String(48))
+    # V2-5 version governance: link a decision to the scoring revision and evidence assessment.
+    supersedes_decision_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    evidence_assessment_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    evidence_assessment_hash: Mapped[str | None] = mapped_column(String(64))
+    scoring_run_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     created_by: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
