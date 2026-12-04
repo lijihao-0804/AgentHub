@@ -80,3 +80,8 @@
 - FIX-14（部分）`latency_p50_ms`/`latency_p95_ms`/`repetition_latency_stddev_ms` 及 `case_mean_latency_*` 指标版本升为 `latency-v2`，历史 v1 快照不被静默混算。
 
 仍待办：FIX-14 完整（门禁方法版本化）、FIX-15 起真实 DB 集成回归（Docker 未运行）。
+
+## 十、剩余项与阻塞（第 5 轮收口）
+- FIX-14 完整：指标版本化已完成（`latency-v2`），并在 `MIN_PASS_HAT_K` 取消 `pass_hat_k` 兼容回退。**门禁“方法版本”**仍需给 `evaluation_release_gate_decisions` 增列 + 迁移，并让 `_verify_decision` 按存储的方法版本校验（避免历史决策被新逻辑静默重解释）——属 schema 变更，待起 DB 一并完成。
+- FIX-15 集成回归：本地 Docker 守护进程未运行、5432 未监听（`docker ps` 连接失败、`psycopg ConnectionTimeout`），无法在本环境启动真实 PostgreSQL/Redis/Worker 跑 `materialize_metrics`/场景/审批生命周期集成。这是环境阻塞，非代码问题。
+- 当前 CI：复审提到 GitHub Actions 仍 in_progress，本轮本地仅单测+ruff；集成需在可用 DB 环境补跑。
