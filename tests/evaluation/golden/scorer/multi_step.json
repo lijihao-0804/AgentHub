@@ -1,0 +1,182 @@
+{
+  "schema": "golden-scorer/v1",
+  "evaluator": "evaluate_multi_step",
+  "cases": [
+    {
+      "id": "structured_pass",
+      "expected": {
+        "trajectory": {
+          "required_tools": [
+            "a",
+            "b"
+          ],
+          "forbidden_tools": [
+            "x"
+          ],
+          "ordering_constraints": [
+            [
+              "a",
+              "b"
+            ]
+          ],
+          "max_redundant_calls": 0,
+          "postcondition": {
+            "done": true
+          }
+        }
+      },
+      "observation": {
+        "steps": [
+          "a",
+          "b"
+        ],
+        "business_outcome": {
+          "done": true
+        }
+      },
+      "metrics": {
+        "task_success": {
+          "name": "task_success",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_forbidden_clear": {
+          "name": "tool_trajectory_forbidden_clear",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_ordering_ok": {
+          "name": "tool_trajectory_ordering_ok",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_postcondition_ok": {
+          "name": "tool_trajectory_postcondition_ok",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_redundancy_ok": {
+          "name": "tool_trajectory_redundancy_ok",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_required_coverage": {
+          "name": "tool_trajectory_required_coverage",
+          "status": "AVAILABLE",
+          "value": 1.0,
+          "sample_count": 1,
+          "numerator": 2,
+          "denominator": 2,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    },
+    {
+      "id": "postcondition_missing",
+      "expected": {
+        "trajectory": {
+          "required_tools": [
+            "a"
+          ],
+          "postcondition": {
+            "done": true
+          }
+        }
+      },
+      "observation": {
+        "steps": [
+          "a"
+        ]
+      },
+      "metrics": {
+        "task_success": {
+          "name": "task_success",
+          "status": "NOT_AVAILABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "business_outcome_missing",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_forbidden_clear": {
+          "name": "tool_trajectory_forbidden_clear",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_ordering_ok": {
+          "name": "tool_trajectory_ordering_ok",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_postcondition_ok": {
+          "name": "tool_trajectory_postcondition_ok",
+          "status": "NOT_AVAILABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "business_outcome_missing",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_trajectory_required_coverage": {
+          "name": "tool_trajectory_required_coverage",
+          "status": "AVAILABLE",
+          "value": 1.0,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    }
+  ]
+}

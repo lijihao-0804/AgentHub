@@ -387,10 +387,10 @@ def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:
         expected_value["normalized_match"], bool
     ):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "normalized_match must be boolean.", 422)
-    if "scoring_strategy" in expected_value and expected_value["scoring_strategy"] not in {
-        "EXACT_MATCH",
-        "NORMALIZED_MATCH",
-    }:
+    strategy = expected_value.get("scoring_strategy")
+    if "scoring_strategy" in expected_value and (
+        not isinstance(strategy, str) or strategy not in {"EXACT_MATCH", "NORMALIZED_MATCH"}
+    ):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "scoring_strategy is invalid.", 422)
     if "success_conditions" not in expected_value:
         return

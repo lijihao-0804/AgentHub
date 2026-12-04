@@ -1,0 +1,24 @@
+{
+  "schema": "golden-release-gate/v1",
+  "base": {
+    "comparison_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "policy_hash": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+    "status": "PASS",
+    "rule_results": [],
+    "reasons": []
+  },
+  "shapes": {
+    "legacy_null": {
+      "method_version": null,
+      "decision_hash": "7a77a75e45de69eaece2fa03acc09b248b428c12316a02f3f87fc0529a4f36ed"
+    },
+    "transitional_v2": {
+      "method_version": "release_gate_v2",
+      "decision_hash": "7a77a75e45de69eaece2fa03acc09b248b428c12316a02f3f87fc0529a4f36ed"
+    },
+    "current_v2": {
+      "method_version": "release_gate_v2",
+      "decision_hash": "99807eee25fc726792d2bdfbfb7e7c40a8218e270f810ababbbcf1435859bbdc"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema": "golden-manifest/v1",
+  "manifest": {
+    "evaluation_schema_version": 1,
+    "observation_schema_version": 3,
+    "evaluator_versions": {
+      "answer-quality-judge": "disabled",
+      "approval-evaluator": "v2",
+      "citation-evaluator": "v2",
+      "dataset-validator": "v1",
+      "failure-evaluator": "v2",
+      "interactive-evaluator": "v2",
+      "prefix-regression-evaluator": "v2",
+      "retrieval-evaluator": "v2",
+      "support-postcondition-evaluator": "support-postcondition-v1",
+      "tool-evaluator": "v2",
+      "trajectory-evaluator": "trajectory-v1"
+    }
+  },
+  "manifest_hash": "c33166ede212a84878fad248b5d0761558c01577c9b3a7f010bf2e6cedc56e9d"
+}

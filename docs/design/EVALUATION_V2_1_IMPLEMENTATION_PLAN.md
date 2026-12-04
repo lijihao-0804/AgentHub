@@ -173,3 +173,58 @@ ordinary (non-evaluation) paths (T13).
 - LIVE authorization owner + grant lifecycle (needed before LIVE).
 - Sandbox external account provisioning policy (needed for some SANDBOX domains).
 - Default budget caps per experiment/trial (V2-1 slice vs V2-4 full).
+
+## 12. V2-0.1 plan revisions (PLAN-01 / PLAN-02 / PLAN-03)
+
+These supersede §8 ordering where they differ.
+
+### 12.1 PLAN-01 — trusted identity BEFORE PEP
+
+Revised sub-stage order (trusted run binding first, then policy enforcement):
+
+| Sub-stage | Work |
+|---|---|
+| V2-1a | data model, migration (additive), policy version |
+| V2-1b | **trusted Run Binding + run identity restore** (persist + DB reload in prepare/resume) |
+| V2-1c | `EvaluationDispatchGuard` + Policy Resolver |
+| V2-1d | ToolRuntime, ActionRuntime integration |
+| V2-1e | MCP, REST, other direct-execution paths |
+| V2-1f | SANDBOX isolation |
+| V2-1g | atomic budget, lease, revocation, dispatch permit |
+| V2-1h | policy management API + full acceptance |
+
+Rationale: the PEP cannot trust a caller-supplied binding; the guard must resolve the trusted
+run binding from the DB before any dispatch decision.
+
+### 12.2 PLAN-02 — policy lifecycle & API
+
+```
+DRAFT ──publish──▶ PUBLISHED ──referenced by ExperimentVersion──▶ (frozen in spec)
+                        └──revoke──▶ REVOKED (separate append-only record)
+```
+
+- Published versions are immutable; revocation is a NEW record, never an edit.
+- API: create draft, update draft, publish, get (by id/version), revoke, list; experiment
+  finalize resolves and freezes `policy_version_id` + `policy_hash` into the spec.
+- Historical experiments remain readable under their frozen policy, but a RUNNING experiment
+  is always subject to live revocation / kill switch / permission changes (which may only
+  narrow the frozen policy).
+- No user API may write evidence/version-hash/authorization context.
+
+### 12.3 PLAN-03 — additional security tests (T16–T25)
+
+| # | Scenario |
+|---|---|
+| T16 | READ_ONLY sensitive-data egress |
+| T17 | REST/MCP redirect target privilege escalation |
+| T18 | trusted Eval Binding missing or corrupt |
+| T19 | dispatch permit replay |
+| T20 | sandbox workspace connects production business service |
+| T21 | policy revocation vs dispatch race |
+| T22 | REPLAY miss must not fall back to real execution |
+| T23 | MOCK tool must not touch real business resources |
+| T24 | evaluation model calls internal write service directly, bypassing Guard |
+| T25 | two concurrent trials pollute the same business resource |
+
+T16–T21 and T24–T25 are in-scope for V2-1; T22–T23 belong to the MOCK/REPLAY follow-up step
+but their regression guards must exist so the fallback is impossible.

@@ -1,0 +1,21 @@
+{
+  "schema": "golden-snapshot/v1",
+  "body": {
+    "workspace_id": "w",
+    "experiment_run_id": "r",
+    "metrics": [
+      {
+        "name": "task_success",
+        "status": "AVAILABLE",
+        "value": 1,
+        "sample_count": 1,
+        "numerator": null,
+        "denominator": null,
+        "reason": null,
+        "evaluator_version": "v1",
+        "details": {}
+      }
+    ]
+  },
+  "body_hash": "b46c59ec2bbd13ff080a42bedcb51a11a444522f8df2110d5a96f2c8200d8825"
+}

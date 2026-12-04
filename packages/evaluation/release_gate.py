@@ -84,6 +84,53 @@ def _decision_hash_payload(
     return canonical_json_hash(payload)
 
 
+def _verify_decision_hash(decision: Any) -> None:
+    """Verify a gate decision's integrity hash, tolerating the FIX-14 transitional shape.
+
+    Three persisted shapes exist:
+    - NULL method_version  -> legacy formula (no method_version in hash);
+    - ``release_gate_v2`` written before FIX-20 (method_version stored but hashed with the
+      legacy formula) -> accept only if the legacy formula matches (transitional);
+    - ``release_gate_v2`` current -> hash includes method_version.
+    Unknown versions are rejected. A non-matching hash is never masked beyond the single
+    known transitional case, so real corruption still fails.
+    """
+    method_version = getattr(decision, "method_version", None)
+    if method_version is not None and method_version not in _KNOWN_GATE_METHOD_VERSIONS:
+        raise AgentHubError(
+            "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
+            "The release gate decision method version is unknown.",
+            409,
+        )
+    current = _decision_hash_payload(
+        comparison_hash=decision.comparison_hash,
+        policy_hash=decision.policy_hash,
+        status=decision.status,
+        rule_results=decision.rule_results,
+        reasons=decision.reasons,
+        method_version=method_version,
+    )
+    if current == decision.decision_hash:
+        return
+    if method_version == RELEASE_GATE_METHOD_VERSION:
+        # Pre-FIX-20 rows stored the version but were hashed with the legacy formula.
+        transitional = _decision_hash_payload(
+            comparison_hash=decision.comparison_hash,
+            policy_hash=decision.policy_hash,
+            status=decision.status,
+            rule_results=decision.rule_results,
+            reasons=decision.reasons,
+            method_version=None,
+        )
+        if transitional == decision.decision_hash:
+            return
+    raise AgentHubError(
+        "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
+        "The release gate decision integrity check failed.",
+        409,
+    )
+
+
 class EvaluationReleaseGateService:
     def __init__(self, registry: EvaluatorRegistry | None = None) -> None:
         self.registry = registry or EvaluatorRegistry()
@@ -946,27 +993,7 @@ class EvaluationReleaseGateService:
                 "The release gate decision policy binding is invalid.",
                 409,
             )
-        method_version = getattr(decision, "method_version", None)
-        if method_version is not None and method_version not in _KNOWN_GATE_METHOD_VERSIONS:
-            raise AgentHubError(
-                "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
-                "The release gate decision method version is unknown.",
-                409,
-            )
-        expected = _decision_hash_payload(
-            comparison_hash=decision.comparison_hash,
-            policy_hash=decision.policy_hash,
-            status=decision.status,
-            rule_results=decision.rule_results,
-            reasons=decision.reasons,
-            method_version=method_version,
-        )
-        if expected != decision.decision_hash:
-            raise AgentHubError(
-                "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
-                "The release gate decision integrity check failed.",
-                409,
-            )
+        _verify_decision_hash(decision)
 
     @staticmethod
     def _require_read(context: WorkspaceExecutionContext) -> None:

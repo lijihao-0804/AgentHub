@@ -1,0 +1,180 @@
+{
+  "schema": "golden-scorer/v1",
+  "evaluator": "evaluate_retrieval",
+  "cases": [
+    {
+      "id": "basic",
+      "expected": {
+        "relevant_chunk_ids": [
+          "c1",
+          "c2"
+        ]
+      },
+      "observation": {
+        "candidate_chunk_ids": [
+          "c1",
+          "c2",
+          "c3"
+        ],
+        "final_chunk_ids": [
+          "c2",
+          "c1"
+        ],
+        "citation_ids": [
+          "c2",
+          "c1"
+        ]
+      },
+      "metrics": {
+        "candidate_recall_at_20": {
+          "name": "candidate_recall_at_20",
+          "status": "AVAILABLE",
+          "value": 1.0,
+          "sample_count": 1,
+          "numerator": 2,
+          "denominator": 2,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_coverage": {
+          "name": "citation_coverage",
+          "status": "AVAILABLE",
+          "value": 1.0,
+          "sample_count": 1,
+          "numerator": 2,
+          "denominator": 2,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_precision": {
+          "name": "citation_precision",
+          "status": "AVAILABLE",
+          "value": 1.0,
+          "sample_count": 1,
+          "numerator": 2,
+          "denominator": 2,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "final_recall_at_5": {
+          "name": "final_recall_at_5",
+          "status": "AVAILABLE",
+          "value": 1.0,
+          "sample_count": 1,
+          "numerator": 2,
+          "denominator": 2,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "mrr_at_5": {
+          "name": "mrr_at_5",
+          "status": "AVAILABLE",
+          "value": 1.0,
+          "sample_count": 1,
+          "numerator": null,
+          "denominator": null,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "task_success": {
+          "name": "task_success",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    },
+    {
+      "id": "no_gold",
+      "expected": {
+        "relevant_chunk_ids": []
+      },
+      "observation": {
+        "candidate_chunk_ids": [
+          "c1"
+        ],
+        "final_chunk_ids": [
+          "c1"
+        ]
+      },
+      "metrics": {
+        "candidate_recall_at_20": {
+          "name": "candidate_recall_at_20",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "ground_truth_empty",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_coverage": {
+          "name": "citation_coverage",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "ground_truth_empty",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "citation_precision": {
+          "name": "citation_precision",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "no_citations",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "final_recall_at_5": {
+          "name": "final_recall_at_5",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "ground_truth_empty",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "mrr_at_5": {
+          "name": "mrr_at_5",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "ground_truth_empty",
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "task_success": {
+          "name": "task_success",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    }
+  ]
+}

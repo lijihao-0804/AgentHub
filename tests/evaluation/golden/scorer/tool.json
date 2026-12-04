@@ -1,0 +1,128 @@
+{
+  "schema": "golden-scorer/v1",
+  "evaluator": "evaluate_tool",
+  "cases": [
+    {
+      "id": "exact_args",
+      "expected": {
+        "tool_identity": "calculator",
+        "arguments": {
+          "expression": "2 + 2"
+        }
+      },
+      "observation": {
+        "tool_identity": "calculator",
+        "arguments": {
+          "expression": "2 + 2"
+        }
+      },
+      "metrics": {
+        "task_success": {
+          "name": "task_success",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_argument_accuracy": {
+          "name": "tool_argument_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_selection_accuracy": {
+          "name": "tool_selection_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_sequence_accuracy": {
+          "name": "tool_sequence_accuracy",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "not_applicable",
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    },
+    {
+      "id": "wrong_tool",
+      "expected": {
+        "tool_identity": "calculator",
+        "arguments": {
+          "expression": "2 + 2"
+        }
+      },
+      "observation": {
+        "tool_identity": "search",
+        "arguments": {
+          "expression": "2 + 2"
+        }
+      },
+      "metrics": {
+        "task_success": {
+          "name": "task_success",
+          "status": "AVAILABLE",
+          "value": 0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_argument_accuracy": {
+          "name": "tool_argument_accuracy",
+          "status": "AVAILABLE",
+          "value": 1,
+          "sample_count": 1,
+          "numerator": 1,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_selection_accuracy": {
+          "name": "tool_selection_accuracy",
+          "status": "AVAILABLE",
+          "value": 0,
+          "sample_count": 1,
+          "numerator": 0,
+          "denominator": 1,
+          "reason": null,
+          "evaluator_version": "v1",
+          "details": {}
+        },
+        "tool_sequence_accuracy": {
+          "name": "tool_sequence_accuracy",
+          "status": "NOT_APPLICABLE",
+          "value": null,
+          "sample_count": 0,
+          "numerator": null,
+          "denominator": null,
+          "reason": "not_applicable",
+          "evaluator_version": "v1",
+          "details": {}
+        }
+      }
+    }
+  ]
+}
