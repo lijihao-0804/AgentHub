@@ -60,3 +60,16 @@ def test_structured_trajectory_blocks_forbidden_and_bad_order() -> None:
     bad_order = evaluate_multi_step(expected, {"steps": ["create_ticket", "query_customer"]})
     assert bad_order["tool_trajectory_ordering_ok"].value == 0
     assert bad_order["task_success"].value == 0
+
+
+def test_knowledge_qa_normalized_match_accepts_wording_variants() -> None:
+    expected = {"answer": "南京大学位于南京市。", "normalized_match": True}
+    metrics = evaluate_knowledge_qa(expected, {"answer": "南京大学位于 南京市"})
+    assert metrics["answer_correctness"].value == 1
+
+
+def test_knowledge_qa_default_exact_rejects_wording_variant() -> None:
+    metrics = evaluate_knowledge_qa(
+        {"answer": "南京大学位于南京市。"}, {"answer": "南京大学位于 南京市"}
+    )
+    assert metrics["answer_correctness"].value == 0

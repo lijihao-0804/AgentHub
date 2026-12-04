@@ -355,3 +355,46 @@ def test_non_inferiority_threshold_has_upper_bound() -> None:
                 ]
             }
         )
+
+
+def _verified_policy(require_verified: bool):
+    return EvaluationReleaseGateService()._validate_policy(
+        {
+            "rules": [
+                {
+                    "metric": "evidence_level",
+                    "rule": "REQUIRED_EVIDENCE_LEVEL",
+                    "level": "REAL_PROVIDER",
+                    "require_verified": require_verified,
+                }
+            ]
+        }
+    )
+
+
+def test_require_verified_is_inconclusive_without_verified_level() -> None:
+    service = EvaluationReleaseGateService()
+    run = SimpleNamespace(evidence_level="REAL_PROVIDER")
+    status, results, _ = service._evaluate(_comparison(), _verified_policy(True), run)
+    assert status == "INCONCLUSIVE"
+    assert results[0]["reason"] == "evidence_level_unverified"
+
+
+def test_require_verified_uses_verified_level() -> None:
+    service = EvaluationReleaseGateService()
+    run = SimpleNamespace(
+        evidence_level="PRODUCTION_SAMPLE", verified_evidence_level="REAL_PROVIDER"
+    )
+    status, results, _ = service._evaluate(_comparison(), _verified_policy(True), run)
+    assert status == "PASS"
+    assert results[0]["actual_level"] == "REAL_PROVIDER"
+
+
+def test_require_verified_blocks_when_verified_is_lower() -> None:
+    service = EvaluationReleaseGateService()
+    run = SimpleNamespace(
+        evidence_level="PRODUCTION_SAMPLE",
+        verified_evidence_level="CONTROLLED_SIMULATION",
+    )
+    status, _results, _ = service._evaluate(_comparison(), _verified_policy(True), run)
+    assert status == "FAIL"

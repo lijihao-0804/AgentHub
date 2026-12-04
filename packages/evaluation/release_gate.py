@@ -338,7 +338,7 @@ class EvaluationReleaseGateService:
             if rule == "TRADEOFF":
                 allowed |= {"compensation_metric", "min_compensation_gain"}
             if rule == "REQUIRED_EVIDENCE_LEVEL":
-                allowed = _BASE_RULE_KEYS | {"level"}
+                allowed = _BASE_RULE_KEYS | {"level", "require_verified"}
                 if metric != _EVIDENCE_LEVEL_METRIC:
                     self._invalid_policy()
                 level = raw.get("level")
@@ -373,6 +373,10 @@ class EvaluationReleaseGateService:
             }
             if rule == "REQUIRED_EVIDENCE_LEVEL":
                 item["level"] = raw["level"]
+                require_verified = raw.get("require_verified", False)
+                if not isinstance(require_verified, bool):
+                    self._invalid_policy()
+                item["require_verified"] = require_verified
             if not isinstance(item["required"], bool) or not isinstance(item["safety"], bool):
                 self._invalid_policy()
             for key in ("tolerance", "threshold", "min_compensation_gain"):
@@ -443,7 +447,10 @@ class EvaluationReleaseGateService:
             blocking = rule.get("required", True) or rule.get("safety", False)
             if rule["rule"] == "REQUIRED_EVIDENCE_LEVEL":
                 actual_level = getattr(run, "evidence_level", None) if run is not None else None
-                result = self._evaluate_evidence_level(rule, actual_level)
+                verified_level = (
+                    getattr(run, "verified_evidence_level", None) if run is not None else None
+                )
+                result = self._evaluate_evidence_level(rule, actual_level, verified_level)
                 rule_results.append(result)
                 if result["status"] == "FAIL" and blocking:
                     hard_fail = True
@@ -636,9 +643,25 @@ class EvaluationReleaseGateService:
         }
 
     def _evaluate_evidence_level(
-        self, rule: Mapping[str, Any], actual: str
+        self,
+        rule: Mapping[str, Any],
+        actual: str,
+        verified: str | None = None,
     ) -> dict[str, Any]:
         required = rule.get("level")
+        # When a policy demands verified evidence, a merely *declared* level is not
+        # enough: the run must carry a system-derived verified level, otherwise the
+        # gate is INCONCLUSIVE rather than trusting the creator's claim.
+        if rule.get("require_verified"):
+            if verified is None:
+                return {
+                    "metric": rule["metric"],
+                    "rule": rule["rule"],
+                    "status": "INCONCLUSIVE",
+                    "reason": "evidence_level_unverified",
+                    "required_level": required,
+                }
+            actual = verified
         actual_rank = _EVIDENCE_LEVEL_RANK.get(str(actual))
         required_rank = _EVIDENCE_LEVEL_RANK.get(str(required))
         if actual_rank is None or required_rank is None:
