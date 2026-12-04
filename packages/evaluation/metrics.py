@@ -1574,3 +1574,22 @@ METRIC_DEFINITIONS: dict[str, MetricDefinition] = {
         ),
     ]
 }
+
+# --- V2-3g approval four-layer metric definitions (versioned approval-v2) ---
+from packages.evaluation.scoring.approval_metrics import (  # noqa: E402
+    APPROVAL_V2_METRIC_IDS,
+    is_lower_is_better,
+)
+
+for _name in APPROVAL_V2_METRIC_IDS:
+    METRIC_DEFINITIONS[_name] = MetricDefinition(
+        name=_name,
+        direction=(
+            MetricDirection.LOWER_IS_BETTER
+            if is_lower_is_better(_name)
+            else MetricDirection.HIGHER_IS_BETTER
+        ),
+        aggregation_kind=MetricAggregationKind.RATE,
+        task_success_relevant=False,
+        version="approval-v2",
+    )
