@@ -16,6 +16,14 @@ count; design is not acceptance.
 | V2-1g | atomic budget / lease / revocation / dispatch permit | **DONE** | `evaluation_dispatch_permits` (single-use, migration 0071); guard issues permit on ALLOW and enforces `limits.max_dispatch` (budget_exhausted); `consume_dispatch_permit` atomic UPDATE rejects replay (`EVALUATION_DISPATCH_PERMIT_REPLAY`) and stale fence; revocation re-checked at decide. `tests/integration/test_eval_dispatch_permit_v21g.py` (T19 replay, T15 budget, fence mismatch, ToolRuntime consumes permit). Full unified cross-driver budget stays V2-4/D11. |
 | V2-1h | policy management API + full acceptance | **DONE (service+API; final CI batched)** | `EvaluationPolicyService` + HTTP routes in `apps/api/routes/evaluation.py`: POST `/execution-policies`, POST `/{policy_id}/versions`, POST `/versions/{id}/publish`, POST `/versions/{id}/revoke`, GET `/execution-policies` (EVALUATION_MANAGE). Lifecycle test green; app import smoke ok. Final full-suite CI runs in the next batch. |
 
+## Enforcement scope note (transitional)
+
+V2 PEP is enforced for runs **bound to a V2 execution policy** (`evaluation_run_bindings`).
+Legacy evaluation runs that carry `execution_origin=EVALUATION` but have no V2 binding keep the
+prior RBAC/approval governance unchanged, so existing evaluation infrastructure (AE-6b etc.)
+is not broken while bindings are rolled out. Fail-closed applies to bound runs; a later step
+binds every evaluation run.
+
 ## V2-1a data model (additive)
 
 `evaluation_execution_policies`, `evaluation_execution_policy_versions` (immutable after

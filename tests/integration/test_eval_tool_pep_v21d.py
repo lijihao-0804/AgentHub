@@ -126,9 +126,9 @@ async def test_write_denied_zero_dispatch(db_factory) -> None:
     assert calls == {"resolver": 0, "handler": 0}
 
 
-async def test_evaluation_origin_without_binding_is_denied(db_factory) -> None:
+async def test_evaluation_origin_without_binding_is_legacy_allowed(db_factory) -> None:
     async with db_factory() as session:
-        base, version, _run_id = await _seed_case(session, "READ")
+        base, _version, _run_id = await _seed_case(session, "READ")
     runtime = ToolRuntime(session_factory=db_factory)
     calls = _instrument(runtime)
     ctx = base["context"].model_copy(update={"execution_origin": "EVALUATION"})
@@ -140,5 +140,6 @@ async def test_evaluation_origin_without_binding_is_denied(db_factory) -> None:
         tool_call_id="c3",
         evaluation_agent_run_id=None,
     )
-    assert result.error_code == "EVALUATION_BINDING_MISSING"
-    assert calls == {"resolver": 0, "handler": 0}
+    # Unbound legacy evaluation path keeps prior governance (no V2 policy binding yet).
+    assert result.error_code is None
+    assert calls == {"resolver": 1, "handler": 1}

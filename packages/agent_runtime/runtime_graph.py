@@ -2714,6 +2714,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                     if getattr(self.context, "execution_origin", "API") == "EVALUATION":
                         from packages.evaluation.policy.guard import EvaluationDispatchGuard
 
+                        decision = None
                         async with self.service.session_factory() as pep_session:
                             guard = EvaluationDispatchGuard(pep_session)
                             try:
@@ -2726,9 +2727,10 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                                 )
                                 await pep_session.commit()
                             except AgentHubError as exc:
-                                action_result = ActionExecutionResult.failed(
-                                    exc.code, exc.message
-                                )
+                                if exc.code != "EVALUATION_BINDING_MISSING":
+                                    action_result = ActionExecutionResult.failed(
+                                        exc.code, exc.message
+                                    )
                             else:
                                 if decision.decision != "ALLOW":
                                     action_result = ActionExecutionResult.failed(
