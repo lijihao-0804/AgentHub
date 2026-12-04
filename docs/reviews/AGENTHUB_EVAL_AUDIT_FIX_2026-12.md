@@ -100,3 +100,11 @@
 - FIX-09 `success_conditions` 阈值限定 `[0,1]`；FIX-07 归一化引入 `NORMALIZER_REGISTRY`（v1→normalize_v1，未知版本拒绝），为将来 v2 冻结实现留位。
 
 验证：ruff 全绿；评测相关单元测试无失败；真实 PostgreSQL 集成批次（m7c / m7ef / m7h / scripted-scenario / agent-release-activation / delegated-approvals / approval-reconcile / fix10-cancel）全绿。
+
+## 十三、第 8 轮（CI 收口 / 测试基建修复）
+FIX-16..20 推送后，GitHub Actions 曾仅剩两处与评测无关的**既有缺陷**（此前 CI 卡在 ruff，单测/集成从未真正跑到）：
+- `test_m4b_tool_runtime[WRITE-NEVER]` 与 `test_m4b_tool_contracts` 契约冲突：改为**双模式校验**——发布/契约路径要求 WRITE⇒HIGH+ALWAYS（单元契约），运行时以 `enforce_write_governance=False` 重校验已发布 revision，使旧 WRITE+NEVER revision 可加载并由 ToolPolicy fail-closed 返回 `TOOL_APPROVAL_NOT_AVAILABLE`（集成契约）。
+- `test_hidden_migration_upgrade`：原在 revision 0034 用当前 ORM 种子（`agents.active_version_id` 等由 0063 才新增）结构上不可能；改为「head 种子 → 降级 0034 → 补回 0036 不可逆降级遗漏的 `client_token` 可空性 → 注入历史空 token 行 → 升级 head」，保留迁移覆盖并通过。
+- `test_hidden_runtime_recovery` 假 Session 缺 `get`（生产探测可选 `SupportPilotRun`）→补 `async def get(...) -> None`。
+
+结果：GitHub Actions run **47338217827**: `backend=success`, `frontend=success`（green）。
