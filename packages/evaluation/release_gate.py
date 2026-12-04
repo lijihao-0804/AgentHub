@@ -84,6 +84,47 @@ def _decision_hash_payload(
     return canonical_json_hash(payload)
 
 
+def validate_gate_method_version(method_version: str | None) -> str:
+    if method_version is None or method_version not in _KNOWN_GATE_METHOD_VERSIONS:
+        raise AgentHubError(
+            "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
+            "The release gate decision method version is unknown.",
+            409,
+        )
+    return method_version
+
+
+def regate_decision_identity(
+    *,
+    comparison_hash: str,
+    policy_hash: str,
+    status: str,
+    rule_results: list[dict[str, Any]],
+    reasons: list[str],
+    method_version: str,
+    supersedes_decision_id: Any,
+    evidence_assessment_hash: str | None = None,
+    scoring_run_id: Any = None,
+) -> str:
+    """Deterministic identity for a REGATE decision (idempotent for identical inputs+method)."""
+    validate_gate_method_version(method_version)
+    return canonical_json_hash(
+        {
+            "comparison_hash": comparison_hash,
+            "policy_hash": policy_hash,
+            "status": status,
+            "rule_results": rule_results,
+            "reasons": reasons,
+            "method_version": method_version,
+            "supersedes_decision_id": str(supersedes_decision_id)
+            if supersedes_decision_id
+            else None,
+            "evidence_assessment_hash": evidence_assessment_hash,
+            "scoring_run_id": str(scoring_run_id) if scoring_run_id else None,
+        }
+    )
+
+
 def _verify_decision_hash(decision: Any) -> None:
     """Verify a gate decision's integrity hash, tolerating the FIX-14 transitional shape.
 
