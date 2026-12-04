@@ -497,11 +497,11 @@ class EvaluationReleaseGateService:
                 elif rule.get("required", True):
                     hard_fail = True
                 reasons.append(f"{rule['metric']}:{result['status']}")
-            elif result["status"] == "INCONCLUSIVE" and rule.get("required", True):
+            elif result["status"] == "INCONCLUSIVE" and blocking:
                 inconclusive = True
                 reasons.append(f"{rule['metric']}:{result['status']}")
         if comparison.status == "INCOMPLETE" and any(
-            item.get("required", True) for item in policy["rules"]
+            item.get("required", True) or item.get("safety", False) for item in policy["rules"]
         ):
             inconclusive = True
             reasons.append("comparison_incomplete")
@@ -607,19 +607,18 @@ class EvaluationReleaseGateService:
                 "reason": "statistics_variants_missing",
             }
         candidate = variants.get(str(comparison.candidate_variant_id))
-        value = None
-        if isinstance(candidate, Mapping):
-            # Prefer the conservative all-cases pass^k: unknown/incomplete cases
-            # must count against reliability, not be silently dropped.
-            value = candidate.get("pass_hat_k_all_cases")
-            if value is None:
-                value = candidate.get("pass_hat_k")
+        # Formal release gates use the conservative all-cases pass^k only. A run that
+        # does not expose it is INCONCLUSIVE — never fall back to the complete-only
+        # metric, which silently drops unknown/incomplete trials.
+        value = (
+            candidate.get("pass_hat_k_all_cases") if isinstance(candidate, Mapping) else None
+        )
         if value is None:
             return {
                 "metric": rule["metric"],
                 "rule": rule["rule"],
                 "status": "INCONCLUSIVE",
-                "reason": "pass_hat_k_unavailable",
+                "reason": "pass_hat_k_all_cases_unavailable",
             }
         threshold = float(rule["threshold"])
         complete_case_rate = candidate.get("complete_case_rate")

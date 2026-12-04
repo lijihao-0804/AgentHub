@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -41,7 +42,11 @@ _SECRET_KEYS = frozenset(
 _OPEN_ENDED = frozenset({"open_ended"})
 _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]]] = {
     "RETRIEVAL": (frozenset({"query"}), frozenset({"relevant_chunk_ids"}), frozenset()),
-    "KNOWLEDGE_QA": (frozenset({"question"}), frozenset({"answer", "citations"}), _OPEN_ENDED),
+    "KNOWLEDGE_QA": (
+        frozenset({"question"}),
+        frozenset({"answer", "citations"}),
+        _OPEN_ENDED | frozenset({"success_conditions", "normalized_match", "scoring_strategy"}),
+    ),
     "TOOL": (
         frozenset({"request"}),
         frozenset({"tool_identity", "arguments"}),
@@ -56,7 +61,7 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
     "MULTI_STEP": (
         frozenset({"task"}),
         frozenset({"steps"}),
-        frozenset({"terminal_status", "scenario"}),
+        frozenset({"terminal_status", "scenario", "trajectory"}),
     ),
     "FAILURE": (
         frozenset({"scenario"}),
@@ -141,6 +146,8 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
         if category == "PREFIX_REGRESSION"
         else set()
     )
+    if category == "RETRIEVAL":
+        optional_input = set(optional_input) | {"knowledge_base_id"}
     if (
         not required_input.issubset(input_value)
         or not set(input_value).issubset(required_input | optional_input)
@@ -280,6 +287,14 @@ def _validate_category_types(
         raise AgentHubError("EVALUATION_DATASET_INVALID", "The query/question must be text.", 422)
     if category == "RETRIEVAL" and not _string_list(expected_value["relevant_chunk_ids"]):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "Retrieval ground truth is invalid.", 422)
+    if category == "RETRIEVAL" and "knowledge_base_id" in input_value and not isinstance(
+        input_value["knowledge_base_id"], str
+    ):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID", "Retrieval knowledge_base_id is invalid.", 422
+        )
+    if category == "KNOWLEDGE_QA":
+        _validate_knowledge_qa_scoring(expected_value)
     if category == "KNOWLEDGE_QA":
         if not isinstance(expected_value["answer"], str) or not _string_list(
             expected_value["citations"]
@@ -321,6 +336,8 @@ def _validate_category_types(
         raise AgentHubError(
             "EVALUATION_DATASET_INVALID", "Multi-step terminal status is invalid.", 422
         )
+    if category == "MULTI_STEP" and "trajectory" in expected_value:
+        _validate_trajectory_spec(expected_value["trajectory"])
     if category == "FAILURE":
         if not isinstance(expected_value["status"], str) or not (
             expected_value["failure_code"] is None
@@ -363,6 +380,77 @@ def _validate_category_types(
             )
     if category == "PREFIX_REGRESSION":
         _validate_prefix_regression(input_value, expected_value)
+
+
+def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:
+    if "normalized_match" in expected_value and not isinstance(
+        expected_value["normalized_match"], bool
+    ):
+        raise AgentHubError("EVALUATION_DATASET_INVALID", "normalized_match must be boolean.", 422)
+    if "scoring_strategy" in expected_value and expected_value["scoring_strategy"] not in {
+        "EXACT_MATCH",
+        "NORMALIZED_MATCH",
+    }:
+        raise AgentHubError("EVALUATION_DATASET_INVALID", "scoring_strategy is invalid.", 422)
+    if "success_conditions" not in expected_value:
+        return
+    conditions = expected_value["success_conditions"]
+    if not isinstance(conditions, Mapping) or not conditions:
+        raise AgentHubError("EVALUATION_DATASET_INVALID", "success_conditions is invalid.", 422)
+    allowed = {"answer_correctness", "citation_precision", "citation_coverage", "faithfulness"}
+    for key, threshold in conditions.items():
+        if key not in allowed:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "success_conditions metric is invalid.", 422
+            )
+        if (
+            isinstance(threshold, bool)
+            or not isinstance(threshold, (int, float))
+            or not math.isfinite(float(threshold))
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "success_conditions threshold is invalid.", 422
+            )
+
+
+def _validate_trajectory_spec(spec: Any) -> None:
+    if not isinstance(spec, Mapping) or not spec:
+        raise AgentHubError("EVALUATION_DATASET_INVALID", "trajectory spec is invalid.", 422)
+    allowed = {
+        "required_tools",
+        "forbidden_tools",
+        "ordering_constraints",
+        "max_redundant_calls",
+        "postcondition",
+    }
+    if set(spec) - allowed:
+        raise AgentHubError("EVALUATION_DATASET_INVALID", "trajectory spec has unknown keys.", 422)
+    for key in ("required_tools", "forbidden_tools"):
+        if key in spec and not _string_list(spec[key]):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "trajectory tool lists must be strings.", 422
+            )
+    if "ordering_constraints" in spec:
+        ordering = spec["ordering_constraints"]
+        if not isinstance(ordering, list) or any(
+            not isinstance(pair, (list, tuple))
+            or len(pair) != 2
+            or not all(isinstance(item, str) for item in pair)
+            for pair in ordering
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "trajectory ordering_constraints is invalid.", 422
+            )
+    if "max_redundant_calls" in spec:
+        value = spec["max_redundant_calls"]
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "trajectory max_redundant_calls is invalid.", 422
+            )
+    if "postcondition" in spec and not isinstance(spec["postcondition"], Mapping):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID", "trajectory postcondition is invalid.", 422
+        )
 
 
 def _validate_prefix_regression(

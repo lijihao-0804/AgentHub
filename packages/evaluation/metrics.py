@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -661,10 +662,13 @@ def evaluate_retrieval(
 
 
 def _normalize_answer_text(text: str) -> str:
-    """Loose normalization for NORMALIZED_MATCH: case, whitespace and punctuation."""
-    folded = str(text).casefold()
-    folded = re.sub(r"\s+", "", folded)
-    return re.sub(r"[，。．.!！?？,;；:：、\"'“”‘’()（）\[\]【】]", "", folded)
+    """Normalize case/whitespace and trim outer punctuation.
+
+    Inner punctuation is preserved so numbers/structured values such as ``1.5`` or
+    ``12:30`` are NOT collapsed into ``15``/``1230``.
+    """
+    folded = re.sub(r"\s+", "", str(text).casefold())
+    return folded.strip("。．.!！?？,，;；:：、\"'“”‘’()（）[]【】")
 
 
 def _answer_correctness_metric(
@@ -726,10 +730,16 @@ def evaluate_knowledge_qa(
     }
     conditions = expected.get("success_conditions")
     if isinstance(conditions, dict) and conditions:
-        # Opt-in task-level success: answer AND evidence/citation conditions must
-        # hold, so a lexically-correct-but-unsupported answer is not task success.
+        # Opt-in task-level success: answer correctness AND the configured evidence
+        # conditions must all hold. Answer correctness is always required so a
+        # citation-only configuration cannot pass a wrong answer.
+        answer_ok = (
+            metrics["answer_correctness"].status == MetricStatus.AVAILABLE
+            and metrics["answer_correctness"].value == 1
+        )
         metrics["task_success"] = _binary_metric(
-            "task_success", _success_conditions_met(conditions, metrics)
+            "task_success",
+            answer_ok and _success_conditions_met(conditions, metrics),
         )
     else:
         metrics["task_success"] = answer
@@ -792,9 +802,29 @@ def _success_conditions_met(
             need = float(threshold)
         except (TypeError, ValueError):
             return False
+        if not math.isfinite(need):
+            return False
         if float(metric.value) < need:
             return False
     return True
+
+
+def _redundant_call_count(
+    observation: Mapping[str, Any], observed_list: list[str]
+) -> int:
+    """Count redundant calls. Prefer tool_identity+args-hash signatures when the
+    observation exposes them; otherwise fall back to duplicate tool names."""
+    calls = observation.get("tool_calls")
+    if isinstance(calls, list) and calls and all(isinstance(c, dict) for c in calls):
+        signatures = [
+            (
+                str(c.get("tool_identity") or c.get("name") or ""),
+                str(c.get("arguments_hash") or c.get("args_hash") or c.get("arguments") or ""),
+            )
+            for c in calls
+        ]
+        return len(signatures) - len(set(signatures))
+    return len(observed_list) - len(set(observed_list))
 
 
 def _evaluate_structured_trajectory(
@@ -804,13 +834,11 @@ def _evaluate_structured_trajectory(
 ) -> dict[str, MetricValue]:
     """Score an agent trajectory by constraints, not a single exact sequence.
 
-    Spec keys (all optional): required_tools, forbidden_tools,
-    ordering_constraints (list of [before, after]), max_redundant_calls,
-    postcondition (compared with observation['business_outcome']).
-    This stops a valid alternate plan from being failed for extra legal steps.
+    Fail-closed: when a ``postcondition`` is required but the observation carries no
+    ``business_outcome`` evidence, task_success is NOT_AVAILABLE rather than success —
+    calling create_ticket is not the same as a ticket actually being created.
     """
 
-    del expected
     observed = observation.get("steps", observation.get("tool_sequence")) or []
     observed_list = [str(item) for item in observed]
     required = [str(item) for item in spec.get("required_tools", [])]
@@ -832,9 +860,11 @@ def _evaluate_structured_trajectory(
     for pair in ordering:
         if isinstance(pair, (list, tuple)) and len(pair) == 2:
             first, second = str(pair[0]), str(pair[1])
-            if first in observed_list and second in observed_list:
-                if observed_list.index(first) >= observed_list.index(second):
-                    ordering_ok = False
+            if first not in observed_list or second not in observed_list:
+                # A required ordering participant is missing: the constraint cannot hold.
+                ordering_ok = False
+            elif observed_list.index(first) >= observed_list.index(second):
+                ordering_ok = False
     ordering_metric = _binary_metric("tool_trajectory_ordering_ok", ordering_ok)
 
     result: dict[str, MetricValue] = {
@@ -844,23 +874,39 @@ def _evaluate_structured_trajectory(
     }
     redundant_ok = True
     if isinstance(max_redundant, int) and not isinstance(max_redundant, bool):
-        redundant = len(observed_list) - len(set(observed_list))
+        redundant = _redundant_call_count(observation, observed_list)
         redundant_ok = redundant <= max_redundant
         result["tool_trajectory_redundancy_ok"] = _binary_metric(
             "tool_trajectory_redundancy_ok", redundant_ok
         )
-    postcondition_ok = True
-    if "postcondition" in spec and "business_outcome" in observation:
-        postcondition_ok = observation.get("business_outcome") == spec.get("postcondition")
-        result["tool_trajectory_postcondition_ok"] = _binary_metric(
-            "tool_trajectory_postcondition_ok", postcondition_ok
+    postcondition_state: bool | None = True
+    if "postcondition" in spec:
+        if "business_outcome" not in observation:
+            result["tool_trajectory_postcondition_ok"] = _not_available(
+                "tool_trajectory_postcondition_ok", "business_outcome_missing"
+            )
+            postcondition_state = None
+        else:
+            postcondition_state = observation.get("business_outcome") == spec.get("postcondition")
+            result["tool_trajectory_postcondition_ok"] = _binary_metric(
+                "tool_trajectory_postcondition_ok", postcondition_state
+            )
+    terminal_ok = True
+    if expected.get("terminal_status") is not None:
+        terminal_ok = expected.get("terminal_status") == observation.get("terminal_status")
+        result["terminal_task_success"] = _binary_metric(
+            "terminal_task_success", terminal_ok, applicable=True
         )
+    if postcondition_state is None:
+        result["task_success"] = _not_available("task_success", "business_outcome_missing")
+        return result
     ok = (
         (coverage.value or 0) == 1
         and forbidden_clear.value == 1
         and ordering_ok
         and redundant_ok
-        and postcondition_ok
+        and postcondition_state
+        and terminal_ok
     )
     result["task_success"] = _binary_metric("task_success", ok)
     return result
@@ -1378,6 +1424,49 @@ METRIC_DEFINITIONS: dict[str, MetricDefinition] = {
         ("output_tokens", MetricDirection.UNKNOWN, MetricAggregationKind.SCALAR, False),
         ("total_tokens", MetricDirection.UNKNOWN, MetricAggregationKind.SCALAR, False),
         ("cached_tokens", MetricDirection.UNKNOWN, MetricAggregationKind.SCALAR, False),
+        # Latency aggregation v2 (request-level) + structured-trajectory metrics.
+        (
+            "case_mean_latency_p95_ms",
+            MetricDirection.LOWER_IS_BETTER,
+            MetricAggregationKind.SCALAR,
+            False,
+        ),
+        (
+            "case_mean_latency_stddev_ms",
+            MetricDirection.LOWER_IS_BETTER,
+            MetricAggregationKind.SCALAR,
+            False,
+        ),
+        (
+            "tool_trajectory_required_coverage",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.RATE,
+            False,
+        ),
+        (
+            "tool_trajectory_forbidden_clear",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.RATE,
+            False,
+        ),
+        (
+            "tool_trajectory_ordering_ok",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.RATE,
+            False,
+        ),
+        (
+            "tool_trajectory_redundancy_ok",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.RATE,
+            False,
+        ),
+        (
+            "tool_trajectory_postcondition_ok",
+            MetricDirection.HIGHER_IS_BETTER,
+            MetricAggregationKind.RATE,
+            False,
+        ),
         # Trajectory-backed: only produced when the frozen manifest enables the
         # trajectory projection, so historical experiments keep their metric set.
         ("tool_precision", MetricDirection.HIGHER_IS_BETTER, MetricAggregationKind.RATE, False),
