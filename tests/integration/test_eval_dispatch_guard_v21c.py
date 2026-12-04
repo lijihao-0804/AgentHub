@@ -37,7 +37,7 @@ pytestmark = [
 ]
 
 
-async def _setup(session, *, mode, tool_rules=None, scopes=None):
+async def _setup(session, *, mode, tool_rules=None, scopes=None, environment_instance_id=None):
     base = await _seed(session, label=f"v21c-{uuid4().hex}")
     ws, user = base["workspace_id"], base["user"].id
     policy = EvaluationExecutionPolicy(workspace_id=ws, name=f"pol-{uuid4().hex}", created_by=user)
@@ -69,6 +69,7 @@ async def _setup(session, *, mode, tool_rules=None, scopes=None):
         experiment_run_id=uuid4(),
         agent_run_id=run_id,
         policy_version_id=version.id,
+        environment_instance_id=environment_instance_id,
     )
     await session.commit()
     return ws, version, run_id
@@ -126,7 +127,7 @@ async def test_read_only_allow_and_deny_matrix(db_factory) -> None:
 async def test_sandbox_requires_allowed_destination(db_factory) -> None:
     async with db_factory() as session:
         ws, _version, run_id = await _setup(
-            session, mode="SANDBOX", scopes=["res:1"]
+            session, mode="SANDBOX", scopes=["res:1"], environment_instance_id=uuid4()
         )
         allowed = await _decide(
             session,
@@ -153,6 +154,30 @@ async def test_sandbox_requires_allowed_destination(db_factory) -> None:
             )
         )
         assert total == 2
+
+
+async def test_sandbox_requires_environment_instance(db_factory) -> None:
+    async with db_factory() as session:
+        ws, _version, run_id = await _setup(session, mode="SANDBOX", scopes=["res:1"])
+        decision = await _decide(
+            session, ws, run_id, effect="WRITE", tool_identity="writer",
+            resolved_destination={"scope": "res:1"},
+        )
+        assert decision.decision == "DENY"
+        assert decision.reason_code == "sandbox_environment_missing"
+
+
+async def test_sandbox_with_environment_allows_scoped_write(db_factory) -> None:
+    async with db_factory() as session:
+        ws, _version, run_id = await _setup(
+            session, mode="SANDBOX", scopes=["res:1"], environment_instance_id=uuid4()
+        )
+        decision = await _decide(
+            session, ws, run_id, effect="WRITE", tool_identity="writer",
+            resolved_destination={"scope": "res:1"},
+        )
+        assert decision.decision == "ALLOW"
+        assert decision.reason_code == "sandbox_scoped_allow"
 
 
 def base_user(session):
