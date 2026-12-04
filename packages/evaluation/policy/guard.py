@@ -99,6 +99,8 @@ class EvaluationDispatchGuard:
             reason = "effect_not_allowed"
         elif not mode_allows_effect(mode, effect_class):
             reason = f"mode_{mode.lower()}"
+        elif mode == "SANDBOX" and not ctx.get("environment_instance_id"):
+            reason = "sandbox_environment_missing"
         elif mode == "SANDBOX" and version is not None and version.allowed_resource_scopes:
             scope = (resolved_destination or {}).get("scope")
             if scope not in (version.allowed_resource_scopes or []):
