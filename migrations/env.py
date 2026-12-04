@@ -16,6 +16,7 @@ from packages.core.database import Base
 from packages.evaluation import models as _evaluation_models  # noqa: F401
 from packages.evaluation.evidence import models as _evaluation_evidence_models  # noqa: F401
 from packages.evaluation.policy import models as _evaluation_policy_models  # noqa: F401
+from packages.evaluation.scoring import models as _evaluation_scoring_models  # noqa: F401
 from packages.feedback import models as _feedback_models  # noqa: F401
 from packages.handoffs import models as _handoff_models  # noqa: F401
 from packages.knowledge import models as _knowledge_models  # noqa: F401
