@@ -986,6 +986,7 @@ class EvaluationReleaseGateDecision(Base):
             "workspace_id",
             "comparison_id",
             "policy_id",
+            "method_version",
             name="uq_evaluation_gate_decisions_identity",
         ),
         UniqueConstraint("workspace_id", "id", name="uq_evaluation_gate_decisions_workspace_id"),
