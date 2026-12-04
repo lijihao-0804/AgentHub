@@ -1,0 +1,38 @@
+# AgentHub 评测模块 · 外部审计逐条修复报告（基线 f868afe / HEAD 68ec096）
+
+审查来源：外部静态审计（2026-12-04）。本报告对每条结论在本地源码逐条核对，标注**核实结论**与**处理状态**；可代码修复项已实现并附回归测试，架构/设计级项给出具体落地方案。分支：`fix/evaluation-audit-2026-12`。
+
+## 一、已修复（有源码依据 + 回归测试）
+
+| 编号 | 审计结论 | 核实 | 修复 | 提交 |
+|---|---|---|---|---|
+| 3.2 | 门禁忽略近半不完整样本，50% 完整即可 PASS | 属实：`_evaluate_pass_hat_k` 只用 `pass_hat_k`，`complete_case_rate≥0.5` 即放行；`pass_hat_k_all_cases` 已算未用 | 门禁优先用 `pass_hat_k_all_cases`（未知样本计入可靠性） | 87a80c8 |
+| 3.3 | 安全规则 FAIL 仍可能放行（特殊规则忽略 safety） | 属实：4 类特殊分支只判 `required` | 统一 `blocking = required or safety` 归约 | 87a80c8 |
+| 5.6 | 策略校验：非字符串 level→TypeError；NON_INFERIORITY 无上界 | 属实 | 非字符串 level → 422；阈值限 [0,1] | 87a80c8 |
+| 5.1 | 非审批任务意外审批 → KeyError | 属实：`item.expected["decision"]` 无保护 | `_require_approval_decision` → 契约错误 `EVALUATION_UNEXPECTED_APPROVAL_REQUIRED` | 3f58c5f |
+| 5.4 | 延迟含 Judge 开销，Token/费用只有 Agent | 属实：先 Judge 后计时 | Judge 前测 Agent 延迟；新增 `agent_latency_ms`/`judge_latency_ms`，`latency_ms` 改 agent-only | 3f58c5f |
+| 4.2 | 答案对但引用不合格仍判任务成功 | 属实：`task_success=answer` | 新增可选 `expected['success_conditions']`（答案+引用/忠实度达标才算成功；默认向后兼容） | bc5454b |
+| 4.4 | 固定工具序列严格相等误杀更优路径 | 属实：`expected_steps==observed_steps` | 新增可选 `expected['trajectory']`（required/forbidden/ordering/max_redundant/postcondition 约束评分） | bc5454b |
+| 5.5 | P95 实为“每题均值”的 P95 | 属实：`percentile(item_latency,...)` | `latency_p50/p95` 改请求级；新增 `case_mean_latency_p95_ms`、题内 `repetition_latency_stddev_ms`、`case_mean_latency_stddev_ms` | bc5454b |
+| 5.3 | 检索评测只用第一个知识库绑定 | 属实：`effective_knowledge_snapshots[0]` | 支持 `input['knowledge_base_id']` 指定；未指定则对**所有绑定取并集**评分；未知绑定报错 | 9c28686 |
+
+## 二、部分核实 / 设计级（给出方案，尚待落地）
+
+| 编号 | 审计结论 | 核实 | 计划 |
+|---|---|---|---|
+| 3.1 | 普通评测可能修改真实业务系统 | **部分属实**：非交互 runtime 评测复用真实 `AgentRunService` 与工具/审批，非 INTERACTIVE 路径缺少等价沙箱强校验；但写工具通常为 HIGH 风险需审批（治理层兜底） | 引入统一 `EvaluationExecutionPolicy`（READ_ONLY/SANDBOX/MOCK/REPLAY/LIVE，默认禁写），在**工具派发层**按评测身份（context 含 `evaluation_run` 权限）强制；LIVE 需显式授权 |
+| 3.4 | 证据等级由用户声明，门禁只比声明值 | 属实：门禁 `actual_rank = run.evidence_level`，无凭证校验 | 增加 `verified_evidence_level`：由 Provider 调用记录/数据来源/执行环境推导，门禁用 verified（不可用户修改）；保留 `requested_evidence_level` |
+| 5.2 | MULTI_STEP+scenario 被路由到 runtime driver 再被拒 | 属实：worker router 对非 INTERACTIVE 一律走 runtime_driver，后者抛 `EVALUATION_SCENARIO_DRIVER_NOT_CONFIGURED`；runner 仅在“丢租约恢复”分支处理场景，正常执行无场景驱动 | 新增场景 `CaseExecutionDriver` 适配器（复用 `ScriptedScenarioDriver`），或 Finalize 阶段对“含 scenario 但无驱动”的实验前置拒绝，避免“接受后崩溃” |
+| 4.1 | 知识问答主评分仍为精确匹配 | 属实：`task_success` 来自答案哈希；LLM Judge 仅在 `answer_quality` 补充 | 引入 `ScoringStrategy`（EXACT/NORMALIZED/STRUCTURED_ASSERTION/NUMERIC_TOLERANCE/SEMANTIC_JUDGE/COMPOSITE），按任务类型选主评分器 |
+| 4.3 | `approval_decision_accuracy` 语义易误导 | 属实（评测系统自行下发审批决定，测的是治理链路而非 Agent 判断） | 拆分指标：Agent 决策（是否请求/绕过审批）、Runtime 治理（暂停/恢复/执行/拒绝）、人工审批机制、业务副作用；重命名/新增指标与文档 |
+
+## 三、验证方式
+- 单测：`test_ae3_evidence_level.py`、`test_m7f_release_gate.py`、`test_ae2_statistics.py`、`test_eval_driver_unexpected_approval.py`、`test_eval_metrics_scoring.py`、`test_eval_retrieval_bindings.py`、`test_customer_quality_*`、`test_eval_agent.py` 均通过；ruff 通过。
+- 集成：本轮未跑（本地 Docker Postgres 栈已停，出现 `psycopg ConnectionTimeout`）。修复点以纯函数/契约单测覆盖；涉及 DB 的路径需在起栈后补跑集成回归。
+
+## 四、后续（本条主线收口顺序）
+1. 3.1 评测执行策略（禁写默认）——安全优先。
+2. 3.4 证据等级 verified 化。
+3. 5.2 场景驱动适配/前置拒绝。
+4. 4.1 ScoringStrategy、4.3 指标拆分。
+5. 起本地 DB 跑评测集成回归，合并 `fix/evaluation-audit-2026-12` 到 `main` 并推送。
