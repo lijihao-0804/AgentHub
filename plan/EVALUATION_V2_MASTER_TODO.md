@@ -18,7 +18,7 @@ Plan: `docs/design/EVALUATION_V2_1_IMPLEMENTATION_PLAN.md` (+ §12 PLAN revision
 | V2-4 | Judge calibration + budget (D05+D11) | **IN PROGRESS** | V2-3 | V2-4a/c/e/f DONE (models m0074, metrics, admission gate+report_hash); budget aggregation PARTIAL; human-label calibration + judge-into-profile BLOCKED (external) |
 | V2-5 | History & release governance (D06+D10) | **DONE** (code; CI batched) | V2-3 | V2-5a/b/c DONE (re-score m0075, REGATE service m0077, holdout budget m0076). Pre-registration/ACL UI next; then V2-6 |
 | V2-6 | Continuous eval + platform (D08+D09+D12) | **IN PROGRESS** | V2-2, V2-3 | V2-6a/b/c DONE (online+b outbox+env registry); V2-6d adapters PARTIAL (datasets external); UI next |
-| V2-7 | Full-system acceptance | **IN PROGRESS** | V2-1..V2-6 | multi-scenario real-PG E2E DONE + 86-unit evidence; remaining fault-injection depth + final batched CI (see EVALUATION_V2_7_ACCEPTANCE.md) |
+| V2-7 | Full-system acceptance | **IN PROGRESS** | V2-1..V2-6 | multi-scenario E2E + 86-unit + gate/regate tamper fault tests DONE; remaining: final batched CI (queue draining) |
 
 ## V2-0.1 task board
 
