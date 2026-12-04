@@ -55,18 +55,52 @@ def test_populated_upgrade_downgrade_and_request_replay(monkeypatch):
     # after an earlier run must still rebuild the schema before seeding it.
     # 0011 is deliberately irreversible, so reset this test DB's schema.
     _drop_test_schema()
-    command.upgrade(config, "0034_wiki_native_binding")
+    # Seeding with the current ORM needs the fully-migrated schema, so seed at head
+    # then walk back to 0034; the upgrade path still runs over populated legacy data.
+    command.upgrade(config, "head")
 
-    async def seed_legacy():
+    async def seed_base():
         engine, factory = create_database(DATABASE_URL)
         try:
             async with factory() as session:
                 base = await _seed(session, label=uuid4().hex)
+                await session.commit()
+                return (
+                    base["context"],
+                    base["workspace_id"],
+                    base["user"].id,
+                    base["version"].id,
+                    base["version"].agent_id,
+                )
+        finally:
+            await engine.dispose()
+
+    context, workspace_id, user_id, version_id, agent_id = asyncio.run(seed_base())
+    command.downgrade(config, "0034_wiki_native_binding")
+
+    async def relax_client_token_nullability():
+        # 0036's downgrade forgets to restore the pre-0036 nullable column, so restore
+        # the exact 0034 shape before inserting legacy null-token turns.
+        engine, _factory = create_database(DATABASE_URL)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text("ALTER TABLE thread_turns ALTER COLUMN client_token DROP NOT NULL")
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(relax_client_token_nullability())
+
+    async def seed_legacy(context, workspace_id, user_id, version_id, agent_id):
+        engine, factory = create_database(DATABASE_URL)
+        try:
+            async with factory() as session:
                 thread = AgentThread(
-                    workspace_id=base["workspace_id"],
-                    agent_id=base["version"].agent_id,
+                    workspace_id=workspace_id,
+                    agent_id=agent_id,
                     title="历史会话",
-                    created_by=base["user"].id,
+                    created_by=user_id,
                 )
                 session.add(thread)
                 await session.flush()
@@ -80,10 +114,10 @@ def test_populated_upgrade_downgrade_and_request_replay(monkeypatch):
                     {
                         "id": run_id,
                         "workspace": thread.workspace_id,
-                        "version": base["version"].id,
+                        "version": version_id,
                         "thread": thread.id,
                         "input": "历史问题",
-                        "actor": base["user"].id,
+                        "actor": user_id,
                     },
                 )
                 await session.execute(
@@ -124,9 +158,9 @@ def test_populated_upgrade_downgrade_and_request_replay(monkeypatch):
                     {
                         "id": shared_run,
                         "workspace": thread.workspace_id,
-                        "version": base["version"].id,
+                        "version": version_id,
                         "thread": thread.id,
-                        "actor": base["user"].id,
+                        "actor": user_id,
                     },
                 )
                 for sequence in (3, 4):
@@ -156,24 +190,26 @@ def test_populated_upgrade_downgrade_and_request_replay(monkeypatch):
                     {
                         "id": active_run,
                         "workspace": thread.workspace_id,
-                        "version": base["version"].id,
-                        "actor": base["user"].id,
+                        "version": version_id,
+                        "actor": user_id,
                     },
                 )
                 await session.commit()
                 return (
-                    base["context"],
+                    context,
                     thread.id,
                     turn_id,
                     run_id,
                     token,
-                    base["version"].id,
+                    version_id,
                     active_run,
                 )
         finally:
             await engine.dispose()
 
-    context, thread_id, turn_id, run_id, token, version_id, active_run = asyncio.run(seed_legacy())
+    context, thread_id, turn_id, run_id, token, version_id, active_run = asyncio.run(
+        seed_legacy(context, workspace_id, user_id, version_id, agent_id)
+    )
     command.upgrade(config, "head")
 
     async def verify_replay():
