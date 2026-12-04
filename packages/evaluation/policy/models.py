@@ -226,3 +226,37 @@ class EvaluationDispatchDecision(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class EvaluationDispatchPermit(Base):
+    """Single-use dispatch permit (V2-1g). Consumed atomically before a handler runs."""
+
+    __tablename__ = "evaluation_dispatch_permits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "run_binding_id"],
+            ["evaluation_run_bindings.workspace_id", "evaluation_run_bindings.id"],
+            name="fk_eval_dispatch_permits_binding",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "decision_id"],
+            ["evaluation_dispatch_decisions.workspace_id", "evaluation_dispatch_decisions.id"],
+            name="fk_eval_dispatch_permits_decision",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "id", name="uq_eval_dispatch_permits_workspace_id"),
+        UniqueConstraint("workspace_id", "permit_hash", name="uq_eval_dispatch_permits_hash"),
+        Index("ix_eval_dispatch_permits_binding", "workspace_id", "run_binding_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    run_binding_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    decision_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    permit_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    lease_fence: Mapped[int | None] = mapped_column(BigInteger)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

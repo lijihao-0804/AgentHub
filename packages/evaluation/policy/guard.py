@@ -12,13 +12,15 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.policy.binding import resolve_trusted_context
 from packages.evaluation.policy.models import (
     EvaluationDispatchDecision,
+    EvaluationDispatchPermit,
     EvaluationExecutionPolicyRevocation,
 )
 from packages.evaluation.policy.policy import effect_class_for_revision, mode_allows_effect
@@ -35,6 +37,7 @@ class DispatchDecision:
     destination_scope_hash: str
     decision_id: str
     decision_hash: str
+    permit_id: str | None = None
 
 
 class EvaluationDispatchGuard:
@@ -87,8 +90,26 @@ class EvaluationDispatchGuard:
         )
 
         decision, reason = "DENY", "default_deny"
+        binding_id = UUID(ctx["run_binding_id"])
+        limit = (version.limits or {}).get("max_dispatch") if version is not None else None
+        allowed_so_far = 0
+        if limit is not None:
+            allowed_so_far = int(
+                await self._session.scalar(
+                    select(func.count())
+                    .select_from(EvaluationDispatchDecision)
+                    .where(
+                        EvaluationDispatchDecision.workspace_id == workspace_id,
+                        EvaluationDispatchDecision.run_binding_id == binding_id,
+                        EvaluationDispatchDecision.decision == "ALLOW",
+                    )
+                )
+                or 0
+            )
         if await self._is_revoked(workspace_id, policy_version_id):
             reason = "policy_revoked"
+        elif limit is not None and allowed_so_far >= int(limit):
+            reason = "budget_exhausted"
         elif version is not None and (version.tool_rules or {}).get(tool_identity) == "DENY":
             reason = "tool_rule_denied"
         elif effect_class == "UNKNOWN":
@@ -149,6 +170,24 @@ class EvaluationDispatchGuard:
         )
         self._session.add(receipt)
         await self._session.flush()
+        permit_id = None
+        if decision == "ALLOW":
+            permit = EvaluationDispatchPermit(
+                workspace_id=workspace_id,
+                run_binding_id=binding_id,
+                decision_id=receipt.id,
+                permit_hash=canonical_json_hash(
+                    {
+                        "decision_id": str(receipt.id),
+                        "run_binding_id": str(binding_id),
+                        "lease_fence": ctx["lease_fence"],
+                    }
+                ),
+                lease_fence=ctx["lease_fence"],
+            )
+            self._session.add(permit)
+            await self._session.flush()
+            permit_id = str(permit.id)
         return DispatchDecision(
             decision=decision,
             reason_code=reason,
@@ -159,4 +198,34 @@ class EvaluationDispatchGuard:
             destination_scope_hash=destination_scope_hash,
             decision_id=str(receipt.id),
             decision_hash=receipt.decision_hash,
+            permit_id=permit_id,
+        )
+
+
+async def consume_dispatch_permit(
+    session: AsyncSession, *, permit_id: UUID, lease_fence: int | None = None
+) -> None:
+    """Atomically consume a single-use permit. Replay / stale fence fail closed."""
+    permit = await session.scalar(
+        select(EvaluationDispatchPermit).where(EvaluationDispatchPermit.id == permit_id)
+    )
+    if permit is None:
+        raise AgentHubError(
+            "EVALUATION_DISPATCH_PERMIT_INVALID", "The dispatch permit is invalid.", 409
+        )
+    if lease_fence is not None and permit.lease_fence != lease_fence:
+        raise AgentHubError(
+            "EVALUATION_DISPATCH_PERMIT_INVALID", "The dispatch permit fence is stale.", 409
+        )
+    result = await session.execute(
+        update(EvaluationDispatchPermit)
+        .where(
+            EvaluationDispatchPermit.id == permit_id,
+            EvaluationDispatchPermit.consumed_at.is_(None),
+        )
+        .values(consumed_at=func.now())
+    )
+    if result.rowcount != 1:
+        raise AgentHubError(
+            "EVALUATION_DISPATCH_PERMIT_REPLAY", "The dispatch permit was already used.", 409
         )

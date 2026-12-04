@@ -416,7 +416,10 @@ class ToolRuntime:
         Returns a failure ``ToolResult`` when denied (no handler runs), or ``None`` to allow.
         Only invoked when the context is an evaluation execution; ordinary API paths skip it.
         """
-        from packages.evaluation.policy.guard import EvaluationDispatchGuard
+        from packages.evaluation.policy.guard import (
+            EvaluationDispatchGuard,
+            consume_dispatch_permit,
+        )
 
         if evaluation_agent_run_id is None:
             return ToolResult.failure(
@@ -434,6 +437,10 @@ class ToolRuntime:
                     validated_args=arguments,
                     tool_revision_id=definition.revision_id,
                 )
+                if decision.decision == "ALLOW" and decision.permit_id is not None:
+                    await consume_dispatch_permit(
+                        session, permit_id=UUID(decision.permit_id)
+                    )
                 await session.commit()
             except AgentHubError as exc:
                 return ToolResult.failure(exc.code, exc.message)

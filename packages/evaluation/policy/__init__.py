@@ -5,10 +5,15 @@ from packages.evaluation.policy.binding import (
     load_binding,
     resolve_trusted_context,
 )
-from packages.evaluation.policy.guard import DispatchDecision, EvaluationDispatchGuard
+from packages.evaluation.policy.guard import (
+    DispatchDecision,
+    EvaluationDispatchGuard,
+    consume_dispatch_permit,
+)
 from packages.evaluation.policy.models import (
     EvaluationDispatchDecision,
     EvaluationDispatchOutcome,
+    EvaluationDispatchPermit,
     EvaluationExecutionMode,
     EvaluationExecutionPolicy,
     EvaluationExecutionPolicyRevocation,
@@ -26,6 +31,8 @@ from packages.evaluation.policy.policy import (
 __all__ = [
     "DispatchDecision",
     "EvaluationDispatchGuard",
+    "EvaluationDispatchPermit",
+    "consume_dispatch_permit",
     "create_or_get_binding",
     "load_binding",
     "resolve_trusted_context",
