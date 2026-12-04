@@ -48,7 +48,10 @@ class ScenarioEvaluationDriver:
         context = await self.context_factory(run)
         if str(context.workspace_id) != str(run.workspace_id):
             raise AgentHubError("FORBIDDEN", "The scenario belongs to another workspace.", 403)
-        if "evaluation_run" not in context.permissions:
+        if (
+            getattr(context, "execution_origin", "API") != "EVALUATION"
+            and "evaluation_run" not in context.permissions
+        ):
             raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
         if item.category != "MULTI_STEP":
             raise ValueError("SCENARIO_CATEGORY_REQUIRED")

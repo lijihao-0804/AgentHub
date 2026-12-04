@@ -164,3 +164,72 @@ def test_fix04_dataset_accepts_retrieval_knowledge_base_id() -> None:
             "ordinal": 2,
         }
     )
+
+
+from packages.core.execution_context.models import (  # noqa: E402
+    OrganizationContext,
+    PrincipalContext,
+    WorkspaceExecutionContext,
+)
+from packages.evaluation.answer_normalization import (  # noqa: E402
+    NORMALIZER_VERSION,
+    normalize_answer_text,
+    normalized_answer_hash,
+)
+from packages.evaluation.drivers import _union_retrieval_observation  # noqa: E402
+from packages.evaluation.metrics import evaluate_knowledge_qa  # noqa: E402
+
+
+def test_fix05_union_preserves_rank_order_and_top_k() -> None:
+    a = {
+        "candidate_top_k": 20,
+        "final_top_k": 6,
+        "candidate_chunk_ids": ["z", "a"],
+        "final_chunk_ids": ["z"],
+        "field_sources": {},
+    }
+    b = {
+        "candidate_top_k": 20,
+        "final_top_k": 6,
+        "candidate_chunk_ids": ["b", "a"],
+        "final_chunk_ids": ["b"],
+        "field_sources": {},
+    }
+    merged = _union_retrieval_observation([a, b])
+    assert merged["candidate_chunk_ids"] == ["z", "a", "b"]
+    assert merged["final_chunk_ids"] == ["z", "b"]
+    assert merged["candidate_top_k"] == 20 and merged["final_top_k"] == 6
+
+
+def test_fix08_normalizer_preserves_numbers() -> None:
+    assert normalize_answer_text("1.5") != normalize_answer_text("15")
+    assert normalize_answer_text("12:30") != normalize_answer_text("1230")
+
+
+def test_fix07_runtime_normalized_hash_matches_expected() -> None:
+    expected = {"answer": "南京大学位于南京市。", "normalized_match": True}
+    observation = {
+        "normalized_answer_hash": normalized_answer_hash("南京大学位于 南京市"),
+        "normalizer_version": NORMALIZER_VERSION,
+    }
+    assert evaluate_knowledge_qa(expected, observation)["answer_correctness"].value == 1
+
+
+def test_fix11_execution_origin_default_and_set() -> None:
+    context = WorkspaceExecutionContext(
+        organization=OrganizationContext(
+            principal=PrincipalContext(request_id="r", trace_id="t", user_id="u"),
+            organization_id="o",
+            org_role="OWNER",
+        ),
+        workspace_id="w",
+    )
+    assert context.execution_origin == "API"
+    evaluation = context.model_copy(update={"execution_origin": "EVALUATION"})
+    assert evaluation.execution_origin == "EVALUATION"
+
+
+def test_fix14_latency_metric_versions() -> None:
+    registry = EvaluatorRegistry()
+    assert registry.version_for_metric("latency_p95_ms") == "latency-v2"
+    assert registry.version_for_metric("case_mean_latency_p95_ms") == "latency-v2"

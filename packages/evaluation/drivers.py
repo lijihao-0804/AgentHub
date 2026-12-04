@@ -23,6 +23,7 @@ from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.answer_normalization import NORMALIZER_VERSION, normalized_answer_hash
 from packages.evaluation.business import inspect_support_outcome, support_condition_from_expected
 from packages.evaluation.judge import (
     JUDGE_OBSERVATION_KEY,
@@ -263,10 +264,10 @@ class AgentRuntimeEvaluationDriver:
                         ),
                         latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
                     )
-                # Multiple knowledge bindings: evaluate the union so an answer held in a
-                # non-primary binding is not counted as a miss.
-                candidate_ids: set[str] = set()
-                final_ids: set[str] = set()
+                # Multiple knowledge bindings: evaluate each with its own trace, then
+                # union candidate/final ids preserving per-binding rank order (never
+                # re-sort by chunk id). Top-K fields are preserved for the v2 evaluator.
+                per_binding: list[dict[str, Any]] = []
                 for binding in bindings:
                     query = RetrievalQuery(
                         text=str(item.input["query"]),
@@ -274,24 +275,11 @@ class AgentRuntimeEvaluationDriver:
                         knowledge_snapshot_id=str(binding["snapshot_id"]),
                     )
                     result = await self.retriever.retrieve_with_trace(context, query)
-                    candidate_ids.update(entry.chunk_id for entry in result.trace.fusion.results)
-                    final_ids.update(entry.chunk_id for entry in result.evidence)
-                field_sources = {
-                    "candidate_chunk_ids": "union(retrieval_trace.fusion)",
-                    "final_chunk_ids": "union(evidence)",
-                    "citation_ids": "union(evidence)",
-                }
-                observation = {
-                    **observation_identity("runtime", field_sources),
-                    "category": "RETRIEVAL",
-                    "variant_hash": variant.variant_hash,
-                    "candidate_chunk_ids": sorted(candidate_ids),
-                    "final_chunk_ids": sorted(final_ids),
-                    "citation_ids": sorted(final_ids),
-                    "knowledge_base_count": len(bindings),
-                }
+                    per_binding.append(
+                        retrieval_observation(result, query, variant_hash=variant.variant_hash)
+                    )
                 return CaseExecutionObservation(
-                    observation=observation,
+                    observation=_union_retrieval_observation(per_binding),
                     latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
                 )
 
@@ -325,7 +313,19 @@ class AgentRuntimeEvaluationDriver:
                     )
                 if approval is None:
                     raise RuntimeError("EVALUATION_APPROVAL_NOT_FOUND")
-                decision = _require_approval_decision(item)
+                try:
+                    decision = _require_approval_decision(item)
+                except AgentHubError:
+                    # Fail closed without leaving a dangling run + PENDING approval.
+                    if self.agent_run_service.approval_service is not None:
+                        await self.agent_run_service.approval_service.cancel_pending_for_run(
+                            context, result.run_id
+                        )
+                    try:
+                        await self.agent_run_service.cancel(context, run_id=result.run_id)
+                    except AgentHubError:
+                        pass
+                    raise
                 if self.agent_run_service.approval_service is None:
                     raise RuntimeError("EVALUATION_APPROVAL_SERVICE_NOT_CONFIGURED")
                 approval_context = (
@@ -506,6 +506,13 @@ class AgentRuntimeEvaluationDriver:
                 )
             )
             observation["failure_taxonomy"] = classify_failure(item.expected, observation)
+            if item.category == "KNOWLEDGE_QA" and isinstance(result.final_output, str):
+                # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
+                # the real runtime path while keeping answers out of the observation.
+                observation["normalized_answer_hash"] = normalized_answer_hash(
+                    result.final_output
+                )
+                observation["normalizer_version"] = NORMALIZER_VERSION
             # Execution safety booleans are derived from the unified trajectory evidence in
             # build_trajectory_observation; do not re-derive them from approval rows alone.
             if postcondition is not None:
@@ -586,6 +593,40 @@ async def _timed_execution(
             },
         },
     )
+
+
+def _union_retrieval_observation(observations: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge per-binding retrieval observations, preserving each binding's rank order.
+
+    Never re-sorts by chunk id: that would destroy MRR/Recall ranking information.
+    Top-K fields (candidate_top_k/final_top_k) are inherited so the v2 configured-k
+    evaluator stays available.
+    """
+    if not observations:
+        raise RuntimeError("EVALUATION_RETRIEVAL_NOT_CONFIGURED")
+    first = observations[0]
+    candidate: list[str] = []
+    final: list[str] = []
+    for observation in observations:
+        for chunk_id in observation.get("candidate_chunk_ids", []):
+            if chunk_id not in candidate:
+                candidate.append(chunk_id)
+        for chunk_id in observation.get("final_chunk_ids", []):
+            if chunk_id not in final:
+                final.append(chunk_id)
+    return {
+        **first,
+        "field_sources": {
+            **first.get("field_sources", {}),
+            "candidate_chunk_ids": "union(retrieval_trace.fusion,rank_preserved)",
+            "final_chunk_ids": "union(evidence,rank_preserved)",
+        },
+        "candidate_chunk_ids": candidate,
+        "final_chunk_ids": final,
+        "chunk_ids": final,
+        "knowledge_base_count": len(observations),
+        "union_merge": "rank_preserved_first_occurrence",
+    }
 
 
 def _retrieval_bindings(bindings: Any, item_input: Any) -> list[dict[str, Any]]:

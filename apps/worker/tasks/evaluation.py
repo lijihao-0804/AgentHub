@@ -266,11 +266,8 @@ async def _build_driver(
                     workspace_id=run.workspace_id,
                 )
             ).context
-        # Mark the context as an evaluation execution so scenario/interactive
-        # drivers can enforce evaluation-only guards.
-        return ctx.model_copy(
-            update={"permissions": ctx.permissions | {"evaluation_run"}}
-        )
+        # Evaluation identity is execution_origin, not an appended RBAC permission.
+        return ctx.model_copy(update={"execution_origin": "EVALUATION"})
 
     async def scenario_fixture_factory(context):
         require_sandbox_workspace(

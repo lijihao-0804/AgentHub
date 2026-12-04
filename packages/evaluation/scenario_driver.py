@@ -69,7 +69,10 @@ class ScriptedScenarioDriver:
         turn_token = f"{instance_id}:0"
         if len(turn_token) > 64 or thread_id is not None and not isinstance(thread_id, UUID):
             raise ValueError("SCENARIO_STABLE_IDENTITY_INVALID")
-        if "evaluation_run" not in context.permissions:
+        if (
+            getattr(context, "execution_origin", "API") != "EVALUATION"
+            and "evaluation_run" not in context.permissions
+        ):
             raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
         async with self.runtime.session_factory() as session:
             version = await session.scalar(
@@ -121,7 +124,10 @@ class ScriptedScenarioDriver:
         approval_context: WorkspaceExecutionContext | None = None,
         prepared_first: PreparedScenario | None = None,
     ) -> dict:
-        if "evaluation_run" not in context.permissions:
+        if (
+            getattr(context, "execution_origin", "API") != "EVALUATION"
+            and "evaluation_run" not in context.permissions
+        ):
             raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
         if (
             not case_id

@@ -70,3 +70,13 @@
 - FIX-14（部分）MIN_PASS_HAT_K 取消 pass_hat_k 兼容回退，缺 all-cases→INCONCLUSIVE。
 
 仍待办（下一轮）：FIX-05 跨库检索保序与 top-K 观测；FIX-07 真实 Runtime 归一化答案哈希；FIX-10 意外审批悬挂审批/运行取消；FIX-11 评测身份与 RBAC 分离（execution_origin）；FIX-14 完整（指标/门禁方法版本区分）；FIX-15 起 DB 跑集成回归。
+
+## 九、第 5 轮（FIX-05/07/08/10/11/14 部分）
+- FIX-05 多知识库检索：改为“每个绑定各自带 trace 检索 → 保序并集（首次出现，不按 chunk id 排序）+ 继承 candidate_top_k/final_top_k”，修复排序指标失真与 v2 configured-k 不可用。
+- FIX-07 真实 Runtime 为 KNOWLEDGE_QA 写入 `normalized_answer_hash` + `normalizer_version`（不落原文）；评分标准化比对该哈希，共享 `answer_normalization` 模块保证运行期与评分一致。
+- FIX-08 归一化保留内部数字/标点（1.5≠15、12:30≠1230）。
+- FIX-10 意外审批：抛出 `EVALUATION_UNEXPECTED_APPROVAL_REQUIRED` 前调用 `cancel_pending_for_run` + Runtime `cancel`，避免悬挂 PENDING 审批 / WAITING Run。
+- FIX-11 新增 `WorkspaceExecutionContext.execution_origin`（默认 API）；worker 评测上下文设 `EVALUATION`，不再追加 `evaluation_run` 权限；场景驱动兼容旧权限标记。
+- FIX-14（部分）`latency_p50_ms`/`latency_p95_ms`/`repetition_latency_stddev_ms` 及 `case_mean_latency_*` 指标版本升为 `latency-v2`，历史 v1 快照不被静默混算。
+
+仍待办：FIX-14 完整（门禁方法版本化）、FIX-15 起真实 DB 集成回归（Docker 未运行）。
