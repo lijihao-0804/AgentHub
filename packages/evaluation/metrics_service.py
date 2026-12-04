@@ -645,18 +645,30 @@ class EvaluationMetricsService:
             for name, values in sorted(by_metric.items())
         }
         item_latency = [mean(values) for values in latencies.values() if values]
+        all_latencies = [
+            float(value) for values in latencies.values() for value in values if value is not None
+        ]
+        # Request-level percentiles: one sample per execution so a single slow
+        # repetition is not averaged away by its siblings.
         output["latency_p50_ms"] = _scalar_metric(
             "latency_p50_ms",
-            percentile(item_latency, 0.5),
-            len(item_latency),
+            percentile(all_latencies, 0.5) if all_latencies else None,
+            len(all_latencies),
             self.registry.version_for_metric("latency_p50_ms"),
-            details={"dataset_item_count": len(item_latency)},
+            details={"request_count": len(all_latencies)},
         )
         output["latency_p95_ms"] = _scalar_metric(
             "latency_p95_ms",
-            percentile(item_latency, 0.95),
-            len(item_latency),
+            percentile(all_latencies, 0.95) if all_latencies else None,
+            len(all_latencies),
             self.registry.version_for_metric("latency_p95_ms"),
+            details={"request_count": len(all_latencies)},
+        )
+        output["case_mean_latency_p95_ms"] = _scalar_metric(
+            "case_mean_latency_p95_ms",
+            percentile(item_latency, 0.95) if item_latency else None,
+            len(item_latency),
+            "v1",
             details={"dataset_item_count": len(item_latency)},
         )
         for name, values in usage.items():
@@ -705,11 +717,22 @@ class EvaluationMetricsService:
             len(item_latency),
             self.registry.version_for_metric("repetition_latency_mean_ms"),
         )
+        within_case_stddevs = [
+            pstdev([float(v) for v in values]) for values in latencies.values() if len(values) > 1
+        ]
         output["repetition_latency_stddev_ms"] = _scalar_metric(
             "repetition_latency_stddev_ms",
+            mean(within_case_stddevs) if within_case_stddevs else (0.0 if item_latency else None),
+            len(within_case_stddevs),
+            self.registry.version_for_metric("repetition_latency_stddev_ms"),
+            details={"cases_with_repetition": len(within_case_stddevs)},
+        )
+        output["case_mean_latency_stddev_ms"] = _scalar_metric(
+            "case_mean_latency_stddev_ms",
             pstdev(item_latency) if len(item_latency) > 1 else 0.0 if item_latency else None,
             len(item_latency),
-            self.registry.version_for_metric("repetition_latency_stddev_ms"),
+            "v1",
+            details={"dataset_item_count": len(item_latency)},
         )
         successful_dataset_item_costs: dict[str, list[Decimal]] = defaultdict(list)
         for (item_key, currency), amounts in item_costs.items():
