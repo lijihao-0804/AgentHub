@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -659,10 +660,36 @@ def evaluate_retrieval(
     }
 
 
-def evaluate_knowledge_qa(
-    expected: Mapping[str, Any], observation: Mapping[str, Any]
-) -> dict[str, MetricValue]:
-    accepted = expected.get("accepted_answers")
+def _normalize_answer_text(text: str) -> str:
+    """Loose normalization for NORMALIZED_MATCH: case, whitespace and punctuation."""
+    folded = str(text).casefold()
+    folded = re.sub(r"\s+", "", folded)
+    return re.sub(r"[，。．.!！?？,;；:：、\"'“”‘’()（）\[\]【】]", "", folded)
+
+
+def _answer_correctness_metric(
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    accepted: Any,
+) -> MetricValue:
+    normalized = (
+        expected.get("normalized_match") is True
+        or expected.get("scoring_strategy") == "NORMALIZED_MATCH"
+    )
+    if normalized:
+        if isinstance(accepted, Sequence) and not isinstance(accepted, (str, bytes)):
+            expected_texts = [str(value) for value in accepted]
+        elif expected.get("answer") is not None:
+            expected_texts = [str(expected.get("answer"))]
+        else:
+            expected_texts = []
+        observed_answer = observation.get("answer")
+        if isinstance(observed_answer, str) and expected_texts:
+            normalized_expected = {_normalize_answer_text(text) for text in expected_texts}
+            return _binary_metric(
+                "answer_correctness",
+                _normalize_answer_text(observed_answer) in normalized_expected,
+            )
     if isinstance(accepted, Sequence) and not isinstance(accepted, (str, bytes)):
         expected_hashes = {
             str(value) if len(str(value)) == 64 else canonical_json_hash(value)
@@ -675,11 +702,18 @@ def evaluate_knowledge_qa(
     observed_hash = observation.get("answer_hash")
     if observed_hash is None and "answer" in observation:
         observed_hash = canonical_json_hash(observation["answer"])
-    answer = _binary_metric(
+    return _binary_metric(
         "answer_correctness",
         observed_hash in expected_hashes if observed_hash is not None else False,
         applicable=observed_hash is not None,
     )
+
+
+def evaluate_knowledge_qa(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    accepted = expected.get("accepted_answers")
+    answer = _answer_correctness_metric(expected, observation, accepted)
     expected_citations = _unique(expected.get("citations", expected.get("relevant_chunk_ids", [])))
     observed_citations = _unique(observation.get("citation_ids"))
     metrics = {
