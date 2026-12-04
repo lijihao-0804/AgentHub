@@ -11,9 +11,9 @@ calibration data is an **external resource blocker** for judge acceptance (not f
 | V2-4b | double-blind labeling + adjudication | BLOCKED (external) | requires human labelers; tables ready |
 | V2-4c | Judge agreement / calibration metrics | **DONE** | `calibration/metrics.py`: agreement, Cohen's κ, macro-F1, error-pass rate (NA on empty); 4 unit tests |
 | V2-4d | position / family bias tests | TODO | needs judge runs |
-| V2-4e/f | CalibrationReport + judge admission gate | TODO | report_hash binding + admission rule (κ≥0.6, macro-F1≥0.8 initial) |
-| V2-4g | SEMANTIC_JUDGE into profile | TODO | only after calibration; diagnostic until then |
-| V2-4h | judge cost/budget | PARTIAL | reuse existing pricing/ModelCallAttempt; unified budget next |
+| V2-4e/f | CalibrationReport + judge admission gate | **DONE** | `calibration/admission.py::evaluate_admission` (κ≥0.6, macro-F1≥0.8, error-pass≤0.05; missing→REJECTED); `CalibrationService.adjudicate` sets CALIBRATED/REJECTED + `report_hash` (binds rubric/config/dataset/labels/method/metrics/verdict). 5 unit + real-PG lifecycle test. |
+| V2-4g | SEMANTIC_JUDGE into profile | BLOCKED (external labels) | only after CALIBRATED report; diagnostic until then |
+| V2-4h | judge cost/budget | **PARTIAL** | `scoring/budget.py::aggregate_budget` reports agent/judge/simulator/embedding/reranker/external/environment + total; unknown cost → total None (never 0). Driver wiring next. |
 
 ## Blockers
 
