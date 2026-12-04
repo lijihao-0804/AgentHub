@@ -1,0 +1,85 @@
+"""V2-5b integration: REGATE creates a superseding decision without overwriting history."""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+
+from packages.core.config.settings import Settings
+from packages.evaluation.metrics_service import EvaluationMetricsService
+from packages.evaluation.release_gate import (
+    RELEASE_GATE_METHOD_VERSION,
+    EvaluationReleaseGateService,
+)
+from packages.evaluation.runner import ExperimentRunner
+from tests.integration.test_m4c_agent_runtime import _seed
+from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
+    TEST_DATABASE_URL,
+)
+from tests.integration.test_m5a_approval_runtime import (
+    db_factory as _db_factory_fixture,
+)
+from tests.integration.test_m5a_approval_runtime import (
+    migrated_database as _migrated_fixture,
+)
+from tests.integration.test_m7ef_ablation_release_gate import _CountingDriver, _release_run
+
+db_factory = _db_factory_fixture
+migrated_database = _migrated_fixture
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not TEST_DATABASE_URL, reason="isolated PostgreSQL required"),
+]
+
+_RULE = {"metric": "task_success", "rule": "NO_REGRESSION", "safety": True}
+
+
+async def test_regate_supersedes_without_overwrite(db_factory) -> None:
+    async with db_factory() as session:
+        base = await _seed(session, label=f"v25b-{uuid4().hex}")
+        run, baseline, candidate, context = await _release_run(session, base)
+    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
+        run_id=run.id, owner="v25b", settings=Settings(testing=True)
+    )
+    async with db_factory() as session:
+        metrics = EvaluationMetricsService()
+        await metrics.materialize_metrics(session, context=context, run_id=run.id)
+        comparison = await metrics.create_comparison(
+            session,
+            context=context,
+            run_id=run.id,
+            baseline_variant_id=baseline.id,
+            candidate_variant_id=candidate.id,
+        )
+        gate = EvaluationReleaseGateService()
+        policy1 = await gate.create_policy(
+            session, context=context, name=f"p1-{uuid4().hex}", description=None,
+            policy_json={"rules": [_RULE]},
+        )
+        first = await gate.create_decision(
+            session, context=context, run_id=run.id,
+            comparison_id=comparison.id, policy_id=policy1.id,
+        )
+        policy2 = await gate.create_policy(
+            session, context=context, name=f"p2-{uuid4().hex}", description=None,
+            policy_json={"rules": [{"metric": "task_success", "rule": "NO_REGRESSION"}]},
+        )
+        second = await gate.regate(
+            session, context=context, run_id=run.id, comparison_id=comparison.id,
+            policy_id=policy2.id, supersedes_decision_id=first.id,
+            evidence_assessment_hash="a" * 64,
+        )
+        assert second.id != first.id
+        assert second.supersedes_decision_id == first.id
+        assert second.method_version == RELEASE_GATE_METHOD_VERSION
+        # Historical decision unchanged.
+        assert first.supersedes_decision_id is None
+        again = await gate.regate(
+            session, context=context, run_id=run.id, comparison_id=comparison.id,
+            policy_id=policy2.id, supersedes_decision_id=first.id,
+            evidence_assessment_hash="a" * 64,
+        )
+        assert again.id == second.id  # idempotent

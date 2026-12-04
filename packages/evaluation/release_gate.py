@@ -143,6 +143,26 @@ def _verify_decision_hash(decision: Any) -> None:
             "The release gate decision method version is unknown.",
             409,
         )
+    supersedes_id = getattr(decision, "supersedes_decision_id", None)
+    if supersedes_id is not None:
+        expected_regate = regate_decision_identity(
+            comparison_hash=decision.comparison_hash,
+            policy_hash=decision.policy_hash,
+            status=decision.status,
+            rule_results=decision.rule_results,
+            reasons=decision.reasons,
+            method_version=method_version,
+            supersedes_decision_id=supersedes_id,
+            evidence_assessment_hash=getattr(decision, "evidence_assessment_hash", None),
+            scoring_run_id=getattr(decision, "scoring_run_id", None),
+        )
+        if expected_regate != decision.decision_hash:
+            raise AgentHubError(
+                "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
+                "The release gate decision integrity check failed.",
+                409,
+            )
+        return
     current = _decision_hash_payload(
         comparison_hash=decision.comparison_hash,
         policy_hash=decision.policy_hash,
@@ -301,6 +321,7 @@ class EvaluationReleaseGateService:
                 EvaluationReleaseGateDecision.workspace_id == workspace_id,
                 EvaluationReleaseGateDecision.comparison_id == comparison_id,
                 EvaluationReleaseGateDecision.policy_id == policy_id,
+                EvaluationReleaseGateDecision.method_version == RELEASE_GATE_METHOD_VERSION,
             )
         )
         if existing is not None:
@@ -369,6 +390,7 @@ class EvaluationReleaseGateService:
                     EvaluationReleaseGateDecision.workspace_id == workspace_id,
                     EvaluationReleaseGateDecision.comparison_id == comparison_id,
                     EvaluationReleaseGateDecision.policy_id == policy_id,
+                    EvaluationReleaseGateDecision.method_version == RELEASE_GATE_METHOD_VERSION,
                 )
             )
             if existing is None:
@@ -402,6 +424,67 @@ class EvaluationReleaseGateService:
             policy = await self._load_policy(session, workspace_id, decision.policy_id)
             self._verify_decision(decision, comparison, policy)
         return decisions
+
+    async def regate(
+        self,
+        session: AsyncSession,
+        *,
+        context: WorkspaceExecutionContext,
+        run_id: UUID,
+        comparison_id: UUID,
+        policy_id: UUID,
+        supersedes_decision_id: UUID,
+        evidence_assessment_id: UUID | None = None,
+        evidence_assessment_hash: str | None = None,
+        scoring_run_id: UUID | None = None,
+        method_version: str = RELEASE_GATE_METHOD_VERSION,
+    ) -> EvaluationReleaseGateDecision:
+        """Create a NEW decision for a fixed comparison under a new gate method/policy."""
+        validate_gate_method_version(method_version)
+        self._require_mutation(context)
+        workspace_id = self._workspace_id(context)
+        prior = await session.scalar(
+            select(EvaluationReleaseGateDecision).where(
+                EvaluationReleaseGateDecision.workspace_id == workspace_id,
+                EvaluationReleaseGateDecision.id == supersedes_decision_id,
+                EvaluationReleaseGateDecision.comparison_id == comparison_id,
+            )
+        )
+        if prior is None:
+            raise AgentHubError(
+                "EVALUATION_PRIOR_DECISION_NOT_FOUND", "The prior decision was not found.", 404
+            )
+        decision = await self.create_decision(
+            session,
+            context=context,
+            run_id=run_id,
+            comparison_id=comparison_id,
+            policy_id=policy_id,
+        )
+        if (
+            decision.supersedes_decision_id == supersedes_decision_id
+            and decision.evidence_assessment_hash == evidence_assessment_hash
+            and decision.scoring_run_id == scoring_run_id
+        ):
+            return decision
+        decision.supersedes_decision_id = supersedes_decision_id
+        decision.evidence_assessment_id = evidence_assessment_id
+        decision.evidence_assessment_hash = evidence_assessment_hash
+        decision.scoring_run_id = scoring_run_id
+        decision.method_version = method_version
+        decision.decision_hash = regate_decision_identity(
+            comparison_hash=decision.comparison_hash,
+            policy_hash=decision.policy_hash,
+            status=decision.status,
+            rule_results=decision.rule_results,
+            reasons=decision.reasons,
+            method_version=method_version,
+            supersedes_decision_id=supersedes_decision_id,
+            evidence_assessment_hash=evidence_assessment_hash,
+            scoring_run_id=scoring_run_id,
+        )
+        await session.commit()
+        return decision
 
     async def get_decision(
         self,
