@@ -9,10 +9,10 @@ Status: IN PROGRESS. Coverage so far: scorer registry, profile persistence, redu
 | V2-3a | Scorer protocol/Registry/version binding | **DONE** (registry + persistence) | `packages/evaluation/scoring/registry.py` (fixed `SCORER_TYPES`/`SCORER_ROLES`, `validate_scorer_spec`, `validate_profile_config`, `profile_config_hash`); `evaluation_profiles` + `evaluation_profile_versions` (migration 0073, immutable revisions). Unit + real-PG uniqueness test. |
 | V2-3b | EvaluationProfile lifecycle & config schema | **PARTIAL** (schema done; service DRAFT/PUBLISH next) | config schema validated; profile rows persist; lifecycle service + API pending |
 | V2-3c | Score Reducer (hard+soft) | **DONE** | `scoring/reducer.py` separates task_success / quality_score / safety_verdict; hard/safety failures never compensated; missing required → INCONCLUSIVE; missing soft → quality NOT_AVAILABLE (no renormalize); quality threshold. 7 unit tests. |
-| V2-3d | Legacy evaluator compatibility adapter | TODO | next: map existing category evaluators to LEGACY profile; golden must stay unchanged |
-| V2-3e/f | deterministic/numeric/structured/business/artifact/trajectory scorers | TODO | — |
+| V2-3d | Legacy evaluator compatibility adapter | **DONE** | `scoring/legacy.py::evaluate_legacy_category` reproduces the existing `metrics.evaluate_*` outputs; test compares against `tests/evaluation/golden/scorer/*` (unchanged). `legacy_profile_config` versioned LEGACY profile. |
+| V2-3e/f | deterministic/numeric/structured/business/artifact/trajectory scorers | **PARTIAL** | `NUMERIC_TOLERANCE` (`scoring/numeric.py`) with unit conversion + abs/rel tolerance; legacy deterministic via legacy adapter. Remaining structured/business/artifact/trajectory scorers next. |
 | V2-3g | approval four-layer metrics (D04) | TODO | versioned new ids, legacy ids kept |
-| V2-3h | multi-KB scoring scopes (D07, CLOSE-05/06) | TODO | SINGLE/COMPONENT/RUNTIME, union_recall, numeric normalize v2 |
+| V2-3h | multi-KB scoring scopes (D07, CLOSE-05/06) | **PARTIAL** | `scoring/retrieval.py::component_metrics` per-KB recall/MRR + macro/micro + order-invariant union_recall; global MRR NA without real fusion. `answer-normalize-v2` (inner digits preserved). RUNTIME_END_TO_END scope + runtime wiring next. |
 | V2-3i/j | profile templates + API/UI | TODO | — |
 
 ## Rules enforced
