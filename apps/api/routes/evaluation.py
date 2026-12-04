@@ -1379,3 +1379,125 @@ async def list_experiment_run_evidence_assessments(
         EvaluationEvidenceAssessmentResponse.model_validate(row, from_attributes=True)
         for row in rows
     ]
+
+# --- V2-3j EvaluationProfile management API (D03) ------------------------------
+from packages.evaluation.scoring import (  # noqa: E402
+    PROFILE_TEMPLATES,
+    EvaluationProfileService,
+)
+from packages.evaluation.scoring.models import (  # noqa: E402
+    EvaluationProfileVersion,
+)
+
+
+class EvaluationProfileVersionCreateRequest(BaseModel):
+    name: str | None = None
+    domain: str | None = None
+    task_kind: str | None = None
+    config: dict[str, Any]
+    evidence_requirements: dict[str, Any] = {}
+
+
+class EvaluationProfileVersionResponse(BaseModel):
+    id: UUID
+    profile_id: UUID
+    revision: int
+    status: str
+    profile_hash: str
+    published_at: _datetime | None = None
+
+
+@router.get("/profile-templates")
+async def list_profile_templates(
+    workspace_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    del workspace_id
+    return {"templates": sorted(PROFILE_TEMPLATES)}
+
+
+@router.post(
+    "/profiles",
+    response_model=EvaluationProfileVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_profile(
+    workspace_id: UUID,
+    payload: EvaluationProfileVersionCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationProfileVersionResponse:
+    _require_policy_manage(context)
+    version = await EvaluationProfileService(session).create_draft(
+        workspace_id=workspace_id,
+        created_by=UUID(str(context.user_id)),
+        name=payload.name or "profile",
+        domain=payload.domain,
+        task_kind=payload.task_kind,
+        config=payload.config,
+        evidence_requirements=payload.evidence_requirements,
+    )
+    await session.commit()
+    return EvaluationProfileVersionResponse.model_validate(version, from_attributes=True)
+
+
+@router.post(
+    "/profiles/{profile_id}/versions",
+    response_model=EvaluationProfileVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_profile_revision(
+    workspace_id: UUID,
+    profile_id: UUID,
+    payload: EvaluationProfileVersionCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationProfileVersionResponse:
+    _require_policy_manage(context)
+    version = await EvaluationProfileService(session).create_draft(
+        workspace_id=workspace_id,
+        created_by=UUID(str(context.user_id)),
+        profile_id=profile_id,
+        config=payload.config,
+        evidence_requirements=payload.evidence_requirements,
+    )
+    await session.commit()
+    return EvaluationProfileVersionResponse.model_validate(version, from_attributes=True)
+
+
+@router.post(
+    "/profiles/versions/{version_id}/publish",
+    response_model=EvaluationProfileVersionResponse,
+)
+async def publish_profile(
+    workspace_id: UUID,
+    version_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationProfileVersionResponse:
+    _require_policy_manage(context)
+    version = await EvaluationProfileService(session).publish(
+        workspace_id=workspace_id, version_id=version_id
+    )
+    await session.commit()
+    return EvaluationProfileVersionResponse.model_validate(version, from_attributes=True)
+
+
+@router.get("/profiles", response_model=list[EvaluationProfileVersionResponse])
+async def list_profiles(
+    workspace_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[EvaluationProfileVersionResponse]:
+    _require_policy_manage(context)
+    rows = list(
+        await session.scalars(
+            select(EvaluationProfileVersion)
+            .where(EvaluationProfileVersion.workspace_id == workspace_id)
+            .order_by(EvaluationProfileVersion.profile_id, EvaluationProfileVersion.revision)
+        )
+    )
+    return [
+        EvaluationProfileVersionResponse.model_validate(row, from_attributes=True) for row in rows
+    ]

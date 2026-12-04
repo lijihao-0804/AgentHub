@@ -3,6 +3,7 @@
 from packages.evaluation.scoring.legacy import evaluate_legacy_category, legacy_profile_config
 from packages.evaluation.scoring.models import EvaluationProfile, EvaluationProfileVersion
 from packages.evaluation.scoring.numeric import normalize_v2, numeric_match, parse_number
+from packages.evaluation.scoring.profile_scoring import score_legacy_case
 from packages.evaluation.scoring.reducer import (
     FAIL,
     INCONCLUSIVE,
@@ -33,6 +34,7 @@ __all__ = [
     "component_metrics",
     "get_template",
     "runtime_evidence_metrics",
+    "score_legacy_case",
     "evaluate_legacy_category",
     "legacy_profile_config",
     "normalize_v2",
