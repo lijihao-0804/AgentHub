@@ -342,7 +342,7 @@ class EvaluationReleaseGateService:
                 if metric != _EVIDENCE_LEVEL_METRIC:
                     self._invalid_policy()
                 level = raw.get("level")
-                if level not in _EVIDENCE_LEVEL_RANK:
+                if not isinstance(level, str) or level not in _EVIDENCE_LEVEL_RANK:
                     self._invalid_policy()
             if rule == "MIN_PASS_HAT_K":
                 allowed = _BASE_RULE_KEYS | {"threshold"}
@@ -395,7 +395,9 @@ class EvaluationReleaseGateService:
                 self._invalid_policy()
             if rule == "MIN_PASS_HAT_K" and not 0 <= float(item["threshold"]) <= 1:
                 self._invalid_policy()
-            if rule == "NON_INFERIORITY" and float(item["threshold"]) < 0:
+            if rule == "NON_INFERIORITY" and not 0 <= float(item["threshold"]) <= 1:
+                # The paired metric is a success-rate delta in [0, 1]; a margin
+                # outside that range would make the gate meaningless.
                 self._invalid_policy()
             if rule == "TRADEOFF":
                 if item["safety"]:
@@ -436,24 +438,27 @@ class EvaluationReleaseGateService:
         hard_fail = False
         inconclusive = False
         for rule in policy["rules"]:
+            # A rule blocks a release if it is required OR flagged safety. This
+            # is applied uniformly, so no rule family can escape safety failures.
+            blocking = rule.get("required", True) or rule.get("safety", False)
             if rule["rule"] == "REQUIRED_EVIDENCE_LEVEL":
                 actual_level = getattr(run, "evidence_level", None) if run is not None else None
                 result = self._evaluate_evidence_level(rule, actual_level)
                 rule_results.append(result)
-                if result["status"] == "FAIL" and rule.get("required", True):
+                if result["status"] == "FAIL" and blocking:
                     hard_fail = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
-                elif result["status"] == "INCONCLUSIVE" and rule.get("required", True):
+                elif result["status"] == "INCONCLUSIVE" and blocking:
                     inconclusive = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
                 continue
             if rule["rule"] == "MIN_PASS_HAT_K":
                 result = self._evaluate_pass_hat_k(rule, comparison, statistics)
                 rule_results.append(result)
-                if result["status"] == "FAIL" and rule.get("required", True):
+                if result["status"] == "FAIL" and blocking:
                     hard_fail = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
-                elif result["status"] == "INCONCLUSIVE" and rule.get("required", True):
+                elif result["status"] == "INCONCLUSIVE" and blocking:
                     inconclusive = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
                 continue
@@ -464,10 +469,10 @@ class EvaluationReleaseGateService:
                     if paired.get("method_version"):
                         result["method_version"] = paired["method_version"]
                 rule_results.append(result)
-                if result["status"] == "FAIL" and rule.get("required", True):
+                if result["status"] == "FAIL" and blocking:
                     hard_fail = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
-                elif result["status"] == "INCONCLUSIVE" and rule.get("required", True):
+                elif result["status"] == "INCONCLUSIVE" and blocking:
                     inconclusive = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
                 continue
@@ -595,7 +600,13 @@ class EvaluationReleaseGateService:
                 "reason": "statistics_variants_missing",
             }
         candidate = variants.get(str(comparison.candidate_variant_id))
-        value = candidate.get("pass_hat_k") if isinstance(candidate, Mapping) else None
+        value = None
+        if isinstance(candidate, Mapping):
+            # Prefer the conservative all-cases pass^k: unknown/incomplete cases
+            # must count against reliability, not be silently dropped.
+            value = candidate.get("pass_hat_k_all_cases")
+            if value is None:
+                value = candidate.get("pass_hat_k")
         if value is None:
             return {
                 "metric": rule["metric"],
