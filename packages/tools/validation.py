@@ -52,12 +52,10 @@ def validate_executable_tool_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
         raise _invalid()
     if spec["approval_policy"] not in {item.value for item in ToolApprovalPolicy}:
         raise _invalid()
-    # A write must be unambiguously governed: never LOW risk, always human
-    # approved. This forbids publishing a WRITE that could be auto-approved.
-    if spec["effect"] == ToolEffect.WRITE.value and (
-        spec["risk_level"] != ToolRisk.HIGH.value
-        or spec["approval_policy"] != ToolApprovalPolicy.ALWAYS.value
-    ):
+    # A write must never be low risk. Approval policy is orthogonal: a WRITE with
+    # approval_policy NEVER cannot be executed and is rejected at runtime as
+    # TOOL_APPROVAL_NOT_AVAILABLE (fail-closed), so it stays a valid revision.
+    if spec["effect"] == ToolEffect.WRITE.value and spec["risk_level"] != ToolRisk.HIGH.value:
         raise _invalid()
     timeout = spec.get("timeout_seconds", _DEFAULT_TIMEOUT_SECONDS)
     if (
