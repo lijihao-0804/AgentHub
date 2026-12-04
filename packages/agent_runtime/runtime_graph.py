@@ -2710,12 +2710,40 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         )
                     )
                 else:
-                    result = await self.service.action_runtime.execute(
-                        self.context,
-                        definition,
-                        dict(claimed.canonical_arguments),
-                        idempotency_key=claimed.idempotency_key,
-                    )
+                    action_result = None
+                    if getattr(self.context, "execution_origin", "API") == "EVALUATION":
+                        from packages.evaluation.policy.guard import EvaluationDispatchGuard
+
+                        async with self.service.session_factory() as pep_session:
+                            guard = EvaluationDispatchGuard(pep_session)
+                            try:
+                                decision = await guard.decide(
+                                    workspace_id=UUID(str(self.context.workspace_id)),
+                                    agent_run_id=self.run.id,
+                                    effect=definition.effect.value,
+                                    tool_identity=definition.identity,
+                                    validated_args=dict(claimed.canonical_arguments),
+                                )
+                                await pep_session.commit()
+                            except AgentHubError as exc:
+                                action_result = ActionExecutionResult.failed(
+                                    exc.code, exc.message
+                                )
+                            else:
+                                if decision.decision != "ALLOW":
+                                    action_result = ActionExecutionResult.failed(
+                                        "EVALUATION_DISPATCH_DENIED",
+                                        f"Evaluation dispatch denied: {decision.reason_code}.",
+                                    )
+                    if action_result is not None:
+                        result = action_result
+                    else:
+                        result = await self.service.action_runtime.execute(
+                            self.context,
+                            definition,
+                            dict(claimed.canonical_arguments),
+                            idempotency_key=claimed.idempotency_key,
+                        )
                 if result.status is ActionExecutionStatus.UNKNOWN_OUTCOME:
                     completed = await self.service.approval_service.complete_execution(
                         self.context,
@@ -2856,6 +2884,11 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             tool_call_id=call["tool_call_id"],
             effective_snapshot_refs=tuple(state.get("effective_knowledge_snapshots", [])),
             effective_wiki_publications=tuple(state.get("effective_wiki_publications", [])),
+            evaluation_agent_run_id=(
+                self.run.id
+                if getattr(self.context, "execution_origin", "API") == "EVALUATION"
+                else None
+            ),
             **selection,
         )
 

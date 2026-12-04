@@ -402,6 +402,48 @@ class ToolRuntime:
             return self.mcp_handler
         return self.registry.resolve(definition.identity)
 
+    async def _evaluation_pep(
+        self,
+        context: WorkspaceExecutionContext,
+        definition: ToolDefinition,
+        *,
+        tool_identity: str,
+        arguments: Mapping[str, Any],
+        evaluation_agent_run_id: UUID | None,
+    ) -> ToolResult | None:
+        """Evaluation PDP/PEP: deny before any handler dispatch; persist a decision receipt.
+
+        Returns a failure ``ToolResult`` when denied (no handler runs), or ``None`` to allow.
+        Only invoked when the context is an evaluation execution; ordinary API paths skip it.
+        """
+        from packages.evaluation.policy.guard import EvaluationDispatchGuard
+
+        if evaluation_agent_run_id is None:
+            return ToolResult.failure(
+                "EVALUATION_BINDING_MISSING",
+                "No trusted evaluation binding was supplied for this dispatch.",
+            )
+        async with self.session_factory() as session:
+            guard = EvaluationDispatchGuard(session)
+            try:
+                decision = await guard.decide(
+                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
+                    agent_run_id=evaluation_agent_run_id,
+                    effect=definition.effect.value,
+                    tool_identity=tool_identity,
+                    validated_args=arguments,
+                    tool_revision_id=definition.revision_id,
+                )
+                await session.commit()
+            except AgentHubError as exc:
+                return ToolResult.failure(exc.code, exc.message)
+        if decision.decision != "ALLOW":
+            return ToolResult.failure(
+                "EVALUATION_DISPATCH_DENIED",
+                f"Evaluation dispatch denied: {decision.reason_code}.",
+            )
+        return None
+
     async def execute(
         self,
         *,
@@ -415,6 +457,7 @@ class ToolRuntime:
         selector_binding: SelectorBinding | None = None,
         approval_claim: tuple[UUID, UUID] | None = None,
         seen_chunk_ids: frozenset[str] = frozenset(),
+        evaluation_agent_run_id: UUID | None = None,
     ) -> ToolResult:
         if "tool_run" not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
@@ -488,6 +531,15 @@ class ToolRuntime:
                     except AgentHubError as exc:
                         result = ToolResult.failure(exc.code, exc.message)
 
+                if result is None and definition is not None:
+                    if getattr(context, "execution_origin", "API") == "EVALUATION":
+                        result = await self._evaluation_pep(
+                            context,
+                            definition,
+                            tool_identity=tool_identity,
+                            arguments=arguments,
+                            evaluation_agent_run_id=evaluation_agent_run_id,
+                        )
                 if result is None and definition is not None:
                     decision = ToolPolicy.decide(definition)
                     if (
