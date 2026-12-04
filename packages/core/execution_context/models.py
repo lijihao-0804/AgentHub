@@ -29,6 +29,9 @@ class WorkspaceExecutionContext(BaseModel):
     # Optional, whitelisted discipline profile carried from the request into the
     # tool runtime so literature-mcp can order its sources per discipline.
     research_profile: str | None = None
+    # Execution origin separates evaluation identity from RBAC permissions: an
+    # evaluation run is marked here, never by appending a synthetic permission.
+    execution_origin: str = "API"
 
     @property
     def request_id(self) -> str:

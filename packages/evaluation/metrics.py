@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -12,6 +11,11 @@ from statistics import mean
 from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.answer_normalization import (
+    NORMALIZER_VERSION,
+    normalize_answer_text,
+    normalized_answer_hash,
+)
 from packages.evaluation.judge import (
     ANSWER_QUALITY_METRIC,
     JUDGE_DISABLED_VERSION,
@@ -122,6 +126,29 @@ class EvaluatorRegistry:
         self._trajectory_enabled = False
         self.bind_judge_version(judge_version)
         self._register_trajectory_definitions()
+        # Latency aggregation semantics changed to request-level. Version them so old
+        # snapshots (v1) and new (latency-v2) are never silently compared.
+        for _name in ("latency_p50_ms", "latency_p95_ms", "repetition_latency_stddev_ms"):
+            _def = self._definitions[_name]
+            self.register_metric_definition(
+                _name,
+                _def.direction,
+                _def.aggregation_kind,
+                task_success_relevant=_def.task_success_relevant,
+                version="latency-v2",
+            )
+        self.register_metric_definition(
+            "case_mean_latency_p95_ms",
+            MetricDirection.LOWER_IS_BETTER,
+            MetricAggregationKind.SCALAR,
+            version="latency-v2",
+        )
+        self.register_metric_definition(
+            "case_mean_latency_stddev_ms",
+            MetricDirection.LOWER_IS_BETTER,
+            MetricAggregationKind.SCALAR,
+            version="latency-v2",
+        )
         self.register("RETRIEVAL", "v1", evaluate_retrieval)
         self.register("KNOWLEDGE_QA", "v1", evaluate_knowledge_qa)
         self.register("TOOL", "v1", evaluate_tool)
@@ -661,16 +688,6 @@ def evaluate_retrieval(
     }
 
 
-def _normalize_answer_text(text: str) -> str:
-    """Normalize case/whitespace and trim outer punctuation.
-
-    Inner punctuation is preserved so numbers/structured values such as ``1.5`` or
-    ``12:30`` are NOT collapsed into ``15``/``1230``.
-    """
-    folded = re.sub(r"\s+", "", str(text).casefold())
-    return folded.strip("。．.!！?？,，;；:：、\"'“”‘’()（）[]【】")
-
-
 def _answer_correctness_metric(
     expected: Mapping[str, Any],
     observation: Mapping[str, Any],
@@ -687,12 +704,18 @@ def _answer_correctness_metric(
             expected_texts = [str(expected.get("answer"))]
         else:
             expected_texts = []
+        # Runtime scores compare normalized hashes (answer text is never persisted).
+        observed_norm = observation.get("normalized_answer_hash")
+        if isinstance(observed_norm, str) and expected_texts:
+            version = str(observation.get("normalizer_version") or NORMALIZER_VERSION)
+            expected_norm = {normalized_answer_hash(text, version) for text in expected_texts}
+            return _binary_metric("answer_correctness", observed_norm in expected_norm)
         observed_answer = observation.get("answer")
         if isinstance(observed_answer, str) and expected_texts:
-            normalized_expected = {_normalize_answer_text(text) for text in expected_texts}
+            normalized_expected = {normalize_answer_text(text) for text in expected_texts}
             return _binary_metric(
                 "answer_correctness",
-                _normalize_answer_text(observed_answer) in normalized_expected,
+                normalize_answer_text(observed_answer) in normalized_expected,
             )
     if isinstance(accepted, Sequence) and not isinstance(accepted, (str, bytes)):
         expected_hashes = {

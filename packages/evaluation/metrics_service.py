@@ -668,7 +668,7 @@ class EvaluationMetricsService:
             "case_mean_latency_p95_ms",
             percentile(item_latency, 0.95) if item_latency else None,
             len(item_latency),
-            "v1",
+            self.registry.version_for_metric("case_mean_latency_p95_ms"),
             details={"dataset_item_count": len(item_latency)},
         )
         for name, values in usage.items():
@@ -731,7 +731,7 @@ class EvaluationMetricsService:
             "case_mean_latency_stddev_ms",
             pstdev(item_latency) if len(item_latency) > 1 else 0.0 if item_latency else None,
             len(item_latency),
-            "v1",
+            self.registry.version_for_metric("case_mean_latency_stddev_ms"),
             details={"dataset_item_count": len(item_latency)},
         )
         successful_dataset_item_costs: dict[str, list[Decimal]] = defaultdict(list)
