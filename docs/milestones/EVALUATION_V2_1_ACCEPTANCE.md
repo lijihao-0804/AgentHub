@@ -8,7 +8,7 @@ count; design is not acceptance.
 | Sub-stage | Scope | Status | Evidence |
 |---|---|---|---|
 | V2-1a | data model, migration 0070, policy version + hash | **DONE** | `packages/evaluation/policy/`; `migrations/versions/0070_evaluation_execution_policy.py` (upgrade/downgrade round-trip verified on `agenthub_v21a_migration`); `tests/unit/test_eval_policy_v21a.py` (hash/effect/mode/columns); `tests/integration/test_eval_policy_binding_v21a.py` (persist + unique binding, real PG) |
-| V2-1b | trusted Run Binding + identity restore | TODO | — |
+| V2-1b | trusted Run Binding + identity restore | **DONE** | `packages/evaluation/policy/binding.py` (`create_or_get_binding`/`load_binding`/`resolve_trusted_context`; ignores client claims, verifies policy-version hash); `tests/integration/test_eval_run_binding_v21b.py` (idempotent, missing→BINDING_MISSING even w/ forged origin, corrupt→BINDING_CORRUPT, tampered version→POLICY_VERSION_CORRUPT) |
 | V2-1c | EvaluationDispatchGuard + Policy Resolver | TODO | — |
 | V2-1d | ToolRuntime / ActionRuntime PEP | TODO | — |
 | V2-1e | MCP / REST / direct paths | TODO | — |
