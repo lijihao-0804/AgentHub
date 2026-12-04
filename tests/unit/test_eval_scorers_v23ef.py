@@ -1,0 +1,67 @@
+"""V2-3e/f: deterministic scorers."""
+
+from __future__ import annotations
+
+import pytest
+
+from packages.evaluation.scoring.scorers import (
+    artifact_check,
+    business_postcondition,
+    structured_assertion,
+    tool_contract,
+    trajectory_constraint,
+)
+
+
+def test_structured_assertion_whitelist() -> None:
+    values = {"result": {"count": 3, "tags": ["a", "b"]}}
+    results = structured_assertion(
+        values,
+        [
+            {"id": "c", "path": "result.count", "op": "GTE", "value": 2},
+            {"id": "tag", "path": "result.tags", "op": "CONTAINS", "value": "a"},
+            {"id": "cnt", "path": "result.tags", "op": "COUNT_EQ", "value": 2},
+            {"id": "missing", "path": "result.none", "op": "EXISTS"},
+        ],
+    )
+    assert [r["ok"] for r in results] == [True, True, True, False]
+    with pytest.raises(ValueError):
+        structured_assertion(values, [{"op": "EVAL_PYTHON", "value": "1"}])  # not allowed
+
+
+def test_business_postcondition_independent_state() -> None:
+    assert business_postcondition({"ticket": {"status": "OPEN"}}, {"ticket.status": "OPEN"})[
+        "status"
+    ] == "PASS"
+    fail = business_postcondition({"ticket": {"status": "CLOSED"}}, {"ticket.status": "OPEN"})
+    assert fail["status"] == "FAIL" and fail["mismatches"]
+    assert business_postcondition(None, {"x": 1})["status"] == "UNKNOWN"
+
+
+def test_artifact_check() -> None:
+    ok = artifact_check({"hash": "h", "size": 10}, {"hash": "h", "min_size": 5})
+    assert ok["status"] == "PASS"
+    assert artifact_check(None, {"required": True})["status"] == "FAIL"
+    assert artifact_check({"hash": "h"}, {"hash": "x"})["reason"] == "artifact_hash_mismatch"
+
+
+def test_tool_contract() -> None:
+    contract = tool_contract(
+        {"tool_identity": "create_ticket", "arguments": {"a": 1}},
+        {"proposed_identity": "create_ticket", "executed_identity": "create_ticket",
+         "arguments": {"a": 1}},
+    )
+    assert contract == {
+        "tool_selection_ok": True,
+        "tool_arguments_ok": True,
+        "tool_executed_ok": True,
+    }
+
+
+def test_trajectory_constraint_returns_trajectory_metrics() -> None:
+    result = trajectory_constraint(
+        {"trajectory": {"required_tools": ["a"], "postcondition": {"done": True}}},
+        {"steps": ["a"], "business_outcome": {"done": True}},
+    )
+    assert result["tool_trajectory_required_coverage"].value == 1
+    assert result["task_success"].value == 1
