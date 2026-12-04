@@ -58,8 +58,10 @@ def _uuid(value: UUID | str, *, field: str) -> UUID:
         raise AgentHubError("INVALID_TOOL_CONTEXT", f"The {field} is invalid.", 400) from None
 
 
-def validate_executable_tool_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
-    return _validate_executable_tool_spec(spec)
+def validate_executable_tool_spec(
+    spec: Mapping[str, Any], *, enforce_write_governance: bool = True
+) -> dict[str, Any]:
+    return _validate_executable_tool_spec(spec, enforce_write_governance=enforce_write_governance)
 
 
 def _source_projection(spec: Mapping[str, Any]) -> dict[str, Any]:
@@ -262,7 +264,7 @@ class PublishedToolResolver:
                 raise AgentHubError(
                     "TOOL_REVISION_INTEGRITY_ERROR", "The tool revision is invalid.", 422
                 )
-            spec = validate_executable_tool_spec(revision.spec)
+            spec = validate_executable_tool_spec(revision.spec, enforce_write_governance=False)
             if spec["identity"] != tool_identity:
                 continue
             snapshots = (

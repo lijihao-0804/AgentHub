@@ -112,6 +112,10 @@ class Session:
     async def scalar(self, statement):
         return self.run
 
+    async def get(self, model, key):
+        # Production may probe for an optional SupportPilotRun row; the fake has none.
+        return None
+
     async def commit(self):
         pass
 

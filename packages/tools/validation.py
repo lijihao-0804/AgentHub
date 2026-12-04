@@ -32,8 +32,16 @@ def is_valid_tool_identity(identity: object) -> bool:
     return isinstance(identity, str) and _IDENTITY_PATTERN.fullmatch(identity) is not None
 
 
-def validate_executable_tool_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate and normalize the exact fields required by executable tools."""
+def validate_executable_tool_spec(
+    spec: Mapping[str, Any], *, enforce_write_governance: bool = True
+) -> dict[str, Any]:
+    """Validate and normalize the exact fields required by executable tools.
+
+    ``enforce_write_governance`` is True for the publish/contract path (a WRITE must be
+    HIGH risk + ALWAYS approval). The runtime re-validates an already-published revision
+    with it False, so a legacy WRITE+NEVER revision is still loadable and ToolPolicy
+    rejects the call as TOOL_APPROVAL_NOT_AVAILABLE (fail-closed) instead of a schema error.
+    """
 
     if not isinstance(spec, Mapping):
         raise _invalid()
@@ -52,10 +60,17 @@ def validate_executable_tool_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
         raise _invalid()
     if spec["approval_policy"] not in {item.value for item in ToolApprovalPolicy}:
         raise _invalid()
-    # A write must never be low risk. Approval policy is orthogonal: a WRITE with
-    # approval_policy NEVER cannot be executed and is rejected at runtime as
-    # TOOL_APPROVAL_NOT_AVAILABLE (fail-closed), so it stays a valid revision.
-    if spec["effect"] == ToolEffect.WRITE.value and spec["risk_level"] != ToolRisk.HIGH.value:
+    # Publish-time governance: a WRITE must be unambiguously governed (HIGH + ALWAYS).
+    # The runtime re-validates with enforce_write_governance=False so legacy WRITE+NEVER
+    # revisions stay loadable and fail closed at ToolPolicy (TOOL_APPROVAL_NOT_AVAILABLE).
+    if (
+        enforce_write_governance
+        and spec["effect"] == ToolEffect.WRITE.value
+        and (
+            spec["risk_level"] != ToolRisk.HIGH.value
+            or spec["approval_policy"] != ToolApprovalPolicy.ALWAYS.value
+        )
+    ):
         raise _invalid()
     timeout = spec.get("timeout_seconds", _DEFAULT_TIMEOUT_SECONDS)
     if (
