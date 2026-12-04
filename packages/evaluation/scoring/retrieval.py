@@ -84,3 +84,32 @@ def component_metrics(bindings: list[BindingRanking]) -> ComponentResult:
         "with_gold": sum(1 for b in bindings if b.gold),
     }
     return result
+
+
+def runtime_evidence_metrics(
+    final_context_ids: list[str],
+    gold: list[str],
+    *,
+    global_ranked: list[str] | None = None,
+) -> dict[str, Any]:
+    """RUNTIME_END_TO_END: score the evidence actually fed to the model.
+
+    global_mrr is reported ONLY when a real runtime global ranking is supplied; otherwise NA.
+    """
+    final = list(dict.fromkeys(final_context_ids))
+    gold_set = set(gold)
+    recall = (len(gold_set & set(final)) / len(gold_set)) if gold_set else None
+    precision = (len(gold_set & set(final)) / len(final)) if final else None
+    if not gold_set:
+        coverage = None
+    else:
+        coverage = 1.0 if gold_set <= set(final) else 0.0
+    global_mrr = None
+    if global_ranked is not None and gold_set:
+        global_mrr = _mrr(frozenset(gold_set), list(global_ranked), None)
+    return {
+        "context_recall": recall,
+        "context_precision": precision,
+        "evidence_coverage": coverage,
+        "global_mrr": global_mrr,
+    }
