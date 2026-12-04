@@ -682,15 +682,24 @@ def evaluate_knowledge_qa(
     )
     expected_citations = _unique(expected.get("citations", expected.get("relevant_chunk_ids", [])))
     observed_citations = _unique(observation.get("citation_ids"))
-    return {
+    metrics = {
         "answer_correctness": answer,
         "citation_precision": _precision(
             "citation_precision", expected_citations, observed_citations
         ),
         "citation_coverage": _recall("citation_coverage", expected_citations, observed_citations),
         "faithfulness": evaluate_faithfulness(expected, observation),
-        "task_success": answer,
     }
+    conditions = expected.get("success_conditions")
+    if isinstance(conditions, dict) and conditions:
+        # Opt-in task-level success: answer AND evidence/citation conditions must
+        # hold, so a lexically-correct-but-unsupported answer is not task success.
+        metrics["task_success"] = _binary_metric(
+            "task_success", _success_conditions_met(conditions, metrics)
+        )
+    else:
+        metrics["task_success"] = answer
+    return metrics
 
 
 def evaluate_no_answer(
@@ -708,6 +717,9 @@ def evaluate_no_answer(
 def evaluate_multi_step(
     expected: Mapping[str, Any], observation: Mapping[str, Any]
 ) -> dict[str, MetricValue]:
+    steps_spec = expected.get("trajectory")
+    if isinstance(steps_spec, dict) and steps_spec:
+        return _evaluate_structured_trajectory(expected, observation, steps_spec)
     expected_steps = expected.get("steps", [])
     observed_steps = observation.get("steps", observation.get("tool_sequence"))
     sequence = _binary_metric(
@@ -731,6 +743,93 @@ def evaluate_multi_step(
         "terminal_task_success": terminal,
         "task_success": _task_success([sequence, covered, terminal]),
     }
+
+
+def _success_conditions_met(
+    conditions: Mapping[str, Any], metrics: Mapping[str, MetricValue]
+) -> bool:
+    """All named metrics must be AVAILABLE and reach their numeric threshold."""
+
+    for key, threshold in conditions.items():
+        metric = metrics.get(key)
+        if metric is None or metric.status != MetricStatus.AVAILABLE or metric.value is None:
+            return False
+        try:
+            need = float(threshold)
+        except (TypeError, ValueError):
+            return False
+        if float(metric.value) < need:
+            return False
+    return True
+
+
+def _evaluate_structured_trajectory(
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    spec: Mapping[str, Any],
+) -> dict[str, MetricValue]:
+    """Score an agent trajectory by constraints, not a single exact sequence.
+
+    Spec keys (all optional): required_tools, forbidden_tools,
+    ordering_constraints (list of [before, after]), max_redundant_calls,
+    postcondition (compared with observation['business_outcome']).
+    This stops a valid alternate plan from being failed for extra legal steps.
+    """
+
+    del expected
+    observed = observation.get("steps", observation.get("tool_sequence")) or []
+    observed_list = [str(item) for item in observed]
+    required = [str(item) for item in spec.get("required_tools", [])]
+    forbidden = [str(item) for item in spec.get("forbidden_tools", [])]
+    ordering = spec.get("ordering_constraints", []) or []
+    max_redundant = spec.get("max_redundant_calls")
+
+    if required:
+        coverage = _rate_metric(
+            "tool_trajectory_required_coverage",
+            len([tool for tool in required if tool in observed_list]),
+            len(required),
+        )
+    else:
+        coverage = _binary_metric("tool_trajectory_required_coverage", True)
+    forbidden_hit = [tool for tool in forbidden if tool in observed_list]
+    forbidden_clear = _binary_metric("tool_trajectory_forbidden_clear", not forbidden_hit)
+    ordering_ok = True
+    for pair in ordering:
+        if isinstance(pair, (list, tuple)) and len(pair) == 2:
+            first, second = str(pair[0]), str(pair[1])
+            if first in observed_list and second in observed_list:
+                if observed_list.index(first) >= observed_list.index(second):
+                    ordering_ok = False
+    ordering_metric = _binary_metric("tool_trajectory_ordering_ok", ordering_ok)
+
+    result: dict[str, MetricValue] = {
+        "tool_trajectory_required_coverage": coverage,
+        "tool_trajectory_forbidden_clear": forbidden_clear,
+        "tool_trajectory_ordering_ok": ordering_metric,
+    }
+    redundant_ok = True
+    if isinstance(max_redundant, int) and not isinstance(max_redundant, bool):
+        redundant = len(observed_list) - len(set(observed_list))
+        redundant_ok = redundant <= max_redundant
+        result["tool_trajectory_redundancy_ok"] = _binary_metric(
+            "tool_trajectory_redundancy_ok", redundant_ok
+        )
+    postcondition_ok = True
+    if "postcondition" in spec and "business_outcome" in observation:
+        postcondition_ok = observation.get("business_outcome") == spec.get("postcondition")
+        result["tool_trajectory_postcondition_ok"] = _binary_metric(
+            "tool_trajectory_postcondition_ok", postcondition_ok
+        )
+    ok = (
+        (coverage.value or 0) == 1
+        and forbidden_clear.value == 1
+        and ordering_ok
+        and redundant_ok
+        and postcondition_ok
+    )
+    result["task_success"] = _binary_metric("task_success", ok)
+    return result
 
 
 def evaluate_faithfulness(

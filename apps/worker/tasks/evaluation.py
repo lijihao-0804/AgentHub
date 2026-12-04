@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
@@ -46,6 +46,7 @@ from packages.evaluation.runner import (
     reconcile_experiment_runs,
 )
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.evaluation.scenario_runner import ScenarioEvaluationDriver
 from packages.knowledge.composition import (
     onyx_section_selector_from_settings,
     production_retrieval_components,
@@ -60,6 +61,7 @@ from packages.observability import ProductionTraceSink
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.actions import ActionRuntime
 from packages.tools.audit import SqlAlchemyToolAuditSink
+from packages.tools.models import Customer
 from packages.tools.registry import ToolRegistry
 from packages.tools.runtime import ToolRuntime
 
@@ -256,13 +258,29 @@ async def _build_driver(
                 trace_id=f"evaluation:{run.id}",
                 user_id=str(run.created_by),
             )
-            return (
+            ctx = (
                 await TenantService().get_workspace_access(
                     session,
                     principal=principal,
                     workspace_id=run.workspace_id,
                 )
             ).context
+        # Mark the context as an evaluation execution so scenario/interactive
+        # drivers can enforce evaluation-only guards.
+        return ctx.model_copy(
+            update={"permissions": ctx.permissions | {"evaluation_run"}}
+        )
+
+    async def scenario_fixture_factory(context):
+        async with factory() as session:
+            customer = Customer(
+                workspace_id=UUID(context.workspace_id),
+                customer_ref=uuid4().hex,
+                name="fixture",
+            )
+            session.add(customer)
+            await session.commit()
+            return customer.id
 
     def environment_factory(context, item):
         require_interactive_sandbox(
@@ -305,10 +323,17 @@ async def _build_driver(
         ),
         context_factory=context_factory,
     )
+    scenario_driver = ScenarioEvaluationDriver(
+        scenarios,
+        context_factory,
+        scenario_fixture_factory,
+        approval_context_factory=approval_actor_provider.context_for,
+    )
     return EvaluationDriverRouter(
         interactive_driver=interactive_driver,
         runtime_driver=runtime_driver,
         prefix_driver=prefix_driver,
+        scenario_driver=scenario_driver,
         sandbox_workspace_ids=settings.evaluation_sandbox_workspace_ids,
     )
 

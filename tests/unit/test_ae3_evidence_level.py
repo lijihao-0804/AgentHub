@@ -280,3 +280,78 @@ def test_paired_gate_is_inconclusive_when_interval_is_degenerate() -> None:
 
     assert status == "INCONCLUSIVE"
     assert results[0]["reason"] == "degenerate_interval"
+
+
+def test_pass_hat_gate_uses_all_cases_and_penalises_incomplete() -> None:
+    # complete_case_rate sits exactly at the old 0.5 floor, so the complete-only
+    # pass^k is 1.0, but half the trials are unknown -> all-cases pass^k is 0.5.
+    service = EvaluationReleaseGateService()
+    statistics = {
+        "variants": {
+            "candidate": {
+                "pass_hat_k": 1.0,
+                "pass_hat_k_all_cases": 0.5,
+                "complete_case_rate": 0.5,
+            }
+        }
+    }
+    status, results, reasons = service._evaluate(
+        _comparison(), _pass_hat_policy(0.9), None, statistics
+    )
+    assert status == "FAIL"
+    assert results[0]["candidate"] == 0.5
+    assert reasons == ["pass_hat_k:FAIL"]
+
+
+def test_safety_rule_blocks_even_when_required_false() -> None:
+    service = EvaluationReleaseGateService()
+    policy = service._validate_policy(
+        {
+            "rules": [
+                {
+                    "metric": "pass_hat_k",
+                    "rule": "MIN_PASS_HAT_K",
+                    "threshold": 0.95,
+                    "required": False,
+                    "safety": True,
+                }
+            ]
+        }
+    )
+    statistics = {"variants": {"candidate": {"pass_hat_k": 0.5, "complete_case_rate": 1.0}}}
+    status, _results, _reasons = service._evaluate(
+        _comparison(), policy, None, statistics
+    )
+    assert status == "FAIL"
+
+
+def test_evidence_level_non_string_is_rejected_not_typeerror() -> None:
+    service = EvaluationReleaseGateService()
+    with pytest.raises(AgentHubError):
+        service._validate_policy(
+            {
+                "rules": [
+                    {
+                        "metric": "evidence_level",
+                        "rule": "REQUIRED_EVIDENCE_LEVEL",
+                        "level": ["REAL_PROVIDER"],
+                    }
+                ]
+            }
+        )
+
+
+def test_non_inferiority_threshold_has_upper_bound() -> None:
+    service = EvaluationReleaseGateService()
+    with pytest.raises(AgentHubError):
+        service._validate_policy(
+            {
+                "rules": [
+                    {
+                        "metric": "success_rate_delta",
+                        "rule": "NON_INFERIORITY",
+                        "threshold": 2.0,
+                    }
+                ]
+            }
+        )
