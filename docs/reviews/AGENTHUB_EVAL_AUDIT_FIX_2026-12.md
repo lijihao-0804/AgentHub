@@ -45,3 +45,13 @@
 3. 5.2 场景驱动适配/前置拒绝。
 4. 4.1 ScoringStrategy、4.3 指标拆分。
 5. 起本地 DB 跑评测集成回归，合并 `fix/evaluation-audit-2026-12` 到 `main` 并推送。
+
+## 七、待你审阅后决策（本轮按要求保持不动）
+以下 4 项为设计/产品级，已核实并文档化，**本轮未擅自改动产品行为**，等待你给出具体意见后再实施并补集成回归：
+
+1. **3.1 评测默认禁写 / 强制沙箱**：现状已加 `evaluation_run` 身份标记作基础。待决策点：是否默认禁写、是否要求非交互评测的写操作只能在 `evaluation_sandbox_workspace_ids` 内、是否提供 LIVE 显式授权开关。注意：本项目“真实执行证据”是评测卖点，默认禁写或强制沙箱会改变既有“支持类 Agent 真实写”评测行为并需同步改测试/配置。
+2. **3.4 verified_evidence_level 完整派生与落库**：现状已支持门禁读取 `verified_evidence_level` 且 `require_verified` 可强制“仅核验等级”放行。待决策点：新增 `verified_evidence_level` 列 + 迁移、在执行完成后依据真实 Provider 调用/数据来源派生并落库（需起本地 DB 做集成验证）。
+3. **4.1 完整 ScoringStrategy**：现状已加 `NORMALIZED_MATCH` 选项。待决策点：引入 EXACT/NORMALIZED/STRUCTURED_ASSERTION/NUMERIC_TOLERANCE/SEMANTIC_JUDGE/COMPOSITE 策略并按任务类型选主评分器（涉及任务级评分入口与成功率口径重构）。
+4. **4.3 审批指标拆分/重命名**：现状 `approval_decision_accuracy` 语义易误导（评测自行下发审批决定）。待决策点：拆分为“Agent 决策能力 / Runtime 治理 / 人工审批机制 / 业务副作用”指标并重命名（会影响历史快照与对比口径）。
+
+> 你给出具体选择后，我将逐项实施、补失败优先的回归测试、起 DB 跑评测集成回归，并再次合并推送。
