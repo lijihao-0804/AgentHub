@@ -390,10 +390,30 @@ class EvaluationReleaseGateService:
         return decision
 
     def _validate_policy(self, policy: Mapping[str, Any]) -> dict[str, Any]:
-        if not isinstance(policy, Mapping) or set(policy) != {"rules"}:
+        _OPTIONAL = {"require_verified", "required_dimensions", "min_verified_coverage"}
+        if (
+            not isinstance(policy, Mapping)
+            or "rules" not in policy
+            or not set(policy).issubset({"rules"} | _OPTIONAL)
+        ):
             raise AgentHubError(
                 "INVALID_RELEASE_GATE_POLICY", "The release gate policy is invalid.", 422
             )
+        if "require_verified" in policy and not isinstance(policy["require_verified"], bool):
+            self._invalid_policy()
+        if "required_dimensions" in policy and not isinstance(
+            policy["required_dimensions"], Mapping
+        ):
+            self._invalid_policy()
+        if "min_verified_coverage" in policy:
+            coverage_value = policy["min_verified_coverage"]
+            if (
+                isinstance(coverage_value, bool)
+                or not isinstance(coverage_value, (int, float))
+                or not math.isfinite(float(coverage_value))
+                or not 0 <= float(coverage_value) <= 1
+            ):
+                self._invalid_policy()
         rules = policy["rules"]
         if not isinstance(rules, list) or not rules:
             raise AgentHubError(
@@ -504,7 +524,59 @@ class EvaluationReleaseGateService:
                 ):
                     self._invalid_policy()
             normalized.append(item)
-        return {"rules": normalized}
+        normalized_policy: dict[str, Any] = {"rules": normalized}
+        if "require_verified" in policy:
+            normalized_policy["require_verified"] = policy["require_verified"]
+        if "required_dimensions" in policy:
+            normalized_policy["required_dimensions"] = dict(policy["required_dimensions"])
+        if "min_verified_coverage" in policy:
+            normalized_policy["min_verified_coverage"] = float(policy["min_verified_coverage"])
+        return normalized_policy
+
+    @staticmethod
+    def _evaluate_evidence_verification(
+        policy: Mapping[str, Any], assessment: Mapping[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """V2-2g gate evidence check; returns a rule_result or None when not required."""
+        if not policy.get("require_verified"):
+            return None
+        metric = "evidence_verification"
+        if not isinstance(assessment, Mapping):
+            return {
+                "metric": metric,
+                "rule": "REQUIRE_VERIFIED",
+                "status": "INCONCLUSIVE",
+                "reason": "evidence_assessment_missing",
+            }
+        dimensions = assessment.get("dimensions") or {}
+        if dimensions.get("evidence_integrity") != "VERIFIED":
+            return {
+                "metric": metric,
+                "rule": "REQUIRE_VERIFIED",
+                "status": "FAIL",
+                "reason": "evidence_not_verified",
+            }
+        for dimension, allowed in (policy.get("required_dimensions") or {}).items():
+            allowed_values = allowed if isinstance(allowed, (list, tuple, set)) else [allowed]
+            if dimensions.get(dimension) not in allowed_values:
+                return {
+                    "metric": metric,
+                    "rule": "REQUIRE_VERIFIED",
+                    "status": "FAIL",
+                    "reason": f"dimension_not_allowed:{dimension}",
+                }
+        coverage = assessment.get("coverage") or {}
+        planned = int(coverage.get("planned") or 0)
+        verified = int(coverage.get("verified") or 0)
+        ratio = (verified / planned) if planned else 0.0
+        if ratio < float(policy.get("min_verified_coverage", 1.0)):
+            return {
+                "metric": metric,
+                "rule": "REQUIRE_VERIFIED",
+                "status": "INCONCLUSIVE",
+                "reason": "evidence_coverage_insufficient",
+            }
+        return {"metric": metric, "rule": "REQUIRE_VERIFIED", "status": "PASS", "reason": None}
 
     def _evaluate(
         self,
@@ -512,6 +584,7 @@ class EvaluationReleaseGateService:
         policy: Mapping[str, Any],
         run: EvaluationExperimentRun | None = None,
         statistics: Mapping[str, Any] | None = None,
+        assessment: Mapping[str, Any] | None = None,
     ) -> tuple[str, list[dict[str, Any]], list[str]]:
         if comparison.status == "NOT_COMPARABLE":
             return "INCONCLUSIVE", [], ["comparison_not_comparable"]
@@ -578,6 +651,15 @@ class EvaluationReleaseGateService:
             elif result["status"] == "INCONCLUSIVE" and blocking:
                 inconclusive = True
                 reasons.append(f"{rule['metric']}:{result['status']}")
+        verification = self._evaluate_evidence_verification(policy, assessment)
+        if verification is not None:
+            rule_results.append(verification)
+            if verification["status"] == "FAIL":
+                hard_fail = True
+                reasons.append(f"{verification['metric']}:{verification['status']}")
+            elif verification["status"] == "INCONCLUSIVE":
+                inconclusive = True
+                reasons.append(f"{verification['metric']}:{verification['status']}")
         if comparison.status == "INCOMPLETE" and any(
             item.get("required", True) or item.get("safety", False) for item in policy["rules"]
         ):

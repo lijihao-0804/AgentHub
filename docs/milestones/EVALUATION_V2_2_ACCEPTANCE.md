@@ -9,7 +9,7 @@ Status: IN PROGRESS. Real PostgreSQL integration + pure verifier unit tests; no 
 | V2-2a | Evidence Record + Assessment models/migration | **DONE** | `packages/evaluation/evidence/models.py`; migration `0072` (append-only records, immutable assessment revisions); alembic check clean |
 | V2-2e | EvidenceVerifier + auto-derived level | **DONE** | `verifier.py` derives inference/data/environment/execution/integrity dims; JUDGE calls never upgrade agent inference; mock agent + real judge → not REAL_PROVIDER; missing MODEL_ATTEMPT → INCOMPLETE; hash mismatch → CONFLICTED. Unit tests (5). |
 | V2-2f | Coverage/completeness + server-derived verified | **DONE (core)** | `EvidenceService.assess_run` computes facts_hash/assessment_hash, revision + supersedes, coverage; `record_fact` has **no** verified-level parameter (no user write path). Integration tests (3): real model → REAL_PROVIDER, revision supersede, dedup idempotent, mock+judge not upgraded. |
-| V2-2g | Release Gate `require_verified` binding | TODO | Next: gate checks a fixed assessment id/hash + min verified coverage, historical policies compat |
+| V2-2g | Release Gate `require_verified` binding | **DONE** | `release_gate._evaluate_evidence_verification` + policy keys `require_verified`/`required_dimensions`/`min_verified_coverage`; `_evaluate(assessment=...)` adds an `evidence_verification` rule (missing assessment→INCONCLUSIVE, integrity!=VERIFIED→FAIL, dimension mismatch→FAIL, coverage<min→INCONCLUSIVE). 8 unit tests + m7f/ae3 regressions green. Full gate wiring to a fixed assessment id/hash at decision creation is next (V2-5 regate). |
 | V2-2h | API/UI | TODO | read-only evidence/assessment endpoints |
 
 ## Rules enforced
