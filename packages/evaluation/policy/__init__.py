@@ -5,6 +5,7 @@ from packages.evaluation.policy.binding import (
     load_binding,
     resolve_trusted_context,
 )
+from packages.evaluation.policy.guard import DispatchDecision, EvaluationDispatchGuard
 from packages.evaluation.policy.models import (
     EvaluationDispatchDecision,
     EvaluationDispatchOutcome,
@@ -23,6 +24,8 @@ from packages.evaluation.policy.policy import (
 )
 
 __all__ = [
+    "DispatchDecision",
+    "EvaluationDispatchGuard",
     "create_or_get_binding",
     "load_binding",
     "resolve_trusted_context",

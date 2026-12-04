@@ -9,7 +9,7 @@ count; design is not acceptance.
 |---|---|---|---|
 | V2-1a | data model, migration 0070, policy version + hash | **DONE** | `packages/evaluation/policy/`; `migrations/versions/0070_evaluation_execution_policy.py` (upgrade/downgrade round-trip verified on `agenthub_v21a_migration`); `tests/unit/test_eval_policy_v21a.py` (hash/effect/mode/columns); `tests/integration/test_eval_policy_binding_v21a.py` (persist + unique binding, real PG) |
 | V2-1b | trusted Run Binding + identity restore | **DONE** | `packages/evaluation/policy/binding.py` (`create_or_get_binding`/`load_binding`/`resolve_trusted_context`; ignores client claims, verifies policy-version hash); `tests/integration/test_eval_run_binding_v21b.py` (idempotent, missing→BINDING_MISSING even w/ forged origin, corrupt→BINDING_CORRUPT, tampered version→POLICY_VERSION_CORRUPT) |
-| V2-1c | EvaluationDispatchGuard + Policy Resolver | TODO | — |
+| V2-1c | EvaluationDispatchGuard + Policy Resolver | **DONE** | `packages/evaluation/policy/guard.py` (`EvaluationDispatchGuard.decide` → ALLOW/DENY, append-only `evaluation_dispatch_decisions` receipt with decision_hash; READ_ONLY/SANDBOX, tool_rules, effect_allowlist, UNKNOWN deny, revocation deny, destination scope); `tests/integration/test_eval_dispatch_guard_v21c.py` (T1 allow/deny matrix, T7 unknown, T16 external-send, tool-rule, revocation, SANDBOX destination) |
 | V2-1d | ToolRuntime / ActionRuntime PEP | TODO | — |
 | V2-1e | MCP / REST / direct paths | TODO | — |
 | V2-1f | SANDBOX isolation | TODO | — |

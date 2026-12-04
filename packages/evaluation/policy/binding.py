@@ -150,6 +150,7 @@ async def resolve_trusted_context(
         )
     return {
         "origin": "EVALUATION",
+        "run_binding_id": str(binding.id),
         "workspace_id": str(binding.workspace_id),
         "experiment_run_id": str(binding.experiment_run_id),
         "case_result_id": str(binding.case_result_id) if binding.case_result_id else None,
