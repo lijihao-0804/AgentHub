@@ -42,7 +42,9 @@ operations (metadata/model import complete).
 ## Remaining V2-7 work
 
 - Broader fault-injection matrix (crash windows / UNKNOWN_OUTCOME / rate-limit) across the
-  evaluation chain — partially covered by existing approval/runtime tests.
+  evaluation chain — partially covered: gate decision integrity tamper detection + REGATE hash
+  tamper (`tests/unit/test_eval_v27_fault_injection.py`, 3 tests) and existing approval/runtime
+  crash-window suites.
 - Batched CI green on latest head; then mark objective complete.
 
 ## Verification
