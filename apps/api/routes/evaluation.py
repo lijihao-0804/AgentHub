@@ -1285,3 +1285,97 @@ async def list_execution_policies(
     return [
         EvaluationPolicyVersionResponse.model_validate(row, from_attributes=True) for row in rows
     ]
+
+# --- V2-2h read-only evidence / assessment API (D02) ---------------------------
+from packages.control_plane.rbac import EVALUATION_READ  # noqa: E402
+from packages.evaluation.evidence.models import (  # noqa: E402
+    EvaluationEvidenceAssessment,
+    EvaluationEvidenceRecord,
+)
+
+
+class EvaluationEvidenceRecordResponse(BaseModel):
+    id: UUID
+    kind: str
+    source_service: str
+    source_revision: str | None = None
+    trust_domain: str
+    payload_hash: str
+    status: str
+    recorded_at: _datetime
+
+
+class EvaluationEvidenceAssessmentResponse(BaseModel):
+    id: UUID
+    revision: int
+    verifier_version: str
+    verified_level: str
+    dimensions: dict[str, Any]
+    coverage: dict[str, Any]
+    missing_reason: str | None = None
+    conflict_reason: str | None = None
+    facts_hash: str
+    assessment_hash: str
+    created_at: _datetime
+
+
+def _require_evidence_read(context: WorkspaceExecutionContext) -> None:
+    if (
+        EVALUATION_READ not in context.permissions
+        and EVALUATION_MANAGE not in context.permissions
+        and "workspace_read" not in context.permissions
+    ):
+        raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+
+
+@router.get(
+    "/experiment-runs/{run_id}/evidence",
+    response_model=list[EvaluationEvidenceRecordResponse],
+)
+async def list_experiment_run_evidence(
+    workspace_id: UUID,
+    run_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[EvaluationEvidenceRecordResponse]:
+    _require_evidence_read(context)
+    rows = list(
+        await session.scalars(
+            select(EvaluationEvidenceRecord)
+            .where(
+                EvaluationEvidenceRecord.workspace_id == workspace_id,
+                EvaluationEvidenceRecord.experiment_run_id == run_id,
+            )
+            .order_by(EvaluationEvidenceRecord.recorded_at)
+        )
+    )
+    return [
+        EvaluationEvidenceRecordResponse.model_validate(row, from_attributes=True) for row in rows
+    ]
+
+
+@router.get(
+    "/experiment-runs/{run_id}/evidence-assessments",
+    response_model=list[EvaluationEvidenceAssessmentResponse],
+)
+async def list_experiment_run_evidence_assessments(
+    workspace_id: UUID,
+    run_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[EvaluationEvidenceAssessmentResponse]:
+    _require_evidence_read(context)
+    rows = list(
+        await session.scalars(
+            select(EvaluationEvidenceAssessment)
+            .where(
+                EvaluationEvidenceAssessment.workspace_id == workspace_id,
+                EvaluationEvidenceAssessment.experiment_run_id == run_id,
+            )
+            .order_by(EvaluationEvidenceAssessment.revision.desc())
+        )
+    )
+    return [
+        EvaluationEvidenceAssessmentResponse.model_validate(row, from_attributes=True)
+        for row in rows
+    ]
