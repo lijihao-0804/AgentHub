@@ -21,6 +21,7 @@ from packages.evaluation.policy.models import (
     EvaluationExecutionPolicyVersion,
     EvaluationRunBinding,
 )
+from packages.evaluation.policy.service import EvaluationPolicyService
 from packages.evaluation.policy.policy import (
     effect_class_for_revision,
     mode_allows_effect,
@@ -29,6 +30,7 @@ from packages.evaluation.policy.policy import (
 )
 
 __all__ = [
+    "EvaluationPolicyService",
     "DispatchDecision",
     "EvaluationDispatchGuard",
     "EvaluationDispatchPermit",
