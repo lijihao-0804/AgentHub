@@ -17,7 +17,7 @@ Plan: `docs/design/EVALUATION_V2_1_IMPLEMENTATION_PLAN.md` (+ §12 PLAN revision
 | V2-3 | Composite scoring (D03+D04+D07) | **IN PROGRESS** | V2-1, V2-2 | V2-3a/c/d/e/f/g/h DONE; templates+service+API+legacy adapter DONE; next runner pipeline wiring (LEGACY default) + UI |
 | V2-4 | Judge calibration + budget (D05+D11) | **IN PROGRESS** | V2-3 | V2-4a/c/e/f DONE (models m0074, metrics, admission gate+report_hash); budget aggregation PARTIAL; human-label calibration + judge-into-profile BLOCKED (external) |
 | V2-5 | History & release governance (D06+D10) | **DONE** (code; CI batched) | V2-3 | V2-5a/b/c DONE (re-score m0075, REGATE service m0077, holdout budget m0076). Pre-registration/ACL UI next; then V2-6 |
-| V2-6 | Continuous eval + platform (D08+D09+D12) | **IN PROGRESS** | V2-2, V2-3 | V2-6a DONE; V2-6b reference-free scorers DONE (outbox next); V2-6c env registry DONE (m0079); benchmarks/UI next |
+| V2-6 | Continuous eval + platform (D08+D09+D12) | **IN PROGRESS** | V2-2, V2-3 | V2-6a/b/c DONE (online+b outbox+env registry); V2-6d adapters PARTIAL (datasets external); UI next |
 | V2-7 | Full-system acceptance | TODO | V2-1..V2-6 | multi-scenario E2E + fault injection |
 
 ## V2-0.1 task board
