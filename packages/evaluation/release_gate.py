@@ -51,6 +51,9 @@ _PASS_HAT_K_METRIC = "pass_hat_k"
 _PAIRED_METRIC = "success_rate_delta"
 _MIN_PAIRED_CASES = 10
 _MIN_COMPLETE_CASE_RATE = 0.5
+# Versioned so historical decisions computed under earlier gate semantics are never
+# silently reinterpreted by newer logic.
+RELEASE_GATE_METHOD_VERSION = "release_gate_v2"
 
 
 class EvaluationReleaseGateService:
@@ -238,6 +241,7 @@ class EvaluationReleaseGateService:
             comparison_hash=comparison.comparison_hash,
             policy_hash=policy.policy_hash,
             decision_hash=decision_hash,
+            method_version=RELEASE_GATE_METHOD_VERSION,
             created_by=self._user_id(context),
         )
         session.add(decision)

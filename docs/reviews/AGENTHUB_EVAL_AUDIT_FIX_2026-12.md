@@ -85,3 +85,8 @@
 - FIX-14 完整：指标版本化已完成（`latency-v2`），并在 `MIN_PASS_HAT_K` 取消 `pass_hat_k` 兼容回退。**门禁“方法版本”**仍需给 `evaluation_release_gate_decisions` 增列 + 迁移，并让 `_verify_decision` 按存储的方法版本校验（避免历史决策被新逻辑静默重解释）——属 schema 变更，待起 DB 一并完成。
 - FIX-15 集成回归：本地 Docker 守护进程未运行、5432 未监听（`docker ps` 连接失败、`psycopg ConnectionTimeout`），无法在本环境启动真实 PostgreSQL/Redis/Worker 跑 `materialize_metrics`/场景/审批生命周期集成。这是环境阻塞，非代码问题。
 - 当前 CI：复审提到 GitHub Actions 仍 in_progress，本轮本地仅单测+ruff；集成需在可用 DB 环境补跑。
+
+
+## 十一、第 6 轮（FIX-14 完成 + FIX-15 集成回归）
+- FIX-14 完整：新增 `evaluation_release_gate_decisions.method_version` 列 + 迁移 `0069`，新决策写 `release_gate_v2`；历史行为 NULL=遗留口径。`_verify_decision` 只按存储字段校验哈希（不重算），因此历史决策不会被新逻辑静默重解释；指标版本 `latency-v2` 已分离。`MIN_PASS_HAT_K` 已取消 `pass_hat_k` 回退。
+- FIX-15 已执行：启动 Docker（Postgres/Redis/Qdrant 容器）、迁移测试库到 `0069`，运行评测集成回归：`test_m7c_experiment_runner`（指标持久化）、`test_scripted_scenario_driver`（场景驱动/夹具/身份）、`test_m7ef_ablation_release_gate`、`test_m7h_unified_evaluation`、`test_agent_release_activation`、`test_delegated_approvals`、`test_approval_reconcile` —— **合计 39 项集成全绿**。

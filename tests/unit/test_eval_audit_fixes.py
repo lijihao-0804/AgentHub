@@ -233,3 +233,12 @@ def test_fix14_latency_metric_versions() -> None:
     registry = EvaluatorRegistry()
     assert registry.version_for_metric("latency_p95_ms") == "latency-v2"
     assert registry.version_for_metric("case_mean_latency_p95_ms") == "latency-v2"
+
+
+from packages.evaluation.models import EvaluationReleaseGateDecision  # noqa: E402
+from packages.evaluation.release_gate import RELEASE_GATE_METHOD_VERSION  # noqa: E402
+
+
+def test_fix14_release_gate_method_version() -> None:
+    assert RELEASE_GATE_METHOD_VERSION == "release_gate_v2"
+    assert "method_version" in EvaluationReleaseGateDecision.__table__.columns
