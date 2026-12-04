@@ -407,6 +407,7 @@ def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:
             isinstance(threshold, bool)
             or not isinstance(threshold, (int, float))
             or not math.isfinite(float(threshold))
+            or not 0 <= float(threshold) <= 1
         ):
             raise AgentHubError(
                 "EVALUATION_DATASET_INVALID", "success_conditions threshold is invalid.", 422

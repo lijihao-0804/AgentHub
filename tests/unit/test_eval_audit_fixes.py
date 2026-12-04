@@ -176,29 +176,40 @@ from packages.evaluation.answer_normalization import (  # noqa: E402
     normalize_answer_text,
     normalized_answer_hash,
 )
-from packages.evaluation.drivers import _union_retrieval_observation  # noqa: E402
+from packages.evaluation.drivers import _merge_retrieval_observations  # noqa: E402
 from packages.evaluation.metrics import evaluate_knowledge_qa  # noqa: E402
 
 
-def test_fix05_union_preserves_rank_order_and_top_k() -> None:
-    a = {
+def _entry(obs, cs, fs):
+    return {"observation": obs, "candidate_scores": cs, "final_scores": fs}
+
+
+def test_fix05_merge_orders_by_score_and_is_order_invariant() -> None:
+    a_obs = {
+        "snapshot_id": "A",
         "candidate_top_k": 20,
         "final_top_k": 6,
         "candidate_chunk_ids": ["z", "a"],
         "final_chunk_ids": ["z"],
         "field_sources": {},
     }
-    b = {
+    b_obs = {
+        "snapshot_id": "B",
         "candidate_top_k": 20,
         "final_top_k": 6,
         "candidate_chunk_ids": ["b", "a"],
         "final_chunk_ids": ["b"],
         "field_sources": {},
     }
-    merged = _union_retrieval_observation([a, b])
-    assert merged["candidate_chunk_ids"] == ["z", "a", "b"]
-    assert merged["final_chunk_ids"] == ["z", "b"]
-    assert merged["candidate_top_k"] == 20 and merged["final_top_k"] == 6
+    a = _entry(a_obs, {"z": 0.5, "a": 0.1}, {"z": 0.2})
+    b = _entry(b_obs, {"b": 0.9, "a": 0.3}, {"b": 0.9})
+    m1 = _merge_retrieval_observations([a, b])
+    m2 = _merge_retrieval_observations([b, a])
+    # Ranked by retrieval score, so the binding-2 doc b leads; swapping order unchanged.
+    assert m1["candidate_chunk_ids"] == m2["candidate_chunk_ids"] == ["b", "z", "a"]
+    assert m1["final_chunk_ids"] == m2["final_chunk_ids"] == ["b", "z"]
+    assert m1["candidate_top_k"] == 20 and m1["final_top_k"] == 6
+    assert m1["knowledge_base_count"] == 2 and len(m1["knowledge_bindings"]) == 2
 
 
 def test_fix08_normalizer_preserves_numbers() -> None:
@@ -242,3 +253,71 @@ from packages.evaluation.release_gate import RELEASE_GATE_METHOD_VERSION  # noqa
 def test_fix14_release_gate_method_version() -> None:
     assert RELEASE_GATE_METHOD_VERSION == "release_gate_v2"
     assert "method_version" in EvaluationReleaseGateDecision.__table__.columns
+
+
+from packages.evaluation.answer_normalization import (  # noqa: E402
+    NORMALIZER_REGISTRY,
+)
+from packages.evaluation.release_gate import (  # noqa: E402
+    _decision_hash_payload,
+)
+from packages.evaluation.trajectory import build_trajectory_observation  # noqa: E402
+
+
+def _projection(calls):
+    steps = [
+        {
+            "index": i,
+            "kind": "TOOL_EXECUTE",
+            "status": "SUCCEEDED",
+            "tool_identities": [identity],
+            "arguments_hashes": [args_hash],
+        }
+        for i, (identity, args_hash) in enumerate(calls)
+    ]
+    return build_trajectory_observation(steps=steps)
+
+
+def test_fix18_distinct_tools_same_args_not_redundant() -> None:
+    observation = _projection([("query_customer", "h"), ("create_ticket", "h")])
+    metrics = evaluate_multi_step(
+        {
+            "trajectory": {
+                "required_tools": ["query_customer", "create_ticket"],
+                "max_redundant_calls": 0,
+            }
+        },
+        observation,
+    )
+    assert metrics["tool_trajectory_redundancy_ok"].value == 1
+
+
+def test_fix18_same_tool_same_args_is_redundant() -> None:
+    observation = _projection([("query_customer", "h"), ("query_customer", "h")])
+    metrics = evaluate_multi_step(
+        {"trajectory": {"required_tools": ["query_customer"], "max_redundant_calls": 0}},
+        observation,
+    )
+    assert metrics["tool_trajectory_redundancy_ok"].value == 0
+
+
+def test_fix14_decision_hash_binds_method_version() -> None:
+    base = dict(
+        comparison_hash="c", policy_hash="p", status="PASS", rule_results=[], reasons=[]
+    )
+    h_v2 = _decision_hash_payload(**base, method_version=RELEASE_GATE_METHOD_VERSION)
+    h_legacy = _decision_hash_payload(**base, method_version=None)
+    h_tampered = _decision_hash_payload(**base, method_version="release_gate_v999")
+    assert h_v2 != h_legacy
+    assert h_tampered != h_v2
+
+
+def test_fix09_success_condition_out_of_range_rejected() -> None:
+    with pytest.raises(AgentHubError):
+        validate_dataset_item(_qa_item({"success_conditions": {"answer_correctness": 2}}))
+
+
+def test_fix07_unknown_normalizer_version_raises() -> None:
+    assert "answer-normalize-v1" in NORMALIZER_REGISTRY
+    with pytest.raises(ValueError):
+        normalize_answer_text("x", "v999")

@@ -3,6 +3,9 @@
 Kept in one module so the runtime (which only persists hashes, never answer text)
 and the evaluator (which scores) compute the SAME normalized hash. Inner punctuation
 and digits are preserved so numeric/structured answers are not collapsed.
+
+Normalizers are versioned and dispatched through a registry: a future v2 rule must be
+added as its own frozen function so historical v1 results still recompute with v1.
 """
 
 from __future__ import annotations
@@ -16,12 +19,25 @@ NORMALIZER_VERSION = "answer-normalize-v1"
 _OUTER_PUNCTUATION = "。．.!！?？,，;；:：、\"'“”‘’()（）[]【】"
 
 
-def normalize_answer_text(text: str) -> str:
+def _normalize_v1(text: str) -> str:
     folded = re.sub(r"\s+", "", str(text).casefold())
     return folded.strip(_OUTER_PUNCTUATION)
 
 
+NORMALIZER_REGISTRY: dict[str, callable] = {
+    "answer-normalize-v1": _normalize_v1,
+}
+
+
+def normalize_answer_text(text: str, version: str = NORMALIZER_VERSION) -> str:
+    try:
+        normalizer = NORMALIZER_REGISTRY[version]
+    except KeyError as exc:
+        raise ValueError(f"UNKNOWN_NORMALIZER_VERSION:{version}") from exc
+    return normalizer(text)
+
+
 def normalized_answer_hash(text: str, version: str = NORMALIZER_VERSION) -> str:
     return canonical_json_hash(
-        {"normalizer_version": version, "normalized": normalize_answer_text(text)}
+        {"normalizer_version": version, "normalized": normalize_answer_text(text, version)}
     )

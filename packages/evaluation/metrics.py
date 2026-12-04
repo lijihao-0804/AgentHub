@@ -841,7 +841,10 @@ def _redundant_call_count(
     if isinstance(calls, list) and calls and all(isinstance(c, dict) for c in calls):
         signatures = [
             (
-                str(c.get("tool_identity") or c.get("name") or ""),
+                # Real trajectory projections use "identity"; older/manual shapes use
+                # tool_identity/name. Read identity first so distinct tools with the
+                # same argument hash are NOT treated as redundant.
+                str(c.get("identity") or c.get("tool_identity") or c.get("name") or ""),
                 str(c.get("arguments_hash") or c.get("args_hash") or c.get("arguments") or ""),
             )
             for c in calls
