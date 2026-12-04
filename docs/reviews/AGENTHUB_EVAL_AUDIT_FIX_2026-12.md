@@ -33,6 +33,12 @@
 ## 五、追加修复（第 2 轮）
 - **5.2 已修复（`3e848ec`）**：`EvaluationDriverRouter` 新增可选 `scenario_driver`，MULTI_STEP+scenario 路由到 `ScenarioEvaluationDriver`；worker 接线该驱动 + 每例隔离 `Customer` 夹具，并给评测上下文追加 `evaluation_run` 身份权限（场景驱动所需，同时为 3.1 评测写护栏打基础）。路由单测 `test_eval_driver_router.py` 通过。上表 5.2 行视为已修复。
 
+## 六、第 3 轮追加
+- **4.1（部分）** 已加可选 `NORMALIZED_MATCH` 评分（`normalized_match`/`scoring_strategy=NORMALIZED_MATCH`）：大小写/空白/标点归一化后再比对，语义相同但措辞不同的答案可判对；默认仍精确哈希（向后兼容）。完整 `ScoringStrategy`（含 SEMANTIC_JUDGE/COMPOSITE）为后续设计项。
+- **3.4（部分）** `REQUIRED_EVIDENCE_LEVEL` 增加 `require_verified`：设置后仅凭声明等级不足以 PASS，必须携带系统核验的 `verified_evidence_level`，否则 `INCONCLUSIVE`（`evidence_level_unverified`）；存在核验值则用之。完整 `verified_evidence_level` 的**执行后派生与落库**（需 schema/迁移 + Provider 调用证据）为后续项。
+- **3.1（基础）** 评测上下文已加 `evaluation_run` 身份权限标记（场景驱动所需，也是后续“评测禁写/沙箱策略”的判定锚点）；完整 `EvaluationExecutionPolicy`（默认禁写/LIVE 显式授权，或对含写工具的非交互评测强制沙箱工作区）为产品/安全决策项——因为本项目“真实执行证据”本身是评测卖点，默认禁写会改变既有支持类 Agent 的真实写评测，需产品确认后实施。
+- 提交：`c6e6e52`（4.1/3.4 partial），合并 `6b64f85` 到 main。
+
 ## 四、后续（本条主线收口顺序）
 1. 3.1 评测执行策略（禁写默认）——安全优先。
 2. 3.4 证据等级 verified 化。
