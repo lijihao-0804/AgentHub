@@ -1,0 +1,42 @@
+# Evaluation V2-1 Acceptance — Safe Execution (D01)
+
+Status: IN PROGRESS (incremental; updated each sub-stage). Only real PostgreSQL/Redis + stubs
+count; design is not acceptance.
+
+## Sub-stage results
+
+| Sub-stage | Scope | Status | Evidence |
+|---|---|---|---|
+| V2-1a | data model, migration 0070, policy version + hash | **DONE** | `packages/evaluation/policy/`; `migrations/versions/0070_evaluation_execution_policy.py` (upgrade/downgrade round-trip verified on `agenthub_v21a_migration`); `tests/unit/test_eval_policy_v21a.py` (hash/effect/mode/columns); `tests/integration/test_eval_policy_binding_v21a.py` (persist + unique binding, real PG) |
+| V2-1b | trusted Run Binding + identity restore | TODO | — |
+| V2-1c | EvaluationDispatchGuard + Policy Resolver | TODO | — |
+| V2-1d | ToolRuntime / ActionRuntime PEP | TODO | — |
+| V2-1e | MCP / REST / direct paths | TODO | — |
+| V2-1f | SANDBOX isolation | TODO | — |
+| V2-1g | atomic budget / lease / revocation / dispatch permit | TODO | — |
+| V2-1h | policy management API + full acceptance | TODO | — |
+
+## V2-1a data model (additive)
+
+`evaluation_execution_policies`, `evaluation_execution_policy_versions` (immutable after
+publish; DRAFT/PUBLISHED; `policy_hash`), `evaluation_execution_policy_revocations`
+(append-only), `evaluation_run_bindings` (unique per agent_run), `evaluation_dispatch_decisions`
+(append-only receipts; decision ALLOW/DENY/MOCK/REPLAY).
+
+Effect classes are DERIVED conservatively from the existing ToolRevision effect
+(`READ`→READ, `WRITE/DESTRUCTIVE/EXTERNAL_SEND`→WRITE, else UNKNOWN); no duplicate effect
+modelling added.
+
+## Verification (V2-1a)
+
+```
+ruff check .
+pytest tests/unit/test_eval_policy_v21a.py -q
+AGENTHUB_TEST_DATABASE_URL=... pytest tests/integration/test_eval_policy_binding_v21a.py -q
+alembic upgrade head && alembic downgrade 0069_release_gate_method_version && alembic upgrade head
+```
+
+## Not yet done (later sub-stages)
+
+Enforcement (PEP), trusted identity restore, sandbox isolation, budget/lease, policy API, and
+the failure-first T1–T25 security suite. LIVE remains disabled by default.

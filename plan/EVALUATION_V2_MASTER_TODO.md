@@ -12,7 +12,7 @@ Plan: `docs/design/EVALUATION_V2_1_IMPLEMENTATION_PLAN.md` (+ §12 PLAN revision
 |---|---|---|---|---|
 | V2-0 | Baseline (design, ADRs 013–020, metric dictionary, golden, freeze) | **DONE** | — | main `886333a`; CI 47342200100 green |
 | V2-0.1 | Legacy closure CLOSE-01..06 / PLAN-01..03 | **DONE** (bounded) | V2-0 | CLOSE-01/02/03 + PLAN-01/02/03 done; CLOSE-04→V2-1, CLOSE-05/06→V2-3; `docs/milestones/EVALUATION_V2_0_1_CLOSURE.md` |
-| V2-1 | Safe execution (D01 + D11 basis) | TODO | V2-0.1 | failure-first T1–T25 |
+| V2-1 | Safe execution (D01 + D11 basis) | **IN PROGRESS** | V2-0.1 | V2-1a DONE (tables+migration 0070+hash, tests); next V2-1b trusted binding |
 | V2-2 | Trusted evidence (D02) | TODO | V2-1 | receipts+verifier+assessment+gate |
 | V2-3 | Composite scoring (D03+D04+D07, CLOSE-05/06) | TODO | V2-1, V2-2 | registry/profile/reducer; approval 4-layer; multi-KB |
 | V2-4 | Judge calibration + budget (D05+D11) | TODO | V2-3 | calibration prerequisite; unified budget |
