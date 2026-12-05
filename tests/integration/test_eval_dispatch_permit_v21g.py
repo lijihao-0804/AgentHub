@@ -123,6 +123,32 @@ async def test_lease_fence_mismatch_rejected(db_factory) -> None:
         assert exc.value.code == "EVALUATION_DISPATCH_PERMIT_INVALID"
 
 
+async def test_consumption_rejects_changed_binding_lease_fence(db_factory) -> None:
+    import uuid
+
+    from packages.evaluation.policy.models import EvaluationRunBinding
+
+    async with db_factory() as session:
+        base, _version, run_id = await _setup(session)
+        guard = EvaluationDispatchGuard(session)
+        decision = await guard.decide(
+            workspace_id=base["workspace_id"], agent_run_id=run_id, effect="READ"
+        )
+        await session.commit()
+        binding = await session.scalar(
+            select(EvaluationRunBinding).where(
+                EvaluationRunBinding.workspace_id == base["workspace_id"],
+                EvaluationRunBinding.agent_run_id == run_id,
+            )
+        )
+        assert binding is not None
+        binding.lease_fence = 5
+        await session.commit()
+        with pytest.raises(AgentHubError) as exc:
+            await consume_dispatch_permit(session, permit_id=uuid.UUID(decision.permit_id))
+        assert exc.value.code == "EVALUATION_DISPATCH_PERMIT_STALE_FENCE"
+
+
 async def test_tool_runtime_consumes_permit(db_factory) -> None:
     spec = {
         "kind": "builtin",

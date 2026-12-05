@@ -2209,13 +2209,22 @@ class AgentRunService:
                 )
                 if binding is not None:
                     metadata = dict(safe_metadata or {})
+                    provider = str(metadata.get("provider") or "").lower()
+                    inference_origin = metadata.get("inference_origin")
+                    if not inference_origin:
+                        if provider in {"fake", "scripted", "mock", "deterministic"}:
+                            inference_origin = "MOCK"
+                        elif provider:
+                            inference_origin = "REAL_REMOTE"
+                        else:
+                            inference_origin = "UNKNOWN"
                     await EvidenceService(session).record_fact(
                         workspace_id=workspace_id,
                         experiment_run_id=binding.experiment_run_id,
                         kind="MODEL_ATTEMPT",
                         payload_safe_json={
                             "actor_role": metadata.get("actor_role", "AGENT"),
-                            "inference_origin": metadata.get("inference_origin", "UNKNOWN"),
+                            "inference_origin": inference_origin,
                             "status": status,
                             "trial_key": str(binding.case_result_id or run_id),
                         },

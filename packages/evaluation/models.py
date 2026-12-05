@@ -43,6 +43,7 @@ class EvaluationDatasetCategory(StrEnum):
     KNOWLEDGE_QA = "KNOWLEDGE_QA"
     TOOL = "TOOL"
     NO_ANSWER = "NO_ANSWER"
+    FACT_VERIFICATION = "FACT_VERIFICATION"
     APPROVAL = "APPROVAL"
     MULTI_STEP = "MULTI_STEP"
     FAILURE = "FAILURE"
@@ -163,7 +164,8 @@ class EvaluationDatasetItem(Base):
         ),
         CheckConstraint(
             "category IN ('RETRIEVAL', 'KNOWLEDGE_QA', 'TOOL', 'NO_ANSWER', 'APPROVAL', "
-            "'MULTI_STEP', 'FAILURE', 'INTERACTIVE', 'PREFIX_REGRESSION')",
+            "'MULTI_STEP', 'FAILURE', 'INTERACTIVE', 'PREFIX_REGRESSION', "
+            "'FACT_VERIFICATION')",
             name="ck_evaluation_dataset_items_category",
         ),
         CheckConstraint("ordinal >= 0", name="ck_evaluation_dataset_items_ordinal_nonnegative"),
@@ -357,6 +359,10 @@ class EvaluationExperiment(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+    @property
+    def legacy_runtime_semantics(self) -> bool:
+        return bool((self.evaluator_manifest or {}).get("legacy_runtime_semantics", False))
 
 
 class EvaluationExperimentVariant(Base):

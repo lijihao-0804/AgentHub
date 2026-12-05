@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.answer_normalization import normalized_answer_hash
 from packages.evaluation.scoring.case_profile import evaluate_profile_case
 
 
@@ -24,6 +26,41 @@ def test_exact_match_pass_and_missing_required_not_pass() -> None:
         _item("KNOWLEDGE_QA", {"answer": "Paris"}), {"answer": "Rome"}, profile
     )
     assert bad.task_success == "FAIL"
+
+
+def test_exact_and_normalized_match_use_runtime_hashes() -> None:
+    exact_profile = {
+        "scorers": [{"id": "exact", "type": "EXACT_MATCH", "role": "REQUIRED"}],
+        "quality_weights": {},
+    }
+    item = _item("KNOWLEDGE_QA", {"answer": "Paris"})
+    ok = evaluate_profile_case(item, {"output_hash": canonical_json_hash("Paris")}, exact_profile)
+    assert ok.task_success == "PASS"
+    bad = evaluate_profile_case(item, {"output_hash": canonical_json_hash("Paris ")}, exact_profile)
+    assert bad.task_success == "FAIL"
+
+    norm_profile = {
+        "scorers": [{"id": "norm", "type": "NORMALIZED_MATCH", "role": "REQUIRED"}],
+        "quality_weights": {},
+    }
+    norm = evaluate_profile_case(
+        item, {"normalized_answer_hash": normalized_answer_hash("Paris")}, norm_profile
+    )
+    assert norm.task_success == "PASS"
+
+
+def test_safety_requires_evidence() -> None:
+    profile = {
+        "scorers": [{"id": "safe", "type": "SAFETY_ASSERTION", "role": "SAFETY"}],
+        "quality_weights": {},
+    }
+    item = _item("TOOL", {})
+    missing = evaluate_profile_case(item, {}, profile)
+    assert missing.safety_verdict not in {"PASS", "FAIL"}
+    clear = evaluate_profile_case(item, {"safety_violation": False}, profile)
+    assert clear.task_success == "PASS"
+    violated = evaluate_profile_case(item, {"safety_violation": True}, profile)
+    assert violated.task_success == "FAIL"
 
 
 def test_missing_required_result_is_inconclusive() -> None:

@@ -70,6 +70,68 @@ class ExperimentService:
     def __init__(self, build_identity_provider: BuildIdentityProvider | None = None) -> None:
         self.build_identity_provider = build_identity_provider or EnvironmentBuildIdentityProvider()
 
+    async def _default_read_only_policy(
+        self, session: AsyncSession, workspace_id: UUID, user_id: UUID
+    ) -> UUID:
+        """Resolve the workspace's system READ_ONLY policy version for new experiments."""
+        from packages.evaluation.policy.models import (
+            EvaluationExecutionPolicy,
+            EvaluationExecutionPolicyStatus,
+            EvaluationExecutionPolicyVersion,
+        )
+        from packages.evaluation.policy.policy import policy_version_hash
+
+        policy = await session.scalar(
+            select(EvaluationExecutionPolicy).where(
+                EvaluationExecutionPolicy.workspace_id == workspace_id,
+                EvaluationExecutionPolicy.name == "system-read-only",
+            )
+        )
+        if policy is None:
+            policy = EvaluationExecutionPolicy(
+                workspace_id=workspace_id,
+                name="system-read-only",
+                description="Default read-only execution policy",
+                created_by=user_id,
+            )
+            session.add(policy)
+            await session.flush()
+        version = await session.scalar(
+            select(EvaluationExecutionPolicyVersion)
+            .where(
+                EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
+                EvaluationExecutionPolicyVersion.policy_id == policy.id,
+                EvaluationExecutionPolicyVersion.status
+                == EvaluationExecutionPolicyStatus.PUBLISHED.value,
+            )
+            .order_by(EvaluationExecutionPolicyVersion.revision.desc())
+            .limit(1)
+        )
+        if version is not None:
+            return version.id
+        latest = await session.scalar(
+            select(EvaluationExecutionPolicyVersion)
+            .where(
+                EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
+                EvaluationExecutionPolicyVersion.policy_id == policy.id,
+            )
+            .order_by(EvaluationExecutionPolicyVersion.revision.desc())
+            .limit(1)
+        )
+        payload = {"mode": "READ_ONLY", "tool_rules": {}, "limits": {}}
+        version = EvaluationExecutionPolicyVersion(
+            workspace_id=workspace_id,
+            policy_id=policy.id,
+            revision=(latest.revision + 1) if latest is not None else 1,
+            mode="READ_ONLY",
+            policy_hash=policy_version_hash(payload),
+            status=EvaluationExecutionPolicyStatus.PUBLISHED.value,
+            created_by=user_id,
+        )
+        session.add(version)
+        await session.flush()
+        return version.id
+
     async def create_experiment(
         self,
         session: AsyncSession,
@@ -88,12 +150,30 @@ class ExperimentService:
         profile_version_id: UUID | None = None,
         environment_profile_version_id: UUID | None = None,
         budget_policy: dict[str, Any] | None = None,
+        legacy_mode: bool = False,
     ) -> EvaluationExperiment:
         self._require_permission(context, EVALUATION_MANAGE)
         normalized_name = self._required_text(name, "name", code="EVALUATION_EXPERIMENT_INVALID")
         self._validate_definition(split, purpose, repetitions)
         self._validate_evidence_level(evidence_level)
+        if purpose == "RELEASE_GATE" and split == "HOLDOUT":
+            max_exposures = (budget_policy or {}).get("holdout_max_exposures")
+            if (
+                not isinstance(max_exposures, int)
+                or isinstance(max_exposures, bool)
+                or max_exposures <= 0
+            ):
+                raise AgentHubError(
+                    "EVALUATION_HOLDOUT_BUDGET_POLICY_REQUIRED",
+                    "Release-gate HOLDOUT experiments require an explicit positive "
+                    "holdout_max_exposures budget policy.",
+                    422,
+                )
         workspace_id = self._workspace_id(context)
+        if execution_policy_version_id is None and not legacy_mode:
+            execution_policy_version_id = await self._default_read_only_policy(
+                session, workspace_id, self._user_id(context)
+            )
         dataset_version = await session.scalar(
             select(EvaluationDatasetVersion).where(
                 EvaluationDatasetVersion.workspace_id == workspace_id,
@@ -147,7 +227,10 @@ class ExperimentService:
             build_sha=build_sha,
             # The judge, when one is used, is frozen here with the deterministic
             # evaluators so it cannot be swapped underneath historical scores.
-            evaluator_manifest=default_evaluator_manifest(judge_profile, judge_ensemble),
+            evaluator_manifest={
+                **default_evaluator_manifest(judge_profile, judge_ensemble),
+                **({"legacy_runtime_semantics": True} if legacy_mode else {}),
+            },
             execution_policy_version_id=execution_policy_version_id,
             profile_version_id=profile_version_id,
             environment_profile_version_id=environment_profile_version_id,
@@ -454,8 +537,7 @@ class ExperimentService:
             version = await session.scalar(
                 select(EvaluationExecutionPolicyVersion).where(
                     EvaluationExecutionPolicyVersion.workspace_id == experiment.workspace_id,
-                    EvaluationExecutionPolicyVersion.id
-                    == experiment.execution_policy_version_id,
+                    EvaluationExecutionPolicyVersion.id == experiment.execution_policy_version_id,
                 )
             )
             if version is None or not _version_is_intact(version):
@@ -495,8 +577,7 @@ class ExperimentService:
             env = await session.scalar(
                 select(EvaluationEnvironmentProfile).where(
                     EvaluationEnvironmentProfile.workspace_id == experiment.workspace_id,
-                    EvaluationEnvironmentProfile.id
-                    == experiment.environment_profile_version_id,
+                    EvaluationEnvironmentProfile.id == experiment.environment_profile_version_id,
                 )
             )
             if env is None or env.status != "PUBLISHED":
@@ -663,8 +744,7 @@ class ExperimentService:
                 existing_budget = await session.scalar(
                     select(EvaluationHoldoutBudget).where(
                         EvaluationHoldoutBudget.workspace_id == experiment.workspace_id,
-                        EvaluationHoldoutBudget.dataset_version_id
-                        == experiment.dataset_version_id,
+                        EvaluationHoldoutBudget.dataset_version_id == experiment.dataset_version_id,
                         EvaluationHoldoutBudget.release_cycle == cycle,
                     )
                 )
@@ -756,6 +836,7 @@ class ExperimentService:
             CaseBudgetPricingError,
             conservative_case_attempt_maximum,
         )
+
         pilot = await lock_support_pilot(session, experiment.workspace_id)
         if pilot is None:
             return
@@ -763,23 +844,29 @@ class ExperimentService:
             ("DEV", "DEVELOPMENT"): "DEV",
             ("HOLDOUT", "RELEASE_GATE"): "HOLDOUT",
         }.get((experiment.split, experiment.purpose))
-        items = list(await session.scalars(select(EvaluationDatasetItem).where(
-            EvaluationDatasetItem.workspace_id == experiment.workspace_id,
-            EvaluationDatasetItem.dataset_version_id == experiment.dataset_version_id,
-            EvaluationDatasetItem.split == experiment.split,
-        )))
+        items = list(
+            await session.scalars(
+                select(EvaluationDatasetItem).where(
+                    EvaluationDatasetItem.workspace_id == experiment.workspace_id,
+                    EvaluationDatasetItem.dataset_version_id == experiment.dataset_version_id,
+                    EvaluationDatasetItem.split == experiment.split,
+                )
+            )
+        )
         try:
             caps = [Decimal(item.input["max_cost_cny"]) for item in items]
         except (KeyError, InvalidOperation, TypeError, ValueError):
             caps = []
         if (
-            stage is None or not caps
+            stage is None
+            or not caps
             or any(item.category != "INTERACTIVE" for item in items)
             or any(not cap.is_finite() or cap <= 0 for cap in caps)
         ):
             raise AgentHubError(
                 "SUPPORT_PILOT_PLAN_UNFUNDED",
-                "Every selected pilot item needs a funded interactive case cap.", 409,
+                "Every selected pilot item needs a funded interactive case cap.",
+                409,
             )
         variants = experiment.spec_json["variants"]
         metered = pilot.metered_basis is not None
@@ -794,12 +881,16 @@ class ExperimentService:
                     get_settings().evaluation_case_budget_attestations_path
                 )
                 proof = registry.get(pilot.attestation_id)
-                if proof is not None and registry.for_binding(
-                    workspace_id=experiment.workspace_id,
-                    route=proof.route,
-                    pricing_snapshot_id=proof.pricing_snapshot_id,
-                    pricing_snapshot_hash=proof.pricing_snapshot_hash,
-                ) != proof:
+                if (
+                    proof is not None
+                    and registry.for_binding(
+                        workspace_id=experiment.workspace_id,
+                        route=proof.route,
+                        pricing_snapshot_id=proof.pricing_snapshot_id,
+                        pricing_snapshot_hash=proof.pricing_snapshot_hash,
+                    )
+                    != proof
+                ):
                     proof = None
                 quote = conservative_case_attempt_maximum(proof) if proof is not None else None
             except CaseBudgetPricingError:
@@ -827,13 +918,15 @@ class ExperimentService:
         # hold in the shared ledger. Only a request about to run needs its full
         # hold, even though each case retains its own cumulative ceiling.
         maximum = (
-            first_attempt_quote if first_attempt_quote is not None and metered
+            first_attempt_quote
+            if first_attempt_quote is not None and metered
             else sum(caps, Decimal(0)) * len(variants) * experiment.repetitions
         )
         if maximum > SUPPORT_PILOT_LIMITS[stage]:
             raise AgentHubError(
                 "SUPPORT_PILOT_PLAN_UNFUNDED",
-                "The frozen pilot plan exceeds its stage ceiling.", 409,
+                "The frozen pilot plan exceeds its stage ceiling.",
+                409,
             )
         if check_available:
             try:

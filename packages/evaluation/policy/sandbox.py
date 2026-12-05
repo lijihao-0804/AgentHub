@@ -61,17 +61,37 @@ def is_forbidden_host(host: str) -> bool:
     )
 
 
+def server_target_from_definition(definition: Any) -> dict[str, Any]:
+    """Trusted destination attributes frozen on the ToolRevision (never agent args)."""
+    target: dict[str, Any] = {}
+    connection_id = getattr(definition, "mcp_connection_id", None)
+    if connection_id:
+        target["connection_id"] = str(connection_id)
+    for attribute in ("resource_scope", "credential_ref", "resource"):
+        value = getattr(definition, attribute, None)
+        if value:
+            target[attribute.replace("resource_scope", "scope")] = value
+    return target
+
+
 def resolve_destination(
-    definition: Any, arguments: Mapping[str, Any] | None = None
+    definition: Any,
+    arguments: Mapping[str, Any] | None = None,
+    *,
+    server_config: Mapping[str, Any] | None = None,
+    environment_instance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    args = dict(arguments or {})
+    trusted = {**server_target_from_definition(definition), **dict(server_config or {})}
+    environment = dict(environment_instance or {})
     destination: dict[str, Any] = {
-        "scope": args.get("scope") or args.get("resource_scope"),
-        "connection_id": args.get("connection_id"),
-        "credential_ref": args.get("credential_ref"),
-        "resource": args.get("resource"),
+        # Connection / credential / external resource identity come from trusted server
+        # configuration, never from agent-generated tool arguments.
+        "scope": trusted.get("scope") or environment.get("scope"),
+        "connection_id": trusted.get("connection_id") or environment.get("connection_id"),
+        "credential_ref": trusted.get("credential_ref") or environment.get("credential_ref"),
+        "resource": trusted.get("resource") or environment.get("resource"),
     }
-    host = _extract_host(args)
+    host = _extract_host({**trusted, **environment})
     if host:
         destination["target_host"] = host
     if not destination["scope"]:

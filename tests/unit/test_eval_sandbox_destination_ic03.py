@@ -36,18 +36,20 @@ def test_forbidden_hosts() -> None:
     assert not is_forbidden_host("8.8.8.8")
 
 
-def test_resolve_destination_from_url_and_scope() -> None:
+def test_resolve_destination_from_server_config_not_agent_args() -> None:
+    definition = SimpleNamespace(
+        mcp_connection_id="conn-1",
+        resource_scope="scope-1",
+        credential_ref="cred-9",
+    )
     dest = resolve_destination(
-        None,
-        {
-            "url": "https://api.example.com/v1?x=1",
-            "scope": "scope-1",
-            "connection_id": "conn-1",
-            "credential_ref": "cred-9",
-        },
+        definition,
+        {"connection_id": "evil", "credential_ref": "evil", "scope": "evil"},
+        server_config={"target_url": "https://api.example.com/v1?x=1"},
     )
     assert dest["target_host"] == "api.example.com"
     assert dest["scope"] == "scope-1" and dest["connection_id"] == "conn-1"
+    assert dest["credential_ref"] == "cred-9"
 
 
 def test_ssrf_target_forbidden() -> None:

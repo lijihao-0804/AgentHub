@@ -82,7 +82,7 @@ def test_quality_weighted_and_missing_not_renormalized() -> None:
         }
     )
     assert missing.quality_score is None
-    assert missing.status == PASS  # no hard fail; quality NA doesn't make it FAIL
+    assert missing.status == INCONCLUSIVE  # no task-completion basis, quality NA is not PASS
 
 
 def test_quality_threshold_below_fails() -> None:

@@ -410,6 +410,7 @@ class ToolRuntime:
         tool_identity: str,
         arguments: Mapping[str, Any],
         evaluation_agent_run_id: UUID | None,
+        execution_id: str | None = None,
     ) -> ToolResult | None:
         """Evaluation PDP/PEP: deny before any handler dispatch; persist a decision receipt.
 
@@ -494,6 +495,7 @@ class ToolRuntime:
                     decision=decision.decision,
                     args_hash=dispatch_args_hash(dict(arguments)),
                     source_service="tool_runtime",
+                    execution_id=execution_id,
                 )
                 await session.commit()
             except AgentHubError as exc:
@@ -603,6 +605,7 @@ class ToolRuntime:
                             tool_identity=tool_identity,
                             arguments=arguments,
                             evaluation_agent_run_id=evaluation_agent_run_id,
+                            execution_id=tool_call_id,
                         )
                 if result is None and definition is not None:
                     decision = ToolPolicy.decide(definition)

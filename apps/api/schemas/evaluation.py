@@ -142,6 +142,12 @@ class EvaluationExperimentCreateRequest(BaseModel):
     # strategy.  Mutually exclusive with the single-profile field above.
     judge_model_profile_ids: list[UUID] | None = Field(default=None, min_length=2, max_length=4)
     judge_strategy: str = "MAJORITY"
+    execution_policy_version_id: UUID | None = None
+    profile_version_id: UUID | None = None
+    environment_profile_version_id: UUID | None = None
+    budget_policy: dict[str, Any] | None = None
+    # Explicit historical opt-in; new experiments must NOT set this.
+    legacy_runtime_semantics: bool = False
 
 
 class EvaluationExperimentVariantCreateRequest(BaseModel):
@@ -193,6 +199,11 @@ class EvaluationExperimentResponse(BaseModel):
     status: str
     build_sha: str = Field(min_length=7, max_length=64)
     evaluator_manifest: dict[str, Any]
+    execution_policy_version_id: UUID | None = None
+    profile_version_id: UUID | None = None
+    environment_profile_version_id: UUID | None = None
+    budget_policy: dict[str, Any] = Field(default_factory=dict)
+    legacy_runtime_semantics: bool = False
     spec_json: dict[str, Any] | None
     spec_hash: str | None = Field(default=None, min_length=64, max_length=64)
     holdout_exposure_index: int | None = None

@@ -8,9 +8,11 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 
 > **Integration closure (from `63134e0`):** formal chain wired end-to-end for research QA, tool/ops
 > and customer-service; Phase 4 true API+Worker E2E green. CI **47515063221 @ `7301b9f` is fully
-> green** (backend 11m39s, all integration + non-integration steps). Remaining: V2-4 human-label
-> judge calibration (external) and V2-6 online lifecycle/benchmark import/UI. Only formal chain +
-> integration tests green counts as DONE.
+> green** (backend 11m39s, all integration + non-integration steps).
+>
+> **Final closure (from `c20c981`) is implemented:** FINAL-01..20 fixed with failure-first tests;
+> human Judge calibration and the other DEFER items remain deferred by product decision (not blocking).
+> A fresh full CI is required for the final closure head before the release report is final.
 
 ## Phase status
 
@@ -21,7 +23,7 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 | V2-1 | Safe execution (D01 + D11 basis) | **DONE** | V2-0.1 | PEP/permit/lifecycle; formal Run binding; ActionRuntime real sandbox/credentials; policy-bound fail-closed with legacy compatibility (`df0b80d`/`7301b9f` CI green) |
 | V2-2 | Trusted evidence (D02) | **DONE** | V2-1 | Per-trial roles/coverage + auto-collection (MODEL_ATTEMPT/TOOL_DISPATCH/APPROVAL_FACT/BUSINESS_ASSERTION/KNOWLEDGE_FACT) + runner auto-assessment + gate require_verified |
 | V2-3 | Composite scoring (D03+D04+D07) | **DONE** | V2-1, V2-2 | Profile-driven PROFILE MetricResult persisted and consumed by comparison/gate; LEGACY unchanged. UI remains under V2-6 |
-| V2-4 | Judge calibration + budget (D05+D11) | **PARTIAL / BLOCKED (external)** | V2-3 | calibration models/metrics/admission/report hash + adjudication service/API/list tests DONE; real acceptance requires human-labeled calibration corpus (external data/licensing) |
+| V2-4 | Judge calibration + budget (D05+D11) | **DEFERRED (product decision)** | V2-3 | calibration models/metrics/admission/report hash/adjudication API/tests exist; human labeling & Judge promotion are deferred, not blocking. Judge is diagnostic-only in profiles |
 | V2-5 | History & release governance (D06+D10) | **DONE** | V2-3 | REGATE append-only+recompute; real RESCORE execution; HOLDOUT budget; AgentVersion activation binding validation + negative tests |
 | V2-6 | Continuous eval + platform (D08+D09+D12) | **DONE** | V2-2, V2-3 | enabled/sampled online gating; environment lifecycle (TEARDOWN_COMPLETE / CLEANUP_BLOCKED) covered by AE6B suites; benchmark adapters now publish formal DatasetVersion items with provenance (`test_eval_benchmark_import_v26d.py`); evaluation UI pages under `apps/web/app/evaluations` |
 | V2-7 | Full-system acceptance | **DONE** | V2-1..V2-6 | True formal E2E for research QA, tool/ops, customer service (runtime→evidence→profile→snapshot→comparison→gate); robustness matrix green in CI 47515063221 |
@@ -51,6 +53,35 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 | IC-09 | Reducer checks frozen-profile required scorers; empty/missing ≠ PASS | **DONE** (`reduce_profile_against_config`; tests) |
 | IC-10 | Online scoring verifies enabled + sampled-in | **DONE** (`ONLINE_POLICY_NOT_ENABLED` / `ONLINE_SAMPLE_NOT_INCLUDED`; tests) |
 | IC-11 | CLOSE-04 unexpected approval/cancel/worker-exit/reconcile chain tests | **DONE** — unexpected approval + cancel-failure fallback (`AgentRunService.force_cancel`) tests; reconcile + runner-fencing suites green; `queue_crash` worker-subprocess tests time out locally (env, not code) |
+
+## Final closure (FINAL-01..20, from c20c981)
+
+| Task | Status | Evidence |
+|---|---|---|
+| FINAL-01 formal API V2 config | **DONE** | request/response/route/TS/UI carry execution_policy/profile/environment/budget; HTTP API E2E |
+| FINAL-02 new experiments default policy | **DONE** | system READ_ONLY policy auto-bound; explicit `legacy_runtime_semantics` only for history |
+| FINAL-03 trusted sandbox target | **DONE** | destination resolved from frozen ToolRevision/server config + env instance; agent args ignored |
+| FINAL-04 worker fencing on permit | **DONE** | consume checks current RunBinding lease_fence; stale-fence test |
+| FINAL-05 mixed provider origins | **DONE** | order-independent aggregate -> MIXED; unit tests |
+| FINAL-06 evidence verification dimensions | **DONE** | unknown origin / failed model attempt => INCOMPLETE; execution_status dimension |
+| FINAL-07 execution-identity dedup | **DONE** | tool_call_id/idempotency in dedup key; distinct executions retained |
+| FINAL-08 hash-compatible match scorers | **DONE** | EXACT output_hash / NORMALIZED normalized_answer_hash; numeric_value |
+| FINAL-09 tool execution success | **DONE** | selection/args/dispatch/execution/business separated; identity-only != success |
+| FINAL-10 missing safety evidence | **DONE** | absent safety_violation => NOT_AVAILABLE/INCONCLUSIVE |
+| FINAL-11 reducer profile semantics | **DONE** | no task basis => INCONCLUSIVE; valid quality FAIL preserved; pass-rate/quality-coverage persisted |
+| FINAL-12 approval 14 metrics | **DONE** | `_approval_metric_records` computed/persisted in materialize |
+| FINAL-13 multi-KB metrics | **DONE** | component + runtime evidence metrics persisted from knowledge_bindings |
+| FINAL-14 REGATE consumes new scoring | **DONE** | per-variant scoring snapshot drives rule recompute; test candidate 0.6 vs 1.0 => FAIL |
+| FINAL-15 REGATE one transaction/ownership | **DONE** | create_decision(defer_commit) with complete lineage + same-run ownership checks |
+| FINAL-16 RESCORE denominator/variant | **DONE** | all planned case results counted; execution coverage + per_variant persisted |
+| FINAL-17 HOLDOUT budget required | **DONE** | RELEASE_GATE/HOLDOUT requires positive holdout_max_exposures |
+| FINAL-18 BFCL/SciFact semantics | **DONE** | BFCL args preserved; SciFact -> FACT_VERIFICATION category |
+| FINAL-19 no-calibration profiles | **DONE** | deterministic REQUIRED scorers; Judge/Groundedness DIAGNOSTIC |
+| FINAL-20 HTTP API E2E + negative gate | **DONE** | research/tool/customer through HTTP API + Runner; Profile metric gate negative test |
+
+Deferred (not blocking): DEFER-01 human double-blind labeling; DEFER-02 Judge promotion; DEFER-03 full
+production online loop; DEFER-04 external benchmark datasets; DEFER-05 LIVE writes; DEFER-06 advanced
+cost governance; DEFER-07 MOCK/REPLAY execution modes; DEFER-08 more complex environment adapters.
 
 ## CI batching (user decision)
 

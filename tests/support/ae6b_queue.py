@@ -246,6 +246,7 @@ class ApiEvaluation:
                 "purpose": "DEVELOPMENT",
                 "repetitions": repetitions,
                 "evidence_level": "DETERMINISTIC_CONFORMANCE",
+                "legacy_runtime_semantics": True,
             },
             expected=201,
         )

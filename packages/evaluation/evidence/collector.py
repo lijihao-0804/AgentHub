@@ -27,6 +27,7 @@ async def record_dispatch_fact(
     args_hash: str,
     source_service: str,
     result_status: str | None = None,
+    execution_id: str | None = None,
 ) -> bool:
     binding = await load_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
     if binding is None:
@@ -42,13 +43,17 @@ async def record_dispatch_fact(
     }
     if result_status is not None:
         payload["result_status"] = result_status
+    execution_identity = execution_id or args_hash
+    payload["execution_id"] = execution_identity
     service = EvidenceService(session)
     await service.record_fact(
         workspace_id=workspace_id,
         experiment_run_id=binding.experiment_run_id,
         kind="TOOL_DISPATCH",
         payload_safe_json=payload,
-        dedup_key=f"TOOL_DISPATCH:{agent_run_id}:{tool_identity}:{args_hash}:{decision}",
+        dedup_key=(
+            f"TOOL_DISPATCH:{agent_run_id}:{tool_identity}:{execution_identity}:{decision}"
+        ),
         source_service=source_service,
         case_result_id=binding.case_result_id,
         agent_run_id=agent_run_id,

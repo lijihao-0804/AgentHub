@@ -140,6 +140,8 @@ async def _release_run(
             workspace_id=base["workspace_id"], version_id=policy_version.id
         )
         execution_policy_version_id = policy_version.id
+    if budget_policy is None:
+        budget_policy = {"holdout_max_exposures": 10}
     experiment = await experiment_service.create_experiment(
         session,
         context=context,

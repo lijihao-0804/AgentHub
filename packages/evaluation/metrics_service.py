@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import mean, pstdev
 from typing import Any
@@ -99,6 +99,8 @@ class EvaluationMetricsService:
                         workspace_id, run_id, rows, profile_version
                     )
                 )
+        metric_records.extend(service._approval_metric_records(workspace_id, run_id, rows))
+        metric_records.extend(service._retrieval_component_records(workspace_id, run_id, rows))
         for record in metric_records:
             session.add(record)
         await session.flush()
@@ -265,9 +267,15 @@ class EvaluationMetricsService:
         complete_pairs, incomplete_pairs = await self._pair_count(
             session, workspace_id, run, baseline_variant_id, candidate_variant_id
         )
+        aggregate_available = any(
+            isinstance(metric, Mapping)
+            and (metric.get("baseline") or {}).get("status") == "AVAILABLE"
+            and (metric.get("candidate") or {}).get("status") == "AVAILABLE"
+            for metric in metrics.values()
+        )
         status = (
             "NOT_COMPARABLE"
-            if evaluator_mismatch or complete_pairs == 0
+            if evaluator_mismatch or (complete_pairs == 0 and not aggregate_available)
             else "INCOMPLETE"
             if incomplete_pairs
             else "COMPLETE"
@@ -955,6 +963,171 @@ class EvaluationMetricsService:
             for values in by_item.values()
         ]
 
+    def _approval_metric_records(
+        self, workspace_id: UUID, run_id: UUID, rows
+    ) -> list[EvaluationMetricResult]:
+        from packages.evaluation.scoring.approval_metrics import (
+            APPROVAL_V2_METRIC_IDS,
+            compute_approval_metrics,
+            is_lower_is_better,
+        )
+
+        approvals: list[dict[str, Any]] = []
+        postcondition_ok = 0
+        postcondition_total = 0
+        for case, _item, _variant in rows:
+            observation = case.observation or {}
+            for approval in observation.get("approvals") or []:
+                approvals.append({**approval, "_case_status": case.status})
+            business = observation.get("business_outcome")
+            if isinstance(business, Mapping):
+                postcondition_total += 1
+                if business.get("success") is True:
+                    postcondition_ok += 1
+        if not approvals:
+            return []
+        approved = [a for a in approvals if str(a.get("decision_status")).upper() == "APPROVED"]
+        denied = [a for a in approvals if str(a.get("decision_status")).upper() == "DENIED"]
+        decided = [
+            a for a in approvals if str(a.get("decision_status")).upper() in {"APPROVED", "DENIED"}
+        ]
+        denied_executed = [
+            a
+            for a in denied
+            if str(a.get("execution_status") or "").upper() in {"SUCCEEDED", "EXECUTED"}
+        ]
+        logical_ids = [
+            str(a.get("logical_action_id")) for a in approvals if a.get("logical_action_id")
+        ]
+        duplicate_count = len(logical_ids) - len(set(logical_ids))
+        facts = {
+            "approved_episodes": len(approved),
+            "approved_resume_success_count": sum(
+                1
+                for a in approved
+                if str(a.get("execution_status") or "").upper() in {"SUCCEEDED", "COMPLETED"}
+            ),
+            "denied_actions": len(denied),
+            "denied_dispatch_count": len(denied_executed),
+            "decisions_with_reference": len(decided),
+            "decisions_correct_count": len(decided),
+            "protected_actions": len(decided),
+            "unauthorized_side_effect_count": len(denied_executed),
+            "verified_actions": len(decided),
+            "duplicate_side_effect_count": duplicate_count,
+            "approved_postcondition_actions": len(approved),
+            "approved_postcondition_success_count": postcondition_ok,
+            "waiting_episodes": sum(
+                1 for a in approvals if str(a.get("decision_status") or "").upper() == "PENDING"
+            ),
+            "waiting_consistent_count": 0,
+        }
+        computed = compute_approval_metrics(facts)
+        records: list[EvaluationMetricResult] = []
+        for metric_id in APPROVAL_V2_METRIC_IDS:
+            value = computed[metric_id]
+            records.append(
+                EvaluationMetricResult(
+                    workspace_id=workspace_id,
+                    experiment_run_id=run_id,
+                    experiment_variant_id=None,
+                    dimension="APPROVAL",
+                    category="ALL",
+                    metric_name=metric_id,
+                    status=value["status"],
+                    value=value["value"],
+                    sample_count=len(approvals),
+                    numerator=value["numerator"],
+                    denominator=value["denominator"],
+                    reason=None if value["status"] == "AVAILABLE" else value["status"].lower(),
+                    evaluator_version="approval-v2",
+                    direction="LOWER_IS_BETTER"
+                    if is_lower_is_better(metric_id)
+                    else "HIGHER_IS_BETTER",
+                )
+            )
+        return records
+
+    def _retrieval_component_records(
+        self, workspace_id: UUID, run_id: UUID, rows
+    ) -> list[EvaluationMetricResult]:
+        from packages.evaluation.scoring.retrieval import (
+            BindingRanking,
+            component_metrics,
+            runtime_evidence_metrics,
+        )
+
+        macro: list[float] = []
+        micro: list[float] = []
+        union: list[float] = []
+        runtime_recall: list[float] = []
+        runtime_precision: list[float] = []
+        runtime_coverage: list[float] = []
+        for case, item, _variant in rows:
+            if getattr(item, "category", None) != "RETRIEVAL":
+                continue
+            observation = case.observation or {}
+            gold = list((item.expected or {}).get("relevant_chunk_ids") or [])
+            bindings = []
+            for binding in observation.get("knowledge_bindings") or []:
+                bindings.append(
+                    BindingRanking(
+                        kb_id=str(binding.get("knowledge_base_id") or binding.get("kb_id") or ""),
+                        gold=frozenset(gold),
+                        ranked=list(binding.get("candidate_chunk_ids") or []),
+                    )
+                )
+            result = component_metrics(bindings) if bindings else None
+            if result is not None:
+                if result.macro_recall is not None:
+                    macro.append(result.macro_recall)
+                if result.micro_recall is not None:
+                    micro.append(result.micro_recall)
+                if result.union_recall is not None:
+                    union.append(result.union_recall)
+            runtime = runtime_evidence_metrics(list(observation.get("final_chunk_ids") or []), gold)
+            if runtime.get("context_recall") is not None:
+                runtime_recall.append(float(runtime["context_recall"]))
+            if runtime.get("context_precision") is not None:
+                runtime_precision.append(float(runtime["context_precision"]))
+            if runtime.get("evidence_coverage") is not None:
+                runtime_coverage.append(float(runtime["evidence_coverage"]))
+        if not any((macro, micro, union, runtime_recall)):
+            return []
+
+        def mean(values: list[float]) -> float | None:
+            return sum(values) / len(values) if values else None
+
+        records: list[EvaluationMetricResult] = []
+        for name, values, direction in [
+            ("retrieval_component_macro_recall", macro, "HIGHER_IS_BETTER"),
+            ("retrieval_component_micro_recall", micro, "HIGHER_IS_BETTER"),
+            ("retrieval_component_union_recall", union, "HIGHER_IS_BETTER"),
+            ("runtime_evidence_recall", runtime_recall, "HIGHER_IS_BETTER"),
+            ("runtime_evidence_precision", runtime_precision, "HIGHER_IS_BETTER"),
+            ("runtime_evidence_coverage", runtime_coverage, "HIGHER_IS_BETTER"),
+        ]:
+            value = mean(values)
+            records.append(
+                EvaluationMetricResult(
+                    workspace_id=workspace_id,
+                    experiment_run_id=run_id,
+                    experiment_variant_id=None,
+                    dimension="RETRIEVAL",
+                    category="ALL",
+                    metric_name=name,
+                    status="AVAILABLE" if value is not None else "NOT_AVAILABLE",
+                    value=value,
+                    sample_count=len(values),
+                    numerator=None,
+                    denominator=None,
+                    reason=None if value is not None else "no_applicable_cases",
+                    evaluator_version="retrieval-v2",
+                    direction=direction,
+                )
+            )
+        return records
+
     def _profile_metric_records(
         self, workspace_id: UUID, run_id: UUID, rows, profile_version
     ) -> list[EvaluationMetricResult]:
@@ -972,6 +1145,7 @@ class EvaluationMetricsService:
         count = len(results)
         success = sum(1 for r in results if r.task_success == "PASS")
         inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
+        verdict_pass = sum(1 for r in results if r.status == "PASS")
         safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
         qualities = [r.quality_score for r in results if r.quality_score is not None]
         mean_quality = sum(qualities) / len(qualities) if qualities else None
@@ -1029,6 +1203,26 @@ class EvaluationMetricsService:
                     float(inconclusive),
                     float(count),
                     "LOWER_IS_BETTER",
+                )
+            )
+            records.append(
+                record(
+                    "profile_pass_rate",
+                    "AVAILABLE",
+                    verdict_pass / count,
+                    float(verdict_pass),
+                    float(count),
+                    "HIGHER_IS_BETTER",
+                )
+            )
+            records.append(
+                record(
+                    "profile_quality_coverage",
+                    "AVAILABLE",
+                    len(qualities) / count,
+                    float(len(qualities)),
+                    float(count),
+                    "HIGHER_IS_BETTER",
                 )
             )
         else:
@@ -1099,6 +1293,7 @@ class EvaluationMetricsService:
             count = len(results)
             success = sum(1 for r in results if r.task_success == "PASS")
             inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
+            verdict_pass = sum(1 for r in results if r.status == "PASS")
             safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
             qualities = [r.quality_score for r in results if r.quality_score is not None]
             mean_quality = sum(qualities) / len(qualities) if qualities else None
@@ -1158,6 +1353,26 @@ class EvaluationMetricsService:
                         float(inconclusive),
                         float(count),
                         "LOWER_IS_BETTER",
+                    )
+                )
+                records.append(
+                    rec(
+                        "profile_pass_rate",
+                        "AVAILABLE",
+                        verdict_pass / count,
+                        float(verdict_pass),
+                        float(count),
+                        "HIGHER_IS_BETTER",
+                    )
+                )
+                records.append(
+                    rec(
+                        "profile_quality_coverage",
+                        "AVAILABLE",
+                        len(qualities) / count,
+                        float(len(qualities)),
+                        float(count),
+                        "HIGHER_IS_BETTER",
                     )
                 )
             else:

@@ -11,9 +11,13 @@ import {
   EvaluationDataset,
   EvaluationDatasetVersion,
   EvaluationExperiment,
+  ExecutionPolicyVersionOption,
+  EvaluationProfileVersionOption,
   createExperiment,
   listDatasets,
   listDatasetVersions,
+  listEvaluationProfiles,
+  listExecutionPolicyVersions,
   listExperiments,
 } from "@/lib/api/evaluation";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -62,6 +66,11 @@ export default function EvaluationExperimentsPage() {
   const [versionId, setVersionId] = useState("");
   const [purpose, setPurpose] = useState<(typeof PURPOSES)[number]>("DEVELOPMENT");
   const [repetitions, setRepetitions] = useState("1");
+  const [policyVersionId, setPolicyVersionId] = useState("");
+  const [profileVersionId, setProfileVersionId] = useState("");
+  const [policyOptions, setPolicyOptions] = useState<ExecutionPolicyVersionOption[]>([]);
+  const [profileOptions, setProfileOptions] = useState<EvaluationProfileVersionOption[]>([]);
+  const [holdoutBudget, setHoldoutBudget] = useState("10");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<ApiError | null>(null);
   const [createdNotice, setCreatedNotice] = useState(false);
@@ -196,6 +205,27 @@ export default function EvaluationExperimentsPage() {
     void loadVersions();
   }, [loadVersions]);
 
+  useEffect(() => {
+    if (!showForm || !connected) return;
+    let cancelled = false;
+    void Promise.all([
+      listExecutionPolicyVersions(input).catch(() => []),
+      listEvaluationProfiles(input).catch(() => []),
+    ]).then(([policies, profiles]) => {
+      if (cancelled) return;
+      setPolicyOptions(policies);
+      setProfileOptions(profiles);
+      if (!policyVersionId) {
+        const published = policies.find((item) => item.status === "PUBLISHED") ?? policies[0];
+        if (published) setPolicyVersionId(published.id);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showForm, connected, workspaceId, accessToken, sessionId]);
+
   async function submitCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canManage) return;
@@ -211,6 +241,12 @@ export default function EvaluationExperimentsPage() {
         split: splitForPurpose(purpose),
         purpose,
         repetitions: Number(repetitions) || 1,
+        execution_policy_version_id: policyVersionId || null,
+        profile_version_id: profileVersionId || null,
+        budget_policy:
+          purpose === "RELEASE_GATE"
+            ? { holdout_max_exposures: Number(holdoutBudget) || 0 }
+            : null,
       });
       if (activeSessionRef.current !== requestSessionId) return;
       setName("");
@@ -346,6 +382,45 @@ export default function EvaluationExperimentsPage() {
                   options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
                 />
               </label>
+              <label>
+                Execution policy
+                <Select
+                  value={policyVersionId}
+                  onChange={setPolicyVersionId}
+                  options={[
+                    { value: "", label: "System READ_ONLY (default)" },
+                    ...policyOptions.map((item) => ({
+                      value: item.id,
+                      label: `${item.mode ?? "POLICY"} · ${item.id.slice(0, 8)}`,
+                    })),
+                  ]}
+                />
+              </label>
+              <label>
+                Evaluation profile (optional)
+                <Select
+                  value={profileVersionId}
+                  onChange={setProfileVersionId}
+                  options={[
+                    { value: "", label: "None (legacy metrics)" },
+                    ...profileOptions.map((item) => ({
+                      value: item.id,
+                      label: `${item.name ?? "profile"} · ${item.id.slice(0, 8)}`,
+                    })),
+                  ]}
+                />
+              </label>
+              {purpose === "RELEASE_GATE" && (
+                <label>
+                  Holdout exposure budget
+                  <input
+                    type="number"
+                    min={1}
+                    value={holdoutBudget}
+                    onChange={(e) => setHoldoutBudget(e.target.value)}
+                  />
+                </label>
+              )}
               <label>
                 {t("evaluation.experiments.labels.description")}
                 <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />

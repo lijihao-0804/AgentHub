@@ -144,6 +144,7 @@ async def test_create_experiment_leaves_ordinary_manifest_unchanged() -> None:
         dataset_version_id=dataset_version.id,
         split="DEV",
         purpose="DEVELOPMENT",
+        execution_policy_version_id=uuid4(),
     )
 
     assert session.added is experiment
@@ -169,6 +170,7 @@ async def test_create_experiment_adds_protocol_only_for_interactive_split() -> N
         dataset_version_id=dataset_version.id,
         split="DEV",
         purpose="DEVELOPMENT",
+        execution_policy_version_id=uuid4(),
     )
 
     assert session.added is experiment

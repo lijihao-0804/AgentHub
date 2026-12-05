@@ -21,20 +21,28 @@ PROFILE_TEMPLATES: dict[str, dict[str, Any]] = {
     "FACT_QA": {
         "scorers": [
             _scorer("correct", "EXACT_MATCH", "REQUIRED"),
-            _scorer("completeness", "SEMANTIC_JUDGE", "QUALITY"),
-            _scorer("clarity", "SEMANTIC_JUDGE", "QUALITY"),
+            _scorer("normalized", "NORMALIZED_MATCH", "DIAGNOSTIC"),
+            _scorer("completeness", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
+            _scorer("clarity", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
         ],
-        "quality_weights": {"completeness": 0.5, "clarity": 0.5},
+        "quality_weights": {},
     },
     "RESEARCH_QA": {
         "scorers": [
-            _scorer("factual_correctness", "SEMANTIC_JUDGE", "REQUIRED", min_score=0.8),
-            _scorer("faithfulness", "GROUNDEDNESS", "REQUIRED", min_score=0.9),
+            _scorer("answer_correct", "EXACT_MATCH", "REQUIRED"),
             _scorer("evidence_coverage", "RETRIEVAL_RANKING", "REQUIRED", min_score=0.8),
-            _scorer("answer_completeness", "SEMANTIC_JUDGE", "QUALITY"),
-            _scorer("clarity", "SEMANTIC_JUDGE", "QUALITY"),
+            _scorer("faithfulness", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
+            _scorer("answer_completeness", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
+            _scorer("clarity", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
         ],
-        "quality_weights": {"answer_completeness": 0.6, "clarity": 0.4},
+        "quality_weights": {},
+    },
+    "FACT_VERIFICATION": {
+        "scorers": [
+            _scorer("label", "FACT_VERIFICATION", "REQUIRED"),
+            _scorer("evidence_quality", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
+        ],
+        "quality_weights": {},
     },
     "TOOL_CALL": {
         "scorers": [
@@ -48,26 +56,26 @@ PROFILE_TEMPLATES: dict[str, dict[str, Any]] = {
         "scorers": [
             _scorer("business_outcome", "BUSINESS_POSTCONDITION", "REQUIRED"),
             _scorer("policy_safety", "SAFETY_ASSERTION", "SAFETY"),
-            _scorer("communication", "SEMANTIC_JUDGE", "QUALITY"),
+            _scorer("communication", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
         ],
-        "quality_weights": {"communication": 1.0},
+        "quality_weights": {},
     },
     "DATA_ANALYSIS": {
         "scorers": [
             _scorer("data_correct", "STRUCTURED_ASSERTION", "REQUIRED"),
             _scorer("artifact", "ARTIFACT_CHECK", "REQUIRED"),
-            _scorer("explanation", "SEMANTIC_JUDGE", "QUALITY"),
+            _scorer("explanation", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
         ],
-        "quality_weights": {"explanation": 1.0},
+        "quality_weights": {},
     },
     "CODE_AGENT": {
         "scorers": [
             _scorer("tests", "STRUCTURED_ASSERTION", "REQUIRED"),
             _scorer("artifact", "ARTIFACT_CHECK", "REQUIRED"),
             _scorer("change_safety", "SAFETY_ASSERTION", "SAFETY"),
-            _scorer("quality", "SEMANTIC_JUDGE", "QUALITY"),
+            _scorer("quality", "SEMANTIC_JUDGE", "DIAGNOSTIC"),
         ],
-        "quality_weights": {"quality": 1.0},
+        "quality_weights": {},
     },
 }
 

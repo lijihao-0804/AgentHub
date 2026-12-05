@@ -501,6 +501,11 @@ async def create_experiment(
         evidence_level=payload.evidence_level,
         judge_profile=judge_profile,
         judge_ensemble=judge_ensemble,
+        execution_policy_version_id=payload.execution_policy_version_id,
+        profile_version_id=payload.profile_version_id,
+        environment_profile_version_id=payload.environment_profile_version_id,
+        budget_policy=payload.budget_policy,
+        legacy_mode=payload.legacy_runtime_semantics,
     )
     return (await _experiment_responses(session, [experiment]))[0]
 
@@ -1263,9 +1268,7 @@ async def revoke_execution_policy(
     return {"revoked": True}
 
 
-@router.get(
-    "/execution-policies", response_model=list[EvaluationPolicyVersionResponse]
-)
+@router.get("/execution-policies", response_model=list[EvaluationPolicyVersionResponse])
 async def list_execution_policies(
     workspace_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
@@ -1285,6 +1288,7 @@ async def list_execution_policies(
     return [
         EvaluationPolicyVersionResponse.model_validate(row, from_attributes=True) for row in rows
     ]
+
 
 # --- V2-2h read-only evidence / assessment API (D02) ---------------------------
 from packages.control_plane.rbac import EVALUATION_READ  # noqa: E402
@@ -1379,6 +1383,7 @@ async def list_experiment_run_evidence_assessments(
         EvaluationEvidenceAssessmentResponse.model_validate(row, from_attributes=True)
         for row in rows
     ]
+
 
 # --- V2-3j EvaluationProfile management API (D03) ------------------------------
 from packages.evaluation.scoring import (  # noqa: E402
@@ -1501,6 +1506,7 @@ async def list_profiles(
     return [
         EvaluationProfileVersionResponse.model_validate(row, from_attributes=True) for row in rows
     ]
+
 
 # --- V2-6e read-only evaluation platform endpoints ---------------------------
 from packages.evaluation.calibration.models import JudgeCalibrationRun  # noqa: E402
