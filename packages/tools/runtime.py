@@ -676,6 +676,27 @@ class ToolRuntime:
                 else ()
             ),
         )
+        if (
+            evaluation_agent_run_id is not None
+            and getattr(context, "execution_origin", "API") == "EVALUATION"
+            and definition is not None
+            and definition.identity in RAG_EVIDENCE_TOOL_IDENTITIES
+            and result.status is ToolResultStatus.SUCCESS
+        ):
+            try:
+                from packages.evaluation.evidence.collector import record_knowledge_fact
+
+                async with self.session_factory() as evidence_session:
+                    await record_knowledge_fact(
+                        evidence_session,
+                        workspace_id=_uuid(context.workspace_id, field="workspace_id"),
+                        agent_run_id=evaluation_agent_run_id,
+                        tool_identity=definition.identity,
+                        result_count=len(result.evidence_refs),
+                    )
+                    await evidence_session.commit()
+            except Exception:
+                logger.warning("knowledge_evidence_record_failed", exc_info=True)
         audit = ToolAudit(
             tool_identity=tool_identity,
             tool_revision_id=str(definition.revision_id) if definition else None,
