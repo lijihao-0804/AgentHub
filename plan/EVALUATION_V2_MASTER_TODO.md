@@ -6,10 +6,11 @@ tests + real integration + CI are green with evidence links. Design-only is not 
 Baseline: `main 886333a` (V2-0). Design: `docs/design/AGENTHUB_EVALUATION_DESIGN_V2.md`.
 Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (from `main 63134e0`).
 
-> **Integration closure in progress (from `63134e0`):** component tests previously marked DONE are
-> being re-audited against the formal ExperimentRunner / Runtime / MetricSnapshot / Release Gate
-> chain. Statuses below are downgraded where formal wiring is absent (COMPONENT_READY / PARTIAL).
-> Only formal chain + integration tests green counts as DONE.
+> **Integration closure (from `63134e0`):** formal chain wired end-to-end for research QA, tool/ops
+> and customer-service; Phase 4 true API+Worker E2E green. CI **47515063221 @ `7301b9f` is fully
+> green** (backend 11m39s, all integration + non-integration steps). Remaining: V2-4 human-label
+> judge calibration (external) and V2-6 online lifecycle/benchmark import/UI. Only formal chain +
+> integration tests green counts as DONE.
 
 ## Phase status
 
