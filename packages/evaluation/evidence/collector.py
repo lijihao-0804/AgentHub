@@ -59,3 +59,38 @@ async def record_dispatch_fact(
 
 def dispatch_args_hash(arguments: dict[str, Any]) -> str:
     return canonical_json_hash(arguments)
+
+
+async def record_knowledge_fact(
+    session: AsyncSession,
+    *,
+    workspace_id: UUID,
+    agent_run_id: UUID,
+    tool_identity: str,
+    result_count: int | None,
+    retrieval_origin: str = "REAL_RETRIEVAL",
+    status: str = "AVAILABLE",
+) -> bool:
+    """Records that a bound eval run actually retrieved knowledge (KNOWLEDGE_FACT)."""
+    binding = await load_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
+    if binding is None:
+        return False
+    await EvidenceService(session).record_fact(
+        workspace_id=workspace_id,
+        experiment_run_id=binding.experiment_run_id,
+        kind="KNOWLEDGE_FACT",
+        payload_safe_json={
+            "actor_role": "AGENT",
+            "status": status,
+            "retrieval_origin": retrieval_origin,
+            "tool_identity": tool_identity,
+            "result_count": result_count,
+            "trial_key": str(binding.case_result_id or agent_run_id),
+        },
+        dedup_key=f"KNOWLEDGE_FACT:{agent_run_id}:{tool_identity}",
+        source_service="tool_runtime",
+        case_result_id=binding.case_result_id,
+        agent_run_id=agent_run_id,
+        trust_domain="KNOWLEDGE",
+    )
+    return True
