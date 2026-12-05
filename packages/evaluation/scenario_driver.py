@@ -59,6 +59,8 @@ class ScriptedScenarioDriver:
         instance_id: str | None = None,
         thread_id: UUID | None = None,
         case_budget: CaseRunBudget | None = None,
+        policy_version_id: UUID | None = None,
+        experiment_run_id: UUID | None = None,
     ) -> PreparedScenario:
         if (instance_id is None) != (thread_id is None):
             raise ValueError("SCENARIO_STABLE_IDENTITY_INCOMPLETE")
@@ -107,9 +109,31 @@ class ScriptedScenarioDriver:
             ),
         )
         await self.threads.attach_run(context, turn_id=turn.id, run_id=run.id)
+        await self._bind(context, run.id, policy_version_id, experiment_run_id)
         return PreparedScenario(
             instance_id, thread.id, turn.id, run.id, context.workspace_id, spec_hash
         )
+
+    async def _bind(
+        self,
+        context: WorkspaceExecutionContext,
+        agent_run_id: UUID,
+        policy_version_id: UUID | None,
+        experiment_run_id: UUID | None,
+    ) -> None:
+        if policy_version_id is None or experiment_run_id is None:
+            return
+        from packages.evaluation.policy.binding import create_or_get_binding
+
+        async with self.runtime.session_factory() as session:
+            await create_or_get_binding(
+                session,
+                workspace_id=UUID(context.workspace_id),
+                experiment_run_id=experiment_run_id,
+                agent_run_id=agent_run_id,
+                policy_version_id=policy_version_id,
+            )
+            await session.commit()
 
     async def execute(
         self,
@@ -123,6 +147,8 @@ class ScriptedScenarioDriver:
         approval_decisions: Sequence[str] = (),
         approval_context: WorkspaceExecutionContext | None = None,
         prepared_first: PreparedScenario | None = None,
+        policy_version_id: UUID | None = None,
+        experiment_run_id: UUID | None = None,
     ) -> dict:
         if (
             getattr(context, "execution_origin", "API") != "EVALUATION"
@@ -146,6 +172,8 @@ class ScriptedScenarioDriver:
             first_input=user_turns[0],
             knowledge_snapshots=knowledge_snapshots,
             wiki_publications=wiki_publications,
+            policy_version_id=policy_version_id,
+            experiment_run_id=experiment_run_id,
         )
         if handle.workspace_id != context.workspace_id:
             raise AgentHubError("FORBIDDEN", "Scenario belongs to another workspace.", 403)
@@ -212,6 +240,9 @@ class ScriptedScenarioDriver:
                         ),
                     )
                     await self.threads.attach_run(context, turn_id=turn.id, run_id=prepared.id)
+                    await self._bind(
+                        context, prepared.id, policy_version_id, experiment_run_id
+                    )
                     turn_id, prepared_id = turn.id, prepared.id
                 result = await self.runtime.execute_prepared_run(context, run_id=prepared_id)
                 while result.status == "WAITING_APPROVAL":
