@@ -447,6 +447,21 @@ class ToolRuntime:
                     await consume_dispatch_permit(
                         session, permit_id=UUID(decision.permit_id)
                     )
+                from packages.evaluation.evidence.collector import (
+                    dispatch_args_hash,
+                    record_dispatch_fact,
+                )
+
+                await record_dispatch_fact(
+                    session,
+                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
+                    agent_run_id=evaluation_agent_run_id,
+                    tool_identity=tool_identity,
+                    effect=definition.effect.value,
+                    decision=decision.decision,
+                    args_hash=dispatch_args_hash(dict(arguments)),
+                    source_service="tool_runtime",
+                )
                 await session.commit()
             except AgentHubError as exc:
                 if exc.code == "EVALUATION_BINDING_MISSING":
