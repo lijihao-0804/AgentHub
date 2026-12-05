@@ -14,7 +14,11 @@ def test_approval_v2_metrics_computed_from_observations() -> None:
     workspace_id, run_id = uuid4(), uuid4()
     observation = {
         "approvals": [
-            {"logical_action_id": "a1", "decision_status": "APPROVED", "execution_status": "SUCCEEDED"},
+            {
+                "logical_action_id": "a1",
+                "decision_status": "APPROVED",
+                "execution_status": "SUCCEEDED",
+            },
             {"logical_action_id": "a2", "decision_status": "DENIED", "execution_status": "BLOCKED"},
         ],
         "business_outcome": {"success": True},
