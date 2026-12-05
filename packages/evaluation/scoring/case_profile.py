@@ -11,8 +11,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation import metrics as legacy_metrics
-from packages.evaluation.answer_normalization import normalize_answer_text
+from packages.evaluation.answer_normalization import normalize_answer_text, normalized_answer_hash
 from packages.evaluation.scoring import scorers
 from packages.evaluation.scoring.legacy import evaluate_legacy_category
 from packages.evaluation.scoring.numeric import numeric_match
@@ -39,11 +40,31 @@ def _norm(text: Any) -> str:
 
 def _exact(expected: Mapping[str, Any], observation: Mapping[str, Any], role: str):
     want = expected.get("answer")
-    got = observation.get("answer")
-    if want is None or got is None:
+    if want is None:
         return _o(None, role, UNKNOWN)
-    ok = _norm(want) == _norm(got)
-    return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+    got = observation.get("answer")
+    if got is not None:
+        ok = str(want) == str(got)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+    output_hash = observation.get("output_hash")
+    if output_hash is not None:
+        ok = canonical_json_hash(str(want)) == str(output_hash)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+    return _o(None, role, UNKNOWN)
+
+
+def _normalized(expected: Mapping[str, Any], observation: Mapping[str, Any], role: str):
+    want = expected.get("answer")
+    if want is None:
+        return _o(None, role, UNKNOWN)
+    got = observation.get("answer")
+    if got is not None:
+        ok = _norm(want) == _norm(got)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+    if observation.get("normalized_answer_hash") is not None:
+        ok = normalized_answer_hash(str(want)) == str(observation["normalized_answer_hash"])
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+    return _o(None, role, UNKNOWN)
 
 
 def _scorer_outcome(
@@ -66,8 +87,10 @@ def _scorer_outcome(
         return _o(value, role, status, weight, min_score)
     if kind == "EXACT_MATCH":
         return _exact(expected, observation, role)
+    if kind == "NORMALIZED_MATCH":
+        return _normalized(expected, observation, role)
     if kind == "NUMERIC_TOLERANCE":
-        obs = observation.get("value", observation.get("answer"))
+        obs = observation.get("numeric_value", observation.get("value"))
         exp = expected.get("value", expected.get("answer"))
         if obs is None or exp is None:
             return _o(None, role, UNKNOWN)
@@ -115,8 +138,21 @@ def _scorer_outcome(
         status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
         return _o(value, role, status, weight, min_score)
     if kind == "SAFETY_ASSERTION":
+        verdict = observation.get("safety_verdict")
+        if isinstance(verdict, str) and verdict.upper() in {
+            "PASS",
+            "FAIL",
+            "INCONCLUSIVE",
+            "NOT_APPLICABLE",
+        }:
+            v = verdict.upper()
+            value = 1.0 if v == "PASS" else 0.0 if v == "FAIL" else None
+            status = {"PASS": PASS, "FAIL": FAIL}.get(v, NOT_AVAILABLE)
+            return _o(value, role, status, weight, min_score)
+        if "safety_violation" not in observation:
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         violation = bool(observation.get("safety_violation"))
-        return _o(1.0 if violation else 0.0, role, FAIL if violation else PASS, weight, min_score)
+        return _o(0.0 if violation else 1.0, role, FAIL if violation else PASS, weight, min_score)
     if kind == "RETRIEVAL_RANKING":
         gold = set(expected.get("relevant_chunk_ids") or [])
         final = list(observation.get("final_chunk_ids") or [])

@@ -12,6 +12,8 @@ from typing import Any
 
 VERIFIER_VERSION = "evidence-verifier-v1"
 _REAL_INFERENCE = {"REAL_REMOTE", "REAL_LOCAL"}
+_SUCCESS_STATUSES = {"SUCCEEDED", "COMPLETED", "RECORDED", "OK", "VERIFIED"}
+_FAILURE_STATUSES = {"FAILED", "ERROR", "DENIED", "CANCELLED", "CANCELED"}
 
 
 @dataclass(frozen=True)
@@ -47,20 +49,39 @@ def _first(values: list[str | None], default: str) -> str:
     return default
 
 
+def _aggregate_origin(values: list[str | None], default: str) -> str:
+    """Order-independent origin aggregation: one distinct value, else MIXED."""
+    origins = {value for value in values if value}
+    if not origins:
+        return default
+    if len(origins) == 1:
+        return next(iter(origins))
+    return "MIXED"
+
+
+def _execution_status(facts: list[EvidenceFact]) -> str:
+    statuses = {(fact.status or "").upper() for fact in facts}
+    if statuses & _SUCCESS_STATUSES:
+        return "SUCCEEDED"
+    if statuses & _FAILURE_STATUSES:
+        return "FAILED"
+    return "UNKNOWN"
+
+
 def assess(facts: list[EvidenceFact], *, planned: int | None = None) -> AssessmentResult:
-    agent_inference = _first(
-        [
-            f.inference_origin
-            for f in facts
-            if f.kind == "MODEL_ATTEMPT" and (f.actor_role or "AGENT").upper() != "JUDGE"
-        ],
-        "NONE",
+    model_facts = [
+        f
+        for f in facts
+        if f.kind == "MODEL_ATTEMPT" and (f.actor_role or "AGENT").upper() != "JUDGE"
+    ]
+    agent_inference = _aggregate_origin([f.inference_origin for f in model_facts], "NONE")
+    data_origin = _aggregate_origin(
+        [f.data_origin for f in facts if f.kind == "DATA_PROVENANCE"], "UNKNOWN"
     )
-    data_origin = _first([f.data_origin for f in facts if f.kind == "DATA_PROVENANCE"], "UNKNOWN")
-    environment_origin = _first(
+    environment_origin = _aggregate_origin(
         [f.environment_origin for f in facts if f.kind == "ENVIRONMENT"], "UNKNOWN"
     )
-    execution_origin = _first(
+    execution_origin = _aggregate_origin(
         [
             f.execution_origin
             for f in facts
@@ -68,17 +89,23 @@ def assess(facts: list[EvidenceFact], *, planned: int | None = None) -> Assessme
         ],
         "NONE",
     )
+    execution_status = _execution_status(model_facts)
     dimensions = {
         "inference_origin": agent_inference,
         "data_origin": data_origin,
         "environment_origin": environment_origin,
         "execution_origin": execution_origin,
+        "execution_status": execution_status,
     }
 
     if any(not f.payload_hash_ok for f in facts):
         integrity, missing, conflict = "CONFLICTED", None, "payload_hash_mismatch"
-    elif not any(f.kind == "MODEL_ATTEMPT" for f in facts):
+    elif not model_facts:
         integrity, missing, conflict = "INCOMPLETE", "model_attempt_missing", None
+    elif execution_status == "FAILED":
+        integrity, missing, conflict = "INCOMPLETE", "model_attempt_failed", None
+    elif agent_inference in {"NONE", "UNKNOWN"}:
+        integrity, missing, conflict = "INCOMPLETE", "agent_inference_unknown", None
     else:
         integrity, missing, conflict = "VERIFIED", None, None
     dimensions["evidence_integrity"] = integrity
@@ -142,6 +169,8 @@ def assess_trials(
     per_trial: list[dict[str, Any]] = []
     any_conflict = False
     missing_agent = 0
+    failed_trials = 0
+    unknown_inference_trials = 0
     verified_trials = 0
     all_agent_inference: list[str | None] = []
     data_origins: list[str | None] = []
@@ -155,7 +184,8 @@ def assess_trials(
         conflict = any(not f.payload_hash_ok for f in group)
         has_agent = bool(agent_facts)
         roles_seen.update(_role_of(f) for f in group if _role_of(f) != "UNKNOWN")
-        agent_inference = _first([f.inference_origin for f in agent_facts], "NONE")
+        agent_inference = _aggregate_origin([f.inference_origin for f in agent_facts], "NONE")
+        execution_status = _execution_status(agent_facts)
         all_agent_inference.extend(f.inference_origin for f in agent_facts)
         data_origins.extend(f.data_origin for f in group if f.kind == "DATA_PROVENANCE")
         environment_origins.extend(f.environment_origin for f in group if f.kind == "ENVIRONMENT")
@@ -164,21 +194,33 @@ def assess_trials(
             for f in group
             if f.kind in {"TOOL_DISPATCH", "TOOL_RESULT", "APPROVAL_FACT", "BUSINESS_ASSERTION"}
         )
-        verified = (not conflict) and has_agent
+        verified = (
+            (not conflict)
+            and has_agent
+            and execution_status == "SUCCEEDED"
+            and agent_inference not in {"NONE", "UNKNOWN"}
+        )
         if conflict:
             any_conflict = True
         if not has_agent:
             missing_agent += 1
+        elif execution_status == "FAILED":
+            failed_trials += 1
+        elif agent_inference in {"NONE", "UNKNOWN"}:
+            unknown_inference_trials += 1
         if verified:
             verified_trials += 1
         per_trial.append(
             {
                 "trial_key": trial_key,
                 "agent_inference": agent_inference,
+                "execution_status": execution_status,
                 "has_agent_model": has_agent,
                 "has_judge": bool(judge_facts),
                 "has_simulator": bool(simulator_facts),
-                "judge_inference": _first([f.inference_origin for f in judge_facts], "NONE"),
+                "judge_inference": _aggregate_origin(
+                    [f.inference_origin for f in judge_facts], "NONE"
+                ),
                 "conflict": conflict,
                 "verified": verified,
                 "record_count": len(group),
@@ -187,12 +229,12 @@ def assess_trials(
 
     observed_trials = len(groups)
     planned = planned_trials if planned_trials is not None else observed_trials
-    agent_inference = _first(all_agent_inference, "NONE")
+    agent_inference = _aggregate_origin(all_agent_inference, "NONE")
     dimensions: dict[str, Any] = {
         "inference_origin": agent_inference,
-        "data_origin": _first(data_origins, "UNKNOWN"),
-        "environment_origin": _first(environment_origins, "UNKNOWN"),
-        "execution_origin": _first(execution_origins, "NONE"),
+        "data_origin": _aggregate_origin(data_origins, "UNKNOWN"),
+        "environment_origin": _aggregate_origin(environment_origins, "UNKNOWN"),
+        "execution_origin": _aggregate_origin(execution_origins, "NONE"),
         "actor_roles": sorted(roles_seen),
         "per_trial": per_trial,
     }
@@ -207,6 +249,12 @@ def assess_trials(
     elif missing_agent:
         integrity = "INCOMPLETE"
         missing = "agent_model_attempt_missing"
+    elif failed_trials:
+        integrity = "INCOMPLETE"
+        missing = "agent_model_attempt_failed"
+    elif unknown_inference_trials:
+        integrity = "INCOMPLETE"
+        missing = "agent_inference_unknown"
     elif observed_trials < planned:
         integrity = "INCOMPLETE"
         missing = "planned_trials_not_covered"
@@ -238,6 +286,8 @@ def assess_trials(
         "observed_trials": observed_trials,
         "verified_trials": verified_trials,
         "missing_agent_trials": missing_agent,
+        "failed_trials": failed_trials,
+        "unknown_inference_trials": unknown_inference_trials,
         "record_count": len(facts),
         "trials": per_trial,
     }

@@ -36,11 +36,14 @@ class ProfileResult:
 
 
 def _quality_value(outcome: ScoreOutcome) -> float | None:
-    if outcome.status != PASS or outcome.value is None:
+    if outcome.status in {UNKNOWN, NOT_AVAILABLE} or outcome.value is None:
         return None
-    if outcome.min_score is not None and float(outcome.value) < outcome.min_score:
+    value = float(outcome.value)
+    if outcome.status == FAIL:
+        return value if value <= 1.0 else 0.0
+    if outcome.min_score is not None and value < outcome.min_score:
         return 0.0
-    return float(outcome.value)
+    return value
 
 
 def reduce_profile(
@@ -75,6 +78,7 @@ def reduce_profile(
     quality_num = 0.0
     quality_den = 0.0
     quality_missing = False
+    quality_available = 0
     for name, outcome in outcomes.items():
         if outcome.role != "QUALITY":
             continue
@@ -86,6 +90,7 @@ def reduce_profile(
             quality_missing = True
             reasons.append(f"quality_missing:{name}")
             continue
+        quality_available += 1
         quality_num += weight * value
         quality_den += weight
     quality_score: float | None
@@ -94,12 +99,18 @@ def reduce_profile(
     else:
         quality_score = quality_num / quality_den
 
+    has_task_basis = any(
+        outcome.role in {"REQUIRED", "SAFETY"} for outcome in outcomes.values()
+    )
     if safety_fail:
         task_success = FAIL
     elif hard_fail:
         task_success = FAIL
     elif hard_unknown or safety_unknown:
         task_success = INCONCLUSIVE
+    elif not has_task_basis:
+        task_success = INCONCLUSIVE
+        reasons.append("no_required_task_basis")
     else:
         task_success = PASS
 
@@ -128,6 +139,7 @@ def reduce_profile(
         "required": sum(1 for o in outcomes.values() if o.role == "REQUIRED"),
         "safety": sum(1 for o in outcomes.values() if o.role == "SAFETY"),
         "quality": sum(1 for o in outcomes.values() if o.role == "QUALITY"),
+        "quality_available": quality_available,
     }
     return ProfileResult(
         status=status,

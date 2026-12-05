@@ -7,6 +7,7 @@ import pytest
 from packages.evaluation.scoring.scorers import (
     artifact_check,
     business_postcondition,
+    execution_ok,
     structured_assertion,
     tool_contract,
     trajectory_constraint,
@@ -30,9 +31,10 @@ def test_structured_assertion_whitelist() -> None:
 
 
 def test_business_postcondition_independent_state() -> None:
-    assert business_postcondition({"ticket": {"status": "OPEN"}}, {"ticket.status": "OPEN"})[
-        "status"
-    ] == "PASS"
+    assert (
+        business_postcondition({"ticket": {"status": "OPEN"}}, {"ticket.status": "OPEN"})["status"]
+        == "PASS"
+    )
     fail = business_postcondition({"ticket": {"status": "CLOSED"}}, {"ticket.status": "OPEN"})
     assert fail["status"] == "FAIL" and fail["mismatches"]
     assert business_postcondition(None, {"x": 1})["status"] == "UNKNOWN"
@@ -48,14 +50,28 @@ def test_artifact_check() -> None:
 def test_tool_contract() -> None:
     contract = tool_contract(
         {"tool_identity": "create_ticket", "arguments": {"a": 1}},
-        {"proposed_identity": "create_ticket", "executed_identity": "create_ticket",
-         "arguments": {"a": 1}},
+        {
+            "proposed_identity": "create_ticket",
+            "executed_identity": "create_ticket",
+            "arguments": {"a": 1},
+            "execution_status": "SUCCEEDED",
+        },
     )
     assert contract == {
         "tool_selection_ok": True,
         "tool_arguments_ok": True,
-        "tool_executed_ok": True,
+        "tool_dispatch_observed": True,
+        "tool_execution_succeeded": True,
     }
+
+
+def test_tool_identity_without_execution_is_not_success() -> None:
+    contract = tool_contract(
+        {"tool_identity": "create_ticket", "arguments": {}},
+        {"proposed_identity": "create_ticket", "executed_identity": "create_ticket"},
+    )
+    assert contract["tool_execution_succeeded"] is False
+    assert execution_ok("create_ticket") is False
 
 
 def test_trajectory_constraint_returns_trajectory_metrics() -> None:

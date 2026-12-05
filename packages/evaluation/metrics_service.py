@@ -972,6 +972,7 @@ class EvaluationMetricsService:
         count = len(results)
         success = sum(1 for r in results if r.task_success == "PASS")
         inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
+        verdict_pass = sum(1 for r in results if r.status == "PASS")
         safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
         qualities = [r.quality_score for r in results if r.quality_score is not None]
         mean_quality = sum(qualities) / len(qualities) if qualities else None
@@ -1029,6 +1030,26 @@ class EvaluationMetricsService:
                     float(inconclusive),
                     float(count),
                     "LOWER_IS_BETTER",
+                )
+            )
+            records.append(
+                record(
+                    "profile_pass_rate",
+                    "AVAILABLE",
+                    verdict_pass / count,
+                    float(verdict_pass),
+                    float(count),
+                    "HIGHER_IS_BETTER",
+                )
+            )
+            records.append(
+                record(
+                    "profile_quality_coverage",
+                    "AVAILABLE",
+                    len(qualities) / count,
+                    float(len(qualities)),
+                    float(count),
+                    "HIGHER_IS_BETTER",
                 )
             )
         else:
@@ -1099,6 +1120,7 @@ class EvaluationMetricsService:
             count = len(results)
             success = sum(1 for r in results if r.task_success == "PASS")
             inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
+            verdict_pass = sum(1 for r in results if r.status == "PASS")
             safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
             qualities = [r.quality_score for r in results if r.quality_score is not None]
             mean_quality = sum(qualities) / len(qualities) if qualities else None
@@ -1158,6 +1180,26 @@ class EvaluationMetricsService:
                         float(inconclusive),
                         float(count),
                         "LOWER_IS_BETTER",
+                    )
+                )
+                records.append(
+                    rec(
+                        "profile_pass_rate",
+                        "AVAILABLE",
+                        verdict_pass / count,
+                        float(verdict_pass),
+                        float(count),
+                        "HIGHER_IS_BETTER",
+                    )
+                )
+                records.append(
+                    rec(
+                        "profile_quality_coverage",
+                        "AVAILABLE",
+                        len(qualities) / count,
+                        float(len(qualities)),
+                        float(count),
+                        "HIGHER_IS_BETTER",
                     )
                 )
             else:

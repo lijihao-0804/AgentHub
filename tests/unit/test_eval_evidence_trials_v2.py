@@ -97,3 +97,52 @@ def test_mock_agent_real_judge_not_upgraded_per_trial() -> None:
         planned_trials=1,
     )
     assert result.verified_level != "REAL_PROVIDER"
+
+
+def test_mixed_agent_origins_aggregate_to_mixed_order_independent() -> None:
+    facts = [_agent("t1", "REAL_REMOTE"), _agent("t1", "MOCK")]
+    first = assess_trials(facts, planned_trials=1)
+    second = assess_trials(list(reversed(facts)), planned_trials=1)
+    assert first.dimensions["inference_origin"] == "MIXED"
+    assert second.dimensions["inference_origin"] == "MIXED"
+    assert first.coverage["trials"][0]["agent_inference"] == "MIXED"
+
+
+def test_unknown_inference_does_not_verify_trial() -> None:
+    result = assess_trials(
+        [EvidenceFact(kind="MODEL_ATTEMPT", actor_role="AGENT", trial_key="t1")],
+        planned_trials=1,
+    )
+    assert result.integrity == "INCOMPLETE"
+    assert result.missing_reason == "agent_inference_unknown"
+    assert result.coverage["trials"][0]["verified"] is False
+
+
+def test_failed_model_attempt_does_not_verify_trial() -> None:
+    result = assess_trials(
+        [
+            EvidenceFact(
+                kind="MODEL_ATTEMPT",
+                actor_role="AGENT",
+                inference_origin="REAL_REMOTE",
+                status="FAILED",
+                trial_key="t1",
+            )
+        ],
+        planned_trials=1,
+    )
+    assert result.integrity == "INCOMPLETE"
+    assert result.missing_reason == "agent_model_attempt_failed"
+    assert result.coverage["failed_trials"] == 1
+
+
+def test_run_level_mixed_origin_is_mixed() -> None:
+    from packages.evaluation.evidence.verifier import assess
+
+    result = assess(
+        [
+            EvidenceFact(kind="MODEL_ATTEMPT", actor_role="AGENT", inference_origin="REAL_REMOTE"),
+            EvidenceFact(kind="MODEL_ATTEMPT", actor_role="AGENT", inference_origin="MOCK"),
+        ]
+    )
+    assert result.dimensions["inference_origin"] == "MIXED"

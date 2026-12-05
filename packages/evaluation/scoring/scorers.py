@@ -125,9 +125,7 @@ def business_postcondition(
     return {"status": "PASS" if not mismatches else "FAIL", "mismatches": mismatches}
 
 
-def artifact_check(
-    receipt: Mapping[str, Any] | None, spec: Mapping[str, Any]
-) -> dict[str, Any]:
+def artifact_check(receipt: Mapping[str, Any] | None, spec: Mapping[str, Any]) -> dict[str, Any]:
     required = bool(spec.get("required", True))
     if receipt is None:
         return {"status": "FAIL" if required else "NOT_APPLICABLE", "reason": "artifact_missing"}
@@ -142,19 +140,38 @@ def artifact_check(
 def tool_contract(expected: Mapping[str, Any], observation: Mapping[str, Any]) -> dict[str, Any]:
     identity = expected.get("tool_identity")
     proposed = observation.get("proposed_identity") or observation.get("tool_identity")
-    executed = observation.get("executed_identity") or observation.get("tool_identity")
+    executed = observation.get("executed_identity")
     expected_args = expected.get("arguments")
     observed_args = observation.get("arguments")
     arguments_ok = expected_args is None or observed_args == expected_args
-    return {
+    dispatch_observed = bool(observation.get("dispatch_observed")) or executed is not None
+    execution_status = str(observation.get("execution_status") or "").upper()
+    execution_succeeded = bool(observation.get("execution_succeeded")) or execution_status in {
+        "SUCCEEDED",
+        "COMPLETED",
+        "OK",
+    }
+    result = {
         "tool_selection_ok": identity in {proposed, executed},
         "tool_arguments_ok": arguments_ok,
-        "tool_executed_ok": bool(execution_ok(executed)),
+        "tool_dispatch_observed": dispatch_observed,
+        "tool_execution_succeeded": execution_succeeded,
     }
+    if "business_expected" in expected:
+        result["business_postcondition_satisfied"] = bool(observation.get("business_satisfied"))
+    return result
 
 
-def execution_ok(executed: Any) -> bool:
-    return executed is not None
+def execution_ok(executed: Any, observation: Mapping[str, Any] | None = None) -> bool:
+    """Execution success needs an observed result, never just a tool identity."""
+    if observation is not None:
+        status = str(observation.get("execution_status") or "").upper()
+        if status in {"SUCCEEDED", "COMPLETED", "OK"}:
+            return True
+        if observation.get("execution_succeeded") is True:
+            return True
+        return False
+    return False
 
 
 def trajectory_constraint(
