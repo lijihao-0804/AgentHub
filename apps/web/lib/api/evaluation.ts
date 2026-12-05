@@ -233,6 +233,11 @@ export type EvaluationExperiment = {
   status: string;
   build_sha: string;
   evaluator_manifest: Record<string, unknown>;
+  execution_policy_version_id: string | null;
+  profile_version_id: string | null;
+  environment_profile_version_id: string | null;
+  budget_policy: Record<string, unknown>;
+  legacy_runtime_semantics: boolean;
   spec_json: Record<string, unknown> | null;
   spec_hash: string | null;
   holdout_exposure_index: number | null;
@@ -271,9 +276,38 @@ export function createExperiment(
     split: string;
     purpose: string;
     repetitions: number;
+    execution_policy_version_id?: string | null;
+    profile_version_id?: string | null;
+    environment_profile_version_id?: string | null;
+    budget_policy?: Record<string, unknown> | null;
   },
 ): Promise<EvaluationExperiment> {
   return post(input, "/experiments", payload);
+}
+
+export type ExecutionPolicyVersionOption = {
+  id: string;
+  policy_id?: string;
+  mode?: string;
+  status?: string;
+};
+
+export type EvaluationProfileVersionOption = {
+  id: string;
+  name?: string;
+  status?: string;
+};
+
+export function listExecutionPolicyVersions(
+  input: AuthInput,
+): Promise<ExecutionPolicyVersionOption[]> {
+  return get(input, "/execution-policies");
+}
+
+export function listEvaluationProfiles(
+  input: AuthInput,
+): Promise<EvaluationProfileVersionOption[]> {
+  return get(input, "/profiles");
 }
 
 export function addExperimentVariant(

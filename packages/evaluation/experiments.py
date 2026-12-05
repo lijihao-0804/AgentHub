@@ -70,6 +70,68 @@ class ExperimentService:
     def __init__(self, build_identity_provider: BuildIdentityProvider | None = None) -> None:
         self.build_identity_provider = build_identity_provider or EnvironmentBuildIdentityProvider()
 
+    async def _default_read_only_policy(
+        self, session: AsyncSession, workspace_id: UUID, user_id: UUID
+    ) -> UUID:
+        """Resolve the workspace's system READ_ONLY policy version for new experiments."""
+        from packages.evaluation.policy.models import (
+            EvaluationExecutionPolicy,
+            EvaluationExecutionPolicyStatus,
+            EvaluationExecutionPolicyVersion,
+        )
+        from packages.evaluation.policy.policy import policy_version_hash
+
+        policy = await session.scalar(
+            select(EvaluationExecutionPolicy).where(
+                EvaluationExecutionPolicy.workspace_id == workspace_id,
+                EvaluationExecutionPolicy.name == "system-read-only",
+            )
+        )
+        if policy is None:
+            policy = EvaluationExecutionPolicy(
+                workspace_id=workspace_id,
+                name="system-read-only",
+                description="Default read-only execution policy",
+                created_by=user_id,
+            )
+            session.add(policy)
+            await session.flush()
+        version = await session.scalar(
+            select(EvaluationExecutionPolicyVersion)
+            .where(
+                EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
+                EvaluationExecutionPolicyVersion.policy_id == policy.id,
+                EvaluationExecutionPolicyVersion.status
+                == EvaluationExecutionPolicyStatus.PUBLISHED.value,
+            )
+            .order_by(EvaluationExecutionPolicyVersion.revision.desc())
+            .limit(1)
+        )
+        if version is not None:
+            return version.id
+        latest = await session.scalar(
+            select(EvaluationExecutionPolicyVersion)
+            .where(
+                EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
+                EvaluationExecutionPolicyVersion.policy_id == policy.id,
+            )
+            .order_by(EvaluationExecutionPolicyVersion.revision.desc())
+            .limit(1)
+        )
+        payload = {"mode": "READ_ONLY", "tool_rules": {}, "limits": {}}
+        version = EvaluationExecutionPolicyVersion(
+            workspace_id=workspace_id,
+            policy_id=policy.id,
+            revision=(latest.revision + 1) if latest is not None else 1,
+            mode="READ_ONLY",
+            policy_hash=policy_version_hash(payload),
+            status=EvaluationExecutionPolicyStatus.PUBLISHED.value,
+            created_by=user_id,
+        )
+        session.add(version)
+        await session.flush()
+        return version.id
+
     async def create_experiment(
         self,
         session: AsyncSession,
@@ -88,6 +150,7 @@ class ExperimentService:
         profile_version_id: UUID | None = None,
         environment_profile_version_id: UUID | None = None,
         budget_policy: dict[str, Any] | None = None,
+        legacy_mode: bool = False,
     ) -> EvaluationExperiment:
         self._require_permission(context, EVALUATION_MANAGE)
         normalized_name = self._required_text(name, "name", code="EVALUATION_EXPERIMENT_INVALID")
@@ -107,6 +170,10 @@ class ExperimentService:
                     422,
                 )
         workspace_id = self._workspace_id(context)
+        if execution_policy_version_id is None and not legacy_mode:
+            execution_policy_version_id = await self._default_read_only_policy(
+                session, workspace_id, self._user_id(context)
+            )
         dataset_version = await session.scalar(
             select(EvaluationDatasetVersion).where(
                 EvaluationDatasetVersion.workspace_id == workspace_id,
@@ -160,7 +227,10 @@ class ExperimentService:
             build_sha=build_sha,
             # The judge, when one is used, is frozen here with the deterministic
             # evaluators so it cannot be swapped underneath historical scores.
-            evaluator_manifest=default_evaluator_manifest(judge_profile, judge_ensemble),
+            evaluator_manifest={
+                **default_evaluator_manifest(judge_profile, judge_ensemble),
+                **({"legacy_runtime_semantics": True} if legacy_mode else {}),
+            },
             execution_policy_version_id=execution_policy_version_id,
             profile_version_id=profile_version_id,
             environment_profile_version_id=environment_profile_version_id,

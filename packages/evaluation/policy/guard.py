@@ -239,6 +239,20 @@ async def consume_dispatch_permit(
         raise AgentHubError(
             "EVALUATION_DISPATCH_PERMIT_INVALID", "The dispatch permit fence is stale.", 409
         )
+    from packages.evaluation.policy.models import EvaluationRunBinding
+
+    current_binding = await session.scalar(
+        select(EvaluationRunBinding).where(
+            EvaluationRunBinding.workspace_id == permit.workspace_id,
+            EvaluationRunBinding.id == permit.run_binding_id,
+        )
+    )
+    if current_binding is not None and current_binding.lease_fence != permit.lease_fence:
+        raise AgentHubError(
+            "EVALUATION_DISPATCH_PERMIT_STALE_FENCE",
+            "The worker lease fence changed after the permit was issued.",
+            409,
+        )
     # Revocation race: a permit issued before revocation must not execute afterwards.
     from packages.evaluation.policy.models import (
         EvaluationDispatchDecision,

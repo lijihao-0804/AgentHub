@@ -360,6 +360,10 @@ class EvaluationExperiment(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    @property
+    def legacy_runtime_semantics(self) -> bool:
+        return bool((self.evaluator_manifest or {}).get("legacy_runtime_semantics", False))
+
 
 class EvaluationExperimentVariant(Base):
     __tablename__ = "evaluation_experiment_variants"
