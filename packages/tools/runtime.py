@@ -420,6 +420,9 @@ class ToolRuntime:
             EvaluationDispatchGuard,
             consume_dispatch_permit,
         )
+        from packages.evaluation.policy.sandbox import resolve_destination
+
+        destination = resolve_destination(definition, arguments)
 
         if evaluation_agent_run_id is None:
             # Formal evaluation dispatch REQUIRES a trusted policy binding. Never fall back
@@ -438,6 +441,7 @@ class ToolRuntime:
                     tool_identity=tool_identity,
                     validated_args=arguments,
                     tool_revision_id=definition.revision_id,
+                    resolved_destination=destination,
                 )
                 if decision.decision == "ALLOW" and decision.permit_id is not None:
                     await consume_dispatch_permit(

@@ -239,6 +239,9 @@ class ActionRuntime:
             EvaluationDispatchGuard,
             consume_dispatch_permit,
         )
+        from packages.evaluation.policy.sandbox import resolve_destination
+
+        destination = resolve_destination(definition, arguments)
 
         if evaluation_agent_run_id is None:
             return ActionExecutionResult.failed(
@@ -255,6 +258,7 @@ class ActionRuntime:
                     tool_identity=definition.identity,
                     validated_args=dict(arguments),
                     tool_revision_id=definition.revision_id,
+                    resolved_destination=destination,
                 )
                 if decision.decision == "ALLOW" and decision.permit_id is not None:
                     await consume_dispatch_permit(

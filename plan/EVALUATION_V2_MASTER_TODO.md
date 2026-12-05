@@ -31,7 +31,7 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 |---|---|---|
 | IC-01 | Formal Evaluation Run binds trusted ExecutionPolicy; no legacy fallback | PARTIAL — PEP fail-closed DONE; experiment/runs freeze policy/profile/env/budget (m0080); driver creates binding + requires policy for TOOL/APPROVAL/MULTI_STEP; formal tool E2E pending |
 | IC-02 | Unified PEP in ActionRuntime/ToolRuntime with single-use permit | **DONE** (`ActionRuntime._evaluation_pep` owns WRITE dispatch gate incl. local + MCP executors, consumes one permit; graph delegates with run id; ToolRuntime read path already PEP; fail-closed) |
-| IC-03 | Real sandbox resource/connection/credential/target validation | TODO |
+| IC-03 | Real sandbox resource/connection/credential/target validation | **DONE** — `policy/sandbox.py` SSRF block (loopback/private/link-local/metadata), connection/scope allowlists, credential_ref required; wired into Guard + ToolRuntime/ActionRuntime resolved_destination; 6 unit + guard regression |
 | IC-04 | Budget concurrency / worker fencing / revocation race | TODO |
 | IC-05 | REGATE append-only, never mutate history | **DONE** (`EVALUATION_REGATE_IDENTITY_CONFLICT`; test) |
 | IC-06 | REGATE recomputes from loaded scoring + verified evidence | PARTIAL — no longer reuses old conclusion; scoring/evidence load wiring TODO |
