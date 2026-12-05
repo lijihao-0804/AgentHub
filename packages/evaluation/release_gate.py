@@ -366,23 +366,54 @@ class EvaluationReleaseGateService:
         assessment_payload: dict[str, Any] | None = None
         from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 
-        latest_assessment = await session.scalar(
-            select(EvaluationEvidenceAssessment)
-            .where(
-                EvaluationEvidenceAssessment.workspace_id == workspace_id,
-                EvaluationEvidenceAssessment.experiment_run_id == run_id,
+        if evidence_assessment_id is not None:
+            selected_assessment = await session.scalar(
+                select(EvaluationEvidenceAssessment).where(
+                    EvaluationEvidenceAssessment.workspace_id == workspace_id,
+                    EvaluationEvidenceAssessment.experiment_run_id == run_id,
+                    EvaluationEvidenceAssessment.id == evidence_assessment_id,
+                )
             )
-            .order_by(EvaluationEvidenceAssessment.revision.desc())
-            .limit(1)
-        )
-        if latest_assessment is not None:
+            if selected_assessment is None:
+                raise AgentHubError(
+                    "EVALUATION_ASSESSMENT_NOT_FOUND",
+                    "The selected evidence assessment was not found for this run.",
+                    409,
+                )
+            if (
+                evidence_assessment_hash is not None
+                and selected_assessment.assessment_hash != evidence_assessment_hash
+            ):
+                raise AgentHubError(
+                    "EVALUATION_ASSESSMENT_HASH_MISMATCH",
+                    "The selected evidence assessment hash does not match.",
+                    409,
+                )
             assessment_payload = {
-                "dimensions": latest_assessment.dimensions,
-                "verified_level": latest_assessment.verified_level,
-                "coverage": latest_assessment.coverage,
-                "assessment_hash": latest_assessment.assessment_hash,
-                "assessment_id": str(latest_assessment.id),
+                "dimensions": selected_assessment.dimensions,
+                "verified_level": selected_assessment.verified_level,
+                "coverage": selected_assessment.coverage,
+                "assessment_hash": selected_assessment.assessment_hash,
+                "assessment_id": str(selected_assessment.id),
             }
+        else:
+            latest_assessment = await session.scalar(
+                select(EvaluationEvidenceAssessment)
+                .where(
+                    EvaluationEvidenceAssessment.workspace_id == workspace_id,
+                    EvaluationEvidenceAssessment.experiment_run_id == run_id,
+                )
+                .order_by(EvaluationEvidenceAssessment.revision.desc())
+                .limit(1)
+            )
+            if latest_assessment is not None:
+                assessment_payload = {
+                    "dimensions": latest_assessment.dimensions,
+                    "verified_level": latest_assessment.verified_level,
+                    "coverage": latest_assessment.coverage,
+                    "assessment_hash": latest_assessment.assessment_hash,
+                    "assessment_id": str(latest_assessment.id),
+                }
         status, rule_results, reasons = self._evaluate(
             comparison,
             policy.policy_json,
@@ -617,6 +648,25 @@ class EvaluationReleaseGateService:
             per_variant = snapshot.get("per_variant") or {}
             baseline = per_variant.get(str(comparison.baseline_variant_id)) or {}
             candidate = per_variant.get(str(comparison.candidate_variant_id)) or {}
+            # Only execution-only frozen metrics may be reused from the old comparison.
+            # Any scoring-version-dependent metric that this ScoringRun did not recompute
+            # is intentionally omitted so the rule becomes INCONCLUSIVE instead of mixing
+            # old and new scores.
+            execution_frozen = {
+                "execution_success_rate",
+                "execution_coverage",
+                "failed_case_count",
+                "case_count",
+                "latency_ms",
+                "total_cost_amount",
+                "cost_per_case",
+                "safety_fail_count",
+            }
+            metrics_override = {
+                name: value
+                for name, value in (comparison.metrics or {}).items()
+                if name in execution_frozen
+            }
             if (
                 baseline.get("task_success_rate") is not None
                 and candidate.get("task_success_rate") is not None
@@ -633,11 +683,8 @@ class EvaluationReleaseGateService:
                         "value": float(candidate["task_success_rate"]),
                     },
                 }
-                metrics_override = {
-                    **(comparison.metrics or {}),
-                    "task_success": scored_metric,
-                    "profile_task_success_rate": scored_metric,
-                }
+                metrics_override["task_success"] = scored_metric
+                metrics_override["profile_task_success_rate"] = scored_metric
         decision = await self.create_decision(
             session,
             context=context,

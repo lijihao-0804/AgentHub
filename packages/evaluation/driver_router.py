@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -124,8 +125,16 @@ class EvaluationDriverRouter:
             and "scenario" in item.input
             and self.scenario_driver is not None
         ):
+            if "case_identity" in inspect.signature(self.scenario_driver.prepare).parameters:
+                return await self.scenario_driver.prepare(
+                    run=run, variant=variant, item=item, case_identity=case_identity
+                )
             return await self.scenario_driver.prepare(run=run, variant=variant, item=item)
         if item.category != INTERACTIVE_CATEGORY:
+            if "case_identity" in inspect.signature(self.runtime_driver.prepare).parameters:
+                return await self.runtime_driver.prepare(
+                    run=run, variant=variant, item=item, case_identity=case_identity
+                )
             return await self.runtime_driver.prepare(run=run, variant=variant, item=item)
 
         require_interactive_sandbox(

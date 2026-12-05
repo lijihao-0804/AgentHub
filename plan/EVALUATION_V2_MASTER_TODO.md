@@ -12,14 +12,19 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 >
 > **Final closure (from `c20c981`) is implemented:** FINAL-01..20 fixed with failure-first tests;
 > human Judge calibration and the other DEFER items remain deferred by product decision (not blocking).
-> A fresh full CI is required for the final closure head before the release report is final.
+> Frozen baseline CI **47525070965 @ `e49fd0b`** is fully green (backend 12m53s, frontend 40s).
+>
+> **Post-review R-01..06 fixes (from `e49fd0b`) are implemented:** public API no longer accepts a
+> legacy mode; worker lease/case identity is propagated into bindings; approval facts, multi-KB gold
+> and scorer projections use real Runtime observations; REGATE refuses to mix new and old scoring and
+> uses the explicitly selected Assessment. A fresh CI run is required for the post-review head.
 
 ## Phase status
 
 | Phase | Scope | Status | Deps | Evidence / notes |
 |---|---|---|---|---|
 | V2-0 | Baseline (design, ADRs 013–020, metric dictionary, golden, freeze) | **DONE** | — | main `886333a`; CI 47342200100 green |
-| V2-0.1 | Legacy closure CLOSE-01..06 / PLAN-01..03 | **DONE** (bounded) | V2-0 | CLOSE-01/02/03 + PLAN done; CLOSE-04 chain tests still being added in integration closure |
+| V2-0.1 | Legacy closure CLOSE-01..06 / PLAN-01..03 | **DONE** (bounded) | V2-0 | CLOSE-01/02/03/04 + PLAN done; close chain covered by integration closure tests |
 | V2-1 | Safe execution (D01 + D11 basis) | **DONE** | V2-0.1 | PEP/permit/lifecycle; formal Run binding; ActionRuntime real sandbox/credentials; policy-bound fail-closed with legacy compatibility (`df0b80d`/`7301b9f` CI green) |
 | V2-2 | Trusted evidence (D02) | **DONE** | V2-1 | Per-trial roles/coverage + auto-collection (MODEL_ATTEMPT/TOOL_DISPATCH/APPROVAL_FACT/BUSINESS_ASSERTION/KNOWLEDGE_FACT) + runner auto-assessment + gate require_verified |
 | V2-3 | Composite scoring (D03+D04+D07) | **DONE** | V2-1, V2-2 | Profile-driven PROFILE MetricResult persisted and consumed by comparison/gate; LEGACY unchanged. UI remains under V2-6 |
@@ -82,6 +87,17 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 Deferred (not blocking): DEFER-01 human double-blind labeling; DEFER-02 Judge promotion; DEFER-03 full
 production online loop; DEFER-04 external benchmark datasets; DEFER-05 LIVE writes; DEFER-06 advanced
 cost governance; DEFER-07 MOCK/REPLAY execution modes; DEFER-08 more complex environment adapters.
+
+## Post-review R-01..06 (from `e49fd0b`)
+
+| Task | Status | Evidence |
+|---|---|---|
+| R-01 public API cannot opt into legacy | **DONE** | `legacy_runtime_semantics` removed from create schema/route; internal service path only; schema rejection test |
+| R-02 fencing / sandbox / trial identity | **DONE** | `lease_fence` + `case_result_id` propagated into AgentRuntime and Scenario bindings; MCP connection config loaded server-side; BusinessAssertion carries case id; tool HTTP E2E asserts binding fence/case id |
+| R-03 approval fact mapping | **DONE** | reads `approval_facts`; accuracy pairs expected/actual decisions; unauthorized/duplicate/postcondition only from explicit business facts; missing => NOT_AVAILABLE |
+| R-04 multi-KB semantics | **DONE** | per-KB gold ownership + own top-K; no ownership => union only; per-variant records; runtime evidence from actual context |
+| R-05 scorer real projection | **DONE** | NORMALIZED v2 hash version aligned; NUMERIC/FACT_VERIFICATION projected by runtime; TOOL_CONTRACT reads `steps`/arguments_hashes/tool_results |
+| R-06 REGATE isolation | **DONE** | only recomputed scores + execution-frozen metrics reused; uncomputed scoring metrics => INCONCLUSIVE; explicit verified Assessment used and frozen |
 
 ## CI batching (user decision)
 

@@ -22,9 +22,13 @@ from packages.agent_runtime.models import AgentTool, Tool, ToolRevision
 from packages.agent_runtime.publish import AgentPublishService
 from packages.control_plane.models import OrganizationMembership, User
 from packages.control_plane.rbac import ORGANIZATION_ADMIN_PERMISSIONS
+from packages.control_plane.services import TenantService
 from packages.core.auth.security import issue_access_token
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
+from packages.core.execution_context.models import PrincipalContext
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
+from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.models import EvaluationExperimentCaseResult, EvaluationExperimentRun
 from packages.model_gateway.credentials import (
     ProviderCredentialCipher,
@@ -237,32 +241,50 @@ class ApiEvaluation:
             },
             expected=201,
         )
-        experiment = await self.post(
-            "/experiments",
-            {
-                "name": "AE6b integration " + uuid4().hex,
-                "dataset_version_id": version["id"],
-                "split": "DEV",
-                "purpose": "DEVELOPMENT",
-                "repetitions": repetitions,
-                "evidence_level": "DETERMINISTIC_CONFORMANCE",
-                "legacy_runtime_semantics": True,
-            },
-            expected=201,
-        )
-        await self.post(
-            f"/experiments/{experiment['id']}/variants",
-            {
-                "label": "controlled-runtime",
-                "agent_version_id": str(self.agent.agent_version_id),
-                "pricing_snapshot_id": pricing["id"],
-                "ordinal": 0,
-            },
-            expected=201,
-        )
-        frozen = await self.post(f"/experiments/{experiment['id']}/finalize")
-        assert frozen["evidence_level"] == "DETERMINISTIC_CONFORMANCE", frozen
-        return frozen
+        async with self.factory() as session:
+            principal = PrincipalContext(
+                request_id=f"ae6b:{uuid4()}",
+                trace_id=f"ae6b:{uuid4()}",
+                user_id=str(self.agent.owner_id),
+            )
+            context = (
+                await TenantService().get_workspace_access(
+                    session,
+                    principal=principal,
+                    workspace_id=self.agent.workspace_id,
+                )
+            ).context
+            service = ExperimentService(StaticBuildIdentityProvider("d" * 40))
+            experiment = await service.create_experiment(
+                session,
+                context=context,
+                name="AE6b integration " + uuid4().hex,
+                description=None,
+                dataset_version_id=UUID(str(version["id"])),
+                split="DEV",
+                purpose="DEVELOPMENT",
+                repetitions=repetitions,
+                evidence_level="DETERMINISTIC_CONFORMANCE",
+                budget_policy={"holdout_max_exposures": 10},
+                legacy_mode=True,
+            )
+            await service.add_variant(
+                session,
+                context=context,
+                experiment_id=experiment.id,
+                label="controlled-runtime",
+                agent_version_id=self.agent.agent_version_id,
+                pricing_snapshot_id=UUID(str(pricing["id"])),
+                ordinal=0,
+            )
+            frozen = await service.finalize_experiment(
+                session, context=context, experiment_id=experiment.id
+            )
+        return {
+            "id": str(frozen.id),
+            "dataset_id": str(version.get("dataset_id") or experiment.dataset_version_id),
+            "evidence_level": frozen.evidence_level,
+        }
 
     async def start(self, experiment_id):
         run = await self.post(f"/experiments/{experiment_id}/runs", expected=201)

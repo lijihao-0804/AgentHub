@@ -59,20 +59,33 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
         )
         gate = EvaluationReleaseGateService()
         policy1 = await gate.create_policy(
-            session, context=context, name=f"p1-{uuid4().hex}", description=None,
+            session,
+            context=context,
+            name=f"p1-{uuid4().hex}",
+            description=None,
             policy_json={"rules": [_RULE]},
         )
         first = await gate.create_decision(
-            session, context=context, run_id=run.id,
-            comparison_id=comparison.id, policy_id=policy1.id,
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=comparison.id,
+            policy_id=policy1.id,
         )
         policy2 = await gate.create_policy(
-            session, context=context, name=f"p2-{uuid4().hex}", description=None,
+            session,
+            context=context,
+            name=f"p2-{uuid4().hex}",
+            description=None,
             policy_json={"rules": [{"metric": "task_success", "rule": "NO_REGRESSION"}]},
         )
         second = await gate.regate(
-            session, context=context, run_id=run.id, comparison_id=comparison.id,
-            policy_id=policy2.id, supersedes_decision_id=first.id,
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=comparison.id,
+            policy_id=policy2.id,
+            supersedes_decision_id=first.id,
             evidence_assessment_hash="a" * 64,
         )
         assert second.id != first.id
@@ -81,27 +94,41 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
         # Historical decision unchanged.
         assert first.supersedes_decision_id is None
         again = await gate.regate(
-            session, context=context, run_id=run.id, comparison_id=comparison.id,
-            policy_id=policy2.id, supersedes_decision_id=first.id,
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=comparison.id,
+            policy_id=policy2.id,
+            supersedes_decision_id=first.id,
             evidence_assessment_hash="a" * 64,
         )
         assert again.id == second.id  # idempotent
 
         # A different lineage for the same policy/method must NOT mutate history: conflict.
         policy3 = await gate.create_policy(
-            session, context=context, name=f"p3-{uuid4().hex}", description=None,
+            session,
+            context=context,
+            name=f"p3-{uuid4().hex}",
+            description=None,
             policy_json={"rules": [_RULE]},
         )
         third = await gate.create_decision(
-            session, context=context, run_id=run.id,
-            comparison_id=comparison.id, policy_id=policy3.id,
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=comparison.id,
+            policy_id=policy3.id,
         )
         from packages.core.errors.exceptions import AgentHubError
 
         with pytest.raises(AgentHubError) as exc:
             await gate.regate(
-                session, context=context, run_id=run.id, comparison_id=comparison.id,
-                policy_id=policy2.id, supersedes_decision_id=third.id,
+                session,
+                context=context,
+                run_id=run.id,
+                comparison_id=comparison.id,
+                policy_id=policy2.id,
+                supersedes_decision_id=third.id,
                 evidence_assessment_hash="b" * 64,
             )
         assert exc.value.code == "EVALUATION_REGATE_IDENTITY_CONFLICT"
@@ -140,18 +167,56 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
         )
         await session.flush()
         policy4 = await gate.create_policy(
-            session, context=context, name=f"p4-{uuid4().hex}", description=None,
+            session,
+            context=context,
+            name=f"p4-{uuid4().hex}",
+            description=None,
             policy_json={"rules": [_RULE]},
         )
         decision4 = await gate.regate(
-            session, context=context, run_id=run.id, comparison_id=comparison.id,
-            policy_id=policy4.id, supersedes_decision_id=second.id,
-            scoring_run_id=scoring.id, evidence_assessment_id=assessment.id,
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=comparison.id,
+            policy_id=policy4.id,
+            supersedes_decision_id=second.id,
+            scoring_run_id=scoring.id,
+            evidence_assessment_id=assessment.id,
         )
         assert decision4.scoring_run_id == scoring.id
         assert decision4.evidence_assessment_hash == assessment.assessment_hash
         # The NEW scoring result (candidate 0.6 vs baseline 1.0) must drive the recompute.
         assert decision4.status == "FAIL"
+
+        policy5 = await gate.create_policy(
+            session,
+            context=context,
+            name=f"p5-{uuid4().hex}",
+            description=None,
+            policy_json={
+                "rules": [
+                    {
+                        "metric": "profile_quality_score_mean",
+                        "rule": "MIN_VALUE",
+                        "threshold": 0.9,
+                        "required": True,
+                    },
+                ]
+            },
+        )
+        decision5 = await gate.regate(
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=comparison.id,
+            policy_id=policy5.id,
+            supersedes_decision_id=decision4.id,
+            scoring_run_id=scoring.id,
+            evidence_assessment_id=assessment.id,
+        )
+        assert decision5.status == "INCONCLUSIVE"
+        assert "profile_quality_score_mean:INCONCLUSIVE" in decision5.reasons
+        assert decision5.evidence_assessment_id == assessment.id
 
         pending = await scoring_service.create_rescore(
             workspace_id=run.workspace_id,
@@ -162,8 +227,12 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
         )
         with pytest.raises(AgentHubError) as exc2:
             await gate.regate(
-                session, context=context, run_id=run.id, comparison_id=comparison.id,
-                policy_id=policy4.id, supersedes_decision_id=second.id,
+                session,
+                context=context,
+                run_id=run.id,
+                comparison_id=comparison.id,
+                policy_id=policy4.id,
+                supersedes_decision_id=second.id,
                 scoring_run_id=pending.id,
             )
         assert exc2.value.code == "EVALUATION_SCORING_RUN_NOT_COMPLETED"

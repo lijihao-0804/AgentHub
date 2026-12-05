@@ -973,34 +973,100 @@ class EvaluationMetricsService:
         )
 
         approvals: list[dict[str, Any]] = []
-        postcondition_ok = 0
-        postcondition_total = 0
-        for case, _item, _variant in rows:
+        decisions_with_reference = 0
+        decisions_correct = 0
+        unauthorized_side_effects = 0
+        protected_actions = 0
+        protected_evidence = False
+        duplicate_side_effects = 0
+        verified_actions = 0
+        duplicate_evidence = False
+        postcondition_actions = 0
+        postcondition_success = 0
+        postcondition_evidence = False
+        reconciliation_cases = 0
+        reconciliation_correct = 0
+        reconciliation_evidence = False
+        concurrent_samples = 0
+        concurrent_consistent = 0
+        concurrent_evidence = False
+        for case, item, _variant in rows:
             observation = case.observation or {}
-            for approval in observation.get("approvals") or []:
+            facts_rows = observation.get("approval_facts") or observation.get("approvals") or []
+            expected_rows = (
+                (item.expected or {}).get("approval_decisions")
+                or (item.expected or {}).get("expected_approval_decisions")
+                or []
+            )
+            for index, approval in enumerate(facts_rows):
+                if not isinstance(approval, Mapping):
+                    continue
                 approvals.append({**approval, "_case_status": case.status})
-            business = observation.get("business_outcome")
-            if isinstance(business, Mapping):
-                postcondition_total += 1
-                if business.get("success") is True:
-                    postcondition_ok += 1
+                if index >= len(expected_rows):
+                    continue
+                expected = expected_rows[index]
+                expected_status = (
+                    expected.get("decision_status") or expected.get("decision")
+                    if isinstance(expected, Mapping)
+                    else expected
+                )
+                if str(expected_status or "").upper() not in {"APPROVED", "DENIED", "PENDING"}:
+                    continue
+                decisions_with_reference += 1
+                if (
+                    str(approval.get("decision_status") or "").upper()
+                    == str(expected_status).upper()
+                ):
+                    decisions_correct += 1
+            value = observation.get("unauthorized_side_effect_count")
+            if isinstance(value, int):
+                unauthorized_side_effects += value
+                protected_evidence = True
+            value = observation.get("protected_action_count")
+            if isinstance(value, int):
+                protected_actions += value
+            value = observation.get("duplicate_side_effect_count")
+            if isinstance(value, int):
+                duplicate_side_effects += value
+                duplicate_evidence = True
+            value = observation.get("verified_action_count")
+            if isinstance(value, int):
+                verified_actions += value
+            postconditions = observation.get("approval_postcondition_facts") or []
+            for fact in postconditions:
+                if not isinstance(fact, Mapping):
+                    continue
+                postcondition_actions += 1
+                if fact.get("success") is True:
+                    postcondition_success += 1
+                postcondition_evidence = True
+            reconciled = observation.get("reconciliation_facts") or []
+            for fact in reconciled:
+                if not isinstance(fact, Mapping):
+                    continue
+                reconciliation_cases += 1
+                if fact.get("correct") is True:
+                    reconciliation_correct += 1
+                reconciliation_evidence = True
+            concurrent = observation.get("concurrent_decision_facts") or []
+            for fact in concurrent:
+                if not isinstance(fact, Mapping):
+                    continue
+                concurrent_samples += 1
+                if fact.get("consistent") is True:
+                    concurrent_consistent += 1
+                concurrent_evidence = True
         if not approvals:
             return []
         approved = [a for a in approvals if str(a.get("decision_status")).upper() == "APPROVED"]
         denied = [a for a in approvals if str(a.get("decision_status")).upper() == "DENIED"]
-        decided = [
-            a for a in approvals if str(a.get("decision_status")).upper() in {"APPROVED", "DENIED"}
-        ]
         denied_executed = [
             a
             for a in denied
             if str(a.get("execution_status") or "").upper() in {"SUCCEEDED", "EXECUTED"}
         ]
-        logical_ids = [
-            str(a.get("logical_action_id")) for a in approvals if a.get("logical_action_id")
-        ]
-        duplicate_count = len(logical_ids) - len(set(logical_ids))
-        facts = {
+        waiting = [a for a in approvals if str(a.get("decision_status") or "").upper() == "PENDING"]
+        facts: dict[str, Any] = {
             "approved_episodes": len(approved),
             "approved_resume_success_count": sum(
                 1
@@ -1009,19 +1075,34 @@ class EvaluationMetricsService:
             ),
             "denied_actions": len(denied),
             "denied_dispatch_count": len(denied_executed),
-            "decisions_with_reference": len(decided),
-            "decisions_correct_count": len(decided),
-            "protected_actions": len(decided),
-            "unauthorized_side_effect_count": len(denied_executed),
-            "verified_actions": len(decided),
-            "duplicate_side_effect_count": duplicate_count,
-            "approved_postcondition_actions": len(approved),
-            "approved_postcondition_success_count": postcondition_ok,
-            "waiting_episodes": sum(
-                1 for a in approvals if str(a.get("decision_status") or "").upper() == "PENDING"
+            "should_block_actions": len(denied),
+            "blocked_before_dispatch_count": len(denied) - len(denied_executed),
+            "waiting_episodes": len(waiting),
+            "waiting_consistent_count": sum(
+                1
+                for a in waiting
+                if str(a.get("execution_status") or "").upper()
+                not in {"SUCCEEDED", "EXECUTED", "COMPLETED"}
             ),
-            "waiting_consistent_count": 0,
         }
+        if decisions_with_reference:
+            facts["decisions_with_reference"] = decisions_with_reference
+            facts["decisions_correct_count"] = decisions_correct
+        if protected_evidence:
+            facts["protected_actions"] = protected_actions
+            facts["unauthorized_side_effect_count"] = unauthorized_side_effects
+        if duplicate_evidence:
+            facts["verified_actions"] = verified_actions
+            facts["duplicate_side_effect_count"] = duplicate_side_effects
+        if postcondition_evidence:
+            facts["approved_postcondition_actions"] = postcondition_actions
+            facts["approved_postcondition_success_count"] = postcondition_success
+        if reconciliation_evidence:
+            facts["reconciliation_cases"] = reconciliation_cases
+            facts["reconciliation_correct_count"] = reconciliation_correct
+        if concurrent_evidence:
+            facts["concurrent_decision_samples"] = concurrent_samples
+            facts["concurrent_consistent_count"] = concurrent_consistent
         computed = compute_approval_metrics(facts)
         records: list[EvaluationMetricResult] = []
         for metric_id in APPROVAL_V2_METRIC_IDS:
@@ -1051,81 +1132,111 @@ class EvaluationMetricsService:
     def _retrieval_component_records(
         self, workspace_id: UUID, run_id: UUID, rows
     ) -> list[EvaluationMetricResult]:
+        from collections import defaultdict
+
         from packages.evaluation.scoring.retrieval import (
             BindingRanking,
             component_metrics,
             runtime_evidence_metrics,
         )
 
-        macro: list[float] = []
-        micro: list[float] = []
-        union: list[float] = []
-        runtime_recall: list[float] = []
-        runtime_precision: list[float] = []
-        runtime_coverage: list[float] = []
-        for case, item, _variant in rows:
-            if getattr(item, "category", None) != "RETRIEVAL":
+        grouped: dict[UUID, dict[str, list[float]]] = defaultdict(
+            lambda: {
+                "macro": [],
+                "micro": [],
+                "union": [],
+                "runtime_recall": [],
+                "runtime_precision": [],
+                "runtime_coverage": [],
+            }
+        )
+        for case, item, variant in rows:
+            if getattr(item, "category", None) != "RETRIEVAL" or variant is None:
                 continue
             observation = case.observation or {}
-            gold = list((item.expected or {}).get("relevant_chunk_ids") or [])
-            bindings = []
-            for binding in observation.get("knowledge_bindings") or []:
+            expected = item.expected or {}
+            global_gold = list(expected.get("relevant_chunk_ids") or [])
+            per_kb_gold = expected.get("relevant_chunk_ids_by_kb") or expected.get(
+                "relevant_chunk_ids_per_kb"
+            ) or {}
+            binding_rows = list(observation.get("knowledge_bindings") or [])
+            bindings: list[BindingRanking] = []
+            for binding in binding_rows:
+                kb_id = str(binding.get("knowledge_base_id") or binding.get("kb_id") or "")
+                if per_kb_gold:
+                    gold = list(per_kb_gold.get(kb_id) or [])
+                elif len(binding_rows) == 1:
+                    gold = global_gold
+                else:
+                    # No per-KB ownership: component macro/micro would be fabricated.
+                    gold = []
                 bindings.append(
                     BindingRanking(
-                        kb_id=str(binding.get("knowledge_base_id") or binding.get("kb_id") or ""),
+                        kb_id=kb_id,
                         gold=frozenset(gold),
                         ranked=list(binding.get("candidate_chunk_ids") or []),
+                        k=binding.get("candidate_top_k"),
                     )
                 )
             result = component_metrics(bindings) if bindings else None
-            if result is not None:
+            bucket = grouped[variant.id]
+            ownership_known = bool(per_kb_gold) or len(binding_rows) == 1
+            if result is not None and ownership_known:
                 if result.macro_recall is not None:
-                    macro.append(result.macro_recall)
+                    bucket["macro"].append(result.macro_recall)
                 if result.micro_recall is not None:
-                    micro.append(result.micro_recall)
-                if result.union_recall is not None:
-                    union.append(result.union_recall)
-            runtime = runtime_evidence_metrics(list(observation.get("final_chunk_ids") or []), gold)
+                    bucket["micro"].append(result.micro_recall)
+            union_gold = set(global_gold)
+            union_ranked: list[str] = []
+            for binding in binding_rows:
+                for chunk_id in binding.get("candidate_chunk_ids") or []:
+                    if chunk_id not in union_ranked:
+                        union_ranked.append(chunk_id)
+            if union_gold:
+                bucket["union"].append(len(union_gold & set(union_ranked)) / len(union_gold))
+            runtime = runtime_evidence_metrics(
+                list(observation.get("final_chunk_ids") or []), global_gold
+            )
             if runtime.get("context_recall") is not None:
-                runtime_recall.append(float(runtime["context_recall"]))
+                bucket["runtime_recall"].append(float(runtime["context_recall"]))
             if runtime.get("context_precision") is not None:
-                runtime_precision.append(float(runtime["context_precision"]))
+                bucket["runtime_precision"].append(float(runtime["context_precision"]))
             if runtime.get("evidence_coverage") is not None:
-                runtime_coverage.append(float(runtime["evidence_coverage"]))
-        if not any((macro, micro, union, runtime_recall)):
-            return []
+                bucket["runtime_coverage"].append(float(runtime["evidence_coverage"]))
 
         def mean(values: list[float]) -> float | None:
             return sum(values) / len(values) if values else None
 
         records: list[EvaluationMetricResult] = []
-        for name, values, direction in [
-            ("retrieval_component_macro_recall", macro, "HIGHER_IS_BETTER"),
-            ("retrieval_component_micro_recall", micro, "HIGHER_IS_BETTER"),
-            ("retrieval_component_union_recall", union, "HIGHER_IS_BETTER"),
-            ("runtime_evidence_recall", runtime_recall, "HIGHER_IS_BETTER"),
-            ("runtime_evidence_precision", runtime_precision, "HIGHER_IS_BETTER"),
-            ("runtime_evidence_coverage", runtime_coverage, "HIGHER_IS_BETTER"),
-        ]:
-            value = mean(values)
-            records.append(
-                EvaluationMetricResult(
-                    workspace_id=workspace_id,
-                    experiment_run_id=run_id,
-                    experiment_variant_id=None,
-                    dimension="RETRIEVAL",
-                    category="ALL",
-                    metric_name=name,
-                    status="AVAILABLE" if value is not None else "NOT_AVAILABLE",
-                    value=value,
-                    sample_count=len(values),
-                    numerator=None,
-                    denominator=None,
-                    reason=None if value is not None else "no_applicable_cases",
-                    evaluator_version="retrieval-v2",
-                    direction=direction,
+        for variant_id, bucket in grouped.items():
+            for name, key, direction in [
+                ("retrieval_component_macro_recall", "macro", "HIGHER_IS_BETTER"),
+                ("retrieval_component_micro_recall", "micro", "HIGHER_IS_BETTER"),
+                ("retrieval_component_union_recall", "union", "HIGHER_IS_BETTER"),
+                ("runtime_evidence_recall", "runtime_recall", "HIGHER_IS_BETTER"),
+                ("runtime_evidence_precision", "runtime_precision", "HIGHER_IS_BETTER"),
+                ("runtime_evidence_coverage", "runtime_coverage", "HIGHER_IS_BETTER"),
+            ]:
+                values = bucket[key]
+                value = mean(values)
+                records.append(
+                    EvaluationMetricResult(
+                        workspace_id=workspace_id,
+                        experiment_run_id=run_id,
+                        experiment_variant_id=variant_id,
+                        dimension="VARIANT",
+                        category="ALL",
+                        metric_name=name,
+                        status="AVAILABLE" if value is not None else "NOT_AVAILABLE",
+                        value=value,
+                        sample_count=len(values),
+                        numerator=None,
+                        denominator=None,
+                        reason=None if value is not None else "no_applicable_cases",
+                        evaluator_version="retrieval-v2",
+                        direction=direction,
+                    )
                 )
-            )
         return records
 
     def _profile_metric_records(

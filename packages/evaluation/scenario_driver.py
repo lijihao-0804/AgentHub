@@ -31,6 +31,8 @@ class PreparedScenario:
     run_id: UUID
     workspace_id: str
     spec_hash: str
+    case_result_id: UUID | None = None
+    lease_fence: int | None = None
 
 
 class ScriptedScenarioDriver:
@@ -61,6 +63,8 @@ class ScriptedScenarioDriver:
         case_budget: CaseRunBudget | None = None,
         policy_version_id: UUID | None = None,
         experiment_run_id: UUID | None = None,
+        case_result_id: UUID | None = None,
+        lease_fence: int | None = None,
     ) -> PreparedScenario:
         if (instance_id is None) != (thread_id is None):
             raise ValueError("SCENARIO_STABLE_IDENTITY_INCOMPLETE")
@@ -109,9 +113,23 @@ class ScriptedScenarioDriver:
             ),
         )
         await self.threads.attach_run(context, turn_id=turn.id, run_id=run.id)
-        await self._bind(context, run.id, policy_version_id, experiment_run_id)
+        await self._bind(
+            context,
+            run.id,
+            policy_version_id,
+            experiment_run_id,
+            case_result_id=case_result_id,
+            lease_fence=lease_fence,
+        )
         return PreparedScenario(
-            instance_id, thread.id, turn.id, run.id, context.workspace_id, spec_hash
+            instance_id,
+            thread.id,
+            turn.id,
+            run.id,
+            context.workspace_id,
+            spec_hash,
+            case_result_id=case_result_id,
+            lease_fence=lease_fence,
         )
 
     async def _bind(
@@ -120,6 +138,9 @@ class ScriptedScenarioDriver:
         agent_run_id: UUID,
         policy_version_id: UUID | None,
         experiment_run_id: UUID | None,
+        *,
+        case_result_id: UUID | None = None,
+        lease_fence: int | None = None,
     ) -> None:
         if policy_version_id is None or experiment_run_id is None:
             return
@@ -132,6 +153,8 @@ class ScriptedScenarioDriver:
                 experiment_run_id=experiment_run_id,
                 agent_run_id=agent_run_id,
                 policy_version_id=policy_version_id,
+                case_result_id=case_result_id,
+                lease_fence=lease_fence,
             )
             await session.commit()
 
@@ -241,7 +264,12 @@ class ScriptedScenarioDriver:
                     )
                     await self.threads.attach_run(context, turn_id=turn.id, run_id=prepared.id)
                     await self._bind(
-                        context, prepared.id, policy_version_id, experiment_run_id
+                        context,
+                        prepared.id,
+                        policy_version_id,
+                        experiment_run_id,
+                        case_result_id=handle.case_result_id,
+                        lease_fence=handle.lease_fence,
                     )
                     turn_id, prepared_id = turn.id, prepared.id
                 result = await self.runtime.execute_prepared_run(context, run_id=prepared_id)

@@ -49,6 +49,7 @@ def retrieval_observation(
         **observation_identity("runtime", field_sources),
         "category": "RETRIEVAL",
         "variant_hash": variant_hash,
+        "knowledge_base_id": str(query.knowledge_base_id),
         "snapshot_id": result.trace.snapshot_id,
         "retrieval_strategy": str(query.strategy),
         "candidate_top_k": query.candidate_top_k,

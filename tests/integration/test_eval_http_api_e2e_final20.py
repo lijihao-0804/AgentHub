@@ -299,7 +299,19 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
                 )
             )
         )
+        from packages.evaluation.models import EvaluationExperimentRun
+        from packages.evaluation.policy.models import EvaluationRunBinding
+
+        run_row = await session.get(EvaluationExperimentRun, __import__("uuid").UUID(run_id))
+        binding = await session.scalar(
+            select(EvaluationRunBinding).where(
+                EvaluationRunBinding.experiment_run_id == __import__("uuid").UUID(run_id)
+            )
+        )
     assert dispatches and dispatches[0].payload_safe_json["decision"] == "ALLOW"
+    assert binding is not None
+    assert binding.lease_fence == run_row.lease_generation
+    assert binding.case_result_id is not None
 
 
 async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> None:

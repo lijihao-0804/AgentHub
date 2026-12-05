@@ -146,8 +146,6 @@ class EvaluationExperimentCreateRequest(BaseModel):
     profile_version_id: UUID | None = None
     environment_profile_version_id: UUID | None = None
     budget_policy: dict[str, Any] | None = None
-    # Explicit historical opt-in; new experiments must NOT set this.
-    legacy_runtime_semantics: bool = False
 
 
 class EvaluationExperimentVariantCreateRequest(BaseModel):

@@ -62,7 +62,10 @@ def _normalized(expected: Mapping[str, Any], observation: Mapping[str, Any], rol
         ok = _norm(want) == _norm(got)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
     if observation.get("normalized_answer_hash") is not None:
-        ok = normalized_answer_hash(str(want)) == str(observation["normalized_answer_hash"])
+        version = str(observation.get("normalizer_version") or "answer-normalize-v1")
+        ok = normalized_answer_hash(str(want), version) == str(
+            observation["normalized_answer_hash"]
+        )
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
     return _o(None, role, UNKNOWN)
 

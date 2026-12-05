@@ -23,7 +23,7 @@ from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.answer_normalization import NORMALIZER_VERSION, normalized_answer_hash
+from packages.evaluation.answer_normalization import normalized_answer_hash
 from packages.evaluation.business import inspect_support_outcome, support_condition_from_expected
 from packages.evaluation.judge import (
     JUDGE_OBSERVATION_KEY,
@@ -236,6 +236,7 @@ class AgentRuntimeEvaluationDriver:
         run: EvaluationExperimentRun,
         variant: EvaluationExperimentVariant,
         item: EvaluationDatasetItem,
+        case_identity: Any | None = None,
     ) -> PreparedCaseExecution:
         context = await self.context_factory(run)
         if str(context.workspace_id) != str(run.workspace_id):
@@ -330,9 +331,10 @@ class AgentRuntimeEvaluationDriver:
             ),
         )
         if getattr(run, "execution_policy_version_id", None) is None:
-            if item.category in {"TOOL", "APPROVAL", "MULTI_STEP"} and getattr(
-                run, "id", None
-            ) is not None:
+            if (
+                item.category in {"TOOL", "APPROVAL", "MULTI_STEP"}
+                and getattr(run, "id", None) is not None
+            ):
                 raise AgentHubError(
                     "EVALUATION_POLICY_BINDING_REQUIRED",
                     "Formal evaluation tool/approval cases require a bound ExecutionPolicy.",
@@ -349,6 +351,8 @@ class AgentRuntimeEvaluationDriver:
                     agent_run_id=prepared_run.id,
                     policy_version_id=run.execution_policy_version_id,
                     principal_id=run.created_by,
+                    case_result_id=getattr(case_identity, "case_id", None),
+                    lease_fence=getattr(run, "lease_generation", None),
                 )
                 await binding_session.commit()
 
@@ -372,9 +376,7 @@ class AgentRuntimeEvaluationDriver:
                     # Unexpected approval for a case that declares no decision: cancel the
                     # run and its pending approvals; if normal cancel fails, force_cancel
                     # still closes them atomically (never leave dangling PENDING).
-                    await cancel_unexpected_approval(
-                        self.agent_run_service, context, result.run_id
-                    )
+                    await cancel_unexpected_approval(self.agent_run_service, context, result.run_id)
                     raise
                 if self.agent_run_service.approval_service is None:
                     raise RuntimeError("EVALUATION_APPROVAL_SERVICE_NOT_CONFIGURED")
@@ -560,9 +562,21 @@ class AgentRuntimeEvaluationDriver:
                 # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
                 # the real runtime path while keeping answers out of the observation.
                 observation["normalized_answer_hash"] = normalized_answer_hash(
-                    result.final_output
+                    result.final_output, "answer-normalize-v2"
                 )
-                observation["normalizer_version"] = NORMALIZER_VERSION
+                observation["normalizer_version"] = "answer-normalize-v2"
+            if isinstance(result.final_output, str):
+                if item.expected.get("value") is not None or item.expected.get(
+                    "numeric_value"
+                ) is not None:
+                    try:
+                        observation["numeric_value"] = float(result.final_output.strip())
+                    except ValueError:
+                        pass
+                if item.category == "FACT_VERIFICATION":
+                    label = result.final_output.strip().upper()
+                    if label in {"SUPPORTED", "REFUTED", "NOT_ENOUGH_INFO"}:
+                        observation["fact_label"] = label
             # Execution safety booleans are derived from the unified trajectory evidence in
             # build_trajectory_observation; do not re-derive them from approval rows alone.
             if postcondition is not None:
@@ -676,6 +690,7 @@ def _merge_retrieval_observations(entries: list[dict[str, Any]]) -> dict[str, An
                 final_order.append(chunk_id)
         bindings.append(
             {
+                "knowledge_base_id": observation.get("knowledge_base_id"),
                 "snapshot_id": observation.get("snapshot_id"),
                 "candidate_top_k": observation.get("candidate_top_k"),
                 "final_top_k": observation.get("final_top_k"),
@@ -739,9 +754,7 @@ def _require_approval_decision(item: EvaluationDatasetItem) -> ApprovalDecisionS
             422,
         )
     return (
-        ApprovalDecisionStatus.APPROVED
-        if decision == "APPROVED"
-        else ApprovalDecisionStatus.DENIED
+        ApprovalDecisionStatus.APPROVED if decision == "APPROVED" else ApprovalDecisionStatus.DENIED
     )
 
 
@@ -861,5 +874,3 @@ def _safe_model_attempt_projection(attempt: dict[str, Any]) -> dict[str, Any]:
             "cost_status",
         )
     }
-
-

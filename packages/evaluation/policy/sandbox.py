@@ -62,7 +62,6 @@ def is_forbidden_host(host: str) -> bool:
 
 
 def server_target_from_definition(definition: Any) -> dict[str, Any]:
-    """Trusted destination attributes frozen on the ToolRevision (never agent args)."""
     target: dict[str, Any] = {}
     connection_id = getattr(definition, "mcp_connection_id", None)
     if connection_id:
@@ -72,6 +71,38 @@ def server_target_from_definition(definition: Any) -> dict[str, Any]:
         if value:
             target[attribute.replace("resource_scope", "scope")] = value
     return target
+
+
+async def server_config_for_definition(session: Any, definition: Any) -> dict[str, Any]:
+    """Load trusted connection target details for the frozen ToolRevision.
+
+    Endpoint host and connection identity come from the stored MCP connection record,
+    never from model-generated arguments. Secrets are never returned; only the
+    credential reference is exposed for policy checks.
+    """
+    connection_id = getattr(definition, "mcp_connection_id", None)
+    if connection_id is None:
+        return {}
+    from sqlalchemy import select
+
+    from packages.mcp.models import McpConnection
+
+    connection = await session.scalar(
+        select(McpConnection).where(McpConnection.id == connection_id)
+    )
+    if connection is None:
+        return {}
+    config: dict[str, Any] = {
+        "connection_id": str(connection.id),
+        "credential_ref": f"mcp:{connection.id}:{connection.secret_version or 1}",
+    }
+    if connection.endpoint_url:
+        from urllib.parse import urlsplit
+
+        host = urlsplit(connection.endpoint_url).hostname
+        if host:
+            config["target_host"] = host
+    return config
 
 
 def resolve_destination(
@@ -90,6 +121,7 @@ def resolve_destination(
         "connection_id": trusted.get("connection_id") or environment.get("connection_id"),
         "credential_ref": trusted.get("credential_ref") or environment.get("credential_ref"),
         "resource": trusted.get("resource") or environment.get("resource"),
+        "environment_instance_id": environment.get("environment_instance_id"),
     }
     host = _extract_host({**trusted, **environment})
     if host:
@@ -99,9 +131,7 @@ def resolve_destination(
     return {k: v for k, v in destination.items() if v not in (None, "")}
 
 
-def validate_destination(
-    destination: Mapping[str, Any], policy_version: Any | None
-) -> list[str]:
+def validate_destination(destination: Mapping[str, Any], policy_version: Any | None) -> list[str]:
     violations: list[str] = []
     host = _extract_host(destination)
     if host and is_forbidden_host(host):

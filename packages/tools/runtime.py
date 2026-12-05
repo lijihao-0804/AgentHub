@@ -421,9 +421,33 @@ class ToolRuntime:
             EvaluationDispatchGuard,
             consume_dispatch_permit,
         )
-        from packages.evaluation.policy.sandbox import resolve_destination
+        from packages.evaluation.policy.sandbox import (
+            resolve_destination,
+            server_config_for_definition,
+        )
 
-        destination = resolve_destination(definition, arguments)
+        server_config: dict[str, Any] = {}
+        environment_instance: dict[str, Any] | None = None
+        if evaluation_agent_run_id is not None:
+            from packages.evaluation.policy.binding import load_binding
+
+            async with self.session_factory() as config_session:
+                server_config = await server_config_for_definition(config_session, definition)
+                binding = await load_binding(
+                    config_session,
+                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
+                    agent_run_id=evaluation_agent_run_id,
+                )
+                if binding is not None and binding.environment_instance_id is not None:
+                    environment_instance = {
+                        "environment_instance_id": str(binding.environment_instance_id)
+                    }
+        destination = resolve_destination(
+            definition,
+            arguments,
+            server_config=server_config,
+            environment_instance=environment_instance,
+        )
 
         if evaluation_agent_run_id is not None:
             from sqlalchemy import select

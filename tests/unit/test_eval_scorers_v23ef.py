@@ -81,3 +81,38 @@ def test_trajectory_constraint_returns_trajectory_metrics() -> None:
     )
     assert result["tool_trajectory_required_coverage"].value == 1
     assert result["task_success"].value == 1
+
+
+def test_tool_contract_reads_real_trajectory_fields() -> None:
+    from packages.core.canonical.json_hash import canonical_json_hash
+
+    observation = {
+        "steps": [
+            {
+                "tool_identities": ["calculator"],
+                "arguments_hashes": [canonical_json_hash({"x": 1})],
+                "tool_results": [{"status": "SUCCEEDED"}],
+            }
+        ]
+    }
+    result = tool_contract({"tool_identity": "calculator", "arguments": {"x": 1}}, observation)
+    assert all(result.values())
+
+
+def test_fact_verification_and_numeric_use_projected_values() -> None:
+    from types import SimpleNamespace
+
+    from packages.evaluation.scoring.case_profile import evaluate_profile_case
+
+    fact = evaluate_profile_case(
+        SimpleNamespace(category="FACT_VERIFICATION", expected={"label": "SUPPORTED"}),
+        {"fact_label": "SUPPORTED"},
+        {"scorers": [{"id": "f", "type": "FACT_VERIFICATION", "role": "REQUIRED"}]},
+    )
+    assert fact.status == "PASS"
+    numeric = evaluate_profile_case(
+        SimpleNamespace(category="KNOWLEDGE_QA", expected={"value": 5}),
+        {"numeric_value": 5.0},
+        {"scorers": [{"id": "n", "type": "NUMERIC_TOLERANCE", "role": "REQUIRED"}]},
+    )
+    assert numeric.status == "PASS"

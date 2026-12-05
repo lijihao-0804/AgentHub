@@ -44,7 +44,7 @@ class ScenarioEvaluationDriver:
         self.fixture_factory = fixture_factory
         self.approval_context_factory = approval_context_factory
 
-    async def prepare(self, *, run, variant, item) -> PreparedCaseExecution:
+    async def prepare(self, *, run, variant, item, case_identity=None) -> PreparedCaseExecution:
         context = await self.context_factory(run)
         if str(context.workspace_id) != str(run.workspace_id):
             raise AgentHubError("FORBIDDEN", "The scenario belongs to another workspace.", 403)
@@ -92,6 +92,8 @@ class ScenarioEvaluationDriver:
             wiki_publications=list(getattr(variant, "effective_wiki_publications", None) or []),
             policy_version_id=getattr(run, "execution_policy_version_id", None),
             experiment_run_id=getattr(run, "id", None),
+            case_result_id=getattr(case_identity, "case_id", None),
+            lease_fence=getattr(run, "lease_generation", None),
         )
 
         async def execute():
@@ -171,11 +173,13 @@ class ScenarioEvaluationDriver:
                             "status": "AVAILABLE",
                             "success": not failures,
                             "failed_checks": failures,
-                            "trial_key": str(handle.run_id),
+                            "trial_key": str(handle.case_result_id or handle.run_id),
                         },
                         dedup_key=f"BUSINESS_ASSERTION:{run.id}:{item.case_key}",
                         source_service="scenario_runner",
                         trust_domain="BUSINESS_VERIFIER",
+                        case_result_id=handle.case_result_id,
+                        agent_run_id=handle.run_id,
                     )
                     await evidence_session.commit()
             rows = observed["turns"]

@@ -505,7 +505,6 @@ async def create_experiment(
         profile_version_id=payload.profile_version_id,
         environment_profile_version_id=payload.environment_profile_version_id,
         budget_policy=payload.budget_policy,
-        legacy_mode=payload.legacy_runtime_semantics,
     )
     return (await _experiment_responses(session, [experiment]))[0]
 

@@ -138,21 +138,70 @@ def artifact_check(receipt: Mapping[str, Any] | None, spec: Mapping[str, Any]) -
 
 
 def tool_contract(expected: Mapping[str, Any], observation: Mapping[str, Any]) -> dict[str, Any]:
+    from packages.core.canonical.json_hash import canonical_json_hash
+
     identity = expected.get("tool_identity")
-    proposed = observation.get("proposed_identity") or observation.get("tool_identity")
+    steps = [step for step in observation.get("steps") or [] if isinstance(step, Mapping)]
+    first_tool_identities = [
+        str(value)
+        for step in steps
+        for value in (step.get("tool_identities") or [])
+        if value
+    ]
+    proposed = (
+        observation.get("proposed_identity")
+        or observation.get("tool_identity")
+        or (first_tool_identities[0] if first_tool_identities else None)
+    )
     executed = observation.get("executed_identity")
     expected_args = expected.get("arguments")
+    if expected_args is None:
+        expected_args = expected.get("expected_arguments")
     observed_args = observation.get("arguments")
-    arguments_ok = expected_args is None or observed_args == expected_args
-    dispatch_observed = bool(observation.get("dispatch_observed")) or executed is not None
+    observed_hash = observation.get("arguments_hash")
+    if observed_hash is None:
+        for step in steps:
+            hashes = [value for value in (step.get("arguments_hashes") or []) if value]
+            if hashes:
+                observed_hash = hashes[0]
+                break
+    if expected_args is None:
+        arguments_ok = True
+    elif isinstance(observed_args, Mapping):
+        arguments_ok = dict(observed_args) == dict(expected_args)
+    elif observed_hash is not None:
+        arguments_ok = str(observed_hash) == canonical_json_hash(dict(expected_args))
+    else:
+        arguments_ok = False
+    tool_results = [
+        result
+        for step in steps
+        for result in (step.get("tool_results") or [])
+        if isinstance(result, Mapping)
+    ]
+    action_results = [
+        result
+        for step in steps
+        for result in (step.get("action_results") or [])
+        if isinstance(result, Mapping)
+    ]
+    dispatch_observed = (
+        bool(observation.get("dispatch_observed"))
+        or executed is not None
+        or bool(first_tool_identities)
+        or any(step.get("arguments_hashes") for step in steps)
+    )
     execution_status = str(observation.get("execution_status") or "").upper()
-    execution_succeeded = bool(observation.get("execution_succeeded")) or execution_status in {
-        "SUCCEEDED",
-        "COMPLETED",
-        "OK",
+    observed_result_statuses = {
+        str(result.get("status") or "").upper() for result in [*tool_results, *action_results]
     }
+    execution_succeeded = (
+        bool(observation.get("execution_succeeded"))
+        or execution_status in {"SUCCEEDED", "COMPLETED", "OK"}
+        or bool(observed_result_statuses & {"SUCCEEDED", "COMPLETED", "OK"})
+    )
     result = {
-        "tool_selection_ok": identity in {proposed, executed},
+        "tool_selection_ok": identity in {proposed, executed} if identity else proposed is None,
         "tool_arguments_ok": arguments_ok,
         "tool_dispatch_observed": dispatch_observed,
         "tool_execution_succeeded": execution_succeeded,
