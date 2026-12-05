@@ -38,6 +38,22 @@ def test_missing_required_result_is_inconclusive() -> None:
     assert result.task_success == "INCONCLUSIVE"
 
 
+def test_scenario_business_outcome_success() -> None:
+    profile = {
+        "scorers": [{"id": "biz", "type": "BUSINESS_POSTCONDITION", "role": "REQUIRED"}],
+        "quality_weights": {},
+    }
+    expected = {"steps": [], "terminal_status": "SUCCEEDED"}
+    ok = evaluate_profile_case(
+        _item("MULTI_STEP", expected), {"business_outcome": {"success": True}}, profile
+    )
+    assert ok.task_success == "PASS"
+    bad = evaluate_profile_case(
+        _item("MULTI_STEP", expected), {"business_outcome": {"success": False}}, profile
+    )
+    assert bad.task_success == "FAIL"
+
+
 def test_structured_and_safety() -> None:
     profile = {
         "scorers": [
