@@ -2196,6 +2196,35 @@ class AgentRunService:
                     safe_metadata=dict(safe_metadata or {}),
                 )
             )
+            if (
+                kind in {"MODEL", "AUXILIARY_MODEL"}
+                and getattr(context, "execution_origin", "API") == "EVALUATION"
+            ):
+                from packages.evaluation.evidence.service import EvidenceService
+                from packages.evaluation.policy.binding import load_binding
+
+                workspace_id = UUID(context.workspace_id)
+                binding = await load_binding(
+                    session, workspace_id=workspace_id, agent_run_id=run_id
+                )
+                if binding is not None:
+                    metadata = dict(safe_metadata or {})
+                    await EvidenceService(session).record_fact(
+                        workspace_id=workspace_id,
+                        experiment_run_id=binding.experiment_run_id,
+                        kind="MODEL_ATTEMPT",
+                        payload_safe_json={
+                            "actor_role": metadata.get("actor_role", "AGENT"),
+                            "inference_origin": metadata.get("inference_origin", "UNKNOWN"),
+                            "status": status,
+                            "trial_key": str(binding.case_result_id or run_id),
+                        },
+                        dedup_key=f"MODEL_ATTEMPT:{run_id}:{sequence_number}:{kind}",
+                        source_service="agent_runtime",
+                        case_result_id=binding.case_result_id,
+                        agent_run_id=run_id,
+                        trust_domain="MODEL_GATEWAY",
+                    )
             await session.commit()
 
     async def _complete_run(
