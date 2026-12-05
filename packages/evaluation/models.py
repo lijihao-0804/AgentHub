@@ -346,6 +346,12 @@ class EvaluationExperiment(Base):
     )
     spec_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     spec_hash: Mapped[str | None] = mapped_column(String(64))
+    execution_policy_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    profile_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    environment_profile_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    budget_policy: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=sql_text("'{}'::jsonb")
+    )
     holdout_exposure_index: Mapped[int | None] = mapped_column(Integer)
     created_by: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -496,6 +502,12 @@ class EvaluationExperimentRun(Base):
     dataset_version_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
     dataset_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     experiment_spec_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    execution_policy_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    profile_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    environment_profile_version_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    budget_policy: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=sql_text("'{}'::jsonb")
+    )
     split: Mapped[str] = mapped_column(String(16), nullable=False)
     purpose: Mapped[str] = mapped_column(String(32), nullable=False)
     repetitions: Mapped[int] = mapped_column(Integer, nullable=False)

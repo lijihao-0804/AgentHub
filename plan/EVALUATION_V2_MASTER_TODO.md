@@ -29,7 +29,7 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 
 | Task | Scope | Status |
 |---|---|---|
-| IC-01 | Formal Evaluation Run binds trusted ExecutionPolicy; no legacy fallback | PARTIAL — PEP fail-closed DONE; Runner binding creation TODO |
+| IC-01 | Formal Evaluation Run binds trusted ExecutionPolicy; no legacy fallback | PARTIAL — PEP fail-closed DONE; experiment/runs freeze policy/profile/env/budget (m0080); driver creates binding + requires policy for TOOL/APPROVAL/MULTI_STEP; formal tool E2E pending |
 | IC-02 | Unified PEP in ActionRuntime/ToolRuntime with single-use permit | PARTIAL — ToolRuntime + graph action path consume permit; ActionRuntime real executor audit TODO |
 | IC-03 | Real sandbox resource/connection/credential/target validation | TODO |
 | IC-04 | Budget concurrency / worker fencing / revocation race | TODO |

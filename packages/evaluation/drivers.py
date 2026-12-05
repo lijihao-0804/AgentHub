@@ -313,6 +313,26 @@ class AgentRuntimeEvaluationDriver:
                 wiki_publications=list(variant.effective_wiki_publications or []),
             ),
         )
+        if run.execution_policy_version_id is None:
+            if item.category in {"TOOL", "APPROVAL", "MULTI_STEP"}:
+                raise AgentHubError(
+                    "EVALUATION_POLICY_BINDING_REQUIRED",
+                    "Formal evaluation tool/approval cases require a bound ExecutionPolicy.",
+                    422,
+                )
+        else:
+            from packages.evaluation.policy.binding import create_or_get_binding
+
+            async with self.agent_run_service.session_factory() as binding_session:
+                await create_or_get_binding(
+                    binding_session,
+                    workspace_id=run.workspace_id,
+                    experiment_run_id=run.id,
+                    agent_run_id=prepared_run.id,
+                    policy_version_id=run.execution_policy_version_id,
+                    principal_id=run.created_by,
+                )
+                await binding_session.commit()
 
         async def execute_agent() -> CaseExecutionObservation:
             result = await self.agent_run_service.execute_prepared_run(
