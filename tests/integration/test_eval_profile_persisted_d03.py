@@ -81,3 +81,12 @@ async def test_profile_scoring_persisted_to_metric_snapshot(db_factory) -> None:
             )
         )
         assert legacy_rows, "legacy metric records must be unchanged/present"
+        assert any(row.metric_name == "profile_task_success_rate" for row in legacy_rows)
+        comparison = await EvaluationMetricsService().create_comparison(
+            session,
+            context=context,
+            run_id=run.id,
+            baseline_variant_id=_baseline.id,
+            candidate_variant_id=_candidate.id,
+        )
+        assert "profile_task_success_rate" in comparison.metrics
