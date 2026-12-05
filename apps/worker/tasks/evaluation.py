@@ -267,6 +267,10 @@ async def _build_driver(
                 )
             ).context
         # Evaluation identity is execution_origin, not an appended RBAC permission.
+        # Historical (pre-policy) experiments keep legacy Runtime semantics; only a run with
+        # a frozen ExecutionPolicy is a formal policy-bound evaluation.
+        if getattr(run, "execution_policy_version_id", None) is None:
+            return ctx
         return ctx.model_copy(update={"execution_origin": "EVALUATION"})
 
     async def scenario_fixture_factory(context):
