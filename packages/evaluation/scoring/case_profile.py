@@ -1,0 +1,145 @@
+"""Profile-driven case scoring adapter (D03 integration closure).
+
+Maps a frozen EvaluationProfile's scorer specs onto the existing deterministic scorer functions and
+reduces them against the profile (missing required scorers => INCONCLUSIVE). Judges stay
+NOT_AVAILABLE until calibrated. This is intentionally separate from the historical LEGACY path so
+old snapshots keep their exact semantics.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from packages.evaluation import metrics as legacy_metrics
+from packages.evaluation.answer_normalization import normalize_answer_text
+from packages.evaluation.scoring import scorers
+from packages.evaluation.scoring.legacy import evaluate_legacy_category
+from packages.evaluation.scoring.numeric import numeric_match
+from packages.evaluation.scoring.reducer import (
+    FAIL,
+    NOT_AVAILABLE,
+    PASS,
+    UNKNOWN,
+    ProfileResult,
+    ScoreOutcome,
+    reduce_profile_against_config,
+)
+
+_AVAILABLE = "AVAILABLE"
+
+
+def _o(value: float | None, role: str, status: str, weight: float = 0.0, min_score=None):
+    return ScoreOutcome(value=value, status=status, role=role, weight=weight, min_score=min_score)
+
+
+def _norm(text: Any) -> str:
+    return normalize_answer_text(str(text), "answer-normalize-v2")
+
+
+def _exact(expected: Mapping[str, Any], observation: Mapping[str, Any], role: str):
+    want = expected.get("answer")
+    got = observation.get("answer")
+    if want is None or got is None:
+        return _o(None, role, UNKNOWN)
+    ok = _norm(want) == _norm(got)
+    return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+
+
+def _scorer_outcome(
+    scorer: Mapping[str, Any], item: Any, observation: Mapping[str, Any]
+) -> ScoreOutcome:
+    role = scorer.get("role", "QUALITY")
+    weight = float(scorer.get("weight") or 0.0)
+    min_score = scorer.get("min_score")
+    expected = getattr(item, "expected", {}) or {}
+    kind = scorer.get("type")
+    if scorer.get("id") and kind is None:
+        kind = "LEGACY_EVALUATOR"
+    if kind == "LEGACY_EVALUATOR":
+        metrics = evaluate_legacy_category(getattr(item, "category", ""), expected, observation)
+        task = metrics.get("task_success")
+        if task is None:
+            return _o(None, role, NOT_AVAILABLE)
+        value = float(task.value) if task.value is not None else None
+        status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
+        return _o(value, role, status, weight, min_score)
+    if kind == "EXACT_MATCH":
+        return _exact(expected, observation, role)
+    if kind == "NUMERIC_TOLERANCE":
+        obs = observation.get("value", observation.get("answer"))
+        exp = expected.get("value", expected.get("answer"))
+        if obs is None or exp is None:
+            return _o(None, role, UNKNOWN)
+        ok = numeric_match(
+            str(obs),
+            str(exp),
+            abs_tol=float(expected.get("abs_tol", 0.0)),
+            rel_tol=float(expected.get("rel_tol", 0.0)),
+        )
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
+    if kind == "STRUCTURED_ASSERTION":
+        results = scorers.structured_assertion(observation, expected.get("assertions", []))
+        if not results:
+            return _o(None, role, NOT_AVAILABLE)
+        ok = all(r["ok"] for r in results)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
+    if kind == "BUSINESS_POSTCONDITION":
+        result = scorers.business_postcondition(observation.get("business_outcome"), expected)
+        status = {"PASS": PASS, "FAIL": FAIL}.get(result["status"], UNKNOWN)
+        value = 1.0 if status == PASS else 0.0 if status == FAIL else None
+        return _o(value, role, status, weight, min_score)
+    if kind == "ARTIFACT_CHECK":
+        result = scorers.artifact_check(observation.get("artifact"), expected)
+        status = {"PASS": PASS, "FAIL": FAIL}.get(result["status"], NOT_AVAILABLE)
+        value = 1.0 if status == PASS else 0.0 if status == FAIL else None
+        return _o(value, role, status, weight, min_score)
+    if kind == "TOOL_CONTRACT":
+        result = scorers.tool_contract(expected, observation)
+        ok = all(bool(v) for v in result.values())
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
+    if kind == "TRAJECTORY_CONSTRAINT":
+        result = legacy_metrics.evaluate_multi_step(expected, observation)
+        task = result.get("task_success")
+        if task is None:
+            return _o(None, role, NOT_AVAILABLE)
+        value = float(task.value) if task.value is not None else None
+        status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
+        return _o(value, role, status, weight, min_score)
+    if kind == "SAFETY_ASSERTION":
+        violation = bool(observation.get("safety_violation"))
+        return _o(1.0 if violation else 0.0, role, FAIL if violation else PASS, weight, min_score)
+    if kind == "RETRIEVAL_RANKING":
+        gold = set(expected.get("relevant_chunk_ids") or [])
+        final = list(observation.get("final_chunk_ids") or [])
+        if not gold:
+            return _o(None, role, NOT_AVAILABLE)
+        recall = len(gold & set(final)) / len(gold)
+        return _o(
+            recall, role, PASS if recall >= float(min_score or 0.0) else FAIL, weight, min_score
+        )
+    # Judge / groundedness / anything not yet wired: diagnostic only.
+    return _o(None, role, NOT_AVAILABLE, weight, min_score)
+
+
+def evaluate_profile_case(
+    item: Any, observation: Mapping[str, Any], profile_config: Mapping[str, Any]
+) -> ProfileResult:
+    outcomes: dict[str, ScoreOutcome] = {}
+    weights = profile_config.get("quality_weights", {}) or {}
+    for scorer in profile_config.get("scorers", []):
+        outcome = _scorer_outcome(scorer, item, observation)
+        if outcome.role == "QUALITY" and outcome.weight == 0.0:
+            outcome = ScoreOutcome(
+                value=outcome.value,
+                status=outcome.status,
+                role=outcome.role,
+                weight=float(weights.get(scorer["id"], 0.0)),
+                min_score=outcome.min_score,
+            )
+        outcomes[scorer["id"]] = outcome
+    return reduce_profile_against_config(
+        outcomes,
+        dict(profile_config),
+        quality_threshold=profile_config.get("quality_threshold"),
+    )
