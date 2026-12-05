@@ -356,8 +356,28 @@ class EvaluationReleaseGateService:
                 # Evidence that cannot be rebuilt must make the rule INCONCLUSIVE, not
                 # silently pass.  The rule evaluator handles a missing payload.
                 statistics = None
+        assessment_payload: dict[str, Any] | None = None
+        from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
+
+        latest_assessment = await session.scalar(
+            select(EvaluationEvidenceAssessment)
+            .where(
+                EvaluationEvidenceAssessment.workspace_id == workspace_id,
+                EvaluationEvidenceAssessment.experiment_run_id == run_id,
+            )
+            .order_by(EvaluationEvidenceAssessment.revision.desc())
+            .limit(1)
+        )
+        if latest_assessment is not None:
+            assessment_payload = {
+                "dimensions": latest_assessment.dimensions,
+                "verified_level": latest_assessment.verified_level,
+                "coverage": latest_assessment.coverage,
+                "assessment_hash": latest_assessment.assessment_hash,
+                "assessment_id": str(latest_assessment.id),
+            }
         status, rule_results, reasons = self._evaluate(
-            comparison, policy.policy_json, run, statistics
+            comparison, policy.policy_json, run, statistics, assessment=assessment_payload
         )
         decision_hash = _decision_hash_payload(
             comparison_hash=comparison.comparison_hash,
@@ -378,6 +398,12 @@ class EvaluationReleaseGateService:
             policy_hash=policy.policy_hash,
             decision_hash=decision_hash,
             method_version=RELEASE_GATE_METHOD_VERSION,
+            evidence_assessment_id=(
+                UUID(assessment_payload["assessment_id"]) if assessment_payload else None
+            ),
+            evidence_assessment_hash=(
+                assessment_payload["assessment_hash"] if assessment_payload else None
+            ),
             created_by=self._user_id(context),
         )
         session.add(decision)

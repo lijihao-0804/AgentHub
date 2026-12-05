@@ -1256,8 +1256,38 @@ class ExperimentRunner:
         run.lease_owner = None
         run.lease_expires_at = None
         run.heartbeat_at = None
+        if run.status in (
+            EvaluationExperimentRunStatus.SUCCEEDED,
+            EvaluationExperimentRunStatus.FAILED,
+        ):
+            await self._auto_assess_evidence(session, run)
         await session.commit()
         return True
+
+    async def _auto_assess_evidence(self, session: AsyncSession, run) -> None:
+        """Phase 2: auto-derive the evidence assessment for a completed formal run."""
+        from sqlalchemy import func as sa_func
+
+        from packages.evaluation.evidence.service import EvidenceService
+        from packages.evaluation.evidence.verifier import VERIFIER_VERSION
+
+        planned = int(
+            await session.scalar(
+                select(sa_func.count())
+                .select_from(EvaluationExperimentCaseResult)
+                .where(
+                    EvaluationExperimentCaseResult.workspace_id == run.workspace_id,
+                    EvaluationExperimentCaseResult.experiment_run_id == run.id,
+                )
+            )
+            or 0
+        )
+        await EvidenceService(session).assess_run(
+            workspace_id=run.workspace_id,
+            experiment_run_id=run.id,
+            verifier_version=VERIFIER_VERSION,
+            planned=planned,
+        )
 
 
 async def reconcile_experiment_runs(
