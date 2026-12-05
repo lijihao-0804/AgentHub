@@ -14,7 +14,7 @@ from packages.evaluation.evidence.models import (
     EvaluationEvidenceAssessment,
     EvaluationEvidenceRecord,
 )
-from packages.evaluation.evidence.verifier import EvidenceFact, assess
+from packages.evaluation.evidence.verifier import EvidenceFact, assess_trials
 
 
 class EvidenceService:
@@ -77,6 +77,8 @@ class EvidenceService:
             execution_origin=payload.get("execution_origin"),
             payload_hash_ok=canonical_json_hash(payload) == record.payload_hash,
             status=payload.get("status", record.status),
+            trial_key=payload.get("trial_key")
+            or (str(record.case_result_id) if record.case_result_id else None),
         )
 
     async def assess_run(
@@ -96,7 +98,7 @@ class EvidenceService:
             query = query.where(EvaluationEvidenceRecord.case_result_id == case_result_id)
         records = list(await self._session.scalars(query))
         facts = [self._fact_from_record(record) for record in records]
-        result = assess(facts, planned=planned)
+        result = assess_trials(facts, planned_trials=planned)
         facts_hash = canonical_json_hash(
             sorted(
                 (

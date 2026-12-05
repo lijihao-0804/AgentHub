@@ -25,6 +25,7 @@ class EvidenceFact:
     execution_origin: str | None = None
     payload_hash_ok: bool = True
     status: str = "RECORDED"
+    trial_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,4 +114,138 @@ def assess(facts: list[EvidenceFact], *, planned: int | None = None) -> Assessme
         coverage=coverage,
         missing_reason=missing,
         conflict_reason=conflict,
+    )
+
+
+def _role_of(fact: EvidenceFact) -> str:
+    if fact.actor_role:
+        return fact.actor_role.upper()
+    if fact.kind == "MODEL_ATTEMPT":
+        return "AGENT"
+    return "UNKNOWN"
+
+
+def assess_trials(
+    facts: list[EvidenceFact], *, planned_trials: int | None = None
+) -> AssessmentResult:
+    """Aggregate evidence PER TRIAL with explicit AGENT/JUDGE/SIMULATOR roles.
+
+    Coverage denominator is the number of planned applicable trials (never the record count).
+    Mixed sources are tracked per trial; missing agent-model evidence or uncovered planned
+    trials => INCOMPLETE; any hash conflict => CONFLICTED.
+    """
+    groups: dict[str, list[EvidenceFact]] = {}
+    for fact in facts:
+        key = fact.trial_key or "default"
+        groups.setdefault(key, []).append(fact)
+
+    per_trial: list[dict[str, Any]] = []
+    any_conflict = False
+    missing_agent = 0
+    verified_trials = 0
+    all_agent_inference: list[str | None] = []
+    data_origins: list[str | None] = []
+    environment_origins: list[str | None] = []
+    execution_origins: list[str | None] = []
+    roles_seen: set[str] = set()
+    for trial_key, group in sorted(groups.items()):
+        agent_facts = [f for f in group if f.kind == "MODEL_ATTEMPT" and _role_of(f) == "AGENT"]
+        judge_facts = [f for f in group if _role_of(f) == "JUDGE"]
+        simulator_facts = [f for f in group if _role_of(f) == "SIMULATOR"]
+        conflict = any(not f.payload_hash_ok for f in group)
+        has_agent = bool(agent_facts)
+        roles_seen.update(_role_of(f) for f in group if _role_of(f) != "UNKNOWN")
+        agent_inference = _first([f.inference_origin for f in agent_facts], "NONE")
+        all_agent_inference.extend(f.inference_origin for f in agent_facts)
+        data_origins.extend(f.data_origin for f in group if f.kind == "DATA_PROVENANCE")
+        environment_origins.extend(f.environment_origin for f in group if f.kind == "ENVIRONMENT")
+        execution_origins.extend(
+            f.execution_origin
+            for f in group
+            if f.kind in {"TOOL_DISPATCH", "TOOL_RESULT", "APPROVAL_FACT", "BUSINESS_ASSERTION"}
+        )
+        verified = (not conflict) and has_agent
+        if conflict:
+            any_conflict = True
+        if not has_agent:
+            missing_agent += 1
+        if verified:
+            verified_trials += 1
+        per_trial.append(
+            {
+                "trial_key": trial_key,
+                "agent_inference": agent_inference,
+                "has_agent_model": has_agent,
+                "has_judge": bool(judge_facts),
+                "has_simulator": bool(simulator_facts),
+                "judge_inference": _first([f.inference_origin for f in judge_facts], "NONE"),
+                "conflict": conflict,
+                "verified": verified,
+                "record_count": len(group),
+            }
+        )
+
+    observed_trials = len(groups)
+    planned = planned_trials if planned_trials is not None else observed_trials
+    agent_inference = _first(all_agent_inference, "NONE")
+    dimensions: dict[str, Any] = {
+        "inference_origin": agent_inference,
+        "data_origin": _first(data_origins, "UNKNOWN"),
+        "environment_origin": _first(environment_origins, "UNKNOWN"),
+        "execution_origin": _first(execution_origins, "NONE"),
+        "actor_roles": sorted(roles_seen),
+        "per_trial": per_trial,
+    }
+    missing: str | None = None
+    conflict_reason: str | None = None
+    if any_conflict:
+        integrity = "CONFLICTED"
+        conflict_reason = "payload_hash_mismatch"
+    elif observed_trials == 0:
+        integrity = "INCOMPLETE"
+        missing = "model_attempt_missing"
+    elif missing_agent:
+        integrity = "INCOMPLETE"
+        missing = "agent_model_attempt_missing"
+    elif observed_trials < planned:
+        integrity = "INCOMPLETE"
+        missing = "planned_trials_not_covered"
+    else:
+        integrity = "VERIFIED"
+    dimensions["evidence_integrity"] = integrity
+    if conflict_reason:
+        dimensions["conflict_reason"] = conflict_reason
+
+    if integrity == "CONFLICTED":
+        verified_level = "UNKNOWN"
+    elif integrity != "VERIFIED":
+        verified_level = "UNVERIFIED"
+    elif "PRODUCTION_SAMPLE" in [o for o in data_origins if o]:
+        verified_level = "PRODUCTION_SAMPLE"
+    elif agent_inference in _REAL_INFERENCE:
+        verified_level = "REAL_PROVIDER"
+    elif any(
+        o in {"SIMULATED", "READ_ONLY_SNAPSHOT", "ISOLATED_REAL"} for o in environment_origins
+    ):
+        verified_level = "CONTROLLED_SIMULATION"
+    elif agent_inference == "MOCK":
+        verified_level = "DETERMINISTIC_CONFORMANCE"
+    else:
+        verified_level = "UNVERIFIED"
+
+    coverage = {
+        "planned_trials": planned,
+        "observed_trials": observed_trials,
+        "verified_trials": verified_trials,
+        "missing_agent_trials": missing_agent,
+        "record_count": len(facts),
+        "trials": per_trial,
+    }
+    return AssessmentResult(
+        dimensions=dimensions,
+        verified_level=verified_level,
+        integrity=integrity,
+        coverage=coverage,
+        missing_reason=missing,
+        conflict_reason=conflict_reason,
     )

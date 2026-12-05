@@ -35,8 +35,8 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 | IC-04 | Budget concurrency / worker fencing / revocation race | TODO |
 | IC-05 | REGATE append-only, never mutate history | **DONE** (`EVALUATION_REGATE_IDENTITY_CONFLICT`; test) |
 | IC-06 | REGATE recomputes from loaded scoring + verified evidence | PARTIAL — no longer reuses old conclusion; scoring/evidence load wiring TODO |
-| IC-07 | EvidenceVerifier per-Trial roles/mixed/missing/conflict | TODO |
-| IC-08 | Evidence coverage by planned applicable Trial denominator | TODO |
+| IC-07 | EvidenceVerifier per-Trial roles/mixed/missing/conflict | **DONE** (`assess_trials`: per-trial AGENT/JUDGE/SIMULATOR, mixed sources, missing agent -> INCOMPLETE, hash conflict -> CONFLICTED; tests) |
+| IC-08 | Evidence coverage by planned applicable Trial denominator | **DONE** (`coverage.planned_trials/observed_trials/verified_trials/record_count`; planned 3 with 5 records/2 trials -> INCOMPLETE; gate reads both key shapes) |
 | IC-09 | Reducer checks frozen-profile required scorers; empty/missing ≠ PASS | **DONE** (`reduce_profile_against_config`; tests) |
 | IC-10 | Online scoring verifies enabled + sampled-in | **DONE** (`ONLINE_POLICY_NOT_ENABLED` / `ONLINE_SAMPLE_NOT_INCLUDED`; tests) |
 | IC-11 | CLOSE-04 unexpected approval/cancel/worker-exit/reconcile chain tests | TODO |
