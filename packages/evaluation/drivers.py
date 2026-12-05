@@ -242,6 +242,9 @@ class AgentRuntimeEvaluationDriver:
             raise AgentHubError(
                 "FORBIDDEN", "The evaluation context belongs to another workspace.", 403
             )
+        # Formal evaluation always runs as EVALUATION so policy PEP + evidence binding apply.
+        if getattr(context, "execution_origin", "API") != "EVALUATION":
+            context = context.model_copy(update={"execution_origin": "EVALUATION"})
         if item.category == "MULTI_STEP" and "scenario" in item.input:
             raise AgentHubError(
                 "EVALUATION_SCENARIO_DRIVER_NOT_CONFIGURED",

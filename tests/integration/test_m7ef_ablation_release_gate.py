@@ -98,9 +98,15 @@ class _CountingDriver:
 
 
 async def _release_run(
-    session: AsyncSession, base: dict[str, object], case_keys=("holdout",),
-    *, published_candidate: AgentVersion | None = None, profile_version_id=None,
-    budget_policy=None, execution_policy_version_id=None,
+    session: AsyncSession,
+    base: dict[str, object],
+    case_keys=("holdout",),
+    *,
+    published_candidate: AgentVersion | None = None,
+    profile_version_id=None,
+    budget_policy=None,
+    execution_policy_version_id=None,
+    category: str = "RETRIEVAL",
 ):
     context = _manager_context(base)
     dataset = await EvaluationDatasetService().create_dataset(
@@ -110,7 +116,10 @@ async def _release_run(
         session,
         context=context,
         dataset_id=dataset.id,
-        items=[_item(key, split="HOLDOUT", ordinal=i) for i, key in enumerate(case_keys)],
+        items=[
+            _item(key, split="HOLDOUT", ordinal=i, category=category)
+            for i, key in enumerate(case_keys)
+        ],
     )
     await EvaluationDatasetService().publish_version(
         session, context=context, dataset_id=dataset.id, version_id=dataset_version.id
