@@ -116,6 +116,7 @@ async def test_customer_service_formal_e2e(db_factory) -> None:
             dataset_version_id=dataset_version.id,
             split="HOLDOUT",
             purpose="RELEASE_GATE",
+            budget_policy={"holdout_max_exposures": 10},
             execution_policy_version_id=policy_version.id,
             profile_version_id=profile.id,
         )

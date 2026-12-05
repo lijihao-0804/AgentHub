@@ -287,6 +287,13 @@ class EvaluationReleaseGateService:
         run_id: UUID,
         comparison_id: UUID,
         policy_id: UUID,
+        metrics_override: Mapping[str, Any] | None = None,
+        supersedes_decision_id: UUID | None = None,
+        evidence_assessment_id: UUID | None = None,
+        evidence_assessment_hash: str | None = None,
+        scoring_run_id: UUID | None = None,
+        method_version: str = RELEASE_GATE_METHOD_VERSION,
+        defer_commit: bool = False,
     ) -> EvaluationReleaseGateDecision:
         self._require_mutation(context)
         workspace_id = self._workspace_id(context)
@@ -377,16 +384,41 @@ class EvaluationReleaseGateService:
                 "assessment_id": str(latest_assessment.id),
             }
         status, rule_results, reasons = self._evaluate(
-            comparison, policy.policy_json, run, statistics, assessment=assessment_payload
+            comparison,
+            policy.policy_json,
+            run,
+            statistics,
+            assessment=assessment_payload,
+            metrics_override=metrics_override,
         )
-        decision_hash = _decision_hash_payload(
-            comparison_hash=comparison.comparison_hash,
-            policy_hash=policy.policy_hash,
-            status=status,
-            rule_results=rule_results,
-            reasons=reasons,
-            method_version=RELEASE_GATE_METHOD_VERSION,
-        )
+        if (
+            evidence_assessment_id is None
+            and supersedes_decision_id is None
+            and assessment_payload is not None
+        ):
+            evidence_assessment_id = UUID(assessment_payload["assessment_id"])
+            evidence_assessment_hash = assessment_payload["assessment_hash"]
+        if supersedes_decision_id is not None or method_version != RELEASE_GATE_METHOD_VERSION:
+            decision_hash = regate_decision_identity(
+                comparison_hash=comparison.comparison_hash,
+                policy_hash=policy.policy_hash,
+                status=status,
+                rule_results=rule_results,
+                reasons=reasons,
+                method_version=method_version,
+                supersedes_decision_id=supersedes_decision_id,
+                evidence_assessment_hash=evidence_assessment_hash,
+                scoring_run_id=scoring_run_id,
+            )
+        else:
+            decision_hash = _decision_hash_payload(
+                comparison_hash=comparison.comparison_hash,
+                policy_hash=policy.policy_hash,
+                status=status,
+                rule_results=rule_results,
+                reasons=reasons,
+                method_version=RELEASE_GATE_METHOD_VERSION,
+            )
         decision = EvaluationReleaseGateDecision(
             workspace_id=workspace_id,
             comparison_id=comparison_id,
@@ -397,16 +429,17 @@ class EvaluationReleaseGateService:
             comparison_hash=comparison.comparison_hash,
             policy_hash=policy.policy_hash,
             decision_hash=decision_hash,
-            method_version=RELEASE_GATE_METHOD_VERSION,
-            evidence_assessment_id=(
-                UUID(assessment_payload["assessment_id"]) if assessment_payload else None
-            ),
-            evidence_assessment_hash=(
-                assessment_payload["assessment_hash"] if assessment_payload else None
-            ),
+            method_version=method_version,
+            supersedes_decision_id=supersedes_decision_id,
+            evidence_assessment_id=evidence_assessment_id,
+            evidence_assessment_hash=evidence_assessment_hash,
+            scoring_run_id=scoring_run_id,
             created_by=self._user_id(context),
         )
         session.add(decision)
+        if defer_commit:
+            await session.flush()
+            return decision
         try:
             await session.commit()
         except IntegrityError:
@@ -502,6 +535,25 @@ class EvaluationReleaseGateService:
                     "REGATE requires a COMPLETED scoring run.",
                     409,
                 )
+        if loaded_scoring is not None and loaded_scoring.source_experiment_run_id != run_id:
+            raise AgentHubError(
+                "EVALUATION_SCORING_RUN_RUN_MISMATCH",
+                "REGATE scoring run does not belong to this experiment run.",
+                409,
+            )
+        comparison = await session.scalar(
+            select(EvaluationExperimentComparison).where(
+                EvaluationExperimentComparison.workspace_id == workspace_id,
+                EvaluationExperimentComparison.id == comparison_id,
+                EvaluationExperimentComparison.experiment_run_id == run_id,
+            )
+        )
+        if comparison is None:
+            raise AgentHubError(
+                "EVALUATION_COMPARISON_NOT_FOUND",
+                "The comparison does not belong to this experiment run.",
+                404,
+            )
         if evidence_assessment_id is not None:
             from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 
@@ -509,12 +561,13 @@ class EvaluationReleaseGateService:
                 select(EvaluationEvidenceAssessment).where(
                     EvaluationEvidenceAssessment.workspace_id == workspace_id,
                     EvaluationEvidenceAssessment.id == evidence_assessment_id,
+                    EvaluationEvidenceAssessment.experiment_run_id == run_id,
                 )
             )
             if loaded_assessment is None:
                 raise AgentHubError(
                     "EVALUATION_EVIDENCE_ASSESSMENT_NOT_FOUND",
-                    "The evidence assessment was not found.",
+                    "The evidence assessment does not belong to this experiment run.",
                     404,
                 )
             if (loaded_assessment.dimensions or {}).get("evidence_integrity") != "VERIFIED":
@@ -556,42 +609,47 @@ class EvaluationReleaseGateService:
                 "with different lineage.",
                 409,
             )
-        # No existing decision: create a NEW row (recomputes from current comparison/policy).
+        # No existing decision: build the complete REGATE decision from the NEW scoring
+        # snapshot in one transaction. Never create-then-mutate.
+        metrics_override: dict[str, Any] | None = None
+        if loaded_scoring is not None:
+            snapshot = loaded_scoring.metrics_snapshot or {}
+            per_variant = snapshot.get("per_variant") or {}
+            baseline = per_variant.get(str(comparison.baseline_variant_id)) or {}
+            candidate = per_variant.get(str(comparison.candidate_variant_id)) or {}
+            if baseline.get("task_success_rate") is not None and candidate.get(
+                "task_success_rate"
+            ) is not None:
+                scored_metric = {
+                    "status": "COMPLETE",
+                    "direction": "HIGHER_IS_BETTER",
+                    "baseline": {
+                        "status": "AVAILABLE",
+                        "value": float(baseline["task_success_rate"]),
+                    },
+                    "candidate": {
+                        "status": "AVAILABLE",
+                        "value": float(candidate["task_success_rate"]),
+                    },
+                }
+                metrics_override = {
+                    **(comparison.metrics or {}),
+                    "task_success": scored_metric,
+                    "profile_task_success_rate": scored_metric,
+                }
         decision = await self.create_decision(
             session,
             context=context,
             run_id=run_id,
             comparison_id=comparison_id,
             policy_id=policy_id,
-        )
-        if decision.supersedes_decision_id is not None:
-            # Raced: another writer created it. Do not mutate; compare lineage only.
-            if (
-                decision.supersedes_decision_id == supersedes_decision_id
-                and decision.evidence_assessment_hash == evidence_assessment_hash
-                and decision.scoring_run_id == scoring_run_id
-            ):
-                return decision
-            raise AgentHubError(
-                "EVALUATION_REGATE_IDENTITY_CONFLICT",
-                "A concurrent decision has different lineage; a distinct method is required.",
-                409,
-            )
-        decision.supersedes_decision_id = supersedes_decision_id
-        decision.evidence_assessment_id = evidence_assessment_id
-        decision.evidence_assessment_hash = evidence_assessment_hash
-        decision.scoring_run_id = scoring_run_id
-        decision.method_version = method_version
-        decision.decision_hash = regate_decision_identity(
-            comparison_hash=decision.comparison_hash,
-            policy_hash=decision.policy_hash,
-            status=decision.status,
-            rule_results=decision.rule_results,
-            reasons=decision.reasons,
-            method_version=method_version,
+            metrics_override=metrics_override,
             supersedes_decision_id=supersedes_decision_id,
+            evidence_assessment_id=evidence_assessment_id,
             evidence_assessment_hash=evidence_assessment_hash,
             scoring_run_id=scoring_run_id,
+            method_version=method_version,
+            defer_commit=True,
         )
         await session.commit()
         return decision
@@ -819,7 +877,9 @@ class EvaluationReleaseGateService:
         run: EvaluationExperimentRun | None = None,
         statistics: Mapping[str, Any] | None = None,
         assessment: Mapping[str, Any] | None = None,
+        metrics_override: Mapping[str, Any] | None = None,
     ) -> tuple[str, list[dict[str, Any]], list[str]]:
+        metrics = metrics_override if metrics_override is not None else comparison.metrics
         if comparison.status == "NOT_COMPARABLE":
             return "INCONCLUSIVE", [], ["comparison_not_comparable"]
         rule_results: list[dict[str, Any]] = []
@@ -868,10 +928,10 @@ class EvaluationReleaseGateService:
                     inconclusive = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
                 continue
-            metric = comparison.metrics.get(rule["metric"])
+            metric = metrics.get(rule["metric"])
             if rule["rule"] == "TRADEOFF":
                 result = self._evaluate_tradeoff(
-                    rule, metric, comparison.metrics.get(rule["compensation_metric"])
+                    rule, metric, metrics.get(rule["compensation_metric"])
                 )
             else:
                 result = self._evaluate_rule(rule, metric)

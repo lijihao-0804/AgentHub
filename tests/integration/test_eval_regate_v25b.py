@@ -117,7 +117,14 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
             evidence_snapshot_hash="s" * 64,
         )
         scoring.state = "COMPLETED"
-        scoring.metrics_snapshot = {"task_success": 1.0}
+        scoring.metrics_snapshot = {
+            "case_count": 2,
+            "task_success_rate": 0.8,
+            "per_variant": {
+                str(baseline.id): {"case_count": 1, "task_success_rate": 1.0},
+                str(candidate.id): {"case_count": 1, "task_success_rate": 0.6},
+            },
+        }
         evidence = EvidenceService(session)
         await evidence.record_fact(
             workspace_id=run.workspace_id,
@@ -143,6 +150,8 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
         )
         assert decision4.scoring_run_id == scoring.id
         assert decision4.evidence_assessment_hash == assessment.assessment_hash
+        # The NEW scoring result (candidate 0.6 vs baseline 1.0) must drive the recompute.
+        assert decision4.status == "FAIL"
 
         pending = await scoring_service.create_rescore(
             workspace_id=run.workspace_id,

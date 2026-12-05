@@ -152,14 +152,26 @@ class ScoringRunService:
                     .where(
                         EvaluationExperimentCaseResult.workspace_id == workspace_id,
                         EvaluationExperimentCaseResult.experiment_run_id == source.id,
-                        EvaluationExperimentCaseResult.status == "SUCCEEDED",
                     )
                 )
             ).all()
         )
         successes = 0
+        execution_success = 0
+        failed_cases = 0
         qualities: list[float] = []
+        by_variant: dict[str, dict[str, int]] = {}
         for case, item in rows:
+            variant_key = str(case.experiment_variant_id)
+            variant_stat = by_variant.setdefault(
+                variant_key, {"case_count": 0, "execution_success_count": 0, "success_count": 0}
+            )
+            variant_stat["case_count"] += 1
+            if case.status != "SUCCEEDED":
+                failed_cases += 1
+                continue
+            execution_success += 1
+            variant_stat["execution_success_count"] += 1
             if profile_version is not None:
                 result = evaluate_profile_case(
                     item,
@@ -172,17 +184,28 @@ class ScoringRunService:
                 )
                 if result.task_success == "PASS":
                     successes += 1
+                    variant_stat["success_count"] += 1
                 if result.quality_score is not None:
                     qualities.append(result.quality_score)
             else:
                 result = score_legacy_case(item.category, item.expected, case.observation)
                 if result.task_success == "PASS":
                     successes += 1
+                    variant_stat["success_count"] += 1
         count = len(rows)
+        for variant_stat in by_variant.values():
+            variant_count = variant_stat["case_count"]
+            variant_stat["task_success_rate"] = (
+                variant_stat["success_count"] / variant_count if variant_count else None
+            )
         scoring_run.metrics_snapshot = {
             "case_count": count,
             "task_success_count": successes,
             "task_success_rate": (successes / count) if count else None,
+            "execution_success_count": execution_success,
+            "execution_coverage": (execution_success / count) if count else None,
+            "failed_case_count": failed_cases,
+            "per_variant": by_variant,
             "quality_score_mean": (sum(qualities) / len(qualities)) if qualities else None,
             "scoring_version": "profile-v1" if profile_version is not None else "legacy-v1",
             "profile_hash": profile_version.profile_hash if profile_version is not None else None,
