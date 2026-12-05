@@ -17,7 +17,8 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 > **Post-review R-01..06 fixes (from `e49fd0b`) are implemented:** public API no longer accepts a
 > legacy mode; worker lease/case identity is propagated into bindings; approval facts, multi-KB gold
 > and scorer projections use real Runtime observations; REGATE refuses to mix new and old scoring and
-> uses the explicitly selected Assessment. A fresh CI run is required for the post-review head.
+> uses the explicitly selected Assessment. CI **47530806677 @ `a66ed68`** is fully green (backend +
+> frontend, migrations, ruff, all integration and non-integration suites).
 
 ## Phase status
 
