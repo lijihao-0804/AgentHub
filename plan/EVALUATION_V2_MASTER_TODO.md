@@ -21,9 +21,9 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 | V2-1 | Safe execution (D01 + D11 basis) | **DONE** | V2-0.1 | PEP/permit/lifecycle; formal Run binding; ActionRuntime real sandbox/credentials; policy-bound fail-closed with legacy compatibility (`df0b80d`/`7301b9f` CI green) |
 | V2-2 | Trusted evidence (D02) | **DONE** | V2-1 | Per-trial roles/coverage + auto-collection (MODEL_ATTEMPT/TOOL_DISPATCH/APPROVAL_FACT/BUSINESS_ASSERTION/KNOWLEDGE_FACT) + runner auto-assessment + gate require_verified |
 | V2-3 | Composite scoring (D03+D04+D07) | **DONE** | V2-1, V2-2 | Profile-driven PROFILE MetricResult persisted and consumed by comparison/gate; LEGACY unchanged. UI remains under V2-6 |
-| V2-4 | Judge calibration + budget (D05+D11) | **PARTIAL / BLOCKED** | V2-3 | models/metrics/admission/report hash DONE; human-label calibration external; judge not in formal profile |
+| V2-4 | Judge calibration + budget (D05+D11) | **PARTIAL / BLOCKED (external)** | V2-3 | calibration models/metrics/admission/report hash + adjudication service/API/list tests DONE; real acceptance requires human-labeled calibration corpus (external data/licensing) |
 | V2-5 | History & release governance (D06+D10) | **DONE** | V2-3 | REGATE append-only+recompute; real RESCORE execution; HOLDOUT budget; AgentVersion activation binding validation + negative tests |
-| V2-6 | Continuous eval + platform (D08+D09+D12) | **PARTIAL** | V2-2, V2-3 | online sampling/outbox, env registry, adapters, read-only API+page; **enabled/sampled gating fixed**; lifecycle/benchmark import real acceptance pending |
+| V2-6 | Continuous eval + platform (D08+D09+D12) | **DONE** | V2-2, V2-3 | enabled/sampled online gating; environment lifecycle (TEARDOWN_COMPLETE / CLEANUP_BLOCKED) covered by AE6B suites; benchmark adapters now publish formal DatasetVersion items with provenance (`test_eval_benchmark_import_v26d.py`); evaluation UI pages under `apps/web/app/evaluations` |
 | V2-7 | Full-system acceptance | **DONE** | V2-1..V2-6 | True formal E2E for research QA, tool/ops, customer service (runtime→evidence→profile→snapshot→comparison→gate); robustness matrix green in CI 47515063221 |
 
 ## Integration closure task board (from 63134e0)
