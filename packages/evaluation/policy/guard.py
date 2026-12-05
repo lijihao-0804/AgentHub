@@ -91,6 +91,9 @@ class EvaluationDispatchGuard:
 
         decision, reason = "DENY", "default_deny"
         binding_id = UUID(ctx["run_binding_id"])
+        from packages.evaluation.policy.sandbox import validate_destination
+
+        sandbox_violations = validate_destination(dict(resolved_destination or {}), version)
         limit = (version.limits or {}).get("max_dispatch") if version is not None else None
         allowed_so_far = 0
         if limit is not None:
@@ -108,6 +111,8 @@ class EvaluationDispatchGuard:
             )
         if await self._is_revoked(workspace_id, policy_version_id):
             reason = "policy_revoked"
+        elif "sandbox_target_forbidden" in sandbox_violations:
+            reason = "sandbox_target_forbidden"
         elif limit is not None and allowed_so_far >= int(limit):
             reason = "budget_exhausted"
         elif version is not None and (version.tool_rules or {}).get(tool_identity) == "DENY":
@@ -124,10 +129,16 @@ class EvaluationDispatchGuard:
             reason = "sandbox_environment_missing"
         elif mode == "SANDBOX" and version is not None and version.allowed_resource_scopes:
             scope = (resolved_destination or {}).get("scope")
-            if scope not in (version.allowed_resource_scopes or []):
+            if "sandbox_scope_not_allowed" in sandbox_violations or scope not in (
+                version.allowed_resource_scopes or []
+            ):
                 reason = "destination_not_allowed"
+            elif sandbox_violations:
+                reason = sandbox_violations[0]
             else:
                 decision, reason = "ALLOW", "sandbox_scoped_allow"
+        elif mode == "SANDBOX" and sandbox_violations:
+            reason = sandbox_violations[0]
         elif mode == "READ_ONLY":
             decision, reason = "ALLOW", "read_only_allow"
         elif mode in {"MOCK", "REPLAY", "LIVE"}:
