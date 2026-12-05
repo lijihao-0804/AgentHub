@@ -100,7 +100,7 @@ class _CountingDriver:
 async def _release_run(
     session: AsyncSession, base: dict[str, object], case_keys=("holdout",),
     *, published_candidate: AgentVersion | None = None, profile_version_id=None,
-    budget_policy=None,
+    budget_policy=None, execution_policy_version_id=None,
 ):
     context = _manager_context(base)
     dataset = await EvaluationDatasetService().create_dataset(
@@ -117,6 +117,20 @@ async def _release_run(
     )
     pricing = await _pricing(session, base)
     experiment_service = ExperimentService(StaticBuildIdentityProvider("e" * 40))
+    if execution_policy_version_id is None:
+        from packages.evaluation.policy.service import EvaluationPolicyService
+
+        policy_service = EvaluationPolicyService(session)
+        policy_version = await policy_service.create_draft(
+            workspace_id=base["workspace_id"],
+            created_by=base["user"].id,
+            name=f"release-default-{uuid4().hex}",
+            mode="READ_ONLY",
+        )
+        await policy_service.publish(
+            workspace_id=base["workspace_id"], version_id=policy_version.id
+        )
+        execution_policy_version_id = policy_version.id
     experiment = await experiment_service.create_experiment(
         session,
         context=context,
@@ -127,6 +141,7 @@ async def _release_run(
         purpose="RELEASE_GATE",
         profile_version_id=profile_version_id,
         budget_policy=budget_policy,
+        execution_policy_version_id=execution_policy_version_id,
     )
     before = base["version"]
     assert isinstance(before, AgentVersion)
