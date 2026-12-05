@@ -654,6 +654,36 @@ class ExperimentService:
         session.add(run)
         exposure_index: int | None = None
         if experiment.split == "HOLDOUT":
+            max_exposures = (experiment.budget_policy or {}).get("holdout_max_exposures")
+            if max_exposures is not None:
+                from packages.evaluation.history.holdout import EvaluationHoldoutBudget
+                from packages.evaluation.history.holdout_service import HoldoutBudgetService
+
+                cycle = experiment.purpose
+                existing_budget = await session.scalar(
+                    select(EvaluationHoldoutBudget).where(
+                        EvaluationHoldoutBudget.workspace_id == experiment.workspace_id,
+                        EvaluationHoldoutBudget.dataset_version_id
+                        == experiment.dataset_version_id,
+                        EvaluationHoldoutBudget.release_cycle == cycle,
+                    )
+                )
+                budget_service = HoldoutBudgetService(session)
+                if existing_budget is None:
+                    await budget_service.create_budget(
+                        workspace_id=experiment.workspace_id,
+                        dataset_version_id=experiment.dataset_version_id,
+                        release_cycle=cycle,
+                        max_exposures=int(max_exposures),
+                        created_by=self._user_id(context),
+                    )
+                # Raises EVALUATION_HOLDOUT_BUDGET_EXHAUSTED before the run is persisted.
+                await budget_service.consume(
+                    workspace_id=experiment.workspace_id,
+                    dataset_version_id=experiment.dataset_version_id,
+                    release_cycle=cycle,
+                    amount=1,
+                )
             dataset_version = await session.scalar(
                 select(EvaluationDatasetVersion)
                 .where(
