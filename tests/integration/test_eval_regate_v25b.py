@@ -7,6 +7,9 @@ from uuid import uuid4
 import pytest
 
 from packages.core.config.settings import Settings
+from packages.evaluation.evidence import EvidenceService
+from packages.evaluation.evidence.verifier import VERIFIER_VERSION
+from packages.evaluation.history import ScoringRunService
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.release_gate import (
     RELEASE_GATE_METHOD_VERSION,
@@ -103,3 +106,55 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
             )
         assert exc.value.code == "EVALUATION_REGATE_IDENTITY_CONFLICT"
         assert second.supersedes_decision_id == first.id  # history unchanged
+
+        # IC-06: REGATE loads actual COMPLETED scoring + VERIFIED evidence and binds them.
+        scoring_service = ScoringRunService(session)
+        scoring = await scoring_service.create_rescore(
+            workspace_id=run.workspace_id,
+            source_experiment_run_id=run.id,
+            method_version="scoring-v1",
+            created_by=run.created_by,
+            evidence_snapshot_hash="s" * 64,
+        )
+        scoring.state = "COMPLETED"
+        scoring.metrics_snapshot = {"task_success": 1.0}
+        evidence = EvidenceService(session)
+        await evidence.record_fact(
+            workspace_id=run.workspace_id,
+            experiment_run_id=run.id,
+            kind="MODEL_ATTEMPT",
+            payload_safe_json={"actor_role": "AGENT", "inference_origin": "REAL_REMOTE"},
+            dedup_key=f"ic06-{uuid4().hex}",
+        )
+        assessment = await evidence.assess_run(
+            workspace_id=run.workspace_id,
+            experiment_run_id=run.id,
+            verifier_version=VERIFIER_VERSION,
+        )
+        await session.flush()
+        policy4 = await gate.create_policy(
+            session, context=context, name=f"p4-{uuid4().hex}", description=None,
+            policy_json={"rules": [_RULE]},
+        )
+        decision4 = await gate.regate(
+            session, context=context, run_id=run.id, comparison_id=comparison.id,
+            policy_id=policy4.id, supersedes_decision_id=second.id,
+            scoring_run_id=scoring.id, evidence_assessment_id=assessment.id,
+        )
+        assert decision4.scoring_run_id == scoring.id
+        assert decision4.evidence_assessment_hash == assessment.assessment_hash
+
+        pending = await scoring_service.create_rescore(
+            workspace_id=run.workspace_id,
+            source_experiment_run_id=run.id,
+            method_version="scoring-v2",
+            created_by=run.created_by,
+            evidence_snapshot_hash="s" * 64,
+        )
+        with pytest.raises(AgentHubError) as exc2:
+            await gate.regate(
+                session, context=context, run_id=run.id, comparison_id=comparison.id,
+                policy_id=policy4.id, supersedes_decision_id=second.id,
+                scoring_run_id=pending.id,
+            )
+        assert exc2.value.code == "EVALUATION_SCORING_RUN_NOT_COMPLETED"

@@ -454,6 +454,59 @@ class EvaluationReleaseGateService:
             raise AgentHubError(
                 "EVALUATION_PRIOR_DECISION_NOT_FOUND", "The prior decision was not found.", 404
             )
+        # Recompute from ACTUAL loaded scoring results + verified evidence, not a re-hash
+        # of the prior conclusion.
+        loaded_scoring = None
+        if scoring_run_id is not None:
+            from packages.evaluation.history.models import EvaluationScoringRun
+
+            loaded_scoring = await session.scalar(
+                select(EvaluationScoringRun).where(
+                    EvaluationScoringRun.workspace_id == workspace_id,
+                    EvaluationScoringRun.id == scoring_run_id,
+                )
+            )
+            if loaded_scoring is None:
+                raise AgentHubError(
+                    "EVALUATION_SCORING_RUN_NOT_FOUND", "The scoring run was not found.", 404
+                )
+            if loaded_scoring.state != "COMPLETED":
+                raise AgentHubError(
+                    "EVALUATION_SCORING_RUN_NOT_COMPLETED",
+                    "REGATE requires a COMPLETED scoring run.",
+                    409,
+                )
+        if evidence_assessment_id is not None:
+            from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
+
+            loaded_assessment = await session.scalar(
+                select(EvaluationEvidenceAssessment).where(
+                    EvaluationEvidenceAssessment.workspace_id == workspace_id,
+                    EvaluationEvidenceAssessment.id == evidence_assessment_id,
+                )
+            )
+            if loaded_assessment is None:
+                raise AgentHubError(
+                    "EVALUATION_EVIDENCE_ASSESSMENT_NOT_FOUND",
+                    "The evidence assessment was not found.",
+                    404,
+                )
+            if (loaded_assessment.dimensions or {}).get("evidence_integrity") != "VERIFIED":
+                raise AgentHubError(
+                    "EVALUATION_EVIDENCE_NOT_VERIFIED",
+                    "REGATE requires VERIFIED evidence.",
+                    409,
+                )
+            if (
+                evidence_assessment_hash is not None
+                and evidence_assessment_hash != loaded_assessment.assessment_hash
+            ):
+                raise AgentHubError(
+                    "EVALUATION_EVIDENCE_ASSESSMENT_HASH_MISMATCH",
+                    "The supplied evidence assessment hash does not match the stored assessment.",
+                    409,
+                )
+            evidence_assessment_hash = loaded_assessment.assessment_hash
         existing = await session.scalar(
             select(EvaluationReleaseGateDecision).where(
                 EvaluationReleaseGateDecision.workspace_id == workspace_id,
