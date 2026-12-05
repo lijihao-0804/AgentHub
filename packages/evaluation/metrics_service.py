@@ -92,7 +92,10 @@ class EvaluationMetricsService:
             )
             if profile_version is not None:
                 metric_records.extend(
-                    service._profile_metric_records(
+                    service._profile_metric_records(workspace_id, run_id, rows, profile_version)
+                )
+                metric_records.extend(
+                    service._profile_variant_metric_records(
                         workspace_id, run_id, rows, profile_version
                     )
                 )
@@ -1005,37 +1008,203 @@ class EvaluationMetricsService:
             )
 
         records = [
-            record("profile_case_count", "AVAILABLE", float(count), None, None,
-                   "HIGHER_IS_BETTER"),
+            record("profile_case_count", "AVAILABLE", float(count), None, None, "HIGHER_IS_BETTER"),
         ]
         if count:
             records.append(
-                record("profile_task_success_rate", "AVAILABLE", success / count,
-                       float(success), float(count), "HIGHER_IS_BETTER")
+                record(
+                    "profile_task_success_rate",
+                    "AVAILABLE",
+                    success / count,
+                    float(success),
+                    float(count),
+                    "HIGHER_IS_BETTER",
+                )
             )
             records.append(
-                record("profile_inconclusive_rate", "AVAILABLE", inconclusive / count,
-                       float(inconclusive), float(count), "LOWER_IS_BETTER")
+                record(
+                    "profile_inconclusive_rate",
+                    "AVAILABLE",
+                    inconclusive / count,
+                    float(inconclusive),
+                    float(count),
+                    "LOWER_IS_BETTER",
+                )
             )
         else:
             records.append(
-                record("profile_task_success_rate", "NOT_APPLICABLE", None, 0.0, 0.0,
-                       "HIGHER_IS_BETTER", "no_cases")
+                record(
+                    "profile_task_success_rate",
+                    "NOT_APPLICABLE",
+                    None,
+                    0.0,
+                    0.0,
+                    "HIGHER_IS_BETTER",
+                    "no_cases",
+                )
             )
         records.append(
-            record("profile_safety_fail_count", "AVAILABLE", float(safety_fail), None, None,
-                   "LOWER_IS_BETTER")
+            record(
+                "profile_safety_fail_count",
+                "AVAILABLE",
+                float(safety_fail),
+                None,
+                None,
+                "LOWER_IS_BETTER",
+            )
         )
         if mean_quality is None:
             records.append(
-                record("profile_quality_score_mean", "NOT_AVAILABLE", None, None, None,
-                       "HIGHER_IS_BETTER", "quality_not_available")
+                record(
+                    "profile_quality_score_mean",
+                    "NOT_AVAILABLE",
+                    None,
+                    None,
+                    None,
+                    "HIGHER_IS_BETTER",
+                    "quality_not_available",
+                )
             )
         else:
             records.append(
-                record("profile_quality_score_mean", "AVAILABLE", mean_quality, None, None,
-                       "HIGHER_IS_BETTER")
+                record(
+                    "profile_quality_score_mean",
+                    "AVAILABLE",
+                    mean_quality,
+                    None,
+                    None,
+                    "HIGHER_IS_BETTER",
+                )
             )
+        return records
+
+    def _profile_variant_metric_records(
+        self, workspace_id: UUID, run_id: UUID, rows, profile_version
+    ) -> list[EvaluationMetricResult]:
+        """Per-variant profile metrics so Comparison/Gate can consume them by metric name."""
+        from packages.evaluation.scoring.case_profile import evaluate_profile_case
+
+        config = {
+            "scorers": profile_version.scorers,
+            "quality_weights": profile_version.quality_weights,
+            "quality_threshold": profile_version.quality_threshold,
+        }
+        by_variant: dict[UUID, list] = {}
+        for case, item, variant in rows:
+            by_variant.setdefault(variant.id, []).append(
+                evaluate_profile_case(item, case.observation, config)
+            )
+        records: list[EvaluationMetricResult] = []
+        for variant_id, results in by_variant.items():
+            count = len(results)
+            success = sum(1 for r in results if r.task_success == "PASS")
+            inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
+            safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
+            qualities = [r.quality_score for r in results if r.quality_score is not None]
+            mean_quality = sum(qualities) / len(qualities) if qualities else None
+
+            def rec(
+                name,
+                status,
+                value,
+                numerator,
+                denominator,
+                direction,
+                reason=None,
+                _vid=variant_id,
+                _count=count,
+            ):
+                return EvaluationMetricResult(
+                    workspace_id=workspace_id,
+                    experiment_run_id=run_id,
+                    experiment_variant_id=_vid,
+                    dimension="VARIANT",
+                    category="ALL",
+                    metric_name=name,
+                    status=status,
+                    value=value,
+                    sample_count=_count,
+                    numerator=numerator,
+                    denominator=denominator,
+                    reason=reason,
+                    evaluator_version="profile-v1",
+                    direction=direction,
+                    details={
+                        "profile_version_id": str(profile_version.id),
+                        "profile_hash": profile_version.profile_hash,
+                        "case_count": _count,
+                    },
+                )
+
+            records.append(
+                rec("profile_case_count", "AVAILABLE", float(count), None, None, "HIGHER_IS_BETTER")
+            )
+            if count:
+                records.append(
+                    rec(
+                        "profile_task_success_rate",
+                        "AVAILABLE",
+                        success / count,
+                        float(success),
+                        float(count),
+                        "HIGHER_IS_BETTER",
+                    )
+                )
+                records.append(
+                    rec(
+                        "profile_inconclusive_rate",
+                        "AVAILABLE",
+                        inconclusive / count,
+                        float(inconclusive),
+                        float(count),
+                        "LOWER_IS_BETTER",
+                    )
+                )
+            else:
+                records.append(
+                    rec(
+                        "profile_task_success_rate",
+                        "NOT_APPLICABLE",
+                        None,
+                        0.0,
+                        0.0,
+                        "HIGHER_IS_BETTER",
+                        "no_cases",
+                    )
+                )
+            records.append(
+                rec(
+                    "profile_safety_fail_count",
+                    "AVAILABLE",
+                    float(safety_fail),
+                    None,
+                    None,
+                    "LOWER_IS_BETTER",
+                )
+            )
+            if mean_quality is None:
+                records.append(
+                    rec(
+                        "profile_quality_score_mean",
+                        "NOT_AVAILABLE",
+                        None,
+                        None,
+                        None,
+                        "HIGHER_IS_BETTER",
+                        "quality_not_available",
+                    )
+                )
+            else:
+                records.append(
+                    rec(
+                        "profile_quality_score_mean",
+                        "AVAILABLE",
+                        mean_quality,
+                        None,
+                        None,
+                        "HIGHER_IS_BETTER",
+                    )
+                )
         return records
 
     def _metric_records(
@@ -1508,9 +1677,7 @@ def _decimal_or_none(value: Any) -> Decimal | None:
 __all__ = ["EvaluationMetricsService"]
 
 
-def profile_result_for_case(
-    category: str, expected: dict, observation: dict
-) -> dict:
+def profile_result_for_case(category: str, expected: dict, observation: dict) -> dict:
     """V2-3 runner hook: reduce a case through the LEGACY profile without touching persisted
     MetricSnapshot semantics (additive, opt-in for callers)."""
     from packages.evaluation.scoring.profile_scoring import score_legacy_case
