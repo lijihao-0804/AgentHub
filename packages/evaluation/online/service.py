@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.online.models import EvaluationOnlinePolicy, EvaluationOnlineSample
 from packages.evaluation.online.sampling import inclusion_bucket, is_included
 from packages.evaluation.online.scoring import score_online_observation
@@ -106,6 +107,26 @@ class OnlineEvaluationService:
             raise ValueError("ONLINE_SAMPLE_NOT_FOUND")
         if sample.state == "SCORED":
             return sample
+        policy = await self._session.scalar(
+            select(EvaluationOnlinePolicy).where(
+                EvaluationOnlinePolicy.workspace_id == workspace_id,
+                EvaluationOnlinePolicy.id == sample.policy_id,
+            )
+        )
+        if policy is None:
+            raise AgentHubError("ONLINE_POLICY_NOT_FOUND", "The online policy was not found.", 404)
+        if policy.status != "PUBLISHED":
+            raise AgentHubError(
+                "ONLINE_POLICY_NOT_ENABLED",
+                "Online scoring requires a PUBLISHED policy.",
+                409,
+            )
+        if not sample.included:
+            raise AgentHubError(
+                "ONLINE_SAMPLE_NOT_INCLUDED",
+                "Online scoring requires a sampled-in run.",
+                409,
+            )
         sample.scores = score_online_observation(observation, scorer_ids)
         sample.state = "SCORED"
         await self._session.flush()

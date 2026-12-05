@@ -83,3 +83,23 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
             evidence_assessment_hash="a" * 64,
         )
         assert again.id == second.id  # idempotent
+
+        # A different lineage for the same policy/method must NOT mutate history: conflict.
+        policy3 = await gate.create_policy(
+            session, context=context, name=f"p3-{uuid4().hex}", description=None,
+            policy_json={"rules": [_RULE]},
+        )
+        third = await gate.create_decision(
+            session, context=context, run_id=run.id,
+            comparison_id=comparison.id, policy_id=policy3.id,
+        )
+        from packages.core.errors.exceptions import AgentHubError
+
+        with pytest.raises(AgentHubError) as exc:
+            await gate.regate(
+                session, context=context, run_id=run.id, comparison_id=comparison.id,
+                policy_id=policy2.id, supersedes_decision_id=third.id,
+                evidence_assessment_hash="b" * 64,
+            )
+        assert exc.value.code == "EVALUATION_REGATE_IDENTITY_CONFLICT"
+        assert second.supersedes_decision_id == first.id  # history unchanged

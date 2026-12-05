@@ -11,6 +11,7 @@ from packages.evaluation.scoring.reducer import (
     ProfileResult,
     ScoreOutcome,
     reduce_profile,
+    reduce_profile_against_config,
 )
 from packages.evaluation.scoring.registry import (
     SCORER_ROLES,
@@ -51,6 +52,7 @@ __all__ = [
     "ScoreOutcome",
     "profile_config_hash",
     "reduce_profile",
+    "reduce_profile_against_config",
     "validate_profile_config",
     "validate_scorer_spec",
 ]

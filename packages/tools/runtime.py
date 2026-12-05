@@ -422,9 +422,12 @@ class ToolRuntime:
         )
 
         if evaluation_agent_run_id is None:
-            # Legacy evaluation path (pre-V2 policy binding): keep prior RBAC/approval
-            # governance unchanged. V2 policy PEP applies to bound runs (see V2-1).
-            return None
+            # Formal evaluation dispatch REQUIRES a trusted policy binding. Never fall back
+            # to ordinary Runtime permissions for an EVALUATION execution context.
+            return ToolResult.failure(
+                "EVALUATION_BINDING_MISSING",
+                "Evaluation execution requires a trusted execution-policy binding.",
+            )
         async with self.session_factory() as session:
             guard = EvaluationDispatchGuard(session)
             try:
@@ -443,8 +446,8 @@ class ToolRuntime:
                 await session.commit()
             except AgentHubError as exc:
                 if exc.code == "EVALUATION_BINDING_MISSING":
-                    # Unbound legacy evaluation run: leave existing governance in place.
-                    return None
+                    # Fail closed: an EVALUATION context without a trusted binding is denied.
+                    return ToolResult.failure("EVALUATION_BINDING_MISSING", exc.message)
                 return ToolResult.failure(exc.code, exc.message)
         if decision.decision != "ALLOW":
             return ToolResult.failure(
