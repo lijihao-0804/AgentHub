@@ -100,6 +100,7 @@ class _CountingDriver:
 async def _release_run(
     session: AsyncSession, base: dict[str, object], case_keys=("holdout",),
     *, published_candidate: AgentVersion | None = None, profile_version_id=None,
+    budget_policy=None,
 ):
     context = _manager_context(base)
     dataset = await EvaluationDatasetService().create_dataset(
@@ -125,6 +126,7 @@ async def _release_run(
         split="HOLDOUT",
         purpose="RELEASE_GATE",
         profile_version_id=profile_version_id,
+        budget_policy=budget_policy,
     )
     before = base["version"]
     assert isinstance(before, AgentVersion)
