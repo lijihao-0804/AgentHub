@@ -71,7 +71,7 @@ async def inspect_support_outcome(
         failures.append("ticket_status")
     if run_status is not None and run_status not in condition.allowed_run_statuses:
         failures.append("run_status")
-    return {
+    result = {
         "evaluator_version": "support-postcondition-v1",
         "source": "workspace_scoped_ticket_query",
         "status": "NOT_AVAILABLE" if run_status is None else "AVAILABLE",
@@ -80,6 +80,33 @@ async def inspect_support_outcome(
         "ticket_count": len(rows),
         "failed_checks": failures,
     }
+    if run_id is not None and getattr(context, "execution_origin", "API") == "EVALUATION":
+        from packages.evaluation.evidence.service import EvidenceService
+        from packages.evaluation.policy.binding import load_binding
+
+        binding = await load_binding(
+            session, workspace_id=condition.workspace_id, agent_run_id=run_id
+        )
+        if binding is not None:
+            await EvidenceService(session).record_fact(
+                workspace_id=condition.workspace_id,
+                experiment_run_id=binding.experiment_run_id,
+                kind="BUSINESS_ASSERTION",
+                payload_safe_json={
+                    "actor_role": "BUSINESS",
+                    "execution_origin": "EVALUATION_SANDBOX",
+                    "status": result["status"],
+                    "success": result["success"],
+                    "failed_checks": failures,
+                    "trial_key": str(binding.case_result_id or run_id),
+                },
+                dedup_key=f"BUSINESS_ASSERTION:{run_id}:{','.join(condition.action_keys)}",
+                source_service="business_verifier",
+                case_result_id=binding.case_result_id,
+                agent_run_id=run_id,
+                trust_domain="BUSINESS_VERIFIER",
+            )
+    return result
 
 
 def support_condition_from_expected(
