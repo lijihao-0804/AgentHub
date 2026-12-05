@@ -81,6 +81,21 @@ class EvaluationMetricsService:
         rows = await self._load_and_validate_case_set(session, workspace_id, run, experiment)
         output = service._metrics_output(run_id, rows)
         metric_records = service._metric_records(workspace_id, run_id, output)
+        if run.profile_version_id is not None:
+            from packages.evaluation.scoring.models import EvaluationProfileVersion
+
+            profile_version = await session.scalar(
+                select(EvaluationProfileVersion).where(
+                    EvaluationProfileVersion.workspace_id == workspace_id,
+                    EvaluationProfileVersion.id == run.profile_version_id,
+                )
+            )
+            if profile_version is not None:
+                metric_records.extend(
+                    service._profile_metric_records(
+                        workspace_id, run_id, rows, profile_version
+                    )
+                )
         for record in metric_records:
             session.add(record)
         await session.flush()
@@ -936,6 +951,92 @@ class EvaluationMetricsService:
             )
             for values in by_item.values()
         ]
+
+    def _profile_metric_records(
+        self, workspace_id: UUID, run_id: UUID, rows, profile_version
+    ) -> list[EvaluationMetricResult]:
+        """D03: persist profile-driven scoring alongside legacy metric records (versioned)."""
+        from packages.evaluation.scoring.case_profile import evaluate_profile_case
+
+        config = {
+            "scorers": profile_version.scorers,
+            "quality_weights": profile_version.quality_weights,
+            "quality_threshold": profile_version.quality_threshold,
+        }
+        results = [
+            evaluate_profile_case(item, case.observation, config) for case, item, _variant in rows
+        ]
+        count = len(results)
+        success = sum(1 for r in results if r.task_success == "PASS")
+        inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
+        safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
+        qualities = [r.quality_score for r in results if r.quality_score is not None]
+        mean_quality = sum(qualities) / len(qualities) if qualities else None
+
+        def record(
+            name: str,
+            status: str,
+            value: float | None,
+            numerator: float | None,
+            denominator: float | None,
+            direction: str,
+            reason: str | None = None,
+        ) -> EvaluationMetricResult:
+            return EvaluationMetricResult(
+                workspace_id=workspace_id,
+                experiment_run_id=run_id,
+                experiment_variant_id=None,
+                dimension="PROFILE",
+                category="ALL",
+                metric_name=name,
+                status=status,
+                value=value,
+                sample_count=count,
+                numerator=numerator,
+                denominator=denominator,
+                reason=reason,
+                evaluator_version="profile-v1",
+                direction=direction,
+                details={
+                    "profile_version_id": str(profile_version.id),
+                    "profile_hash": profile_version.profile_hash,
+                    "case_count": count,
+                },
+            )
+
+        records = [
+            record("profile_case_count", "AVAILABLE", float(count), None, None,
+                   "HIGHER_IS_BETTER"),
+        ]
+        if count:
+            records.append(
+                record("profile_task_success_rate", "AVAILABLE", success / count,
+                       float(success), float(count), "HIGHER_IS_BETTER")
+            )
+            records.append(
+                record("profile_inconclusive_rate", "AVAILABLE", inconclusive / count,
+                       float(inconclusive), float(count), "LOWER_IS_BETTER")
+            )
+        else:
+            records.append(
+                record("profile_task_success_rate", "NOT_APPLICABLE", None, 0.0, 0.0,
+                       "HIGHER_IS_BETTER", "no_cases")
+            )
+        records.append(
+            record("profile_safety_fail_count", "AVAILABLE", float(safety_fail), None, None,
+                   "LOWER_IS_BETTER")
+        )
+        if mean_quality is None:
+            records.append(
+                record("profile_quality_score_mean", "NOT_AVAILABLE", None, None, None,
+                       "HIGHER_IS_BETTER", "quality_not_available")
+            )
+        else:
+            records.append(
+                record("profile_quality_score_mean", "AVAILABLE", mean_quality, None, None,
+                       "HIGHER_IS_BETTER")
+            )
+        return records
 
     def _metric_records(
         self, workspace_id: UUID, run_id: UUID, output: dict[str, Any]
