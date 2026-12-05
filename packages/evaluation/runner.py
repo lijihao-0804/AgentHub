@@ -852,10 +852,8 @@ class ExperimentRunner:
                         )
                 except Exception as exc:
                     logger.warning(
-                        "evaluation_case_failed case=%s type=%s error=%s",
-                        case.id,
-                        type(exc).__name__,
-                        exc,
+                        "evaluation_case_failed",
+                        extra={"case_id": str(case.id), "error_type": type(exc).__name__},
                     )
                     async with self.session_factory() as session:
                         await self.fail_case(
