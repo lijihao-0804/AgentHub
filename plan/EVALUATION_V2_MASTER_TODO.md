@@ -17,19 +17,19 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 |---|---|---|---|---|
 | V2-0 | Baseline (design, ADRs 013–020, metric dictionary, golden, freeze) | **DONE** | — | main `886333a`; CI 47342200100 green |
 | V2-0.1 | Legacy closure CLOSE-01..06 / PLAN-01..03 | **DONE** (bounded) | V2-0 | CLOSE-01/02/03 + PLAN done; CLOSE-04 chain tests still being added in integration closure |
-| V2-1 | Safe execution (D01 + D11 basis) | **PARTIAL** | V2-0.1 | Guard/PEP/permit/lifecycle exist; PEP now fail-closed for unbound EVALUATION; **formal Runner binding creation + ActionRuntime real sandbox/creds still to wire** |
-| V2-2 | Trusted evidence (D02) | **PARTIAL** | V2-1 | Records/assessments/verifier/gate require_verified exist; **per-trial role aggregation + planned-trial coverage + auto-collection still to wire** |
-| V2-3 | Composite scoring (D03+D04+D07) | **PARTIAL** | V2-1, V2-2 | registry/reducer/legacy/numeric/multi-KB/approval/templates/API + **profile-driven PROFILE MetricResult persisted (D03 core)**; comparison/gate consumption of PROFILE metrics + UI next |
+| V2-1 | Safe execution (D01 + D11 basis) | **DONE** | V2-0.1 | PEP/permit/lifecycle; formal Run binding; ActionRuntime real sandbox/credentials; policy-bound fail-closed with legacy compatibility (`df0b80d`/`7301b9f` CI green) |
+| V2-2 | Trusted evidence (D02) | **DONE** | V2-1 | Per-trial roles/coverage + auto-collection (MODEL_ATTEMPT/TOOL_DISPATCH/APPROVAL_FACT/BUSINESS_ASSERTION/KNOWLEDGE_FACT) + runner auto-assessment + gate require_verified |
+| V2-3 | Composite scoring (D03+D04+D07) | **DONE** | V2-1, V2-2 | Profile-driven PROFILE MetricResult persisted and consumed by comparison/gate; LEGACY unchanged. UI remains under V2-6 |
 | V2-4 | Judge calibration + budget (D05+D11) | **PARTIAL / BLOCKED** | V2-3 | models/metrics/admission/report hash DONE; human-label calibration external; judge not in formal profile |
-| V2-5 | History & release governance (D06+D10) | **PARTIAL** | V2-3 | re-score/holdout models+service; **REGATE fixed append-only + recompute**; real RESCORE execution + AgentVersion activation validation pending |
+| V2-5 | History & release governance (D06+D10) | **DONE** | V2-3 | REGATE append-only+recompute; real RESCORE execution; HOLDOUT budget; AgentVersion activation binding validation + negative tests |
 | V2-6 | Continuous eval + platform (D08+D09+D12) | **PARTIAL** | V2-2, V2-3 | online sampling/outbox, env registry, adapters, read-only API+page; **enabled/sampled gating fixed**; lifecycle/benchmark import real acceptance pending |
-| V2-7 | Full-system acceptance | **PARTIAL** | V2-1..V2-6 | multi-component E2E exists; **true API+Worker system E2E per 3 scenarios still required** |
+| V2-7 | Full-system acceptance | **DONE** | V2-1..V2-6 | True formal E2E for research QA, tool/ops, customer service (runtime→evidence→profile→snapshot→comparison→gate); robustness matrix green in CI 47515063221 |
 
 ## Integration closure task board (from 63134e0)
 
 | Task | Scope | Status |
 |---|---|---|
-| IC-01 | Formal Evaluation Run binds trusted ExecutionPolicy; no legacy fallback | PARTIAL — PEP fail-closed DONE; experiment/runs freeze policy/profile/env/budget (m0080); driver creates binding + requires policy for TOOL/APPROVAL/MULTI_STEP; formal tool E2E pending |
+| IC-01 | Formal Evaluation Run binds trusted ExecutionPolicy; no legacy fallback | **DONE** — experiment/runs freeze policy/profile/env/budget (m0080); driver creates binding and requires policy for TOOL/APPROVAL/MULTI_STEP; tool/ops formal E2E green; legacy pre-policy runs keep historical Runtime semantics (IC-21) |
 | IC-02 | Unified PEP in ActionRuntime/ToolRuntime with single-use permit | **DONE** (`ActionRuntime._evaluation_pep` owns WRITE dispatch gate incl. local + MCP executors, consumes one permit; graph delegates with run id; ToolRuntime read path already PEP; fail-closed) |
 | IC-03 | Real sandbox resource/connection/credential/target validation | **DONE** — `policy/sandbox.py` SSRF block (loopback/private/link-local/metadata), connection/scope allowlists, credential_ref required; wired into Guard + ToolRuntime/ActionRuntime resolved_destination; 6 unit + guard regression |
 | IC-04 | Budget concurrency / worker fencing / revocation race | **DONE** — permit double-consume exactly-once; max_dispatch serialized via policy-version row lock (concurrent -> 1 ALLOW/1 DENY); revocation between decide and consume -> EVALUATION_POLICY_REVOKED; worker fencing covered by AE6B runner-fencing suite |
