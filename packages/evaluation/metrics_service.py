@@ -267,9 +267,15 @@ class EvaluationMetricsService:
         complete_pairs, incomplete_pairs = await self._pair_count(
             session, workspace_id, run, baseline_variant_id, candidate_variant_id
         )
+        aggregate_available = any(
+            isinstance(metric, Mapping)
+            and (metric.get("baseline") or {}).get("status") == "AVAILABLE"
+            and (metric.get("candidate") or {}).get("status") == "AVAILABLE"
+            for metric in metrics.values()
+        )
         status = (
             "NOT_COMPARABLE"
-            if evaluator_mismatch or complete_pairs == 0
+            if evaluator_mismatch or (complete_pairs == 0 and not aggregate_available)
             else "INCOMPLETE"
             if incomplete_pairs
             else "COMPLETE"

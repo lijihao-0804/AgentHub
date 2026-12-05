@@ -617,9 +617,10 @@ class EvaluationReleaseGateService:
             per_variant = snapshot.get("per_variant") or {}
             baseline = per_variant.get(str(comparison.baseline_variant_id)) or {}
             candidate = per_variant.get(str(comparison.candidate_variant_id)) or {}
-            if baseline.get("task_success_rate") is not None and candidate.get(
-                "task_success_rate"
-            ) is not None:
+            if (
+                baseline.get("task_success_rate") is not None
+                and candidate.get("task_success_rate") is not None
+            ):
                 scored_metric = {
                     "status": "COMPLETE",
                     "direction": "HIGHER_IS_BETTER",
@@ -1064,9 +1065,7 @@ class EvaluationReleaseGateService:
         # Formal release gates use the conservative all-cases pass^k only. A run that
         # does not expose it is INCONCLUSIVE — never fall back to the complete-only
         # metric, which silently drops unknown/incomplete trials.
-        value = (
-            candidate.get("pass_hat_k_all_cases") if isinstance(candidate, Mapping) else None
-        )
+        value = candidate.get("pass_hat_k_all_cases") if isinstance(candidate, Mapping) else None
         if value is None:
             return {
                 "metric": rule["metric"],
@@ -1143,12 +1142,19 @@ class EvaluationReleaseGateService:
             }
         baseline = metric.get("baseline", {})
         candidate = metric.get("candidate", {})
+        value_rule = rule["rule"] in {"MIN_VALUE", "MAX_VALUE"}
+        values_available = (
+            baseline.get("status") == "AVAILABLE"
+            and candidate.get("status") == "AVAILABLE"
+            and baseline.get("value") is not None
+            and candidate.get("value") is not None
+        )
         if (
             metric.get("status") not in {None, "COMPLETE"}
             or baseline.get("status") != "AVAILABLE"
             or candidate.get("status") != "AVAILABLE"
             or metric.get("reason") in {"currency_mismatch", "evaluator_version_mismatch"}
-        ):
+        ) and not (value_rule and values_available):
             return {
                 "metric": rule["metric"],
                 "rule": rule["rule"],

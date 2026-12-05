@@ -1593,3 +1593,80 @@ for _name in APPROVAL_V2_METRIC_IDS:
         task_success_relevant=False,
         version="approval-v2",
     )
+
+# --- V2 profile/retrieval persisted metric definitions (profile-v1 / retrieval-v2) ---
+_PROFILE_METRICS: dict[str, tuple[MetricDirection, MetricAggregationKind, bool]] = {
+    "profile_case_count": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.RATE,
+        False,
+    ),
+    "profile_task_success_rate": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.RATE,
+        True,
+    ),
+    "profile_inconclusive_rate": (
+        MetricDirection.LOWER_IS_BETTER,
+        MetricAggregationKind.RATE,
+        False,
+    ),
+    "profile_pass_rate": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.RATE,
+        True,
+    ),
+    "profile_quality_score_mean": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "profile_quality_coverage": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.RATE,
+        False,
+    ),
+    "profile_safety_fail_count": (
+        MetricDirection.LOWER_IS_BETTER,
+        MetricAggregationKind.RATE,
+        False,
+    ),
+    "retrieval_component_macro_recall": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "retrieval_component_micro_recall": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "retrieval_component_union_recall": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "runtime_evidence_recall": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "runtime_evidence_precision": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "runtime_evidence_coverage": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.SCALAR,
+        False,
+    ),
+}
+for _name, (_direction, _aggregation, _task_relevant) in _PROFILE_METRICS.items():
+    METRIC_DEFINITIONS[_name] = MetricDefinition(
+        name=_name,
+        direction=_direction,
+        aggregation_kind=_aggregation,
+        task_success_relevant=_task_relevant,
+        version="profile-v1" if _name.startswith("profile_") else "retrieval-v2",
+    )
