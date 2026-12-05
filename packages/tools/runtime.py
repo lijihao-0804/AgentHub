@@ -424,6 +424,41 @@ class ToolRuntime:
 
         destination = resolve_destination(definition, arguments)
 
+        if evaluation_agent_run_id is not None:
+            from sqlalchemy import select
+
+            from packages.evaluation.models import (
+                EvaluationExperimentCaseResult,
+                EvaluationExperimentRun,
+            )
+            from packages.evaluation.policy.binding import load_binding
+
+            async with self.session_factory() as probe:
+                binding = await load_binding(
+                    probe,
+                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
+                    agent_run_id=evaluation_agent_run_id,
+                )
+                if binding is None:
+                    experiment_run_id = await probe.scalar(
+                        select(EvaluationExperimentCaseResult.experiment_run_id).where(
+                            EvaluationExperimentCaseResult.workspace_id
+                            == _uuid(context.workspace_id, field="workspace_id"),
+                            EvaluationExperimentCaseResult.agent_run_id == evaluation_agent_run_id,
+                        )
+                    )
+                    if experiment_run_id is not None:
+                        bound_policy = await probe.scalar(
+                            select(EvaluationExperimentRun.execution_policy_version_id).where(
+                                EvaluationExperimentRun.workspace_id
+                                == _uuid(context.workspace_id, field="workspace_id"),
+                                EvaluationExperimentRun.id == experiment_run_id,
+                            )
+                        )
+                        if bound_policy is None:
+                            # Historical (pre-policy) evaluation runs keep legacy Runtime semantics.
+                            return None
+
         if evaluation_agent_run_id is None:
             # Formal evaluation dispatch REQUIRES a trusted policy binding. Never fall back
             # to ordinary Runtime permissions for an EVALUATION execution context.
@@ -444,9 +479,7 @@ class ToolRuntime:
                     resolved_destination=destination,
                 )
                 if decision.decision == "ALLOW" and decision.permit_id is not None:
-                    await consume_dispatch_permit(
-                        session, permit_id=UUID(decision.permit_id)
-                    )
+                    await consume_dispatch_permit(session, permit_id=UUID(decision.permit_id))
                 from packages.evaluation.evidence.collector import (
                     dispatch_args_hash,
                     record_dispatch_fact,

@@ -242,8 +242,13 @@ class AgentRuntimeEvaluationDriver:
             raise AgentHubError(
                 "FORBIDDEN", "The evaluation context belongs to another workspace.", 403
             )
-        # Formal evaluation always runs as EVALUATION so policy PEP + evidence binding apply.
-        if getattr(context, "execution_origin", "API") != "EVALUATION":
+        # Formal policy-bound evaluation runs execute as EVALUATION so policy PEP +
+        # evidence binding apply. Historical (pre-policy) runs keep legacy Runtime
+        # semantics instead of failing closed on a binding they never had.
+        if (
+            getattr(run, "execution_policy_version_id", None) is not None
+            and getattr(context, "execution_origin", "API") != "EVALUATION"
+        ):
             context = context.model_copy(update={"execution_origin": "EVALUATION"})
         if item.category == "MULTI_STEP" and "scenario" in item.input:
             raise AgentHubError(
