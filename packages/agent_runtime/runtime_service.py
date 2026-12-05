@@ -975,6 +975,46 @@ class AgentRunService:
             result = _run_result(run)
         return result
 
+    async def force_cancel(
+        self, context: WorkspaceExecutionContext, *, run_id: UUID
+    ) -> AgentRunResult:
+        """Best-effort cancellation used when normal cancel fails.
+
+        Cancels pending approvals atomically. If an action execution was already claimed/unknown,
+        the run becomes NEEDS_ATTENTION (never silently cancelled over a possible side effect);
+        otherwise it becomes CANCELLED.
+        """
+        self._require_permission(context, "agent_run")
+        async with self.session_factory() as session:
+            run = await session.scalar(
+                select(AgentRun)
+                .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
+                .with_for_update()
+            )
+            if run is None:
+                raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            claimed_action = await session.scalar(
+                select(Approval.id)
+                .where(
+                    Approval.workspace_id == run.workspace_id,
+                    Approval.run_id == run.id,
+                    Approval.execution_status.in_({"CLAIMED", "UNKNOWN_OUTCOME"}),
+                )
+                .limit(1)
+            )
+            if isinstance(claimed_action, UUID):
+                run.status = "NEEDS_ATTENTION"
+                run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
+            else:
+                run.status = "CANCELLED"
+                run.completed_at = datetime.now(UTC)
+                run.resume_pending = False
+                run.waiting_approval_id = None
+            await cancel_pending_in_session(session, context, run.id)
+            run.event_log_complete = False
+            await session.commit()
+            return _run_result(run)
+
     async def _mark_waiting(self, context: WorkspaceExecutionContext, run_id: UUID) -> None:
         async with self.session_factory() as session:
             run = await session.scalar(
