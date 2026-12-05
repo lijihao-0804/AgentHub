@@ -329,8 +329,10 @@ class AgentRuntimeEvaluationDriver:
                 wiki_publications=list(variant.effective_wiki_publications or []),
             ),
         )
-        if run.execution_policy_version_id is None:
-            if item.category in {"TOOL", "APPROVAL", "MULTI_STEP"}:
+        if getattr(run, "execution_policy_version_id", None) is None:
+            if item.category in {"TOOL", "APPROVAL", "MULTI_STEP"} and getattr(
+                run, "id", None
+            ) is not None:
                 raise AgentHubError(
                     "EVALUATION_POLICY_BINDING_REQUIRED",
                     "Formal evaluation tool/approval cases require a bound ExecutionPolicy.",
