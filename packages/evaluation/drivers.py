@@ -173,6 +173,14 @@ class DeterministicEvaluationDriver:
         )
 
 
+async def cancel_unexpected_approval(agent_run_service, context, run_id) -> None:
+    """Cancel an unexpectedly-waiting run + approvals; force_cancel if normal cancel fails."""
+    try:
+        await agent_run_service.cancel(context, run_id=run_id)
+    except AgentHubError:
+        await agent_run_service.force_cancel(context, run_id=run_id)
+
+
 class AgentRuntimeEvaluationDriver:
     """Production driver that delegates execution to the frozen Agent Runtime.
 
@@ -351,17 +359,12 @@ class AgentRuntimeEvaluationDriver:
                 try:
                     decision = _require_approval_decision(item)
                 except AgentHubError:
-                    # Prefer the Runtime's unified cancel: it cancels the run AND its
-                    # pending approvals in one transaction. Only if that fails do we fall
-                    # back to closing approvals directly, so we never leave a dangling
-                    # PENDING approval / WAITING run.
-                    try:
-                        await self.agent_run_service.cancel(context, run_id=result.run_id)
-                    except AgentHubError:
-                        if self.agent_run_service.approval_service is not None:
-                            await self.agent_run_service.approval_service.cancel_pending_for_run(
-                                context, result.run_id
-                            )
+                    # Unexpected approval for a case that declares no decision: cancel the
+                    # run and its pending approvals; if normal cancel fails, force_cancel
+                    # still closes them atomically (never leave dangling PENDING).
+                    await cancel_unexpected_approval(
+                        self.agent_run_service, context, result.run_id
+                    )
                     raise
                 if self.agent_run_service.approval_service is None:
                     raise RuntimeError("EVALUATION_APPROVAL_SERVICE_NOT_CONFIGURED")

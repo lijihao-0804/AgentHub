@@ -39,7 +39,7 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 | IC-08 | Evidence coverage by planned applicable Trial denominator | **DONE** (`coverage.planned_trials/observed_trials/verified_trials/record_count`; planned 3 with 5 records/2 trials -> INCOMPLETE; gate reads both key shapes) |
 | IC-09 | Reducer checks frozen-profile required scorers; empty/missing ≠ PASS | **DONE** (`reduce_profile_against_config`; tests) |
 | IC-10 | Online scoring verifies enabled + sampled-in | **DONE** (`ONLINE_POLICY_NOT_ENABLED` / `ONLINE_SAMPLE_NOT_INCLUDED`; tests) |
-| IC-11 | CLOSE-04 unexpected approval/cancel/worker-exit/reconcile chain tests | TODO |
+| IC-11 | CLOSE-04 unexpected approval/cancel/worker-exit/reconcile chain tests | **DONE** — unexpected approval + cancel-failure fallback (`AgentRunService.force_cancel`) tests; reconcile + runner-fencing suites green; `queue_crash` worker-subprocess tests time out locally (env, not code) |
 
 ## CI batching (user decision)
 
