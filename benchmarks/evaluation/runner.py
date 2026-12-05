@@ -152,6 +152,7 @@ async def _prepare_experiment(
         split=split,
         purpose=purpose,
         repetitions=1,
+        budget_policy={"holdout_max_exposures": 10},
     )
     baseline_variant = await service.add_variant(
         session,

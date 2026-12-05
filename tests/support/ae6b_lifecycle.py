@@ -145,6 +145,7 @@ async def create_interactive_driver_experiment(
             split=split,
             purpose=purpose,
             repetitions=1,
+            budget_policy={"holdout_max_exposures": 10},
         )
         require_interactive_protocol(experiment.evaluator_manifest)
         variant = await experiments.add_variant(
