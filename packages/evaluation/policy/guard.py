@@ -88,6 +88,17 @@ class EvaluationDispatchGuard:
                 EvaluationExecutionPolicyVersion.id == policy_version_id,
             )
         )
+        if version is not None and (version.limits or {}).get("max_dispatch") is not None:
+            # Serialize dispatch-budget decisions: lock the policy version row so the
+            # allowed-count check + receipt insert are atomic across concurrent workers.
+            version = await self._session.scalar(
+                select(EvaluationExecutionPolicyVersion)
+                .where(
+                    EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
+                    EvaluationExecutionPolicyVersion.id == policy_version_id,
+                )
+                .with_for_update()
+            )
 
         decision, reason = "DENY", "default_deny"
         binding_id = UUID(ctx["run_binding_id"])
@@ -228,6 +239,32 @@ async def consume_dispatch_permit(
         raise AgentHubError(
             "EVALUATION_DISPATCH_PERMIT_INVALID", "The dispatch permit fence is stale.", 409
         )
+    # Revocation race: a permit issued before revocation must not execute afterwards.
+    from packages.evaluation.policy.models import (
+        EvaluationDispatchDecision,
+        EvaluationExecutionPolicyRevocation,
+    )
+
+    decision_row = await session.scalar(
+        select(EvaluationDispatchDecision).where(
+            EvaluationDispatchDecision.workspace_id == permit.workspace_id,
+            EvaluationDispatchDecision.id == permit.decision_id,
+        )
+    )
+    if decision_row is not None:
+        revoked = await session.scalar(
+            select(EvaluationExecutionPolicyRevocation.id).where(
+                EvaluationExecutionPolicyRevocation.workspace_id == permit.workspace_id,
+                EvaluationExecutionPolicyRevocation.policy_version_id
+                == decision_row.policy_version_id,
+            )
+        )
+        if revoked is not None:
+            raise AgentHubError(
+                "EVALUATION_POLICY_REVOKED",
+                "The execution policy was revoked before the permit was consumed.",
+                409,
+            )
     result = await session.execute(
         update(EvaluationDispatchPermit)
         .where(
