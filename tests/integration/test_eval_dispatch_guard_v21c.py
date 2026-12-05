@@ -37,7 +37,15 @@ pytestmark = [
 ]
 
 
-async def _setup(session, *, mode, tool_rules=None, scopes=None, environment_instance_id=None):
+async def _setup(
+    session,
+    *,
+    mode,
+    tool_rules=None,
+    scopes=None,
+    environment_instance_id=None,
+    limits=None,
+):
     base = await _seed(session, label=f"v21c-{uuid4().hex}")
     ws, user = base["workspace_id"], base["user"].id
     policy = EvaluationExecutionPolicy(workspace_id=ws, name=f"pol-{uuid4().hex}", created_by=user)
@@ -47,7 +55,7 @@ async def _setup(session, *, mode, tool_rules=None, scopes=None, environment_ins
         "mode": mode,
         "tool_rules": tool_rules or {},
         "allowed_resource_scopes": scopes or [],
-        "limits": {},
+        "limits": limits or {},
     }
     version = EvaluationExecutionPolicyVersion(
         workspace_id=ws,
@@ -56,6 +64,7 @@ async def _setup(session, *, mode, tool_rules=None, scopes=None, environment_ins
         mode=mode,
         tool_rules=tool_rules or {},
         allowed_resource_scopes=scopes or [],
+        limits=limits or {},
         policy_hash=policy_version_hash(payload),
         status="PUBLISHED",
         created_by=user,
