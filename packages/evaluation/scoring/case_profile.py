@@ -85,7 +85,15 @@ def _scorer_outcome(
         ok = all(r["ok"] for r in results)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "BUSINESS_POSTCONDITION":
-        result = scorers.business_postcondition(observation.get("business_outcome"), expected)
+        business_outcome = observation.get("business_outcome")
+        if (
+            isinstance(business_outcome, Mapping)
+            and "success" in business_outcome
+            and ({"scenario", "steps", "terminal_status"} & set(expected))
+        ):
+            ok = bool(business_outcome.get("success"))
+            return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
+        result = scorers.business_postcondition(business_outcome, expected)
         status = {"PASS": PASS, "FAIL": FAIL}.get(result["status"], UNKNOWN)
         value = 1.0 if status == PASS else 0.0 if status == FAIL else None
         return _o(value, role, status, weight, min_score)
