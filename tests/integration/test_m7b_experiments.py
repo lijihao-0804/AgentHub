@@ -120,6 +120,10 @@ def _item(
             {"scenario": f"scenario-{case_key}"},
             {"status": "FAILED", "failure_code": "MODEL_PROVIDER_UNAVAILABLE"},
         ),
+        "TOOL": (
+            {"request": f"task-{case_key}"},
+            {"tool_identity": "calculator", "arguments": {}},
+        ),
     }
     input_value, expected = category_shapes[category]
     return {
