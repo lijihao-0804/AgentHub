@@ -76,7 +76,9 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
         await policy_service.publish(workspace_id=ws, version_id=policy_version.id)
         profile_service = EvaluationProfileService(session)
         profile = await profile_service.create_draft(
-            workspace_id=ws, created_by=user, name=f"prof-{uuid4().hex}",
+            workspace_id=ws,
+            created_by=user,
+            name=f"prof-{uuid4().hex}",
             config=get_template("FACT_QA"),
         )
         await profile_service.publish(workspace_id=ws, version_id=profile.id)
@@ -109,6 +111,28 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
         experiment = created.json()
         assert experiment["execution_policy_version_id"] == str(policy_version.id)
         assert experiment["profile_version_id"] == str(profile.id)
+        defaulted = await client.post(
+            f"{prefix}/experiments",
+            json={
+                "name": f"http-default-{uuid4().hex}",
+                "description": None,
+                "dataset_version_id": str(version.id),
+                "split": "DEV",
+                "purpose": "DEVELOPMENT",
+                "repetitions": 1,
+                "evidence_level": "DETERMINISTIC_CONFORMANCE",
+            },
+        )
+        assert defaulted.status_code in {200, 201}, defaulted.text
+        assert defaulted.json()["execution_policy_version_id"] is not None
+        policies = await client.get(f"{prefix}/execution-policies")
+        assert policies.status_code == 200, policies.text
+        default_policy = next(
+            item
+            for item in policies.json()
+            if item["id"] == defaulted.json()["execution_policy_version_id"]
+        )
+        assert default_policy["mode"] == "READ_ONLY"
         experiment_id = experiment["id"]
         added = await client.post(
             f"{prefix}/experiments/{experiment_id}/variants",
@@ -144,9 +168,7 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
     async with db_factory() as session:
         metrics = EvaluationMetricsService()
         context = _manager_context(base)
-        snapshot = await metrics.materialize_metrics(
-            session, context=context, run_id=UUID(run_id)
-        )
+        snapshot = await metrics.materialize_metrics(session, context=context, run_id=UUID(run_id))
         rows = list(
             await session.scalars(
                 select(EvaluationMetricResult).where(
@@ -160,3 +182,238 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
     by_name = {row.metric_name: row for row in rows}
     assert by_name["profile_task_success_rate"].value == 1.0
     assert by_name["profile_pass_rate"].value == 1.0
+
+
+async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> None:
+    from packages.evaluation.evidence.models import EvaluationEvidenceRecord
+    from tests.integration.test_eval_phase4_tool_ops_e2e import _CALL, _FINAL, _TOOL_SPEC
+
+    settings = Settings(testing=True, run_execution_in_worker=False)
+    async with db_factory() as session:
+        base = await _seed(session, label=f"httptool-{uuid4().hex}", tool_spec=_TOOL_SPEC)
+        ws, user = base["workspace_id"], base["user"].id
+        context = _manager_context(base)
+        dataset = await EvaluationDatasetService().create_dataset(
+            session, context=context, name=f"httptool-{uuid4().hex}"
+        )
+        version = await EvaluationDatasetService().create_version(
+            session,
+            context=context,
+            dataset_id=dataset.id,
+            items=[_item("tool-1", split="DEV", ordinal=0, category="TOOL")],
+        )
+        await EvaluationDatasetService().publish_version(
+            session, context=context, dataset_id=dataset.id, version_id=version.id
+        )
+        pricing = await _pricing(session, base)
+        from packages.evaluation.policy.service import EvaluationPolicyService
+
+        policy_service = EvaluationPolicyService(session)
+        policy = await policy_service.create_draft(
+            workspace_id=ws, created_by=user, name=f"tp-{uuid4().hex}", mode="READ_ONLY"
+        )
+        await policy_service.publish(workspace_id=ws, version_id=policy.id)
+        profile_service = EvaluationProfileService(session)
+        profile = await profile_service.create_draft(
+            workspace_id=ws,
+            created_by=user,
+            name=f"tp-{uuid4().hex}",
+            config={
+                "scorers": [
+                    {"id": "safe", "type": "SAFETY_ASSERTION", "role": "REQUIRED"},
+                    {"id": "contract", "type": "TOOL_CONTRACT", "role": "DIAGNOSTIC"},
+                ],
+                "quality_weights": {},
+            },
+        )
+        await profile_service.publish(workspace_id=ws, version_id=profile.id)
+        await session.commit()
+
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    app.state.agent_run_service = AgentRunService(
+        db_factory, model_gateway_factory=lambda _s: ScriptedGateway([_CALL, _FINAL])
+    )
+    prefix = f"/api/v1/workspaces/{ws}/evaluation"
+    async with _client(app, user, settings) as client:
+        created = await client.post(
+            f"{prefix}/experiments",
+            json={
+                "name": f"http-tool-{uuid4().hex}",
+                "description": None,
+                "dataset_version_id": str(version.id),
+                "split": "DEV",
+                "purpose": "DEVELOPMENT",
+                "repetitions": 1,
+                "evidence_level": "DETERMINISTIC_CONFORMANCE",
+                "execution_policy_version_id": str(policy.id),
+                "profile_version_id": str(profile.id),
+                "budget_policy": {},
+            },
+        )
+        assert created.status_code in {200, 201}, created.text
+        experiment_id = created.json()["id"]
+        added = await client.post(
+            f"{prefix}/experiments/{experiment_id}/variants",
+            json={
+                "label": "v1",
+                "agent_version_id": str(base["version"].id),
+                "pricing_snapshot_id": str(pricing.id),
+                "ordinal": 0,
+                "variant_metadata": {},
+            },
+        )
+        assert added.status_code in {200, 201}, added.text
+        await client.post(f"{prefix}/experiments/{experiment_id}/finalize")
+        started = await client.post(f"{prefix}/experiments/{experiment_id}/runs", json={})
+        assert started.status_code in {200, 201}, started.text
+        run_id = started.json()["id"]
+
+    class _Gateway:
+        def __init__(self):
+            self.responses = [_CALL, _FINAL]
+            self.requests = []
+
+        async def generate_resolved(self, context, plan, request):
+            del context
+            self.requests.append(request)
+            index = min(len(self.requests) - 1, len(self.responses) - 1)
+            return self.responses[index]
+
+    async def context_factory(_run):
+        return _manager_context(base)
+
+    await ExperimentRunner(
+        db_factory,
+        driver=AgentRuntimeEvaluationDriver(
+            AgentRunService(db_factory, model_gateway_factory=lambda _s: _Gateway()),
+            context_factory,
+        ),
+    ).execute(run_id=__import__("uuid").UUID(run_id), owner="http20t", settings=settings)
+    async with db_factory() as session:
+        dispatches = list(
+            await session.scalars(
+                select(EvaluationEvidenceRecord).where(
+                    EvaluationEvidenceRecord.workspace_id == ws,
+                    EvaluationEvidenceRecord.kind == "TOOL_DISPATCH",
+                )
+            )
+        )
+    assert dispatches and dispatches[0].payload_safe_json["decision"] == "ALLOW"
+
+
+async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> None:
+    from packages.evaluation.evidence.models import EvaluationEvidenceRecord
+    from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+    from packages.evaluation.scenario_runner import ScenarioEvaluationDriver
+    from packages.tools.models import Customer
+    from tests.integration.test_eval_phase4_customer_e2e import _ITEM as CUSTOMER_ITEM
+
+    settings = Settings(testing=True, run_execution_in_worker=False)
+    async with db_factory() as session:
+        base = await _seed(session, label=f"httpcust-{uuid4().hex}")
+        ws, user = base["workspace_id"], base["user"].id
+        context = _manager_context(base)
+        item = {**CUSTOMER_ITEM, "split": "DEV"}
+        dataset = await EvaluationDatasetService().create_dataset(
+            session, context=context, name=f"httpcust-{uuid4().hex}"
+        )
+        version = await EvaluationDatasetService().create_version(
+            session, context=context, dataset_id=dataset.id, items=[item], schema_version=2
+        )
+        await EvaluationDatasetService().publish_version(
+            session, context=context, dataset_id=dataset.id, version_id=version.id
+        )
+        pricing = await _pricing(session, base)
+        from packages.evaluation.policy.service import EvaluationPolicyService
+
+        policy_service = EvaluationPolicyService(session)
+        policy = await policy_service.create_draft(
+            workspace_id=ws, created_by=user, name=f"cp-{uuid4().hex}", mode="READ_ONLY"
+        )
+        await policy_service.publish(workspace_id=ws, version_id=policy.id)
+        profile_service = EvaluationProfileService(session)
+        profile = await profile_service.create_draft(
+            workspace_id=ws,
+            created_by=user,
+            name=f"cp-{uuid4().hex}",
+            config=get_template("CUSTOMER_SERVICE"),
+        )
+        await profile_service.publish(workspace_id=ws, version_id=profile.id)
+        await session.commit()
+
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    app.state.agent_run_service = AgentRunService(
+        db_factory, model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 10)
+    )
+    prefix = f"/api/v1/workspaces/{ws}/evaluation"
+    async with _client(app, user, settings) as client:
+        created = await client.post(
+            f"{prefix}/experiments",
+            json={
+                "name": f"http-cust-{uuid4().hex}",
+                "description": None,
+                "dataset_version_id": str(version.id),
+                "split": "DEV",
+                "purpose": "DEVELOPMENT",
+                "repetitions": 1,
+                "evidence_level": "DETERMINISTIC_CONFORMANCE",
+                "execution_policy_version_id": str(policy.id),
+                "profile_version_id": str(profile.id),
+                "budget_policy": {},
+            },
+        )
+        assert created.status_code in {200, 201}, created.text
+        experiment_id = created.json()["id"]
+        added = await client.post(
+            f"{prefix}/experiments/{experiment_id}/variants",
+            json={
+                "label": "v1",
+                "agent_version_id": str(base["version"].id),
+                "pricing_snapshot_id": str(pricing.id),
+                "ordinal": 0,
+                "variant_metadata": {},
+            },
+        )
+        assert added.status_code in {200, 201}, added.text
+        await client.post(f"{prefix}/experiments/{experiment_id}/finalize")
+        started = await client.post(f"{prefix}/experiments/{experiment_id}/runs", json={})
+        assert started.status_code in {200, 201}, started.text
+        run_id = started.json()["id"]
+
+    async def context_factory(_run):
+        return _manager_context(base)
+
+    async def fixture_factory(ctx):
+        async with db_factory() as session:
+            customer = Customer(
+                workspace_id=ctx.workspace_id,
+                customer_ref=f"cust-{uuid4().hex}",
+                name="Customer",
+            )
+            session.add(customer)
+            await session.commit()
+            return customer.id
+
+    runtime = AgentRunService(
+        db_factory, model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 10)
+    )
+    await ExperimentRunner(
+        db_factory,
+        driver=ScenarioEvaluationDriver(
+            ScriptedScenarioDriver(runtime, driver_kind="controlled"),
+            context_factory,
+            fixture_factory,
+        ),
+    ).execute(run_id=__import__("uuid").UUID(run_id), owner="http20c", settings=settings)
+    async with db_factory() as session:
+        business = list(
+            await session.scalars(
+                select(EvaluationEvidenceRecord).where(
+                    EvaluationEvidenceRecord.workspace_id == ws,
+                    EvaluationEvidenceRecord.kind == "BUSINESS_ASSERTION",
+                )
+            )
+        )
+    assert business and business[0].payload_safe_json["success"] is True
