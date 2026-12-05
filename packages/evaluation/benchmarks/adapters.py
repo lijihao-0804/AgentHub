@@ -35,13 +35,21 @@ def _require(record: dict[str, Any], *fields: str) -> None:
 def adapt_bfcl(record: dict[str, Any], *, source_version: str = "v1") -> BenchmarkCase:
     _require(record, "id", "prompt", "expected_tool")
     meta = SOURCE_META["bfcl"]
+    expected_arguments = record.get("expected_arguments")
+    if expected_arguments is None:
+        expected_arguments = record.get("arguments") or {}
     return BenchmarkCase(
         case_key=f"bfcl:{record['id']}",
         source="bfcl",
         source_version=source_version,
         license=meta["license"],
         transform=meta["transform"],
-        payload={"input": record["prompt"], "expected_tool": record["expected_tool"]},
+        payload={
+            "input": record["prompt"],
+            "expected_tool": record["expected_tool"],
+            "expected_arguments": expected_arguments,
+            "expected_tool_sequence": record.get("expected_tool_sequence"),
+        },
         tags=("tool_call", "bfcl"),
     )
 

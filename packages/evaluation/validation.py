@@ -53,6 +53,11 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
         frozenset({"tool_sequence"}),
     ),
     "NO_ANSWER": (frozenset({"question"}), frozenset({"answer"}), _OPEN_ENDED),
+    "FACT_VERIFICATION": (
+        frozenset({"claim"}),
+        frozenset({"label"}),
+        frozenset(),
+    ),
     "APPROVAL": (
         frozenset({"action"}),
         frozenset({"decision"}),
@@ -148,6 +153,8 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
     )
     if category == "RETRIEVAL":
         optional_input = set(optional_input) | {"knowledge_base_id"}
+    if category == "FACT_VERIFICATION":
+        optional_input = set(optional_input) | {"evidence"}
     if (
         not required_input.issubset(input_value)
         or not set(input_value).issubset(required_input | optional_input)

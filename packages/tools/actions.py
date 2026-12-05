@@ -201,7 +201,7 @@ class ActionRuntime:
             )
         if getattr(context, "execution_origin", "API") == "EVALUATION":
             denied = await self._evaluation_pep(
-                context, definition, arguments, evaluation_agent_run_id
+                context, definition, arguments, evaluation_agent_run_id, idempotency_key
             )
             if denied is not None:
                 return denied
@@ -233,6 +233,7 @@ class ActionRuntime:
         definition: ToolDefinition,
         arguments: dict[str, Any],
         evaluation_agent_run_id: UUID | None,
+        execution_id: str | None = None,
     ) -> ActionExecutionResult | None:
         """Fail-closed PEP for ACTION (WRITE) execution in an EVALUATION context."""
         from packages.evaluation.policy.guard import (
@@ -311,6 +312,7 @@ class ActionRuntime:
                     decision=decision.decision,
                     args_hash=dispatch_args_hash(dict(arguments)),
                     source_service="action_runtime",
+                    execution_id=execution_id,
                 )
                 await session.commit()
             except AgentHubError as exc:

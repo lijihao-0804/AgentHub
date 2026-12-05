@@ -14,11 +14,19 @@ def dataset_item_from_case(
     if case.source == "bfcl":
         category = "TOOL"
         item_input = {"request": str(case.payload["input"])}
-        expected = {"tool_identity": str(case.payload["expected_tool"]), "arguments": {}}
+        expected = {
+            "tool_identity": str(case.payload["expected_tool"]),
+            "arguments": dict(case.payload.get("expected_arguments") or {}),
+        }
+        if case.payload.get("expected_tool_sequence"):
+            expected["tool_sequence"] = list(case.payload["expected_tool_sequence"])
     elif case.source == "scifact":
-        category = "NO_ANSWER"
-        item_input = {"question": str(case.payload["claim"])}
-        expected = {"answer": str(case.payload["label"])}
+        category = "FACT_VERIFICATION"
+        item_input = {
+            "claim": str(case.payload["claim"]),
+            "evidence": case.payload.get("evidence"),
+        }
+        expected = {"label": str(case.payload["label"])}
     else:  # pragma: no cover - adapt_case already rejects unknown sources
         raise ValueError(f"UNKNOWN_BENCHMARK_SOURCE:{case.source}")
     return {

@@ -125,6 +125,13 @@ def _scorer_outcome(
         status = {"PASS": PASS, "FAIL": FAIL}.get(result["status"], NOT_AVAILABLE)
         value = 1.0 if status == PASS else 0.0 if status == FAIL else None
         return _o(value, role, status, weight, min_score)
+    if kind == "FACT_VERIFICATION":
+        want = str(expected.get("label") or "").upper()
+        got = str(observation.get("fact_label") or "").upper()
+        if not want or not got:
+            return _o(None, role, UNKNOWN, weight, min_score)
+        ok = want == got
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "TOOL_CONTRACT":
         result = scorers.tool_contract(expected, observation)
         ok = all(bool(v) for v in result.values())

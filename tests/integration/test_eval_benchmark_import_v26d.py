@@ -34,7 +34,15 @@ pytestmark = [
 
 async def test_benchmark_records_publish_as_dataset_version(db_factory) -> None:
     bfcl_items = dataset_items_from_benchmark(
-        "bfcl", [{"id": "1", "prompt": "weather?", "expected_tool": "get_weather"}]
+        "bfcl",
+        [
+            {
+                "id": "1",
+                "prompt": "weather?",
+                "expected_tool": "get_weather",
+                "expected_arguments": {"city": "Paris"},
+            }
+        ],
     )
     scifact_items = dataset_items_from_benchmark(
         "scifact", [{"id": "2", "claim": "water is wet", "label": "SUPPORT"}]
@@ -42,8 +50,10 @@ async def test_benchmark_records_publish_as_dataset_version(db_factory) -> None:
     for index, item in enumerate(scifact_items, start=len(bfcl_items)):
         item["ordinal"] = index
     assert bfcl_items[0]["category"] == "TOOL"
+    assert bfcl_items[0]["expected"]["arguments"] == {"city": "Paris"}
     assert bfcl_items[0]["source_provenance"]["license"] == "Apache-2.0"
-    assert scifact_items[0]["category"] == "NO_ANSWER"
+    assert scifact_items[0]["category"] == "FACT_VERIFICATION"
+    assert scifact_items[0]["expected"] == {"label": "SUPPORT"}
 
     async with db_factory() as session:
         base = await _seed(session, label=f"bench-{uuid4().hex}")
