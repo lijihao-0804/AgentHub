@@ -90,6 +90,8 @@ class ScenarioEvaluationDriver:
             first_input=turns[0],
             knowledge_snapshots=variant.effective_knowledge_snapshots,
             wiki_publications=list(getattr(variant, "effective_wiki_publications", None) or []),
+            policy_version_id=getattr(run, "execution_policy_version_id", None),
+            experiment_run_id=getattr(run, "id", None),
         )
 
         async def execute():
@@ -103,6 +105,8 @@ class ScenarioEvaluationDriver:
                 approval_decisions=expected.approval_decisions,
                 prepared_first=handle,
                 approval_context=approver,
+                policy_version_id=getattr(run, "execution_policy_version_id", None),
+                experiment_run_id=getattr(run, "id", None),
             )
             run_ids = [UUID(t["run_id"]) for t in observed["turns"]]
             sequence = []
@@ -153,6 +157,27 @@ class ScenarioEvaluationDriver:
                     "failed_checks": failures,
                 },
             )
+            if getattr(run, "execution_policy_version_id", None) is not None:
+                from packages.evaluation.evidence.service import EvidenceService
+
+                async with self.scenarios.runtime.session_factory() as evidence_session:
+                    await EvidenceService(evidence_session).record_fact(
+                        workspace_id=run.workspace_id,
+                        experiment_run_id=getattr(run, "id", None),
+                        kind="BUSINESS_ASSERTION",
+                        payload_safe_json={
+                            "actor_role": "BUSINESS",
+                            "execution_origin": "EVALUATION_SANDBOX",
+                            "status": "AVAILABLE",
+                            "success": not failures,
+                            "failed_checks": failures,
+                            "trial_key": str(handle.run_id),
+                        },
+                        dedup_key=f"BUSINESS_ASSERTION:{run.id}:{item.case_key}",
+                        source_service="scenario_runner",
+                        trust_domain="BUSINESS_VERIFIER",
+                    )
+                    await evidence_session.commit()
             rows = observed["turns"]
 
             def total(key):

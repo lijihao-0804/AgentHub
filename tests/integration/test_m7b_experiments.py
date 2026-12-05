@@ -143,6 +143,7 @@ async def _published_version(
     base: dict[str, object],
     *,
     items: list[dict[str, object]] | None = None,
+    schema_version: int = 1,
 ):
     context = _manager_context(base)
     service = EvaluationDatasetService()
@@ -152,6 +153,7 @@ async def _published_version(
         context=context,
         dataset_id=dataset.id,
         items=items or [_item("dev-1", split="DEV", ordinal=0)],
+        schema_version=schema_version,
     )
     version = await service.publish_version(
         session, context=context, dataset_id=dataset.id, version_id=version.id
