@@ -359,6 +359,31 @@ class ApprovalService:
                 workspace_id=workspace_id,
                 safe_metadata=decision_metadata,
             )
+            if getattr(context, "execution_origin", "API") == "EVALUATION":
+                from packages.evaluation.evidence.service import EvidenceService
+                from packages.evaluation.policy.binding import load_binding
+
+                binding = await load_binding(
+                    session, workspace_id=workspace_id, agent_run_id=approval.run_id
+                )
+                if binding is not None:
+                    await EvidenceService(session).record_fact(
+                        workspace_id=workspace_id,
+                        experiment_run_id=binding.experiment_run_id,
+                        kind="APPROVAL_FACT",
+                        payload_safe_json={
+                            "actor_role": "HUMAN",
+                            "execution_origin": "EVALUATION_SANDBOX",
+                            "decision": decision.value,
+                            "tool_identity": approval.tool_identity,
+                            "trial_key": str(binding.case_result_id or approval.run_id),
+                        },
+                        dedup_key=f"APPROVAL_FACT:{approval.id}",
+                        source_service="approval_service",
+                        case_result_id=binding.case_result_id,
+                        agent_run_id=approval.run_id,
+                        trust_domain="APPROVAL",
+                    )
             await session.commit()
             await session.refresh(approval)
             return approval
