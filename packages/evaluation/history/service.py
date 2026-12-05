@@ -57,3 +57,138 @@ class ScoringRunService:
         self._session.add(run)
         await self._session.flush()
         return run
+
+    async def execute_rescore(
+        self, *, workspace_id: UUID, scoring_run_id: UUID
+    ) -> EvaluationScoringRun:
+        """Actually re-score a run from persisted case results; verify the evidence snapshot.
+
+        Idempotent: a COMPLETED scoring run is returned unchanged.
+        """
+        from sqlalchemy import select as sa_select
+
+        from packages.core.canonical.json_hash import canonical_json_hash
+        from packages.core.errors.exceptions import AgentHubError
+        from packages.evaluation.evidence.models import EvaluationEvidenceRecord
+        from packages.evaluation.models import (
+            EvaluationDatasetItem,
+            EvaluationExperimentCaseResult,
+            EvaluationExperimentRun,
+        )
+        from packages.evaluation.scoring.case_profile import evaluate_profile_case
+        from packages.evaluation.scoring.models import EvaluationProfileVersion
+        from packages.evaluation.scoring.profile_scoring import score_legacy_case
+
+        scoring_run = await self._session.scalar(
+            sa_select(EvaluationScoringRun).where(
+                EvaluationScoringRun.workspace_id == workspace_id,
+                EvaluationScoringRun.id == scoring_run_id,
+            )
+        )
+        if scoring_run is None:
+            raise AgentHubError(
+                "EVALUATION_SCORING_RUN_NOT_FOUND", "The scoring run was not found.", 404
+            )
+        if scoring_run.state == "COMPLETED":
+            return scoring_run
+        source = await self._session.scalar(
+            sa_select(EvaluationExperimentRun).where(
+                EvaluationExperimentRun.workspace_id == workspace_id,
+                EvaluationExperimentRun.id == scoring_run.source_experiment_run_id,
+            )
+        )
+        if source is None:
+            raise AgentHubError(
+                "EVALUATION_SOURCE_RUN_NOT_FOUND", "The source experiment run was not found.", 404
+            )
+        # Verify saved evidence has not drifted since the re-score was queued.
+        evidence_rows = list(
+            await self._session.scalars(
+                sa_select(EvaluationEvidenceRecord).where(
+                    EvaluationEvidenceRecord.workspace_id == workspace_id,
+                    EvaluationEvidenceRecord.experiment_run_id == source.id,
+                )
+            )
+        )
+        evidence_hash = canonical_json_hash(
+            sorted(
+                (
+                    {"id": str(r.id), "kind": r.kind, "payload_hash": r.payload_hash}
+                    for r in evidence_rows
+                ),
+                key=lambda entry: entry["id"],
+            )
+        )
+        if evidence_hash != scoring_run.evidence_snapshot_hash:
+            raise AgentHubError(
+                "EVALUATION_RESCORE_EVIDENCE_CHANGED",
+                "Saved evidence changed since the re-score was queued.",
+                409,
+            )
+        profile_version = None
+        profile_id = scoring_run.profile_version_id or getattr(source, "profile_version_id", None)
+        if profile_id is not None:
+            profile_version = await self._session.scalar(
+                sa_select(EvaluationProfileVersion).where(
+                    EvaluationProfileVersion.workspace_id == workspace_id,
+                    EvaluationProfileVersion.id == profile_id,
+                )
+            )
+        rows = list(
+            (
+                await self._session.execute(
+                    sa_select(EvaluationExperimentCaseResult, EvaluationDatasetItem)
+                    .join(
+                        EvaluationDatasetItem,
+                        (
+                            EvaluationDatasetItem.workspace_id
+                            == EvaluationExperimentCaseResult.workspace_id
+                        )
+                        & (
+                            EvaluationDatasetItem.id
+                            == EvaluationExperimentCaseResult.dataset_item_id
+                        ),
+                    )
+                    .where(
+                        EvaluationExperimentCaseResult.workspace_id == workspace_id,
+                        EvaluationExperimentCaseResult.experiment_run_id == source.id,
+                        EvaluationExperimentCaseResult.status == "SUCCEEDED",
+                    )
+                )
+            ).all()
+        )
+        successes = 0
+        qualities: list[float] = []
+        for case, item in rows:
+            if profile_version is not None:
+                result = evaluate_profile_case(
+                    item,
+                    case.observation,
+                    {
+                        "scorers": profile_version.scorers,
+                        "quality_weights": profile_version.quality_weights,
+                        "quality_threshold": profile_version.quality_threshold,
+                    },
+                )
+                if result.task_success == "PASS":
+                    successes += 1
+                if result.quality_score is not None:
+                    qualities.append(result.quality_score)
+            else:
+                result = score_legacy_case(item.category, item.expected, case.observation)
+                if result.task_success == "PASS":
+                    successes += 1
+        count = len(rows)
+        scoring_run.metrics_snapshot = {
+            "case_count": count,
+            "task_success_count": successes,
+            "task_success_rate": (successes / count) if count else None,
+            "quality_score_mean": (sum(qualities) / len(qualities)) if qualities else None,
+            "scoring_version": "profile-v1" if profile_version is not None else "legacy-v1",
+            "profile_hash": profile_version.profile_hash if profile_version is not None else None,
+            "evidence_snapshot_hash": evidence_hash,
+            "method_version": scoring_run.method_version,
+        }
+        scoring_run.state = "COMPLETED"
+        await self._session.flush()
+        return scoring_run
