@@ -84,6 +84,10 @@ class ExperimentService:
         evidence_level: str = EvaluationEvidenceLevel.DETERMINISTIC_CONFORMANCE.value,
         judge_profile: FrozenJudgeProfile | None = None,
         judge_ensemble: FrozenJudgeEnsemble | None = None,
+        execution_policy_version_id: UUID | None = None,
+        profile_version_id: UUID | None = None,
+        environment_profile_version_id: UUID | None = None,
+        budget_policy: dict[str, Any] | None = None,
     ) -> EvaluationExperiment:
         self._require_permission(context, EVALUATION_MANAGE)
         normalized_name = self._required_text(name, "name", code="EVALUATION_EXPERIMENT_INVALID")
@@ -144,6 +148,10 @@ class ExperimentService:
             # The judge, when one is used, is frozen here with the deterministic
             # evaluators so it cannot be swapped underneath historical scores.
             evaluator_manifest=default_evaluator_manifest(judge_profile, judge_ensemble),
+            execution_policy_version_id=execution_policy_version_id,
+            profile_version_id=profile_version_id,
+            environment_profile_version_id=environment_profile_version_id,
+            budget_policy=budget_policy or {},
             created_by=self._user_id(context),
         )
         scenario_item = await session.scalar(
@@ -434,6 +442,86 @@ class ExperimentService:
             ) from exc
         return variant
 
+    async def _runtime_binding_spec(
+        self, session: AsyncSession, experiment: EvaluationExperiment
+    ) -> dict[str, Any]:
+        """Freeze execution policy / profile / environment / budget into the manifest spec."""
+        runtime: dict[str, Any] = {}
+        if experiment.execution_policy_version_id is not None:
+            from packages.evaluation.policy.binding import _version_is_intact
+            from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
+
+            version = await session.scalar(
+                select(EvaluationExecutionPolicyVersion).where(
+                    EvaluationExecutionPolicyVersion.workspace_id == experiment.workspace_id,
+                    EvaluationExecutionPolicyVersion.id
+                    == experiment.execution_policy_version_id,
+                )
+            )
+            if version is None or not _version_is_intact(version):
+                raise AgentHubError(
+                    "EVALUATION_POLICY_INTEGRITY_ERROR",
+                    "The execution policy version is missing or has been tampered with.",
+                    409,
+                )
+            runtime["execution_policy"] = {
+                "version_id": str(version.id),
+                "policy_hash": version.policy_hash,
+                "mode": version.mode,
+            }
+        if experiment.profile_version_id is not None:
+            from packages.evaluation.scoring.models import EvaluationProfileVersion
+
+            profile = await session.scalar(
+                select(EvaluationProfileVersion).where(
+                    EvaluationProfileVersion.workspace_id == experiment.workspace_id,
+                    EvaluationProfileVersion.id == experiment.profile_version_id,
+                )
+            )
+            if profile is None or profile.status != "PUBLISHED":
+                raise AgentHubError(
+                    "EVALUATION_PROFILE_INTEGRITY_ERROR",
+                    "The evaluation profile version is missing or not published.",
+                    409,
+                )
+            runtime["profile"] = {
+                "version_id": str(profile.id),
+                "profile_hash": profile.profile_hash,
+                "revision": profile.revision,
+            }
+        if experiment.environment_profile_version_id is not None:
+            from packages.evaluation.env_registry import EvaluationEnvironmentProfile
+
+            env = await session.scalar(
+                select(EvaluationEnvironmentProfile).where(
+                    EvaluationEnvironmentProfile.workspace_id == experiment.workspace_id,
+                    EvaluationEnvironmentProfile.id
+                    == experiment.environment_profile_version_id,
+                )
+            )
+            if env is None or env.status != "PUBLISHED":
+                raise AgentHubError(
+                    "EVALUATION_ENV_PROFILE_INTEGRITY_ERROR",
+                    "The environment profile is missing or not published.",
+                    409,
+                )
+            runtime["environment"] = {
+                "version_id": str(env.id),
+                "version": env.version,
+                "snapshot_hash": canonical_json_hash(
+                    {
+                        "kind": env.kind,
+                        "version": env.version,
+                        "capability_manifest": env.capability_manifest,
+                        "resource_scope": env.resource_scope,
+                    }
+                ),
+            }
+        if experiment.budget_policy:
+            runtime["budget_policy"] = experiment.budget_policy
+            runtime["budget_policy_hash"] = canonical_json_hash(experiment.budget_policy)
+        return runtime
+
     async def finalize_experiment(
         self,
         session: AsyncSession,
@@ -500,6 +588,7 @@ class ExperimentService:
             "build_sha": experiment.build_sha,
             "variants": [self._variant_spec(variant) for variant in variants],
             "evaluator_manifest": experiment.evaluator_manifest,
+            "runtime": await self._runtime_binding_spec(session, experiment),
         }
         experiment.spec_json = spec
         experiment.spec_hash = experiment_spec_hash(spec)
@@ -552,6 +641,10 @@ class ExperimentService:
             dataset_version_id=experiment.dataset_version_id,
             dataset_hash=experiment.dataset_content_hash,
             experiment_spec_hash=experiment.spec_hash,
+            execution_policy_version_id=experiment.execution_policy_version_id,
+            profile_version_id=experiment.profile_version_id,
+            environment_profile_version_id=experiment.environment_profile_version_id,
+            budget_policy=experiment.budget_policy,
             split=experiment.split,
             purpose=experiment.purpose,
             repetitions=experiment.repetitions,
