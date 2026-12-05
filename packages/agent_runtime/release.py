@@ -135,6 +135,62 @@ class AgentReleaseService:
         comparison = await EvaluationMetricsService().get_comparison(
             session, context=context, run_id=run_id, comparison_id=comparison_id
         )
+        # Phase 3: activation requires the run to carry a frozen, intact runtime binding.
+        if run.execution_policy_version_id is None:
+            raise AgentHubError(
+                "AGENT_RELEASE_POLICY_BINDING_REQUIRED",
+                "The release run is not bound to a frozen execution policy.",
+                409,
+            )
+        from packages.evaluation.policy.binding import _version_is_intact
+        from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
+
+        policy_version = await session.scalar(
+            select(EvaluationExecutionPolicyVersion).where(
+                EvaluationExecutionPolicyVersion.workspace_id == run.workspace_id,
+                EvaluationExecutionPolicyVersion.id == run.execution_policy_version_id,
+            )
+        )
+        if (
+            policy_version is None
+            or policy_version.status != "PUBLISHED"
+            or not _version_is_intact(policy_version)
+        ):
+            raise AgentHubError(
+                "AGENT_RELEASE_POLICY_BINDING_INVALID",
+                "The frozen execution policy is missing, unpublished or tampered.",
+                409,
+            )
+        if run.profile_version_id is not None:
+            from packages.evaluation.scoring.models import EvaluationProfileVersion
+
+            profile = await session.scalar(
+                select(EvaluationProfileVersion).where(
+                    EvaluationProfileVersion.workspace_id == run.workspace_id,
+                    EvaluationProfileVersion.id == run.profile_version_id,
+                )
+            )
+            if profile is None or profile.status != "PUBLISHED":
+                raise AgentHubError(
+                    "AGENT_RELEASE_PROFILE_BINDING_INVALID",
+                    "The frozen evaluation profile is missing or unpublished.",
+                    409,
+                )
+        if run.environment_profile_version_id is not None:
+            from packages.evaluation.env_registry import EvaluationEnvironmentProfile
+
+            environment = await session.scalar(
+                select(EvaluationEnvironmentProfile).where(
+                    EvaluationEnvironmentProfile.workspace_id == run.workspace_id,
+                    EvaluationEnvironmentProfile.id == run.environment_profile_version_id,
+                )
+            )
+            if environment is None or environment.status != "PUBLISHED":
+                raise AgentHubError(
+                    "AGENT_RELEASE_ENV_BINDING_INVALID",
+                    "The frozen environment profile is missing or unpublished.",
+                    409,
+                )
         decision = await EvaluationReleaseGateService().get_decision(
             session,
             context=context,
@@ -145,6 +201,15 @@ class AgentReleaseService:
         if decision.status != "PASS":
             raise AgentHubError(
                 "AGENT_RELEASE_GATE_NOT_PASSED", "The designated gate must pass.", 409
+            )
+        if (
+            decision.evidence_assessment_id is None
+            or not decision.evidence_assessment_hash
+        ):
+            raise AgentHubError(
+                "AGENT_RELEASE_EVIDENCE_ASSESSMENT_REQUIRED",
+                "The release decision is not bound to a verified evidence assessment.",
+                409,
             )
         baseline_variant, candidate_variant = await experiments.verify_release_variants(
             session,
