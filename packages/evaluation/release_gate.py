@@ -721,8 +721,8 @@ class EvaluationReleaseGateService:
                     "reason": f"dimension_not_allowed:{dimension}",
                 }
         coverage = assessment.get("coverage") or {}
-        planned = int(coverage.get("planned") or 0)
-        verified = int(coverage.get("verified") or 0)
+        planned = int(coverage.get("planned_trials", coverage.get("planned") or 0) or 0)
+        verified = int(coverage.get("verified_trials", coverage.get("verified") or 0) or 0)
         ratio = (verified / planned) if planned else 0.0
         if ratio < float(policy.get("min_verified_coverage", 1.0)):
             return {
