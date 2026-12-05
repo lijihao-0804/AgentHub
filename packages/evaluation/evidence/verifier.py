@@ -258,6 +258,11 @@ def assess_trials(
     elif observed_trials < planned:
         integrity = "INCOMPLETE"
         missing = "planned_trials_not_covered"
+    elif verified_trials < planned:
+        # Invariant: a run cannot be VERIFIED while any planned trial is unverified,
+        # including trials whose execution status is UNKNOWN rather than FAILED.
+        integrity = "INCOMPLETE"
+        missing = "trials_not_verified"
     else:
         integrity = "VERIFIED"
     dimensions["evidence_integrity"] = integrity

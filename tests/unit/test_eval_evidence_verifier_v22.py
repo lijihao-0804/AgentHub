@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from packages.evaluation.evidence.verifier import EvidenceFact, assess
+from packages.evaluation.evidence.verifier import EvidenceFact, assess, assess_trials
 
 
 def test_real_model_in_simulated_env_is_real_provider() -> None:
@@ -56,3 +56,21 @@ def test_production_sample_level() -> None:
         ]
     )
     assert result.verified_level == "PRODUCTION_SAMPLE"
+
+
+def test_unverified_trial_keeps_run_incomplete_even_when_observed() -> None:
+    result = assess_trials(
+        [
+            EvidenceFact(
+                kind="MODEL_ATTEMPT",
+                actor_role="AGENT",
+                inference_origin="REAL_REMOTE",
+                status="UNKNOWN",
+                trial_key="trial-1",
+            )
+        ],
+        planned_trials=1,
+    )
+    assert result.dimensions["per_trial"][0]["verified"] is False
+    assert result.integrity == "INCOMPLETE"
+    assert result.missing_reason == "trials_not_verified"

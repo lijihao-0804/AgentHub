@@ -218,6 +218,27 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
         assert "profile_quality_score_mean:INCONCLUSIVE" in decision5.reasons
         assert decision5.evidence_assessment_id == assessment.id
 
+        policy6 = await gate.create_policy(
+            session, context=context, name=f"p6-{uuid4().hex}", description=None,
+            policy_json={
+                "rules": [
+                    {
+                        "metric": "success_rate_delta",
+                        "rule": "MIN_CI_LOWER_BOUND",
+                        "threshold": 0.0,
+                        "required": True,
+                    }
+                ]
+            },
+        )
+        decision6 = await gate.regate(
+            session, context=context, run_id=run.id, comparison_id=comparison.id,
+            policy_id=policy6.id, supersedes_decision_id=decision5.id,
+            scoring_run_id=scoring.id, evidence_assessment_id=assessment.id,
+        )
+        assert decision6.status == "INCONCLUSIVE"
+        assert "success_rate_delta:INCONCLUSIVE" in decision6.reasons
+
         pending = await scoring_service.create_rescore(
             workspace_id=run.workspace_id,
             source_experiment_run_id=run.id,

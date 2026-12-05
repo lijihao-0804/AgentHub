@@ -1140,11 +1140,16 @@ class EvaluationMetricsService:
             runtime_evidence_metrics,
         )
 
-        grouped: dict[UUID, dict[str, list[float]]] = defaultdict(
+        grouped: dict[UUID, dict[str, Any]] = defaultdict(
             lambda: {
                 "macro": [],
-                "micro": [],
+                "micro_hits": 0.0,
+                "micro_gold": 0.0,
+                "micro_samples": [],
                 "union": [],
+                "final_recall": [],
+                "final_precision": [],
+                "final_coverage": [],
                 "runtime_recall": [],
                 "runtime_precision": [],
                 "runtime_coverage": [],
@@ -1156,16 +1161,47 @@ class EvaluationMetricsService:
             observation = case.observation or {}
             expected = item.expected or {}
             global_gold = list(expected.get("relevant_chunk_ids") or [])
-            per_kb_gold = expected.get("relevant_chunk_ids_by_kb") or expected.get(
-                "relevant_chunk_ids_per_kb"
-            ) or {}
-            binding_rows = list(observation.get("knowledge_bindings") or [])
+            per_kb_gold = (
+                expected.get("relevant_chunk_ids_by_kb")
+                or expected.get("relevant_chunk_ids_per_kb")
+                or {}
+            )
+            observed_rows = list(observation.get("knowledge_bindings") or [])
+            expected_rows = list(getattr(variant, "effective_knowledge_snapshots", []) or [])
+            item_input = getattr(item, "input", None) or {}
+            requested = item_input.get("knowledge_base_id") if hasattr(item_input, "get") else None
+            if requested is not None:
+                expected_rows = [
+                    row
+                    for row in expected_rows
+                    if str(row.get("knowledge_base_id")) == str(requested)
+                ]
+            expected_ids = [
+                str(row.get("knowledge_base_id") or row.get("kb_id") or "") for row in expected_rows
+            ]
+            if not expected_ids and per_kb_gold:
+                expected_ids = [str(kb_id) for kb_id in per_kb_gold]
+            binding_rows = list(observed_rows)
+            observed_ids = {
+                str(row.get("knowledge_base_id") or row.get("kb_id") or "") for row in observed_rows
+            }
+            # A missing expected KB must be scored as zero recall, not silently omitted.
+            for kb_id in expected_ids:
+                if kb_id and kb_id not in observed_ids:
+                    binding_rows.append(
+                        {
+                            "knowledge_base_id": kb_id,
+                            "candidate_chunk_ids": [],
+                            "candidate_top_k": None,
+                        }
+                    )
+            expected_count = len(expected_ids) or len(observed_rows)
             bindings: list[BindingRanking] = []
             for binding in binding_rows:
                 kb_id = str(binding.get("knowledge_base_id") or binding.get("kb_id") or "")
                 if per_kb_gold:
                     gold = list(per_kb_gold.get(kb_id) or [])
-                elif len(binding_rows) == 1:
+                elif expected_count == 1:
                     gold = global_gold
                 else:
                     # No per-KB ownership: component macro/micro would be fabricated.
@@ -1180,12 +1216,20 @@ class EvaluationMetricsService:
                 )
             result = component_metrics(bindings) if bindings else None
             bucket = grouped[variant.id]
-            ownership_known = bool(per_kb_gold) or len(binding_rows) == 1
+            ownership_known = bool(per_kb_gold) or expected_count == 1
             if result is not None and ownership_known:
                 if result.macro_recall is not None:
                     bucket["macro"].append(result.macro_recall)
-                if result.micro_recall is not None:
-                    bucket["micro"].append(result.micro_recall)
+            # Run-level micro recall is cumulative hits/gold over all cases, not a mean
+            # of per-case recall values.
+            for binding in bindings:
+                if not binding.gold:
+                    continue
+                top = binding.ranked[: binding.k] if binding.k is not None else binding.ranked
+                bucket["micro_hits"] += len(binding.gold & set(top))
+                bucket["micro_gold"] += len(binding.gold)
+            if bucket["micro_gold"]:
+                bucket["micro_samples"].append(1.0)
             union_gold = set(global_gold)
             union_ranked: list[str] = []
             for binding in binding_rows:
@@ -1194,31 +1238,72 @@ class EvaluationMetricsService:
                         union_ranked.append(chunk_id)
             if union_gold:
                 bucket["union"].append(len(union_gold & set(union_ranked)) / len(union_gold))
-            runtime = runtime_evidence_metrics(
+            final_evidence = runtime_evidence_metrics(
                 list(observation.get("final_chunk_ids") or []), global_gold
             )
-            if runtime.get("context_recall") is not None:
-                bucket["runtime_recall"].append(float(runtime["context_recall"]))
-            if runtime.get("context_precision") is not None:
-                bucket["runtime_precision"].append(float(runtime["context_precision"]))
-            if runtime.get("evidence_coverage") is not None:
-                bucket["runtime_coverage"].append(float(runtime["evidence_coverage"]))
+            if final_evidence.get("context_recall") is not None:
+                bucket["final_recall"].append(float(final_evidence["context_recall"]))
+            if final_evidence.get("context_precision") is not None:
+                bucket["final_precision"].append(float(final_evidence["context_precision"]))
+            if final_evidence.get("evidence_coverage") is not None:
+                bucket["final_coverage"].append(float(final_evidence["evidence_coverage"]))
+            model_context = list(
+                observation.get("model_context_chunk_ids")
+                or observation.get("context_chunk_ids")
+                or []
+            )
+            if model_context:
+                runtime = runtime_evidence_metrics(model_context, global_gold)
+                if runtime.get("context_recall") is not None:
+                    bucket["runtime_recall"].append(float(runtime["context_recall"]))
+                if runtime.get("context_precision") is not None:
+                    bucket["runtime_precision"].append(float(runtime["context_precision"]))
+                if runtime.get("evidence_coverage") is not None:
+                    bucket["runtime_coverage"].append(float(runtime["evidence_coverage"]))
 
         def mean(values: list[float]) -> float | None:
             return sum(values) / len(values) if values else None
 
         records: list[EvaluationMetricResult] = []
         for variant_id, bucket in grouped.items():
-            for name, key, direction in [
-                ("retrieval_component_macro_recall", "macro", "HIGHER_IS_BETTER"),
-                ("retrieval_component_micro_recall", "micro", "HIGHER_IS_BETTER"),
-                ("retrieval_component_union_recall", "union", "HIGHER_IS_BETTER"),
-                ("runtime_evidence_recall", "runtime_recall", "HIGHER_IS_BETTER"),
-                ("runtime_evidence_precision", "runtime_precision", "HIGHER_IS_BETTER"),
-                ("runtime_evidence_coverage", "runtime_coverage", "HIGHER_IS_BETTER"),
+            micro_value = (
+                bucket["micro_hits"] / bucket["micro_gold"] if bucket["micro_gold"] else None
+            )
+            for name, values, direction in [
+                ("retrieval_component_macro_recall", bucket["macro"], "HIGHER_IS_BETTER"),
+                ("retrieval_component_micro_recall", bucket["micro_samples"], "HIGHER_IS_BETTER"),
+                ("retrieval_component_union_recall", bucket["union"], "HIGHER_IS_BETTER"),
+                (
+                    "retrieval_final_evidence_recall",
+                    bucket["final_recall"],
+                    "HIGHER_IS_BETTER",
+                ),
+                (
+                    "retrieval_final_evidence_precision",
+                    bucket["final_precision"],
+                    "HIGHER_IS_BETTER",
+                ),
+                (
+                    "retrieval_final_evidence_coverage",
+                    bucket["final_coverage"],
+                    "HIGHER_IS_BETTER",
+                ),
+                ("runtime_evidence_recall", bucket["runtime_recall"], "HIGHER_IS_BETTER"),
+                ("runtime_evidence_precision", bucket["runtime_precision"], "HIGHER_IS_BETTER"),
+                ("runtime_evidence_coverage", bucket["runtime_coverage"], "HIGHER_IS_BETTER"),
             ]:
-                values = bucket[key]
-                value = mean(values)
+                value = micro_value if name == "retrieval_component_micro_recall" else mean(values)
+                sample_count = (
+                    int(bucket["micro_gold"])
+                    if name == "retrieval_component_micro_recall"
+                    else len(values)
+                )
+                numerator = (
+                    bucket["micro_hits"] if name == "retrieval_component_micro_recall" else None
+                )
+                denominator = (
+                    bucket["micro_gold"] if name == "retrieval_component_micro_recall" else None
+                )
                 records.append(
                     EvaluationMetricResult(
                         workspace_id=workspace_id,
@@ -1229,11 +1314,11 @@ class EvaluationMetricsService:
                         metric_name=name,
                         status="AVAILABLE" if value is not None else "NOT_AVAILABLE",
                         value=value,
-                        sample_count=len(values),
-                        numerator=None,
-                        denominator=None,
+                        sample_count=sample_count,
+                        numerator=numerator,
+                        denominator=denominator,
                         reason=None if value is not None else "no_applicable_cases",
-                        evaluator_version="retrieval-v2",
+                        evaluator_version="retrieval-v3",
                         direction=direction,
                     )
                 )

@@ -30,9 +30,28 @@ def _normalize_v2(text: str) -> str:
     return str(text).strip(_OUTER_PUNCTUATION).strip()
 
 
+def _normalize_v3(text: str) -> str:
+    """v3 keeps a leading decimal point and strips outer whitespace/punctuation safely.
+
+    v2 stripped '.' as outer punctuation, so ".5" collapsed to "5". v3 only removes a
+    dot at an edge when it is not the decimal point of a number.
+    """
+    value = str(text).strip()
+    while value and value[0] in _OUTER_PUNCTUATION:
+        if value[0] in ".．" and len(value) > 1 and value[1].isdigit():
+            break
+        value = value[1:]
+    while value and value[-1] in _OUTER_PUNCTUATION:
+        if value[-1] in ".．" and len(value) > 1 and value[-2].isdigit():
+            break
+        value = value[:-1]
+    return value.strip()
+
+
 NORMALIZER_REGISTRY: dict[str, callable] = {
     "answer-normalize-v1": _normalize_v1,
     "answer-normalize-v2": _normalize_v2,
+    "answer-normalize-v3": _normalize_v3,
 }
 
 

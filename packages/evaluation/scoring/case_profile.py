@@ -35,7 +35,7 @@ def _o(value: float | None, role: str, status: str, weight: float = 0.0, min_sco
 
 
 def _norm(text: Any) -> str:
-    return normalize_answer_text(str(text), "answer-normalize-v2")
+    return normalize_answer_text(str(text), "answer-normalize-v3")
 
 
 def _exact(expected: Mapping[str, Any], observation: Mapping[str, Any], role: str):
@@ -97,18 +97,32 @@ def _scorer_outcome(
         exp = expected.get("value", expected.get("answer"))
         if obs is None or exp is None:
             return _o(None, role, UNKNOWN)
-        ok = numeric_match(
-            str(obs),
-            str(exp),
-            abs_tol=float(expected.get("abs_tol", 0.0)),
-            rel_tol=float(expected.get("rel_tol", 0.0)),
-        )
+        obs_text = str(obs)
+        exp_text = str(exp)
+        if observation.get("numeric_unit") and not obs_text[-1:].isalpha():
+            obs_text = f"{obs_text}{observation['numeric_unit']}"
+        if expected.get("unit") and not exp_text[-1:].isalpha():
+            exp_text = f"{exp_text}{expected['unit']}"
+        try:
+            ok = numeric_match(
+                obs_text,
+                exp_text,
+                abs_tol=float(expected.get("abs_tol", 0.0)),
+                rel_tol=float(expected.get("rel_tol", 0.0)),
+            )
+        except (TypeError, ValueError):
+            return _o(None, role, NOT_AVAILABLE)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "STRUCTURED_ASSERTION":
-        results = scorers.structured_assertion(observation, expected.get("assertions", []))
+        try:
+            results = scorers.structured_assertion(observation, expected.get("assertions", []))
+        except ValueError:
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         if not results:
             return _o(None, role, NOT_AVAILABLE)
-        ok = all(r["ok"] for r in results)
+        if any(result["status"] == "UNKNOWN" for result in results):
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
+        ok = all(result["status"] == "PASS" for result in results)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "BUSINESS_POSTCONDITION":
         business_outcome = observation.get("business_outcome")

@@ -50,29 +50,42 @@ class _Missing:
 _MISSING = _Missing()
 
 
-def _compare(op: str, actual: Any, expected: Any) -> bool:
+def _compare(op: str, actual: Any, expected: Any) -> bool | None:
+    """Tri-state assertion: True=PASS, False=FAIL, None=UNKNOWN/missing evidence."""
     if op == "EXISTS":
         return actual is not _MISSING and actual is not None
     if actual is _MISSING:
-        return op == "NE"
+        # A missing field never satisfies NE/EQ/etc; only an explicit EXISTS can judge it.
+        return None
     if op == "EQ":
         return actual == expected
     if op == "NE":
         return actual != expected
     if op == "IN":
-        return isinstance(expected, (list, tuple, set)) and actual in expected
+        if not isinstance(expected, (list, tuple, set)):
+            return None
+        return actual in expected
     if op == "CONTAINS":
-        return actual is not None and expected in actual
+        if not isinstance(actual, (str, list, tuple, set, Mapping)):
+            return None
+        try:
+            return expected in actual
+        except TypeError:
+            return None
     if op == "COUNT_EQ":
         try:
-            return len(actual) == int(expected)
+            expected_count = int(expected)
+        except (TypeError, ValueError):
+            return None
+        try:
+            return len(actual) == expected_count
         except TypeError:
-            return False
+            return None
     if op in {"GT", "GTE", "LT", "LTE"}:
         try:
             left, right = float(actual), float(expected)
         except (TypeError, ValueError):
-            return False
+            return None
         return {
             "GT": left > right,
             "GTE": left >= right,
@@ -82,10 +95,10 @@ def _compare(op: str, actual: Any, expected: Any) -> bool:
     if op == "SCHEMA_VALID":
         try:
             Draft202012Validator(expected).validate(actual)
-        except (SchemaError, Exception):  # noqa: BLE001 - invalid -> not ok
-            return False
+        except (SchemaError, Exception):  # noqa: BLE001 - invalid schema/instance
+            return None
         return True
-    return False
+    return None
 
 
 def structured_assertion(
@@ -98,12 +111,14 @@ def structured_assertion(
             raise ValueError(f"UNSUPPORTED_ASSERTION_OP:{op}")
         path = assertion.get("path", "")
         actual = values if not path else _resolve(values, path)
-        ok = _compare(op, actual, assertion.get("value"))
+        compared = _compare(op, actual, assertion.get("value"))
+        status = "UNKNOWN" if compared is None else "PASS" if compared else "FAIL"
         results.append(
             {
                 "id": assertion.get("id", index),
                 "op": op,
-                "ok": ok,
+                "ok": compared is True,
+                "status": status,
                 "actual": None if actual is _MISSING else actual,
             }
         )
@@ -137,71 +152,71 @@ def artifact_check(receipt: Mapping[str, Any] | None, spec: Mapping[str, Any]) -
     return {"status": "PASS", "reason": None}
 
 
+def _real_executed_calls(observation: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return unified executed calls from the real trajectory projection.
+
+    ``steps`` is only a list of tool names in the Runtime projection, so it must never
+    be parsed as structured call records. The canonical structures are
+    ``executed_calls`` / ``tool_execute_calls`` / ``action_calls``.
+    """
+    for key in ("executed_calls", "tool_execute_calls", "action_calls", "tool_calls"):
+        raw = observation.get(key)
+        if isinstance(raw, list):
+            calls = [dict(item) for item in raw if isinstance(item, Mapping)]
+            if calls:
+                return calls
+    return []
+
+
 def tool_contract(expected: Mapping[str, Any], observation: Mapping[str, Any]) -> dict[str, Any]:
     from packages.core.canonical.json_hash import canonical_json_hash
 
-    identity = expected.get("tool_identity")
-    steps = [step for step in observation.get("steps") or [] if isinstance(step, Mapping)]
-    first_tool_identities = [
-        str(value)
-        for step in steps
-        for value in (step.get("tool_identities") or [])
-        if value
-    ]
-    proposed = (
-        observation.get("proposed_identity")
-        or observation.get("tool_identity")
-        or (first_tool_identities[0] if first_tool_identities else None)
-    )
-    executed = observation.get("executed_identity")
+    identity = expected.get("tool_identity") or expected.get("tool")
     expected_args = expected.get("arguments")
     if expected_args is None:
         expected_args = expected.get("expected_arguments")
-    observed_args = observation.get("arguments")
-    observed_hash = observation.get("arguments_hash")
-    if observed_hash is None:
-        for step in steps:
-            hashes = [value for value in (step.get("arguments_hashes") or []) if value]
-            if hashes:
-                observed_hash = hashes[0]
-                break
-    if expected_args is None:
-        arguments_ok = True
-    elif isinstance(observed_args, Mapping):
-        arguments_ok = dict(observed_args) == dict(expected_args)
-    elif observed_hash is not None:
-        arguments_ok = str(observed_hash) == canonical_json_hash(dict(expected_args))
-    else:
-        arguments_ok = False
-    tool_results = [
-        result
-        for step in steps
-        for result in (step.get("tool_results") or [])
-        if isinstance(result, Mapping)
-    ]
-    action_results = [
-        result
-        for step in steps
-        for result in (step.get("action_results") or [])
-        if isinstance(result, Mapping)
-    ]
-    dispatch_observed = (
-        bool(observation.get("dispatch_observed"))
-        or executed is not None
-        or bool(first_tool_identities)
-        or any(step.get("arguments_hashes") for step in steps)
+    expected_hash = (
+        canonical_json_hash(dict(expected_args)) if isinstance(expected_args, Mapping) else None
     )
-    execution_status = str(observation.get("execution_status") or "").upper()
-    observed_result_statuses = {
-        str(result.get("status") or "").upper() for result in [*tool_results, *action_results]
-    }
-    execution_succeeded = (
-        bool(observation.get("execution_succeeded"))
-        or execution_status in {"SUCCEEDED", "COMPLETED", "OK"}
-        or bool(observed_result_statuses & {"SUCCEEDED", "COMPLETED", "OK"})
+    calls = _real_executed_calls(observation)
+    if not calls:
+        # Legacy/test-only flat observation support; never stitch separate facts.
+        legacy_identity = observation.get("executed_identity") or observation.get("tool_identity")
+        legacy_status = str(observation.get("execution_status") or "").upper()
+        return {
+            "tool_selection_ok": (
+                identity in {legacy_identity} if identity else legacy_identity is not None
+            ),
+            "tool_arguments_ok": expected_args is None
+            or observation.get("arguments") == expected_args
+            or (
+                observation.get("arguments_hash") is not None
+                and expected_hash is not None
+                and str(observation.get("arguments_hash")) == expected_hash
+            ),
+            "tool_dispatch_observed": bool(observation.get("dispatch_observed"))
+            or legacy_identity is not None,
+            "tool_execution_succeeded": legacy_status in {"SUCCEEDED", "COMPLETED", "OK"},
+        }
+
+    identity_calls = [call for call in calls if not identity or call.get("identity") == identity]
+    if expected_hash is not None:
+        matching = [
+            call
+            for call in identity_calls
+            if str(call.get("arguments_hash") or "") == expected_hash
+        ]
+    else:
+        matching = identity_calls
+    arguments_ok = expected_args is None or bool(matching)
+    selected = bool(identity_calls) if identity else bool(calls)
+    dispatch_observed = bool(matching) or selected
+    success_statuses = {"SUCCEEDED", "SUCCESS", "COMPLETED", "OK"}
+    execution_succeeded = bool(matching) and any(
+        str(call.get("status") or "").upper() in success_statuses for call in matching
     )
     result = {
-        "tool_selection_ok": identity in {proposed, executed} if identity else proposed is None,
+        "tool_selection_ok": selected,
         "tool_arguments_ok": arguments_ok,
         "tool_dispatch_observed": dispatch_observed,
         "tool_execution_succeeded": execution_succeeded,

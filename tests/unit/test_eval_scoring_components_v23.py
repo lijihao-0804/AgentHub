@@ -64,6 +64,24 @@ def test_normalize_v2_does_not_collapse_numbers() -> None:
     assert normalize_answer_text("A.", "answer-normalize-v1") == "a"
 
 
+def test_normalize_v3_preserves_leading_decimal_and_outer_punctuation() -> None:
+    assert "answer-normalize-v3" in NORMALIZER_REGISTRY
+    assert normalize_answer_text(".5", "answer-normalize-v3") != normalize_answer_text(
+        "5", "answer-normalize-v3"
+    )
+    assert normalize_answer_text("0.5", "answer-normalize-v3") == "0.5"
+    assert normalize_answer_text("1 5", "answer-normalize-v3") != normalize_answer_text(
+        "15", "answer-normalize-v3"
+    )
+    assert normalize_answer_text("100 ms", "answer-normalize-v3") != normalize_answer_text(
+        "100 s", "answer-normalize-v3"
+    )
+    assert normalize_answer_text("北京。", "answer-normalize-v3") == "北京"
+    assert normalize_answer_text("  北京。  ", "answer-normalize-v3") == "北京"
+    # Historical v2 behavior is frozen, not overwritten.
+    assert normalize_answer_text(".5", "answer-normalize-v2") == "5"
+
+
 def test_multi_kb_component_second_binding_gold_and_order_invariance() -> None:
     a = BindingRanking(kb_id="A", gold=frozenset(), ranked=["x", "y"], k=5)
     b = BindingRanking(kb_id="B", gold=frozenset({"g1"}), ranked=["n", "g1"], k=5)

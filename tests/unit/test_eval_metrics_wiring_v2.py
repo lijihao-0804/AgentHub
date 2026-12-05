@@ -104,8 +104,82 @@ def test_multi_kb_uses_per_kb_gold_and_variant_records() -> None:
     assert by_name["retrieval_component_macro_recall"].value == 1.0
     assert by_name["retrieval_component_micro_recall"].value == 1.0
     assert by_name["retrieval_component_union_recall"].value == 1.0
-    assert by_name["runtime_evidence_recall"].value == 1.0
-    assert by_name["runtime_evidence_coverage"].value == 1.0
+    assert by_name["retrieval_final_evidence_recall"].value == 1.0
+    assert by_name["retrieval_final_evidence_coverage"].value == 1.0
+    # No real model-context ids were supplied, so this is NOT the model-context metric.
+    assert by_name["runtime_evidence_recall"].status == "NOT_AVAILABLE"
+
+
+def test_multi_kb_missing_expected_binding_is_zero_not_omitted() -> None:
+    service = EvaluationMetricsService()
+    variant = SimpleNamespace(
+        id=uuid4(),
+        effective_knowledge_snapshots=[
+            {"knowledge_base_id": "kb-1", "snapshot_id": "s1"},
+            {"knowledge_base_id": "kb-2", "snapshot_id": "s2"},
+        ],
+    )
+    item = SimpleNamespace(
+        input={"query": "q"},
+        category="RETRIEVAL",
+        expected={
+            "relevant_chunk_ids": ["a", "b"],
+            "relevant_chunk_ids_by_kb": {"kb-1": ["a"], "kb-2": ["b"]},
+        },
+    )
+    observation = {
+        "knowledge_bindings": [
+            {"knowledge_base_id": "kb-1", "candidate_chunk_ids": ["a"], "candidate_top_k": 5}
+        ],
+        "final_chunk_ids": ["a"],
+    }
+    records = service._retrieval_component_records(
+        uuid4(), uuid4(), [(SimpleNamespace(observation=observation), item, variant)]
+    )
+    by_name = {record.metric_name: record for record in records}
+    assert by_name["retrieval_component_macro_recall"].value == 0.5
+    assert by_name["retrieval_component_micro_recall"].value == 0.5
+    assert by_name["retrieval_component_union_recall"].value == 0.5
+
+
+def test_micro_recall_uses_cumulative_hits_over_gold() -> None:
+    service = EvaluationMetricsService()
+    variant = SimpleNamespace(id=uuid4(), effective_knowledge_snapshots=[])
+    base_expected = {
+        "relevant_chunk_ids": ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+        "relevant_chunk_ids_by_kb": {"kb-1": ["a"]},
+    }
+    case_a = SimpleNamespace(
+        observation={
+            "knowledge_bindings": [
+                {"knowledge_base_id": "kb-1", "candidate_chunk_ids": ["a"], "candidate_top_k": 5}
+            ],
+            "final_chunk_ids": ["a"],
+        }
+    )
+    case_b = SimpleNamespace(observation={"knowledge_bindings": [], "final_chunk_ids": []})
+    item_a = SimpleNamespace(input={}, category="RETRIEVAL", expected=base_expected)
+    item_b = SimpleNamespace(
+        input={},
+        category="RETRIEVAL",
+        expected={
+            "relevant_chunk_ids": ["b", "c", "d", "e", "f", "g", "h", "i", "j"],
+            "relevant_chunk_ids_by_kb": {"kb-1": ["b", "c", "d", "e", "f", "g", "h", "i", "j"]},
+        },
+    )
+    records = service._retrieval_component_records(
+        uuid4(),
+        uuid4(),
+        [
+            (case_a, item_a, variant),
+            (case_b, item_b, variant),
+        ],
+    )
+    by_name = {record.metric_name: record for record in records}
+    # 1 hit / 10 gold, not mean(1.0, 0.0) = 0.5.
+    assert by_name["retrieval_component_micro_recall"].value == 0.1
+    assert by_name["retrieval_component_micro_recall"].numerator == 1
+    assert by_name["retrieval_component_micro_recall"].denominator == 10
 
 
 def test_multi_kb_without_gold_ownership_reports_only_union() -> None:

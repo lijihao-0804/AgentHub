@@ -1651,6 +1651,27 @@ _PROFILE_METRICS: dict[str, tuple[MetricDirection, MetricAggregationKind, bool]]
         MetricAggregationKind.SCALAR,
         False,
     ),
+    "retrieval_final_evidence_recall": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.MEAN
+        if hasattr(MetricAggregationKind, "MEAN")
+        else MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "retrieval_final_evidence_precision": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.MEAN
+        if hasattr(MetricAggregationKind, "MEAN")
+        else MetricAggregationKind.SCALAR,
+        False,
+    ),
+    "retrieval_final_evidence_coverage": (
+        MetricDirection.HIGHER_IS_BETTER,
+        MetricAggregationKind.MEAN
+        if hasattr(MetricAggregationKind, "MEAN")
+        else MetricAggregationKind.SCALAR,
+        False,
+    ),
     "runtime_evidence_precision": (
         MetricDirection.HIGHER_IS_BETTER,
         MetricAggregationKind.SCALAR,

@@ -97,6 +97,20 @@ async def create_or_get_binding(
                 "The agent run is already bound to a different policy version.",
                 409,
             )
+        if lease_fence is not None:
+            if existing.lease_fence is not None and lease_fence < existing.lease_fence:
+                raise AgentHubError(
+                    "EVALUATION_BINDING_STALE_FENCE",
+                    "An older worker generation cannot rebind this evaluation run.",
+                    409,
+                )
+            if existing.lease_fence != lease_fence:
+                # Worker B took over with a newer generation: old permits must go stale.
+                existing.lease_fence = lease_fence
+                await session.flush()
+        if case_result_id is not None and existing.case_result_id != case_result_id:
+            existing.case_result_id = case_result_id
+            await session.flush()
         return existing
     binding = EvaluationRunBinding(
         workspace_id=workspace_id,

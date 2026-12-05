@@ -100,6 +100,20 @@ cost governance; DEFER-07 MOCK/REPLAY execution modes; DEFER-08 more complex env
 | R-05 scorer real projection | **DONE** | NORMALIZED v2 hash version aligned; NUMERIC/FACT_VERIFICATION projected by runtime; TOOL_CONTRACT reads `steps`/arguments_hashes/tool_results |
 | R-06 REGATE isolation | **DONE** | only recomputed scores + execution-frozen metrics reused; uncomputed scoring metrics => INCONCLUSIVE; explicit verified Assessment used and frozen |
 
+## Evaluation V2.0.1 bugfix (from `297ec04`, frozen)
+
+| Bug | Status | Evidence |
+|---|---|---|
+| BUG-01 tool trajectory field | **DONE** | TOOL_CONTRACT uses `executed_calls`/`tool_execute_calls`/`action_calls`; real `steps` is names only |
+| BUG-02 cross-call success stitching | **DONE** | matching by identity + arguments_hash + same call status; failed target + succeeded other => false |
+| BUG-03 numeric dimensions | **DONE** | unit dimension table; length/mass/time/currency/ratio cannot match; finite nonnegative tolerances; real "1000 m" parsing |
+| BUG-04 normalizer decimal bug | **DONE** | new `answer-normalize-v3` preserves `.5`; v1/v2 frozen |
+| BUG-05 REGATE old statistics | **DONE** | scoring_run_id disables pass^k/CI/non-inferiority reuse; rules become INCONCLUSIVE |
+| BUG-06 structured assertions | **DONE** | PASS/FAIL/UNKNOWN tri-state; missing NE unknown; CONTAINS/COUNT_EQ no exceptions; invalid list config 422 |
+| BUG-07 evidence verification invariant | **DONE** | verified_trials < planned => INCOMPLETE (`trials_not_verified`) |
+| BUG-08 multi-KB denominators/evidence | **DONE** | expected binding set includes missing KB; cumulative micro hits/gold; retrieval final evidence vs true model-context metrics separated |
+| BUG-09 worker fencing ownership | **DONE** | new generation updates binding fence; old permit gets STALE_FENCE; real integration test |
+
 ## CI batching (user decision)
 
 Do not block on full CI per sub-stage; advance on local ruff + targeted unit + real-PG integration;

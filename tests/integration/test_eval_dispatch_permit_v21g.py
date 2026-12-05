@@ -149,6 +149,42 @@ async def test_consumption_rejects_changed_binding_lease_fence(db_factory) -> No
         assert exc.value.code == "EVALUATION_DISPATCH_PERMIT_STALE_FENCE"
 
 
+async def test_new_worker_generation_invalidates_old_permit(db_factory) -> None:
+    import uuid
+
+    from packages.evaluation.policy.models import EvaluationRunBinding
+
+    async with db_factory() as session:
+        base, version, run_id = await _setup(session)
+        ws = base["workspace_id"]
+        binding = await session.scalar(
+            select(EvaluationRunBinding).where(
+                EvaluationRunBinding.workspace_id == ws,
+                EvaluationRunBinding.agent_run_id == run_id,
+            )
+        )
+        binding.lease_fence = 1
+        await session.commit()
+        guard = EvaluationDispatchGuard(session)
+        decision = await guard.decide(
+            workspace_id=ws, agent_run_id=run_id, effect="READ", tool_identity="search"
+        )
+        await session.commit()
+        # Worker B takes over the same evaluation run at generation 2.
+        await create_or_get_binding(
+            session,
+            workspace_id=ws,
+            experiment_run_id=binding.experiment_run_id,
+            agent_run_id=run_id,
+            policy_version_id=version.id,
+            lease_fence=2,
+        )
+        await session.commit()
+        with pytest.raises(AgentHubError) as exc:
+            await consume_dispatch_permit(session, permit_id=uuid.UUID(decision.permit_id))
+        assert exc.value.code == "EVALUATION_DISPATCH_PERMIT_STALE_FENCE"
+
+
 async def test_tool_runtime_consumes_permit(db_factory) -> None:
     spec = {
         "kind": "builtin",

@@ -311,6 +311,38 @@ def _validate_category_types(
                 "Knowledge QA expected data is invalid.",
                 422,
             )
+    if "assertions" in expected_value and isinstance(expected_value["assertions"], list):
+        allowed_ops = {
+            "EXISTS",
+            "EQ",
+            "NE",
+            "IN",
+            "CONTAINS",
+            "COUNT_EQ",
+            "GT",
+            "GTE",
+            "LT",
+            "LTE",
+            "SCHEMA_VALID",
+        }
+        for assertion in expected_value["assertions"]:
+            if not isinstance(assertion, Mapping) or assertion.get("op") not in allowed_ops:
+                raise AgentHubError(
+                    "EVALUATION_DATASET_INVALID", "Structured assertions are invalid.", 422
+                )
+            if "path" in assertion and not isinstance(assertion["path"], str):
+                raise AgentHubError(
+                    "EVALUATION_DATASET_INVALID", "Structured assertion path is invalid.", 422
+                )
+            if assertion["op"] == "COUNT_EQ":
+                try:
+                    int(assertion.get("value"))
+                except (TypeError, ValueError):
+                    raise AgentHubError(
+                        "EVALUATION_DATASET_INVALID",
+                        "Structured assertion COUNT_EQ value is invalid.",
+                        422,
+                    ) from None
     if category == "TOOL":
         if not isinstance(expected_value["tool_identity"], str) or not isinstance(
             expected_value["arguments"], Mapping

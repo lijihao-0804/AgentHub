@@ -562,17 +562,16 @@ class AgentRuntimeEvaluationDriver:
                 # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
                 # the real runtime path while keeping answers out of the observation.
                 observation["normalized_answer_hash"] = normalized_answer_hash(
-                    result.final_output, "answer-normalize-v2"
+                    result.final_output, "answer-normalize-v3"
                 )
-                observation["normalizer_version"] = "answer-normalize-v2"
+                observation["normalizer_version"] = "answer-normalize-v3"
             if isinstance(result.final_output, str):
                 if item.expected.get("value") is not None or item.expected.get(
                     "numeric_value"
                 ) is not None:
-                    try:
-                        observation["numeric_value"] = float(result.final_output.strip())
-                    except ValueError:
-                        pass
+                    # Keep the real text so NUMERIC_TOLERANCE can parse units and reject
+                    # dimension mismatches; a bare float would lose "1000 m".
+                    observation["numeric_value"] = result.final_output.strip()
                 if item.category == "FACT_VERIFICATION":
                     label = result.final_output.strip().upper()
                     if label in {"SUPPORTED", "REFUTED", "NOT_ENOUGH_INFO"}:

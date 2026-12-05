@@ -341,28 +341,34 @@ class EvaluationReleaseGateService:
             rule_names & {"MIN_PASS_HAT_K", "MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}
         )
         if needs_statistics:
-            try:
-                from packages.evaluation.statistics_service import (
-                    EvaluationStatisticsService,
-                )
-
-                statistics_service = EvaluationStatisticsService(self.registry)
-                statistics = await statistics_service.compute(
-                    session, context=context, run_id=run_id
-                )
-                if rule_names & {"MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}:
-                    paired = await statistics_service.paired_comparison(
-                        session,
-                        context=context,
-                        run_id=run_id,
-                        baseline_variant_id=comparison.baseline_variant_id,
-                        candidate_variant_id=comparison.candidate_variant_id,
-                    )
-                    statistics = {**statistics, "paired": paired}
-            except Exception:
-                # Evidence that cannot be rebuilt must make the rule INCONCLUSIVE, not
-                # silently pass.  The rule evaluator handles a missing payload.
+            # Statistics (pass^k / paired CI / non-inferiority) are scoring-version
+            # dependent. A REGATE that supplies a new ScoringRun has not rebuilt them,
+            # so reusing the old comparison statistics would mix old and new scores.
+            if scoring_run_id is not None:
                 statistics = None
+            else:
+                try:
+                    from packages.evaluation.statistics_service import (
+                        EvaluationStatisticsService,
+                    )
+
+                    statistics_service = EvaluationStatisticsService(self.registry)
+                    statistics = await statistics_service.compute(
+                        session, context=context, run_id=run_id
+                    )
+                    if rule_names & {"MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}:
+                        paired = await statistics_service.paired_comparison(
+                            session,
+                            context=context,
+                            run_id=run_id,
+                            baseline_variant_id=comparison.baseline_variant_id,
+                            candidate_variant_id=comparison.candidate_variant_id,
+                        )
+                        statistics = {**statistics, "paired": paired}
+                except Exception:
+                    # Evidence that cannot be rebuilt must make the rule INCONCLUSIVE,
+                    # not silently pass. The rule evaluator handles a missing payload.
+                    statistics = None
         assessment_payload: dict[str, Any] | None = None
         from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 

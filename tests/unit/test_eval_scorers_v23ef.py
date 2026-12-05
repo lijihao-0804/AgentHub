@@ -85,18 +85,84 @@ def test_trajectory_constraint_returns_trajectory_metrics() -> None:
 
 def test_tool_contract_reads_real_trajectory_fields() -> None:
     from packages.core.canonical.json_hash import canonical_json_hash
+    from packages.evaluation.trajectory import build_trajectory_observation
 
-    observation = {
-        "steps": [
+    args_hash = canonical_json_hash({"x": 1})
+    observation = build_trajectory_observation(
+        steps=[
             {
+                "kind": "TOOL_EXECUTE",
+                "status": "SUCCEEDED",
                 "tool_identities": ["calculator"],
-                "arguments_hashes": [canonical_json_hash({"x": 1})],
-                "tool_results": [{"status": "SUCCEEDED"}],
+                "arguments_hashes": [args_hash],
+                "tool_results": [
+                    {"tool_identity": "calculator", "tool_call_id": "c1", "status": "SUCCEEDED"}
+                ],
             }
         ]
-    }
+    )
+    # Real projection's `steps` is a name list; only executed_calls carries structure.
+    assert observation["steps"] == ["calculator"]
     result = tool_contract({"tool_identity": "calculator", "arguments": {"x": 1}}, observation)
     assert all(result.values())
+
+
+def test_tool_contract_never_stitches_success_across_calls() -> None:
+    from packages.core.canonical.json_hash import canonical_json_hash
+    from packages.evaluation.trajectory import build_trajectory_observation
+
+    target_hash = canonical_json_hash({"ticket": "T1"})
+    other_hash = canonical_json_hash({"query": "status"})
+    observation = build_trajectory_observation(
+        steps=[
+            {
+                "kind": "TOOL_EXECUTE",
+                "status": "SUCCEEDED",
+                "tool_identities": ["create_ticket", "search_knowledge"],
+                "arguments_hashes": [target_hash, other_hash],
+                "tool_results": [
+                    {"tool_identity": "create_ticket", "tool_call_id": "c1", "status": "FAILED"},
+                    {
+                        "tool_identity": "search_knowledge",
+                        "tool_call_id": "c2",
+                        "status": "SUCCEEDED",
+                    },
+                ],
+            }
+        ]
+    )
+    result = tool_contract(
+        {"tool_identity": "create_ticket", "arguments": {"ticket": "T1"}}, observation
+    )
+    assert result["tool_selection_ok"] is True
+    assert result["tool_arguments_ok"] is True
+    assert result["tool_dispatch_observed"] is True
+    assert result["tool_execution_succeeded"] is False
+
+
+def test_structured_assertion_tri_state_and_no_exceptions() -> None:
+    from packages.evaluation.scoring.scorers import structured_assertion
+
+    results = structured_assertion(
+        {"count": 123},
+        [
+            {"path": "payment.status", "op": "NE", "value": "FAILED"},
+            {"path": "count", "op": "CONTAINS", "value": "test"},
+            {"path": "count", "op": "COUNT_EQ", "value": "not-a-number"},
+        ],
+    )
+    assert [result["status"] for result in results] == ["UNKNOWN", "UNKNOWN", "UNKNOWN"]
+
+
+def test_numeric_tolerance_rejects_different_dimensions() -> None:
+    from packages.evaluation.scoring.numeric import numeric_match
+
+    assert numeric_match("1000 m", "1 km", rel_tol=1e-9)
+    assert not numeric_match("1 kg", "1 km")
+    assert not numeric_match("1 s", "1 m")
+    assert not numeric_match("100 usd", "100 %")
+    with pytest.raises(ValueError):
+        numeric_match("1", "1", abs_tol=-0.1)
 
 
 def test_fact_verification_and_numeric_use_projected_values() -> None:
