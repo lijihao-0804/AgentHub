@@ -181,6 +181,7 @@ class ActionRuntime:
         registry: ActionRegistry | None = None,
         mcp_executor: ActionExecutor | None = None,
     ) -> None:
+        self.session_factory = session_factory
         self.registry = registry or ActionRegistry(
             session_factory=session_factory, mcp_executor=mcp_executor
         )
@@ -192,11 +193,18 @@ class ActionRuntime:
         arguments: dict[str, Any],
         *,
         idempotency_key: str,
+        evaluation_agent_run_id: UUID | None = None,
     ) -> ActionExecutionResult:
         if definition.effect.value != "WRITE":
             return ActionExecutionResult.failed(
                 "ACTION_NOT_WRITE", "Only WRITE tools can use the action runtime."
             )
+        if getattr(context, "execution_origin", "API") == "EVALUATION":
+            denied = await self._evaluation_pep(
+                context, definition, arguments, evaluation_agent_run_id
+            )
+            if denied is not None:
+                return denied
         executor = self.registry.resolve_for(definition)
         if executor is None:
             return ActionExecutionResult.failed("UNKNOWN_ACTION", "The action is not registered.")
@@ -218,6 +226,49 @@ class ActionRuntime:
             return ActionExecutionResult.failed(exc.code, exc.message)
         except Exception:
             return await self._reconcile_local(executor, context, idempotency_key)
+
+    async def _evaluation_pep(
+        self,
+        context: WorkspaceExecutionContext,
+        definition: ToolDefinition,
+        arguments: dict[str, Any],
+        evaluation_agent_run_id: UUID | None,
+    ) -> ActionExecutionResult | None:
+        """Fail-closed PEP for ACTION (WRITE) execution in an EVALUATION context."""
+        from packages.evaluation.policy.guard import (
+            EvaluationDispatchGuard,
+            consume_dispatch_permit,
+        )
+
+        if evaluation_agent_run_id is None:
+            return ActionExecutionResult.failed(
+                "EVALUATION_BINDING_MISSING",
+                "Evaluation execution requires a trusted execution-policy binding.",
+            )
+        async with self.session_factory() as session:
+            guard = EvaluationDispatchGuard(session)
+            try:
+                decision = await guard.decide(
+                    workspace_id=UUID(str(context.workspace_id)),
+                    agent_run_id=evaluation_agent_run_id,
+                    effect=definition.effect.value,
+                    tool_identity=definition.identity,
+                    validated_args=dict(arguments),
+                    tool_revision_id=definition.revision_id,
+                )
+                if decision.decision == "ALLOW" and decision.permit_id is not None:
+                    await consume_dispatch_permit(
+                        session, permit_id=UUID(decision.permit_id)
+                    )
+                await session.commit()
+            except AgentHubError as exc:
+                return ActionExecutionResult.failed(exc.code, exc.message)
+        if decision.decision != "ALLOW":
+            return ActionExecutionResult.failed(
+                "EVALUATION_DISPATCH_DENIED",
+                f"Evaluation dispatch denied: {decision.reason_code}.",
+            )
+        return None
 
     @staticmethod
     async def _reconcile_local(executor, context, key):
