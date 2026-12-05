@@ -2712,7 +2712,10 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 else:
                     action_result = None
                     if getattr(self.context, "execution_origin", "API") == "EVALUATION":
-                        from packages.evaluation.policy.guard import EvaluationDispatchGuard
+                        from packages.evaluation.policy.guard import (
+                            EvaluationDispatchGuard,
+                            consume_dispatch_permit,
+                        )
 
                         decision = None
                         async with self.service.session_factory() as pep_session:
@@ -2725,12 +2728,16 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                                     tool_identity=definition.identity,
                                     validated_args=dict(claimed.canonical_arguments),
                                 )
+                                if decision.decision == "ALLOW" and decision.permit_id is not None:
+                                    await consume_dispatch_permit(
+                                        pep_session, permit_id=UUID(decision.permit_id)
+                                    )
                                 await pep_session.commit()
                             except AgentHubError as exc:
-                                if exc.code != "EVALUATION_BINDING_MISSING":
-                                    action_result = ActionExecutionResult.failed(
-                                        exc.code, exc.message
-                                    )
+                                # Fail closed for ALL denials incl. missing binding.
+                                action_result = ActionExecutionResult.failed(
+                                    exc.code, exc.message
+                                )
                             else:
                                 if decision.decision != "ALLOW":
                                     action_result = ActionExecutionResult.failed(

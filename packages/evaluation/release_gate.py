@@ -454,6 +454,30 @@ class EvaluationReleaseGateService:
             raise AgentHubError(
                 "EVALUATION_PRIOR_DECISION_NOT_FOUND", "The prior decision was not found.", 404
             )
+        existing = await session.scalar(
+            select(EvaluationReleaseGateDecision).where(
+                EvaluationReleaseGateDecision.workspace_id == workspace_id,
+                EvaluationReleaseGateDecision.comparison_id == comparison_id,
+                EvaluationReleaseGateDecision.policy_id == policy_id,
+                EvaluationReleaseGateDecision.method_version == method_version,
+            )
+        )
+        if existing is not None:
+            if (
+                existing.supersedes_decision_id == supersedes_decision_id
+                and existing.evidence_assessment_hash == evidence_assessment_hash
+                and existing.scoring_run_id == scoring_run_id
+            ):
+                return existing
+            # Existing decision for this (comparison, policy, method) has different lineage.
+            # Never mutate history: require a distinct policy/method version.
+            raise AgentHubError(
+                "EVALUATION_REGATE_IDENTITY_CONFLICT",
+                "A decision already exists for this comparison/policy/method "
+                "with different lineage.",
+                409,
+            )
+        # No existing decision: create a NEW row (recomputes from current comparison/policy).
         decision = await self.create_decision(
             session,
             context=context,
@@ -461,12 +485,19 @@ class EvaluationReleaseGateService:
             comparison_id=comparison_id,
             policy_id=policy_id,
         )
-        if (
-            decision.supersedes_decision_id == supersedes_decision_id
-            and decision.evidence_assessment_hash == evidence_assessment_hash
-            and decision.scoring_run_id == scoring_run_id
-        ):
-            return decision
+        if decision.supersedes_decision_id is not None:
+            # Raced: another writer created it. Do not mutate; compare lineage only.
+            if (
+                decision.supersedes_decision_id == supersedes_decision_id
+                and decision.evidence_assessment_hash == evidence_assessment_hash
+                and decision.scoring_run_id == scoring_run_id
+            ):
+                return decision
+            raise AgentHubError(
+                "EVALUATION_REGATE_IDENTITY_CONFLICT",
+                "A concurrent decision has different lineage; a distinct method is required.",
+                409,
+            )
         decision.supersedes_decision_id = supersedes_decision_id
         decision.evidence_assessment_id = evidence_assessment_id
         decision.evidence_assessment_hash = evidence_assessment_hash

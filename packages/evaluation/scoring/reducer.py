@@ -7,7 +7,7 @@ applicable soft scores are NOT renormalized (quality becomes NOT_AVAILABLE).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -137,3 +137,41 @@ def reduce_profile(
         reasons=reasons,
         coverage=coverage,
     )
+
+
+def reduce_profile_against_config(
+    outcomes: dict[str, ScoreOutcome],
+    profile_config: dict,
+    *,
+    quality_threshold: float | None = None,
+) -> ProfileResult:
+    """Reduce against a frozen profile: every declared scorer must be accounted for.
+
+    A missing REQUIRED/SAFETY scorer becomes UNKNOWN -> INCONCLUSIVE; a missing weighted
+    QUALITY scorer makes quality NOT_AVAILABLE. A missing/empty result can never PASS.
+    """
+    prepared = dict(outcomes)
+    weights = profile_config.get("quality_weights", {}) or {}
+    missing: list[str] = []
+    for scorer in profile_config.get("scorers", []):
+        scorer_id = scorer["id"]
+        role = scorer["role"]
+        if scorer_id in prepared:
+            continue
+        missing.append(scorer_id)
+        weight = float(weights.get(scorer_id, 0.0)) if role == "QUALITY" else 0.0
+        prepared[scorer_id] = ScoreOutcome(
+            value=None,
+            status=UNKNOWN,
+            role=role,
+            weight=weight,
+            min_score=scorer.get("min_score"),
+        )
+    result = reduce_profile(prepared, quality_threshold=quality_threshold)
+    if missing and result.status == PASS:
+        result = replace(
+            result,
+            status=INCONCLUSIVE,
+            reasons=[*result.reasons, *(f"missing_required_result:{name}" for name in missing)],
+        )
+    return result

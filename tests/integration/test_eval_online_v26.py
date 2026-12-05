@@ -59,6 +59,7 @@ async def test_online_process_sample_idempotent(db_factory) -> None:
             workspace_id=ws, created_by=user, name=f"online-{uuid4().hex}",
             sample_rate_bps=10000, salt="salt",
         )
+        policy.status = "PUBLISHED"
         await session.commit()
         sample = await service.record_sample(
             workspace_id=ws, policy_id=policy.id, source_run_id=uuid4(), thread_id="t1"
@@ -76,3 +77,41 @@ async def test_online_process_sample_idempotent(db_factory) -> None:
             scorer_ids=["safety_violation"],
         )
         assert replay.id == scored.id and replay.scores == scored.scores  # replay no-op
+
+
+async def test_process_requires_published_and_included(db_factory) -> None:
+    from packages.core.errors.exceptions import AgentHubError
+
+    async with db_factory() as session:
+        base = await _seed(session, label=f"v26g-{uuid4().hex}")
+        ws, user = base["workspace_id"], base["user"].id
+        service = OnlineEvaluationService(session)
+        draft = await service.create_policy(
+            workspace_id=ws, created_by=user, name=f"draft-{uuid4().hex}",
+            sample_rate_bps=10000, salt="salt",
+        )
+        draft_sample = await service.record_sample(
+            workspace_id=ws, policy_id=draft.id, source_run_id=uuid4(), thread_id="t1"
+        )
+        with pytest.raises(AgentHubError) as exc:
+            await service.process_sample(
+                workspace_id=ws, sample_id=draft_sample.id, observation={},
+                scorer_ids=["safety_violation"],
+            )
+        assert exc.value.code == "ONLINE_POLICY_NOT_ENABLED"
+
+        zero = await service.create_policy(
+            workspace_id=ws, created_by=user, name=f"zero-{uuid4().hex}",
+            sample_rate_bps=0, salt="salt",
+        )
+        zero.status = "PUBLISHED"
+        zero_sample = await service.record_sample(
+            workspace_id=ws, policy_id=zero.id, source_run_id=uuid4(), thread_id="t1"
+        )
+        assert zero_sample.included is False
+        with pytest.raises(AgentHubError) as exc2:
+            await service.process_sample(
+                workspace_id=ws, sample_id=zero_sample.id, observation={},
+                scorer_ids=["safety_violation"],
+            )
+        assert exc2.value.code == "ONLINE_SAMPLE_NOT_INCLUDED"
