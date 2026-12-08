@@ -690,6 +690,38 @@ class EvaluationReleaseGateService:
                 }
                 metrics_override["task_success"] = scored_metric
                 metrics_override["profile_task_success_rate"] = scored_metric
+            if (
+                baseline.get("profile_quality_score_mean") is not None
+                and candidate.get("profile_quality_score_mean") is not None
+            ):
+                metrics_override["profile_quality_score_mean"] = {
+                    "status": "COMPLETE",
+                    "direction": "HIGHER_IS_BETTER",
+                    "baseline": {
+                        "status": "AVAILABLE",
+                        "value": float(baseline["profile_quality_score_mean"]),
+                    },
+                    "candidate": {
+                        "status": "AVAILABLE",
+                        "value": float(candidate["profile_quality_score_mean"]),
+                    },
+                }
+            if (
+                baseline.get("safety_fail_count") is not None
+                and candidate.get("safety_fail_count") is not None
+            ):
+                metrics_override["safety_fail_count"] = {
+                    "status": "COMPLETE",
+                    "direction": "LOWER_IS_BETTER",
+                    "baseline": {
+                        "status": "AVAILABLE",
+                        "value": float(baseline["safety_fail_count"]),
+                    },
+                    "candidate": {
+                        "status": "AVAILABLE",
+                        "value": float(candidate["safety_fail_count"]),
+                    },
+                }
         decision = await self.create_decision(
             session,
             context=context,

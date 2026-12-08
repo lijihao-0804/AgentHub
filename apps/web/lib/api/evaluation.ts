@@ -1015,6 +1015,44 @@ export function listEvidenceAssessments(
   return get(input, `/experiment-runs/${encodeURIComponent(runId)}/evidence-assessments`);
 }
 
+export type EvaluationEvidenceRecordSummary = {
+  id: string;
+  kind: string;
+  source_service: string;
+  source_revision: string | null;
+  trust_domain: string;
+  payload_hash: string;
+  status: string;
+  recorded_at: string;
+};
+
+export function listExperimentRunEvidence(
+  input: AuthInput,
+  runId: string,
+): Promise<EvaluationEvidenceRecordSummary[]> {
+  return get(input, `/experiment-runs/${encodeURIComponent(runId)}/evidence`);
+}
+
+export type EvolutionProposalsPayload = {
+  proposals?: Array<{
+    id?: string;
+    category?: string;
+    title?: string;
+    summary?: string;
+    priority?: string;
+    target?: string;
+    rationale?: string;
+    evidence_count?: number;
+  }>;
+};
+
+export function getExperimentRunEvolutionProposals(
+  input: AuthInput,
+  runId: string,
+): Promise<EvolutionProposalsPayload> {
+  return get(input, `/experiment-runs/${encodeURIComponent(runId)}/evolution-proposals`);
+}
+
 export function createScoringRun(
   input: AuthInput,
   runId: string,

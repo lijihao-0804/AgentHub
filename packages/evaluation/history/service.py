@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -170,11 +171,18 @@ class ScoringRunService:
         execution_success = 0
         failed_cases = 0
         qualities: list[float] = []
-        by_variant: dict[str, dict[str, int]] = {}
+        by_variant: dict[str, dict[str, Any]] = {}
+        variant_qualities: dict[str, list[float]] = {}
         for case, item in rows:
             variant_key = str(case.experiment_variant_id)
             variant_stat = by_variant.setdefault(
-                variant_key, {"case_count": 0, "execution_success_count": 0, "success_count": 0}
+                variant_key,
+                {
+                    "case_count": 0,
+                    "execution_success_count": 0,
+                    "success_count": 0,
+                    "safety_fail_count": 0,
+                },
             )
             variant_stat["case_count"] += 1
             if case.status != "SUCCEEDED":
@@ -195,19 +203,24 @@ class ScoringRunService:
                 if result.task_success == "PASS":
                     successes += 1
                     variant_stat["success_count"] += 1
+                if result.safety_verdict == "FAIL":
+                    variant_stat["safety_fail_count"] += 1
                 if result.quality_score is not None:
                     qualities.append(result.quality_score)
+                    variant_qualities.setdefault(variant_key, []).append(result.quality_score)
             else:
                 result = score_legacy_case(item.category, item.expected, case.observation)
                 if result.task_success == "PASS":
                     successes += 1
                     variant_stat["success_count"] += 1
         count = len(rows)
-        for variant_stat in by_variant.values():
+        for variant_key, variant_stat in by_variant.items():
             variant_count = variant_stat["case_count"]
             variant_stat["task_success_rate"] = (
                 variant_stat["success_count"] / variant_count if variant_count else None
             )
+            vq = variant_qualities.get(variant_key) or []
+            variant_stat["profile_quality_score_mean"] = (sum(vq) / len(vq)) if vq else None
         scoring_run.metrics_snapshot = {
             "case_count": count,
             "task_success_count": successes,

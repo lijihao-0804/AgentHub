@@ -25,6 +25,7 @@ import {
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
 import RunWorkflow from "@/app/evaluations/runs/[runId]/workflow-sections";
+import RunEvidenceTrail from "@/components/evaluation/run-evidence-trail";
 import RunStatistics from "@/components/evaluation/run-statistics";
 import RunCaseEvidence from "@/components/evaluation/run-case-evidence";
 
@@ -382,6 +383,7 @@ function RunDetailSession({ runId }: { runId: string }) {
               <InlineError error={rescoreError} fallback={t("errors.requestFailed")} />
             </Panel>
           )}
+          <RunEvidenceTrail runId={run.id} assessment={assessment} terminal={terminal} />
           <RunStatistics runId={run.id} refreshKey={run.status} />
           <RunCaseEvidence
             key={`${sessionId}:${run.id}:cases`}

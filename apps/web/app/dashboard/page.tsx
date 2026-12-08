@@ -249,16 +249,14 @@ export default function DashboardPage() {
     <div className="page dashboard-page">
       <header className="catalog-page-header">
         <h1>{t("dashboard.title")}</h1>
-          <section className="dashboard-window" aria-label={t("dashboard.window")}>
-            <label>
-              {t("dashboard.window")}
-              <Select
-                value={days ?? "7"}
-                onChange={changeDays}
-                options={WINDOW_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
-              />
-            </label>
-          </section>
+        <section className="dashboard-window" aria-label={t("dashboard.window")}>
+          <Select
+            aria-label={t("dashboard.window")}
+            value={days ?? "7"}
+            onChange={changeDays}
+            options={WINDOW_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
+          />
+        </section>
       </header>
 
       {error && (
@@ -279,6 +277,8 @@ export default function DashboardPage() {
             const running = summary.current.running_count;
             const urgent = attention > 0 || waiting > 0;
             const active = urgent || running > 0;
+            const isEmpty = summary.success_rate.denominator === 0 && running === 0;
+            if (isEmpty && !urgent) return null;
             return (
               <section className={`dashboard-focus${urgent ? " is-urgent" : active ? " is-live" : " is-clear"}`} aria-live="polite">
                 <div className="dashboard-focus-copy">
@@ -299,16 +299,12 @@ export default function DashboardPage() {
                   {!urgent && running > 0 && (
                     <Link className="button button-primary" href="/runs?status=RUNNING">{copy.liveRuns}</Link>
                   )}
-                  {!active && (
-                    <Link className="button button-ghost" href="/agents">{copy.emptyWorkspace}</Link>
-                  )}
                 </div>
               </section>
             );
           })()}
           {summary.success_rate.denominator === 0 && summary.current.running_count === 0 && (
             <Panel title={t("dashboard.onboarding.title")}>
-              <p className="state-hint">{t("dashboard.onboarding.lede")}</p>
               <div className="split-list">
                 <Link className="stat-row" href="/settings/models">
                   <span className="stat-row-lead">{t("dashboard.onboarding.step1")}</span>
@@ -326,8 +322,7 @@ export default function DashboardPage() {
             </Panel>
           )}
           <div className="dashboard-readings">
-            <section aria-labelledby="dashboard-period-title">
-              <h2 id="dashboard-period-title">{locale === "zh-CN" ? "时段指标" : "Period metrics"}</h2>
+            <section aria-label={locale === "zh-CN" ? "时段指标" : "Period metrics"}>
               <div className="kpi-grid">
                 <MetricCard
                   label={t("dashboard.kpi.finishedRuns")}

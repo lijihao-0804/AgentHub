@@ -173,6 +173,80 @@
 }
 .inline-form input { flex: 1 1 200px; }
 
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: var(--space-3);
+}
+.filter-pill {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  padding: 0.2rem 0.6rem;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.filter-pill:hover { background: var(--row-hover); color: var(--text); }
+.filter-pill.is-active {
+  background: var(--btn-primary-bg);
+  border-color: transparent;
+  color: var(--btn-primary-ink);
+}
+
+.evidence-timeline {
+  border-left: 1px solid var(--border);
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0 0 0 0.45rem;
+  padding: 0.15rem 0 0.15rem 1.15rem;
+}
+.evidence-node {
+  position: relative;
+}
+.evidence-node::before {
+  background: var(--text-muted);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  content: "";
+  height: 0.55rem;
+  left: -1.45rem;
+  position: absolute;
+  top: 0.35rem;
+  width: 0.55rem;
+}
+.evidence-node[data-kind="MODEL_ATTEMPT"]::before { background: var(--info); }
+.evidence-node[data-kind="TOOL_DISPATCH"]::before { background: var(--accent); }
+.evidence-node[data-kind="KNOWLEDGE_FACT"]::before { background: var(--success); }
+.evidence-node[data-kind="APPROVAL_FACT"]::before { background: var(--warning); }
+.evidence-node[data-kind="BUSINESS_ASSERTION"]::before { background: var(--success); }
+.evidence-node[data-kind="ENVIRONMENT"]::before { background: var(--text-muted); }
+.evidence-node-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  justify-content: space-between;
+}
+.evidence-node-title {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.evidence-node-meta {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  margin-top: 0.15rem;
+}
+
 .metric-card {
   background: var(--surface);
   border: 1px solid var(--border);
