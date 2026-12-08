@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import HashValue from "@/components/evaluation/hash-value";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { ApiError, toApiError } from "@/lib/api/client";
@@ -75,7 +76,8 @@ function validatePricingForm(form: ReturnType<typeof initialPricingForm>): Prici
 }
 
 export default function EvaluationPricingPage() {
-  const { t, formatDateTime } = useI18n();
+  const { t, locale, formatDateTime } = useI18n();
+  const cancelLabel = locale === "zh-CN" ? "取消" : "Cancel";
   const { workspaceId, accessToken, connected, sessionId, permissions } =
     useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
@@ -186,25 +188,26 @@ export default function EvaluationPricingPage() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <h1>{t("evaluation.pricing.title")}</h1>
-      </header>
-
-      <Panel
-        ariaLabel={t("evaluation.pricing.title")}
+      <CatalogPageHeader
+        title={t("evaluation.pricing.title")}
         actions={
           canManage ? (
-            <button type="button" className="button button-primary" onClick={() => setShowForm((v) => !v)}>
-              {t("evaluation.pricing.create")}
+            <button
+              type="button"
+              className={showForm ? "button button-ghost" : "button button-primary"}
+              onClick={() => setShowForm((v) => !v)}
+            >
+              {showForm ? cancelLabel : t("evaluation.pricing.create")}
             </button>
           ) : undefined
         }
-      >
+      />
+
+      <Panel ariaLabel={t("evaluation.pricing.title")}>
         {createdNotice && <p className="inline-notice">{t("evaluation.pricing.createdNotice")}</p>}
 
         {canManage && showForm && (
           <form className="eval-form" onSubmit={submitCreate} noValidate>
-            <div className="eval-form-title">{t("evaluation.pricing.formTitle")}</div>
             <div className="form-grid">
               <label>
                 {t("evaluation.pricing.labels.name")}

@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-import { EmptyState, ErrorState, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
+import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
+import { useFrontendSession } from "@/components/providers/session-provider";
+import Select from "@/components/ui/select";
+import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
+import StatusBadge from "@/components/ui/status-badge";
+import { useI18n } from "@/i18n/provider";
 import { ApiError, toApiError } from "@/lib/api/client";
 import {
   CalibrationRunSummary,
@@ -24,7 +29,6 @@ import {
   publishExecutionPolicy,
   publishOnlinePolicy,
 } from "@/lib/api/evaluation";
-import { useFrontendSession } from "@/components/providers/session-provider";
 
 type Data = {
   policies: ExecutionPolicyVersionOption[];
@@ -35,8 +39,63 @@ type Data = {
 };
 
 export default function EvaluationPlatformPage() {
+  const { locale, t } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
+  const zh = locale === "zh-CN";
+
+  const copy = zh
+    ? {
+        title: "策略与档案",
+        policies: "执行策略",
+        profiles: "评分档案",
+        environments: "环境档案",
+        online: "在线采样",
+        calibration: "校准记录",
+        scoringRuns: "重评分记录",
+        newPolicy: "策略名称",
+        newEnv: "环境名称",
+        runIdPlaceholder: "输入实验运行 ID",
+        create: "新建",
+        publish: "发布",
+        load: "查询",
+        empty: "暂无记录",
+        modeReadOnly: "只读",
+        modeSandbox: "沙箱",
+        kindSnapshot: "只读快照",
+      }
+    : {
+        title: "Policies & profiles",
+        policies: "Execution policies",
+        profiles: "Scoring profiles",
+        environments: "Environments",
+        online: "Online sampling",
+        calibration: "Calibration",
+        scoringRuns: "Re-scores",
+        newPolicy: "Policy name",
+        newEnv: "Environment name",
+        runIdPlaceholder: "Experiment run ID",
+        create: "Create",
+        publish: "Publish",
+        load: "Load",
+        empty: "None yet",
+        modeReadOnly: "Read-only",
+        modeSandbox: "Sandbox",
+        kindSnapshot: "Read-only snapshot",
+      };
+
+  const modeLabel = (mode?: string) => {
+    if (mode === "READ_ONLY") return copy.modeReadOnly;
+    if (mode === "SANDBOX") return copy.modeSandbox;
+    return mode ?? copy.modeReadOnly;
+  };
+
+  const kindLabel = (kind: string) => {
+    if (kind === "SANDBOX") return copy.modeSandbox;
+    if (kind === "READ_ONLY_SNAPSHOT") return copy.kindSnapshot;
+    return kind;
+  };
+
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [actionError, setActionError] = useState<ApiError | null>(null);
@@ -138,226 +197,228 @@ export default function EvaluationPlatformPage() {
   }
 
   if (!connected) {
-    return <SessionRequired />;
+    return (
+      <div className="page">
+        <CatalogPageHeader title={copy.title} />
+        <SessionRequired contextKey="session.context.evaluations" />
+      </div>
+    );
   }
 
   const input = { workspaceId, accessToken };
 
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-xl font-semibold">Evaluation platform / 评测平台</h1>
-        <p className="text-sm text-muted-foreground">
-          Execution policies, scoring profiles, environments, online sampling and rescore history.
-        </p>
-      </header>
+    <div className="page">
+      <CatalogPageHeader title={copy.title} />
       {loading && !data && <LoadingState />}
-      {error && <ErrorState code={error.code} message={error.message} />}
-      {actionError && <ErrorState code={actionError.code} message={actionError.message} />}
+      {error && <ErrorState code={error.code} message={error.message || t("errors.loadEvaluation")} onRetry={() => void reload()} />}
+      <InlineError error={actionError} fallback={t("errors.requestFailed")} />
+
       {data && (
         <>
-          <Panel title="Execution policies / 执行策略">
+          <Panel title={copy.policies}>
             {canManage && (
-              <form onSubmit={onCreatePolicy} className="flex gap-2 py-2">
+              <form onSubmit={onCreatePolicy} className="inline-form">
                 <input
-                  className="flex-1 rounded border px-2 py-1 text-sm"
-                  placeholder="Policy name"
+                  placeholder={copy.newPolicy}
                   value={policyName}
                   onChange={(event) => setPolicyName(event.target.value)}
                 />
-                <select
-                  className="rounded border px-2 py-1 text-sm"
+                <Select
                   value={policyMode}
-                  onChange={(event) => setPolicyMode(event.target.value)}
-                >
-                  <option value="READ_ONLY">READ_ONLY</option>
-                  <option value="SANDBOX">SANDBOX</option>
-                </select>
+                  onChange={setPolicyMode}
+                  options={[
+                    { value: "READ_ONLY", label: copy.modeReadOnly },
+                    { value: "SANDBOX", label: copy.modeSandbox },
+                  ]}
+                />
                 <button
-                  className="rounded border px-3 py-1 text-sm"
+                  className="button button-primary"
                   type="submit"
-                  disabled={busyId !== null}
+                  disabled={busyId !== null || !policyName.trim()}
                 >
-                  Create
+                  {copy.create}
                 </button>
               </form>
             )}
             {data.policies.length === 0 ? (
-              <EmptyState title="No execution policies" />
+              <EmptyState title={copy.empty} />
             ) : (
-              <ul className="divide-y text-sm">
+              <ul className="clean-list">
                 {data.policies.map((row) => (
-                  <li key={row.id} className="flex items-center justify-between py-2">
-                    <span>{`rev ${row.revision ?? 1} · ${row.mode ?? "READ_ONLY"}`}</span>
-                    <span className="flex items-center gap-2">
-                      <span>{row.status}</span>
+                  <li key={row.id} className="clean-row">
+                    <div className="clean-row-main">
+                      <span className="clean-row-title">{modeLabel(row.mode)}</span>
+                      <span className="clean-row-meta">{`v${row.revision ?? 1} · ${row.id.slice(0, 8)}`}</span>
+                    </div>
+                    <div className="clean-row-actions">
+                      <StatusBadge status={row.status ?? "DRAFT"} />
                       {canManage && row.status === "DRAFT" && (
                         <button
                           type="button"
-                          className="rounded border px-2 py-0.5 text-xs"
+                          className="button button-ghost button-sm"
                           disabled={busyId !== null}
-                          onClick={() =>
-                            void runAction(row.id, () => publishExecutionPolicy(input, row.id))
-                          }
+                          onClick={() => void runAction(row.id, () => publishExecutionPolicy(input, row.id))}
                         >
-                          Publish
+                          {copy.publish}
                         </button>
                       )}
-                    </span>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
           </Panel>
 
-          <Panel title="Evaluation profiles / 评分档案">
+          <Panel title={copy.profiles}>
             {data.profiles.length === 0 ? (
-              <EmptyState title="No evaluation profiles" />
+              <EmptyState title={copy.empty} />
             ) : (
-              <ul className="divide-y text-sm">
+              <ul className="clean-list">
                 {data.profiles.map((row) => (
-                  <li key={row.id} className="flex items-center justify-between py-2">
-                    <span className="font-mono text-xs">{`${row.id.slice(0, 8)} · rev ${row.revision ?? 1}`}</span>
-                    <span className="flex items-center gap-2">
-                      <span>{row.status}</span>
+                  <li key={row.id} className="clean-row">
+                    <div className="clean-row-main">
+                      <span className="clean-row-title">{row.name ?? row.id.slice(0, 8)}</span>
+                      <span className="clean-row-meta">{`v${row.revision ?? 1}`}</span>
+                    </div>
+                    <div className="clean-row-actions">
+                      <StatusBadge status={row.status ?? "DRAFT"} />
                       {canManage && row.status === "DRAFT" && (
                         <button
                           type="button"
-                          className="rounded border px-2 py-0.5 text-xs"
+                          className="button button-ghost button-sm"
                           disabled={busyId !== null}
-                          onClick={() =>
-                            void runAction(row.id, () => publishEvaluationProfile(input, row.id))
-                          }
+                          onClick={() => void runAction(row.id, () => publishEvaluationProfile(input, row.id))}
                         >
-                          Publish
+                          {copy.publish}
                         </button>
                       )}
-                    </span>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
           </Panel>
 
-          <Panel title="Environment profiles / 环境档案">
+          <Panel title={copy.environments}>
             {canManage && (
-              <form onSubmit={onCreateEnvironment} className="flex gap-2 py-2">
+              <form onSubmit={onCreateEnvironment} className="inline-form">
                 <input
-                  className="flex-1 rounded border px-2 py-1 text-sm"
-                  placeholder="Environment name"
+                  placeholder={copy.newEnv}
                   value={envName}
                   onChange={(event) => setEnvName(event.target.value)}
                 />
-                <select
-                  className="rounded border px-2 py-1 text-sm"
+                <Select
                   value={envKind}
-                  onChange={(event) => setEnvKind(event.target.value)}
-                >
-                  <option value="SANDBOX">SANDBOX</option>
-                  <option value="READ_ONLY_SNAPSHOT">READ_ONLY_SNAPSHOT</option>
-                </select>
+                  onChange={setEnvKind}
+                  options={[
+                    { value: "SANDBOX", label: copy.modeSandbox },
+                    { value: "READ_ONLY_SNAPSHOT", label: copy.kindSnapshot },
+                  ]}
+                />
                 <button
-                  className="rounded border px-3 py-1 text-sm"
+                  className="button button-primary"
                   type="submit"
-                  disabled={busyId !== null}
+                  disabled={busyId !== null || !envName.trim()}
                 >
-                  Create
+                  {copy.create}
                 </button>
               </form>
             )}
             {data.environments.length === 0 ? (
-              <EmptyState title="No environment profiles" />
+              <EmptyState title={copy.empty} />
             ) : (
-              <ul className="divide-y text-sm">
+              <ul className="clean-list">
                 {data.environments.map((row) => (
-                  <li key={row.id} className="flex items-center justify-between py-2">
-                    <span>{`${row.name} (${row.kind} ${row.version})`}</span>
-                    <span className="flex items-center gap-2">
-                      <span>{row.status}</span>
+                  <li key={row.id} className="clean-row">
+                    <div className="clean-row-main">
+                      <span className="clean-row-title">{row.name}</span>
+                      <span className="clean-row-meta">{`${kindLabel(row.kind)} · ${row.version}`}</span>
+                    </div>
+                    <div className="clean-row-actions">
+                      <StatusBadge status={row.status} />
                       {canManage && row.status === "DRAFT" && (
                         <button
                           type="button"
-                          className="rounded border px-2 py-0.5 text-xs"
+                          className="button button-ghost button-sm"
                           disabled={busyId !== null}
-                          onClick={() =>
-                            void runAction(row.id, () => publishEnvironmentProfile(input, row.id))
-                          }
+                          onClick={() => void runAction(row.id, () => publishEnvironmentProfile(input, row.id))}
                         >
-                          Publish
+                          {copy.publish}
                         </button>
                       )}
-                    </span>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
           </Panel>
 
-          <Panel title="Online policies / 在线策略">
-            {data.online.length === 0 ? (
-              <EmptyState title="No online policies" />
-            ) : (
-              <ul className="divide-y text-sm">
+          {data.online.length > 0 && (
+            <Panel title={copy.online}>
+              <ul className="clean-list">
                 {data.online.map((row) => (
-                  <li key={row.id} className="flex items-center justify-between py-2">
-                    <span>{row.name}</span>
-                    <span className="flex items-center gap-2">
-                      <span>{`${row.status} · ${row.sample_rate_bps}bps`}</span>
+                  <li key={row.id} className="clean-row">
+                    <div className="clean-row-main">
+                      <span className="clean-row-title">{row.name}</span>
+                      <span className="clean-row-meta">{`${(row.sample_rate_bps / 100).toFixed(row.sample_rate_bps % 100 === 0 ? 0 : 2)}%`}</span>
+                    </div>
+                    <div className="clean-row-actions">
+                      <StatusBadge status={row.status} />
                       {canManage && row.status === "DRAFT" && (
                         <button
                           type="button"
-                          className="rounded border px-2 py-0.5 text-xs"
+                          className="button button-ghost button-sm"
                           disabled={busyId !== null}
-                          onClick={() =>
-                            void runAction(row.id, () => publishOnlinePolicy(input, row.id))
-                          }
+                          onClick={() => void runAction(row.id, () => publishOnlinePolicy(input, row.id))}
                         >
-                          Publish
+                          {copy.publish}
                         </button>
                       )}
-                    </span>
+                    </div>
                   </li>
                 ))}
               </ul>
-            )}
-          </Panel>
+            </Panel>
+          )}
 
-          <Panel title="Calibration runs / 校准运行">
-            {data.calibration.length === 0 ? (
-              <EmptyState title="No calibration runs" />
-            ) : (
-              <ul className="divide-y text-sm">
+          {data.calibration.length > 0 && (
+            <Panel title={copy.calibration}>
+              <ul className="clean-list">
                 {data.calibration.map((row) => (
-                  <li key={row.id} className="flex justify-between py-2">
-                    <span className="font-mono text-xs">{row.id}</span>
-                    <span>{row.status}</span>
+                  <li key={row.id} className="clean-row">
+                    <span className="clean-row-title">{row.id.slice(0, 8)}</span>
+                    <StatusBadge status={row.status} />
                   </li>
                 ))}
               </ul>
-            )}
-          </Panel>
+            </Panel>
+          )}
         </>
       )}
-      <Panel title="Scoring runs / 重评分修订">
-        <form onSubmit={loadScoringRuns} className="flex gap-2 py-2">
+
+      <Panel title={copy.scoringRuns}>
+        <form onSubmit={loadScoringRuns} className="inline-form">
           <input
-            className="flex-1 rounded border px-2 py-1 text-sm"
-            placeholder="Experiment run id"
+            placeholder={copy.runIdPlaceholder}
             value={scoringRunId}
             onChange={(event) => setScoringRunId(event.target.value)}
           />
-          <button className="rounded border px-3 py-1 text-sm" type="submit">
-            Load
+          <button className="button button-ghost" type="submit" disabled={!scoringRunId.trim()}>
+            {copy.load}
           </button>
         </form>
-        {scoringError && <ErrorState code={scoringError.code} message={scoringError.message} />}
-        {scoringRuns && scoringRuns.length === 0 && <EmptyState title="No scoring runs" />}
+        <InlineError error={scoringError} fallback={t("errors.requestFailed")} />
+        {scoringRuns && scoringRuns.length === 0 && <EmptyState title={copy.empty} />}
         {scoringRuns && scoringRuns.length > 0 && (
-          <ul className="divide-y text-sm">
+          <ul className="clean-list">
             {scoringRuns.map((row) => (
-              <li key={row.id} className="flex justify-between py-2">
-                <span>{`rev ${row.revision} · ${row.method_version}`}</span>
-                <span>{row.state}</span>
+              <li key={row.id} className="clean-row">
+                <div className="clean-row-main">
+                  <span className="clean-row-title">{`v${row.revision}`}</span>
+                  <span className="clean-row-meta">{row.method_version}</span>
+                </div>
+                <StatusBadge status={row.state} />
               </li>
             ))}
           </ul>

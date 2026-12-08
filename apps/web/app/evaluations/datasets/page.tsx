@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-import HashValue from "@/components/evaluation/hash-value";
+import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { ApiError, toApiError } from "@/lib/api/client";
 import { EvaluationDataset, createDataset, listDatasets } from "@/lib/api/evaluation";
@@ -11,7 +11,8 @@ import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
 
 export default function EvaluationDatasetsPage() {
-  const { t, formatDateTime } = useI18n();
+  const { t, locale, formatDateTime } = useI18n();
+  const cancelLabel = locale === "zh-CN" ? "取消" : "Cancel";
   const { workspaceId, accessToken, connected, sessionId, permissions } =
     useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
@@ -140,20 +141,22 @@ export default function EvaluationDatasetsPage() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <h1>{t("evaluation.datasets.title")}</h1>
-      </header>
-
-      <Panel
-        ariaLabel={t("evaluation.datasets.title")}
+      <CatalogPageHeader
+        title={t("evaluation.datasets.title")}
         actions={
           canManage ? (
-            <button type="button" className="button button-primary" onClick={() => setShowForm((v) => !v)}>
-              {t("evaluation.datasets.create")}
+            <button
+              type="button"
+              className={showForm ? "button button-ghost" : "button button-primary"}
+              onClick={() => setShowForm((v) => !v)}
+            >
+              {showForm ? cancelLabel : t("evaluation.datasets.create")}
             </button>
           ) : undefined
         }
-      >
+      />
+
+      <Panel ariaLabel={t("evaluation.datasets.title")}>
         {createdNotice && <p className="inline-notice">{t("evaluation.datasets.createdNotice")}</p>}
 
         {canManage && showForm && (
@@ -176,6 +179,9 @@ export default function EvaluationDatasetsPage() {
               <button type="submit" className="button button-primary" disabled={creating || !name.trim()}>
                 {creating ? t("evaluation.datasets.creating") : t("evaluation.datasets.create")}
               </button>
+              <button type="button" className="button button-ghost" onClick={() => setShowForm(false)}>
+                {cancelLabel}
+              </button>
             </div>
           </form>
         )}
@@ -185,7 +191,7 @@ export default function EvaluationDatasetsPage() {
         )}
         {loading && datasets.length === 0 && !error && <LoadingState />}
         {loaded && datasets.length === 0 && !error && (
-          <EmptyState title={t("evaluation.datasets.empty")} hint={t("evaluation.datasets.emptyHint")} />
+          <EmptyState title={t("evaluation.datasets.empty")} />
         )}
 
         {visible.length > 0 && (
@@ -196,7 +202,6 @@ export default function EvaluationDatasetsPage() {
                   <th scope="col">{t("evaluation.datasets.columns.name")}</th>
                   <th scope="col">{t("evaluation.datasets.columns.description")}</th>
                   <th scope="col">{t("evaluation.datasets.columns.created")}</th>
-                  <th scope="col">{t("evaluation.datasets.columns.id")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -209,9 +214,6 @@ export default function EvaluationDatasetsPage() {
                       {dataset.description ?? "—"}
                     </td>
                     <td data-label={t("evaluation.datasets.columns.created")}>{formatDateTime(dataset.created_at)}</td>
-                    <td data-label={t("evaluation.datasets.columns.id")}>
-                      <HashValue value={dataset.id} label={t("evaluation.datasets.columns.id")} />
-                    </td>
                   </tr>
                 ))}
               </tbody>

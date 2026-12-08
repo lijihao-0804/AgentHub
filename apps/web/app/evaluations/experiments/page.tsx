@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { ApiError, toApiError } from "@/lib/api/client";
@@ -32,7 +33,27 @@ function splitForPurpose(purpose: string): string {
 }
 
 export default function EvaluationExperimentsPage() {
-  const { t, statusLabel, purposeLabel, formatDateTime } = useI18n();
+  const { t, locale, purposeLabel, formatDateTime } = useI18n();
+  const zh = locale === "zh-CN";
+  const ui = zh
+    ? {
+        executionPolicy: "执行策略",
+        defaultPolicy: "系统只读（默认）",
+        scoringProfile: "评分档案",
+        noProfile: "默认（无档案）",
+        holdoutBudget: "Holdout 暴露上限",
+        itemsUnit: "条",
+        cancel: "取消",
+      }
+    : {
+        executionPolicy: "Execution policy",
+        defaultPolicy: "System read-only (default)",
+        scoringProfile: "Scoring profile",
+        noProfile: "Default (none)",
+        holdoutBudget: "Holdout exposure limit",
+        itemsUnit: "items",
+        cancel: "Cancel",
+      };
   const splitLabel = (split: string) =>
     split === "DEV"
       ? t("evaluation.experiments.splitLabels.DEV")
@@ -286,25 +307,26 @@ export default function EvaluationExperimentsPage() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <h1>{t("evaluation.experiments.title")}</h1>
-      </header>
-
-      <Panel
-        ariaLabel={t("evaluation.experiments.title")}
+      <CatalogPageHeader
+        title={t("evaluation.experiments.title")}
         actions={
           canManage ? (
-            <button type="button" className="button button-primary" onClick={() => setShowForm((v) => !v)}>
-              {t("evaluation.experiments.create")}
+            <button
+              type="button"
+              className={showForm ? "button button-ghost" : "button button-primary"}
+              onClick={() => setShowForm((v) => !v)}
+            >
+              {showForm ? ui.cancel : t("evaluation.experiments.create")}
             </button>
           ) : undefined
         }
-      >
+      />
+
+      <Panel ariaLabel={t("evaluation.experiments.title")}>
         {createdNotice && <p className="inline-notice">{t("evaluation.experiments.createdNotice")}</p>}
 
         {canManage && showForm && (
           <form className="eval-form" onSubmit={submitCreate} noValidate>
-            <div className="eval-form-title">{t("evaluation.experiments.formTitle")}</div>
             {datasetsError && (
               <ErrorState
                 code={datasetsError.code}
@@ -319,7 +341,7 @@ export default function EvaluationExperimentsPage() {
                 <input required value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
               </label>
               <label>
-                {t("evaluation.experiments.labels.datasetVersion")} · {t("evaluation.experiments.datasetSelector.dataset")}
+                {t("evaluation.experiments.datasetSelector.dataset")}
                 <Select
                   value={datasetId}
                   onChange={setDatasetId}
@@ -347,15 +369,14 @@ export default function EvaluationExperimentsPage() {
                         ? [{ value: "", label: t("evaluation.experiments.datasetSelector.noPublished") }]
                         : versions.map((version) => ({
                             value: version.id,
-                            label: `v${version.version_number} · ${version.item_count ?? "?"} items`,
+                            label: `v${version.version_number} · ${version.item_count ?? "?"} ${ui.itemsUnit}`,
                           }))),
                     ]}
                   />
                 )}
-                <span className="state-hint">{t("evaluation.experiments.datasetSelector.publishedOnly")}</span>
                 {datasetId && versions.length === 0 && !versionsError && !versionsLoading && (
                   <Link
-                    className="button button-ghost"
+                    className="button button-ghost button-sm"
                     href={`/evaluations/datasets/${encodeURIComponent(datasetId)}`}
                   >
                     {t("evaluation.experiments.datasetSelector.goPublish")}
@@ -367,12 +388,11 @@ export default function EvaluationExperimentsPage() {
                 <Select
                   value={purpose}
                   onChange={(next) => setPurpose(next as (typeof PURPOSES)[number])}
-                  options={PURPOSES.map((value) => ({ value, label: purposeLabel(value) }))}
+                  options={PURPOSES.map((value) => ({
+                    value,
+                    label: `${purposeLabel(value)} (${splitLabel(splitForPurpose(value))})`,
+                  }))}
                 />
-              </label>
-              <label>
-                {t("evaluation.experiments.labels.split")}
-                <input value={splitLabel(splitForPurpose(purpose))} readOnly />
               </label>
               <label>
                 {t("evaluation.experiments.labels.repetitions")}
@@ -383,36 +403,36 @@ export default function EvaluationExperimentsPage() {
                 />
               </label>
               <label>
-                Execution policy
+                {ui.executionPolicy}
                 <Select
                   value={policyVersionId}
                   onChange={setPolicyVersionId}
                   options={[
-                    { value: "", label: "System READ_ONLY (default)" },
+                    { value: "", label: ui.defaultPolicy },
                     ...policyOptions.map((item) => ({
                       value: item.id,
-                      label: `${item.mode ?? "POLICY"} · ${item.id.slice(0, 8)}`,
+                      label: `${item.mode ?? "READ_ONLY"} · v${item.revision ?? 1}`,
                     })),
                   ]}
                 />
               </label>
               <label>
-                Evaluation profile (optional)
+                {ui.scoringProfile}
                 <Select
                   value={profileVersionId}
                   onChange={setProfileVersionId}
                   options={[
-                    { value: "", label: "None (legacy metrics)" },
+                    { value: "", label: ui.noProfile },
                     ...profileOptions.map((item) => ({
                       value: item.id,
-                      label: `${item.name ?? "profile"} · ${item.id.slice(0, 8)}`,
+                      label: `${item.name ?? item.id.slice(0, 8)} · v${item.revision ?? 1}`,
                     })),
                   ]}
                 />
               </label>
               {purpose === "RELEASE_GATE" && (
                 <label>
-                  Holdout exposure budget
+                  {ui.holdoutBudget}
                   <input
                     type="number"
                     min={1}
@@ -426,11 +446,13 @@ export default function EvaluationExperimentsPage() {
                 <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
               </label>
             </div>
-            <p className="state-hint">{t("evaluation.experiments.purposeHint")}</p>
             <InlineError error={createError} fallback={t("errors.requestFailed")} />
             <div className="form-actions">
               <button type="submit" className="button button-primary" disabled={creating || !name.trim() || !versionId}>
                 {creating ? t("evaluation.experiments.creating") : t("evaluation.experiments.create")}
+              </button>
+              <button type="button" className="button button-ghost" onClick={() => setShowForm(false)}>
+                {ui.cancel}
               </button>
             </div>
           </form>
@@ -441,7 +463,7 @@ export default function EvaluationExperimentsPage() {
         )}
         {loading && experiments.length === 0 && !error && <LoadingState />}
         {loaded && experiments.length === 0 && !error && (
-          <EmptyState title={t("evaluation.experiments.empty")} hint={t("evaluation.experiments.emptyHint")} />
+          <EmptyState title={t("evaluation.experiments.empty")} />
         )}
 
         {visible.length > 0 && (

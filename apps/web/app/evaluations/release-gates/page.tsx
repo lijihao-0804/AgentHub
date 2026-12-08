@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import HashValue from "@/components/evaluation/hash-value";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import TechnicalDetails from "@/components/ui/technical-details";
@@ -215,26 +216,26 @@ export default function ReleaseGatePoliciesPage() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <h1>{t("evaluation.gates.title")}</h1>
-      </header>
-
-      <Panel
-        ariaLabel={t("evaluation.gates.title")}
+      <CatalogPageHeader
+        title={t("evaluation.gates.title")}
         actions={
           canManage ? (
-            <button type="button" className="button button-primary" onClick={() => setShowForm((v) => !v)}>
-              {t("evaluation.gates.create")}
+            <button
+              type="button"
+              className={showForm ? "button button-ghost" : "button button-primary"}
+              onClick={() => setShowForm((v) => !v)}
+            >
+              {showForm ? (locale === "zh-CN" ? "取消" : "Cancel") : t("evaluation.gates.create")}
             </button>
           ) : undefined
         }
-      >
+      />
+
+      <Panel ariaLabel={t("evaluation.gates.title")}>
         {createdNotice && <p className="inline-notice">{t("evaluation.gates.createdNotice")}</p>}
-        <p className="state-hint">{t("evaluation.gates.immutableNotice")}</p>
 
         {canManage && showForm && (
           <form className="eval-form" onSubmit={submitCreate} noValidate>
-            <div className="eval-form-title">{t("evaluation.gates.formTitle")}</div>
             <div className="form-grid">
               <label>
                 {t("evaluation.gates.labels.name")}
@@ -246,11 +247,10 @@ export default function ReleaseGatePoliciesPage() {
               </label>
             </div>
 
-            <p className="eyebrow">{t("evaluation.gates.labels.rules")}</p>
             {rules.map((rule, index) => (
               <fieldset className="rule-builder" key={index}>
                 <legend>
-                  Rule {index + 1}
+                  {locale === "zh-CN" ? `规则 ${index + 1}` : `Rule ${index + 1}`}
                   {rules.length > 1 && (
                     <button
                       type="button"

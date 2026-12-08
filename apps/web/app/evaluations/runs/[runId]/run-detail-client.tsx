@@ -336,34 +336,13 @@ function RunDetailSession({ runId }: { runId: string }) {
             />
           )}
           {terminal && assessment && (
-            <Panel title={locale === "zh-CN" ? "证据核验" : "Evidence verification"}>
-              <div className="run-facts">
-                <span>
-                  {locale === "zh-CN" ? "核验等级" : "Verified level"}
-                  <strong>{assessment.verified_level}</strong>
-                </span>
-                <span>
-                  {locale === "zh-CN" ? "完整性" : "Integrity"}
-                  <strong>{String(assessment.dimensions?.evidence_integrity ?? "—")}</strong>
-                </span>
-                <span>
-                  {locale === "zh-CN" ? "已核验样本" : "Verified trials"}
-                  <strong>
-                    {`${String(assessment.coverage?.verified_trials ?? assessment.coverage?.verified ?? "—")} / ${String(assessment.coverage?.planned_trials ?? assessment.coverage?.planned ?? "—")}`}
-                  </strong>
-                </span>
-                <span>
-                  {locale === "zh-CN" ? "评估哈希" : "Assessment hash"}
-                  <strong>
-                    <HashValue value={assessment.assessment_hash} label="Assessment hash" />
-                  </strong>
-                </span>
-              </div>
-              {canManage && (
-                <div className="form-actions">
+            <Panel
+              title={locale === "zh-CN" ? "证据核验" : "Evidence"}
+              actions={
+                canManage ? (
                   <button
                     type="button"
-                    className="button button-ghost"
+                    className="button button-ghost button-sm"
                     onClick={() => void requestRescore()}
                     disabled={rescoring}
                   >
@@ -372,16 +351,34 @@ function RunDetailSession({ runId }: { runId: string }) {
                         ? "重评分中…"
                         : "Re-scoring…"
                       : locale === "zh-CN"
-                        ? "基于冻结证据重评分"
-                        : "Re-score from frozen evidence"}
+                        ? "重评分"
+                        : "Re-score"}
                   </button>
-                  {rescoreResult && (
-                    <span className="state-hint">
-                      {`rev ${rescoreResult.revision} · ${rescoreResult.state}`}
-                    </span>
-                  )}
-                </div>
-              )}
+                ) : undefined
+              }
+            >
+              <div className="run-facts">
+                <span>
+                  {locale === "zh-CN" ? "核验等级" : "Verified level"}
+                  <strong><StatusBadge status={assessment.verified_level} /></strong>
+                </span>
+                <span>
+                  {locale === "zh-CN" ? "完整性" : "Integrity"}
+                  <strong><StatusBadge status={String(assessment.dimensions?.evidence_integrity ?? "UNKNOWN")} /></strong>
+                </span>
+                <span>
+                  {locale === "zh-CN" ? "已核验样本" : "Verified trials"}
+                  <strong>
+                    {`${String(assessment.coverage?.verified_trials ?? assessment.coverage?.verified ?? "—")} / ${String(assessment.coverage?.planned_trials ?? assessment.coverage?.planned ?? "—")}`}
+                  </strong>
+                </span>
+                {rescoreResult && (
+                  <span>
+                    {locale === "zh-CN" ? "最新重评分" : "Latest re-score"}
+                    <strong>{`v${rescoreResult.revision} · ${rescoreResult.state}`}</strong>
+                  </span>
+                )}
+              </div>
               <InlineError error={rescoreError} fallback={t("errors.requestFailed")} />
             </Panel>
           )}

@@ -33,11 +33,13 @@ export default function EvaluationOverviewPage() {
   const copy = locale === "zh-CN"
     ? {
         openDatasets: "数据集",
-        openExperiments: "正式实验",
+        openExperiments: "实验",
+        openPlatform: "策略与档案",
       }
     : {
         openDatasets: "Datasets",
-        openExperiments: "Formal experiments",
+        openExperiments: "Experiments",
+        openPlatform: "Policies & profiles",
       };
 
   useEffect(() => {
@@ -96,6 +98,7 @@ export default function EvaluationOverviewPage() {
         title={t("evaluation.overview.title")}
         actions={
           <>
+            <Link className="button button-ghost" href="/evaluations/platform">{copy.openPlatform}</Link>
             <Link className="button button-ghost" href="/evaluations/datasets">{copy.openDatasets}</Link>
             <Link className="button button-primary" href="/evaluations/experiments">{copy.openExperiments}</Link>
           </>
@@ -116,7 +119,6 @@ export default function EvaluationOverviewPage() {
           <MetricCard
             label={t("evaluation.overview.datasets")}
             value={formatNumber(datasetTotal ?? 0)}
-            hint={t("evaluation.overview.countsHint")}
             href="/evaluations/datasets"
           />
           <MetricCard
