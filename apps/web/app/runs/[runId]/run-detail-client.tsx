@@ -129,6 +129,7 @@ function contextFacts(timeline: RunTimelineEntry[]): ContextFacts {
 export default function RunDetailClient({ runId }: { runId: string }) {
   const {
     t,
+    locale,
     statusLabel,
     failureCategoryLabel,
     timelineKindLabel,
@@ -140,6 +141,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
   const { workspaceId, connected, sessionId } = useFrontendSession();
   const [replay, setReplay] = useState<AgentRun | null>(null);
   const [addToEvaluationOpen, setAddToEvaluationOpen] = useState(false);
+  const [timelineFilter, setTimelineFilter] = useState<string>("ALL");
   const replayMutation = useWorkspaceMutation(`run-replay:${workspaceId}:${runId}`);
   // Two-step replay: the first click states the side effect, the second runs it.
   const [replayConfirmOpen, setReplayConfirmOpen] = useState(false);
@@ -590,28 +592,62 @@ export default function RunDetailClient({ runId }: { runId: string }) {
 
           <Panel title={t("timeline.title")}>
             {timeline.length === 0 ? (
-              <EmptyState title={t("timeline.empty")} hint={t("timeline.emptyHint")} />
+              <EmptyState title={t("timeline.empty")} />
             ) : (
-              <div className="timeline">
-                {timeline.map((entry) => (
-                  <article className="timeline-entry" key={`${entry.sequence}-${entry.kind}`}>
-                    <span className={`timeline-dot tone-${timelineTone(entry)}`} aria-hidden="true" />
-                    <div className="timeline-body">
-                      <div className="timeline-title">
-                        <strong>{timelineKindLabel(entry.kind)}</strong>
-                        <StatusBadge status={entry.status} />
-                        {entry.duration_ms !== null && (
-                          <span className="timeline-meta">{formatDurationMs(entry.duration_ms)}</span>
-                        )}
+              (() => {
+                const kinds = Array.from(new Set(timeline.map((e) => e.kind)));
+                const visibleTimeline =
+                  timelineFilter === "ALL"
+                    ? timeline
+                    : timeline.filter((e) => e.kind === timelineFilter);
+                return (
+                  <>
+                    {kinds.length > 1 && (
+                      <div className="filter-pills" role="group">
+                        <button
+                          type="button"
+                          className={`filter-pill${timelineFilter === "ALL" ? " is-active" : ""}`}
+                          onClick={() => setTimelineFilter("ALL")}
+                        >
+                          {`${locale === "zh-CN" ? "全部" : "All"} (${timeline.length})`}
+                        </button>
+                        {kinds.map((kind) => (
+                          <button
+                            key={kind}
+                            type="button"
+                            className={`filter-pill${timelineFilter === kind ? " is-active" : ""}`}
+                            onClick={() => setTimelineFilter(kind)}
+                          >
+                            {timelineKindLabel(kind)}
+                          </button>
+                        ))}
                       </div>
-                      {entrySubtitle(entry) && <p className="timeline-summary">{entrySubtitle(entry)}</p>}
-                      {entrySummary(entry) && <p className="timeline-summary">{entrySummary(entry)}</p>}
-                      <p className="timeline-meta">{formatDateTime(entry.occurred_at)}</p>
-                      <TechnicalDetails summary={t("run.technicalMetadata")} value={entry.metadata} />
+                    )}
+                    <div className="timeline">
+                      {visibleTimeline.map((entry) => (
+                        <article className="timeline-entry" key={`${entry.sequence}-${entry.kind}`}>
+                          <span className={`timeline-dot tone-${timelineTone(entry)}`} aria-hidden="true" />
+                          <div className="timeline-body">
+                            <div className="timeline-title">
+                              <strong>{timelineKindLabel(entry.kind)}</strong>
+                              <StatusBadge status={entry.status} />
+                              {entry.duration_ms !== null && (
+                                <span className="timeline-meta">{formatDurationMs(entry.duration_ms)}</span>
+                              )}
+                            </div>
+                            {entrySubtitle(entry) && <p className="timeline-summary">{entrySubtitle(entry)}</p>}
+                            {entrySummary(entry) && <p className="timeline-summary">{entrySummary(entry)}</p>}
+                            <p className="timeline-meta">{formatDateTime(entry.occurred_at)}</p>
+                            {Object.keys(entry.metadata ?? {}).length > 0 && (
+                              <TechnicalDetails summary={t("run.technicalMetadata")} value={entry.metadata} />
+                            )}
+                          </div>
+                        </article>
+                      ))}
                     </div>
-                  </article>
-                ))}
-              </div>
+                  </>
+                );
+              })()
             )}
           </Panel>
         </>
