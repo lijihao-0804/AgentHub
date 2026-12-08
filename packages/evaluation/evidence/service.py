@@ -96,6 +96,9 @@ class EvidenceService:
         )
         if case_result_id is not None:
             query = query.where(EvaluationEvidenceRecord.case_result_id == case_result_id)
+        query = query.order_by(
+            EvaluationEvidenceRecord.recorded_at, EvaluationEvidenceRecord.id
+        )
         records = list(await self._session.scalars(query))
         facts = [self._fact_from_record(record) for record in records]
         result = assess_trials(facts, planned_trials=planned)

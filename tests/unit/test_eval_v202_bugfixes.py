@@ -357,3 +357,49 @@ def test_sandbox_blocks_ipv6_mapped_ipv4_and_online_policy_validates_bounds() ->
     with pytest.raises(ValidationError):
         OnlinePolicyCreateRequest(name="bad", status="INVALID")  # type: ignore[arg-type]
 
+
+def test_assess_trials_terminal_execution_status_distinguishes_retry_vs_multistep_failure() -> None:
+    retry_recovered = assess_trials(
+        [
+            EvidenceFact(
+                kind="MODEL_ATTEMPT",
+                actor_role="AGENT",
+                inference_origin="REAL_REMOTE",
+                status="FAILED",
+                trial_key="t1",
+            ),
+            EvidenceFact(
+                kind="MODEL_ATTEMPT",
+                actor_role="AGENT",
+                inference_origin="REAL_REMOTE",
+                status="SUCCEEDED",
+                trial_key="t1",
+            ),
+        ],
+        planned_trials=1,
+    )
+    assert retry_recovered.integrity == "VERIFIED"
+
+    multistep_failed = assess_trials(
+        [
+            EvidenceFact(
+                kind="MODEL_ATTEMPT",
+                actor_role="AGENT",
+                inference_origin="REAL_REMOTE",
+                status="SUCCEEDED",
+                trial_key="t1",
+            ),
+            EvidenceFact(
+                kind="MODEL_ATTEMPT",
+                actor_role="AGENT",
+                inference_origin="REAL_REMOTE",
+                status="FAILED",
+                trial_key="t1",
+            ),
+        ],
+        planned_trials=1,
+    )
+    assert multistep_failed.integrity == "INCOMPLETE"
+    assert multistep_failed.missing_reason == "agent_model_attempt_failed"
+
+

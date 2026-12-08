@@ -60,12 +60,19 @@ def _aggregate_origin(values: list[str | None], default: str) -> str:
 
 
 def _execution_status(facts: list[EvidenceFact]) -> str:
-    statuses = {(fact.status or "").upper() for fact in facts}
-    if statuses & _SUCCESS_STATUSES:
-        return "SUCCEEDED"
-    if statuses & _FAILURE_STATUSES:
-        return "FAILED"
-    return "UNKNOWN"
+    """Resolve terminal execution status in chronological order.
+
+    Retry recovery ([FAILED, SUCCEEDED]) resolves to SUCCEEDED, whereas a multi-step
+    failure ([SUCCEEDED, FAILED]) resolves to FAILED rather than masking the final error.
+    """
+    terminal: str | None = None
+    for fact in facts:
+        status = (fact.status or "").upper()
+        if status in _SUCCESS_STATUSES:
+            terminal = "SUCCEEDED"
+        elif status in _FAILURE_STATUSES:
+            terminal = "FAILED"
+    return terminal or "UNKNOWN"
 
 
 def assess(facts: list[EvidenceFact], *, planned: int | None = None) -> AssessmentResult:

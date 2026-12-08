@@ -20,6 +20,7 @@ from apps.api.routes.artifacts import router as artifacts_router
 from apps.api.routes.auth import router as auth_router
 from apps.api.routes.citation_qa import router as citation_qa_router
 from apps.api.routes.evaluation import router as evaluation_router
+from apps.api.routes.evaluation_v2 import v2_router as evaluation_v2_router
 from apps.api.routes.feedback import router as feedback_router
 from apps.api.routes.handoffs import router as handoffs_router
 from apps.api.routes.knowledge import router as knowledge_router
@@ -105,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(artifacts_router)
     app.include_router(citation_qa_router)
     app.include_router(evaluation_router)
+    app.include_router(evaluation_v2_router)
     app.include_router(feedback_router)
     app.include_router(handoffs_router)
     app.include_router(knowledge_router)

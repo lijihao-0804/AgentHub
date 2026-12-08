@@ -87,7 +87,7 @@ async def test_record_environment_fact_returns_false_without_binding(
 def test_v202_evaluation_routes_and_policy_schema_registered() -> None:
     route_keys = {
         (method, route.path)
-        for route in eval_routes.router.routes
+        for route in (*eval_routes.router.routes, *eval_routes.v2_router.routes)
         for method in getattr(route, "methods", set())
     }
     expected_routes = {
