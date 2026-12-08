@@ -20,7 +20,7 @@ import { RouteTitle } from "@/components/layout/route-title";
 import { AutoBreadcrumbs } from "@/components/layout/breadcrumbs";
 import Icon, { type IconName } from "@/components/ui/icon";
 import BrandMark from "@/components/ui/brand-mark";
-import { getObservabilitySummary } from "@/lib/api/observability";
+import { getObservabilityNavCounts } from "@/lib/api/observability";
 
 type NavItem = {
   href: string;
@@ -59,12 +59,12 @@ function useNavCounts(): NavCounts {
     let cancelled = false;
     const load = () => {
       if (document.hidden) return;
-      getObservabilitySummary({ workspaceId, accessToken })
+      getObservabilityNavCounts({ workspaceId, accessToken })
         .then((summary) => {
           if (cancelled) return;
           setCounts({
-            approvalsPending: summary.approvals.pending,
-            running: summary.current.running_count,
+            approvalsPending: summary.approvals_pending,
+            running: summary.running_count,
           });
         })
         .catch(() => {
@@ -93,10 +93,12 @@ function prefixMatch(prefix: string) {
   };
 }
 
+const SIDEBAR_STORAGE_KEY = "agenthub:sidebar-collapsed";
+
 /**
- * Product navigation follows the work an operator is doing. Build resources,
- * run governance and settings are first-class destinations; nothing important
- * hides behind a "More" drawer.
+ * Primary sidebar stays focused on core workspace, build, operate, and settings
+ * destinations (9 items instead of 13). Individual app workbenches live on Home
+ * (/) and remain one keystroke away in Cmd+K PageFinder.
  */
 const PRIMARY_GROUPS: NavGroup[] = [
   {
@@ -113,35 +115,6 @@ const PRIMARY_GROUPS: NavGroup[] = [
         labelKey: "nav.dashboard",
         icon: "dashboard",
         match: prefixMatch("/dashboard"),
-      },
-    ],
-  },
-  {
-    headingKey: "nav.applications",
-    items: [
-      {
-        href: "/research",
-        labelKey: "nav.research",
-        icon: "research",
-        match: prefixMatch("/research"),
-      },
-      {
-        href: "/incidents",
-        labelKey: "nav.incidents",
-        icon: "incidents",
-        match: prefixMatch("/incidents"),
-      },
-      {
-        href: "/analytics",
-        labelKey: "nav.analytics",
-        icon: "analytics",
-        match: prefixMatch("/analytics"),
-      },
-      {
-        href: "/support",
-        labelKey: "nav.support",
-        icon: "support",
-        match: prefixMatch("/support"),
       },
     ],
   },
@@ -206,6 +179,42 @@ const PRIMARY_GROUPS: NavGroup[] = [
   },
 ];
 
+const APP_GROUP: NavGroup = {
+  headingKey: "nav.applications",
+  items: [
+    {
+      href: "/research",
+      labelKey: "nav.research",
+      icon: "research",
+      match: prefixMatch("/research"),
+    },
+    {
+      href: "/incidents",
+      labelKey: "nav.incidents",
+      icon: "incidents",
+      match: prefixMatch("/incidents"),
+    },
+    {
+      href: "/analytics",
+      labelKey: "nav.analytics",
+      icon: "analytics",
+      match: prefixMatch("/analytics"),
+    },
+    {
+      href: "/support",
+      labelKey: "nav.support",
+      icon: "support",
+      match: prefixMatch("/support"),
+    },
+  ],
+};
+
+const FINDER_GROUPS: NavGroup[] = [
+  PRIMARY_GROUPS[0],
+  APP_GROUP,
+  ...PRIMARY_GROUPS.slice(1),
+];
+
 /** Routes rendered without the control-plane chrome. */
 const AUTH_ROUTES = ["/login", "/register"];
 
@@ -263,7 +272,7 @@ function NavLink({
         className={`nav-link${active ? " nav-link-active" : ""}`}
         aria-current={active ? "page" : undefined}
         aria-label={badgeTitle ? `${label}, ${badgeTitle}` : label}
-        title={label}
+        data-tooltip={label}
         onClick={onNavigate}
       >
         <span className="nav-link-label">
@@ -403,6 +412,39 @@ function ShellChrome({ children }: { children: ReactNode }) {
   const sidebarRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    try {
+      if (window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1") {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // Ignore storage access errors in private browsing.
+    }
+  }, []);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((value) => {
+      const next = !value;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage write errors.
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
+  useEffect(() => {
     setNavOpen(false);
   }, [pathname]);
 
@@ -497,7 +539,7 @@ function ShellChrome({ children }: { children: ReactNode }) {
             title={t(
               sidebarCollapsed ? "shell.expandSidebar" : "shell.collapseSidebar",
             )}
-            onClick={() => setSidebarCollapsed((value) => !value)}
+            onClick={toggleSidebar}
           >
             {SidebarToggleGlyph}
           </button>
@@ -518,7 +560,7 @@ function ShellChrome({ children }: { children: ReactNode }) {
           <WorkspaceSelector />
           <span className="topbar-spacer" aria-hidden="true" />
           <div className="topbar-actions">
-            <PageFinder groups={PRIMARY_GROUPS} />
+            <PageFinder groups={FINDER_GROUPS} />
             <ThemeSwitcher />
             <LanguageSwitcher />
             <UserMenu />

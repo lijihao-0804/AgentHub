@@ -145,6 +145,21 @@ function querySuffix(input: {
 
 type QueryInput = { workspaceId: string; accessToken: string; from?: string; to?: string; agentVersionId?: string };
 
+export type ObservabilityNavCounts = {
+  running_count: number;
+  approvals_pending: number;
+};
+
+export function getObservabilityNavCounts(input: {
+  workspaceId: string;
+  accessToken: string;
+}): Promise<ObservabilityNavCounts> {
+  return apiRequest(
+    `/api/v1/workspaces/${encodeURIComponent(input.workspaceId)}/observability/nav-counts`,
+    input.accessToken,
+  );
+}
+
 export function getObservabilitySummary(input: QueryInput): Promise<ObservabilitySummary> {
   return apiRequest(
     `/api/v1/workspaces/${encodeURIComponent(input.workspaceId)}/observability/summary${querySuffix(input)}`,

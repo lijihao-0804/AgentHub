@@ -98,6 +98,8 @@ async function transport<T>(
   return body as T;
 }
 
+const inFlightGets = new Map<string, Promise<unknown>>();
+
 export async function apiRequest<T>(
   path: string,
   accessToken: string,
@@ -106,6 +108,21 @@ export async function apiRequest<T>(
   const token = accessToken.trim();
   if (!token) {
     throw new ApiError("SESSION_REQUIRED", "A workspace session with an access token is required.", 401);
+  }
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method === "GET" && init?.signal === undefined) {
+    const key = `${token}:${path}`;
+    const existing = inFlightGets.get(key);
+    if (existing) return existing as Promise<T>;
+    const promise = transport<T>(path, {
+      method,
+      body: init?.body,
+      accessToken: token,
+    }).finally(() => {
+      if (inFlightGets.get(key) === promise) inFlightGets.delete(key);
+    });
+    inFlightGets.set(key, promise);
+    return promise;
   }
   return transport<T>(path, {
     method: init?.method,

@@ -116,6 +116,29 @@ class MetricsQueryService:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self.session_factory = session_factory
 
+    async def nav_counts(self, context: WorkspaceExecutionContext) -> dict[str, int]:
+        """Lightweight operational badge counts for the persistent sidebar (1 DB roundtrip)."""
+        workspace_id = _require_read(context)
+        running_sub = (
+            select(func.count(AgentRun.id))
+            .where(AgentRun.workspace_id == workspace_id, AgentRun.status == "RUNNING")
+            .scalar_subquery()
+        )
+        pending_sub = (
+            select(func.count(Approval.id))
+            .where(
+                Approval.workspace_id == workspace_id,
+                Approval.decision_status == "PENDING",
+            )
+            .scalar_subquery()
+        )
+        async with self.session_factory() as session:
+            row = (await session.execute(select(running_sub, pending_sub))).one()
+        return {
+            "running_count": int(row[0] or 0),
+            "approvals_pending": int(row[1] or 0),
+        }
+
     async def summary(
         self,
         context: WorkspaceExecutionContext,

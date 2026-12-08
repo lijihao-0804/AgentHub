@@ -28,6 +28,16 @@ def _service(request: Request) -> MetricsQueryService:
     return MetricsQueryService(factory)
 
 
+@router.get("/nav-counts")
+async def nav_counts(
+    workspace_id: UUID,
+    request: Request,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> dict[str, int]:
+    del workspace_id
+    return await _service(request).nav_counts(context)
+
+
 @router.get("/summary", response_model=ObservabilitySummary)
 async def summary(
     workspace_id: UUID,
