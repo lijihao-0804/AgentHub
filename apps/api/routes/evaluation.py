@@ -1650,12 +1650,17 @@ class RegateRequest(BaseModel):
     method_version: str = "release_gate_v2"
 
 
+from typing import Literal  # noqa: E402
+
+from pydantic import Field as _Field  # noqa: E402
+
+
 class OnlinePolicyCreateRequest(BaseModel):
     name: str
-    sample_rate_bps: int = 1000
+    sample_rate_bps: int = _Field(default=1000, ge=0, le=10000)
     salt: str = "default-salt"
     scorers: dict[str, Any] = {}
-    status: str = "DRAFT"
+    status: Literal["DRAFT", "PUBLISHED"] = "DRAFT"
 
 
 class EnvironmentProfileCreateRequest(BaseModel):
@@ -1832,15 +1837,11 @@ async def publish_online_policy(
     session: AsyncSession = db_session_dependency,
 ) -> dict[str, Any]:
     _require_policy_manage(context)
-    policy = await session.scalar(
-        select(EvaluationOnlinePolicy).where(
-            EvaluationOnlinePolicy.workspace_id == workspace_id,
-            EvaluationOnlinePolicy.id == policy_id,
-        )
+    from packages.evaluation.online.service import OnlineEvaluationService
+
+    policy = await OnlineEvaluationService(session).publish_policy(
+        workspace_id=workspace_id, policy_id=policy_id
     )
-    if policy is None:
-        raise AgentHubError("ONLINE_POLICY_NOT_FOUND", "The online policy was not found.", 404)
-    policy.status = "PUBLISHED"
     await session.commit()
     return {
         "id": str(policy.id),

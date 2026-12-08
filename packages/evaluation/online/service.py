@@ -42,6 +42,21 @@ class OnlineEvaluationService:
         await self._session.flush()
         return policy
 
+    async def publish_policy(
+        self, *, workspace_id: UUID, policy_id: UUID
+    ) -> EvaluationOnlinePolicy:
+        policy = await self._session.scalar(
+            select(EvaluationOnlinePolicy).where(
+                EvaluationOnlinePolicy.workspace_id == workspace_id,
+                EvaluationOnlinePolicy.id == policy_id,
+            )
+        )
+        if policy is None:
+            raise AgentHubError("ONLINE_POLICY_NOT_FOUND", "The online policy was not found.", 404)
+        policy.status = "PUBLISHED"
+        await self._session.flush()
+        return policy
+
     async def record_sample(
         self,
         *,

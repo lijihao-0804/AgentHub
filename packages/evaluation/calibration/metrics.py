@@ -24,7 +24,9 @@ def cohen_kappa(labels_a: Sequence[str], labels_b: Sequence[str]) -> float | Non
         (count_a[label] / n) * (count_b[label] / n) for label in set(count_a) | set(count_b)
     )
     if expected >= 1:
-        return 1.0 if observed >= 1 else 0.0
+        # Degenerate single-class calibration set: chance agreement is already 100%,
+        # so Cohen's kappa is undefined (must not report 1.0 and pass admission).
+        return None
     return (observed - expected) / (1 - expected)
 
 

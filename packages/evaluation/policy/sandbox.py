@@ -51,6 +51,8 @@ def is_forbidden_host(host: str) -> bool:
         ip = ipaddress.ip_address(lowered)
     except ValueError:
         return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
     return (
         ip.is_loopback
         or ip.is_private
@@ -73,7 +75,9 @@ def server_target_from_definition(definition: Any) -> dict[str, Any]:
     return target
 
 
-async def server_config_for_definition(session: Any, definition: Any) -> dict[str, Any]:
+async def server_config_for_definition(
+    session: Any, definition: Any, *, workspace_id: Any | None = None
+) -> dict[str, Any]:
     """Load trusted connection target details for the frozen ToolRevision.
 
     Endpoint host and connection identity come from the stored MCP connection record,
@@ -87,9 +91,11 @@ async def server_config_for_definition(session: Any, definition: Any) -> dict[st
 
     from packages.mcp.models import McpConnection
 
-    connection = await session.scalar(
-        select(McpConnection).where(McpConnection.id == connection_id)
-    )
+    effective_workspace_id = workspace_id or getattr(definition, "workspace_id", None)
+    query = select(McpConnection).where(McpConnection.id == connection_id)
+    if effective_workspace_id is not None:
+        query = query.where(McpConnection.workspace_id == effective_workspace_id)
+    connection = await session.scalar(query)
     if connection is None:
         return {}
     config: dict[str, Any] = {

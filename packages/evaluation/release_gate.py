@@ -666,7 +666,6 @@ class EvaluationReleaseGateService:
                 "latency_ms",
                 "total_cost_amount",
                 "cost_per_case",
-                "safety_fail_count",
             }
             metrics_override = {
                 name: value

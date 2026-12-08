@@ -164,14 +164,19 @@ def reduce_profile_against_config(
     """
     prepared = dict(outcomes)
     weights = profile_config.get("quality_weights", {}) or {}
-    missing: list[str] = []
+    missing_blocking: list[str] = []
     for scorer in profile_config.get("scorers", []):
         scorer_id = scorer["id"]
         role = scorer["role"]
         if scorer_id in prepared:
             continue
-        missing.append(scorer_id)
-        weight = float(weights.get(scorer_id, 0.0)) if role == "QUALITY" else 0.0
+        if role in {"REQUIRED", "SAFETY", "QUALITY"}:
+            missing_blocking.append(scorer_id)
+        weight = (
+            float(weights.get(scorer_id, scorer.get("weight") or 0.0))
+            if role == "QUALITY"
+            else 0.0
+        )
         prepared[scorer_id] = ScoreOutcome(
             value=None,
             status=UNKNOWN,
@@ -180,10 +185,13 @@ def reduce_profile_against_config(
             min_score=scorer.get("min_score"),
         )
     result = reduce_profile(prepared, quality_threshold=quality_threshold)
-    if missing and result.status == PASS:
+    if missing_blocking and result.status == PASS:
         result = replace(
             result,
             status=INCONCLUSIVE,
-            reasons=[*result.reasons, *(f"missing_required_result:{name}" for name in missing)],
+            reasons=[
+                *result.reasons,
+                *(f"missing_required_result:{name}" for name in missing_blocking),
+            ],
         )
     return result

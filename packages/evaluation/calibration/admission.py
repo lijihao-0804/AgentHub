@@ -33,7 +33,9 @@ def evaluate_admission(
         reasons.append("missing_macro_f1")
     elif float(macro) < limits["min_macro_f1"]:
         reasons.append(f"macro_f1_below_min:{macro}")
-    if error_pass is not None and float(error_pass) > limits["max_error_pass_rate"]:
+    if error_pass is None:
+        reasons.append("missing_error_pass_rate")
+    elif float(error_pass) > limits["max_error_pass_rate"]:
         reasons.append(f"error_pass_rate_above_max:{error_pass}")
     return {
         "status": "CALIBRATED" if not reasons else "REJECTED",

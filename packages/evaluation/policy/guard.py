@@ -80,7 +80,10 @@ class EvaluationDispatchGuard:
         destination_scope_hash = canonical_json_hash(dict(resolved_destination or {}))
 
         # Load the policy version row for rules / scopes.
-        from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
+        from packages.evaluation.policy.models import (
+            EvaluationExecutionPolicyVersion,
+            EvaluationRunBinding,
+        )
 
         version = await self._session.scalar(
             select(EvaluationExecutionPolicyVersion).where(
@@ -88,20 +91,21 @@ class EvaluationDispatchGuard:
                 EvaluationExecutionPolicyVersion.id == policy_version_id,
             )
         )
+        binding_id = UUID(ctx["run_binding_id"])
         if version is not None and (version.limits or {}).get("max_dispatch") is not None:
-            # Serialize dispatch-budget decisions: lock the policy version row so the
-            # allowed-count check + receipt insert are atomic across concurrent workers.
-            version = await self._session.scalar(
-                select(EvaluationExecutionPolicyVersion)
+            # Serialize per-binding dispatch-budget decisions: lock the binding row (not the
+            # shared policy version row) so concurrent dispatches on the same run stay atomic
+            # without blocking unrelated experiments sharing the same policy version.
+            await self._session.scalar(
+                select(EvaluationRunBinding.id)
                 .where(
-                    EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
-                    EvaluationExecutionPolicyVersion.id == policy_version_id,
+                    EvaluationRunBinding.workspace_id == workspace_id,
+                    EvaluationRunBinding.id == binding_id,
                 )
                 .with_for_update()
             )
 
         decision, reason = "DENY", "default_deny"
-        binding_id = UUID(ctx["run_binding_id"])
         from packages.evaluation.policy.sandbox import validate_destination
 
         sandbox_violations = validate_destination(dict(resolved_destination or {}), version)
@@ -151,7 +155,10 @@ class EvaluationDispatchGuard:
         elif mode == "SANDBOX" and sandbox_violations:
             reason = sandbox_violations[0]
         elif mode == "READ_ONLY":
-            decision, reason = "ALLOW", "read_only_allow"
+            if sandbox_violations:
+                reason = sandbox_violations[0]
+            else:
+                decision, reason = "ALLOW", "read_only_allow"
         elif mode in {"MOCK", "REPLAY", "LIVE"}:
             reason = "mode_not_enabled"
         else:
@@ -225,12 +232,21 @@ class EvaluationDispatchGuard:
 
 
 async def consume_dispatch_permit(
-    session: AsyncSession, *, permit_id: UUID, lease_fence: int | None = None
+    session: AsyncSession,
+    *,
+    permit_id: UUID,
+    lease_fence: int | None = None,
+    workspace_id: UUID | None = None,
 ) -> None:
     """Atomically consume a single-use permit. Replay / stale fence fail closed."""
-    permit = await session.scalar(
-        select(EvaluationDispatchPermit).where(EvaluationDispatchPermit.id == permit_id)
+    permit_query = select(EvaluationDispatchPermit).where(
+        EvaluationDispatchPermit.id == permit_id
     )
+    if workspace_id is not None:
+        permit_query = permit_query.where(
+            EvaluationDispatchPermit.workspace_id == workspace_id
+        )
+    permit = await session.scalar(permit_query)
     if permit is None:
         raise AgentHubError(
             "EVALUATION_DISPATCH_PERMIT_INVALID", "The dispatch permit is invalid.", 409
@@ -279,14 +295,12 @@ async def consume_dispatch_permit(
                 "The execution policy was revoked before the permit was consumed.",
                 409,
             )
-    result = await session.execute(
-        update(EvaluationDispatchPermit)
-        .where(
-            EvaluationDispatchPermit.id == permit_id,
-            EvaluationDispatchPermit.consumed_at.is_(None),
-        )
-        .values(consumed_at=func.now())
+    update_stmt = update(EvaluationDispatchPermit).where(
+        EvaluationDispatchPermit.id == permit_id,
+        EvaluationDispatchPermit.workspace_id == permit.workspace_id,
+        EvaluationDispatchPermit.consumed_at.is_(None),
     )
+    result = await session.execute(update_stmt.values(consumed_at=func.now()))
     if result.rowcount != 1:
         raise AgentHubError(
             "EVALUATION_DISPATCH_PERMIT_REPLAY", "The dispatch permit was already used.", 409

@@ -44,6 +44,12 @@ class HoldoutBudgetService:
         release_cycle: str,
         amount: int = 1,
     ) -> EvaluationHoldoutBudget:
+        if amount <= 0:
+            raise AgentHubError(
+                "EVALUATION_HOLDOUT_AMOUNT_INVALID",
+                "Holdout exposure amount must be a positive integer.",
+                422,
+            )
         result = await self._session.execute(
             update(EvaluationHoldoutBudget)
             .where(
