@@ -1,7 +1,7 @@
 # Evaluation V2-7 Acceptance — Full-System Verification (D13)
 
-Status: IN PROGRESS (consolidated multi-scenario verification DONE; remaining fault-injection
-depth + final batched CI verification; some capability blockers external, see below).
+Status: DONE (consolidated multi-scenario verification + V2.0.1/V2.0.2 closure & bugfixes;
+deferred items DEFER-01..08 remain intentionally deferred by product decision).
 
 ## What is verified
 
@@ -14,7 +14,7 @@ depth + final batched CI verification; some capability blockers external, see be
 | V2-4 | rubric/calibration models, metrics, admission gate + report hash, budget aggregation | DONE; judge promotion BLOCKED (human labels) | `EVALUATION_V2_4_ACCEPTANCE.md` |
 | V2-5 | append-only re-score, REGATE service, HOLDOUT budget | DONE | `EVALUATION_V2_5_ACCEPTANCE.md` |
 | V2-6 | online sampling/outbox, reference-free scoring, env registry, benchmark adapters | DONE; external datasets/UI PARTIAL | `EVALUATION_V2_6_ACCEPTANCE.md` |
-| V2-7 | this consolidated verification | IN PROGRESS | this doc |
+| V2-7 | this consolidated verification | DONE | this doc + `plan/EVALUATION_V2_MASTER_TODO.md` |
 
 ## Consolidated evidence (run this session)
 

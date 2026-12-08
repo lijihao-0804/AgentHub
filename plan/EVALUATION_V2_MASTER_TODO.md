@@ -45,7 +45,7 @@ Integration closure plan: `docs/design/EVALUATION_V2_INTEGRATION_CLOSURE.md` (fr
 | IC-05 | REGATE append-only, never mutate history | **DONE** (`EVALUATION_REGATE_IDENTITY_CONFLICT`; test) |
 | IC-06 | REGATE recomputes from loaded scoring + verified evidence | **DONE** — regate loads EvaluationScoringRun (must be COMPLETED) and EvaluationEvidenceAssessment (must be VERIFIED), binds their ids/hash, rejects PENDING scoring (EVALUATION_SCORING_RUN_NOT_COMPLETED) and hash mismatch; decision recomputed from current comparison/policy; real-PG test |
 | IC-12 | Profile-driven persisted MetricSnapshot (D03 core) | **DONE** — PROFILE-dimension + per-variant VARIANT-dimension MetricResult (profile-v1); Comparison consumes `profile_task_success_rate` etc so gate rules can reference them; LEGACY records unchanged; real-PG test (persist + comparison) |
-| IC-13 | EvidenceRecord auto-collection into services | **PARTIAL** — ToolRuntime/ActionRuntime TOOL_DISPATCH; Approval APPROVAL_FACT; Runtime MODEL_ATTEMPT; BusinessVerifier BUSINESS_ASSERTION; ToolRuntime KNOWLEDGE_FACT (search_knowledge/query_wiki). Environment evidence remains via frozen EnvironmentProfile binding + sandbox facts |
+| IC-13 | EvidenceRecord auto-collection into services | **DONE** — ToolRuntime/ActionRuntime TOOL_DISPATCH; Approval APPROVAL_FACT; Runtime MODEL_ATTEMPT; BusinessVerifier BUSINESS_ASSERTION; ToolRuntime KNOWLEDGE_FACT (search_knowledge/query_wiki); AgentRuntimeDriver/ScenarioDriver ENVIRONMENT (`record_environment_fact`) |
 | IC-14 | EvidenceVerifier auto-verification in formal eval | **DONE** — `ExperimentRunner._finish_run` auto-assesses evidence with planned=case-result count; ReleaseGate `create_decision` loads latest assessment and passes it to require_verified (FAIL when not VERIFIED, binds assessment id/hash); real-PG test |
 | IC-15 | Real RESCORE execution (Phase 3) | **DONE** — `ScoringRunService.execute_rescore` re-scores from persisted case results (profile-v1 or legacy-v1), verifies evidence snapshot hash (`EVALUATION_RESCORE_EVIDENCE_CHANGED` on drift), PENDING→COMPLETED idempotent; real-PG test |
 | IC-16 | HOLDOUT budget enforced at formal create_run | **DONE** — when experiment `budget_policy.holdout_max_exposures` set, `ExperimentService.create_run` atomically consumes the holdout budget and raises `EVALUATION_HOLDOUT_BUDGET_EXHAUSTED` before persisting the run; real-PG test |
@@ -113,6 +113,19 @@ cost governance; DEFER-07 MOCK/REPLAY execution modes; DEFER-08 more complex env
 | BUG-07 evidence verification invariant | **DONE** | verified_trials < planned => INCOMPLETE (`trials_not_verified`) |
 | BUG-08 multi-KB denominators/evidence | **DONE** | expected binding set includes missing KB; cumulative micro hits/gold; retrieval final evidence vs true model-context metrics separated |
 | BUG-09 worker fencing ownership | **DONE** | new generation updates binding fence; old permit gets STALE_FENCE; real integration test |
+
+## Evaluation V2.0.2 closure & bugfix (branch `fix/eval-v2-closure-and-bugs`)
+
+| Item | Status | Evidence |
+|---|---|---|
+| BUG-10 REGATE `method_version` lookup | **DONE** | `create_decision` queries caller `method_version` (not hardcoded `release_gate_v2`); `get_decision` deterministic latest order (`test_eval_v202_bugfixes.py`) |
+| BUG-11 `SCHEMA_VALID` tri-state | **DONE** | `ValidationError` -> `FAIL`, `SchemaError`/non-mapping -> `UNKNOWN` (`test_eval_v202_bugfixes.py`) |
+| BUG-12 `assess_trials` mixed origins | **DONE** | uses aggregated `data_origin`/`environment_origin`; mixed sources never elevate `verified_level` (`test_eval_v202_bugfixes.py`) |
+| BUG-13 `NUMERIC_TOLERANCE` `%` unit & inline weights | **DONE** | `%` not duplicated (`50%%`); inline `EXACT_MATCH`/`NORMALIZED_MATCH` forward `weight`/`min_score` (`test_eval_v202_bugfixes.py`) |
+| BUG-14 online scoring missing fields | **DONE** | absent `safety_violation`/`refused`/`latency_ms` return `NOT_AVAILABLE` (`test_eval_v202_bugfixes.py`) |
+| BUG-15 rescore profile hash & read RBAC | **DONE** | `execute_rescore` rejects profile hash drift; V2 read-only `GET` routes accept `EVALUATION_READ` (`test_eval_v202_bugfixes.py`, `test_eval_v202_env_and_api.py`) |
+| IC-13 `ENVIRONMENT` evidence | **DONE** | `record_environment_fact` wired in `drivers.py` and `scenario_driver.py` (`test_eval_v202_env_and_api.py`) |
+| V2 write HTTP routes & simple UI | **DONE** | rescore/regate/online-policy/environment-profile HTTP write routes + extended policy create schema; simple run-detail evidence card/rescore button & platform create/publish controls (`tsc --noEmit` + `npm run test:regression` green) |
 
 ## CI batching (user decision)
 
