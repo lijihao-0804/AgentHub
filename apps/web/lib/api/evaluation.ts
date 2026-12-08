@@ -288,6 +288,7 @@ export function createExperiment(
 export type ExecutionPolicyVersionOption = {
   id: string;
   policy_id?: string;
+  revision?: number;
   mode?: string;
   status?: string;
 };
@@ -295,6 +296,7 @@ export type ExecutionPolicyVersionOption = {
 export type EvaluationProfileVersionOption = {
   id: string;
   name?: string;
+  revision?: number;
   status?: string;
 };
 
@@ -990,4 +992,82 @@ export function listEnvironmentProfiles(input: AuthInput): Promise<EnvironmentPr
 
 export function listScoringRuns(input: AuthInput, sourceRunId: string): Promise<ScoringRunSummary[]> {
   return get(input, `/scoring-runs/${encodeURIComponent(sourceRunId)}`);
+}
+
+export type EvidenceAssessmentSummary = {
+  id: string;
+  revision: number;
+  verifier_version: string;
+  verified_level: string;
+  dimensions: Record<string, unknown>;
+  coverage: Record<string, unknown>;
+  missing_reason: string | null;
+  conflict_reason: string | null;
+  facts_hash: string;
+  assessment_hash: string;
+  created_at: string;
+};
+
+export function listEvidenceAssessments(
+  input: AuthInput,
+  runId: string,
+): Promise<EvidenceAssessmentSummary[]> {
+  return get(input, `/experiment-runs/${encodeURIComponent(runId)}/evidence-assessments`);
+}
+
+export function createScoringRun(
+  input: AuthInput,
+  runId: string,
+  body?: { method_version?: string; profile_version_id?: string | null; execute?: boolean },
+): Promise<ScoringRunSummary & { metrics_snapshot?: Record<string, unknown> }> {
+  return post(input, `/experiment-runs/${encodeURIComponent(runId)}/scoring-runs`, body ?? { execute: true });
+}
+
+export function createExecutionPolicy(
+  input: AuthInput,
+  body: { name: string; mode: string },
+): Promise<ExecutionPolicyVersionOption> {
+  return post(input, "/execution-policies", body);
+}
+
+export function publishExecutionPolicy(
+  input: AuthInput,
+  versionId: string,
+): Promise<ExecutionPolicyVersionOption> {
+  return post(input, `/execution-policies/versions/${encodeURIComponent(versionId)}/publish`);
+}
+
+export function revokeExecutionPolicy(
+  input: AuthInput,
+  versionId: string,
+): Promise<{ revoked: boolean }> {
+  return post(input, `/execution-policies/versions/${encodeURIComponent(versionId)}/revoke`);
+}
+
+export function publishEvaluationProfile(
+  input: AuthInput,
+  versionId: string,
+): Promise<EvaluationProfileVersionOption> {
+  return post(input, `/profiles/versions/${encodeURIComponent(versionId)}/publish`);
+}
+
+export function createEnvironmentProfile(
+  input: AuthInput,
+  body: { name: string; kind: string; version: string },
+): Promise<EnvironmentProfileSummary> {
+  return post(input, "/environment-profiles", body);
+}
+
+export function publishEnvironmentProfile(
+  input: AuthInput,
+  profileId: string,
+): Promise<EnvironmentProfileSummary> {
+  return post(input, `/environment-profiles/${encodeURIComponent(profileId)}/publish`);
+}
+
+export function publishOnlinePolicy(
+  input: AuthInput,
+  policyId: string,
+): Promise<OnlinePolicySummary> {
+  return post(input, `/online-policies/${encodeURIComponent(policyId)}/publish`);
 }

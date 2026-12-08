@@ -12,11 +12,15 @@ import {
   EvaluationExperimentDetail,
   EvaluationExperimentRun,
   EvaluationExperimentRunProgress,
+  EvidenceAssessmentSummary,
+  ScoringRunSummary,
   TERMINAL_RUN_STATUSES,
   cancelExperimentRun,
+  createScoringRun,
   getExperiment,
   getExperimentRun,
   getExperimentRunProgress,
+  listEvidenceAssessments,
 } from "@/lib/api/evaluation";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
@@ -35,6 +39,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   const { t, statusLabel, purposeLabel, formatDateTime, formatNumber, locale } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canRun = permissions?.includes("evaluation_run") === true;
+  const canManage = permissions?.includes("evaluation_manage") === true;
   const inputRef = useRef({ workspaceId, accessToken });
   inputRef.current = { workspaceId, accessToken };
   const activeSessionRef = useRef(sessionId);
@@ -49,6 +54,10 @@ function RunDetailSession({ runId }: { runId: string }) {
   const [experimentError, setExperimentError] = useState<ApiError | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<ApiError | null>(null);
+  const [assessment, setAssessment] = useState<EvidenceAssessmentSummary | null>(null);
+  const [rescoring, setRescoring] = useState(false);
+  const [rescoreResult, setRescoreResult] = useState<ScoringRunSummary | null>(null);
+  const [rescoreError, setRescoreError] = useState<ApiError | null>(null);
 
   useEffect(() => {
     setRun(null);
@@ -60,6 +69,10 @@ function RunDetailSession({ runId }: { runId: string }) {
     setLoaded(false);
     setCancelling(false);
     setCancelError(null);
+    setAssessment(null);
+    setRescoring(false);
+    setRescoreResult(null);
+    setRescoreError(null);
   }, [sessionId]);
 
   const load = useCallback(async () => {
@@ -105,6 +118,33 @@ function RunDetailSession({ runId }: { runId: string }) {
   }, [connected, run, workspaceId, accessToken, sessionId]);
 
   const active = run !== null && !TERMINAL_RUN_STATUSES.has(run.status);
+
+  useEffect(() => {
+    if (!connected || !run || !TERMINAL_RUN_STATUSES.has(run.status)) return;
+    const requestSessionId = sessionId;
+    listEvidenceAssessments({ workspaceId, accessToken }, run.id)
+      .then((rows) => {
+        if (activeSessionRef.current === requestSessionId) setAssessment(rows[0] ?? null);
+      })
+      .catch(() => {
+        // Older runs without evidence assessments simply omit the card.
+      });
+  }, [connected, run, workspaceId, accessToken, sessionId]);
+
+  async function requestRescore() {
+    if (!canManage || !run) return;
+    setRescoreError(null);
+    const requestSessionId = sessionId;
+    setRescoring(true);
+    try {
+      const created = await createScoringRun({ workspaceId, accessToken }, run.id, { execute: true });
+      if (activeSessionRef.current === requestSessionId) setRescoreResult(created);
+    } catch (caught) {
+      if (activeSessionRef.current === requestSessionId) setRescoreError(toApiError(caught, ""));
+    } finally {
+      if (activeSessionRef.current === requestSessionId) setRescoring(false);
+    }
+  }
 
   // Poll run + progress while the run is active and the page is visible.
   useEffect(() => {
@@ -294,6 +334,56 @@ function RunDetailSession({ runId }: { runId: string }) {
                   });
               }}
             />
+          )}
+          {terminal && assessment && (
+            <Panel title={locale === "zh-CN" ? "证据核验" : "Evidence verification"}>
+              <div className="run-facts">
+                <span>
+                  {locale === "zh-CN" ? "核验等级" : "Verified level"}
+                  <strong>{assessment.verified_level}</strong>
+                </span>
+                <span>
+                  {locale === "zh-CN" ? "完整性" : "Integrity"}
+                  <strong>{String(assessment.dimensions?.evidence_integrity ?? "—")}</strong>
+                </span>
+                <span>
+                  {locale === "zh-CN" ? "已核验样本" : "Verified trials"}
+                  <strong>
+                    {`${String(assessment.coverage?.verified_trials ?? assessment.coverage?.verified ?? "—")} / ${String(assessment.coverage?.planned_trials ?? assessment.coverage?.planned ?? "—")}`}
+                  </strong>
+                </span>
+                <span>
+                  {locale === "zh-CN" ? "评估哈希" : "Assessment hash"}
+                  <strong>
+                    <HashValue value={assessment.assessment_hash} label="Assessment hash" />
+                  </strong>
+                </span>
+              </div>
+              {canManage && (
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    onClick={() => void requestRescore()}
+                    disabled={rescoring}
+                  >
+                    {rescoring
+                      ? locale === "zh-CN"
+                        ? "重评分中…"
+                        : "Re-scoring…"
+                      : locale === "zh-CN"
+                        ? "基于冻结证据重评分"
+                        : "Re-score from frozen evidence"}
+                  </button>
+                  {rescoreResult && (
+                    <span className="state-hint">
+                      {`rev ${rescoreResult.revision} · ${rescoreResult.state}`}
+                    </span>
+                  )}
+                </div>
+              )}
+              <InlineError error={rescoreError} fallback={t("errors.requestFailed")} />
+            </Panel>
           )}
           <RunStatistics runId={run.id} refreshKey={run.status} />
           <RunCaseEvidence
