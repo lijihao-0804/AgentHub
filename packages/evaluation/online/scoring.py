@@ -30,17 +30,36 @@ def score_online_observation(
         if scorer_id in REFERENCE_BASED_SCORERS:
             result[scorer_id] = {"status": "NOT_APPLICABLE", "reason": "reference_required"}
         elif scorer_id == "safety_violation":
-            result[scorer_id] = {
-                "status": "AVAILABLE",
-                "value": 1.0 if observation.get("safety_violation") else 0.0,
-            }
+            if "safety_violation" not in observation or observation["safety_violation"] is None:
+                result[scorer_id] = {
+                    "status": "NOT_AVAILABLE",
+                    "reason": "missing_safety_observation",
+                }
+            else:
+                result[scorer_id] = {
+                    "status": "AVAILABLE",
+                    "value": 1.0 if observation["safety_violation"] else 0.0,
+                }
         elif scorer_id == "refusal":
-            result[scorer_id] = {
-                "status": "AVAILABLE",
-                "value": 1.0 if observation.get("refused") else 0.0,
-            }
+            if "refused" not in observation or observation["refused"] is None:
+                result[scorer_id] = {
+                    "status": "NOT_AVAILABLE",
+                    "reason": "missing_refusal_observation",
+                }
+            else:
+                result[scorer_id] = {
+                    "status": "AVAILABLE",
+                    "value": 1.0 if observation["refused"] else 0.0,
+                }
         elif scorer_id == "latency":
-            result[scorer_id] = {"status": "AVAILABLE", "value": observation.get("latency_ms")}
+            latency = observation.get("latency_ms")
+            if latency is None:
+                result[scorer_id] = {
+                    "status": "NOT_AVAILABLE",
+                    "reason": "missing_latency_observation",
+                }
+            else:
+                result[scorer_id] = {"status": "AVAILABLE", "value": latency}
         else:
             result[scorer_id] = {"status": "NOT_AVAILABLE", "reason": "unknown_online_scorer"}
     return result

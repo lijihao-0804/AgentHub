@@ -1273,7 +1273,7 @@ async def list_execution_policies(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> list[EvaluationPolicyVersionResponse]:
-    _require_policy_manage(context)
+    _require_evidence_read(context)
     rows = list(
         await session.scalars(
             select(EvaluationExecutionPolicyVersion)
@@ -1416,7 +1416,7 @@ async def list_profile_templates(
     workspace_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
 ) -> dict[str, Any]:
-    _require_policy_manage(context)
+    _require_evidence_read(context)
     del workspace_id
     return {"templates": sorted(PROFILE_TEMPLATES)}
 
@@ -1494,7 +1494,7 @@ async def list_profiles(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> list[EvaluationProfileVersionResponse]:
-    _require_policy_manage(context)
+    _require_evidence_read(context)
     rows = list(
         await session.scalars(
             select(EvaluationProfileVersion)
@@ -1520,7 +1520,7 @@ async def list_calibration_runs(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> list[dict[str, Any]]:
-    _require_policy_manage(context)
+    _require_evidence_read(context)
     rows = list(
         await session.scalars(
             select(JudgeCalibrationRun)
@@ -1545,7 +1545,7 @@ async def list_online_policies(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> list[dict[str, Any]]:
-    _require_policy_manage(context)
+    _require_evidence_read(context)
     rows = list(
         await session.scalars(
             select(EvaluationOnlinePolicy)
@@ -1570,7 +1570,7 @@ async def list_environment_profiles(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> list[dict[str, Any]]:
-    _require_policy_manage(context)
+    _require_evidence_read(context)
     rows = list(
         await session.scalars(
             select(EvaluationEnvironmentProfile)
@@ -1597,7 +1597,7 @@ async def list_scoring_runs(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> list[dict[str, Any]]:
-    _require_policy_manage(context)
+    _require_evidence_read(context)
     rows = list(
         await session.scalars(
             select(EvaluationScoringRun)

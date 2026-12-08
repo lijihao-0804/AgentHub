@@ -273,13 +273,11 @@ def assess_trials(
         verified_level = "UNKNOWN"
     elif integrity != "VERIFIED":
         verified_level = "UNVERIFIED"
-    elif "PRODUCTION_SAMPLE" in [o for o in data_origins if o]:
+    elif dimensions["data_origin"] == "PRODUCTION_SAMPLE":
         verified_level = "PRODUCTION_SAMPLE"
     elif agent_inference in _REAL_INFERENCE:
         verified_level = "REAL_PROVIDER"
-    elif any(
-        o in {"SIMULATED", "READ_ONLY_SNAPSHOT", "ISOLATED_REAL"} for o in environment_origins
-    ):
+    elif dimensions["environment_origin"] in {"SIMULATED", "READ_ONLY_SNAPSHOT", "ISOLATED_REAL"}:
         verified_level = "CONTROLLED_SIMULATION"
     elif agent_inference == "MOCK":
         verified_level = "DETERMINISTIC_CONFORMANCE"

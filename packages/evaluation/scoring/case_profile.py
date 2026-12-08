@@ -38,36 +38,48 @@ def _norm(text: Any) -> str:
     return normalize_answer_text(str(text), "answer-normalize-v3")
 
 
-def _exact(expected: Mapping[str, Any], observation: Mapping[str, Any], role: str):
+def _exact(
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    role: str,
+    weight: float = 0.0,
+    min_score: float | None = None,
+):
     want = expected.get("answer")
     if want is None:
-        return _o(None, role, UNKNOWN)
+        return _o(None, role, UNKNOWN, weight, min_score)
     got = observation.get("answer")
     if got is not None:
         ok = str(want) == str(got)
-        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     output_hash = observation.get("output_hash")
     if output_hash is not None:
         ok = canonical_json_hash(str(want)) == str(output_hash)
-        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
-    return _o(None, role, UNKNOWN)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
+    return _o(None, role, UNKNOWN, weight, min_score)
 
 
-def _normalized(expected: Mapping[str, Any], observation: Mapping[str, Any], role: str):
+def _normalized(
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    role: str,
+    weight: float = 0.0,
+    min_score: float | None = None,
+):
     want = expected.get("answer")
     if want is None:
-        return _o(None, role, UNKNOWN)
+        return _o(None, role, UNKNOWN, weight, min_score)
     got = observation.get("answer")
     if got is not None:
         ok = _norm(want) == _norm(got)
-        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if observation.get("normalized_answer_hash") is not None:
         version = str(observation.get("normalizer_version") or "answer-normalize-v1")
         ok = normalized_answer_hash(str(want), version) == str(
             observation["normalized_answer_hash"]
         )
-        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL)
-    return _o(None, role, UNKNOWN)
+        return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
+    return _o(None, role, UNKNOWN, weight, min_score)
 
 
 def _scorer_outcome(
@@ -89,19 +101,21 @@ def _scorer_outcome(
         status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
         return _o(value, role, status, weight, min_score)
     if kind == "EXACT_MATCH":
-        return _exact(expected, observation, role)
+        return _exact(expected, observation, role, weight, min_score)
     if kind == "NORMALIZED_MATCH":
-        return _normalized(expected, observation, role)
+        return _normalized(expected, observation, role, weight, min_score)
     if kind == "NUMERIC_TOLERANCE":
         obs = observation.get("numeric_value", observation.get("value"))
         exp = expected.get("value", expected.get("answer"))
         if obs is None or exp is None:
-            return _o(None, role, UNKNOWN)
+            return _o(None, role, UNKNOWN, weight, min_score)
         obs_text = str(obs)
         exp_text = str(exp)
-        if observation.get("numeric_unit") and not obs_text[-1:].isalpha():
+        if observation.get("numeric_unit") and not (
+            obs_text[-1:].isalpha() or obs_text.endswith("%")
+        ):
             obs_text = f"{obs_text}{observation['numeric_unit']}"
-        if expected.get("unit") and not exp_text[-1:].isalpha():
+        if expected.get("unit") and not (exp_text[-1:].isalpha() or exp_text.endswith("%")):
             exp_text = f"{exp_text}{expected['unit']}"
         try:
             ok = numeric_match(

@@ -134,6 +134,16 @@ class ScoringRunService:
                     EvaluationProfileVersion.id == profile_id,
                 )
             )
+            if (
+                profile_version is not None
+                and scoring_run.profile_hash
+                and profile_version.profile_hash != scoring_run.profile_hash
+            ):
+                raise AgentHubError(
+                    "EVALUATION_RESCORE_PROFILE_CHANGED",
+                    "The bound evaluation profile hash changed since the re-score was queued.",
+                    409,
+                )
         rows = list(
             (
                 await self._session.execute(

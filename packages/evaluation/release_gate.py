@@ -328,7 +328,7 @@ class EvaluationReleaseGateService:
                 EvaluationReleaseGateDecision.workspace_id == workspace_id,
                 EvaluationReleaseGateDecision.comparison_id == comparison_id,
                 EvaluationReleaseGateDecision.policy_id == policy_id,
-                EvaluationReleaseGateDecision.method_version == RELEASE_GATE_METHOD_VERSION,
+                EvaluationReleaseGateDecision.method_version == method_version,
             )
         )
         if existing is not None:
@@ -486,7 +486,7 @@ class EvaluationReleaseGateService:
                     EvaluationReleaseGateDecision.workspace_id == workspace_id,
                     EvaluationReleaseGateDecision.comparison_id == comparison_id,
                     EvaluationReleaseGateDecision.policy_id == policy_id,
-                    EvaluationReleaseGateDecision.method_version == RELEASE_GATE_METHOD_VERSION,
+                    EvaluationReleaseGateDecision.method_version == method_version,
                 )
             )
             if existing is None:
@@ -722,11 +722,17 @@ class EvaluationReleaseGateService:
         comparison = await self._load_comparison(session, workspace_id, run_id, comparison_id)
         policy = await self._load_policy(session, workspace_id, policy_id)
         decision = await session.scalar(
-            select(EvaluationReleaseGateDecision).where(
+            select(EvaluationReleaseGateDecision)
+            .where(
                 EvaluationReleaseGateDecision.workspace_id == workspace_id,
                 EvaluationReleaseGateDecision.comparison_id == comparison_id,
                 EvaluationReleaseGateDecision.policy_id == policy_id,
             )
+            .order_by(
+                EvaluationReleaseGateDecision.created_at.desc(),
+                EvaluationReleaseGateDecision.id.desc(),
+            )
+            .limit(1)
         )
         if decision is None:
             raise AgentHubError(

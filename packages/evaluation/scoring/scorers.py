@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError
+from jsonschema.exceptions import SchemaError, ValidationError
 
 from packages.evaluation import metrics as m
 
@@ -93,10 +93,15 @@ def _compare(op: str, actual: Any, expected: Any) -> bool | None:
             "LTE": left <= right,
         }[op]
     if op == "SCHEMA_VALID":
-        try:
-            Draft202012Validator(expected).validate(actual)
-        except (SchemaError, Exception):  # noqa: BLE001 - invalid schema/instance
+        if not isinstance(expected, Mapping):
             return None
+        try:
+            Draft202012Validator.check_schema(expected)
+            Draft202012Validator(expected).validate(actual)
+        except SchemaError:
+            return None
+        except ValidationError:
+            return False
         return True
     return None
 

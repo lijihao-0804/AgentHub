@@ -1,0 +1,232 @@
+"""Regression tests for Evaluation V2.0.2 bug fixes (Bugs 1-7)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.evidence.verifier import EvidenceFact, assess_trials
+from packages.evaluation.history.service import ScoringRunService
+from packages.evaluation.online.scoring import score_online_observation
+from packages.evaluation.release_gate import EvaluationReleaseGateService
+from packages.evaluation.scoring.case_profile import evaluate_profile_case
+from packages.evaluation.scoring.scorers import structured_assertion
+
+
+def test_schema_valid_returns_fail_on_validation_error_and_unknown_on_invalid_schema() -> None:
+    valid_schema = {
+        "type": "object",
+        "required": ["status"],
+        "properties": {"status": {"type": "string"}},
+    }
+    bad_schema = {"type": "not-a-json-schema-type"}
+
+    results = structured_assertion(
+        {"payload": {"status": 123}, "ok_payload": {"status": "OPEN"}},
+        [
+            {"id": "pass", "path": "ok_payload", "op": "SCHEMA_VALID", "value": valid_schema},
+            {"id": "fail", "path": "payload", "op": "SCHEMA_VALID", "value": valid_schema},
+            {"id": "unknown", "path": "ok_payload", "op": "SCHEMA_VALID", "value": bad_schema},
+        ],
+    )
+    assert [r["status"] for r in results] == ["PASS", "FAIL", "UNKNOWN"]
+    assert [r["ok"] for r in results] == [True, False, False]
+
+
+def test_assess_trials_does_not_upgrade_mixed_data_or_environment_origin() -> None:
+    facts = [
+        EvidenceFact(
+            kind="MODEL_ATTEMPT",
+            actor_role="AGENT",
+            inference_origin="MOCK",
+            status="SUCCEEDED",
+            trial_key="t1",
+        ),
+        EvidenceFact(
+            kind="DATA_PROVENANCE",
+            data_origin="PRODUCTION_SAMPLE",
+            status="RECORDED",
+            trial_key="t1",
+        ),
+        EvidenceFact(
+            kind="ENVIRONMENT",
+            environment_origin="SIMULATED",
+            status="RECORDED",
+            trial_key="t1",
+        ),
+        EvidenceFact(
+            kind="MODEL_ATTEMPT",
+            actor_role="AGENT",
+            inference_origin="MOCK",
+            status="SUCCEEDED",
+            trial_key="t2",
+        ),
+        EvidenceFact(
+            kind="DATA_PROVENANCE",
+            data_origin="SYNTHETIC",
+            status="RECORDED",
+            trial_key="t2",
+        ),
+        EvidenceFact(
+            kind="ENVIRONMENT",
+            environment_origin="LIVE",
+            status="RECORDED",
+            trial_key="t2",
+        ),
+    ]
+    result = assess_trials(facts, planned_trials=2)
+    assert result.integrity == "VERIFIED"
+    assert result.dimensions["data_origin"] == "MIXED"
+    assert result.dimensions["environment_origin"] == "MIXED"
+    assert result.verified_level == "DETERMINISTIC_CONFORMANCE"
+
+
+def test_numeric_tolerance_handles_percent_unit_without_duplicating_symbol() -> None:
+    item = SimpleNamespace(expected={"value": "50%", "unit": "%", "abs_tol": 0.01})
+    result = evaluate_profile_case(
+        item,
+        {"numeric_value": "50%", "numeric_unit": "%"},
+        {"scorers": [{"id": "n", "type": "NUMERIC_TOLERANCE", "role": "REQUIRED"}]},
+    )
+    assert result.task_success == "PASS"
+
+
+def test_inline_exact_and_normalized_quality_scorers_preserve_weight() -> None:
+    item = SimpleNamespace(expected={"answer": "Paris"})
+    result = evaluate_profile_case(
+        item,
+        {"answer": "Paris."},
+        {
+            "scorers": [
+                {"id": "req", "type": "NORMALIZED_MATCH", "role": "REQUIRED"},
+                {"id": "q_exact", "type": "EXACT_MATCH", "role": "QUALITY", "weight": 0.4},
+                {"id": "q_norm", "type": "NORMALIZED_MATCH", "role": "QUALITY", "weight": 0.6},
+            ],
+            "quality_threshold": 0.5,
+        },
+    )
+    assert result.quality_score == pytest.approx(0.6)
+    assert result.task_success == "PASS"
+
+
+def test_online_scoring_marks_missing_observations_not_available() -> None:
+    result = score_online_observation({}, ["safety_violation", "refusal", "latency"])
+    assert result["safety_violation"]["status"] == "NOT_AVAILABLE"
+    assert result["refusal"]["status"] == "NOT_AVAILABLE"
+    assert result["latency"]["status"] == "NOT_AVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_execute_rescore_rejects_profile_hash_drift() -> None:
+    from packages.core.canonical.json_hash import canonical_json_hash
+
+    workspace_id = uuid4()
+    source_run_id = uuid4()
+    profile_id = uuid4()
+    scoring_run = SimpleNamespace(
+        id=uuid4(),
+        workspace_id=workspace_id,
+        source_experiment_run_id=source_run_id,
+        state="PENDING",
+        profile_version_id=profile_id,
+        profile_hash="expected-hash",
+        evidence_snapshot_hash=canonical_json_hash([]),
+        method_version="profile-v1",
+    )
+    source_run = SimpleNamespace(id=source_run_id, profile_version_id=profile_id)
+    drifted_profile = SimpleNamespace(id=profile_id, profile_hash="tampered-hash")
+
+    session = AsyncMock()
+    session.scalar = AsyncMock(side_effect=[scoring_run, source_run, drifted_profile])
+    session.scalars = AsyncMock(return_value=[])
+
+    with pytest.raises(AgentHubError) as exc_info:
+        await ScoringRunService(session).execute_rescore(
+            workspace_id=workspace_id, scoring_run_id=scoring_run.id
+        )
+    assert exc_info.value.code == "EVALUATION_RESCORE_PROFILE_CHANGED"
+
+
+@pytest.mark.asyncio
+async def test_create_decision_queries_requested_method_version_not_hardcoded_v2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify create_decision looks up existing decision by the caller's method_version."""
+    from packages.core.canonical.json_hash import canonical_json_hash
+    from packages.evaluation import release_gate as rg
+
+    monkeypatch.setattr(
+        rg, "_KNOWN_GATE_METHOD_VERSIONS", frozenset({"release_gate_v2", "release_gate_v3"})
+    )
+
+    workspace_id = uuid4()
+    run_id = uuid4()
+    comparison_id = uuid4()
+    policy_id = uuid4()
+    policy_json = {"rules": []}
+    policy_hash = canonical_json_hash(policy_json)
+    comparison = SimpleNamespace(
+        id=comparison_id,
+        experiment_run_id=run_id,
+        baseline_variant_id=uuid4(),
+        candidate_variant_id=uuid4(),
+        status="COMPARABLE",
+        metrics={},
+        comparison_hash=canonical_json_hash(
+            {
+                "experiment_run_id": str(run_id),
+                "baseline_variant_id": "a",
+                "candidate_variant_id": "b",
+                "metrics": {},
+            }
+        ),
+    )
+    # Use a mocked _verify_comparison/_verify_policy to focus on the method_version query.
+    policy = SimpleNamespace(id=policy_id, policy_json=policy_json, policy_hash=policy_hash)
+    run = SimpleNamespace(id=run_id, purpose="RELEASE_GATE", split="HOLDOUT")
+    context = SimpleNamespace(
+        workspace_id=str(workspace_id),
+        user_id=str(uuid4()),
+        permissions=frozenset({"evaluation_run", "evaluation_manage"}),
+    )
+
+    executed_sqls: list[str] = []
+
+    async def fake_scalar(stmt):
+        compiled = str(stmt.compile(compile_kwargs={"literal_binds": True}))
+        executed_sqls.append(compiled)
+        if len(executed_sqls) == 1:
+            return run
+        if len(executed_sqls) == 2:
+            return comparison
+        if len(executed_sqls) == 3:
+            return policy
+        return None
+
+    session = AsyncMock()
+    session.scalar = AsyncMock(side_effect=fake_scalar)
+    session.add = lambda obj: None
+    session.flush = AsyncMock()
+    session.commit = AsyncMock()
+
+    svc = EvaluationReleaseGateService()
+    svc._verify_comparison = lambda c: None  # type: ignore[method-assign]
+    svc._verify_policy = lambda p: None  # type: ignore[method-assign]
+
+    decision = await svc.create_decision(
+        session,
+        context=context,
+        run_id=run_id,
+        comparison_id=comparison_id,
+        policy_id=policy_id,
+        method_version="release_gate_v3",
+        defer_commit=True,
+    )
+    assert decision.method_version == "release_gate_v3"
+    # The 4th scalar query is the existing-decision lookup; it MUST filter on release_gate_v3.
+    assert "release_gate_v3" in executed_sqls[3]
+    assert "release_gate_v2" not in executed_sqls[3]
