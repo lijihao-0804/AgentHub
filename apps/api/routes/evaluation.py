@@ -1163,6 +1163,10 @@ class EvaluationPolicyVersionCreateRequest(BaseModel):
     mode: str = "READ_ONLY"
     tool_rules: dict[str, Any] = {}
     allowed_resource_scopes: list[Any] = []
+    allowed_connection_ids: list[Any] = []
+    effect_allowlist: list[Any] = []
+    network_policy_ref: str | None = None
+    environment_profile_ref: str | None = None
     limits: dict[str, Any] = {}
 
 
@@ -1200,6 +1204,10 @@ async def create_execution_policy(
         mode=payload.mode,
         tool_rules=payload.tool_rules,
         allowed_resource_scopes=payload.allowed_resource_scopes,
+        allowed_connection_ids=payload.allowed_connection_ids,
+        effect_allowlist=payload.effect_allowlist,
+        network_policy_ref=payload.network_policy_ref,
+        environment_profile_ref=payload.environment_profile_ref,
         limits=payload.limits,
     )
     await session.commit()
@@ -1226,6 +1234,10 @@ async def create_execution_policy_revision(
         mode=payload.mode,
         tool_rules=payload.tool_rules,
         allowed_resource_scopes=payload.allowed_resource_scopes,
+        allowed_connection_ids=payload.allowed_connection_ids,
+        effect_allowlist=payload.effect_allowlist,
+        network_policy_ref=payload.network_policy_ref,
+        environment_profile_ref=payload.environment_profile_ref,
         limits=payload.limits,
     )
     await session.commit()
@@ -1620,3 +1632,271 @@ async def list_scoring_runs(
         }
         for row in rows
     ]
+
+
+# --- V2.0.2 write endpoints: rescore, regate, online-policies, environment-profiles ---
+class ScoringRunCreateRequest(BaseModel):
+    method_version: str = "profile-v1"
+    profile_version_id: UUID | None = None
+    execute: bool = True
+
+
+class RegateRequest(BaseModel):
+    policy_id: UUID
+    supersedes_decision_id: UUID
+    evidence_assessment_id: UUID | None = None
+    evidence_assessment_hash: str | None = None
+    scoring_run_id: UUID | None = None
+    method_version: str = "release_gate_v2"
+
+
+class OnlinePolicyCreateRequest(BaseModel):
+    name: str
+    sample_rate_bps: int = 1000
+    salt: str = "default-salt"
+    scorers: dict[str, Any] = {}
+    status: str = "DRAFT"
+
+
+class EnvironmentProfileCreateRequest(BaseModel):
+    name: str
+    kind: str = "SANDBOX"
+    version: str = "v1"
+    capability_manifest: dict[str, Any] = {}
+    resource_scope: dict[str, Any] = {}
+
+
+@router.post(
+    "/experiment-runs/{run_id}/scoring-runs",
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_and_optionally_execute_scoring_run(
+    workspace_id: UUID,
+    run_id: UUID,
+    payload: ScoringRunCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    from packages.core.canonical.json_hash import canonical_json_hash
+    from packages.evaluation.history.service import ScoringRunService
+
+    evidence_rows = list(
+        await session.scalars(
+            select(EvaluationEvidenceRecord).where(
+                EvaluationEvidenceRecord.workspace_id == workspace_id,
+                EvaluationEvidenceRecord.experiment_run_id == run_id,
+            )
+        )
+    )
+    evidence_snapshot_hash = (
+        canonical_json_hash(
+            sorted(
+                (
+                    {"id": str(r.id), "kind": r.kind, "payload_hash": r.payload_hash}
+                    for r in evidence_rows
+                ),
+                key=lambda entry: entry["id"],
+            )
+        )
+        if evidence_rows
+        else None
+    )
+    profile_hash = ""
+    if payload.profile_version_id is not None:
+        profile_version = await session.scalar(
+            select(EvaluationProfileVersion).where(
+                EvaluationProfileVersion.workspace_id == workspace_id,
+                EvaluationProfileVersion.id == payload.profile_version_id,
+            )
+        )
+        if profile_version is None:
+            raise AgentHubError(
+                "EVALUATION_PROFILE_VERSION_NOT_FOUND",
+                "The evaluation profile version was not found.",
+                404,
+            )
+        profile_hash = profile_version.profile_hash
+    svc = ScoringRunService(session)
+    scoring_run = await svc.create_rescore(
+        workspace_id=workspace_id,
+        source_experiment_run_id=run_id,
+        method_version=payload.method_version,
+        created_by=UUID(str(context.user_id)),
+        evidence_snapshot_hash=evidence_snapshot_hash,
+        profile_version_id=payload.profile_version_id,
+        profile_hash=profile_hash,
+    )
+    if payload.execute:
+        scoring_run = await svc.execute_rescore(
+            workspace_id=workspace_id, scoring_run_id=scoring_run.id
+        )
+    await session.commit()
+    return {
+        "id": str(scoring_run.id),
+        "revision": scoring_run.revision,
+        "state": scoring_run.state,
+        "method_version": scoring_run.method_version,
+        "metrics_snapshot": scoring_run.metrics_snapshot,
+        "supersedes_scoring_run_id": str(scoring_run.supersedes_scoring_run_id)
+        if scoring_run.supersedes_scoring_run_id
+        else None,
+    }
+
+
+@router.post("/scoring-runs/{scoring_run_id}/execute")
+async def execute_scoring_run(
+    workspace_id: UUID,
+    scoring_run_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    from packages.evaluation.history.service import ScoringRunService
+
+    scoring_run = await ScoringRunService(session).execute_rescore(
+        workspace_id=workspace_id, scoring_run_id=scoring_run_id
+    )
+    await session.commit()
+    return {
+        "id": str(scoring_run.id),
+        "revision": scoring_run.revision,
+        "state": scoring_run.state,
+        "method_version": scoring_run.method_version,
+        "metrics_snapshot": scoring_run.metrics_snapshot,
+    }
+
+
+@router.post(
+    "/experiment-runs/{run_id}/comparisons/{comparison_id}/release-gates/regate",
+    response_model=EvaluationReleaseGateDecisionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def regate_release_gate_decision(
+    workspace_id: UUID,
+    run_id: UUID,
+    comparison_id: UUID,
+    payload: RegateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> EvaluationReleaseGateDecisionResponse:
+    del workspace_id
+    decision = await EvaluationReleaseGateService().regate(
+        session,
+        context=context,
+        run_id=run_id,
+        comparison_id=comparison_id,
+        policy_id=payload.policy_id,
+        supersedes_decision_id=payload.supersedes_decision_id,
+        evidence_assessment_id=payload.evidence_assessment_id,
+        evidence_assessment_hash=payload.evidence_assessment_hash,
+        scoring_run_id=payload.scoring_run_id,
+        method_version=payload.method_version,
+    )
+    return EvaluationReleaseGateDecisionResponse.model_validate(decision, from_attributes=True)
+
+
+@router.post("/online-policies", status_code=status.HTTP_201_CREATED)
+async def create_online_policy(
+    workspace_id: UUID,
+    payload: OnlinePolicyCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    from packages.evaluation.online.service import OnlineEvaluationService
+
+    policy = await OnlineEvaluationService(session).create_policy(
+        workspace_id=workspace_id,
+        created_by=UUID(str(context.user_id)),
+        name=payload.name,
+        sample_rate_bps=payload.sample_rate_bps,
+        salt=payload.salt,
+        scorers=payload.scorers,
+        status=payload.status,
+    )
+    await session.commit()
+    return {
+        "id": str(policy.id),
+        "name": policy.name,
+        "sample_rate_bps": policy.sample_rate_bps,
+        "status": policy.status,
+    }
+
+
+@router.post("/online-policies/{policy_id}/publish")
+async def publish_online_policy(
+    workspace_id: UUID,
+    policy_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    policy = await session.scalar(
+        select(EvaluationOnlinePolicy).where(
+            EvaluationOnlinePolicy.workspace_id == workspace_id,
+            EvaluationOnlinePolicy.id == policy_id,
+        )
+    )
+    if policy is None:
+        raise AgentHubError("ONLINE_POLICY_NOT_FOUND", "The online policy was not found.", 404)
+    policy.status = "PUBLISHED"
+    await session.commit()
+    return {
+        "id": str(policy.id),
+        "name": policy.name,
+        "sample_rate_bps": policy.sample_rate_bps,
+        "status": policy.status,
+    }
+
+
+@router.post("/environment-profiles", status_code=status.HTTP_201_CREATED)
+async def create_environment_profile(
+    workspace_id: UUID,
+    payload: EnvironmentProfileCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    from packages.evaluation.env_registry import EnvironmentRegistryService
+
+    profile = await EnvironmentRegistryService(session).register(
+        workspace_id=workspace_id,
+        created_by=UUID(str(context.user_id)),
+        name=payload.name,
+        kind=payload.kind,
+        version=payload.version,
+        capability_manifest=payload.capability_manifest,
+        resource_scope=payload.resource_scope,
+    )
+    await session.commit()
+    return {
+        "id": str(profile.id),
+        "name": profile.name,
+        "kind": profile.kind,
+        "version": profile.version,
+        "status": profile.status,
+    }
+
+
+@router.post("/environment-profiles/{profile_id}/publish")
+async def publish_environment_profile(
+    workspace_id: UUID,
+    profile_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    _require_policy_manage(context)
+    from packages.evaluation.env_registry import EnvironmentRegistryService
+
+    profile = await EnvironmentRegistryService(session).publish(
+        workspace_id=workspace_id, profile_id=profile_id
+    )
+    await session.commit()
+    return {
+        "id": str(profile.id),
+        "name": profile.name,
+        "kind": profile.kind,
+        "version": profile.version,
+        "status": profile.status,
+    }

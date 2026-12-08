@@ -144,6 +144,7 @@ class ScriptedScenarioDriver:
     ) -> None:
         if policy_version_id is None or experiment_run_id is None:
             return
+        from packages.evaluation.evidence.collector import record_environment_fact
         from packages.evaluation.policy.binding import create_or_get_binding
 
         async with self.runtime.session_factory() as session:
@@ -155,6 +156,12 @@ class ScriptedScenarioDriver:
                 policy_version_id=policy_version_id,
                 case_result_id=case_result_id,
                 lease_fence=lease_fence,
+            )
+            await record_environment_fact(
+                session,
+                workspace_id=UUID(context.workspace_id),
+                agent_run_id=agent_run_id,
+                source_service="scenario_driver",
             )
             await session.commit()
 

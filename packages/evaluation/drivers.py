@@ -341,6 +341,7 @@ class AgentRuntimeEvaluationDriver:
                     422,
                 )
         else:
+            from packages.evaluation.evidence.collector import record_environment_fact
             from packages.evaluation.policy.binding import create_or_get_binding
 
             async with self.agent_run_service.session_factory() as binding_session:
@@ -353,6 +354,13 @@ class AgentRuntimeEvaluationDriver:
                     principal_id=run.created_by,
                     case_result_id=getattr(case_identity, "case_id", None),
                     lease_fence=getattr(run, "lease_generation", None),
+                )
+                await record_environment_fact(
+                    binding_session,
+                    workspace_id=run.workspace_id,
+                    agent_run_id=prepared_run.id,
+                    source_service="agent_runtime_driver",
+                    environment_profile_id=getattr(run, "environment_profile_id", None),
                 )
                 await binding_session.commit()
 

@@ -99,3 +99,64 @@ async def record_knowledge_fact(
         trust_domain="KNOWLEDGE",
     )
     return True
+
+
+_POLICY_MODE_TO_ENV_ORIGIN: dict[str, str] = {
+    "READ_ONLY": "READ_ONLY_SNAPSHOT",
+    "SANDBOX": "ISOLATED_REAL",
+    "MOCK": "SIMULATED",
+    "REPLAY": "SIMULATED",
+    "LIVE": "LIVE",
+}
+
+
+async def record_environment_fact(
+    session: AsyncSession,
+    *,
+    workspace_id: UUID,
+    agent_run_id: UUID,
+    source_service: str = "evaluation_driver",
+    environment_profile_id: UUID | None = None,
+) -> bool:
+    """Record server-derived ENVIRONMENT provenance for a bound evaluation agent run (IC-13)."""
+    from sqlalchemy import select
+
+    from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
+
+    binding = await load_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
+    if binding is None:
+        return False
+    version = await session.scalar(
+        select(EvaluationExecutionPolicyVersion).where(
+            EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
+            EvaluationExecutionPolicyVersion.id == binding.policy_version_id,
+        )
+    )
+    mode = (version.mode if version is not None else "").upper()
+    environment_origin = _POLICY_MODE_TO_ENV_ORIGIN.get(mode, "UNKNOWN")
+    payload: dict[str, Any] = {
+        "actor_role": "AGENT",
+        "status": "RECORDED",
+        "environment_origin": environment_origin,
+        "policy_mode": mode or "UNKNOWN",
+        "policy_version_id": str(binding.policy_version_id),
+        "trial_key": str(binding.case_result_id or agent_run_id),
+    }
+    if binding.environment_instance_id is not None:
+        payload["environment_instance_id"] = str(binding.environment_instance_id)
+    if environment_profile_id is not None:
+        payload["environment_profile_id"] = str(environment_profile_id)
+    elif version is not None and version.environment_profile_ref:
+        payload["environment_profile_ref"] = version.environment_profile_ref
+    await EvidenceService(session).record_fact(
+        workspace_id=workspace_id,
+        experiment_run_id=binding.experiment_run_id,
+        kind="ENVIRONMENT",
+        payload_safe_json=payload,
+        dedup_key=f"ENVIRONMENT:{agent_run_id}",
+        source_service=source_service,
+        case_result_id=binding.case_result_id,
+        agent_run_id=agent_run_id,
+        trust_domain="EVALUATION_ENVIRONMENT",
+    )
+    return True
