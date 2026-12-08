@@ -629,6 +629,7 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
         "window_utilization",
         "dropped_exchange_count",
         "tool_count",
+        "approval_id",
         "step_count",
         "tool_identities",
         "tool_call_ids",

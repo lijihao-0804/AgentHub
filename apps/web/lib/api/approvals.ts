@@ -131,6 +131,7 @@ export type ApprovalReceipt = {
   receipt: Record<string, unknown> | null;
   source: string;
   retrieved_at: string;
+  verified_conclusion: ReconcileConclusion | null;
 };
 
 export type ReconcileConclusion = "CONFIRMED_SUCCEEDED" | "CONFIRMED_NOT_EXECUTED";
@@ -151,15 +152,11 @@ export function getExternalReceipt(
   );
 }
 
-/**
- * Close an UNKNOWN_OUTCOME by recording the external receipt and a definitive
- * conclusion. The backend advances the Run out of NEEDS_ATTENTION without ever
- * re-dispatching the external write.
- */
+/** Record a verified conclusion or an explicit human declaration. */
 export function reconcileApproval(
   workspaceId: string,
   approvalId: string,
-  body: { conclusion: ReconcileConclusion; receipt?: Record<string, unknown> | null; note?: string | null },
+  body: { conclusion: ReconcileConclusion; manual: boolean; note?: string | null },
   accessToken: string,
 ): Promise<ApprovalDecision> {
   return apiRequest<ApprovalDecision>(

@@ -526,16 +526,19 @@ class RunQueryService:
                 failure_code=None,
             )
         ]
-        has_approval_wait = False
+        approval_wait_ids: set[str] = set()
         for step in steps:
             mapped = _map_step(step)
             if mapped is None:
                 continue
             if mapped.kind == "APPROVAL_WAIT":
-                has_approval_wait = True
+                approval_id = mapped.metadata.get("approval_id")
+                if not isinstance(approval_id, str) or approval_id in approval_wait_ids:
+                    continue
+                approval_wait_ids.add(approval_id)
             sources.append(mapped)
         for approval in approvals:
-            if not has_approval_wait:
+            if str(approval.id) not in approval_wait_ids:
                 sources.append(
                     TimelineSource(
                         occurred_at=approval.created_at,

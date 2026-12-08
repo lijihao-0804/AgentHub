@@ -10,9 +10,9 @@ Two implementations ship here:
 * :class:`LocalMcpReceiptConnector` — a deterministic in-process stand-in for a
   local demo MCP read tool (e.g. ``commerce-mcp.get_refund_status``). Tests and the
   local demo register receipts keyed by idempotency key.
-* :class:`HttpReceiptConnector` — a real read-only GET connector against a demo MCP
-  HTTP surface (``{base_url}/receipts/{idempotency_key}``), for wiring the actual
-  local MCP server without depending on the governed MCP client in this slice.
+* :class:`HttpReceiptConnector` — a read-only GET connector for an explicitly
+  configured action receipt service (``{base_url}/receipts/{idempotency_key}``).
+  The commerce MCP order-history tool does not implement this contract.
 """
 
 from __future__ import annotations
@@ -20,9 +20,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
+
+from packages.approvals.contracts import ApprovalExecutionStatus
+from packages.core.canonical.json_hash import canonical_json_hash
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,16 @@ class ReceiptEvidence:
     receipt: dict[str, Any] | None
     source: str
     retrieved_at: str
+    authoritative: bool = False
+
+    @property
+    def verified_conclusion(self) -> ApprovalExecutionStatus | None:
+        if not self.authoritative or not self.found or not self.receipt or not self.source:
+            return None
+        return {
+            "SUCCEEDED": ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+            "NOT_EXECUTED": ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED,
+        }.get(self.external_status)
 
 
 class ReceiptConnector(Protocol):
@@ -44,6 +58,37 @@ class ReceiptConnector(Protocol):
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+async def query_action_receipt(
+    connector: ReceiptConnector | None,
+    *,
+    workspace_id: UUID,
+    logical_action_id: str,
+    idempotency_key: str,
+) -> ReceiptEvidence:
+    if connector is not None:
+        try:
+            evidence = await connector.query(
+                workspace_id=workspace_id,
+                logical_action_id=logical_action_id,
+                idempotency_key=idempotency_key,
+            )
+            if (
+                evidence.logical_action_id == logical_action_id
+                and evidence.idempotency_key == idempotency_key
+                and datetime.fromisoformat(evidence.retrieved_at).utcoffset() is not None
+                and (evidence.receipt is None or isinstance(evidence.receipt, dict))
+            ):
+                if evidence.receipt is not None:
+                    canonical_json_hash(evidence.receipt)
+                return evidence
+        except Exception:
+            # A failed or invalid lookup leaves the action pending reconciliation.
+            pass
+    return ReceiptEvidence(
+        logical_action_id, idempotency_key, False, "UNKNOWN", None, "unavailable", _now()
+    )
 
 
 class LocalMcpReceiptConnector:
@@ -96,7 +141,7 @@ class LocalMcpReceiptConnector:
 
 
 class HttpReceiptConnector:
-    """Read-only GET against a demo MCP HTTP receipt surface.
+    """Read-only GET against an action-keyed external receipt service.
 
     Expected response JSON: ``{"found": bool, "status": str, "receipt": {...}}``.
     Any transport/parse failure degrades to ``found=False`` with ``UNKNOWN`` so the
@@ -115,7 +160,9 @@ class HttpReceiptConnector:
         del workspace_id
         try:
             async with httpx.AsyncClient(timeout=self._timeout, trust_env=False) as client:
-                resp = await client.get(f"{self._base_url}/receipts/{idempotency_key}")
+                resp = await client.get(
+                    f"{self._base_url}/receipts/{quote(idempotency_key, safe='')}"
+                )
             if resp.status_code == 404:
                 return ReceiptEvidence(
                     logical_action_id=logical_action_id,
@@ -128,14 +175,23 @@ class HttpReceiptConnector:
                 )
             resp.raise_for_status()
             body = resp.json()
+            if (
+                type(body.get("found")) is not bool
+                or not isinstance(body.get("status"), str)
+                or (body.get("receipt") is not None and not isinstance(body["receipt"], dict))
+                or body.get("logical_action_id", logical_action_id) != logical_action_id
+                or body.get("idempotency_key", idempotency_key) != idempotency_key
+            ):
+                raise ValueError("Invalid receipt response")
             return ReceiptEvidence(
                 logical_action_id=logical_action_id,
                 idempotency_key=idempotency_key,
-                found=bool(body.get("found", True)),
-                external_status=str(body.get("status", "UNKNOWN")),
+                found=body["found"],
+                external_status=body["status"],
                 receipt=body.get("receipt"),
                 source=self.source,
                 retrieved_at=_now(),
+                authoritative=True,
             )
         except Exception:
             return ReceiptEvidence(
@@ -158,4 +214,5 @@ __all__ = [
     "LocalMcpReceiptConnector",
     "HttpReceiptConnector",
     "demo_receipt_connector",
+    "query_action_receipt",
 ]

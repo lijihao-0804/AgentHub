@@ -10,6 +10,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.adapters.langgraph import CheckpointProbe
+from packages.agent_runtime.event_store import append_approval_wait_event, append_run_terminal_event
 from packages.agent_runtime.models import AgentRun
 from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
@@ -88,6 +89,8 @@ class ApprovalReconciliationService:
             )
             if run.status in {"NEEDS_ATTENTION", "CANCELLED"} and run.completed_at is None:
                 run.completed_at = now
+            if (before_status, before_failure_code) != (run.status, run.failure_code):
+                await _record_run_boundary(session, run, pending, request_id=context.request_id)
             if (
                 (before_status, before_failure_code) != (run.status, run.failure_code)
                 or before_completed_at != run.completed_at
@@ -188,6 +191,10 @@ class ApprovalReconciliationService:
                     )
                     if run.status in {"NEEDS_ATTENTION", "CANCELLED"} and run.completed_at is None:
                         run.completed_at = now
+                    if before != (run.status, run.failure_code):
+                        await _record_run_boundary(
+                            session, run, pending, request_id=f"approval-reconciliation:{run.id}"
+                        )
                     changed = (
                         before != (run.status, run.failure_code)
                         or before_completed_at != run.completed_at
@@ -326,6 +333,22 @@ def _run_is_stale(run: AgentRun, now: datetime) -> bool:
         return False
     started_at = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
     return started_at <= now - timedelta(seconds=RUN_CHECKPOINT_MISSING_AFTER_SECONDS)
+
+
+async def _record_run_boundary(
+    session: AsyncSession, run: AgentRun, pending: list[Approval], *, request_id: str
+) -> None:
+    if run.status == "WAITING_APPROVAL":
+        active = [
+            approval
+            for approval in pending
+            if run.waiting_approval_id is None or approval.id == run.waiting_approval_id
+        ]
+        if len(active) == 1:
+            run.waiting_approval_id = active[0].id
+            await append_approval_wait_event(session, run, active[0], request_id=request_id)
+    else:
+        await append_run_terminal_event(session, run, request_id=request_id)
 
 
 async def _append_reconciliation_step(

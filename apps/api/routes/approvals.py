@@ -24,7 +24,7 @@ from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus, ApprovalService
 from packages.approvals.delegation import read_preferences, write_preferences
-from packages.approvals.receipt_connector import demo_receipt_connector
+from packages.approvals.receipt_connector import query_action_receipt
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["approvals"])
@@ -170,11 +170,7 @@ async def reconcile_approval(
     session: AsyncSession = session_dependency,
     context: WorkspaceExecutionContext = context_dependency,
 ) -> ApprovalDecisionResponse:
-    """Human reconciliation of an UNKNOWN_OUTCOME approval.
-
-    Records the external receipt and the definitive conclusion and advances the
-    owning Run out of NEEDS_ATTENTION. It never re-dispatches the write.
-    """
+    """Record a connector-verified conclusion or an explicit human declaration."""
     del workspace_id
     approval = await _approval_service(request).reconcile(
         context,
@@ -182,6 +178,8 @@ async def reconcile_approval(
         conclusion=ApprovalExecutionStatus(payload.conclusion),
         receipt=payload.receipt,
         note=payload.note,
+        manual=payload.manual,
+        receipt_connector=getattr(request.app.state, "receipt_connector", None),
     )
     run_status = await session.scalar(
         select(AgentRun.status).where(
@@ -213,8 +211,8 @@ async def get_approval_external_receipt(
     """
     del workspace_id
     approval = await _approval_service(request).get(context, approval_id)
-    connector = getattr(request.app.state, "receipt_connector", None) or demo_receipt_connector
-    evidence = await connector.query(
+    evidence = await query_action_receipt(
+        getattr(request.app.state, "receipt_connector", None),
         workspace_id=approval.workspace_id,
         logical_action_id=approval.logical_action_id,
         idempotency_key=approval.idempotency_key,
@@ -227,6 +225,7 @@ async def get_approval_external_receipt(
         receipt=evidence.receipt,
         source=evidence.source,
         retrieved_at=evidence.retrieved_at,
+        verified_conclusion=evidence.verified_conclusion,
     )
 
 

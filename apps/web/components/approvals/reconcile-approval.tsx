@@ -19,17 +19,10 @@ type ReconRecord = {
   reconciled_by?: string;
   note?: string | null;
   reconciled_at?: string;
-  receipt?: Record<string, unknown> | null;
+  evidence_kind?: "VERIFIED_RECEIPT" | "MANUAL_DECLARATION";
 };
 
-/**
- * Minimal manual-reconciliation entry for an UNKNOWN_OUTCOME approval.
- *
- * Flow: fetch the read-only external receipt, pick a conclusion
- * (CONFIRMED_SUCCEEDED / CONFIRMED_NOT_EXECUTED), optionally add a note, submit.
- * The backend records the evidence and advances the Run out of NEEDS_ATTENTION
- * without ever re-dispatching the external write.
- */
+/** Record the evidence and conclusion for an action with an unknown outcome. */
 export default function ReconcileApproval({
   approval,
   onReconciled,
@@ -44,6 +37,7 @@ export default function ReconcileApproval({
 
   const [receipt, setReceipt] = useState<ApprovalReceipt | null>(null);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
+  const [manual, setManual] = useState(false);
   const [conclusion, setConclusion] = useState<ReconcileConclusion>("CONFIRMED_SUCCEEDED");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -52,10 +46,12 @@ export default function ReconcileApproval({
 
   const recon = ((approval.safe_result as Record<string, unknown> | null)?.reconciliation ??
     null) as ReconRecord | null;
+  const selectedConclusion = manual ? conclusion : receipt?.verified_conclusion;
 
   async function fetchReceipt() {
     if (!workspaceId || !accessToken) return;
     setLoadingReceipt(true);
+    setReceipt(null);
     setError(null);
     try {
       setReceipt(await getExternalReceipt(workspaceId, approval.id, accessToken));
@@ -67,14 +63,14 @@ export default function ReconcileApproval({
   }
 
   async function submit() {
-    if (!workspaceId || !accessToken) return;
+    if (!workspaceId || !accessToken || !selectedConclusion || (manual && !note.trim())) return;
     setSubmitting(true);
     setError(null);
     try {
       await reconcileApproval(
         workspaceId,
         approval.id,
-        { conclusion, receipt: receipt?.receipt ?? null, note: note.trim() || null },
+        { conclusion: selectedConclusion, manual, note: note.trim() || null },
         accessToken,
       );
       setDone(true);
@@ -90,7 +86,11 @@ export default function ReconcileApproval({
   if (recon) {
     return (
       <div className="state-block state-inline">
-        <p className="state-title">{isZh ? "已完成人工核对" : "Manual reconciliation recorded"}</p>
+        <p className="state-title">
+          {recon.evidence_kind === "VERIFIED_RECEIPT"
+            ? isZh ? "已核验外部回执" : "External receipt verified"
+            : isZh ? "已记录人工核对" : "Manual reconciliation recorded"}
+        </p>
         <p className="state-hint">
           {recon.conclusion === "CONFIRMED_SUCCEEDED"
             ? isZh
@@ -128,29 +128,45 @@ export default function ReconcileApproval({
       <p className="state-title">{isZh ? "核对外部回执" : "Reconcile external receipt"}</p>
       <p className="state-hint">
         {isZh
-          ? "先拉取外部回执，再据实选择结论；不会再次向外派发写操作。"
-          : "Fetch the external receipt, then record a conclusion. The write is never re-dispatched."}
+          ? "查询可核验的外部回执，或记录有依据的人工声明。"
+          : "Check for a verifiable external receipt or record a supported human declaration."}
       </p>
       <div className="approval-actions">
         <button
           type="button"
           className="button button-ghost"
-          disabled={loadingReceipt}
+          disabled={loadingReceipt || submitting}
           onClick={() => void fetchReceipt()}
         >
           {loadingReceipt ? (isZh ? "拉取中…" : "Fetching…") : isZh ? "拉取外部回执" : "Fetch receipt"}
         </button>
       </div>
-      {receipt && (
+      {receipt ? (
         <div className="state-hint">
           <p>
             <strong>{isZh ? "外部状态" : "External status"}:</strong> {receipt.external_status} ·{" "}
             {receipt.found ? (isZh ? "已找到" : "found") : isZh ? "未找到" : "not found"} · {receipt.source}
           </p>
+          <p>
+            {receipt.verified_conclusion === "CONFIRMED_SUCCEEDED"
+              ? isZh ? "回执确认已执行" : "Receipt confirms execution"
+              : receipt.verified_conclusion === "CONFIRMED_NOT_EXECUTED"
+                ? isZh ? "回执确认未执行" : "Receipt confirms no execution"
+                : isZh ? "暂无可核验结论" : "No verified conclusion available"}
+          </p>
           {receipt.receipt ? <code>{JSON.stringify(receipt.receipt)}</code> : null}
         </div>
-      )}
-      <div className="approval-actions">
+      ) : null}
+      <label>
+        <input
+          type="checkbox"
+          checked={manual}
+          disabled={submitting}
+          onChange={(event) => setManual(event.target.checked)}
+        />{" "}
+        {isZh ? "以人工声明提交" : "Submit a human declaration"}
+      </label>
+      {manual ? <div className="approval-actions">
         <button
           type="button"
           className={`button ${conclusion === "CONFIRMED_SUCCEEDED" ? "button-primary" : "button-ghost"}`}
@@ -167,11 +183,14 @@ export default function ReconcileApproval({
         >
           {isZh ? "确认未执行" : "Confirm not executed"}
         </button>
-      </div>
+      </div> : null}
       <textarea
         value={note}
         onChange={(event) => setNote(event.target.value)}
-        placeholder={isZh ? "核对备注（可选）" : "Reconciliation note (optional)"}
+        aria-label={isZh ? "核对依据或备注" : "Reconciliation basis or note"}
+        placeholder={manual
+          ? isZh ? "人工声明的依据（必填）" : "Basis for the declaration (required)"
+          : isZh ? "核对备注（可选）" : "Reconciliation note (optional)"}
         rows={2}
         maxLength={500}
       />
@@ -179,7 +198,7 @@ export default function ReconcileApproval({
         <button
           type="button"
           className="button button-primary"
-          disabled={submitting}
+          disabled={loadingReceipt || submitting || !selectedConclusion || (manual && !note.trim())}
           onClick={() => void submit()}
         >
           {submitting ? (isZh ? "提交中…" : "Submitting…") : isZh ? "提交核对结论" : "Submit reconciliation"}

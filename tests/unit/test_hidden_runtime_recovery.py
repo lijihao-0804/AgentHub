@@ -4,13 +4,14 @@ import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
 from packages.agent_runtime.context_budget import ContextCategory
 from packages.agent_runtime.event_store import RunEventRecorder
-from packages.agent_runtime.events import AgentEventEmitter, AgentEventType
+from packages.agent_runtime.events import AgentEvent, AgentEventEmitter, AgentEventType
 from packages.agent_runtime.runtime_graph import _retain_admission
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.approvals.reconciliation import _apply_reconciliation_transition
@@ -124,7 +125,7 @@ class Session:
 
 
 @pytest.mark.asyncio
-async def test_unknown_action_wins_over_concurrent_cancel():
+async def test_unknown_action_wins_over_concurrent_cancel(monkeypatch):
     run = SimpleNamespace(
         id=uuid4(),
         workspace_id=uuid4(),
@@ -141,8 +142,11 @@ async def test_unknown_action_wins_over_concurrent_cancel():
         pass
 
     service._enqueue_memory_extraction = no_memory
+    monkeypatch.setattr(
+        "packages.agent_runtime.runtime_service.append_run_terminal_event", AsyncMock()
+    )
     result = await service._complete_run(
-        SimpleNamespace(workspace_id=str(run.workspace_id)),
+        SimpleNamespace(workspace_id=str(run.workspace_id), request_id="test"),
         run.id,
         status="NEEDS_ATTENTION",
         final_output=None,
@@ -190,7 +194,7 @@ async def test_post_commit_timeout_is_never_determinate_failure():
 
 
 @pytest.mark.asyncio
-async def test_abort_before_checkpoint_restore_preserves_already_spent_usage():
+async def test_abort_before_checkpoint_restore_preserves_already_spent_usage(monkeypatch):
     run = SimpleNamespace(
         id=uuid4(),
         workspace_id=uuid4(),
@@ -214,8 +218,14 @@ async def test_abort_before_checkpoint_restore_preserves_already_spent_usage():
         pass
 
     service._enqueue_memory_extraction = no_memory
+    monkeypatch.setattr(
+        "packages.agent_runtime.runtime_service.append_run_terminal_event", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "packages.agent_runtime.runtime_service.cancel_pending_in_session", AsyncMock()
+    )
     result = await service._complete_run(
-        SimpleNamespace(workspace_id=str(run.workspace_id)),
+        SimpleNamespace(workspace_id=str(run.workspace_id), request_id="test"),
         run.id,
         status="FAILED",
         final_output=None,
@@ -251,6 +261,7 @@ async def test_attach_does_not_jump_over_durable_replay_live_gap():
         return SimpleNamespace(agent_version_id=uuid4())
 
     service.get_run = get
+    service._run_stopped_publishing = AsyncMock(return_value=True)
     service.event_reader = Reader()
     service.stream_registry = SimpleNamespace(get=lambda _: Hub())
     got = [
@@ -287,14 +298,53 @@ async def test_contiguous_live_tokens_do_not_trigger_one_database_query_each():
     service.get_run = get
     service.event_reader = Reader()
     service.stream_registry = SimpleNamespace(get=lambda _: Hub())
+    service._run_stopped_publishing = AsyncMock(return_value=True)
     events = [
         event
         async for event in service.attach_stream(
             SimpleNamespace(workspace_id=str(uuid4())), run_id=uuid4()
         )
     ]
-    # Initial page + exhausted page + final tail; no reads per token.
-    assert len(events) == 51 and service.event_reader.calls == 3
+    # A bounded number of reads, independent of live token count.
+    assert len(events) == 51 and service.event_reader.calls == 4
+
+
+@pytest.mark.asyncio
+async def test_live_delta_does_not_hide_terminal_event_at_the_same_sequence():
+    initial = make_event(10)
+    terminal = AgentEvent(
+        sequence=11,
+        type=AgentEventType.RUN_CANCELLED,
+        run_id=initial.run_id,
+        agent_version_id=initial.agent_version_id,
+        request_id=initial.request_id,
+        timestamp=datetime.now(UTC),
+        payload={"status": "CANCELLED"},
+    )
+    stored = [initial]
+
+    class Hub:
+        async def subscribe(self):
+            yield make_event(11, AgentEventType.MESSAGE_DELTA)
+            stored.append(terminal)
+
+    async def read_after(*, after_sequence, **kwargs):
+        return [event for event in stored if event.sequence > after_sequence]
+
+    service = AgentRunService.__new__(AgentRunService)
+    service._require_permission = lambda *_: None
+    service._run_stopped_publishing = AsyncMock(return_value=True)
+    service.event_reader = SimpleNamespace(read_after=read_after)
+    service.stream_registry = SimpleNamespace(get=lambda _: Hub())
+    events = [
+        event.type
+        async for event in service.attach_stream(
+            SimpleNamespace(workspace_id=str(uuid4())),
+            run_id=uuid4(),
+            prepared_run=SimpleNamespace(agent_version_id=uuid4()),
+        )
+    ]
+    assert events == [initial.type, AgentEventType.MESSAGE_DELTA, terminal.type]
 
 
 @pytest.mark.asyncio

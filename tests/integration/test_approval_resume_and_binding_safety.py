@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
 )
+from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.models import Agent, AgentRun, RunStep
 from packages.agent_runtime.runtime import AgentRunService
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
@@ -834,6 +835,9 @@ async def test_finish_and_run_terminal_state_commit_together_after_commit_failur
         None,
     )
     assert finish_steps == []
+    assert await service.event_reader.latest_sequence(
+        workspace_id=base["workspace_id"], run_id=run.id
+    ) == 0
 
     monkeypatch.setattr(AsyncSession, "commit", original_commit)
     result = await service._complete_run(
@@ -869,6 +873,13 @@ async def test_finish_and_run_terminal_state_commit_together_after_commit_failur
     assert finish_steps[0].status == persisted.status
     assert finish_steps[0].safe_metadata["status"] == persisted.status
     assert finish_steps[0].safe_metadata["error_code"] == persisted.failure_code
+    events = await service.event_reader.read_after(
+        workspace_id=base["workspace_id"],
+        run_id=run.id,
+        agent_version_id=run.agent_version_id,
+        after_sequence=0,
+    )
+    assert [event.type for event in events] == [AgentEventType.RUN_COMPLETED]
 
 
 @pytest.mark.asyncio

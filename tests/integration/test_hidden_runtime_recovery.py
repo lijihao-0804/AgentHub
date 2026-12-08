@@ -11,7 +11,7 @@ from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.event_store import RunEventReader, RunEventRecorder
 from packages.agent_runtime.events import AgentEventEmitter, AgentEventType
 from packages.agent_runtime.execution_lease import run_execution_lease
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.approvals import (
     ApprovalDecisionStatus,
@@ -25,6 +25,7 @@ from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
+from packages.observability.runs import RunQueryService
 from packages.tools.actions import ActionRuntime
 from packages.tools.models import Customer, Ticket
 from tests.integration.test_m4c_agent_runtime import _seed
@@ -326,6 +327,14 @@ async def test_dead_owner_is_fenced_without_replay(db_factory):
             "NEEDS_ATTENTION",
             "RUN_EXECUTION_LEASE_EXPIRED",
         )
+    events = await RunEventReader(db_factory).read_after(
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        agent_version_id=run.agent_version_id,
+        after_sequence=0,
+    )
+    assert [event.type for event in events] == [AgentEventType.RUN_FAILED]
+    assert events[0].payload["failure_code"] == stored.failure_code
 
 
 @pytest.mark.asyncio
@@ -506,7 +515,10 @@ async def test_probe_failure_does_not_starve_later_batch(db_factory):
 
 
 @pytest.mark.asyncio
-async def test_second_approval_uses_active_interrupt_and_old_resume_cannot_poison_run(db_factory):
+@pytest.mark.parametrize("cancel_after_approval", [False, True])
+async def test_second_approval_uses_active_interrupt_and_old_resume_cannot_poison_run(
+    db_factory, cancel_after_approval
+):
     async with db_factory() as session:
         base = await _seed(session, label=uuid4().hex, tool_spec=TOOL_SPEC)
         session.add(
@@ -552,6 +564,8 @@ async def test_second_approval_uses_active_interrupt_and_old_resume_cannot_poiso
     first = await service.run(
         context, agent_version_id=base["version"].id, input_text="two approvals"
     )
+    first_events = [event async for event in service.attach_stream(context, run_id=first.run_id)]
+    assert first_events[-1].type == AgentEventType.APPROVAL_REQUIRED
     old = (await approvals.list(context))[0]
     await approvals.decide(context, old.id, decision=ApprovalDecisionStatus.DENIED)
     second = await service.resume(context, run_id=first.run_id, approval_id=old.id)
@@ -560,11 +574,56 @@ async def test_second_approval_uses_active_interrupt_and_old_resume_cannot_poiso
     async with db_factory() as session:
         run = await session.get(AgentRun, first.run_id)
         assert run.waiting_approval_id == pending.id and not run.resume_pending
+        # Historical step rows lack the approval ID. A mixed old/new timeline
+        # must resolve both waits without duplicating the historical step.
+        steps = await session.scalars(
+            select(RunStep)
+            .where(RunStep.agent_run_id == run.id, RunStep.kind == "APPROVAL_WAIT")
+            .order_by(RunStep.sequence_number)
+        )
+        for step in steps:
+            if step.safe_metadata.get("approval_id") == str(old.id):
+                step.safe_metadata = dict(step.safe_metadata)
+                step.safe_metadata.pop("approval_id")
+        await session.commit()
+    timeline = await RunQueryService(db_factory).get_timeline(context, first.run_id)
+    waits = [row["metadata"]["approval_id"] for row in timeline if row["kind"] == "APPROVAL_WAIT"]
+    assert waits == [str(old.id), str(pending.id)]
+    second_events = [
+        event async for event in service.attach_stream(
+            context, run_id=first.run_id, after_sequence=first_events[-1].sequence
+        )
+    ]
+    assert second_events[-1].type == AgentEventType.APPROVAL_REQUIRED
+    assert second_events[-1].payload["approval_id"] == str(pending.id)
+    assert all(event.type != AgentEventType.RUN_FAILED for event in second_events)
     with pytest.raises(AgentHubError, match="active durable interrupt"):
         await service.resume(context, run_id=first.run_id, approval_id=old.id)
     async with db_factory() as session:
         assert (await session.get(AgentRun, first.run_id)).status == "WAITING_APPROVAL"
     await approvals.decide(context, pending.id, decision=ApprovalDecisionStatus.APPROVED)
+    if cancel_after_approval:
+        # The producer can still own the lease after committing the wait.
+        async with run_execution_lease(
+            db_factory, run.workspace_id, run.id, allowed_statuses={"WAITING_APPROVAL"}
+        ) as owner:
+            assert owner is not None
+            assert (await service.cancel(context, run_id=first.run_id)).status == "CANCELLED"
+        assert (await service.cancel(context, run_id=first.run_id)).status == "CANCELLED"
+        resumed = await service.resume(context, run_id=first.run_id, approval_id=pending.id)
+        assert resumed.status == "CANCELLED"
+        replay = [
+            event async for event in service.attach_stream(
+                context, run_id=first.run_id, after_sequence=second_events[-1].sequence
+            )
+        ]
+        assert [event.type for event in replay] == [AgentEventType.RUN_CANCELLED]
+        async with db_factory() as session:
+            ticket = await session.scalar(
+                select(Ticket.id).where(Ticket.workspace_id == base["workspace_id"])
+            )
+            assert ticket is None
+        return
     delivered = []
 
     class Probe:
@@ -588,6 +647,22 @@ async def test_second_approval_uses_active_interrupt_and_old_resume_cannot_poiso
     assert delivered == [pending.id]
     done = await service.resume(context, run_id=first.run_id, approval_id=pending.id)
     assert done.status == "SUCCEEDED"
+    terminal_events = [
+        event async for event in service.attach_stream(
+            context, run_id=first.run_id, after_sequence=second_events[-1].sequence
+        )
+    ]
+    terminal = terminal_events[-1]
+    assert terminal.type == AgentEventType.RUN_COMPLETED
+    assert sum(event.type == AgentEventType.RUN_COMPLETED for event in terminal_events) == 1
+    timeline = await RunQueryService(db_factory).get_timeline(context, first.run_id)
+    waits = [row["metadata"]["approval_id"] for row in timeline if row["kind"] == "APPROVAL_WAIT"]
+    assert waits == [str(old.id), str(pending.id)]
+    assert not [
+        event async for event in service.attach_stream(
+            context, run_id=first.run_id, after_sequence=terminal.sequence
+        )
+    ]
     async with db_factory() as session:
         tickets = list(
             await session.scalars(select(Ticket).where(Ticket.workspace_id == base["workspace_id"]))

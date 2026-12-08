@@ -2392,20 +2392,10 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                     "APPROVAL_WAIT",
                     "WAITING",
                     {
+                        "approval_id": str(approval.id),
                         "tool_count": 1,
                         "tool_identities": [definition.identity],
                         "policy_decision": decision.value,
-                    },
-                )
-                await self._emit(
-                    AgentEventType.APPROVAL_REQUIRED,
-                    {
-                        "approval_id": str(approval.id),
-                        "logical_action_id": approval.logical_action_id,
-                        "tool_identity": approval.tool_identity,
-                        "risk_level": definition.risk_level.value,
-                        "decision_status": approval.decision_status,
-                        "execution_status": approval.execution_status,
                     },
                 )
                 approval_wait_started = time.perf_counter()

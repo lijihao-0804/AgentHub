@@ -244,6 +244,10 @@ class AgentEventEmitter:
         self._lock = asyncio.Lock()
         self._before_publish = before_publish
 
+    @property
+    def sequence(self) -> int:
+        return self._sequence
+
     async def emit(self, event_type: AgentEventType | str, data: Mapping[str, Any]) -> AgentEvent:
         async with self._lock:
             self._sequence += 1

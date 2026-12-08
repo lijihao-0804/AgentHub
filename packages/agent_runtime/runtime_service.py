@@ -26,7 +26,13 @@ from packages.agent_runtime.deepseek_v41_counter import (
     DeepseekV41TextCounter,
     load_configured_deepseek_v41_counter,
 )
-from packages.agent_runtime.event_store import RunEventReader, RunEventRecorder
+from packages.agent_runtime.event_store import (
+    RunEventReader,
+    RunEventRecorder,
+    append_approval_wait_event,
+    append_run_terminal_event,
+    should_persist,
+)
 from packages.agent_runtime.events import AgentEvent, AgentEventEmitter, AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
 from packages.agent_runtime.execution_lease import run_execution_lease
@@ -309,14 +315,13 @@ class AgentRunService:
             state = final_state
             approval_payload = _approval_interrupt_payload(final_state)
             if approval_payload is not None:
-                await self._mark_waiting(context, run.id)
                 result = await self._waiting_result(
                     context,
                     run,
                     model_step_count=int(state.get("model_round_count", 0)),
                     tool_call_count=int(state.get("tool_call_count", 0)),
                     usage_records=state.get("usage_records", []),
-                    waiting_approval_id=UUID(str(approval_payload["approval_id"])),
+                    approval_payload=approval_payload,
                 )
                 await _safe_end_span(
                     span,
@@ -564,7 +569,7 @@ class AgentRunService:
                     model_step_count=int(final_state.get("model_round_count", 0)),
                     tool_call_count=int(final_state.get("tool_call_count", 0)),
                     usage_records=final_state.get("usage_records", []),
-                    waiting_approval_id=UUID(str(approval_payload["approval_id"])),
+                    approval_payload=approval_payload,
                 )
             else:
                 failure_code = final_state.get("failure_code")
@@ -648,28 +653,8 @@ class AgentRunService:
             raise AgentHubError(
                 "RUN_EXECUTION_INTERRUPTED", "The resumed run produced no terminal state.", 500
             )
-        event_type = (
-            AgentEventType.RUN_COMPLETED
-            if result.status == "SUCCEEDED"
-            else AgentEventType.RUN_CANCELLED
-            if result.status == "CANCELLED"
-            else AgentEventType.RUN_FAILED
-        )
-        data = {
-            "status": result.status,
-            "model_step_count": result.model_step_count,
-            "tool_call_count": result.tool_call_count,
-        }
-        if event_type is AgentEventType.RUN_COMPLETED:
-            data["output"] = result.final_output or ""
-        elif event_type is AgentEventType.RUN_FAILED:
-            data["failure_code"] = result.failure_code or "AGENT_RUN_FAILED"
-        try:
-            if graph is not None:
-                await graph._emit(event_type, data)
-        finally:
-            if recorder is not None:
-                await recorder.aclose()
+        if recorder is not None:
+            await recorder.aclose()
         return result
 
     async def _load_resume_approval(
@@ -889,6 +874,7 @@ class AgentRunService:
             run.resume_pending = False
             run.waiting_approval_id = None
             run.completed_at = datetime.now(UTC)
+            await append_run_terminal_event(session, run, request_id=context.request_id)
             await session.commit()
             await session.refresh(run)
             return _run_result(run)
@@ -959,10 +945,12 @@ class AgentRunService:
                 run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
             elif isinstance(claimed_action, UUID):
                 run.status = "CANCEL_REQUESTED"
-            elif run.status == "WAITING_APPROVAL" and not run.execution_owner:
+            elif run.status == "WAITING_APPROVAL":
+                # The wait boundary means the graph has reached its checkpoint.
+                # A producer may still hold the lease while publishing the event.
                 run.status = "CANCELLED"
                 run.completed_at = datetime.now(UTC)
-            elif run.status in {"RUNNING", "WAITING_APPROVAL"}:
+            elif run.status == "RUNNING":
                 run.status = "CANCEL_REQUESTED"
             if run.status in {"CANCEL_REQUESTED", "CANCELLED"}:
                 await cancel_pending_in_session(session, context, run.id)
@@ -970,7 +958,7 @@ class AgentRunService:
                     run.resume_pending = False
                     run.waiting_approval_id = None
             if previous_status != run.status:
-                run.event_log_complete = False
+                await append_run_terminal_event(session, run, request_id=context.request_id)
             await session.commit()
             result = _run_result(run)
         return result
@@ -993,6 +981,8 @@ class AgentRunService:
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            if run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+                return _run_result(run)
             claimed_action = await session.scalar(
                 select(Approval.id)
                 .where(
@@ -1011,21 +1001,9 @@ class AgentRunService:
                 run.resume_pending = False
                 run.waiting_approval_id = None
             await cancel_pending_in_session(session, context, run.id)
-            run.event_log_complete = False
+            await append_run_terminal_event(session, run, request_id=context.request_id)
             await session.commit()
             return _run_result(run)
-
-    async def _mark_waiting(self, context: WorkspaceExecutionContext, run_id: UUID) -> None:
-        async with self.session_factory() as session:
-            run = await session.scalar(
-                select(AgentRun)
-                .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
-                .with_for_update()
-            )
-            if run is not None and run.status == "RUNNING":
-                run.status = "WAITING_APPROVAL"
-                run.event_log_complete = False
-                await session.commit()
 
     async def _waiting_result(
         self,
@@ -1035,8 +1013,11 @@ class AgentRunService:
         model_step_count: int,
         tool_call_count: int,
         usage_records: list[dict[str, Any]],
-        waiting_approval_id: UUID | None = None,
+        approval_payload: Mapping[str, Any],
+        event_queue: asyncio.Queue[AgentEvent | None] | None = None,
+        after_sequence: int = 0,
     ) -> AgentRunResult:
+        waiting_approval_id = UUID(str(approval_payload["approval_id"]))
         async with self.session_factory() as session:
             persisted = await session.scalar(
                 select(AgentRun)
@@ -1045,44 +1026,56 @@ class AgentRunService:
             )
             if persisted is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            if persisted.status == "CANCEL_REQUESTED":
+                run_id = persisted.id
+                await session.rollback()
+                return await self._complete_run(
+                    context,
+                    run_id,
+                    status="CANCELLED",
+                    final_output=None,
+                    failure_code=None,
+                    model_step_count=model_step_count,
+                    tool_call_count=tool_call_count,
+                    usage_records=usage_records,
+                    event_queue=event_queue,
+                    after_sequence=after_sequence,
+                )
+            if persisted.status not in {"RUNNING", "WAITING_APPROVAL"}:
+                return _run_result(persisted)
             persisted.model_step_count = model_step_count
             persisted.tool_call_count = tool_call_count
-            if persisted.status == "RUNNING":
-                persisted.status = "WAITING_APPROVAL"
+            persisted.status = "WAITING_APPROVAL"
             persisted.event_log_complete = False
             persisted.waiting_approval_id = waiting_approval_id
             # A decision can commit while the graph is reaching its interrupt.
             # Recompute under the same Run lock used by the decision endpoint.
-            decided = await session.scalar(
-                select(Approval.id)
-                .where(
+            approval = await session.scalar(
+                select(Approval).where(
                     Approval.workspace_id == persisted.workspace_id,
                     Approval.run_id == persisted.id,
-                    Approval.decision_status != "PENDING",
-                    Approval.execution_status == "NOT_STARTED",
-                    *([] if waiting_approval_id is None else [Approval.id == waiting_approval_id]),
+                    Approval.id == waiting_approval_id,
                 )
-                .limit(1)
             )
-            persisted.resume_pending = isinstance(decided, UUID)
+            if approval is None:
+                raise AgentHubError("APPROVAL_CHECKPOINT_INVALID", "Approval was not found.", 409)
+            persisted.resume_pending = (
+                approval.decision_status != "PENDING" and approval.execution_status == "NOT_STARTED"
+            )
             for key, value in _aggregate_usage(usage_records).items():
                 setattr(persisted, key, value)
-            await session.commit()
-            return AgentRunResult(
-                run_id=persisted.id,
-                agent_version_id=persisted.agent_version_id,
-                status=persisted.status,
-                final_output=None,
-                failure_code=None,
-                model_step_count=persisted.model_step_count,
-                tool_call_count=persisted.tool_call_count,
-                total_input_tokens=persisted.total_input_tokens,
-                total_output_tokens=persisted.total_output_tokens,
-                total_tokens=persisted.total_tokens,
-                total_cached_tokens=persisted.total_cached_tokens,
-                total_cost_amount=persisted.total_cost_amount,
-                cost_currency=persisted.cost_currency,
+            event = await append_approval_wait_event(
+                session,
+                persisted,
+                approval,
+                request_id=context.request_id,
+                risk_level=approval_payload.get("risk_level"),
+                after_sequence=after_sequence,
             )
+            await session.commit()
+            if event is not None and event_queue is not None:
+                await _queue_event(event_queue, event)
+            return _run_result(persisted)
 
     async def open_stream(
         self,
@@ -1159,6 +1152,7 @@ class AgentRunService:
                     model_step_count=graph.model_round_count if graph else 0,
                     tool_call_count=graph.tool_call_count if graph else 0,
                     usage_records=graph.usage_records if graph else [],
+                    after_sequence=emitter.sequence,
                 )
             )
 
@@ -1232,7 +1226,7 @@ class AgentRunService:
         otherwise by tailing ``agent_run_events`` until the run reaches a
         terminal state. Tailing an ordered, durably-stored log is what lets a
         run be followed across processes without a second delivery path --
-        the log already guarantees order and exactly-once.
+        consumers resume using the last durable sequence they processed.
         """
 
         self._require_permission(context, "agent_run")
@@ -1256,6 +1250,11 @@ class AgentRunService:
                     return
                 for event in events:
                     cursor = event.sequence
+                    if (
+                        event.type == AgentEventType.RUN_FAILED
+                        and event.payload.get("status") == "WAITING_APPROVAL"
+                    ):
+                        continue
                     yield event
 
         async for event in replay():
@@ -1263,22 +1262,25 @@ class AgentRunService:
 
         hub = self.stream_registry.get(run_id)
         if hub is not None:
+            live_sequence = cursor
             async for event in hub.subscribe():
                 # Durable events may land between the initial replay and the
                 # subscription. Never advance past that gap using a live cursor.
-                if event.sequence > cursor + 1:
+                if event.sequence > max(cursor, live_sequence) + 1:
                     async for persisted in replay():
                         yield persisted
                 if event.sequence <= cursor:
                     continue
-                cursor = event.sequence
+                if should_persist(event):
+                    cursor = event.sequence
+                elif event.sequence <= live_sequence:
+                    continue
+                live_sequence = max(live_sequence, event.sequence)
                 yield event
             # The hub may have closed between the replay above and the
             # subscribe, so drain whatever landed in the gap.
             async for event in replay():
                 yield event
-            if hub.closed:
-                return
 
         while True:
             if await self._run_stopped_publishing(context, run_id):
@@ -1397,6 +1399,7 @@ class AgentRunService:
                     model_step_count=graph.model_round_count if graph else 0,
                     tool_call_count=graph.tool_call_count if graph else 0,
                     usage_records=graph.usage_records if graph else [],
+                    after_sequence=emitter.sequence,
                 )
             )
             raise
@@ -1414,23 +1417,12 @@ class AgentRunService:
                         model_step_count=graph.model_round_count if graph else 0,
                         tool_call_count=graph.tool_call_count if graph else 0,
                         usage_records=graph.usage_records if graph else [],
+                        event_queue=queue,
+                        after_sequence=emitter.sequence,
                     )
                 )
             except Exception:
                 logger.warning("agent_stream_terminal_persistence_failed", exc_info=True)
-            try:
-                event = await emitter.emit(
-                    AgentEventType.RUN_FAILED,
-                    {
-                        "status": "FAILED",
-                        "failure_code": "AGENT_STREAM_PRODUCER_FAILED",
-                        "model_step_count": graph.model_round_count if graph else 0,
-                        "tool_call_count": graph.tool_call_count if graph else 0,
-                    },
-                )
-                queue.put_nowait(event)
-            except (Exception, asyncio.QueueFull):
-                logger.warning("agent_stream_failure_event_failed", exc_info=True)
         finally:
             _close_event_queue(queue)
 
@@ -1468,14 +1460,15 @@ class AgentRunService:
             final_state = await self._invoke_graph(graph, state, run)
             approval_payload = _approval_interrupt_payload(final_state)
             if approval_payload is not None:
-                await self._mark_waiting(context, run.id)
                 await self._waiting_result(
                     context,
                     run,
                     model_step_count=int(final_state.get("model_round_count", 0)),
                     tool_call_count=int(final_state.get("tool_call_count", 0)),
                     usage_records=final_state.get("usage_records", []),
-                    waiting_approval_id=UUID(str(approval_payload["approval_id"])),
+                    approval_payload=approval_payload,
+                    event_queue=queue,
+                    after_sequence=emitter.sequence,
                 )
                 return
             failure_code = final_state.get("failure_code")
@@ -1497,7 +1490,7 @@ class AgentRunService:
             failure_code = "AGENT_RUN_FAILED"
             status = "FAILED"
             final_output = None
-        result = await self._complete_run(
+        await self._complete_run(
             context,
             run.id,
             status=status,
@@ -1511,25 +1504,9 @@ class AgentRunService:
                 final_state.get("turn_evidence_registry") if status == "SUCCEEDED" else None
             ),
             pending_finish=graph.pending_finish,
+            event_queue=queue,
+            after_sequence=emitter.sequence,
         )
-        if result.status == "CANCELLED":
-            event_type = AgentEventType.RUN_CANCELLED
-        else:
-            event_type = (
-                AgentEventType.RUN_COMPLETED
-                if result.status == "SUCCEEDED"
-                else AgentEventType.RUN_FAILED
-            )
-        data: dict[str, Any] = {
-            "status": result.status,
-            "model_step_count": result.model_step_count,
-            "tool_call_count": result.tool_call_count,
-        }
-        if event_type is AgentEventType.RUN_FAILED:
-            data["failure_code"] = result.failure_code or "AGENT_RUN_FAILED"
-        elif event_type is AgentEventType.RUN_COMPLETED:
-            data["output"] = result.final_output or ""
-        await _queue_event(queue, await emitter.emit(event_type, data))
 
     async def get_run(self, context: WorkspaceExecutionContext, run_id: UUID) -> AgentRun:
         self._require_permission(context, "workspace_read")
@@ -2250,6 +2227,8 @@ class AgentRunService:
         turn_transcript: list[Any] | None = None,
         turn_evidence_registry: dict[str, Any] | None = None,
         pending_finish: Mapping[str, Any] | None = None,
+        event_queue: asyncio.Queue[AgentEvent | None] | None = None,
+        after_sequence: int = 0,
     ) -> AgentRunResult:
         async with self.session_factory() as session:
             run = await session.scalar(
@@ -2276,6 +2255,8 @@ class AgentRunService:
                 or _is_uncertain_action_failure(failure_code)
                 or isinstance(claim, UUID)
             )
+            if not uncertain and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+                return _run_result(run)
             budget_unknown = False
             if (
                 getattr(self, "model_attempt_budget_factory", None) is not None
@@ -2316,6 +2297,8 @@ class AgentRunService:
                     effective_output = None
                     effective_failure = None
             run.status = effective_status
+            if effective_status == "CANCELLED":
+                await cancel_pending_in_session(session, context, run.id)
             run.event_log_complete = False
             run.resume_pending = False
             run.waiting_approval_id = None
@@ -2448,7 +2431,12 @@ class AgentRunService:
                     .on_conflict_do_nothing(index_elements=["workspace_id", "agent_run_id"])
                 )
             run.completed_at = datetime.now(UTC)
+            event = await append_run_terminal_event(
+                session, run, request_id=context.request_id, after_sequence=after_sequence
+            )
             await session.commit()
+            if event is not None and event_queue is not None:
+                await _queue_event(event_queue, event)
             await session.refresh(run)
             if await session.get(SupportPilotBudget, run.workspace_id) is None:
                 await self._enqueue_memory_extraction(context, run)

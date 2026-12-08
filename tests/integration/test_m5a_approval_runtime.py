@@ -9,11 +9,12 @@ import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.events import AgentEventType
+from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import (
     ApprovalDecisionStatus,
@@ -730,7 +731,10 @@ async def test_durable_checkpoint_with_stale_running_status_reconciles_to_waitin
     async with db_factory() as session:
         run = await session.get(AgentRun, first.run_id)
         assert run is not None
+        approval_id = run.waiting_approval_id
         run.status = "RUNNING"
+        run.waiting_approval_id = None
+        await session.execute(delete(AgentRunEvent).where(AgentRunEvent.agent_run_id == run.id))
         await session.commit()
     reconciler = ApprovalReconciliationService(db_factory)
     restored = await reconciler.reconcile_run(context, first.run_id, checkpoint_exists=True)
@@ -738,6 +742,15 @@ async def test_durable_checkpoint_with_stale_running_status_reconciles_to_waitin
     assert restored.status == "WAITING_APPROVAL"
     assert repeated.status == "WAITING_APPROVAL"
     assert repeated.failure_code is None
+    assert repeated.waiting_approval_id == approval_id
+    events = await service.event_reader.read_after(
+        workspace_id=base["workspace_id"],
+        run_id=run.id,
+        agent_version_id=run.agent_version_id,
+        after_sequence=0,
+    )
+    assert [event.type for event in events] == [AgentEventType.APPROVAL_REQUIRED]
+    assert events[0].payload["approval_id"] == str(approval_id)
 
 
 @pytest.mark.asyncio

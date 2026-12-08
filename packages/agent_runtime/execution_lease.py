@@ -7,8 +7,10 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount
 from packages.core.errors.exceptions import AgentHubError
@@ -19,6 +21,14 @@ RENEW_SECONDS = 30
 
 def _live(expiry, now):
     return expiry is not None and (expiry if expiry.tzinfo else expiry.replace(tzinfo=UTC)) > now
+
+
+async def _mark_interrupted(session: AsyncSession, run: AgentRun, failure_code: str) -> None:
+    run.status = "NEEDS_ATTENTION"
+    run.event_log_complete = False
+    run.failure_code = failure_code
+    run.completed_at = datetime.now(UTC)
+    await append_run_terminal_event(session, run, request_id=f"execution-lease:{run.id}")
 
 
 @asynccontextmanager
@@ -50,10 +60,7 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
                     )
             if run.execution_owner:
                 if not _live(run.execution_lease_expires_at, now):
-                    run.status = "NEEDS_ATTENTION"
-                    run.event_log_complete = False
-                    run.failure_code = "RUN_EXECUTION_LEASE_EXPIRED"
-                    run.completed_at = now
+                    await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_EXPIRED")
                     run.execution_owner = None
                     run.execution_lease_expires_at = None
             else:
@@ -66,6 +73,15 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
         return
     owner_task = asyncio.current_task()
     lost = False
+    owned_run = (
+        select(AgentRun)
+        .where(
+            AgentRun.workspace_id == workspace_id,
+            AgentRun.id == run_id,
+            AgentRun.execution_owner == token,
+        )
+        .with_for_update()
+    )
 
     async def renew():
         nonlocal lost
@@ -94,20 +110,9 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
             lost = True
             try:
                 async with factory() as session:
-                    await session.execute(
-                        update(AgentRun)
-                        .where(
-                            AgentRun.workspace_id == workspace_id,
-                            AgentRun.id == run_id,
-                            AgentRun.execution_owner == token,
-                        )
-                        .values(
-                            status="NEEDS_ATTENTION",
-                            event_log_complete=False,
-                            failure_code="RUN_EXECUTION_LEASE_LOST",
-                            completed_at=datetime.now(UTC),
-                        )
-                    )
+                    run = await session.scalar(owned_run)
+                    if run is not None and run.status in {"RUNNING", "CANCEL_REQUESTED"}:
+                        await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_LOST")
                     await session.commit()
             except Exception:
                 # Leave the lease in place: the next claimant must fence the
@@ -120,26 +125,6 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
     try:
         yield token
     except asyncio.CancelledError:
-        if not lost:
-            # Process/request cancellation can interrupt a claimed action.
-            # Preserve a reconciliation marker before releasing ownership.
-            async with factory() as session:
-                await session.execute(
-                    update(AgentRun)
-                    .where(
-                        AgentRun.workspace_id == workspace_id,
-                        AgentRun.id == run_id,
-                        AgentRun.execution_owner == token,
-                        AgentRun.status.in_({"RUNNING", "CANCEL_REQUESTED"}),
-                    )
-                    .values(
-                        status="NEEDS_ATTENTION",
-                        event_log_complete=False,
-                        failure_code="RUN_EXECUTION_INTERRUPTED",
-                        completed_at=datetime.now(UTC),
-                    )
-                )
-                await session.commit()
         if lost:
             raise AgentHubError(
                 "RUN_EXECUTION_LEASE_LOST",
@@ -147,63 +132,17 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
                 409,
             ) from None
         raise
-    except BaseException:
-        async with factory() as session:
-            await session.execute(
-                update(AgentRun)
-                .where(
-                    AgentRun.workspace_id == workspace_id,
-                    AgentRun.id == run_id,
-                    AgentRun.execution_owner == token,
-                    AgentRun.status.in_({"RUNNING", "CANCEL_REQUESTED"}),
-                )
-                .values(
-                    status="NEEDS_ATTENTION",
-                    event_log_complete=False,
-                    failure_code="RUN_EXECUTION_INTERRUPTED",
-                    completed_at=datetime.now(UTC),
-                )
-            )
-            await session.commit()
-        raise
     finally:
         renewal.cancel()
         with suppress(asyncio.CancelledError):
             await renewal
         # A newer owner/maintenance transition cannot be cleared by this worker.
         async with factory() as session:
-            await session.execute(
-                update(AgentRun)
-                .where(
-                    AgentRun.workspace_id == workspace_id,
-                    AgentRun.id == run_id,
-                    AgentRun.execution_owner == token,
-                )
-                .values(
-                    execution_owner=None,
-                    execution_lease_expires_at=None,
-                    event_log_complete=case(
-                        (AgentRun.status.in_({"RUNNING", "CANCEL_REQUESTED"}), False),
-                        else_=AgentRun.event_log_complete,
-                    ),
-                    # Release and nonterminal fencing form one transaction.
-                    # RUNNING with no owner must remain a safe-to-start draft,
-                    # never a partially executed graph whose error write failed.
-                    status=case(
-                        (AgentRun.status.in_({"RUNNING", "CANCEL_REQUESTED"}), "NEEDS_ATTENTION"),
-                        else_=AgentRun.status,
-                    ),
-                    failure_code=case(
-                        (
-                            AgentRun.status.in_({"RUNNING", "CANCEL_REQUESTED"}),
-                            "RUN_EXECUTION_INTERRUPTED",
-                        ),
-                        else_=AgentRun.failure_code,
-                    ),
-                    completed_at=case(
-                        (AgentRun.status.in_({"RUNNING", "CANCEL_REQUESTED"}), datetime.now(UTC)),
-                        else_=AgentRun.completed_at,
-                    ),
-                )
-            )
+            run = await session.scalar(owned_run)
+            if run is not None:
+                # Release and nonterminal fencing form one transaction.
+                if run.status in {"RUNNING", "CANCEL_REQUESTED"}:
+                    await _mark_interrupted(session, run, "RUN_EXECUTION_INTERRUPTED")
+                run.execution_owner = None
+                run.execution_lease_expires_at = None
             await session.commit()

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from packages.approvals.delegation import DelegationLevel
 from packages.control_plane.rbac import APPROVE_ACTION
@@ -89,7 +89,10 @@ class ApprovalReconcileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     conclusion: Literal["CONFIRMED_SUCCEEDED", "CONFIRMED_NOT_EXECUTED"]
-    receipt: dict[str, Any] | None = Field(default=None)
+    manual: StrictBool = Field(default=False, description="Record an explicit human declaration.")
+    receipt: dict[str, Any] | None = Field(
+        default=None, description="Optional material for a human declaration, stored as a digest."
+    )
     note: str | None = Field(default=None, max_length=500)
 
 
@@ -105,3 +108,4 @@ class ApprovalReceiptResponse(BaseModel):
     receipt: dict[str, Any] | None
     source: str
     retrieved_at: str
+    verified_conclusion: Literal["CONFIRMED_SUCCEEDED", "CONFIRMED_NOT_EXECUTED"] | None

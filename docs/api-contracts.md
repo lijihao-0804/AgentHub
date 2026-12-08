@@ -46,14 +46,17 @@ A run's lifecycle is owned by the run, not by the HTTP connection that started i
   starts a run and streams it as `text/event-stream`.
 - `GET /api/v1/workspaces/{workspace_id}/agent-runs/{run_id}/stream?after_sequence=N`
   follows a run this connection did not start. `after_sequence` is the last
-  `sequence` the client saw; everything after it is replayed from the durable
-  `agent_run_events` log before the connection rejoins the live stream. The
+  `sequence` of a durable event the client processed. Structural events after it
+  are replayed from `agent_run_events` before the connection rejoins the live stream. The
   default `0` replays the run from its first event.
 
 Every frame carries two AgentHub extensions alongside the payload: `sequence` and
 `agent_version_id`. **`sequence` is a cursor, not a count** -- `message.delta`
 events are deliberately not persisted (doing so would make the log O(tokens) to
 buy a typing animation), so gaps in a replayed stream are normal and expected.
+Clients advance their replay cursor only for structural events. Each approval
+wait records an `approval.required` event with its approval ID. The normal
+waiting, completion and cancellation paths commit the event with the Run state.
 
 This event-log replay is transport replay, not deterministic model replay: it returns the
 persisted events emitted by the original Run. `message.delta` is intentionally ephemeral,
@@ -85,6 +88,21 @@ Settings:
 |---|---|---|
 | `AGENTHUB_RUN_STREAM_GRACE_SECONDS` | `60.0` | How long an unwatched run keeps going before it is aborted. |
 | `AGENTHUB_RUN_EXECUTION_IN_WORKER` | `false` | When on, `POST .../runs/stream` enqueues the run for the Celery worker and the request becomes an ordinary follower of it. Off keeps execution in the API process, which is what Playground single-shot debugging relies on. |
+
+## Approval reconciliation
+
+`GET /api/v1/workspaces/{workspace_id}/approvals/{approval_id}/external-receipt`
+returns the connector status and a nullable `verified_conclusion`. A missing,
+unavailable or mismatched receipt leaves the action eligible for reconciliation.
+
+`POST /api/v1/workspaces/{workspace_id}/approvals/{approval_id}/reconcile` takes
+`conclusion` (`CONFIRMED_SUCCEEDED` or `CONFIRMED_NOT_EXECUTED`). By default the
+server queries the configured connector and requires a matching verified receipt.
+For a human declaration, send `manual: true` with a nonblank `note` explaining
+the basis. An optional `receipt` object for the declaration is recorded as a
+digest. Repeating the same conclusion for an action is idempotent. The Run's
+state depends on its outstanding actions, final output and resume state. Both
+endpoints operate on existing actions and their receipts.
 
 ## What a run response shows, and to whom
 

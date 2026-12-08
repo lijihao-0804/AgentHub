@@ -28,7 +28,7 @@ import logging
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select, update
@@ -38,6 +38,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from packages.agent_runtime.events import AgentEvent, AgentEventType
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.core.errors.exceptions import AgentHubError
+
+if TYPE_CHECKING:
+    from packages.approvals.models import Approval
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +75,95 @@ def _row_values(event: AgentEvent, *, workspace_id: UUID, run_id: UUID) -> dict[
         "payload": dict(event.payload),
         "occurred_at": event.timestamp,
     }
+
+
+async def append_run_terminal_event(
+    session: AsyncSession,
+    run: AgentRun,
+    *,
+    request_id: str,
+    after_sequence: int = 0,
+) -> AgentEvent | None:
+    """Append the Run outcome in its state transaction, with the Run locked."""
+    data = {
+        "status": run.status,
+        "model_step_count": run.model_step_count or 0,
+        "tool_call_count": run.tool_call_count or 0,
+    }
+    if run.status == "SUCCEEDED":
+        kind = AgentEventType.RUN_COMPLETED
+        data["output"] = run.final_output or ""
+    elif run.status == "CANCELLED":
+        kind = AgentEventType.RUN_CANCELLED
+    elif run.status in {"FAILED", "NEEDS_ATTENTION"}:
+        kind = AgentEventType.RUN_FAILED
+        data["failure_code"] = run.failure_code or "AGENT_RUN_FAILED"
+    else:
+        return None
+    return await _append_run_boundary_event(
+        session, run, kind, data, request_id=request_id, after_sequence=after_sequence
+    )
+
+
+async def append_approval_wait_event(
+    session: AsyncSession,
+    run: AgentRun,
+    approval: Approval,
+    *,
+    request_id: str,
+    risk_level: str | None = None,
+    after_sequence: int = 0,
+) -> AgentEvent | None:
+    """Append an approval wait in its state transaction, with the Run locked."""
+    return await _append_run_boundary_event(
+        session,
+        run,
+        AgentEventType.APPROVAL_REQUIRED,
+        {
+            "approval_id": str(approval.id),
+            "logical_action_id": approval.logical_action_id,
+            "tool_identity": approval.tool_identity,
+            "risk_level": risk_level,
+            "decision_status": approval.decision_status,
+            "execution_status": approval.execution_status,
+        },
+        request_id=request_id,
+        after_sequence=after_sequence,
+    )
+
+
+async def _append_run_boundary_event(
+    session: AsyncSession,
+    run: AgentRun,
+    kind: AgentEventType,
+    data: dict[str, Any],
+    *,
+    request_id: str,
+    after_sequence: int = 0,
+) -> AgentEvent | None:
+    latest = await session.scalar(
+        select(AgentRunEvent)
+        .where(AgentRunEvent.workspace_id == run.workspace_id, AgentRunEvent.agent_run_id == run.id)
+        .order_by(AgentRunEvent.sequence.desc())
+        .limit(1)
+    )
+    if latest is not None and latest.event_type == kind:
+        if latest.payload == data or (
+            kind == AgentEventType.APPROVAL_REQUIRED
+            and latest.payload.get("approval_id") == data["approval_id"]
+        ):
+            return None
+    event = AgentEvent(
+        sequence=max(after_sequence, latest.sequence if latest else 0) + 1,
+        type=kind,
+        request_id=request_id,
+        run_id=str(run.id),
+        agent_version_id=str(run.agent_version_id),
+        timestamp=datetime.now(UTC),
+        payload=data,
+    )
+    session.add(AgentRunEvent(**_row_values(event, workspace_id=run.workspace_id, run_id=run.id)))
+    return event
 
 
 class RunEventRecorder:

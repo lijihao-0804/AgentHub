@@ -248,9 +248,10 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
     (event: AgentEvent, versionId: string) => {
       const key = `${event.sequence}-${event.type}`;
       const payload = event.payload;
-      // Every event goes through here, live or replayed, so this is the one
-      // place the reconnect cursor has to be advanced.
-      if (event.sequence > lastSequenceRef.current) lastSequenceRef.current = event.sequence;
+      // Only structural events are durable and can be used as replay cursors.
+      if (event.type !== "message.delta" && event.sequence > lastSequenceRef.current) {
+        lastSequenceRef.current = event.sequence;
+      }
       const durationMeta = () => {
         const ms = payloadNumber(payload, "duration_ms");
         return ms === null ? [] : [t("agents.playground.durationMs", { value: formatDurationMs(ms) })];
@@ -373,7 +374,7 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
           break;
         }
         case "run.failed":
-          setRunStatus("FAILED");
+          setRunStatus(payloadString(payload, "status") === "NEEDS_ATTENTION" ? "NEEDS_ATTENTION" : "FAILED");
           setFailureCode(payloadString(payload, "failure_code"));
           break;
         case "run.cancelled":
