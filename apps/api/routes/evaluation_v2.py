@@ -28,7 +28,10 @@ from packages.evaluation.history.models import EvaluationScoringRun
 from packages.evaluation.online.models import EvaluationOnlinePolicy
 from packages.evaluation.policy import EvaluationPolicyService
 from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
-from packages.evaluation.release_gate import EvaluationReleaseGateService
+from packages.evaluation.release_gate import (
+    RELEASE_GATE_METHOD_VERSION,
+    EvaluationReleaseGateService,
+)
 from packages.evaluation.scoring import PROFILE_TEMPLATES, EvaluationProfileService
 from packages.evaluation.scoring.models import EvaluationProfileVersion
 
@@ -497,6 +500,11 @@ async def list_scoring_runs(
             "revision": row.revision,
             "state": row.state,
             "method_version": row.method_version,
+            "profile_version_id": str(row.profile_version_id)
+            if row.profile_version_id
+            else None,
+            "profile_hash": row.profile_hash,
+            "evidence_snapshot_hash": row.evidence_snapshot_hash,
             "supersedes_scoring_run_id": str(row.supersedes_scoring_run_id)
             if row.supersedes_scoring_run_id
             else None,
@@ -518,7 +526,7 @@ class RegateRequest(BaseModel):
     evidence_assessment_id: UUID | None = None
     evidence_assessment_hash: str | None = None
     scoring_run_id: UUID | None = None
-    method_version: str = "release_gate_v2"
+    method_version: str = RELEASE_GATE_METHOD_VERSION
 
 
 
@@ -611,6 +619,11 @@ async def create_and_optionally_execute_scoring_run(
         "revision": scoring_run.revision,
         "state": scoring_run.state,
         "method_version": scoring_run.method_version,
+        "profile_version_id": str(scoring_run.profile_version_id)
+        if scoring_run.profile_version_id
+        else None,
+        "profile_hash": scoring_run.profile_hash,
+        "evidence_snapshot_hash": scoring_run.evidence_snapshot_hash,
         "metrics_snapshot": scoring_run.metrics_snapshot,
         "supersedes_scoring_run_id": str(scoring_run.supersedes_scoring_run_id)
         if scoring_run.supersedes_scoring_run_id
@@ -637,6 +650,11 @@ async def execute_scoring_run(
         "revision": scoring_run.revision,
         "state": scoring_run.state,
         "method_version": scoring_run.method_version,
+        "profile_version_id": str(scoring_run.profile_version_id)
+        if scoring_run.profile_version_id
+        else None,
+        "profile_hash": scoring_run.profile_hash,
+        "evidence_snapshot_hash": scoring_run.evidence_snapshot_hash,
         "metrics_snapshot": scoring_run.metrics_snapshot,
     }
 

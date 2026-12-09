@@ -1,17 +1,22 @@
-"""Scorer registry + EvaluationProfile configuration validation (V2-3a).
+"""Scorer registry and immutable evaluation-profile identity.
 
-Deterministic, versioned scorer specs and immutable profile configs. No arbitrary code:
-scorer types are a fixed allowlist; thresholds/weights are validated and frozen into a hash.
+Profiles bind an exact scorer implementation with ``(type, version)``. The profile hash
+covers both the typed scorer configuration and its evidence requirements. Historical
+profiles keep their original hash instead of being silently rewritten.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
-from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+
+PROFILE_HASH_SCHEMA_VERSION = "evaluation-profile-hash-v2"
+LEGACY_PROFILE_HASH_SCHEMA_VERSION = "evaluation-profile-hash-v1"
 
 SCORER_TYPES = frozenset(
     {
@@ -39,17 +44,74 @@ MISSING_POLICIES = frozenset(
 )
 AGGREGATIONS = frozenset({"HARD_AND_WEIGHTED_SOFT"})
 
+SCORER_IMPLEMENTATIONS = MappingProxyType(
+    {
+        ("EXACT_MATCH", "v1"): "exact-match-v1",
+        ("NORMALIZED_MATCH", "v1"): "normalized-match-v1",
+        ("NUMERIC_TOLERANCE", "v1"): "numeric-tolerance-v1",
+        ("STRUCTURED_ASSERTION", "v1"): "structured-assertion-v1",
+        ("FACT_VERIFICATION", "v1"): "fact-verification-v1",
+        ("BUSINESS_POSTCONDITION", "v1"): "business-postcondition-v1",
+        ("ARTIFACT_CHECK", "v1"): "artifact-check-v1",
+        ("TOOL_CONTRACT", "v1"): "tool-contract-v1",
+        ("TRAJECTORY_CONSTRAINT", "v1"): "trajectory-constraint-v1",
+        ("RETRIEVAL_RANKING", "v1"): "retrieval-ranking-v1",
+        ("GROUNDEDNESS", "v1"): "groundedness-unavailable-v1",
+        ("SEMANTIC_JUDGE", "v1"): "semantic-judge-unavailable-v1",
+        ("PAIRWISE_JUDGE", "v1"): "pairwise-judge-unavailable-v1",
+        ("HUMAN_REVIEW", "v1"): "human-review-unavailable-v1",
+        ("SAFETY_ASSERTION", "v1"): "safety-assertion-v1",
+        ("LEGACY_EVALUATOR", "legacy-v1"): "legacy-evaluator-v1",
+    }
+)
+
 
 def _invalid(message: str) -> AgentHubError:
     return AgentHubError("INVALID_EVALUATION_PROFILE", message, 422)
 
 
-def validate_scorer_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
+def default_scorer_version(scorer_type: str) -> str:
+    return "legacy-v1" if scorer_type == "LEGACY_EVALUATOR" else "v1"
+
+
+def scorer_implementation(scorer_type: str, version: str) -> str:
+    if scorer_type not in SCORER_TYPES:
+        raise _invalid(f"unknown scorer type: {scorer_type}")
+    implementation = SCORER_IMPLEMENTATIONS.get((scorer_type, version))
+    if implementation is None:
+        raise AgentHubError(
+            "EVALUATION_SCORER_VERSION_UNSUPPORTED",
+            f"Unsupported scorer version for {scorer_type}: {version}",
+            422,
+        )
+    return implementation
+
+
+def validate_evidence_requirements(
+    evidence_requirements: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if evidence_requirements is None:
+        return {}
+    if not isinstance(evidence_requirements, Mapping):
+        raise _invalid("evidence_requirements must be an object")
+    normalized = dict(evidence_requirements)
+    try:
+        canonical_json(normalized)
+    except (TypeError, ValueError):
+        raise _invalid("evidence_requirements must contain canonical JSON values") from None
+    return normalized
+
+
+def _validate_scorer_spec(
+    spec: Mapping[str, Any],
+    *,
+    include_implementation: bool,
+    enforce_execution_version: bool,
+) -> dict[str, Any]:
     if not isinstance(spec, Mapping):
         raise _invalid("scorer spec must be an object")
     scorer_id = spec.get("id")
     scorer_type = spec.get("type")
-    version = spec.get("version", "v1")
     role = spec.get("role")
     if not isinstance(scorer_id, str) or not scorer_id:
         raise _invalid("scorer id is required")
@@ -57,8 +119,12 @@ def validate_scorer_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
         raise _invalid(f"unknown scorer type: {scorer_type}")
     if role not in SCORER_ROLES:
         raise _invalid(f"unknown scorer role: {role}")
+    version = spec.get("version", default_scorer_version(str(scorer_type)))
     if not isinstance(version, str) or not version:
         raise _invalid("scorer version is required")
+    implementation = None
+    if enforce_execution_version:
+        implementation = scorer_implementation(str(scorer_type), version)
     min_score = spec.get("min_score")
     if min_score is not None and (
         isinstance(min_score, bool)
@@ -73,18 +139,40 @@ def validate_scorer_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
         "version": version,
         "role": role,
     }
+    if include_implementation:
+        normalized["implementation"] = implementation
     if min_score is not None:
         normalized["min_score"] = float(min_score)
     return normalized
 
 
-def validate_profile_config(config: Mapping[str, Any]) -> dict[str, Any]:
+def validate_scorer_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
+    return _validate_scorer_spec(
+        spec,
+        include_implementation=True,
+        enforce_execution_version=True,
+    )
+
+
+def _validate_profile_config(
+    config: Mapping[str, Any],
+    *,
+    include_implementation: bool,
+    enforce_execution_version: bool,
+) -> dict[str, Any]:
     if not isinstance(config, Mapping):
         raise _invalid("profile config must be an object")
     raw_scorers = config.get("scorers")
     if not isinstance(raw_scorers, list) or not raw_scorers:
         raise _invalid("profile requires at least one scorer")
-    scorers = [validate_scorer_spec(item) for item in raw_scorers]
+    scorers = [
+        _validate_scorer_spec(
+            item,
+            include_implementation=include_implementation,
+            enforce_execution_version=enforce_execution_version,
+        )
+        for item in raw_scorers
+    ]
     seen: set[str] = set()
     for scorer in scorers:
         if scorer["id"] in seen:
@@ -128,5 +216,35 @@ def validate_profile_config(config: Mapping[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def profile_config_hash(config: Mapping[str, Any]) -> str:
-    return canonical_json_hash(validate_profile_config(config))
+def validate_profile_config(config: Mapping[str, Any]) -> dict[str, Any]:
+    return _validate_profile_config(
+        config,
+        include_implementation=True,
+        enforce_execution_version=True,
+    )
+
+
+def profile_config_hash(
+    config: Mapping[str, Any],
+    evidence_requirements: Mapping[str, Any] | None = None,
+) -> str:
+    """Hash the versioned profile identity, including its evidence requirements."""
+
+    return canonical_json_hash(
+        {
+            "schema_version": PROFILE_HASH_SCHEMA_VERSION,
+            "profile": validate_profile_config(config),
+            "evidence_requirements": validate_evidence_requirements(evidence_requirements),
+        }
+    )
+
+
+def legacy_profile_config_hash(config: Mapping[str, Any]) -> str:
+    """Reproduce the pre-fix hash without migrating or executing historical records."""
+
+    legacy_config = _validate_profile_config(
+        config,
+        include_implementation=False,
+        enforce_execution_version=False,
+    )
+    return canonical_json_hash(legacy_config)

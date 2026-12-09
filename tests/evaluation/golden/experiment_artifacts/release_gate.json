@@ -19,6 +19,14 @@
     "current_v2": {
       "method_version": "release_gate_v2",
       "decision_hash": "99807eee25fc726792d2bdfbfb7e7c40a8218e270f810ababbbcf1435859bbdc"
+    },
+    "current_v3": {
+      "method_version": "release_gate_v3",
+      "supersedes_decision_id": "00000000-0000-0000-0000-000000000001",
+      "evidence_assessment_id": "00000000-0000-0000-0000-000000000002",
+      "evidence_assessment_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "scoring_run_id": "00000000-0000-0000-0000-000000000003",
+      "decision_hash": "1edc8f7adacbbcd21e0198f9769198112e6ab082609329e912afe39494cdb24b"
     }
   }
 }

@@ -72,7 +72,15 @@ async def test_platform_readonly_endpoints(db_factory) -> None:
         runs = await client.get(root + "/calibration-runs")
         assert runs.is_success and runs.json()
         scoring = await client.get(root + "/scoring-runs/" + str(source_run))
-        assert scoring.is_success and scoring.json()[0]["revision"] == 1
+        assert scoring.is_success
+        run = scoring.json()[0]
+        assert run["revision"] == 1
+        assert {
+            "profile_version_id",
+            "profile_hash",
+            "evidence_snapshot_hash",
+        } <= run.keys()
+        assert "metrics_snapshot" not in run
         wrong = await client.get(
             f"/api/v1/workspaces/{uuid4()}/evaluation/online-policies"
         )

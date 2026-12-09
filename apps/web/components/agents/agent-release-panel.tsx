@@ -107,7 +107,13 @@ export default function AgentReleasePanel({
     if (!current || !canChange) return;
     const intent = { expected_active_version_id: current, reason: reason.trim() };
     const request = action === "activate" && matches && candidate && bound?.decision.status === "PASS"
-      ? { ...intent, candidate_version_id: candidate, run_id: bound.run, comparison_id: bound.comparison }
+      ? {
+          ...intent,
+          candidate_version_id: candidate,
+          run_id: bound.run,
+          comparison_id: bound.comparison,
+          decision_id: bound.decision.id,
+        }
       : null;
     if (action === "activate" && request === null) return;
     const key = JSON.stringify([action, request ?? intent]);

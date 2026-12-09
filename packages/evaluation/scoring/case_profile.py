@@ -9,12 +9,14 @@ old snapshots keep their exact semantics.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation import metrics as legacy_metrics
 from packages.evaluation.answer_normalization import normalize_answer_text, normalized_answer_hash
 from packages.evaluation.scoring import scorers
+from packages.evaluation.scoring.contracts import score_result_projection
 from packages.evaluation.scoring.legacy import evaluate_legacy_category
 from packages.evaluation.scoring.numeric import numeric_match
 from packages.evaluation.scoring.reducer import (
@@ -26,6 +28,7 @@ from packages.evaluation.scoring.reducer import (
     ScoreOutcome,
     reduce_profile_against_config,
 )
+from packages.evaluation.scoring.registry import default_scorer_version, scorer_implementation
 
 _AVAILABLE = "AVAILABLE"
 
@@ -82,7 +85,7 @@ def _normalized(
     return _o(None, role, UNKNOWN, weight, min_score)
 
 
-def _scorer_outcome(
+def _scorer_result(
     scorer: Mapping[str, Any], item: Any, observation: Mapping[str, Any]
 ) -> ScoreOutcome:
     role = scorer.get("role", "QUALITY")
@@ -204,6 +207,40 @@ def _scorer_outcome(
     return _o(None, role, NOT_AVAILABLE, weight, min_score)
 
 
+def _scorer_outcome(
+    scorer: Mapping[str, Any], item: Any, observation: Mapping[str, Any]
+) -> ScoreOutcome:
+    scorer_type = str(scorer.get("type") or "LEGACY_EVALUATOR")
+    scorer_version = str(
+        scorer.get("version") or default_scorer_version(scorer_type)
+    )
+    implementation = scorer_implementation(scorer_type, scorer_version)
+    outcome = _scorer_result(scorer, item, observation)
+    return replace(
+        outcome,
+        scorer_id=str(scorer.get("id") or ""),
+        scorer_type=scorer_type,
+        scorer_version=scorer_version,
+        scorer_implementation=implementation,
+        scorer_config_hash=canonical_json_hash(
+            {
+                "id": scorer.get("id"),
+                "type": scorer_type,
+                "version": scorer_version,
+                "role": scorer.get("role"),
+                "implementation": implementation,
+                "min_score": scorer.get("min_score"),
+            }
+        ),
+    )
+
+
+def profile_result_contract(result: ProfileResult) -> dict[str, Any]:
+    """Return the stable, content-safe projection persisted for every scored trial."""
+
+    return score_result_projection(result)
+
+
 def evaluate_profile_case(
     item: Any, observation: Mapping[str, Any], profile_config: Mapping[str, Any]
 ) -> ProfileResult:
@@ -212,12 +249,9 @@ def evaluate_profile_case(
     for scorer in profile_config.get("scorers", []):
         outcome = _scorer_outcome(scorer, item, observation)
         if outcome.role == "QUALITY" and outcome.weight == 0.0:
-            outcome = ScoreOutcome(
-                value=outcome.value,
-                status=outcome.status,
-                role=outcome.role,
+            outcome = replace(
+                outcome,
                 weight=float(weights.get(scorer["id"], 0.0)),
-                min_score=outcome.min_score,
             )
         outcomes[scorer["id"]] = outcome
     return reduce_profile_against_config(

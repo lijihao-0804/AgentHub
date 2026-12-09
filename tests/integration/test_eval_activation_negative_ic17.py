@@ -13,9 +13,12 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.control_plane.rbac import WORKSPACE_ADMIN
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
+from packages.evaluation.evidence.service import EvidenceService
+from packages.evaluation.evidence.verifier import VERIFIER_VERSION
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import EvaluationReleaseGateDecision
-from packages.evaluation.release_gate import EvaluationReleaseGateService
+from packages.evaluation.release_gate import EvaluationReleaseGateService, _decision_hash_payload
 from packages.evaluation.runner import AgentRuntimeEvaluationDriver, ExperimentRunner
 from packages.evaluation.scoring import EvaluationProfileService, get_template
 from packages.model_gateway.contracts import ModelResponse, ModelUsage
@@ -135,20 +138,53 @@ async def test_activation_requires_policy_binding(db_factory) -> None:
                 candidate_version_id=candidate.agent_version_id,
                 run_id=run.id,
                 comparison_id=decision.comparison_id,
+                decision_id=decision.id,
                 reason="negative",
             )
     assert exc.value.code == "AGENT_RELEASE_POLICY_BINDING_REQUIRED"
 
 
-async def test_activation_requires_evidence_assessment(db_factory) -> None:
+@pytest.mark.parametrize(
+    ("fault", "error_code"),
+    [
+        ("missing", "AGENT_RELEASE_EVIDENCE_STALE"),
+        ("superseded", "AGENT_RELEASE_EVIDENCE_STALE"),
+        ("facts_changed", "AGENT_RELEASE_EVIDENCE_STALE"),
+        ("hash_mismatch", "AGENT_RELEASE_EVIDENCE_INTEGRITY"),
+        ("old_verifier", "AGENT_RELEASE_EVIDENCE_METHOD_UNSUPPORTED"),
+    ],
+)
+async def test_activation_requires_current_intact_assessment(db_factory, fault, error_code) -> None:
     async with db_factory() as session:
         base = await _seed(session, label=f"negev-{uuid4().hex}")
     run, baseline, candidate, decision, agent, ctx = await _prepare(db_factory, base)
     manager = ctx.model_copy(update={"permissions": ctx.permissions | {WORKSPACE_ADMIN}})
     async with db_factory() as session:
-        db_decision = await session.get(EvaluationReleaseGateDecision, decision.id)
-        db_decision.evidence_assessment_id = None
-        db_decision.evidence_assessment_hash = None
+        assessment = await session.get(
+            EvaluationEvidenceAssessment, decision.evidence_assessment_id
+        )
+        assert assessment is not None
+        if fault == "missing":
+            await session.delete(assessment)
+        elif fault == "superseded":
+            await EvidenceService(session).assess_run(
+                workspace_id=run.workspace_id,
+                experiment_run_id=run.id,
+                verifier_version=VERIFIER_VERSION,
+                planned=assessment.coverage["planned_trials"],
+            )
+        elif fault == "facts_changed":
+            await EvidenceService(session).record_fact(
+                workspace_id=run.workspace_id,
+                experiment_run_id=run.id,
+                kind="MODEL_ATTEMPT",
+                payload_safe_json={"status": "UNKNOWN"},
+                dedup_key=f"stale-assessment:{run.id}",
+            )
+        elif fault == "old_verifier":
+            assessment.verifier_version = "retired-verifier"
+        else:
+            assessment.coverage = {**assessment.coverage, "verified_trials": 0}
         await session.commit()
         with pytest.raises(AgentHubError) as exc:
             await AgentReleaseService().activate(
@@ -160,6 +196,47 @@ async def test_activation_requires_evidence_assessment(db_factory) -> None:
                 candidate_version_id=candidate.agent_version_id,
                 run_id=run.id,
                 comparison_id=decision.comparison_id,
+                decision_id=decision.id,
                 reason="negative",
             )
-    assert exc.value.code == "AGENT_RELEASE_EVIDENCE_ASSESSMENT_REQUIRED"
+    assert exc.value.code == error_code
+
+
+async def test_legacy_gate_pass_remains_readable_but_cannot_activate(db_factory) -> None:
+    async with db_factory() as session:
+        base = await _seed(session, label=f"legacy-pass-{uuid4().hex}")
+    run, baseline, candidate, decision, agent, context = await _prepare(db_factory, base)
+    async with db_factory() as session:
+        historical = await session.get(EvaluationReleaseGateDecision, decision.id)
+        historical.method_version = "release_gate_v2"
+        historical.decision_hash = _decision_hash_payload(
+            comparison_hash=historical.comparison_hash,
+            policy_hash=historical.policy_hash,
+            status=historical.status,
+            rule_results=historical.rule_results,
+            reasons=historical.reasons,
+            method_version=historical.method_version,
+        )
+        await session.commit()
+        read = await EvaluationReleaseGateService().get_decision(
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=decision.comparison_id,
+            policy_id=decision.policy_id,
+        )
+        assert read.status == "PASS"
+        with pytest.raises(AgentHubError) as blocked:
+            await AgentReleaseService().activate(
+                session,
+                context,
+                agent.id,
+                operation_id=uuid4(),
+                expected_active_version_id=baseline.agent_version_id,
+                candidate_version_id=candidate.agent_version_id,
+                run_id=run.id,
+                comparison_id=decision.comparison_id,
+                decision_id=decision.id,
+                reason="Historical gate method.",
+            )
+    assert blocked.value.code == "AGENT_RELEASE_GATE_METHOD_UNSUPPORTED"

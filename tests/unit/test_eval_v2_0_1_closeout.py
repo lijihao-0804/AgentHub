@@ -67,12 +67,12 @@ def test_close02_legacy_null_version_verifies() -> None:
 
 def test_close02_transitional_v2_legacy_hash_verifies() -> None:
     # release_gate_v2 stored (FIX-14) but hashed with the legacy formula (pre-FIX-20).
-    rg._verify_decision_hash(_decision(rg.RELEASE_GATE_METHOD_VERSION, _hash(None)))
+    rg._verify_decision_hash(_decision("release_gate_v2", _hash(None)))
 
 
-def test_close02_current_v2_new_hash_verifies() -> None:
+def test_close02_versioned_v2_hash_verifies() -> None:
     rg._verify_decision_hash(
-        _decision(rg.RELEASE_GATE_METHOD_VERSION, _hash(rg.RELEASE_GATE_METHOD_VERSION))
+        _decision("release_gate_v2", _hash("release_gate_v2"))
     )
 
 

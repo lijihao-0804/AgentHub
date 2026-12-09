@@ -1,5 +1,10 @@
 """Evaluation scoring package (V2-3, D03)."""
 
+from packages.evaluation.scoring.identity import (
+    ScorerIdentity,
+    VerifiedProfileIdentity,
+    verify_profile_identity,
+)
 from packages.evaluation.scoring.legacy import evaluate_legacy_category, legacy_profile_config
 from packages.evaluation.scoring.models import EvaluationProfile, EvaluationProfileVersion
 from packages.evaluation.scoring.numeric import normalize_v2, numeric_match, parse_number
@@ -14,9 +19,12 @@ from packages.evaluation.scoring.reducer import (
     reduce_profile_against_config,
 )
 from packages.evaluation.scoring.registry import (
+    SCORER_IMPLEMENTATIONS,
     SCORER_ROLES,
     SCORER_TYPES,
+    legacy_profile_config_hash,
     profile_config_hash,
+    validate_evidence_requirements,
     validate_profile_config,
     validate_scorer_spec,
 )
@@ -48,11 +56,17 @@ __all__ = [
     "EvaluationProfileVersion",
     "ProfileResult",
     "SCORER_ROLES",
+    "SCORER_IMPLEMENTATIONS",
     "SCORER_TYPES",
+    "ScorerIdentity",
     "ScoreOutcome",
+    "VerifiedProfileIdentity",
+    "legacy_profile_config_hash",
     "profile_config_hash",
     "reduce_profile",
     "reduce_profile_against_config",
+    "validate_evidence_requirements",
     "validate_profile_config",
     "validate_scorer_spec",
+    "verify_profile_identity",
 ]

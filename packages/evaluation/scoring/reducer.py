@@ -23,6 +23,12 @@ class ScoreOutcome:
     role: str  # REQUIRED / SAFETY / QUALITY / DIAGNOSTIC / OPERATIONAL
     weight: float = 0.0
     min_score: float | None = None
+    reason: str | None = None
+    scorer_id: str | None = None
+    scorer_type: str | None = None
+    scorer_version: str | None = None
+    scorer_implementation: str | None = None
+    scorer_config_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -33,6 +39,7 @@ class ProfileResult:
     safety_verdict: str
     reasons: list[str] = field(default_factory=list)
     coverage: dict[str, int] = field(default_factory=dict)
+    outcomes: dict[str, ScoreOutcome] = field(default_factory=dict)
 
 
 def _quality_value(outcome: ScoreOutcome) -> float | None:
@@ -148,6 +155,7 @@ def reduce_profile(
         safety_verdict=safety_verdict,
         reasons=reasons,
         coverage=coverage,
+        outcomes=dict(outcomes),
     )
 
 
@@ -183,6 +191,12 @@ def reduce_profile_against_config(
             role=role,
             weight=weight,
             min_score=scorer.get("min_score"),
+            reason="scorer_result_missing",
+            scorer_id=scorer_id,
+            scorer_type=scorer.get("type"),
+            scorer_version=scorer.get("version"),
+            scorer_implementation=scorer.get("implementation"),
+            scorer_config_hash=scorer.get("scorer_config_hash"),
         )
     result = reduce_profile(prepared, quality_threshold=quality_threshold)
     if missing_blocking and result.status == PASS:

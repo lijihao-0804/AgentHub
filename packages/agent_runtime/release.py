@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -24,7 +25,10 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import EvaluationExperimentVariant
-from packages.evaluation.release_gate import EvaluationReleaseGateService
+from packages.evaluation.release_gate import (
+    RELEASE_GATE_METHOD_VERSION,
+    EvaluationReleaseGateService,
+)
 from packages.evaluation.reproducibility import normalize_knowledge_snapshots
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.model_gateway.egress import ProviderEgressError, normalize_provider_base_url
@@ -97,6 +101,7 @@ class AgentReleaseService:
         candidate_version_id: UUID,
         run_id: UUID,
         comparison_id: UUID,
+        decision_id: UUID,
         reason: str,
     ) -> AgentReleaseState:
         actor_id = self._actor(context)
@@ -110,6 +115,7 @@ class AgentReleaseService:
                 "candidate_version_id": str(candidate_version_id),
                 "run_id": str(run_id),
                 "comparison_id": str(comparison_id),
+                "decision_id": str(decision_id),
             }
         )
         if await self._replayed(session, agent, operation_id, actor_id, request_hash):
@@ -162,6 +168,7 @@ class AgentReleaseService:
                 409,
             )
         if run.profile_version_id is not None:
+            from packages.evaluation.scoring.identity import verify_profile_identity
             from packages.evaluation.scoring.models import EvaluationProfileVersion
 
             profile = await session.scalar(
@@ -174,6 +181,22 @@ class AgentReleaseService:
                 raise AgentHubError(
                     "AGENT_RELEASE_PROFILE_BINDING_INVALID",
                     "The frozen evaluation profile is missing or unpublished.",
+                    409,
+                )
+            identity = verify_profile_identity(profile)
+            experiment = await experiments.get_experiment(
+                session, context=context, experiment_id=run.experiment_id
+            )
+            runtime = (experiment.spec_json or {}).get("runtime")
+            frozen_profile = runtime.get("profile") if isinstance(runtime, Mapping) else None
+            if (
+                not isinstance(frozen_profile, Mapping)
+                or frozen_profile.get("version_id") != str(run.profile_version_id)
+                or frozen_profile.get("profile_hash") != identity.profile_hash
+            ):
+                raise AgentHubError(
+                    "AGENT_RELEASE_PROFILE_BINDING_INVALID",
+                    "The assessment profile differs from the frozen experiment profile.",
                     409,
                 )
         if run.environment_profile_version_id is not None:
@@ -191,13 +214,20 @@ class AgentReleaseService:
                     "The frozen environment profile is missing or unpublished.",
                     409,
                 )
-        decision = await EvaluationReleaseGateService().get_decision(
+        gates = EvaluationReleaseGateService()
+        decision = await gates.get_decision(
             session,
             context=context,
             run_id=run_id,
             comparison_id=comparison_id,
             policy_id=policy_id,
         )
+        if decision.id != decision_id:
+            raise AgentHubError(
+                "AGENT_RELEASE_GATE_DECISION_CHANGED",
+                "Read the latest gate decision for the configured policy and try again.",
+                409,
+            )
         if decision.status != "PASS":
             raise AgentHubError(
                 "AGENT_RELEASE_GATE_NOT_PASSED", "The designated gate must pass.", 409
@@ -211,6 +241,44 @@ class AgentReleaseService:
                 "The release decision is not bound to a verified evidence assessment.",
                 409,
             )
+        if decision.method_version != RELEASE_GATE_METHOD_VERSION:
+            raise AgentHubError(
+                "AGENT_RELEASE_GATE_METHOD_UNSUPPORTED",
+                "Create a gate decision using the current release method.",
+                409,
+            )
+        from packages.evaluation.evidence.service import EvidenceService
+
+        policy = await gates.get_policy(session, context=context, policy_id=policy_id)
+        facts_hash = await EvidenceService(session).require_release_evidence(
+            run=run,
+            assessment_id=decision.evidence_assessment_id,
+            assessment_hash=decision.evidence_assessment_hash,
+            policy=policy.policy_json,
+        )
+        if decision.scoring_run_id is not None:
+            from packages.evaluation.history.models import EvaluationScoringRun
+
+            scoring_run = await session.scalar(
+                select(EvaluationScoringRun).where(
+                    EvaluationScoringRun.workspace_id == run.workspace_id,
+                    EvaluationScoringRun.id == decision.scoring_run_id,
+                    EvaluationScoringRun.source_experiment_run_id == run.id,
+                )
+            )
+            if (
+                scoring_run is None
+                or scoring_run.state != "COMPLETED"
+                or scoring_run.evidence_snapshot_hash != facts_hash
+                or (scoring_run.metrics_snapshot or {}).get("evidence_snapshot_hash") != facts_hash
+                or (scoring_run.metrics_snapshot or {}).get("profile_hash")
+                != (scoring_run.profile_hash or None)
+            ):
+                raise AgentHubError(
+                    "AGENT_RELEASE_SCORING_EVIDENCE_MISMATCH",
+                    "The scoring revision and assessment must bind the same evidence snapshot.",
+                    409,
+                )
         baseline_variant, candidate_variant = await experiments.verify_release_variants(
             session,
             context=context,

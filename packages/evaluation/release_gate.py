@@ -18,6 +18,8 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.metrics import EvaluatorRegistry, MetricDirection
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import (
+    EvaluationDatasetItem,
+    EvaluationExperimentCaseResult,
     EvaluationExperimentComparison,
     EvaluationExperimentRun,
     EvaluationReleaseGateDecision,
@@ -53,8 +55,11 @@ _MIN_PAIRED_CASES = 10
 _MIN_COMPLETE_CASE_RATE = 0.5
 # Versioned so historical decisions computed under earlier gate semantics are never
 # silently reinterpreted by newer logic.
-RELEASE_GATE_METHOD_VERSION = "release_gate_v2"
-_KNOWN_GATE_METHOD_VERSIONS = frozenset({RELEASE_GATE_METHOD_VERSION})
+RELEASE_GATE_METHOD_VERSION = "release_gate_v3"
+_TRANSITIONAL_GATE_METHOD_VERSION = "release_gate_v2"
+_KNOWN_GATE_METHOD_VERSIONS = frozenset(
+    {_TRANSITIONAL_GATE_METHOD_VERSION, RELEASE_GATE_METHOD_VERSION}
+)
 
 
 def _decision_hash_payload(
@@ -94,6 +99,17 @@ def validate_gate_method_version(method_version: str | None) -> str:
     return method_version
 
 
+def validate_current_gate_method_version(method_version: str | None) -> str:
+    method_version = validate_gate_method_version(method_version)
+    if method_version != RELEASE_GATE_METHOD_VERSION:
+        raise AgentHubError(
+            "RELEASE_GATE_METHOD_NOT_CURRENT",
+            "Only the current release gate method can create a decision.",
+            409,
+        )
+    return method_version
+
+
 def regate_decision_identity(
     *,
     comparison_hash: str,
@@ -103,36 +119,41 @@ def regate_decision_identity(
     reasons: list[str],
     method_version: str,
     supersedes_decision_id: Any,
+    evidence_assessment_id: Any = None,
     evidence_assessment_hash: str | None = None,
     scoring_run_id: Any = None,
 ) -> str:
     """Deterministic identity for a REGATE decision (idempotent for identical inputs+method)."""
     validate_gate_method_version(method_version)
-    return canonical_json_hash(
-        {
-            "comparison_hash": comparison_hash,
-            "policy_hash": policy_hash,
-            "status": status,
-            "rule_results": rule_results,
-            "reasons": reasons,
-            "method_version": method_version,
-            "supersedes_decision_id": str(supersedes_decision_id)
-            if supersedes_decision_id
-            else None,
-            "evidence_assessment_hash": evidence_assessment_hash,
-            "scoring_run_id": str(scoring_run_id) if scoring_run_id else None,
-        }
-    )
+    payload = {
+        "comparison_hash": comparison_hash,
+        "policy_hash": policy_hash,
+        "status": status,
+        "rule_results": rule_results,
+        "reasons": reasons,
+        "method_version": method_version,
+        "supersedes_decision_id": str(supersedes_decision_id)
+        if supersedes_decision_id
+        else None,
+        "evidence_assessment_hash": evidence_assessment_hash,
+        "scoring_run_id": str(scoring_run_id) if scoring_run_id else None,
+    }
+    if method_version == RELEASE_GATE_METHOD_VERSION:
+        payload["evidence_assessment_id"] = (
+            str(evidence_assessment_id) if evidence_assessment_id else None
+        )
+    return canonical_json_hash(payload)
 
 
 def _verify_decision_hash(decision: Any) -> None:
     """Verify a gate decision's integrity hash, tolerating the FIX-14 transitional shape.
 
-    Three persisted shapes exist:
+    Persisted shapes include:
     - NULL method_version  -> legacy formula (no method_version in hash);
     - ``release_gate_v2`` written before FIX-20 (method_version stored but hashed with the
       legacy formula) -> accept only if the legacy formula matches (transitional);
     - ``release_gate_v2`` current -> hash includes method_version.
+    - ``release_gate_v3`` -> lineage identity includes evidence and scoring identities.
     Unknown versions are rejected. A non-matching hash is never masked beyond the single
     known transitional case, so real corruption still fails.
     """
@@ -144,6 +165,26 @@ def _verify_decision_hash(decision: Any) -> None:
             409,
         )
     supersedes_id = getattr(decision, "supersedes_decision_id", None)
+    if method_version == RELEASE_GATE_METHOD_VERSION:
+        expected_current = regate_decision_identity(
+            comparison_hash=decision.comparison_hash,
+            policy_hash=decision.policy_hash,
+            status=decision.status,
+            rule_results=decision.rule_results,
+            reasons=decision.reasons,
+            method_version=method_version,
+            supersedes_decision_id=supersedes_id,
+            evidence_assessment_id=getattr(decision, "evidence_assessment_id", None),
+            evidence_assessment_hash=getattr(decision, "evidence_assessment_hash", None),
+            scoring_run_id=getattr(decision, "scoring_run_id", None),
+        )
+        if expected_current == decision.decision_hash:
+            return
+        raise AgentHubError(
+            "RELEASE_GATE_DECISION_INTEGRITY_ERROR",
+            "The release gate decision integrity check failed.",
+            409,
+        )
     if supersedes_id is not None:
         expected_regate = regate_decision_identity(
             comparison_hash=decision.comparison_hash,
@@ -173,7 +214,7 @@ def _verify_decision_hash(decision: Any) -> None:
     )
     if current == decision.decision_hash:
         return
-    if method_version == RELEASE_GATE_METHOD_VERSION:
+    if method_version == _TRANSITIONAL_GATE_METHOD_VERSION:
         # Pre-FIX-20 rows stored the version but were hashed with the legacy formula.
         transitional = _decision_hash_payload(
             comparison_hash=decision.comparison_hash,
@@ -288,6 +329,7 @@ class EvaluationReleaseGateService:
         comparison_id: UUID,
         policy_id: UUID,
         metrics_override: Mapping[str, Any] | None = None,
+        statistics_override: Mapping[str, Any] | None = None,
         supersedes_decision_id: UUID | None = None,
         evidence_assessment_id: UUID | None = None,
         evidence_assessment_hash: str | None = None,
@@ -295,6 +337,7 @@ class EvaluationReleaseGateService:
         method_version: str = RELEASE_GATE_METHOD_VERSION,
         defer_commit: bool = False,
     ) -> EvaluationReleaseGateDecision:
+        validate_current_gate_method_version(method_version)
         self._require_mutation(context)
         workspace_id = self._workspace_id(context)
         run = await session.scalar(
@@ -341,11 +384,26 @@ class EvaluationReleaseGateService:
             rule_names & {"MIN_PASS_HAT_K", "MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}
         )
         if needs_statistics:
-            # Statistics (pass^k / paired CI / non-inferiority) are scoring-version
-            # dependent. A REGATE that supplies a new ScoringRun has not rebuilt them,
-            # so reusing the old comparison statistics would mix old and new scores.
-            if scoring_run_id is not None:
-                statistics = None
+            if statistics_override is not None:
+                statistics = statistics_override
+            elif scoring_run_id is not None:
+                from packages.evaluation.history.models import EvaluationScoringRun
+
+                loaded_scoring = await session.scalar(
+                    select(EvaluationScoringRun).where(
+                        EvaluationScoringRun.workspace_id == workspace_id,
+                        EvaluationScoringRun.id == scoring_run_id,
+                        EvaluationScoringRun.source_experiment_run_id == run_id,
+                    )
+                )
+                if loaded_scoring is not None and loaded_scoring.state == "COMPLETED":
+                    statistics = await self._scoring_snapshot_statistics(
+                        session,
+                        workspace_id=workspace_id,
+                        run=run,
+                        comparison=comparison,
+                        scoring_run=loaded_scoring,
+                    )
             else:
                 try:
                     from packages.evaluation.statistics_service import (
@@ -435,27 +493,18 @@ class EvaluationReleaseGateService:
         ):
             evidence_assessment_id = UUID(assessment_payload["assessment_id"])
             evidence_assessment_hash = assessment_payload["assessment_hash"]
-        if supersedes_decision_id is not None or method_version != RELEASE_GATE_METHOD_VERSION:
-            decision_hash = regate_decision_identity(
-                comparison_hash=comparison.comparison_hash,
-                policy_hash=policy.policy_hash,
-                status=status,
-                rule_results=rule_results,
-                reasons=reasons,
-                method_version=method_version,
-                supersedes_decision_id=supersedes_decision_id,
-                evidence_assessment_hash=evidence_assessment_hash,
-                scoring_run_id=scoring_run_id,
-            )
-        else:
-            decision_hash = _decision_hash_payload(
-                comparison_hash=comparison.comparison_hash,
-                policy_hash=policy.policy_hash,
-                status=status,
-                rule_results=rule_results,
-                reasons=reasons,
-                method_version=RELEASE_GATE_METHOD_VERSION,
-            )
+        decision_hash = regate_decision_identity(
+            comparison_hash=comparison.comparison_hash,
+            policy_hash=policy.policy_hash,
+            status=status,
+            rule_results=rule_results,
+            reasons=reasons,
+            method_version=method_version,
+            supersedes_decision_id=supersedes_decision_id,
+            evidence_assessment_id=evidence_assessment_id,
+            evidence_assessment_hash=evidence_assessment_hash,
+            scoring_run_id=scoring_run_id,
+        )
         decision = EvaluationReleaseGateDecision(
             workspace_id=workspace_id,
             comparison_id=comparison_id,
@@ -536,7 +585,7 @@ class EvaluationReleaseGateService:
         method_version: str = RELEASE_GATE_METHOD_VERSION,
     ) -> EvaluationReleaseGateDecision:
         """Create a NEW decision for a fixed comparison under a new gate method/policy."""
-        validate_gate_method_version(method_version)
+        validate_current_gate_method_version(method_version)
         self._require_mutation(context)
         workspace_id = self._workspace_id(context)
         prior = await session.scalar(
@@ -591,6 +640,7 @@ class EvaluationReleaseGateService:
                 "The comparison does not belong to this experiment run.",
                 404,
             )
+        loaded_assessment = None
         if evidence_assessment_id is not None:
             from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 
@@ -623,6 +673,13 @@ class EvaluationReleaseGateService:
                     409,
                 )
             evidence_assessment_hash = loaded_assessment.assessment_hash
+        if loaded_scoring is not None and loaded_assessment is not None:
+            if loaded_scoring.evidence_snapshot_hash != loaded_assessment.facts_hash:
+                raise AgentHubError(
+                    "EVALUATION_REGATE_EVIDENCE_SNAPSHOT_MISMATCH",
+                    "The scoring run and evidence assessment do not bind the same facts.",
+                    409,
+                )
         existing = await session.scalar(
             select(EvaluationReleaseGateDecision).where(
                 EvaluationReleaseGateDecision.workspace_id == workspace_id,
@@ -649,11 +706,20 @@ class EvaluationReleaseGateService:
         # No existing decision: build the complete REGATE decision from the NEW scoring
         # snapshot in one transaction. Never create-then-mutate.
         metrics_override: dict[str, Any] | None = None
+        scoring_statistics: dict[str, Any] | None = None
         if loaded_scoring is not None:
-            snapshot = loaded_scoring.metrics_snapshot or {}
-            per_variant = snapshot.get("per_variant") or {}
-            baseline = per_variant.get(str(comparison.baseline_variant_id)) or {}
-            candidate = per_variant.get(str(comparison.candidate_variant_id)) or {}
+            run = await session.scalar(
+                select(EvaluationExperimentRun).where(
+                    EvaluationExperimentRun.workspace_id == workspace_id,
+                    EvaluationExperimentRun.id == run_id,
+                )
+            )
+            if run is None:
+                raise AgentHubError(
+                    "EVALUATION_EXPERIMENT_RUN_NOT_FOUND",
+                    "The experiment run was not found.",
+                    404,
+                )
             # Only execution-only frozen metrics may be reused from the old comparison.
             # Any scoring-version-dependent metric that this ScoringRun did not recompute
             # is intentionally omitted so the rule becomes INCONCLUSIVE instead of mixing
@@ -672,56 +738,14 @@ class EvaluationReleaseGateService:
                 for name, value in (comparison.metrics or {}).items()
                 if name in execution_frozen
             }
-            if (
-                baseline.get("task_success_rate") is not None
-                and candidate.get("task_success_rate") is not None
-            ):
-                scored_metric = {
-                    "status": "COMPLETE",
-                    "direction": "HIGHER_IS_BETTER",
-                    "baseline": {
-                        "status": "AVAILABLE",
-                        "value": float(baseline["task_success_rate"]),
-                    },
-                    "candidate": {
-                        "status": "AVAILABLE",
-                        "value": float(candidate["task_success_rate"]),
-                    },
-                }
-                metrics_override["task_success"] = scored_metric
-                metrics_override["profile_task_success_rate"] = scored_metric
-            if (
-                baseline.get("profile_quality_score_mean") is not None
-                and candidate.get("profile_quality_score_mean") is not None
-            ):
-                metrics_override["profile_quality_score_mean"] = {
-                    "status": "COMPLETE",
-                    "direction": "HIGHER_IS_BETTER",
-                    "baseline": {
-                        "status": "AVAILABLE",
-                        "value": float(baseline["profile_quality_score_mean"]),
-                    },
-                    "candidate": {
-                        "status": "AVAILABLE",
-                        "value": float(candidate["profile_quality_score_mean"]),
-                    },
-                }
-            if (
-                baseline.get("safety_fail_count") is not None
-                and candidate.get("safety_fail_count") is not None
-            ):
-                metrics_override["safety_fail_count"] = {
-                    "status": "COMPLETE",
-                    "direction": "LOWER_IS_BETTER",
-                    "baseline": {
-                        "status": "AVAILABLE",
-                        "value": float(baseline["safety_fail_count"]),
-                    },
-                    "candidate": {
-                        "status": "AVAILABLE",
-                        "value": float(candidate["safety_fail_count"]),
-                    },
-                }
+            scoring_statistics = await self._scoring_snapshot_statistics(
+                session,
+                workspace_id=workspace_id,
+                run=run,
+                comparison=comparison,
+                scoring_run=loaded_scoring,
+            )
+            metrics_override.update(scoring_statistics["metrics"])
         decision = await self.create_decision(
             session,
             context=context,
@@ -729,6 +753,7 @@ class EvaluationReleaseGateService:
             comparison_id=comparison_id,
             policy_id=policy_id,
             metrics_override=metrics_override,
+            statistics_override=scoring_statistics,
             supersedes_decision_id=supersedes_decision_id,
             evidence_assessment_id=evidence_assessment_id,
             evidence_assessment_hash=evidence_assessment_hash,
@@ -738,6 +763,73 @@ class EvaluationReleaseGateService:
         )
         await session.commit()
         return decision
+
+    async def _scoring_snapshot_statistics(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        run: EvaluationExperimentRun,
+        comparison: EvaluationExperimentComparison,
+        scoring_run: Any,
+    ) -> dict[str, Any]:
+        from packages.evaluation.statistics_service import scoring_snapshot_statistics
+
+        dataset_items = list(
+            await session.scalars(
+                select(EvaluationDatasetItem)
+                .where(
+                    EvaluationDatasetItem.workspace_id == workspace_id,
+                    EvaluationDatasetItem.dataset_version_id == run.dataset_version_id,
+                    EvaluationDatasetItem.split == run.split,
+                )
+                .order_by(EvaluationDatasetItem.ordinal, EvaluationDatasetItem.id)
+            )
+        )
+        variant_ids = (
+            comparison.baseline_variant_id,
+            comparison.candidate_variant_id,
+        )
+        case_rows = list(
+            await session.scalars(
+                select(EvaluationExperimentCaseResult).where(
+                    EvaluationExperimentCaseResult.workspace_id == workspace_id,
+                    EvaluationExperimentCaseResult.experiment_run_id == run.id,
+                    EvaluationExperimentCaseResult.experiment_variant_id.in_(variant_ids),
+                )
+            )
+        )
+        case_results_by_identity = {
+            (
+                case.dataset_item_id,
+                case.experiment_variant_id,
+                case.repetition_index,
+            ): case
+            for case in case_rows
+        }
+        planned_trials = []
+        for item in dataset_items:
+            for variant_id in variant_ids:
+                for repetition_index in range(run.repetitions):
+                    case = case_results_by_identity.get(
+                        (item.id, variant_id, repetition_index)
+                    )
+                    planned_trials.append(
+                        {
+                            "case_result_id": str(case.id) if case is not None else None,
+                            "dataset_item_id": str(item.id),
+                            "case_key": item.case_key,
+                            "variant_id": str(variant_id),
+                            "repetition_index": repetition_index,
+                        }
+                    )
+        return scoring_snapshot_statistics(
+            scoring_run.metrics_snapshot or {},
+            planned_trials,
+            baseline_variant_id=comparison.baseline_variant_id,
+            candidate_variant_id=comparison.candidate_variant_id,
+            repetitions=run.repetitions,
+        )
 
     async def get_decision(
         self,
@@ -1069,6 +1161,14 @@ class EvaluationReleaseGateService:
                 "reason": "statistics_unavailable",
             }
         paired = statistics.get("paired")
+        if isinstance(paired, Mapping) and paired.get("invalid_reason"):
+            return {
+                "metric": rule["metric"],
+                "rule": rule["rule"],
+                "status": "INCONCLUSIVE",
+                "reason": paired["invalid_reason"],
+                "trial_integrity": paired.get("trial_integrity"),
+            }
         if isinstance(paired, Mapping) and paired.get("missing_repetitions"):
             return {
                 "metric": rule["metric"],
@@ -1239,12 +1339,31 @@ class EvaluationReleaseGateService:
             and baseline.get("value") is not None
             and candidate.get("value") is not None
         )
-        if (
+        threshold_eligible = (
+            value_rule
+            and values_available
+            and metric.get("threshold_eligible", True) is not False
+        )
+        if metric.get("candidate_value_is_lower_bound") and rule["rule"] != "NO_REGRESSION":
+            return {
+                "metric": rule["metric"],
+                "rule": rule["rule"],
+                "status": "INCONCLUSIVE",
+                "reason": "candidate_safety_value_is_lower_bound",
+            }
+        if value_rule and not threshold_eligible:
+            return {
+                "metric": rule["metric"],
+                "rule": rule["rule"],
+                "status": "INCONCLUSIVE",
+                "reason": metric.get("reason") or "threshold_metric_not_provable",
+            }
+        if not value_rule and (
             metric.get("status") not in {None, "COMPLETE"}
             or baseline.get("status") != "AVAILABLE"
             or candidate.get("status") != "AVAILABLE"
             or metric.get("reason") in {"currency_mismatch", "evaluator_version_mismatch"}
-        ) and not (value_rule and values_available):
+        ):
             return {
                 "metric": rule["metric"],
                 "rule": rule["rule"],

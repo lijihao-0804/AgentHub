@@ -10,10 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-VERIFIER_VERSION = "evidence-verifier-v1"
+VERIFIER_VERSION = "evidence-verifier-v2"
 _REAL_INFERENCE = {"REAL_REMOTE", "REAL_LOCAL"}
 _SUCCESS_STATUSES = {"SUCCEEDED", "COMPLETED", "RECORDED", "OK", "VERIFIED"}
 _FAILURE_STATUSES = {"FAILED", "ERROR", "DENIED", "CANCELLED", "CANCELED"}
+_UNKNOWN_STATUSES = {"UNKNOWN", "UNKNOWN_OUTCOME", "INCONCLUSIVE"}
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,8 @@ def _execution_status(facts: list[EvidenceFact]) -> str:
             terminal = "SUCCEEDED"
         elif status in _FAILURE_STATUSES:
             terminal = "FAILED"
+        elif status in _UNKNOWN_STATUSES:
+            terminal = "UNKNOWN"
     return terminal or "UNKNOWN"
 
 
@@ -111,6 +114,8 @@ def assess(facts: list[EvidenceFact], *, planned: int | None = None) -> Assessme
         integrity, missing, conflict = "INCOMPLETE", "model_attempt_missing", None
     elif execution_status == "FAILED":
         integrity, missing, conflict = "INCOMPLETE", "model_attempt_failed", None
+    elif execution_status != "SUCCEEDED":
+        integrity, missing, conflict = "INCOMPLETE", "model_attempt_status_unknown", None
     elif agent_inference in {"NONE", "UNKNOWN"}:
         integrity, missing, conflict = "INCOMPLETE", "agent_inference_unknown", None
     else:

@@ -82,28 +82,82 @@ class EvaluationMetricsService:
         output = service._metrics_output(run_id, rows)
         metric_records = service._metric_records(workspace_id, run_id, output)
         if run.profile_version_id is not None:
+            from packages.evaluation.reproducibility import experiment_spec_hash
+            from packages.evaluation.scoring.identity import verify_profile_identity
             from packages.evaluation.scoring.models import EvaluationProfileVersion
 
+            if (
+                experiment_spec_hash(experiment.spec_json) != experiment.spec_hash
+                or experiment.spec_hash != run.experiment_spec_hash
+            ):
+                raise AgentHubError(
+                    "EVALUATION_EXPERIMENT_INTEGRITY_ERROR",
+                    "The experiment specification does not match the frozen run.",
+                    409,
+                )
             profile_version = await session.scalar(
                 select(EvaluationProfileVersion).where(
                     EvaluationProfileVersion.workspace_id == workspace_id,
                     EvaluationProfileVersion.id == run.profile_version_id,
                 )
             )
-            if profile_version is not None:
-                metric_records.extend(
-                    service._profile_metric_records(workspace_id, run_id, rows, profile_version)
+            if profile_version is None:
+                raise AgentHubError(
+                    "EVALUATION_PROFILE_INTEGRITY_ERROR",
+                    "The formal run's evaluation profile is missing.",
+                    409,
                 )
-                metric_records.extend(
-                    service._profile_variant_metric_records(
-                        workspace_id, run_id, rows, profile_version
-                    )
+            profile_identity = verify_profile_identity(profile_version, require_published=True)
+            runtime = experiment.spec_json.get("runtime")
+            frozen_profile = runtime.get("profile") if isinstance(runtime, Mapping) else None
+            if (
+                not isinstance(frozen_profile, Mapping)
+                or frozen_profile.get("version_id") != str(run.profile_version_id)
+                or frozen_profile.get("profile_hash") != profile_identity.profile_hash
+            ):
+                raise AgentHubError(
+                    "EVALUATION_PROFILE_INTEGRITY_ERROR",
+                    "The live profile does not match the formal run's frozen profile identity.",
+                    409,
                 )
+            metric_records.extend(
+                service._profile_metric_records(
+                    workspace_id,
+                    run_id,
+                    rows,
+                    profile_version,
+                    profile_identity,
+                )
+            )
+            metric_records.extend(
+                service._profile_variant_metric_records(
+                    workspace_id,
+                    run_id,
+                    rows,
+                    profile_version,
+                    profile_identity,
+                )
+            )
         metric_records.extend(service._approval_metric_records(workspace_id, run_id, rows))
         metric_records.extend(service._retrieval_component_records(workspace_id, run_id, rows))
         for record in metric_records:
             session.add(record)
         await session.flush()
+        persisted_metric_records = list(
+            await session.scalars(
+                select(EvaluationMetricResult)
+                .where(
+                    EvaluationMetricResult.workspace_id == workspace_id,
+                    EvaluationMetricResult.experiment_run_id == run_id,
+                )
+                .order_by(
+                    EvaluationMetricResult.dimension,
+                    EvaluationMetricResult.category,
+                    EvaluationMetricResult.metric_name,
+                )
+                .execution_options(populate_existing=True)
+            )
+        )
 
         snapshot = EvaluationMetricSnapshot(
             workspace_id=workspace_id,
@@ -111,7 +165,7 @@ class EvaluationMetricsService:
             evaluator_manifest=experiment.evaluator_manifest,
             evaluator_manifest_hash=canonical_json_hash(experiment.evaluator_manifest),
             case_result_set_hash=self._case_result_set_hash(rows),
-            metrics_hash=self._metric_rows_hash(metric_records),
+            metrics_hash=self._metric_rows_hash(persisted_metric_records),
             created_by=self._user_id(context),
         )
         session.add(snapshot)
@@ -129,7 +183,10 @@ class EvaluationMetricsService:
             if existing is None:
                 raise
             return await self._read_snapshot(session, existing)
-        return self._payload(snapshot, output)
+        return self._payload(
+            snapshot,
+            _output_from_metric_rows(run_id, persisted_metric_records),
+        )
 
     async def get_persisted_metrics(
         self,
@@ -1325,16 +1382,17 @@ class EvaluationMetricsService:
         return records
 
     def _profile_metric_records(
-        self, workspace_id: UUID, run_id: UUID, rows, profile_version
+        self,
+        workspace_id: UUID,
+        run_id: UUID,
+        rows,
+        profile_version,
+        profile_identity,
     ) -> list[EvaluationMetricResult]:
         """D03: persist profile-driven scoring alongside legacy metric records (versioned)."""
         from packages.evaluation.scoring.case_profile import evaluate_profile_case
 
-        config = {
-            "scorers": profile_version.scorers,
-            "quality_weights": profile_version.quality_weights,
-            "quality_threshold": profile_version.quality_threshold,
-        }
+        config = profile_identity.config
         results = [
             evaluate_profile_case(item, case.observation, config) for case, item, _variant in rows
         ]
@@ -1373,6 +1431,18 @@ class EvaluationMetricsService:
                 details={
                     "profile_version_id": str(profile_version.id),
                     "profile_hash": profile_version.profile_hash,
+                    "profile_hash_schema_version": profile_identity.hash_schema_version,
+                    "evidence_requirements_hash": profile_identity.evidence_requirements_hash,
+                    "scorers": [
+                        {
+                            "scorer_id": scorer.id,
+                            "type": scorer.type,
+                            "version": scorer.version,
+                            "implementation": scorer.implementation,
+                            "config_hash": scorer.config_hash,
+                        }
+                        for scorer in profile_identity.scorers
+                    ],
                     "case_count": count,
                 },
             )
@@ -1469,16 +1539,17 @@ class EvaluationMetricsService:
         return records
 
     def _profile_variant_metric_records(
-        self, workspace_id: UUID, run_id: UUID, rows, profile_version
+        self,
+        workspace_id: UUID,
+        run_id: UUID,
+        rows,
+        profile_version,
+        profile_identity,
     ) -> list[EvaluationMetricResult]:
         """Per-variant profile metrics so Comparison/Gate can consume them by metric name."""
         from packages.evaluation.scoring.case_profile import evaluate_profile_case
 
-        config = {
-            "scorers": profile_version.scorers,
-            "quality_weights": profile_version.quality_weights,
-            "quality_threshold": profile_version.quality_threshold,
-        }
+        config = profile_identity.config
         by_variant: dict[UUID, list] = {}
         for case, item, variant in rows:
             by_variant.setdefault(variant.id, []).append(
@@ -1523,6 +1594,18 @@ class EvaluationMetricsService:
                     details={
                         "profile_version_id": str(profile_version.id),
                         "profile_hash": profile_version.profile_hash,
+                        "profile_hash_schema_version": profile_identity.hash_schema_version,
+                        "evidence_requirements_hash": profile_identity.evidence_requirements_hash,
+                        "scorers": [
+                            {
+                                "scorer_id": scorer.id,
+                                "type": scorer.type,
+                                "version": scorer.version,
+                                "implementation": scorer.implementation,
+                                "config_hash": scorer.config_hash,
+                            }
+                            for scorer in profile_identity.scorers
+                        ],
                         "case_count": _count,
                     },
                 )

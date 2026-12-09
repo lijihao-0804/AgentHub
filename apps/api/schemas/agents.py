@@ -32,6 +32,7 @@ class AgentReleaseActivateRequest(AgentReleaseTransitionRequest):
     candidate_version_id: UUID
     run_id: UUID
     comparison_id: UUID
+    decision_id: UUID
 
 
 class AgentReleaseTransitionResponse(BaseModel):

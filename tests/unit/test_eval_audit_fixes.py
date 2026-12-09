@@ -251,7 +251,7 @@ from packages.evaluation.release_gate import RELEASE_GATE_METHOD_VERSION  # noqa
 
 
 def test_fix14_release_gate_method_version() -> None:
-    assert RELEASE_GATE_METHOD_VERSION == "release_gate_v2"
+    assert RELEASE_GATE_METHOD_VERSION == "release_gate_v3"
     assert "method_version" in EvaluationReleaseGateDecision.__table__.columns
 
 
@@ -305,7 +305,7 @@ def test_fix14_decision_hash_binds_method_version() -> None:
     base = dict(
         comparison_hash="c", policy_hash="p", status="PASS", rule_results=[], reasons=[]
     )
-    h_v2 = _decision_hash_payload(**base, method_version=RELEASE_GATE_METHOD_VERSION)
+    h_v2 = _decision_hash_payload(**base, method_version="release_gate_v2")
     h_legacy = _decision_hash_payload(**base, method_version=None)
     h_tampered = _decision_hash_payload(**base, method_version="release_gate_v999")
     assert h_v2 != h_legacy

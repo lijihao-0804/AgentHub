@@ -2,7 +2,7 @@
 
 Validates deterministic evaluator outputs (full MetricValue: status/value/sample_count/
 numerator/denominator/reason/evaluator_version), the frozen evaluator manifest hash, and
-experiment artifact integrity (release-gate 3 hash shapes, snapshot/comparison body hashes).
+experiment artifact integrity (release-gate hash shapes, snapshot/comparison body hashes).
 """
 
 from __future__ import annotations
@@ -58,30 +58,18 @@ def test_evaluator_manifest_golden() -> None:
     assert canonical_json_hash(manifest) == data["manifest_hash"]
 
 
-def test_release_gate_three_hash_shapes() -> None:
+def test_release_gate_hash_shapes() -> None:
     data = _load(GOLD / "experiment_artifacts" / "release_gate.json")
     base = data["base"]
     shapes = data["shapes"]
     legacy_hash = rg._decision_hash_payload(**base, method_version=None)
-    current_hash = rg._decision_hash_payload(
-        **base, method_version=rg.RELEASE_GATE_METHOD_VERSION
-    )
-    # legacy NULL and pre-FIX-20 transitional v2 both use the legacy formula; current v2
-    # binds method_version into the hash.
+    v2_hash = rg._decision_hash_payload(**base, method_version="release_gate_v2")
+    assert shapes["current_v3"]["method_version"] == rg.RELEASE_GATE_METHOD_VERSION
     assert shapes["legacy_null"]["decision_hash"] == legacy_hash
     assert shapes["transitional_v2"]["decision_hash"] == legacy_hash
-    assert shapes["current_v2"]["decision_hash"] == current_hash
+    assert shapes["current_v2"]["decision_hash"] == v2_hash
     for shape in shapes.values():
-        decision = SimpleNamespace(
-            comparison_hash=base["comparison_hash"],
-            policy_hash=base["policy_hash"],
-            status=base["status"],
-            rule_results=base["rule_results"],
-            reasons=base["reasons"],
-            method_version=shape["method_version"],
-            decision_hash=shape["decision_hash"],
-        )
-        rg._verify_decision_hash(decision)  # all three shapes verify
+        rg._verify_decision_hash(SimpleNamespace(**base, **shape))
 
 
 @pytest.mark.parametrize("name", ["metric_snapshot", "comparison"])

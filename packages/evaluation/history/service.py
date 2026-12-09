@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.history.models import EvaluationScoringRun
 
@@ -15,6 +17,40 @@ from packages.evaluation.history.models import EvaluationScoringRun
 class ScoringRunService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def _profile_version(self, *, workspace_id: UUID, profile_id: UUID):
+        from packages.evaluation.scoring.models import EvaluationProfileVersion
+
+        profile = await self._session.scalar(
+            select(EvaluationProfileVersion).where(
+                EvaluationProfileVersion.workspace_id == workspace_id,
+                EvaluationProfileVersion.id == profile_id,
+            )
+        )
+        if profile is None:
+            raise AgentHubError(
+                "EVALUATION_PROFILE_VERSION_NOT_FOUND",
+                "The evaluation profile version was not found.",
+                404,
+            )
+        return profile
+
+    async def _frozen_profile(
+        self, *, workspace_id: UUID, profile_id: UUID, expected_hash: str | None
+    ):
+        from packages.evaluation.scoring.identity import verify_profile_identity
+
+        profile = await self._profile_version(
+            workspace_id=workspace_id,
+            profile_id=profile_id,
+        )
+        if expected_hash and profile.profile_hash != expected_hash:
+            raise AgentHubError(
+                "EVALUATION_RESCORE_PROFILE_CHANGED",
+                "The bound evaluation profile hash changed since the re-score was queued.",
+                409,
+            )
+        return profile, verify_profile_identity(profile, require_published=True)
 
     async def create_rescore(
         self,
@@ -33,6 +69,30 @@ class ScoringRunService:
                 "The saved evidence required to re-score is not available.",
                 409,
             )
+
+        frozen_profile = None
+        if profile_version_id is not None:
+            frozen_profile = await self._frozen_profile(
+                workspace_id=workspace_id,
+                profile_id=profile_version_id,
+                expected_hash=profile_hash or None,
+            )
+        else:
+            from packages.evaluation.models import EvaluationExperimentRun
+
+            source = await self._session.scalar(
+                select(EvaluationExperimentRun).where(
+                    EvaluationExperimentRun.workspace_id == workspace_id,
+                    EvaluationExperimentRun.id == source_experiment_run_id,
+                )
+            )
+            if source is not None and source.profile_version_id is not None:
+                frozen_profile = await self._frozen_profile(
+                    workspace_id=workspace_id,
+                    profile_id=source.profile_version_id,
+                    expected_hash=None,
+                )
+
         previous = await self._session.scalar(
             select(EvaluationScoringRun)
             .where(
@@ -48,8 +108,8 @@ class ScoringRunService:
             source_experiment_run_id=source_experiment_run_id,
             revision=revision,
             state="PENDING",
-            profile_version_id=profile_version_id,
-            profile_hash=profile_hash,
+            profile_version_id=frozen_profile[0].id if frozen_profile else None,
+            profile_hash=frozen_profile[1].profile_hash if frozen_profile else "",
             evidence_snapshot_hash=evidence_snapshot_hash,
             method_version=method_version,
             supersedes_scoring_run_id=previous.id if previous else None,
@@ -62,26 +122,25 @@ class ScoringRunService:
     async def execute_rescore(
         self, *, workspace_id: UUID, scoring_run_id: UUID
     ) -> EvaluationScoringRun:
-        """Actually re-score a run from persisted case results; verify the evidence snapshot.
+        """Re-score persisted cases against the exact frozen profile identity."""
 
-        Idempotent: a COMPLETED scoring run is returned unchanged.
-        """
-        from sqlalchemy import select as sa_select
-
-        from packages.core.canonical.json_hash import canonical_json_hash
-        from packages.core.errors.exceptions import AgentHubError
         from packages.evaluation.evidence.models import EvaluationEvidenceRecord
         from packages.evaluation.models import (
             EvaluationDatasetItem,
             EvaluationExperimentCaseResult,
             EvaluationExperimentRun,
+            EvaluationExperimentVariant,
         )
         from packages.evaluation.scoring.case_profile import evaluate_profile_case
-        from packages.evaluation.scoring.models import EvaluationProfileVersion
+        from packages.evaluation.scoring.contracts import (
+            SCORING_SNAPSHOT_SCHEMA_VERSION,
+            trial_result_projection,
+            trial_snapshot_projection,
+        )
         from packages.evaluation.scoring.profile_scoring import score_legacy_case
 
         scoring_run = await self._session.scalar(
-            sa_select(EvaluationScoringRun).where(
+            select(EvaluationScoringRun).where(
                 EvaluationScoringRun.workspace_id == workspace_id,
                 EvaluationScoringRun.id == scoring_run_id,
             )
@@ -93,7 +152,7 @@ class ScoringRunService:
         if scoring_run.state == "COMPLETED":
             return scoring_run
         source = await self._session.scalar(
-            sa_select(EvaluationExperimentRun).where(
+            select(EvaluationExperimentRun).where(
                 EvaluationExperimentRun.workspace_id == workspace_id,
                 EvaluationExperimentRun.id == scoring_run.source_experiment_run_id,
             )
@@ -102,10 +161,31 @@ class ScoringRunService:
             raise AgentHubError(
                 "EVALUATION_SOURCE_RUN_NOT_FOUND", "The source experiment run was not found.", 404
             )
-        # Verify saved evidence has not drifted since the re-score was queued.
+
+        profile_version = None
+        profile_identity = None
+        if scoring_run.profile_version_id is not None:
+            if not scoring_run.profile_hash:
+                raise AgentHubError(
+                    "EVALUATION_SCORING_PROFILE_NOT_FROZEN",
+                    "The scoring run has no frozen profile hash and cannot be executed.",
+                    409,
+                )
+            profile_version, profile_identity = await self._frozen_profile(
+                workspace_id=workspace_id,
+                profile_id=scoring_run.profile_version_id,
+                expected_hash=scoring_run.profile_hash,
+            )
+        elif source.profile_version_id is not None:
+            raise AgentHubError(
+                "EVALUATION_SCORING_PROFILE_IDENTITY_MISSING",
+                "Create a new scoring run to bind the source run's published profile.",
+                409,
+            )
+
         evidence_rows = list(
             await self._session.scalars(
-                sa_select(EvaluationEvidenceRecord).where(
+                select(EvaluationEvidenceRecord).where(
                     EvaluationEvidenceRecord.workspace_id == workspace_id,
                     EvaluationEvidenceRecord.experiment_run_id == source.id,
                 )
@@ -114,8 +194,8 @@ class ScoringRunService:
         evidence_hash = canonical_json_hash(
             sorted(
                 (
-                    {"id": str(r.id), "kind": r.kind, "payload_hash": r.payload_hash}
-                    for r in evidence_rows
+                    {"id": str(row.id), "kind": row.kind, "payload_hash": row.payload_hash}
+                    for row in evidence_rows
                 ),
                 key=lambda entry: entry["id"],
             )
@@ -126,29 +206,11 @@ class ScoringRunService:
                 "Saved evidence changed since the re-score was queued.",
                 409,
             )
-        profile_version = None
-        profile_id = scoring_run.profile_version_id or getattr(source, "profile_version_id", None)
-        if profile_id is not None:
-            profile_version = await self._session.scalar(
-                sa_select(EvaluationProfileVersion).where(
-                    EvaluationProfileVersion.workspace_id == workspace_id,
-                    EvaluationProfileVersion.id == profile_id,
-                )
-            )
-            if (
-                profile_version is not None
-                and scoring_run.profile_hash
-                and profile_version.profile_hash != scoring_run.profile_hash
-            ):
-                raise AgentHubError(
-                    "EVALUATION_RESCORE_PROFILE_CHANGED",
-                    "The bound evaluation profile hash changed since the re-score was queued.",
-                    409,
-                )
+
         rows = list(
             (
                 await self._session.execute(
-                    sa_select(EvaluationExperimentCaseResult, EvaluationDatasetItem)
+                    select(EvaluationExperimentCaseResult, EvaluationDatasetItem)
                     .join(
                         EvaluationDatasetItem,
                         (
@@ -164,14 +226,55 @@ class ScoringRunService:
                         EvaluationExperimentCaseResult.workspace_id == workspace_id,
                         EvaluationExperimentCaseResult.experiment_run_id == source.id,
                     )
+                    .order_by(
+                        EvaluationExperimentCaseResult.experiment_variant_id,
+                        EvaluationExperimentCaseResult.dataset_item_id,
+                        EvaluationExperimentCaseResult.repetition_index,
+                    )
                 )
             ).all()
         )
+        planned_item_count = int(
+            await self._session.scalar(
+                select(func.count(EvaluationDatasetItem.id)).where(
+                    EvaluationDatasetItem.workspace_id == workspace_id,
+                    EvaluationDatasetItem.dataset_version_id == source.dataset_version_id,
+                    EvaluationDatasetItem.split == source.split,
+                )
+            )
+            or 0
+        )
+        variant_ids = list(
+            await self._session.scalars(
+                select(EvaluationExperimentVariant.id)
+                .where(
+                    EvaluationExperimentVariant.workspace_id == workspace_id,
+                    EvaluationExperimentVariant.experiment_id == source.experiment_id,
+                )
+                .order_by(EvaluationExperimentVariant.ordinal)
+            )
+        )
+        planned_trial_count = planned_item_count * len(variant_ids) * source.repetitions
+        planned_variant_count = planned_item_count * source.repetitions
+
         successes = 0
+        scored_trials = 0
         execution_success = 0
-        failed_cases = 0
+        failures_by_code: Counter[str] = Counter()
         qualities: list[float] = []
-        by_variant: dict[str, dict[str, Any]] = {}
+        trials: list[dict[str, Any]] = []
+        by_variant: dict[str, dict[str, Any]] = {
+            str(variant_id): {
+                "case_count": 0,
+                "planned_case_count": planned_variant_count,
+                "scored_case_count": 0,
+                "execution_success_count": 0,
+                "success_count": 0,
+                "safety_fail_count": 0,
+                "failures_by_code": {},
+            }
+            for variant_id in variant_ids
+        }
         variant_qualities: dict[str, list[float]] = {}
         for case, item in rows:
             variant_key = str(case.experiment_variant_id)
@@ -179,27 +282,34 @@ class ScoringRunService:
                 variant_key,
                 {
                     "case_count": 0,
+                    "planned_case_count": planned_variant_count,
+                    "scored_case_count": 0,
                     "execution_success_count": 0,
                     "success_count": 0,
                     "safety_fail_count": 0,
+                    "failures_by_code": {},
                 },
             )
             variant_stat["case_count"] += 1
+            result = None
             if case.status != "SUCCEEDED":
-                failed_cases += 1
-                continue
-            execution_success += 1
-            variant_stat["execution_success_count"] += 1
-            if profile_version is not None:
-                result = evaluate_profile_case(
-                    item,
-                    case.observation,
-                    {
-                        "scorers": profile_version.scorers,
-                        "quality_weights": profile_version.quality_weights,
-                        "quality_threshold": profile_version.quality_threshold,
-                    },
-                )
+                failure_code = case.failure_code or "EXECUTION_NOT_SUCCEEDED"
+                failures_by_code[failure_code] += 1
+                variant_failures = variant_stat["failures_by_code"]
+                variant_failures[failure_code] = variant_failures.get(failure_code, 0) + 1
+            else:
+                execution_success += 1
+                variant_stat["execution_success_count"] += 1
+                if profile_identity is not None:
+                    result = evaluate_profile_case(
+                        item,
+                        case.observation,
+                        profile_identity.config,
+                    )
+                else:
+                    result = score_legacy_case(item.category, item.expected, case.observation)
+                scored_trials += 1
+                variant_stat["scored_case_count"] += 1
                 if result.task_success == "PASS":
                     successes += 1
                     variant_stat["success_count"] += 1
@@ -208,30 +318,80 @@ class ScoringRunService:
                 if result.quality_score is not None:
                     qualities.append(result.quality_score)
                     variant_qualities.setdefault(variant_key, []).append(result.quality_score)
-            else:
-                result = score_legacy_case(item.category, item.expected, case.observation)
-                if result.task_success == "PASS":
-                    successes += 1
-                    variant_stat["success_count"] += 1
+            trials.append(
+                trial_result_projection(
+                    case_result_id=str(case.id),
+                    dataset_item_id=str(item.id),
+                    variant_id=variant_key,
+                    case_key=item.case_key,
+                    category=item.category,
+                    repetition_index=case.repetition_index,
+                    execution_status=str(case.status),
+                    execution_failure_code=case.failure_code,
+                    score_result=result,
+                )
+            )
+
         count = len(rows)
         for variant_key, variant_stat in by_variant.items():
-            variant_count = variant_stat["case_count"]
+            variant_count = variant_stat["planned_case_count"]
             variant_stat["task_success_rate"] = (
                 variant_stat["success_count"] / variant_count if variant_count else None
             )
-            vq = variant_qualities.get(variant_key) or []
-            variant_stat["profile_quality_score_mean"] = (sum(vq) / len(vq)) if vq else None
+            variant_stat["score_coverage"] = (
+                variant_stat["scored_case_count"] / variant_count if variant_count else None
+            )
+            variant_quality_values = variant_qualities.get(variant_key) or []
+            variant_stat["profile_quality_score_mean"] = (
+                sum(variant_quality_values) / len(variant_quality_values)
+                if variant_quality_values
+                else None
+            )
+
         scoring_run.metrics_snapshot = {
+            "schema_version": SCORING_SNAPSHOT_SCHEMA_VERSION,
             "case_count": count,
+            "planned_trial_count": planned_trial_count,
+            "scored_trial_count": scored_trials,
+            "score_coverage": (
+                scored_trials / planned_trial_count if planned_trial_count else None
+            ),
             "task_success_count": successes,
-            "task_success_rate": (successes / count) if count else None,
+            "task_success_rate": (
+                successes / planned_trial_count if planned_trial_count else None
+            ),
             "execution_success_count": execution_success,
-            "execution_coverage": (execution_success / count) if count else None,
-            "failed_case_count": failed_cases,
+            "execution_coverage": (
+                execution_success / planned_trial_count if planned_trial_count else None
+            ),
+            "failed_trial_count": sum(failures_by_code.values()),
+            "failures_by_code": dict(sorted(failures_by_code.items())),
             "per_variant": by_variant,
             "quality_score_mean": (sum(qualities) / len(qualities)) if qualities else None,
-            "scoring_version": "profile-v1" if profile_version is not None else "legacy-v1",
-            "profile_hash": profile_version.profile_hash if profile_version is not None else None,
+            "trial_snapshot": trial_snapshot_projection(trials),
+            "scoring_version": (
+                profile_identity.hash_schema_version
+                if profile_identity is not None
+                else "legacy-v1"
+            ),
+            "profile_version_id": str(profile_version.id) if profile_version else None,
+            "profile_hash": profile_identity.profile_hash if profile_identity else None,
+            "profile_hash_schema_version": (
+                profile_identity.hash_schema_version if profile_identity else None
+            ),
+            "evidence_requirements_hash": (
+                profile_identity.evidence_requirements_hash if profile_identity else None
+            ),
+            "scorers": [
+                {
+                    "scorer_id": scorer.id,
+                    "type": scorer.type,
+                    "version": scorer.version,
+                    "implementation": scorer.implementation,
+                    "config_hash": scorer.config_hash,
+                }
+                for scorer in (profile_identity.scorers if profile_identity else ())
+            ],
             "evidence_snapshot_hash": evidence_hash,
             "method_version": scoring_run.method_version,
         }

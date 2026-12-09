@@ -42,6 +42,7 @@ type ReleaseActivation = ReleaseTransition & {
   candidate_version_id: string;
   run_id: string;
   comparison_id: string;
+  decision_id: string;
 };
 
 function agentReleasePath(input: AuthInput, agentId: string): string {

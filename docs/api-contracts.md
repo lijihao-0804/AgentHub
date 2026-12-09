@@ -261,12 +261,41 @@ Earlier exposure records count toward it.
 Changing an experiment's purpose or creating a separate experiment over that
 version draws from the same quota.
 
+`GET /experiments/{experiment_id}` returns `shared_holdout_budget` for a frozen
+HOLDOUT budget. Its `max_exposures`, `used_exposures` and `remaining_exposures`
+describe the dataset version shared by both formal uses. An experiment that
+requests a smaller limit still spends from the frozen shared budget. The field
+is `null` for DEV and for versions whose shared limit has yet to be frozen.
+
 Every accepted Run creation records one exposure in the same database transaction
 as the reservation and the Run. Repeated successful POST requests create separate
 Runs and exposures. Cancellation keeps the exposure, including when the Run was
 still queued. DEV runs create zero HOLDOUT exposures. Historical Runs and their
 exposure records remain readable. Starting another Run from a legacy experiment
 with a missing ceiling requires creating an experiment with an explicit budget.
+
+### Agent release activation
+
+`POST /api/v1/workspaces/{workspace_id}/agents/{agent_id}/release/activate`
+requires `decision_id` for the latest gate decision for the configured policy
+and the supplied run and comparison. The decision must be a current-method PASS.
+The selected PASS must bind the latest run-wide assessment from the current
+verifier. Activation checks the assessment and facts hashes, verified trial
+coverage, the evidence level and configured evidence dimensions. Historical gate
+decisions and assessments remain readable.
+
+### Scoring revisions and REGATE
+
+Scoring revisions bind a published profile and its hash, exact scorer versions
+and implementations, and the evidence facts hash. Profile hashes include the
+configured evidence requirements. Existing published profile and scoring hashes
+remain readable under their recorded contract.
+
+The current gate method is `release_gate_v3`. When supplied a scoring revision,
+REGATE derives safety failures, score coverage and paired statistics from its
+persisted trial snapshot. Required metrics with missing or inconsistent coverage
+can make a decision inconclusive. Historical aggregate-only snapshots remain
+readable. Construct a new scoring revision to obtain trial-level statistics.
 
 ## Retrieval model warm-up
 

@@ -74,3 +74,18 @@ def test_unverified_trial_keeps_run_incomplete_even_when_observed() -> None:
     assert result.dimensions["per_trial"][0]["verified"] is False
     assert result.integrity == "INCOMPLETE"
     assert result.missing_reason == "trials_not_verified"
+
+
+def test_later_unknown_model_result_cannot_reuse_an_earlier_success() -> None:
+    facts = [
+        EvidenceFact(
+            kind="MODEL_ATTEMPT",
+            actor_role="AGENT",
+            inference_origin="REAL_REMOTE",
+            status=status,
+            trial_key="trial-1",
+        )
+        for status in ("SUCCEEDED", "UNKNOWN_OUTCOME")
+    ]
+    assert assess(facts).integrity == "INCOMPLETE"
+    assert assess_trials(facts, planned_trials=1).integrity == "INCOMPLETE"

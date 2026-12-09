@@ -10,8 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.scoring.identity import verify_profile_identity
 from packages.evaluation.scoring.models import EvaluationProfile, EvaluationProfileVersion
-from packages.evaluation.scoring.registry import profile_config_hash, validate_profile_config
+from packages.evaluation.scoring.registry import (
+    profile_config_hash,
+    validate_evidence_requirements,
+    validate_profile_config,
+)
 
 
 class EvaluationProfileService:
@@ -31,6 +36,9 @@ class EvaluationProfileService:
         evidence_requirements: dict[str, Any] | None = None,
     ) -> EvaluationProfileVersion:
         normalized = validate_profile_config(config)
+        normalized_evidence_requirements = validate_evidence_requirements(
+            evidence_requirements or {}
+        )
         if profile_id is None:
             if not name:
                 raise AgentHubError(
@@ -78,8 +86,11 @@ class EvaluationProfileService:
             quality_threshold=normalized.get("quality_threshold"),
             missing_policy=normalized["missing_policy"],
             aggregation=normalized["aggregation"],
-            evidence_requirements=evidence_requirements or {},
-            profile_hash=profile_config_hash(normalized),
+            evidence_requirements=normalized_evidence_requirements,
+            profile_hash=profile_config_hash(
+                normalized,
+                normalized_evidence_requirements,
+            ),
             created_by=created_by,
         )
         self._session.add(version)
@@ -105,6 +116,7 @@ class EvaluationProfileService:
                 "Only a DRAFT profile version can be published.",
                 409,
             )
+        verify_profile_identity(version, require_published=False)
         version.status = "PUBLISHED"
         version.published_at = datetime.now(UTC)
         await self._session.flush()

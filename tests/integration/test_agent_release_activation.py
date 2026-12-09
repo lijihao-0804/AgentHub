@@ -15,10 +15,11 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.control_plane.rbac import MANAGE_RELEASE
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.evidence.service import EvidenceService
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import EvaluationDatasetItem
 from packages.evaluation.release_gate import EvaluationReleaseGateService
-from packages.evaluation.runner import ExperimentRunner
+from packages.evaluation.runner import ExperimentRunner, PreparedCaseExecution
 from packages.evaluation.service import EvaluationDatasetService
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.threads.service import ThreadService
@@ -38,6 +39,29 @@ from tests.integration.test_m7ef_ablation_release_gate import (
 from tests.integration.test_m7ef_ablation_release_gate import (
     pytestmark as pytestmark,
 )
+
+
+class _VerifiedCountingDriver(_CountingDriver):
+    def __init__(self, factory):
+        self.factory = factory
+
+    async def prepare(self, *, run, variant, item, case_identity):
+        async def execute():
+            async with self.factory.begin() as session:
+                await EvidenceService(session).record_fact(
+                    workspace_id=run.workspace_id,
+                    experiment_run_id=run.id,
+                    case_result_id=case_identity.case_id,
+                    kind="MODEL_ATTEMPT",
+                    payload_safe_json={
+                        "actor_role": "AGENT", "inference_origin": "MOCK", "status": "OK"
+                    },
+                    dedup_key=f"verified-activation-fixture:{case_identity.case_id}",
+                    trust_domain="MODEL_GATEWAY",
+                )
+            return await self.execute(None, run=run, variant=variant, item=item)
+
+        return PreparedCaseExecution(agent_run_id=None, execute=execute)
 
 
 @pytest.mark.asyncio
@@ -202,7 +226,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
             agent_version_id=before.id,
         )
 
-        await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
+        await ExperimentRunner(db_factory, driver=_VerifiedCountingDriver(db_factory)).execute(
             run_id=run.id, owner="pilot-deterministic-worker", settings=settings
         )
         async with db_factory() as session:
@@ -238,6 +262,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
                 "candidate_version_id": str(candidate.agent_version_id),
                 "run_id": str(run.id),
                 "comparison_id": str(comparison.id),
+                "decision_id": str(other_decision.id),
                 "reason": "Check separation from other policies.",
             },
         )
@@ -268,6 +293,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
                     candidate_version_id=candidate.agent_version_id,
                     run_id=run.id,
                     comparison_id=comparison.id,
+                    decision_id=decision.id,
                     reason="Unauthorized.",
                 )
             assert denied.value.status_code == 403
@@ -291,6 +317,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
                     candidate_version_id=candidate.agent_version_id,
                     run_id=run.id,
                     comparison_id=comparison.id,
+                    decision_id=decision.id,
                     reason="Failure injection.",
                 )
         unchanged = await client.get(release)
@@ -302,8 +329,19 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
             "candidate_version_id": str(candidate.agent_version_id),
             "run_id": str(run.id),
             "comparison_id": str(comparison.id),
+            "decision_id": str(decision.id),
             "reason": "Verified synthetic pilot.",
         }
+        changed_decision = await client.post(
+            f"{release}/activate",
+            json={
+                **activation,
+                "decision_id": str(other_decision.id),
+                "operation_id": str(uuid4()),
+            },
+        )
+        assert changed_decision.status_code == 409, changed_decision.text
+        assert "AGENT_RELEASE_GATE_DECISION_CHANGED" in changed_decision.text
         wrong_candidate = await client.post(
             f"{release}/activate",
             json={**activation, "candidate_version_id": str(uuid4()), "operation_id": str(uuid4())},
@@ -378,16 +416,26 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("rules", "status"),
+    ("rules", "status", "error_code"),
     [
-        ([{"metric": "task_success", "rule": "MAX_VALUE", "threshold": 0}], "FAIL"),
+        (
+            [{"metric": "task_success", "rule": "MAX_VALUE", "threshold": 0}],
+            "FAIL",
+            "AGENT_RELEASE_GATE_NOT_PASSED",
+        ),
         (
             [{"metric": "success_rate_delta", "rule": "NON_INFERIORITY", "threshold": 0.05}],
             "INCONCLUSIVE",
+            "AGENT_RELEASE_GATE_NOT_PASSED",
+        ),
+        (
+            [{"metric": "task_success", "rule": "NO_REGRESSION"}],
+            "PASS",
+            "AGENT_RELEASE_EVIDENCE_INSUFFICIENT",
         ),
     ],
 )
-async def test_nonpassing_holdout_keeps_the_baseline(db_factory, rules, status) -> None:
+async def test_holdout_without_formal_pass_keeps_baseline(db_factory, rules, status, error_code):
     gate = EvaluationReleaseGateService()
     releases = AgentReleaseService()
     async with db_factory() as session:
@@ -447,9 +495,10 @@ async def test_nonpassing_holdout_keeps_the_baseline(db_factory, rules, status) 
                 candidate_version_id=candidate.agent_version_id,
                 run_id=run.id,
                 comparison_id=comparison.id,
+                decision_id=decision.id,
                 reason="Test non-passing evidence.",
             )
-        assert blocked.value.code == "AGENT_RELEASE_GATE_NOT_PASSED"
+        assert blocked.value.code == error_code
 
     async with db_factory() as session:
         state = await releases.get_state(session, owner, before.agent_id)
