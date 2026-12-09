@@ -317,6 +317,21 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
               <span>{t("evaluation.experiment.facts.repetitions")}<strong>{experiment.repetitions}</strong></span>
               <span>{t("evaluation.experiment.facts.schemaVersion")}<strong>{experiment.dataset_schema_version}</strong></span>
               <span>{t("evaluation.experiment.facts.holdoutExposureCount")}<strong>{experiment.holdout_exposure_count ?? "—"}</strong></span>
+              {experiment.split === "HOLDOUT" ? (
+                <>
+                  <span>
+                    {t("evaluation.experiment.facts.holdoutSharedLimit")}
+                    <strong>
+                      {experiment.shared_holdout_budget?.max_exposures
+                        ?? t("evaluation.experiment.facts.holdoutNotFrozen")}
+                    </strong>
+                  </span>
+                  <span>
+                    {t("evaluation.experiment.facts.holdoutRemaining")}
+                    <strong>{experiment.shared_holdout_budget?.remaining_exposures ?? "—"}</strong>
+                  </span>
+                </>
+              ) : null}
               <span>{t("evaluation.experiment.facts.buildSha")}<strong><code>{experiment.build_sha.slice(0, 12)}</code></strong></span>
               <span>
                 {t("evaluation.experiment.facts.datasetHash")}
@@ -336,6 +351,9 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
               </span>
               <span>{t("evaluation.experiment.facts.createdAt")}<strong>{formatDateTime(experiment.created_at)}</strong></span>
             </div>
+            {experiment.split === "HOLDOUT" ? (
+              <p className="state-hint">{t("evaluation.experiment.facts.holdoutFreezeNotice")}</p>
+            ) : null}
             <p className="state-hint">
               {isDraft ? t("evaluation.experiment.draftNotice") : t("evaluation.experiment.readyNotice")}
             </p>

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.history.holdout import (
+    FORMAL_HOLDOUT_RELEASE_CYCLE,
     MAX_HOLDOUT_EXPOSURES,
     EvaluationHoldoutBudget,
 )
@@ -18,6 +19,17 @@ from packages.evaluation.history.holdout import (
 class HoldoutBudgetService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def get_shared_budget(
+        self, *, workspace_id: UUID, dataset_version_id: UUID
+    ) -> EvaluationHoldoutBudget | None:
+        return await self._session.scalar(
+            select(EvaluationHoldoutBudget).where(
+                EvaluationHoldoutBudget.workspace_id == workspace_id,
+                EvaluationHoldoutBudget.dataset_version_id == dataset_version_id,
+                EvaluationHoldoutBudget.release_cycle == FORMAL_HOLDOUT_RELEASE_CYCLE,
+            )
+        )
 
     async def create_budget(
         self,

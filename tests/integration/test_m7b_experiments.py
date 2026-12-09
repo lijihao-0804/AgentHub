@@ -514,6 +514,10 @@ async def test_m7b_latest_knowledge_is_frozen_at_variant_creation(db_factory) ->
 
 @pytest.mark.asyncio
 async def test_m7b_holdout_exposures_are_monotonic_and_auditable(db_factory) -> None:
+    from apps.api.app import create_app
+    from packages.core.config.settings import Settings
+    from tests.integration.test_ae10_evidence_view import _client
+
     async with db_factory() as session:
         base = await _seed(session, label=f"m7b-holdout-{uuid4().hex}")
         _, dataset_version = await _published_version(
@@ -547,6 +551,16 @@ async def test_m7b_holdout_exposures_are_monotonic_and_auditable(db_factory) -> 
             ordinal=0,
         )
         await service.finalize_experiment(session, context=context, experiment_id=experiment.id)
+        settings = Settings(testing=True)
+        app = create_app(settings)
+        app.state.db_session_factory = db_factory
+        detail_path = (
+            f"/api/v1/workspaces/{base['workspace_id']}/evaluation/experiments/{experiment.id}"
+        )
+        async with _client(app, base["user"].id, settings) as client:
+            detail = await client.get(detail_path)
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["shared_holdout_budget"] is None
         first, first_exposure = await service.create_run(
             session, context=context, experiment_id=experiment.id
         )
@@ -561,6 +575,14 @@ async def test_m7b_holdout_exposures_are_monotonic_and_auditable(db_factory) -> 
             )
             == 2
         )
+        async with _client(app, base["user"].id, settings) as client:
+            detail = await client.get(detail_path)
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["shared_holdout_budget"] == {
+                "max_exposures": 2,
+                "used_exposures": 2,
+                "remaining_exposures": 0,
+            }
 
 
 @pytest.mark.asyncio

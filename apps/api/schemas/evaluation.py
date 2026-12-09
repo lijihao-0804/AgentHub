@@ -210,8 +210,15 @@ class EvaluationExperimentResponse(BaseModel):
     created_at: datetime
 
 
+class EvaluationHoldoutBudgetResponse(BaseModel):
+    max_exposures: int
+    used_exposures: int
+    remaining_exposures: int
+
+
 class EvaluationExperimentDetailResponse(EvaluationExperimentResponse):
     variants: list[EvaluationExperimentVariantResponse]
+    shared_holdout_budget: EvaluationHoldoutBudgetResponse | None = None
 
 
 class EvaluationExperimentRunResponse(BaseModel):

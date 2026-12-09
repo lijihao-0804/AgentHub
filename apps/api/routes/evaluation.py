@@ -33,6 +33,7 @@ from apps.api.schemas.evaluation import (
     EvaluationExperimentRunResponse,
     EvaluationExperimentVariantCreateRequest,
     EvaluationExperimentVariantResponse,
+    EvaluationHoldoutBudgetResponse,
     EvaluationReleaseGateCreateRequest,
     EvaluationReleaseGateDecisionResponse,
     EvaluationReleaseGatePolicyCreateRequest,
@@ -53,10 +54,15 @@ from packages.evaluation.failure_attribution import (
     FailureAttributionRecord,
     build_evolution_report,
 )
+from packages.evaluation.history.holdout_service import HoldoutBudgetService
 from packages.evaluation.judge import FrozenJudgeEnsemble, FrozenJudgeProfile, freeze_judge_profile
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.model_config import EvaluationModelConfigService
-from packages.evaluation.models import EvaluationCaseResultStatus, EvaluationDatasetVersion
+from packages.evaluation.models import (
+    EvaluationCaseResultStatus,
+    EvaluationDatasetVersion,
+    EvaluationExperiment,
+)
 from packages.evaluation.queue import ExperimentRunQueue
 from packages.evaluation.release_gate import EvaluationReleaseGateService
 from packages.evaluation.service import EvaluationDatasetService
@@ -578,15 +584,37 @@ async def get_experiment(
     del workspace_id
     service = ExperimentService()
     experiment = await service.get_experiment(session, context=context, experiment_id=experiment_id)
+    return await _experiment_detail(session, service, context, experiment)
+
+
+async def _experiment_detail(
+    session: AsyncSession,
+    service: ExperimentService,
+    context: WorkspaceExecutionContext,
+    experiment: EvaluationExperiment,
+) -> EvaluationExperimentDetailResponse:
+    experiment_id = experiment.id
     variants = await service.list_variants(session, context=context, experiment_id=experiment_id)
     count = await service.holdout_exposure_count(
         session, context=context, experiment_id=experiment_id
     )
     response = (await _experiment_responses(session, [experiment]))[0]
+    shared_budget = None
+    if experiment.split == "HOLDOUT":
+        budget = await HoldoutBudgetService(session).get_shared_budget(
+            workspace_id=experiment.workspace_id, dataset_version_id=experiment.dataset_version_id
+        )
+        if budget is not None:
+            shared_budget = EvaluationHoldoutBudgetResponse(
+                max_exposures=budget.max_exposures,
+                used_exposures=budget.used_exposures,
+                remaining_exposures=max(0, budget.max_exposures - budget.used_exposures),
+            )
     return EvaluationExperimentDetailResponse(
         **response.model_dump(exclude={"holdout_exposure_count"}),
         holdout_exposure_count=count,
         variants=await _variant_responses(session, variants),
+        shared_holdout_budget=shared_budget,
     )
 
 
@@ -648,16 +676,7 @@ async def finalize_experiment(
     experiment = await service.finalize_experiment(
         session, context=context, experiment_id=experiment_id
     )
-    variants = await service.list_variants(session, context=context, experiment_id=experiment_id)
-    count = await service.holdout_exposure_count(
-        session, context=context, experiment_id=experiment_id
-    )
-    response = (await _experiment_responses(session, [experiment]))[0]
-    return EvaluationExperimentDetailResponse(
-        **response.model_dump(exclude={"holdout_exposure_count"}),
-        holdout_exposure_count=count,
-        variants=await _variant_responses(session, variants),
-    )
+    return await _experiment_detail(session, service, context, experiment)
 
 
 @router.post(

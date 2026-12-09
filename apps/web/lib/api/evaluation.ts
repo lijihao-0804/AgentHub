@@ -248,6 +248,11 @@ export type EvaluationExperiment = {
 
 export type EvaluationExperimentDetail = EvaluationExperiment & {
   variants: EvaluationExperimentVariant[];
+  shared_holdout_budget?: {
+    max_exposures: number;
+    used_exposures: number;
+    remaining_exposures: number;
+  } | null;
 };
 
 export type EvaluationExperimentList = { items: EvaluationExperiment[]; total: number };

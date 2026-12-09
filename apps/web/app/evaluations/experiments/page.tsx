@@ -445,6 +445,9 @@ export default function EvaluationExperimentsPage() {
                     value={holdoutBudget}
                     onChange={(e) => setHoldoutBudget(e.target.value)}
                   />
+                  <span className="state-hint">
+                    {t("evaluation.experiment.facts.holdoutFreezeNotice")}
+                  </span>
                 </label>
               ) : null}
               <label>
