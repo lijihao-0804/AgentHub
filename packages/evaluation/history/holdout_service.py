@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.history.holdout import EvaluationHoldoutBudget
+from packages.evaluation.history.holdout import (
+    MAX_HOLDOUT_EXPOSURES,
+    EvaluationHoldoutBudget,
+)
 
 
 class HoldoutBudgetService:
@@ -23,18 +27,108 @@ class HoldoutBudgetService:
         release_cycle: str,
         max_exposures: int,
         created_by: UUID,
+        used_exposures: int = 0,
     ) -> EvaluationHoldoutBudget:
-        budget = EvaluationHoldoutBudget(
+        if (
+            not isinstance(max_exposures, int)
+            or isinstance(max_exposures, bool)
+            or max_exposures <= 0
+            or max_exposures > MAX_HOLDOUT_EXPOSURES
+        ):
+            raise AgentHubError(
+                "EVALUATION_HOLDOUT_BUDGET_POLICY_REQUIRED",
+                "The holdout exposure budget requires a positive integer limit.",
+                422,
+            )
+        if (
+            not isinstance(used_exposures, int)
+            or isinstance(used_exposures, bool)
+            or used_exposures < 0
+            or used_exposures > MAX_HOLDOUT_EXPOSURES
+        ):
+            raise AgentHubError(
+                "EVALUATION_HOLDOUT_AMOUNT_INVALID",
+                "Existing holdout exposure usage must be a non-negative integer.",
+                422,
+            )
+        await self._session.execute(
+            insert(EvaluationHoldoutBudget)
+            .values(
+                workspace_id=workspace_id,
+                dataset_version_id=dataset_version_id,
+                release_cycle=release_cycle,
+                max_exposures=max_exposures,
+                used_exposures=used_exposures,
+                created_by=created_by,
+            )
+            .on_conflict_do_nothing(
+                index_elements=["workspace_id", "dataset_version_id", "release_cycle"]
+            )
+        )
+        budget = await self._session.scalar(
+            select(EvaluationHoldoutBudget).where(
+                EvaluationHoldoutBudget.workspace_id == workspace_id,
+                EvaluationHoldoutBudget.dataset_version_id == dataset_version_id,
+                EvaluationHoldoutBudget.release_cycle == release_cycle,
+            )
+        )
+        if budget is None:
+            raise AgentHubError(
+                "EVALUATION_HOLDOUT_BUDGET_NOT_CONFIGURED",
+                "The holdout exposure budget could not be resolved.",
+                409,
+            )
+        if max_exposures > budget.max_exposures:
+            raise AgentHubError(
+                "EVALUATION_HOLDOUT_BUDGET_POLICY_CONFLICT",
+                "The request would expand the frozen shared holdout exposure limit.",
+                409,
+            )
+        return budget
+
+    async def reserve(
+        self,
+        *,
+        workspace_id: UUID,
+        dataset_version_id: UUID,
+        release_cycle: str,
+        max_exposures: int,
+        existing_used_exposures: int,
+        created_by: UUID,
+    ) -> EvaluationHoldoutBudget:
+        """Atomically create the shared budget and consume one exposure."""
+
+        budget = await self.create_budget(
             workspace_id=workspace_id,
             dataset_version_id=dataset_version_id,
             release_cycle=release_cycle,
             max_exposures=max_exposures,
-            used_exposures=0,
+            used_exposures=existing_used_exposures,
             created_by=created_by,
         )
-        self._session.add(budget)
-        await self._session.flush()
-        return budget
+        if budget.used_exposures < existing_used_exposures:
+            await self._session.execute(
+                update(EvaluationHoldoutBudget)
+                .where(
+                    EvaluationHoldoutBudget.workspace_id == workspace_id,
+                    EvaluationHoldoutBudget.dataset_version_id == dataset_version_id,
+                    EvaluationHoldoutBudget.release_cycle == release_cycle,
+                )
+                .values(
+                    used_exposures=case(
+                        (
+                            EvaluationHoldoutBudget.used_exposures < existing_used_exposures,
+                            existing_used_exposures,
+                        ),
+                        else_=EvaluationHoldoutBudget.used_exposures,
+                    )
+                )
+            )
+        return await self.consume(
+            workspace_id=workspace_id,
+            dataset_version_id=dataset_version_id,
+            release_cycle=release_cycle,
+        )
 
     async def consume(
         self,
@@ -44,10 +138,15 @@ class HoldoutBudgetService:
         release_cycle: str,
         amount: int = 1,
     ) -> EvaluationHoldoutBudget:
-        if amount <= 0:
+        if (
+            not isinstance(amount, int)
+            or isinstance(amount, bool)
+            or amount <= 0
+            or amount > MAX_HOLDOUT_EXPOSURES
+        ):
             raise AgentHubError(
                 "EVALUATION_HOLDOUT_AMOUNT_INVALID",
-                "Holdout exposure amount must be a positive integer.",
+                "Holdout exposure amount must be a positive PostgreSQL integer.",
                 422,
             )
         result = await self._session.execute(
@@ -56,8 +155,8 @@ class HoldoutBudgetService:
                 EvaluationHoldoutBudget.workspace_id == workspace_id,
                 EvaluationHoldoutBudget.dataset_version_id == dataset_version_id,
                 EvaluationHoldoutBudget.release_cycle == release_cycle,
-                EvaluationHoldoutBudget.used_exposures + amount
-                <= EvaluationHoldoutBudget.max_exposures,
+                EvaluationHoldoutBudget.used_exposures
+                <= EvaluationHoldoutBudget.max_exposures - amount,
             )
             .values(used_exposures=EvaluationHoldoutBudget.used_exposures + amount)
         )

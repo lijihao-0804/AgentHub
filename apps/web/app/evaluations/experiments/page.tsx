@@ -91,7 +91,11 @@ export default function EvaluationExperimentsPage() {
   const [profileVersionId, setProfileVersionId] = useState("");
   const [policyOptions, setPolicyOptions] = useState<ExecutionPolicyVersionOption[]>([]);
   const [profileOptions, setProfileOptions] = useState<EvaluationProfileVersionOption[]>([]);
-  const [holdoutBudget, setHoldoutBudget] = useState("10");
+  const [holdoutBudget, setHoldoutBudget] = useState("");
+  const split = splitForPurpose(purpose);
+  const maxHoldoutExposures = Number(holdoutBudget);
+  const validHoldoutBudget = Number.isInteger(maxHoldoutExposures)
+    && maxHoldoutExposures >= 1 && maxHoldoutExposures <= 2_147_483_647;
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<ApiError | null>(null);
   const [createdNotice, setCreatedNotice] = useState(false);
@@ -252,6 +256,7 @@ export default function EvaluationExperimentsPage() {
     if (!canManage) return;
     setCreateError(null);
     if (!name.trim() || !versionId) return;
+    if (split === "HOLDOUT" && !validHoldoutBudget) return;
     const requestSessionId = sessionId;
     setCreating(true);
     try {
@@ -259,15 +264,13 @@ export default function EvaluationExperimentsPage() {
         name: name.trim(),
         description: description.trim() || null,
         dataset_version_id: versionId,
-        split: splitForPurpose(purpose),
+        split,
         purpose,
         repetitions: Number(repetitions) || 1,
         execution_policy_version_id: policyVersionId || null,
         profile_version_id: profileVersionId || null,
         budget_policy:
-          purpose === "RELEASE_GATE"
-            ? { holdout_max_exposures: Number(holdoutBudget) || 0 }
-            : null,
+          split === "HOLDOUT" ? { holdout_max_exposures: maxHoldoutExposures } : null,
       });
       if (activeSessionRef.current !== requestSessionId) return;
       setName("");
@@ -430,17 +433,20 @@ export default function EvaluationExperimentsPage() {
                   ]}
                 />
               </label>
-              {purpose === "RELEASE_GATE" && (
+              {split === "HOLDOUT" ? (
                 <label>
                   {ui.holdoutBudget}
                   <input
                     type="number"
                     min={1}
+                    max={2_147_483_647}
+                    step={1}
+                    required
                     value={holdoutBudget}
                     onChange={(e) => setHoldoutBudget(e.target.value)}
                   />
                 </label>
-              )}
+              ) : null}
               <label>
                 {t("evaluation.experiments.labels.description")}
                 <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -448,7 +454,11 @@ export default function EvaluationExperimentsPage() {
             </div>
             <InlineError error={createError} fallback={t("errors.requestFailed")} />
             <div className="form-actions">
-              <button type="submit" className="button button-primary" disabled={creating || !name.trim() || !versionId}>
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={creating || !name.trim() || !versionId || (split === "HOLDOUT" && !validHoldoutBudget)}
+              >
                 {creating ? t("evaluation.experiments.creating") : t("evaluation.experiments.create")}
               </button>
               <button type="button" className="button button-ghost" onClick={() => setShowForm(false)}>

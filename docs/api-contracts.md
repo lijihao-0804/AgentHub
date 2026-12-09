@@ -251,6 +251,23 @@ with `Cache-Control: no-store`. A successful answer read records the actor,
 dataset, version and number of answers in the audit log. The log stores no answer
 content. Formal Run exposure records continue to track execution separately.
 
+### Formal HOLDOUT exposure
+
+`HOLDOUT_VALIDATION` and `RELEASE_GATE` require a positive integer
+`budget_policy.holdout_max_exposures` when creating an experiment. They share a
+single ceiling for each workspace and published DatasetVersion. The first
+accepted Run fixes the shared ceiling within any previously frozen ceiling.
+Earlier exposure records count toward it.
+Changing an experiment's purpose or creating a separate experiment over that
+version draws from the same quota.
+
+Every accepted Run creation records one exposure in the same database transaction
+as the reservation and the Run. Repeated successful POST requests create separate
+Runs and exposures. Cancellation keeps the exposure, including when the Run was
+still queued. DEV runs create zero HOLDOUT exposures. Historical Runs and their
+exposure records remain readable. Starting another Run from a legacy experiment
+with a missing ceiling requires creating an experiment with an explicit budget.
+
 ## Retrieval model warm-up
 
 `AGENTHUB_KNOWLEDGE_WARM_MODELS_ON_START` (default `false`) loads the embedder,

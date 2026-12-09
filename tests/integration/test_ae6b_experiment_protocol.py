@@ -77,6 +77,7 @@ async def test_experiment_protocol_is_frozen_only_for_selected_interactive_split
             dataset_version_id=dataset_version.id,
             split="HOLDOUT",
             purpose="HOLDOUT_VALIDATION",
+            budget_policy={"holdout_max_exposures": 1},
         )
         interactive_id = interactive.id
         ordinary_id = ordinary.id

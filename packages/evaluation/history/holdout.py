@@ -18,6 +18,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from packages.core.database import Base
 
+MAX_HOLDOUT_EXPOSURES = 2_147_483_647
+"""PostgreSQL INTEGER upper bound used by evaluation_holdout_budgets.max_exposures."""
+
+FORMAL_HOLDOUT_RELEASE_CYCLE = "FORMAL_HOLDOUT"
+LEGACY_HOLDOUT_RELEASE_CYCLES = frozenset({"HOLDOUT_VALIDATION", "RELEASE_GATE"})
+
 
 class EvaluationHoldoutBudget(Base):
     __tablename__ = "evaluation_holdout_budgets"

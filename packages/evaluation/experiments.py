@@ -156,19 +156,8 @@ class ExperimentService:
         normalized_name = self._required_text(name, "name", code="EVALUATION_EXPERIMENT_INVALID")
         self._validate_definition(split, purpose, repetitions)
         self._validate_evidence_level(evidence_level)
-        if purpose == "RELEASE_GATE" and split == "HOLDOUT":
-            max_exposures = (budget_policy or {}).get("holdout_max_exposures")
-            if (
-                not isinstance(max_exposures, int)
-                or isinstance(max_exposures, bool)
-                or max_exposures <= 0
-            ):
-                raise AgentHubError(
-                    "EVALUATION_HOLDOUT_BUDGET_POLICY_REQUIRED",
-                    "Release-gate HOLDOUT experiments require an explicit positive "
-                    "holdout_max_exposures budget policy.",
-                    422,
-                )
+        if split == "HOLDOUT":
+            self._require_holdout_max_exposures(budget_policy)
         workspace_id = self._workspace_id(context)
         if execution_policy_version_id is None and not legacy_mode:
             execution_policy_version_id = await self._default_read_only_policy(
@@ -732,38 +721,16 @@ class ExperimentService:
             evidence_level=experiment.evidence_level,
             created_by=self._user_id(context),
         )
-        session.add(run)
         exposure_index: int | None = None
         if experiment.split == "HOLDOUT":
-            max_exposures = (experiment.budget_policy or {}).get("holdout_max_exposures")
-            if max_exposures is not None:
-                from packages.evaluation.history.holdout import EvaluationHoldoutBudget
-                from packages.evaluation.history.holdout_service import HoldoutBudgetService
+            max_exposures = self._require_holdout_max_exposures(experiment.budget_policy)
+            from packages.evaluation.history.holdout import (
+                FORMAL_HOLDOUT_RELEASE_CYCLE,
+                LEGACY_HOLDOUT_RELEASE_CYCLES,
+                EvaluationHoldoutBudget,
+            )
+            from packages.evaluation.history.holdout_service import HoldoutBudgetService
 
-                cycle = experiment.purpose
-                existing_budget = await session.scalar(
-                    select(EvaluationHoldoutBudget).where(
-                        EvaluationHoldoutBudget.workspace_id == experiment.workspace_id,
-                        EvaluationHoldoutBudget.dataset_version_id == experiment.dataset_version_id,
-                        EvaluationHoldoutBudget.release_cycle == cycle,
-                    )
-                )
-                budget_service = HoldoutBudgetService(session)
-                if existing_budget is None:
-                    await budget_service.create_budget(
-                        workspace_id=experiment.workspace_id,
-                        dataset_version_id=experiment.dataset_version_id,
-                        release_cycle=cycle,
-                        max_exposures=int(max_exposures),
-                        created_by=self._user_id(context),
-                    )
-                # Raises EVALUATION_HOLDOUT_BUDGET_EXHAUSTED before the run is persisted.
-                await budget_service.consume(
-                    workspace_id=experiment.workspace_id,
-                    dataset_version_id=experiment.dataset_version_id,
-                    release_cycle=cycle,
-                    amount=1,
-                )
             dataset_version = await session.scalar(
                 select(EvaluationDatasetVersion)
                 .where(
@@ -781,33 +748,61 @@ class ExperimentService:
                     "The holdout dataset version is no longer published.",
                     409,
                 )
-            exposure_index = (
-                await session.scalar(
+            legacy_cap = await session.scalar(
+                select(func.min(EvaluationHoldoutBudget.max_exposures)).where(
+                    EvaluationHoldoutBudget.workspace_id == experiment.workspace_id,
+                    EvaluationHoldoutBudget.dataset_version_id == experiment.dataset_version_id,
+                    EvaluationHoldoutBudget.release_cycle.in_(
+                        LEGACY_HOLDOUT_RELEASE_CYCLES
+                    ),
+                )
+            )
+            if legacy_cap is not None and max_exposures > int(legacy_cap):
+                raise AgentHubError(
+                    "EVALUATION_HOLDOUT_BUDGET_POLICY_CONFLICT",
+                    "The request would expand a frozen legacy HOLDOUT exposure limit.",
+                    409,
+                )
+            exposure_totals = (
+                await session.execute(
                     select(
+                        func.count(EvaluationExperimentHoldoutExposure.id),
                         func.coalesce(
                             func.max(EvaluationExperimentHoldoutExposure.exposure_index), 0
-                        )
+                        ),
                     ).where(
                         EvaluationExperimentHoldoutExposure.workspace_id == experiment.workspace_id,
                         EvaluationExperimentHoldoutExposure.dataset_version_id
                         == experiment.dataset_version_id,
                     )
                 )
-            ) + 1
-            await session.flush()
-            session.add(
-                EvaluationExperimentHoldoutExposure(
-                    workspace_id=experiment.workspace_id,
-                    dataset_version_id=experiment.dataset_version_id,
-                    experiment_id=experiment.id,
-                    experiment_run_id=run.id,
-                    exposure_index=exposure_index,
-                    purpose=experiment.purpose,
-                    created_by=self._user_id(context),
-                )
+            ).one()
+            existing_exposure_count, latest_exposure_index = exposure_totals
+            exposure_index = int(latest_exposure_index) + 1
+            await HoldoutBudgetService(session).reserve(
+                workspace_id=experiment.workspace_id,
+                dataset_version_id=experiment.dataset_version_id,
+                release_cycle=FORMAL_HOLDOUT_RELEASE_CYCLE,
+                max_exposures=max_exposures,
+                existing_used_exposures=int(existing_exposure_count),
+                created_by=self._user_id(context),
             )
-            experiment.holdout_exposure_index = exposure_index
         try:
+            session.add(run)
+            if experiment.split == "HOLDOUT":
+                await session.flush()
+                session.add(
+                    EvaluationExperimentHoldoutExposure(
+                        workspace_id=experiment.workspace_id,
+                        dataset_version_id=experiment.dataset_version_id,
+                        experiment_id=experiment.id,
+                        experiment_run_id=run.id,
+                        exposure_index=exposure_index,
+                        purpose=experiment.purpose,
+                        created_by=self._user_id(context),
+                    )
+                )
+                experiment.holdout_exposure_index = exposure_index
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
@@ -1487,6 +1482,25 @@ class ExperimentService:
                 "repetitions must be between 1 and 5.",
                 422,
             )
+
+    @staticmethod
+    def _require_holdout_max_exposures(budget_policy: Mapping[str, Any] | None) -> int:
+        from packages.evaluation.history.holdout import MAX_HOLDOUT_EXPOSURES
+
+        max_exposures = (budget_policy or {}).get("holdout_max_exposures")
+        if (
+            not isinstance(max_exposures, int)
+            or isinstance(max_exposures, bool)
+            or max_exposures <= 0
+            or max_exposures > MAX_HOLDOUT_EXPOSURES
+        ):
+            raise AgentHubError(
+                "EVALUATION_HOLDOUT_BUDGET_POLICY_REQUIRED",
+                "Formal HOLDOUT experiments require an explicit positive "
+                "holdout_max_exposures budget policy.",
+                422,
+            )
+        return max_exposures
 
     @staticmethod
     def _validate_evidence_level(evidence_level: str) -> None:

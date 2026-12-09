@@ -535,6 +535,7 @@ async def test_m7b_holdout_exposures_are_monotonic_and_auditable(db_factory) -> 
             dataset_version_id=dataset_version.id,
             split="HOLDOUT",
             purpose="HOLDOUT_VALIDATION",
+            budget_policy={"holdout_max_exposures": 2},
         )
         await service.add_variant(
             session,
