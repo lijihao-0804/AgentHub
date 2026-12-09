@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -278,6 +278,7 @@ async def get_dataset_version(
     workspace_id: UUID,
     dataset_id: UUID,
     version_id: UUID,
+    http_response: Response,
     include_expected: bool = Query(default=False),
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
@@ -290,23 +291,60 @@ async def get_dataset_version(
     items = await service.list_version_items(
         session, context=context, dataset_id=dataset_id, version_id=version_id
     )
-    # HOLDOUT expected answers are the release gate's secrets. They leave the
-    # API only for callers holding evaluation_manage AND asking explicitly;
-    # everyone else gets empty payloads. Evaluation runners consume the items
-    # through the services directly, so redaction here never affects runs.
-    redact_expected = not (include_expected and EVALUATION_MANAGE in context.permissions)
+    show_holdout_answers = False
+    if include_expected:
+        http_response.headers["Cache-Control"] = "no-store"
+        show_holdout_answers = await service.record_holdout_answer_read(
+            session,
+            context=context,
+            version=version,
+            answer_count=sum(item.split == "HOLDOUT" for item in items),
+        )
     projected_items = []
     for item in items:
         item_response = EvaluationDatasetItemResponse.model_validate(item, from_attributes=True)
-        if redact_expected and item.split == "HOLDOUT":
+        if item.split == "HOLDOUT" and not show_holdout_answers:
             item_response = item_response.model_copy(update={"expected": {}})
         projected_items.append(item_response)
     response = EvaluationDatasetVersionResponse.model_validate(version, from_attributes=True)
-    return EvaluationDatasetVersionDetailResponse(
+    detail = EvaluationDatasetVersionDetailResponse(
         **response.model_dump(exclude={"item_count"}),
         item_count=len(items),
         items=projected_items,
     )
+    if show_holdout_answers:
+        await session.commit()
+    return detail
+
+
+@router.put("/datasets/{dataset_id}/holdout-answer-access/{user_id}", status_code=204)
+async def grant_holdout_answer_access(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    user_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> Response:
+    del workspace_id
+    await EvaluationDatasetService().set_holdout_answer_access(
+        session, context=context, dataset_id=dataset_id, user_id=user_id, granted=True
+    )
+    return Response(status_code=204)
+
+
+@router.delete("/datasets/{dataset_id}/holdout-answer-access/{user_id}", status_code=204)
+async def revoke_holdout_answer_access(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    user_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> Response:
+    del workspace_id
+    await EvaluationDatasetService().set_holdout_answer_access(
+        session, context=context, dataset_id=dataset_id, user_id=user_id, granted=False
+    )
+    return Response(status_code=204)
 
 
 @router.post(

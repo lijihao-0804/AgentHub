@@ -80,6 +80,29 @@ class EvaluationDataset(Base):
     )
 
 
+class EvaluationHoldoutAnswerGrant(Base):
+    __tablename__ = "evaluation_holdout_answer_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "dataset_id"],
+            ["evaluation_datasets.workspace_id", "evaluation_datasets.id"],
+            name="fk_holdout_answer_grant_dataset",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"],
+            ["workspace_memberships.workspace_id", "workspace_memberships.user_id"],
+            name="fk_holdout_answer_grant_workspace_member",
+            ondelete="CASCADE",
+        ),
+        Index("ix_holdout_answer_grant_member", "workspace_id", "user_id"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True)
+    dataset_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True)
+
+
 class EvaluationDatasetVersion(Base):
     __tablename__ = "evaluation_dataset_versions"
     __table_args__ = (

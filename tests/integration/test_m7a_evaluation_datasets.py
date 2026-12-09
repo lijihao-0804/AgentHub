@@ -10,12 +10,16 @@ import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from packages.core.config.settings import get_settings
+from apps.api.app import create_app
+from packages.control_plane.models import AuditLog, OrganizationMembership, WorkspaceMembership
+from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.service import EvaluationDatasetService
+from tests.integration.test_ae10_evidence_view import _client
 from tests.integration.test_m4c_agent_runtime import _seed
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
@@ -89,6 +93,109 @@ def _item(case_key: str = "case-1", ordinal: int = 0) -> dict[str, object]:
         "source_provenance": {"source_kind": "fixture", "source_id": case_key},
         "ordinal": ordinal,
     }
+
+
+@pytest.mark.asyncio
+async def test_holdout_answer_access_is_dataset_scoped_revocable_and_audited(db_factory) -> None:
+    settings = Settings(testing=True)
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    service = EvaluationDatasetService()
+    async with db_factory() as session:
+        base = await _seed(session, label=f"holdout-custody-{uuid4().hex}")
+        other = await _seed(session, label=f"holdout-outsider-{uuid4().hex}")
+        developer_id = other["user"].id
+        session.add(
+            OrganizationMembership(
+                organization_id=base["organization_id"], user_id=developer_id, role="MEMBER"
+            )
+        )
+        await session.flush()
+        session.add(
+            WorkspaceMembership(
+                workspace_id=base["workspace_id"], user_id=developer_id, role="DEVELOPER"
+            )
+        )
+        await session.commit()
+        context = _manager_context(base)
+        dataset_ids = []
+        version_ids = []
+        for name in ("Custody fixture", "Adjacent dataset"):
+            dataset = await service.create_dataset(session, context=context, name=name)
+            version = await service.create_version(
+                session,
+                context=context,
+                dataset_id=dataset.id,
+                items=[_item("dev"), {**_item("gold", 1), "split": "HOLDOUT"}],
+            )
+            dataset_ids.append(dataset.id)
+            version_ids.append(version.id)
+
+    prefix = f"/api/v1/workspaces/{base['workspace_id']}"
+    dataset_path = f"{prefix}/evaluation/datasets/{dataset_ids[0]}"
+    version_path = f"{dataset_path}/versions/{version_ids[0]}"
+    grant = f"{dataset_path}/holdout-answer-access/{developer_id}"
+    explicit = {"include_expected": "true"}
+    async with (
+        _client(app, base["user"].id, settings) as owner,
+        _client(app, developer_id, settings) as developer,
+    ):
+        before = await developer.get(version_path, params=explicit)
+        assert before.status_code == 200, before.text
+        assert [item["expected"] for item in before.json()["items"]] == [
+            {"relevant_chunk_ids": ["chunk-dev"]},
+            {},
+        ]
+        assert (await developer.put(grant)).status_code == 403
+        assert (await owner.get(version_path, params=explicit)).json()["items"][1]["expected"] == {}
+        for _ in range(2):
+            result = await owner.put(grant)
+            assert result.status_code == 204, result.text
+        assert (await developer.get(version_path)).json()["items"][1]["expected"] == {}
+        visible = await developer.get(version_path, params=explicit)
+        assert visible.status_code == 200 and visible.headers["Cache-Control"] == "no-store"
+        assert visible.json()["items"][1]["expected"] == {"relevant_chunk_ids": ["chunk-gold"]}
+        adjacent = await developer.get(
+            f"{prefix}/evaluation/datasets/{dataset_ids[1]}/versions/{version_ids[1]}",
+            params=explicit,
+        )
+        assert adjacent.json()["items"][1]["expected"] == {}
+        foreign_path = version_path.replace(str(base["workspace_id"]), str(other["workspace_id"]))
+        assert (await developer.get(foreign_path, params=explicit)).status_code == 404
+        for _ in range(2):
+            result = await owner.delete(grant)
+            assert result.status_code == 204, result.text
+        revoked = await developer.get(version_path, params=explicit)
+        assert revoked.status_code == 200 and revoked.json()["items"][1]["expected"] == {}
+        assert (await owner.put(grant)).status_code == 204
+        member_path = f"{prefix}/members/{developer_id}"
+        assert (await owner.delete(member_path)).status_code == 204
+        assert (await developer.get(version_path, params=explicit)).status_code == 404
+        restored = await owner.post(
+            f"{prefix}/members", json={"user_id": str(developer_id), "role": "VIEWER"}
+        )
+        assert restored.status_code == 201, restored.text
+        final = await developer.get(version_path, params=explicit)
+        assert final.status_code == 200 and final.json()["items"][1]["expected"] == {}
+
+    async with db_factory() as session:
+        audits = list(
+            await session.scalars(
+                select(AuditLog).where(
+                    AuditLog.workspace_id == base["workspace_id"],
+                    AuditLog.action.startswith("evaluation.holdout_answer_"),
+                )
+            )
+        )
+    assert sorted(audit.action for audit in audits) == [
+        "evaluation.holdout_answer_grant",
+        "evaluation.holdout_answer_grant",
+        "evaluation.holdout_answer_read",
+        "evaluation.holdout_answer_revoke",
+    ]
+    read = next(audit for audit in audits if audit.action == "evaluation.holdout_answer_read")
+    assert read.actor_user_id == developer_id and read.resource_id == str(version_ids[0])
+    assert read.safe_metadata == {"dataset_id": str(dataset_ids[0]), "answer_count": 1}
 
 
 @pytest.mark.asyncio

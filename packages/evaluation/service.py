@@ -8,11 +8,21 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.agent_runtime.models import AgentRun, RunStep
+from packages.control_plane.audit import append_audit
+from packages.control_plane.enums import OrganizationRole
+from packages.control_plane.models import (
+    OrganizationMembership,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
+from packages.control_plane.rbac import WORKSPACE_ADMIN
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.models import (
@@ -20,6 +30,7 @@ from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationDatasetVersion,
     EvaluationDatasetVersionStatus,
+    EvaluationHoldoutAnswerGrant,
     PricingSnapshot,
 )
 from packages.evaluation.reproducibility import pricing_snapshot_content_hash
@@ -406,6 +417,112 @@ class EvaluationDatasetService:
             .order_by(EvaluationDatasetItem.ordinal, EvaluationDatasetItem.id)
         )
         return list(result)
+
+    async def set_holdout_answer_access(
+        self,
+        session: AsyncSession,
+        *,
+        context: WorkspaceExecutionContext,
+        dataset_id: UUID,
+        user_id: UUID,
+        granted: bool,
+    ) -> None:
+        self._require_permission(context, WORKSPACE_ADMIN)
+        dataset = await self.get_dataset(session, context=context, dataset_id=dataset_id)
+        workspace_id = dataset.workspace_id
+        actor_id = self._user_id(context)
+        organization_id = UUID(context.organization.organization_id)
+        role = await session.scalar(
+            select(OrganizationMembership.role)
+            .join(Workspace, Workspace.organization_id == OrganizationMembership.organization_id)
+            .join(User, User.id == OrganizationMembership.user_id)
+            .where(
+                Workspace.id == workspace_id,
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.user_id == actor_id,
+                User.is_active.is_(True),
+            )
+            .with_for_update(read=True, of=(OrganizationMembership, User))
+        )
+        if role not in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
+            raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+        if granted:
+            member = await session.scalar(
+                select(WorkspaceMembership.user_id)
+                .where(
+                    WorkspaceMembership.workspace_id == workspace_id,
+                    WorkspaceMembership.user_id == user_id,
+                )
+                .with_for_update(read=True, key_share=True)
+            )
+            if member is None:
+                raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
+            statement = (
+                insert(EvaluationHoldoutAnswerGrant)
+                .values(workspace_id=workspace_id, dataset_id=dataset_id, user_id=user_id)
+                .on_conflict_do_nothing()
+            )
+        else:
+            statement = delete(EvaluationHoldoutAnswerGrant).where(
+                EvaluationHoldoutAnswerGrant.workspace_id == workspace_id,
+                EvaluationHoldoutAnswerGrant.dataset_id == dataset_id,
+                EvaluationHoldoutAnswerGrant.user_id == user_id,
+            )
+        changed = await session.scalar(statement.returning(EvaluationHoldoutAnswerGrant.user_id))
+        if changed is not None:
+            append_audit(
+                session,
+                action=(
+                    "evaluation.holdout_answer_grant"
+                    if granted
+                    else "evaluation.holdout_answer_revoke"
+                ),
+                resource_type="evaluation_dataset",
+                resource_id=str(dataset_id),
+                request_id=context.request_id,
+                actor_user_id=actor_id,
+                organization_id=organization_id,
+                workspace_id=workspace_id,
+                safe_metadata={"user_id": str(user_id)},
+            )
+        await session.commit()
+
+    async def record_holdout_answer_read(
+        self,
+        session: AsyncSession,
+        *,
+        context: WorkspaceExecutionContext,
+        version: EvaluationDatasetVersion,
+        answer_count: int,
+    ) -> bool:
+        if answer_count == 0:
+            return False
+        workspace_id = self._workspace_id(context)
+        actor_id = self._user_id(context)
+        grant = await session.scalar(
+            select(EvaluationHoldoutAnswerGrant.user_id)
+            .where(
+                EvaluationHoldoutAnswerGrant.workspace_id == workspace_id,
+                EvaluationHoldoutAnswerGrant.dataset_id == version.dataset_id,
+                EvaluationHoldoutAnswerGrant.user_id == actor_id,
+            )
+            .with_for_update(read=True)
+        )
+        if grant is None:
+            return False
+        append_audit(
+            session,
+            action="evaluation.holdout_answer_read",
+            resource_type="evaluation_dataset_version",
+            resource_id=str(version.id),
+            request_id=context.request_id,
+            actor_user_id=actor_id,
+            organization_id=UUID(context.organization.organization_id),
+            workspace_id=workspace_id,
+            safe_metadata={"dataset_id": str(version.dataset_id), "answer_count": answer_count},
+        )
+        # The API commits this audit before making the answer response visible.
+        return True
 
     async def publish_version(
         self,

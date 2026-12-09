@@ -235,6 +235,22 @@ The following routes share the `/api/v1/workspaces/{workspace_id}/evaluation` pr
 | `GET` | `/experiment-runs/{run_id}/comparisons/{comparison_id}/release-gates` | List persisted decisions for a comparison. |
 | `GET` | `/experiment-runs/{run_id}/comparisons/{comparison_id}/release-gates/{policy_id}` | Retrieve a decision by policy. |
 
+### HOLDOUT answer custody
+
+Workspace administrators use `PUT` or `DELETE` on
+`/datasets/{dataset_id}/holdout-answer-access/{user_id}` to grant or revoke answer
+access for an existing workspace member. Both operations return `204` and are
+idempotent. The grant covers the specified dataset and expires when the user's
+workspace membership is removed. Migration `0083_holdout_answer_grants` starts
+with an empty grant table.
+
+`GET /datasets/{dataset_id}/versions/{version_id}?include_expected=true`
+returns HOLDOUT answers only with a dataset grant. The normal response retains
+DEV answers and redacts HOLDOUT answers to `{}`. Explicit answer reads are sent
+with `Cache-Control: no-store`. A successful answer read records the actor,
+dataset, version and number of answers in the audit log. The log stores no answer
+content. Formal Run exposure records continue to track execution separately.
+
 ## Retrieval model warm-up
 
 `AGENTHUB_KNOWLEDGE_WARM_MODELS_ON_START` (default `false`) loads the embedder,
