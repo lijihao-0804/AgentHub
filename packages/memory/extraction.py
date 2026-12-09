@@ -33,12 +33,14 @@ logger = logging.getLogger(__name__)
 MAX_PROMPT_INPUT = 2_000
 
 SHARED_MEMORY_INSTRUCTIONS = (
-    "You extract durable shared workspace memories from one user's message.\n"
+    "You extract only explicitly shared team memories from one user's message.\n"
     "\n"
-    "Remember ONLY team, project, or workflow statements that will still be true "
-    "and useful in a different conversation next week: shared preferences, "
-    "project constraints, decisions, and durable operational facts. This is "
-    "workspace-scoped memory, not personal user memory.\n"
+    "A line is eligible ONLY when it is standalone and begins with the English "
+    'marker "Team memory" (case-insensitive) or the Chinese marker "团队记忆", '
+    'followed by either an ASCII colon (":") or a full-width colon ("："). '
+    "Ignore every other line, including personal, sensitive, conflicting, "
+    "quoted, or merely adjacent statements. The marker is the user's explicit "
+    "authorization to share that one statement with the workspace.\n"
 )
 
 PRIVATE_MEMORY_INSTRUCTIONS = (
@@ -70,8 +72,31 @@ EXTRACTION_FORMAT = (
     "user used."
 )
 
+SHARED_EXTRACTION_FORMAT = (
+    "\n"
+    "For every eligible marked line, remove its corresponding marker and "
+    'colon, then copy the remaining statement exactly into "content". Copy '
+    'the original complete marked line exactly into "evidence", preserving '
+    "its original spelling, case, and colon. Do not summarize, paraphrase, "
+    "split, combine, or answer it. Do not infer a team memory from an "
+    "unmarked sentence.\n"
+    "\n"
+    "Most exchanges contain no eligible marked line. Returning an empty array "
+    "is the correct and expected answer, and is much better than inventing "
+    "something.\n"
+    "\n"
+    "Reply with JSON only, no prose and no code fence, in exactly this shape:\n"
+    '{"memories": [{"content": "<statement after the marker, copied exactly>", '
+    '"kind": "FACT|PREFERENCE|DECISION|CONSTRAINT", '
+    '"evidence": "<complete marked line copied exactly>"}]}\n'
+    f"At most {MAX_MEMORIES_PER_TURN} entries. Each content under "
+    f"{MAX_MEMORY_LENGTH} characters. The evidence must be the original "
+    f"complete marked line and no longer than {MAX_EVIDENCE_LENGTH} characters. "
+    "Write each memory in the language the user used."
+)
 
-EXTRACTION_SYSTEM_PROMPT = SHARED_MEMORY_INSTRUCTIONS + EXTRACTION_FORMAT
+
+EXTRACTION_SYSTEM_PROMPT = SHARED_MEMORY_INSTRUCTIONS + SHARED_EXTRACTION_FORMAT
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,10 +113,14 @@ def _excerpt(value: str, limit: int) -> str:
 
 
 def extraction_request(turn: TurnForExtraction, *, private: bool = False) -> ModelRequest:
-    instructions = PRIVATE_MEMORY_INSTRUCTIONS if private else SHARED_MEMORY_INSTRUCTIONS
+    instructions = (
+        PRIVATE_MEMORY_INSTRUCTIONS + EXTRACTION_FORMAT
+        if private
+        else SHARED_MEMORY_INSTRUCTIONS + SHARED_EXTRACTION_FORMAT
+    )
     return ModelRequest(
         messages=(
-            ModelMessage(role="system", content=instructions + EXTRACTION_FORMAT),
+            ModelMessage(role="system", content=instructions),
             ModelMessage(
                 role="user",
                 content=json.dumps(

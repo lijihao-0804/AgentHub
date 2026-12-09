@@ -36,7 +36,6 @@ from tests.integration.test_long_term_memory_hardening import (
 )
 from tests.integration.test_memory_extraction_recovery import (
     PAYLOAD,
-    candidates,
     gateway,
     run_extraction,
 )
@@ -325,7 +324,7 @@ async def test_persisted_candidates_recover_recording_without_model_or_duplicate
     assert adapter.calls == 1 and record_calls == 1
     assert pending.status == "RUNNING"
     assert pending.failure_code == "MEMORY_EXTRACTION_RECORDING_PENDING"
-    assert pending.candidate_payload == candidates()
+    assert pending.candidate_payload == [{"content": "Release day is Friday", "kind": "PREFERENCE"}]
     assert await _memory_rows(db_factory, workspace, agent) == []
 
     result, queued = await _reconcile_future(db_factory, workspace)

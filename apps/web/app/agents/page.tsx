@@ -311,6 +311,9 @@ function AgentCatalog() {
                     { value: "OFF", label: t("agents.memoryOff") },
                   ]}
                 />
+                {form.memoryScope === "AGENT" ? (
+                  <span className="state-hint">{t("agents.memorySharedAdmissionHint")}</span>
+                ) : null}
               </label>
             </div>
             <label>

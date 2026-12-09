@@ -1894,6 +1894,8 @@ export const enUS = {
     memoryScope: "Long-term memory visibility",
     memoryPrivate: "Private to each user of this agent",
     memoryShared: "Shared among workspace users of this agent",
+    memorySharedAdmissionHint:
+      "If you can edit this agent, start a new line with “Team memory:” and add one team fact or rule. Avoid personal or sensitive details.",
     memoryThreadSearchHint:
       "Only the most recent turns are replayed into each run. With conversation search on, the agent gets a tool that looks up the turns the window dropped instead of answering that it does not remember. It reads only this agent's own threads, and has no effect on single-shot Playground runs.",
     memory: {

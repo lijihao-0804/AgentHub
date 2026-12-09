@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import multiprocessing
 import os
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -46,7 +46,7 @@ pytestmark = [
     ),
 ]
 PAYLOAD = (
-    '{"memories":[{"content":"release day is Friday","kind":"PREFERENCE",'
+    '{"memories":[{"content":"Release day is Friday","kind":"PREFERENCE",'
     '"evidence":"Release day is Friday"}]}'
 )
 
@@ -89,7 +89,7 @@ def candidates():
     return [
         asdict(
             MemoryCandidate(
-                content="release day is Friday", kind="PREFERENCE", evidence="Release day is Friday"
+                content="Release day is Friday", kind="PREFERENCE", evidence="Release day is Friday"
             )
         )
     ]
@@ -290,6 +290,54 @@ async def test_membership_revoked_during_provider_call_blocks_memory_write(db_fa
         adapter.calls == 1 and job.status == "SKIPPED" and job.failure_code == "AGENT_RUN_FORBIDDEN"
     )
     assert not await _memory_rows(db_factory, workspace, agent)
+
+
+@pytest.mark.asyncio
+async def test_stale_unmarked_payload_cannot_bypass_shared_admission(db_factory, monkeypatch):
+    workspace, agent = await _seed_workspace(db_factory)
+    run, _ = await _seed_run(
+        db_factory,
+        workspace,
+        agent,
+        input_text="Release day is Friday",
+        memory_scope="AGENT",
+    )
+    await stale_job(db_factory, workspace, run, candidates())
+    adapter = _RecordingAdapter(PAYLOAD)
+    gateway(monkeypatch, adapter)
+
+    await run_extraction(workspace, run)
+
+    job = await _job(db_factory, workspace, run.id)
+    assert adapter.calls == 0
+    assert await _memory_rows(db_factory, workspace, agent) == []
+    assert job.candidate_payload in (None, [])
+
+
+@pytest.mark.asyncio
+async def test_stale_shared_payload_still_requires_current_agent_edit(db_factory, monkeypatch):
+    workspace, agent = await _seed_workspace(db_factory)
+    run, _ = await _seed_run(db_factory, workspace, agent, memory_scope="AGENT")
+    await stale_job(db_factory, workspace, run, candidates())
+    adapter = _RecordingAdapter(PAYLOAD)
+    gateway(monkeypatch, adapter)
+    original = worker.TenantService.get_workspace_access
+
+    async def without_agent_edit(self, *args, **kwargs):
+        access = await original(self, *args, **kwargs)
+        context = access.context.model_copy(
+            update={"permissions": access.context.permissions - {"agent_edit"}}
+        )
+        return replace(access, context=context)
+
+    monkeypatch.setattr(worker.TenantService, "get_workspace_access", without_agent_edit)
+    await run_extraction(workspace, run)
+
+    job = await _job(db_factory, workspace, run.id)
+    assert adapter.calls == 0
+    assert await _memory_rows(db_factory, workspace, agent) == []
+    assert job.status in {"COMPLETED", "SKIPPED"}
+    assert job.candidate_payload in (None, [])
 
 
 @pytest.mark.asyncio

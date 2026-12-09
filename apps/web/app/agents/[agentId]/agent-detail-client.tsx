@@ -1097,6 +1097,9 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                       { value: "AGENT", label: t("agents.memoryShared") },
                     ]}
                   />
+                  {memory.scope === "AGENT" ? (
+                    <span className="state-hint">{t("agents.memorySharedAdmissionHint")}</span>
+                  ) : null}
                 </label>
               )}
             </div>

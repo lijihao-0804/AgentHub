@@ -392,6 +392,16 @@ Case evidence includes a nullable `budget` projection with exact decimal strings
 ## Memory quality is narrower than storage guarantees
 
 Memory reads require `agent_run` or `agent_edit`; overrides require `agent_edit`. Workspace metadata permission alone does not grant memory content access.
+Automatic writes to an agent's shared pool require the run actor's current
+`agent_edit` permission. Start a standalone line with `Team memory:` or
+`团队记忆：` followed by one team fact or rule. Shared extraction sends only
+eligible marked lines to the model. Storage requires an exact match to an eligible
+source statement, keeps that statement without a duplicate evidence quote,
+and rejects recognized personal, sensitive and instruction-like content.
+Recovery revalidates the source and permission before recording. The gate
+applies to new extraction work and resumed jobs. Previously recorded entries
+retain their visibility.
+
 Exact evidence, bounded candidates, scope and de-duplication are code gates; durable/shared/private/hostile semantic acceptance is not a deterministic code guarantee.
 The small [quality probes](reviews/AgentHub-closure-memory-quality-20261005.md) retained inappropriate grounded writes and irrelevant admissions.
 Two contradictory ACTIVE facts can coexist; SUPERSEDED is reserved, not automatically generated. No TTL/decay/capacity cleanup contract is implemented.

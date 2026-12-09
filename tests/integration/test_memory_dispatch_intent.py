@@ -44,7 +44,7 @@ pytestmark = [
 
 _CANDIDATE_PAYLOAD = [
     {
-        "content": "release day is Friday",
+        "content": "Release day is Friday",
         "kind": "PREFERENCE",
         "evidence": "Release day is Friday",
     }
@@ -243,7 +243,7 @@ async def _new_run(
             workspace_id=base.workspace_id,
             agent_version_id=base.agent_version_id,
             thread_id=thread_id,
-            input_text="Release day is Friday",
+            input_text="Team memory: Release day is Friday",
             created_by=base.user_id,
             status="RUNNING",
         )
@@ -379,7 +379,8 @@ async def test_repeated_completion_preserves_worker_state(
         assert preserved.candidate_payload == payload
         assert preserved.failure_code == failure_code
 
-    assert len(queue.calls) == 4
+    # Each run is enqueued once; completing an already-terminal run does not requeue it.
+    assert len(queue.calls) == 2
 
 
 @pytest.mark.asyncio

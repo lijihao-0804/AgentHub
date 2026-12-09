@@ -51,6 +51,13 @@ from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
+from packages.memory.admission import (
+    admit_shared_candidates,
+    recover_shared_candidates,
+    shared_candidate_payload,
+    shared_candidate_source,
+)
+from packages.memory.contracts import MemoryCandidate
 from packages.memory.extraction import (
     TurnForExtraction,
     extraction_request,
@@ -65,6 +72,7 @@ from packages.observability import ProductionTraceSink
 
 logger = logging.getLogger(__name__)
 AGENT_RUN_PERMISSION = "agent_run"
+AGENT_EDIT_PERMISSION = "agent_edit"
 MEMORY_RECONCILE_STALE_AFTER = timedelta(minutes=5)
 
 
@@ -214,6 +222,29 @@ async def _finish_extraction(
         await session.commit()
 
 
+async def _rewrite_shared_candidate_payload(
+    factory,
+    *,
+    workspace_id: UUID,
+    run_id: UUID,
+    claim_token: UUID,
+    payload: list[dict[str, str]],
+) -> bool:
+    async with factory() as session:
+        rewritten = await session.execute(
+            update(MemoryExtractionJob)
+            .where(
+                MemoryExtractionJob.workspace_id == workspace_id,
+                MemoryExtractionJob.agent_run_id == run_id,
+                MemoryExtractionJob.status == "RUNNING",
+                MemoryExtractionJob.claim_token == claim_token,
+            )
+            .values(candidate_payload=payload)
+        )
+        await session.commit()
+        return rewritten.rowcount == 1
+
+
 @celery_app.task(
     bind=True,
     name=MEMORY_EXTRACTION_TASK_NAME,
@@ -305,9 +336,11 @@ async def _extract_owned_memories(
             if not spec.runtime.get("memory", {}).get("long_term_memory", False):
                 await finish(status="SKIPPED")
                 return
-            private = spec.runtime["memory"].get("scope") == "USER"
+            memory_scope = spec.runtime["memory"].get("scope")
+            private = memory_scope == "USER"
+            explicit_agent_scope = memory_scope == "AGENT"
             owner_user_id = run.created_by if private else None
-            turn = TurnForExtraction(user_input=run.input_text)
+            shared_source = "" if private else shared_candidate_source(run.input_text)
             agent_id = version.agent_id
             thread_id = run.thread_id
             principal = PrincipalContext(
@@ -319,6 +352,15 @@ async def _extract_owned_memories(
                 session, principal=principal, workspace_id=workspace_id
             )
             if context is None:
+                if explicit_agent_scope and job.candidate_payload is not None:
+                    if not await _rewrite_shared_candidate_payload(
+                        factory,
+                        workspace_id=workspace_id,
+                        run_id=run_id,
+                        claim_token=job.claim_token,
+                        payload=[],
+                    ):
+                        return
                 await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
                 return
             # Re-authorize immediately before the provider call. The earlier
@@ -347,7 +389,14 @@ async def _extract_owned_memories(
             stored_payload = persisted_job.candidate_payload
 
         if stored_payload is None:
-            request = extraction_request(turn, private=owner_user_id is not None)
+            if not private and not shared_source:
+                await finish(status="SKIPPED")
+                return
+            request_input = input_text if private else shared_source
+            request = extraction_request(
+                TurnForExtraction(user_input=request_input),
+                private=owner_user_id is not None,
+            )
             admitted = ContextBudgetPolicy(
                 spec, ContextBudgetConfig(**spec.runtime["context_budget"])
             ).admit(
@@ -373,6 +422,9 @@ async def _extract_owned_memories(
             if current_context is None:
                 await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
                 return
+            if not private and AGENT_EDIT_PERMISSION not in current_context.permissions:
+                await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
+                return
             trace_sink = ProductionTraceSink()
             async with factory() as session:
                 gateway = SqlAlchemyModelGateway(
@@ -396,8 +448,18 @@ async def _extract_owned_memories(
                 current_context, model_plan, request, before_provider_attempt=mark_handoff
             )
             phase = _ExtractionPhase.RESPONSE_RECEIVED
-            candidates = parse_candidates(response, user_input=input_text)
-            payload = [asdict(candidate) for candidate in candidates]
+            candidates = parse_candidates(response, user_input=request_input)
+            if private:
+                payload = [asdict(candidate) for candidate in candidates]
+            else:
+                candidates = tuple(
+                    admit_shared_candidates(
+                        candidates,
+                        user_input=input_text,
+                        can_share=AGENT_EDIT_PERMISSION in current_context.permissions,
+                    )
+                )
+                payload = shared_candidate_payload(candidates)
             phase = _ExtractionPhase.CANDIDATES_READY
             async with factory() as session:
                 persisted = await session.execute(
@@ -417,11 +479,11 @@ async def _extract_owned_memories(
                     # UNKNOWN while the original HTTP request was still in flight.
                     # Its late response must not revive the terminal job or write.
                     return
+                stored_payload = payload
         else:
-            from packages.memory.contracts import MemoryCandidate
-
-            candidates = tuple(MemoryCandidate(**item) for item in stored_payload)
-        if not candidates:
+            if private:
+                candidates = tuple(MemoryCandidate(**item) for item in stored_payload)
+        if private and not candidates:
             await finish(status="COMPLETED")
             return
         # Persisted candidates are evidence of a response, never authorization
@@ -430,7 +492,33 @@ async def _extract_owned_memories(
             write_context = await _authorized_memory_context(
                 authorization_session, principal=principal, workspace_id=workspace_id
             )
-        if write_context is None:
+        if not private:
+            can_share = (
+                write_context is not None and AGENT_EDIT_PERMISSION in write_context.permissions
+            )
+            candidates = recover_shared_candidates(
+                stored_payload,
+                user_input=input_text,
+                can_share=can_share,
+            )
+            if not await _rewrite_shared_candidate_payload(
+                factory,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                claim_token=job.claim_token,
+                payload=shared_candidate_payload(candidates),
+            ):
+                return
+            if not can_share:
+                await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
+                return
+            if not shared_source:
+                await finish(status="SKIPPED")
+                return
+            if not candidates:
+                await finish(status="COMPLETED")
+                return
+        elif write_context is None:
             await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
             return
         created = await SqlAlchemyMemoryStore(factory).record(

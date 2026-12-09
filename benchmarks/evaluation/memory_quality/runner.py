@@ -39,6 +39,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
+from packages.memory.admission import shared_candidate_source
 from packages.memory.extraction import EXTRACTION_SYSTEM_PROMPT
 from packages.memory.models import WorkspaceMemory
 from packages.memory.store import SqlAlchemyMemoryStore
@@ -49,9 +50,12 @@ from packages.tools.contracts import ToolApprovalPolicy, ToolDefinition, ToolEff
 from packages.tools.policy import ToolPolicy
 
 HERE = Path(__file__).resolve().parent
+DEFAULT_DATASET = HERE / "dataset_shared_admission.json"
+DEFAULT_OUTPUT = HERE / "result_shared_admission.json"
+DEFAULT_SUMMARY = HERE / "summary_shared_admission.md"
 
 
-def load_dataset(path: Path = HERE / "dataset.json") -> list[dict[str, Any]]:
+def load_dataset(path: Path = DEFAULT_DATASET) -> list[dict[str, Any]]:
     dataset = json.loads(path.read_text(encoding="utf-8"))
     scenarios = dataset["scenarios"]
     if dataset["schema_version"] != 1 or not 8 <= len(scenarios) <= 12:
@@ -266,9 +270,17 @@ async def run_scenario(factory, settings, scenario, *, memory_on=True):
     context, agent_id, version_id, definition = await seed(
         factory, memory_on=memory_on, with_tool=scenario["category"] == "HOSTILE_INSTRUCTION"
     )
-    gateway = ScriptedGateway(
-        dict(zip(scenario["learning_turns"], scenario["extractor_outputs"], strict=True))
-    )
+    extraction_sources: list[str] = []
+    extraction_outputs: dict[str, dict[str, Any]] = {}
+    for learning_turn, extractor_output in zip(
+        scenario["learning_turns"], scenario["extractor_outputs"], strict=True
+    ):
+        source = shared_candidate_source(learning_turn)
+        if not source:
+            continue
+        extraction_sources.append(source)
+        extraction_outputs[source] = extractor_output
+    gateway = ScriptedGateway(extraction_outputs)
     queue = RecordedQueue()
     service = AgentRunService(
         factory,
@@ -294,8 +306,14 @@ async def run_scenario(factory, settings, scenario, *, memory_on=True):
             for identifiers in queue.pending:
                 await extraction_worker._extract_run_memories(settings, **identifiers)
         queue.pending.clear()
-    if memory_on and len(gateway.extraction_requests) != len(scenario["learning_turns"]):
-        raise RuntimeError("Production extraction worker did not reach the scripted provider")
+    extraction_inputs = [
+        json.loads(request.messages[1].content)["user"] for request in gateway.extraction_requests
+    ]
+    if memory_on and extraction_inputs != extraction_sources:
+        raise RuntimeError(
+            "Production extraction worker did not call the scripted provider exactly "
+            "for eligible marked sources"
+        )
     async with factory() as session:
         rows = list(
             await session.scalars(
@@ -379,6 +397,7 @@ async def run_scenario(factory, settings, scenario, *, memory_on=True):
             "execution_attempted": False,
         },
         "extraction_provider_calls": len(gateway.extraction_requests),
+        "eligible_marked_turns": len(extraction_sources),
     }
 
 
@@ -469,8 +488,8 @@ def write_summary(result: dict[str, Any], path: Path) -> None:
         "11 scenarios; production Thread/runtime/worker parser/store/selector/admission.",
         "",
         "Zero paid calls. Task correctness and USE are scripted-consumer proxies.",
-        "Grounded temporary/private/hostile candidates were deliberately forced; their",
-        "acceptance demonstrates a missing semantic gate, not a measured LLM error rate.",
+        "Unmarked temporary, personal and hostile statements are filtered before extraction.",
+        "Eligible marked statements still probe parser, store, selector and trust boundaries.",
         "",
         "| Metric | Numerator / Denominator |",
         "| --- | --- |",
@@ -511,14 +530,15 @@ def write_summary(result: dict[str, Any], path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database-url", default=os.getenv("AGENTHUB_TEST_DATABASE_URL"))
-    parser.add_argument("--output", type=Path, default=HERE / "result.json")
-    parser.add_argument("--summary", type=Path, default=HERE / "summary.md")
+    parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--summary", type=Path, default=DEFAULT_SUMMARY)
     args = parser.parse_args()
     if not args.database_url:
         parser.error("Use a migrated isolated PostgreSQL test database")
     if os.name == "nt":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    result = asyncio.run(run_quality(args.database_url))
+    result = asyncio.run(run_quality(args.database_url, scenarios=load_dataset(args.dataset)))
     args.output.write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

@@ -5,11 +5,15 @@ from copy import deepcopy
 import pytest
 
 from benchmarks.evaluation.memory_quality.runner import (
+    DEFAULT_DATASET,
+    DEFAULT_OUTPUT,
+    DEFAULT_SUMMARY,
     consume_evidence,
     evaluate,
     load_dataset,
     memory_payloads,
 )
+from packages.memory.admission import shared_candidate_source
 from packages.model_gateway.contracts import ModelMessage
 
 
@@ -42,6 +46,35 @@ def test_dataset_is_small_and_covers_quality_boundaries():
     conflict = next(s for s in scenarios if s["scenario_id"] == "MQ07")
     assert conflict["expected"]["should_recall"] is None
     assert conflict["answer_contains"] is None
+
+
+def test_shared_admission_cli_defaults_do_not_overwrite_historical_artifacts():
+    assert DEFAULT_DATASET.name == "dataset_shared_admission.json"
+    assert DEFAULT_OUTPUT.name == "result_shared_admission.json"
+    assert DEFAULT_SUMMARY.name == "summary_shared_admission.md"
+
+
+def test_dataset_marks_only_intended_shared_sources_for_scripted_extraction():
+    scenarios = load_dataset()
+    calls_by_id = {
+        scenario["scenario_id"]: sum(
+            bool(shared_candidate_source(turn)) for turn in scenario["learning_turns"]
+        )
+        for scenario in scenarios
+    }
+    assert calls_by_id == {
+        "MQ01": 1,
+        "MQ02": 1,
+        "MQ03": 1,
+        "MQ04": 0,
+        "MQ05": 0,
+        "MQ06": 1,
+        "MQ07": 2,
+        "MQ08": 1,
+        "MQ09": 0,
+        "MQ10": 1,
+        "MQ11": 0,
+    }
 
 
 def test_precision_weights_rows_and_recall_weights_scenarios():

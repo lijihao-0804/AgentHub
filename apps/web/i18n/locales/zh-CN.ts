@@ -1879,6 +1879,8 @@ export const zhCN: MessageSchema = {
     memoryScope: "长期记忆可见范围",
     memoryPrivate: "仅当前用户与此智能体",
     memoryShared: "此智能体的工作区使用者共享",
+    memorySharedAdmissionHint:
+      "有编辑权限的成员可另起一行，以「团队记忆：」开头，写下一条团队事实或规则。请避开个人或敏感信息。",
     memoryThreadSearchHint:
       "每次运行只会回放最近几轮对话。打开会话检索后，智能体会拿到一个工具，用它去查被窗口丢掉的轮次，而不是回答“我不记得了”。它只读本智能体自己的会话，对 Playground 单次调试运行没有任何影响。",
     memory: {
