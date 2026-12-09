@@ -191,7 +191,7 @@ async def test_create_decision_queries_requested_method_version_not_hardcoded_v2
     context = SimpleNamespace(
         workspace_id=str(workspace_id),
         user_id=str(uuid4()),
-        permissions=frozenset({"evaluation_run", "evaluation_manage"}),
+        permissions=frozenset({"manage_release"}),
     )
 
     executed_sqls: list[str] = []

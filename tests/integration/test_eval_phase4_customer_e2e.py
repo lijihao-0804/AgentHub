@@ -88,7 +88,7 @@ async def test_customer_service_formal_e2e(db_factory) -> None:
         context = _manager_context(base).model_copy(
             update={
                 "execution_origin": "EVALUATION",
-                "permissions": _manager_context(base).permissions | {"evaluation_run"},
+                "permissions": _manager_context(base).permissions | {"manage_release"},
             }
         )
         ws, user = base["workspace_id"], base["user"].id

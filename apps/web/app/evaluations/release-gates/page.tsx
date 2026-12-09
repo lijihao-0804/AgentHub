@@ -109,7 +109,7 @@ export default function ReleaseGatePoliciesPage() {
   const { t, formatDateTime, locale } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } =
     useFrontendSession();
-  const canManage = permissions?.includes("evaluation_manage") === true;
+  const canManage = permissions?.includes("manage_release") === true;
   const [policies, setPolicies] = useState<ReleaseGatePolicy[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);

@@ -182,7 +182,9 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
         async with factory() as session:
             policy = await EvaluationReleaseGateService().create_policy(
                 session,
-                context=setup.context,
+                context=setup.context.model_copy(
+                    update={"permissions": setup.context.permissions | {"manage_release"}}
+                ),
                 name="Pilot explicit version gate",
                 description=None,
                 policy_json={"rules": [{"metric": "task_success", "rule": "NO_REGRESSION"}]},

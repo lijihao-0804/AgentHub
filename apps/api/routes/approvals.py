@@ -24,7 +24,6 @@ from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus, ApprovalService
 from packages.approvals.delegation import read_preferences, write_preferences
-from packages.approvals.receipt_connector import query_action_receipt
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["approvals"])
@@ -210,12 +209,10 @@ async def get_approval_external_receipt(
     surfaces what the external system reports for this logical action.
     """
     del workspace_id
-    approval = await _approval_service(request).get(context, approval_id)
-    evidence = await query_action_receipt(
-        getattr(request.app.state, "receipt_connector", None),
-        workspace_id=approval.workspace_id,
-        logical_action_id=approval.logical_action_id,
-        idempotency_key=approval.idempotency_key,
+    evidence = await _approval_service(request).query_external_receipt(
+        context,
+        approval_id,
+        receipt_connector=getattr(request.app.state, "receipt_connector", None),
     )
     return ApprovalReceiptResponse(
         logical_action_id=evidence.logical_action_id,

@@ -92,17 +92,45 @@ Settings:
 ## Approval reconciliation
 
 `GET /api/v1/workspaces/{workspace_id}/approvals/{approval_id}/external-receipt`
-returns the connector status and a nullable `verified_conclusion`. A missing,
+requires `reconcile_action` and returns the connector status and a nullable
+`verified_conclusion`. A missing,
 unavailable or mismatched receipt leaves the action eligible for reconciliation.
 
 `POST /api/v1/workspaces/{workspace_id}/approvals/{approval_id}/reconcile` takes
-`conclusion` (`CONFIRMED_SUCCEEDED` or `CONFIRMED_NOT_EXECUTED`). By default the
+`conclusion` (`CONFIRMED_SUCCEEDED` or `CONFIRMED_NOT_EXECUTED`) and also requires
+`reconcile_action`. By default the
 server queries the configured connector and requires a matching verified receipt.
 For a human declaration, send `manual: true` with a nonblank `note` explaining
 the basis. An optional `receipt` object for the declaration is recorded as a
 digest. Repeating the same conclusion for an action is idempotent. The Run's
 state depends on its outstanding actions, final output and resume state. Both
 endpoints operate on existing actions and their receipts.
+
+## Workspace governance roles
+
+Workspace administrators assign a workspace role to an existing organization
+member using the workspace membership API. Each role is scoped to the workspace
+where it is assigned. Organization owners and admins retain their organization-wide
+access, including approval, reconciliation and release management.
+
+| Workspace role | Access |
+|---|---|
+| `VIEWER` | Workspace and evaluation reads |
+| `DEVELOPER` | Agent, tool, knowledge and evaluation work, including evaluation execution |
+| `APPROVER` | Workspace reads and human approve/deny (`approve_action`) |
+| `RECONCILER` | Workspace reads, read-only external receipts and reconciliation decisions (`reconcile_action`) |
+| `RELEASE_MANAGER` | Workspace and evaluation reads, release policy and gate decision writes (including REGATE), enabling release controls, activation and rollback (`manage_release`) |
+
+Formal gate mutations previously used `evaluation_run`. Assign `RELEASE_MANAGER`
+in the relevant workspace when an existing developer needs to own formal release
+decisions. The role assignment replaces the existing workspace role. Draft
+publication still uses the existing Agent editing permission.
+
+Migration `0082_workspace_governance` binds each workspace membership to an
+organization membership. It removes historical workspace membership rows whose
+users have already left the organization. Future organization removals delete
+associated workspace roles in the same transaction. Rejoining the organization
+requires a new workspace assignment.
 
 ## What a run response shows, and to whom
 

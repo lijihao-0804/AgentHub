@@ -12,7 +12,7 @@ from apps.api.app import create_app
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.release import AgentReleaseService
 from packages.agent_runtime.runtime import AgentRunService
-from packages.control_plane.rbac import WORKSPACE_ADMIN
+from packages.control_plane.rbac import MANAGE_RELEASE
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.metrics_service import EvaluationMetricsService
@@ -60,7 +60,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
         outsider = await _seed(session, label=f"release-outsider-{uuid4().hex}")
         before = base["version"]
         context = base["context"].model_copy(
-            update={"permissions": base["context"].permissions | {"evaluation_run"}}
+            update={"permissions": base["context"].permissions | {MANAGE_RELEASE}}
         )
         policy = await gate.create_policy(
             session,
@@ -252,13 +252,16 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
             )
         assert decision.status == "PASS"
         manager = context.model_copy(
-            update={"permissions": context.permissions | {WORKSPACE_ADMIN}}
+            update={"permissions": frozenset({"workspace_read", "evaluation_read", MANAGE_RELEASE})}
+        )
+        developer = context.model_copy(
+            update={"permissions": context.permissions - {MANAGE_RELEASE}}
         )
         async with db_factory() as session:
             with pytest.raises(AgentHubError) as denied:
                 await AgentReleaseService().activate(
                     session,
-                    context,
+                    developer,
                     before.agent_id,
                     operation_id=uuid4(),
                     expected_active_version_id=before.id,
@@ -306,10 +309,23 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
             json={**activation, "candidate_version_id": str(uuid4()), "operation_id": str(uuid4())},
         )
         assert wrong_candidate.status_code == 404
-        requests = [{**activation, "operation_id": str(uuid4())} for _ in range(2)]
-        switch, rival = await asyncio.gather(
-            *(client.post(f"{release}/activate", json=body) for body in requests)
+        publisher_id = outsider["user"].id
+        membership = await client.post(
+            f"/api/v1/organizations/{base['organization_id']}/members",
+            json={"user_id": str(publisher_id), "role": "MEMBER"},
         )
+        assert membership.status_code == 201, membership.text
+        assignment = await client.post(
+            f"{prefix}/members", json={"user_id": str(publisher_id), "role": "RELEASE_MANAGER"}
+        )
+        assert assignment.status_code == 201, assignment.text
+        requests = [{**activation, "operation_id": str(uuid4())} for _ in range(2)]
+        async with _client(app, publisher_id, settings) as publisher:
+            can_publish = await publisher.get(release)
+            assert can_publish.status_code == 200 and can_publish.json()["can_manage"] is True
+            switch, rival = await asyncio.gather(
+                *(publisher.post(f"{release}/activate", json=body) for body in requests)
+            )
         assert sorted([switch.status_code, rival.status_code]) == [200, 409]
         winner, winner_input = (
             (switch, requests[0]) if switch.status_code == 200 else (rival, requests[1])
@@ -317,13 +333,25 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
         state = winner.json()
         assert state["active_version_id"] == str(candidate.agent_version_id)
         assert state["last_transition"]["gate_decision_id"] == str(decision.id)
-        assert state["last_transition"]["actor_user_id"] == str(base["user"].id)
-        replay = await client.post(f"{release}/activate", json=winner_input)
-        assert replay.status_code == 200 and replay.json() == state, replay.text
-        conflict = await client.post(
-            f"{release}/activate", json={**winner_input, "reason": "Different intent"}
-        )
-        assert conflict.status_code == 409
+        assert state["last_transition"]["actor_user_id"] == str(publisher_id)
+        async with _client(app, publisher_id, settings) as publisher:
+            replay = await publisher.post(f"{release}/activate", json=winner_input)
+            assert replay.status_code == 200 and replay.json() == state, replay.text
+            conflict = await publisher.post(
+                f"{release}/activate", json={**winner_input, "reason": "Different intent"}
+            )
+            assert conflict.status_code == 409
+            changed = await client.patch(
+                f"{prefix}/members/{publisher_id}", json={"role": "DEVELOPER"}
+            )
+            assert changed.status_code == 200, changed.text
+            denied = await publisher.post(f"{release}/activate", json=winner_input)
+            assert denied.status_code == 403
+            denied_policy = await publisher.post(
+                f"{prefix}/evaluation/release-gate-policies",
+                json={"name": "Denied policy", "policy_json": {"rules": []}},
+            )
+            assert denied_policy.status_code == 403
 
         assert await streamed_version("after-sse") == candidate.agent_version_id
         assert await streamed_version("orphan-before-switch") == before.id
@@ -369,7 +397,7 @@ async def test_nonpassing_holdout_keeps_the_baseline(db_factory, rules, status) 
             update={
                 "permissions": frozenset(
                     {
-                        WORKSPACE_ADMIN,
+                        MANAGE_RELEASE,
                         "workspace_read",
                         "evaluation_run",
                     }

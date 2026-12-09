@@ -10,3 +10,6 @@ class OrganizationRole(StrEnum):
 class WorkspaceRole(StrEnum):
     DEVELOPER = "DEVELOPER"
     VIEWER = "VIEWER"
+    APPROVER = "APPROVER"
+    RECONCILER = "RECONCILER"
+    RELEASE_MANAGER = "RELEASE_MANAGER"

@@ -5,8 +5,10 @@ from packages.control_plane.enums import OrganizationRole, WorkspaceRole
 from packages.control_plane.rbac import (
     APPROVE_ACTION,
     DEVELOPER_PERMISSIONS,
+    MANAGE_RELEASE,
     ORGANIZATION_ADMIN_PERMISSIONS,
     ORGANIZATION_MANAGE,
+    RECONCILE_ACTION,
     RUN_ACTION,
     SUPPORT_RECORDS_MANAGE,
     SUPPORT_RECORDS_READ,
@@ -62,6 +64,23 @@ def test_viewer_is_read_only_and_member_without_workspace_access_has_no_permissi
     assert resolve_permissions(OrganizationRole.MEMBER, WorkspaceRole.VIEWER) == VIEWER_PERMISSIONS
     assert resolve_permissions(OrganizationRole.MEMBER, None) == frozenset()
     assert {SUPPORT_RECORDS_MANAGE, SUPPORT_RECORDS_READ}.isdisjoint(VIEWER_PERMISSIONS)
+
+
+@pytest.mark.parametrize(
+    ("role", "sensitive"),
+    [
+        (WorkspaceRole.DEVELOPER, set()),
+        (WorkspaceRole.VIEWER, set()),
+        (WorkspaceRole.APPROVER, {APPROVE_ACTION}),
+        (WorkspaceRole.RECONCILER, {RECONCILE_ACTION}),
+        (WorkspaceRole.RELEASE_MANAGER, {MANAGE_RELEASE}),
+    ],
+)
+def test_workspace_roles_isolate_sensitive_capabilities(role, sensitive) -> None:
+    permissions = resolve_permissions(OrganizationRole.MEMBER, role)
+    assert WORKSPACE_READ in permissions
+    assert permissions & {APPROVE_ACTION, RECONCILE_ACTION, MANAGE_RELEASE} == sensitive
+    assert WORKSPACE_ADMIN not in permissions
 
 
 def test_last_owner_cannot_be_removed_or_downgraded() -> None:

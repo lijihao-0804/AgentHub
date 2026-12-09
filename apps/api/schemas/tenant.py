@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from packages.control_plane.enums import WorkspaceRole
+
 
 class OrganizationCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -67,13 +69,13 @@ class WorkspaceMemberCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_id: UUID
-    role: Literal["DEVELOPER", "VIEWER"]
+    role: WorkspaceRole
 
 
 class WorkspaceMemberUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    role: Literal["DEVELOPER", "VIEWER"]
+    role: WorkspaceRole
 
 
 class WorkspaceMemberResponse(BaseModel):

@@ -27,8 +27,14 @@ from packages.approvals.delegation import (
     route_new_approval,
 )
 from packages.approvals.models import Approval, PersonalApprovalRun
-from packages.approvals.receipt_connector import ReceiptConnector, query_action_receipt
+from packages.approvals.receipt_connector import (
+    ReceiptConnector,
+    ReceiptEvidence,
+    query_action_receipt,
+)
 from packages.control_plane.audit import append_audit
+from packages.control_plane.models import OrganizationMembership
+from packages.control_plane.rbac import APPROVE_ACTION, RECONCILE_ACTION
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -263,7 +269,7 @@ class ApprovalService:
         decision: ApprovalDecisionStatus,
         reason: str | None = None,
     ) -> Approval:
-        if "approve_action" not in context.permissions:
+        if APPROVE_ACTION not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission to decide approvals.", 403)
         if decision not in {ApprovalDecisionStatus.APPROVED, ApprovalDecisionStatus.DENIED}:
             raise AgentHubError(
@@ -294,13 +300,14 @@ class ApprovalService:
             )
             if approval is None:
                 raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
+            current_permissions = await locked_actor_permissions(session, context)
+            if APPROVE_ACTION not in current_permissions:
+                raise AgentHubError(
+                    "FORBIDDEN", "You do not have permission to decide approvals.", 403
+                )
             if approval.decision_status != ApprovalDecisionStatus.PENDING:
                 return approval
             if approval.routing_reason is not None:
-                if "approve_action" not in await locked_actor_permissions(session, context):
-                    raise AgentHubError(
-                        "FORBIDDEN", "You do not have permission to decide approvals.", 403
-                    )
                 await lock_preferences(session, workspace_id, approval.requested_by)
             now = await session.scalar(select(func.clock_timestamp()))
             if approval.expires_at is not None and approval.expires_at <= now:
@@ -317,14 +324,20 @@ class ApprovalService:
                 await session.commit()
                 await session.refresh(approval)
                 return approval
-            if (
-                decision is ApprovalDecisionStatus.APPROVED
-                and approval.requested_by == user_id
-                and context.organization.org_role not in {"OWNER", "ADMIN"}
-            ):
-                raise AgentHubError(
-                    "SELF_APPROVAL_FORBIDDEN", "You cannot approve your own action.", 403
+            if decision is ApprovalDecisionStatus.APPROVED and approval.requested_by == user_id:
+                current_org_role = await session.scalar(
+                    select(OrganizationMembership.role)
+                    .where(
+                        OrganizationMembership.organization_id
+                        == _organization_uuid(context),
+                        OrganizationMembership.user_id == user_id,
+                    )
+                    .with_for_update(read=True)
                 )
+                if current_org_role not in {"OWNER", "ADMIN"}:
+                    raise AgentHubError(
+                        "SELF_APPROVAL_FORBIDDEN", "You cannot approve your own action.", 403
+                    )
             approval.decision_status = decision.value
             approval.decision_source = "HUMAN"
             approval.decided_by = user_id
@@ -473,7 +486,7 @@ class ApprovalService:
         receipt_connector: ReceiptConnector | None = None,
     ) -> Approval:
         """Record a verified receipt or an explicit human declaration for an action."""
-        if "approve_action" not in context.permissions:
+        if RECONCILE_ACTION not in context.permissions:
             raise AgentHubError(
                 "FORBIDDEN", "You do not have permission to reconcile approvals.", 403
             )
@@ -489,14 +502,16 @@ class ApprovalService:
         note = (note or "").strip()[:500] or None
         evidence = None
         if not manual:
-            snapshot = await self.get(context, approval_id)
-            if snapshot.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME:
+            execution_status, workspace_id, logical_action_id, idempotency_key = (
+                await self._receipt_query_details(context, approval_id)
+            )
+            if execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME:
                 # Remote I/O takes place outside the Run and Approval row locks.
                 evidence = await query_action_receipt(
                     receipt_connector,
                     workspace_id=workspace_id,
-                    logical_action_id=snapshot.logical_action_id,
-                    idempotency_key=snapshot.idempotency_key,
+                    logical_action_id=logical_action_id,
+                    idempotency_key=idempotency_key,
                 )
         async with self.session_factory() as session:
             # Match reconciliation/cancellation lock order: Run, then Approval.
@@ -521,6 +536,7 @@ class ApprovalService:
             )
             if approval is None:
                 raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
+            await self._require_locked_reconcile_permission(context, session)
             current = ApprovalExecutionStatus(approval.execution_status)
             if current in {
                 ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
@@ -633,6 +649,68 @@ class ApprovalService:
             await session.commit()
             await session.refresh(approval)
             return approval
+
+    async def query_external_receipt(
+        self,
+        context: WorkspaceExecutionContext,
+        approval_id: UUID,
+        *,
+        receipt_connector: ReceiptConnector | None = None,
+    ) -> ReceiptEvidence:
+        """Read one external receipt without holding membership locks over remote I/O."""
+
+        _, workspace_id, logical_action_id, idempotency_key = await self._receipt_query_details(
+            context, approval_id
+        )
+        evidence = await query_action_receipt(
+            receipt_connector,
+            workspace_id=workspace_id,
+            logical_action_id=logical_action_id,
+            idempotency_key=idempotency_key,
+        )
+        async with self.session_factory() as session:
+            await self._require_locked_reconcile_permission(context, session)
+        return evidence
+
+    async def _receipt_query_details(
+        self,
+        context: WorkspaceExecutionContext,
+        approval_id: UUID,
+    ) -> tuple[ApprovalExecutionStatus, UUID, str, str]:
+        if "workspace_read" not in context.permissions:
+            raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+        if RECONCILE_ACTION not in context.permissions:
+            raise AgentHubError(
+                "FORBIDDEN", "You do not have permission to reconcile approvals.", 403
+            )
+        workspace_id = _workspace_uuid(context)
+        async with self.session_factory() as session:
+            approval = await session.scalar(
+                select(Approval).where(
+                    Approval.workspace_id == workspace_id,
+                    Approval.id == approval_id,
+                )
+            )
+            if approval is None:
+                raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
+            await self._require_locked_reconcile_permission(context, session)
+            return (
+                ApprovalExecutionStatus(approval.execution_status),
+                approval.workspace_id,
+                approval.logical_action_id,
+                approval.idempotency_key,
+            )
+
+    @staticmethod
+    async def _require_locked_reconcile_permission(
+        context: WorkspaceExecutionContext,
+        session: AsyncSession,
+    ) -> None:
+        current_permissions = await locked_actor_permissions(session, context)
+        if RECONCILE_ACTION not in current_permissions:
+            raise AgentHubError(
+                "FORBIDDEN", "You do not have permission to reconcile approvals.", 403
+            )
 
     async def cancel_pending_for_run(self, context: WorkspaceExecutionContext, run_id: UUID) -> int:
         """Cancel pending approvals without touching an already-approved execution."""

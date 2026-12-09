@@ -52,7 +52,7 @@ export default function AgentReleasePanel({
   const current = release.data?.active_version_id;
   const policy = release.data?.policy_id;
   const canManage = release.data?.can_manage === true
-    && permissions?.includes("workspace_administration") === true;
+    && permissions?.includes("manage_release") === true;
   const policies = useWorkspaceData(listReleaseGatePolicies, `release-policies:${workspaceId}`, {
     enabled: release.loaded && (canManage || Boolean(policy)),
   });

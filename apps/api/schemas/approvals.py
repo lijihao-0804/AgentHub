@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from packages.approvals.delegation import DelegationLevel
-from packages.control_plane.rbac import APPROVE_ACTION
+from packages.control_plane.rbac import APPROVE_ACTION, RECONCILE_ACTION
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
 
@@ -45,8 +45,31 @@ class ApprovalResponse(BaseModel):
         response = cls.model_validate(approval)
         if "agent_run" in context.permissions or APPROVE_ACTION in context.permissions:
             return response
+        safe_result = None
+        if RECONCILE_ACTION in context.permissions and response.safe_result is not None:
+            reconciliation = response.safe_result.get("reconciliation")
+            if isinstance(reconciliation, dict):
+                fields = (
+                    "conclusion",
+                    "evidence_kind",
+                    "note",
+                    "reconciled_at",
+                    "reconciled_by",
+                    "receipt_sha256",
+                    "retrieved_at",
+                    "source",
+                )
+                safe_result = {
+                    "reconciliation": {
+                        key: reconciliation[key] for key in fields if key in reconciliation
+                    }
+                }
         return response.model_copy(
-            update={"canonical_arguments": {}, "safe_result": None, "safe_failure_message": None}
+            update={
+                "canonical_arguments": {},
+                "safe_result": safe_result,
+                "safe_failure_message": None,
+            }
         )
 
 

@@ -8,6 +8,8 @@ ORGANIZATION_MANAGE = "organization_management"
 WORKSPACE_ADMIN = "workspace_administration"
 WORKSPACE_READ = "workspace_read"
 APPROVE_ACTION = "approve_action"
+RECONCILE_ACTION = "reconcile_action"
+MANAGE_RELEASE = "manage_release"
 RUN_ACTION = "run_action"
 EVALUATION_READ = "evaluation_read"
 EVALUATION_MANAGE = "evaluation_manage"
@@ -38,11 +40,20 @@ WORKSPACE_OPERATIONAL_PERMISSIONS = frozenset(
 )
 WORKSPACE_ADMIN_PERMISSIONS = frozenset({WORKSPACE_ADMIN}) | WORKSPACE_OPERATIONAL_PERMISSIONS
 ORGANIZATION_ADMIN_PERMISSIONS = (
-    frozenset({ORGANIZATION_MANAGE, WORKSPACE_READ, APPROVE_ACTION})
+    frozenset(
+        {ORGANIZATION_MANAGE, WORKSPACE_READ, APPROVE_ACTION, RECONCILE_ACTION, MANAGE_RELEASE}
+    )
     | WORKSPACE_ADMIN_PERMISSIONS
 )
 DEVELOPER_PERMISSIONS = frozenset({WORKSPACE_READ}) | WORKSPACE_OPERATIONAL_PERMISSIONS
 VIEWER_PERMISSIONS = frozenset({WORKSPACE_READ, EVALUATION_READ})
+WORKSPACE_ROLE_PERMISSIONS = {
+    WorkspaceRole.DEVELOPER: DEVELOPER_PERMISSIONS,
+    WorkspaceRole.VIEWER: VIEWER_PERMISSIONS,
+    WorkspaceRole.APPROVER: frozenset({WORKSPACE_READ, APPROVE_ACTION}),
+    WorkspaceRole.RECONCILER: frozenset({WORKSPACE_READ, RECONCILE_ACTION}),
+    WorkspaceRole.RELEASE_MANAGER: VIEWER_PERMISSIONS | {MANAGE_RELEASE},
+}
 
 
 def resolve_permissions(
@@ -54,11 +65,7 @@ def resolve_permissions(
         return ORGANIZATION_ADMIN_PERMISSIONS
     if organization_role != OrganizationRole.MEMBER or workspace_role is None:
         return frozenset()
-    if workspace_role == WorkspaceRole.DEVELOPER:
-        return DEVELOPER_PERMISSIONS
-    if workspace_role == WorkspaceRole.VIEWER:
-        return VIEWER_PERMISSIONS
-    return frozenset()
+    return WORKSPACE_ROLE_PERMISSIONS.get(workspace_role, frozenset())
 
 
 def has_permission(permissions: Iterable[str], permission: str) -> bool:

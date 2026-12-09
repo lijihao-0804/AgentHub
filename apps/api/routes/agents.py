@@ -27,7 +27,7 @@ from apps.api.schemas.agents import (
 from packages.agent_runtime.models import Agent
 from packages.agent_runtime.publish import AgentPublishService
 from packages.agent_runtime.release import AgentReleaseService, AgentReleaseState
-from packages.control_plane.rbac import WORKSPACE_ADMIN
+from packages.control_plane.rbac import MANAGE_RELEASE
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.memory.models import WorkspaceMemory
 from packages.memory.service import MAX_PAGE_SIZE, MAX_SEARCH_LENGTH, MemoryAdminService
@@ -65,7 +65,7 @@ def _release_response(
             if release.last_transition is not None
             else None
         ),
-        can_manage=WORKSPACE_ADMIN in context.permissions,
+        can_manage=MANAGE_RELEASE in context.permissions,
     )
 
 

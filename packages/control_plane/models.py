@@ -8,10 +8,13 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    FetchedValue,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -97,7 +100,14 @@ class OrganizationMembership(Base):
 
 class Workspace(Base):
     __tablename__ = "workspaces"
-    __table_args__ = (Index("ix_workspaces_organization_id", "organization_id"),)
+    __table_args__ = (
+        Index("ix_workspaces_organization_id", "organization_id"),
+        UniqueConstraint(
+            "id",
+            "organization_id",
+            name="uq_workspaces_id_organization_id",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True, default=uuid4)
     organization_id: Mapped[UUID] = mapped_column(
@@ -112,9 +122,34 @@ class Workspace(Base):
 class WorkspaceMembership(Base):
     __tablename__ = "workspace_memberships"
     __table_args__ = (
-        CheckConstraint("role IN ('DEVELOPER', 'VIEWER')", name="ck_workspace_membership_role"),
+        CheckConstraint(
+            "role IN ('DEVELOPER', 'VIEWER', 'APPROVER', 'RECONCILER', 'RELEASE_MANAGER')",
+            name="ck_workspace_membership_role",
+        ),
+        Index(
+            "ix_workspace_memberships_organization_id_user_id",
+            "organization_id",
+            "user_id",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "organization_id"],
+            ["workspaces.id", "workspaces.organization_id"],
+            name="fk_workspace_membership_workspace_organization",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "user_id"],
+            ["organization_memberships.organization_id", "organization_memberships.user_id"],
+            name="fk_workspace_membership_organization_member",
+            ondelete="CASCADE",
+        ),
     )
 
+    organization_id: Mapped[UUID] = mapped_column(
+        SQLUuid(as_uuid=True),
+        nullable=False,
+        server_default=FetchedValue(),
+    )
     workspace_id: Mapped[UUID] = mapped_column(
         SQLUuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
     )

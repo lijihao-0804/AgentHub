@@ -20,16 +20,27 @@ from packages.approvals import (
 from packages.approvals.models import Approval as ApprovalModel
 from packages.approvals.receipt_connector import LocalMcpReceiptConnector, ReceiptEvidence
 from packages.approvals.reconciliation import ApprovalReconciliationService
-from packages.control_plane.models import AuditLog
+from packages.control_plane.models import (
+    AuditLog,
+    OrganizationMembership,
+    User,
+    WorkspaceMembership,
+)
+from packages.control_plane.rbac import APPROVE_ACTION, RECONCILE_ACTION
+from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.models import PrincipalContext
 from packages.tools.models import Ticket
 from tests.integration.test_ae10_evidence_view import _client
 from tests.integration.test_approval_resume_and_binding_safety import (
     _seed_approval,
     _tool_spec,
     _waiting_approval,
+)
+from tests.integration.test_approval_resume_and_binding_safety import (
+    _service as _approval_runtime_service,
 )
 from tests.integration.test_m5a_approval_runtime import (
     db_factory as _db_factory_fixture,
@@ -52,6 +63,9 @@ pytestmark = [
 async def _claimed_action(factory):
     base, gateway = await _seed_approval(factory)
     context, _service, waiting, approval = await _waiting_approval(factory, base, gateway)
+    context = context.model_copy(
+        update={"permissions": context.permissions | {RECONCILE_ACTION}}
+    )
     svc = ApprovalService(factory)
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     assert await svc.claim_execution(context, approval.id) is not None
@@ -96,6 +110,45 @@ async def _read(factory, approval_id, run_id, workspace_id):
             )
         )
     return approval, run, tickets, audits
+
+
+async def _add_workspace_member(factory, base, role):
+    async with factory() as session:
+        email = f"approval-{role.lower()}-{uuid4().hex}@example.test"
+        user = User(email=email, normalized_email=email, password_hash="not-used")
+        session.add(user)
+        await session.flush()
+        session.add(
+            OrganizationMembership(
+                organization_id=base["organization_id"],
+                user_id=user.id,
+                role="MEMBER",
+            )
+        )
+        session.add(
+            WorkspaceMembership(
+                workspace_id=base["workspace_id"],
+                user_id=user.id,
+                role=role,
+            )
+        )
+        await session.commit()
+    return user
+
+
+async def _workspace_context(factory, user_id, workspace_id):
+    principal = PrincipalContext(
+        request_id=f"approval-context-{uuid4().hex}",
+        trace_id=f"approval-context-{uuid4().hex}",
+        user_id=str(user_id),
+    )
+    async with factory() as session:
+        access = await TenantService().get_workspace_access(
+            session,
+            principal=principal,
+            workspace_id=workspace_id,
+        )
+    return access.context
 
 
 @pytest.mark.asyncio
@@ -210,6 +263,9 @@ async def test_reconcile_is_idempotent_and_rejects_conflicting_conclusion(db_fac
 async def test_reconcile_rejects_non_unknown_outcome(db_factory) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, _service, _waiting, approval = await _waiting_approval(db_factory, base, gateway)
+    context = context.model_copy(
+        update={"permissions": context.permissions | {RECONCILE_ACTION}}
+    )
     # Still NOT_STARTED — not reconcilable.
     svc = ApprovalService(db_factory)
     with pytest.raises(AgentHubError) as exc:
@@ -248,6 +304,295 @@ class _ReceiptConnector:
             retrieved_at=datetime.now(UTC).isoformat(),
             authoritative=True,
         )
+
+
+@pytest.mark.asyncio
+async def test_approval_and_reconciliation_permissions_remain_separate(db_factory) -> None:
+    base, gateway = await _seed_approval(db_factory)
+    _owner_context, _service, _waiting, approval = await _waiting_approval(
+        db_factory, base, gateway
+    )
+    approver = await _add_workspace_member(db_factory, base, "APPROVER")
+    reconciler = await _add_workspace_member(db_factory, base, "RECONCILER")
+    approver_context = await _workspace_context(
+        db_factory, approver.id, base["workspace_id"]
+    )
+    reconciler_context = await _workspace_context(
+        db_factory, reconciler.id, base["workspace_id"]
+    )
+    assert APPROVE_ACTION in approver_context.permissions
+    assert RECONCILE_ACTION not in approver_context.permissions
+    assert RECONCILE_ACTION in reconciler_context.permissions
+    assert APPROVE_ACTION not in reconciler_context.permissions
+
+    svc = ApprovalService(db_factory)
+    connector = _ReceiptConnector()
+    with pytest.raises(AgentHubError) as receipt_denied:
+        await svc.query_external_receipt(
+            approver_context,
+            approval.id,
+            receipt_connector=connector,
+        )
+    assert receipt_denied.value.code == "FORBIDDEN"
+    with pytest.raises(AgentHubError) as reconcile_denied:
+        await svc.reconcile(
+            approver_context,
+            approval.id,
+            conclusion=ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+            manual=True,
+            note="Approver lacks reconciliation permission.",
+        )
+    assert reconcile_denied.value.code == "FORBIDDEN"
+    assert connector.queries == []
+
+    decided = await svc.decide(
+        approver_context,
+        approval.id,
+        decision=ApprovalDecisionStatus.APPROVED,
+    )
+    assert decided.decision_status == ApprovalDecisionStatus.APPROVED
+    with pytest.raises(AgentHubError) as decide_denied:
+        await svc.decide(
+            reconciler_context,
+            approval.id,
+            decision=ApprovalDecisionStatus.DENIED,
+        )
+    assert decide_denied.value.code == "FORBIDDEN"
+
+    evidence = await svc.query_external_receipt(
+        reconciler_context,
+        approval.id,
+        receipt_connector=connector,
+    )
+    assert evidence.verified_conclusion == ApprovalExecutionStatus.CONFIRMED_SUCCEEDED
+    assert connector.queries == [
+        (approval.workspace_id, approval.logical_action_id, approval.idempotency_key)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_self_approval_exemption_uses_current_org_role(db_factory) -> None:
+    historical_base, historical_gateway = await _seed_approval(db_factory)
+    historical_context, _service, _waiting, historical_approval = await _waiting_approval(
+        db_factory, historical_base, historical_gateway
+    )
+    allowed = await ApprovalService(db_factory).decide(
+        historical_context,
+        historical_approval.id,
+        decision=ApprovalDecisionStatus.APPROVED,
+    )
+    assert allowed.decision_status == ApprovalDecisionStatus.APPROVED
+
+    base, gateway = await _seed_approval(db_factory)
+    context, _service, _waiting, approval = await _waiting_approval(
+        db_factory, base, gateway
+    )
+    async with db_factory() as session:
+        membership = await session.get(
+            OrganizationMembership,
+            (base["organization_id"], base["user"].id),
+        )
+        assert membership is not None
+        membership.role = "MEMBER"
+        session.add(
+            WorkspaceMembership(
+                workspace_id=base["workspace_id"],
+                user_id=base["user"].id,
+                role="APPROVER",
+            )
+        )
+        await session.commit()
+
+    with pytest.raises(AgentHubError) as denied:
+        await ApprovalService(db_factory).decide(
+            context,
+            approval.id,
+            decision=ApprovalDecisionStatus.APPROVED,
+        )
+    assert denied.value.code == "SELF_APPROVAL_FORBIDDEN"
+    async with db_factory() as session:
+        stored = await session.get(ApprovalModel, approval.id)
+    assert stored.decision_status == ApprovalDecisionStatus.PENDING
+
+
+@pytest.mark.asyncio
+async def test_revoked_member_cannot_decide_reconcile_or_query_receipt(db_factory) -> None:
+    base, gateway = await _seed_approval(db_factory)
+    context, _service, waiting, approval = await _waiting_approval(
+        db_factory, base, gateway
+    )
+    context = context.model_copy(
+        update={"permissions": context.permissions | {RECONCILE_ACTION}}
+    )
+    svc = ApprovalService(db_factory)
+    connector = _ReceiptConnector()
+    await svc.query_external_receipt(
+        context,
+        approval.id,
+        receipt_connector=connector,
+    )
+
+    async with db_factory() as session:
+        membership = await session.get(
+            OrganizationMembership,
+            (base["organization_id"], base["user"].id),
+        )
+        assert membership is not None
+        await session.delete(membership)
+        await session.commit()
+
+    with pytest.raises(AgentHubError) as decide_denied:
+        await svc.decide(
+            context,
+            approval.id,
+            decision=ApprovalDecisionStatus.DENIED,
+        )
+    assert decide_denied.value.code == "FORBIDDEN"
+    with pytest.raises(AgentHubError) as reconcile_denied:
+        await svc.reconcile(
+            context,
+            approval.id,
+            conclusion=ApprovalExecutionStatus.CONFIRMED_SUCCEEDED,
+            manual=True,
+            note="Stale context must not authorize reconciliation.",
+        )
+    assert reconcile_denied.value.code == "FORBIDDEN"
+    with pytest.raises(AgentHubError) as receipt_denied:
+        await svc.query_external_receipt(
+            context,
+            approval.id,
+            receipt_connector=connector,
+        )
+    assert receipt_denied.value.code == "FORBIDDEN"
+    assert len(connector.queries) == 1
+
+    async with db_factory() as session:
+        stored_approval = await session.get(ApprovalModel, approval.id)
+        stored_run = await session.get(AgentRun, waiting.run_id)
+    assert stored_approval.decision_status == ApprovalDecisionStatus.PENDING
+    assert stored_approval.execution_status == ApprovalExecutionStatus.NOT_STARTED
+    assert stored_run.status == "WAITING_APPROVAL"
+
+
+@pytest.mark.asyncio
+async def test_http_reconcile_permissions_are_separate_and_tenant_scoped(db_factory) -> None:
+    base, _context, _svc, waiting, approval = await _unknown_outcome(db_factory)
+    approver = await _add_workspace_member(db_factory, base, "APPROVER")
+    reconciler = await _add_workspace_member(db_factory, base, "RECONCILER")
+    other_base, _other_gateway = await _seed_approval(db_factory)
+    settings = Settings(testing=True)
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    connector = _ReceiptConnector()
+    app.state.receipt_connector = connector
+    prefix = f"/api/v1/workspaces/{base['workspace_id']}/approvals/{approval.id}"
+    approver_client = _client(app, approver.id, settings)
+    reconciler_client = _client(app, reconciler.id, settings)
+    foreign_client = _client(app, other_base["user"].id, settings)
+    try:
+        approver_receipt = await approver_client.get(f"{prefix}/external-receipt")
+        approver_reconcile = await approver_client.post(
+            f"{prefix}/reconcile",
+            json={"conclusion": "CONFIRMED_SUCCEEDED", "manual": True, "note": "denied"},
+        )
+        assert approver_receipt.status_code == 403
+        assert approver_reconcile.status_code == 403
+        assert connector.queries == []
+        async with db_factory() as session:
+            unchanged = await session.get(ApprovalModel, approval.id)
+        assert unchanged.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
+
+        reconciler_receipt = await reconciler_client.get(f"{prefix}/external-receipt")
+        assert reconciler_receipt.status_code == 200, reconciler_receipt.text
+        assert reconciler_receipt.json()["verified_conclusion"] == "CONFIRMED_SUCCEEDED"
+        reconciled = await reconciler_client.post(
+            f"{prefix}/reconcile",
+            json={
+                "conclusion": "CONFIRMED_SUCCEEDED",
+                "manual": True,
+                "note": "Reconciler confirmed the external result.",
+            },
+        )
+        assert reconciled.status_code == 200, reconciled.text
+        reconciled_approval = reconciled.json()["approval"]
+        assert reconciled_approval["execution_status"] == "CONFIRMED_SUCCEEDED"
+        assert reconciled_approval["canonical_arguments"] == {}
+        reconciliation = reconciled_approval["safe_result"]["reconciliation"]
+        assert reconciliation["conclusion"] == "CONFIRMED_SUCCEEDED"
+        assert reconciliation["evidence_kind"] == "MANUAL_DECLARATION"
+        assert reconciliation["reconciled_by"] == str(reconciler.id)
+        assert "logical_action_id" not in reconciliation
+        assert "previous_execution" not in reconciliation
+        reconciled_again = await reconciler_client.post(
+            f"{prefix}/reconcile",
+            json={
+                "conclusion": "CONFIRMED_SUCCEEDED",
+                "manual": True,
+                "note": "Repeated confirmation must stay idempotent.",
+            },
+        )
+        assert reconciled_again.status_code == 200, reconciled_again.text
+
+        foreign_receipt = await foreign_client.get(f"{prefix}/external-receipt")
+        foreign_reconcile = await foreign_client.post(
+            f"{prefix}/reconcile",
+            json={"conclusion": "CONFIRMED_NOT_EXECUTED", "manual": True, "note": "denied"},
+        )
+        assert foreign_receipt.status_code in {403, 404}
+        assert foreign_reconcile.status_code in {403, 404}
+        assert len(connector.queries) == 1
+    finally:
+        await approver_client.aclose()
+        await reconciler_client.aclose()
+        await foreign_client.aclose()
+
+    async with db_factory() as session:
+        stored = await session.get(ApprovalModel, approval.id)
+        run = await session.get(AgentRun, waiting.id)
+    assert stored.execution_status == ApprovalExecutionStatus.CONFIRMED_SUCCEEDED
+    assert run.status == "NEEDS_ATTENTION"
+
+
+@pytest.mark.asyncio
+async def test_independent_approver_resume_uses_original_run_actor(db_factory) -> None:
+    base, gateway = await _seed_approval(db_factory)
+    model_actors = []
+    original_generate = gateway.generate_resolved
+
+    async def record_actor(context, plan, request):
+        model_actors.append(context.user_id)
+        return await original_generate(context, plan, request)
+
+    gateway.generate_resolved = record_actor
+    _context, _service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
+    approver = await _add_workspace_member(db_factory, base, "APPROVER")
+    settings = Settings(testing=True)
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    app.state.agent_run_service = _approval_runtime_service(db_factory, gateway)
+    prefix = f"/api/v1/workspaces/{base['workspace_id']}/approvals/{approval.id}"
+    approver_client = _client(app, approver.id, settings)
+    try:
+        response = await approver_client.post(f"{prefix}/approve")
+        assert response.status_code == 200, response.text
+        assert response.json()["run_status"] == "SUCCEEDED"
+    finally:
+        await approver_client.aclose()
+
+    async with db_factory() as session:
+        stored_approval = await session.get(ApprovalModel, approval.id)
+        stored_run = await session.get(AgentRun, waiting.run_id)
+        tickets = list(
+            await session.scalars(
+                select(Ticket).where(Ticket.workspace_id == base["workspace_id"])
+            )
+        )
+    assert stored_approval.decided_by == approver.id
+    assert stored_approval.decided_by != base["user"].id
+    assert stored_run.created_by == base["user"].id
+    assert model_actors[-1] == str(base["user"].id)
+    assert stored_run.status == "SUCCEEDED"
+    assert len(tickets) == 1
 
 
 @pytest.mark.asyncio

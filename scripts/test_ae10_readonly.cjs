@@ -184,6 +184,7 @@ function assertReadableWithoutManagement({
   props,
   resultState,
   states,
+  managementPermission = "evaluation_manage",
 }) {
   const h = createHarness();
   h.states[resultState] = states.result;
@@ -195,6 +196,7 @@ function assertReadableWithoutManagement({
     [],
     ["evaluation_read"],
     ["evaluation_run"],
+    [managementPermission === "evaluation_manage" ? "manage_release" : "evaluation_manage"],
   ]) {
     h.session.permissions = permissions;
     const tree = h.render(Component, props);
@@ -220,10 +222,10 @@ function assertReadableWithoutManagement({
   }
   assert.equal(h.calls.length, 0, `${component}: render must not invoke a mutation`);
 
-  h.session.permissions = ["evaluation_manage"];
+  h.session.permissions = [managementPermission];
   const managedTree = h.render(Component, props);
   const [createButton] = buttonsWithLabel(managedTree, createLabel);
-  assert.ok(createButton, `${component}: evaluation_manage must expose the management button`);
+  assert.ok(createButton, `${component}: ${managementPermission} must expose the management button`);
   createButton.props.onClick();
   const openTree = h.render(Component, props);
   assert.equal(
@@ -233,7 +235,7 @@ function assertReadableWithoutManagement({
         (node) => node.props?.title === "evaluation.datasets.version.publishConfirmTitle",
       ).length,
     1,
-    `${component}: evaluation_manage must expose its authoring control`,
+    `${component}: ${managementPermission} must expose its authoring control`,
   );
 
   h.session.permissions = ["evaluation_read"];
@@ -245,7 +247,7 @@ function assertReadableWithoutManagement({
         (node) => node.props?.title === "evaluation.datasets.version.publishConfirmTitle",
       ).length,
     0,
-    `${component}: removing evaluation_manage must close the authoring control`,
+    `${component}: removing ${managementPermission} must close the authoring control`,
   );
 }
 
@@ -370,6 +372,7 @@ const cases = [
   },
   {
     component: "app/evaluations/release-gates/page.tsx",
+    managementPermission: "manage_release",
     createLabel: "evaluation.gates.create",
     expectedText: "Gate A",
     resultState: 0,
@@ -424,6 +427,7 @@ const handlerChecks = [
   },
   {
     file: "apps/web/app/evaluations/release-gates/page.tsx",
+    managementPermission: "manage_release",
     handler: "function submitCreate",
     mutation: "createReleaseGatePolicy(",
   },
@@ -431,9 +435,10 @@ const handlerChecks = [
 
 for (const check of handlerChecks) {
   const source = fs.readFileSync(check.file, "utf8");
+  const permission = check.managementPermission ?? "evaluation_manage";
   assert.ok(
     source.includes(
-      'const canManage = permissions?.includes("evaluation_manage") === true;',
+      `const canManage = permissions?.includes("${permission}") === true;`,
     ),
     `${check.file}: management permission must be explicit and strict`,
   );
@@ -446,4 +451,4 @@ for (const check of handlerChecks) {
     `${check.file}: handler must reject before calling the mutation`,
   );
 }
-console.log("PASS management handlers enforce evaluation_manage before mutation");
+console.log("PASS authoring handlers enforce the permission for their operation");

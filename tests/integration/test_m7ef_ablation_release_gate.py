@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apps.api.app import create_app
 from packages.agent_runtime.models import AgentVersion
+from packages.control_plane.rbac import MANAGE_RELEASE
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
@@ -109,6 +110,7 @@ async def _release_run(
     category: str = "RETRIEVAL",
 ):
     context = _manager_context(base)
+    context = context.model_copy(update={"permissions": context.permissions | {MANAGE_RELEASE}})
     dataset = await EvaluationDatasetService().create_dataset(
         session, context=context, name=f"m7ef-{uuid4().hex}"
     )

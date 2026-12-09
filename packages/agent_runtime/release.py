@@ -17,7 +17,7 @@ from packages.agent_runtime.models import (
     ToolRevision,
 )
 from packages.agent_runtime.runtime_service import AgentRunService
-from packages.control_plane.rbac import WORKSPACE_ADMIN, WORKSPACE_READ
+from packages.control_plane.rbac import MANAGE_RELEASE, WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -56,7 +56,7 @@ class AgentReleaseService:
         *,
         policy_id: UUID,
     ) -> AgentReleaseState:
-        self._require(context, WORKSPACE_ADMIN)
+        self._require(context, MANAGE_RELEASE)
         agent = await self._agent(session, context, agent_id, write=True)
         if agent.release_gate_policy_id is not None:
             if agent.release_gate_policy_id != policy_id:
@@ -520,7 +520,7 @@ class AgentReleaseService:
 
     @classmethod
     def _actor(cls, context: WorkspaceExecutionContext) -> UUID:
-        cls._require(context, WORKSPACE_ADMIN)
+        cls._require(context, MANAGE_RELEASE)
         try:
             return UUID(str(context.user_id))
         except ValueError:

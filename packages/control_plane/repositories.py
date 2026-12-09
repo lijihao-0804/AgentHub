@@ -177,6 +177,7 @@ class SqlAlchemyTenantRepository:
         result = await self.session.execute(
             select(OrganizationMembership)
             .where(OrganizationMembership.organization_id == organization_id)
+            .order_by(OrganizationMembership.user_id)
             .with_for_update()
         )
         return list(result.scalars().all())

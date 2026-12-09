@@ -81,6 +81,7 @@ export default function RunWorkflow({
   const { t, formatDateTime, locale } = useI18n();
   const { permissions } = useFrontendSession();
   const canRun = permissions?.includes("evaluation_run") === true;
+  const canManageRelease = permissions?.includes("manage_release") === true;
   const [metrics, setMetrics] = useState<MetricsState>({ kind: "loading" });
   const [materializing, setMaterializing] = useState(false);
   const [metricsError, setMetricsError] = useState<ApiError | null>(null);
@@ -365,7 +366,7 @@ export default function RunWorkflow({
   }, [selectedComparisonId, gateEligible, loadDecisions]);
 
   async function runGate() {
-    if (!canRun) return;
+    if (!canManageRelease) return;
     if (!selectedComparisonId || !policyId) return;
     const requestSessionId = input.sessionId;
     const requestRunId = run.id;
@@ -547,7 +548,7 @@ export default function RunWorkflow({
                 <Link href="/evaluations/release-gates">{t("evaluation.gate.goPolicies")}</Link>
               </p>
             )}
-            {canRun && !policiesError && policies && policies.length > 0 && (
+            {canManageRelease && !policiesError && policies && policies.length > 0 && (
               <form
                 className="eval-form"
                 onSubmit={(event) => {

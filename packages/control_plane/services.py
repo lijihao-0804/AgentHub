@@ -156,7 +156,7 @@ class TenantService:
             request_id=principal.request_id,
             actor_user_id=self._user_id(principal),
             organization_id=organization_id,
-            safe_metadata={"role": role},
+            safe_metadata={"role": role, "before_role": None, "after_role": role},
         )
         await session.commit()
         return membership
@@ -287,16 +287,22 @@ class TenantService:
         user_id: UUID,
         role: str,
     ) -> WorkspaceMembership:
-        access = await self._require_workspace_admin(
+        if role not in set(WorkspaceRole):
+            raise AgentHubError("INVALID_WORKSPACE_ROLE", "Workspace role is invalid.", 422)
+        access, organization_memberships = await self._lock_workspace_admin_access(
             session, principal, workspace_id, "workspace_member_add"
         )
-        if role not in {WorkspaceRole.DEVELOPER, WorkspaceRole.VIEWER}:
-            raise AgentHubError("INVALID_WORKSPACE_ROLE", "Workspace role is invalid.", 422)
-        tenant: TenantRepository = SqlAlchemyTenantRepository(session)
-        target_user = await session.get(User, user_id)
-        target_org_membership = await tenant.get_organization_membership(
-            access.workspace.organization_id, user_id
+        target_org_membership = self._find_membership(
+            organization_memberships, user_id, required=False
         )
+        existing_membership = await SqlAlchemyTenantRepository(
+            session
+        ).get_workspace_membership(workspace_id, user_id, for_update=True)
+        if existing_membership is not None:
+            raise AgentHubError(
+                "WORKSPACE_MEMBER_EXISTS", "User is already a workspace member.", 409
+            )
+        target_user = await session.get(User, user_id)
         if target_user is None or target_org_membership is None:
             raise AgentHubError("USER_NOT_IN_ORGANIZATION", "User is not in the organization.", 404)
         membership = WorkspaceMembership(workspace_id=workspace_id, user_id=user_id, role=role)
@@ -317,7 +323,7 @@ class TenantService:
             actor_user_id=self._user_id(principal),
             organization_id=access.workspace.organization_id,
             workspace_id=workspace_id,
-            safe_metadata={"role": role},
+            safe_metadata={"role": role, "before_role": None, "after_role": role},
         )
         await session.commit()
         return membership
@@ -331,16 +337,17 @@ class TenantService:
         user_id: UUID,
         role: str,
     ) -> WorkspaceMembership:
-        access = await self._require_workspace_admin(
+        if role not in set(WorkspaceRole):
+            raise AgentHubError("INVALID_WORKSPACE_ROLE", "Workspace role is invalid.", 422)
+        access, _ = await self._lock_workspace_admin_access(
             session, principal, workspace_id, "workspace_member_update"
         )
-        if role not in {WorkspaceRole.DEVELOPER, WorkspaceRole.VIEWER}:
-            raise AgentHubError("INVALID_WORKSPACE_ROLE", "Workspace role is invalid.", 422)
         membership = await SqlAlchemyTenantRepository(session).get_workspace_membership(
             workspace_id, user_id, for_update=True
         )
         if membership is None:
             raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
+        before_role = membership.role
         membership.role = role
         append_audit(
             session,
@@ -351,7 +358,11 @@ class TenantService:
             actor_user_id=self._user_id(principal),
             organization_id=access.workspace.organization_id,
             workspace_id=workspace_id,
-            safe_metadata={"role": role},
+            safe_metadata={
+                "role": role,
+                "before_role": before_role,
+                "after_role": role,
+            },
         )
         await session.commit()
         return membership
@@ -364,7 +375,7 @@ class TenantService:
         workspace_id: UUID,
         user_id: UUID,
     ) -> None:
-        access = await self._require_workspace_admin(
+        access, _ = await self._lock_workspace_admin_access(
             session, principal, workspace_id, "workspace_member_remove"
         )
         membership = await SqlAlchemyTenantRepository(session).get_workspace_membership(
@@ -372,6 +383,7 @@ class TenantService:
         )
         if membership is None:
             raise AgentHubError("RESOURCE_NOT_FOUND", "Resource was not found.", 404)
+        before_role = membership.role
         await session.delete(membership)
         append_audit(
             session,
@@ -382,7 +394,11 @@ class TenantService:
             actor_user_id=self._user_id(principal),
             organization_id=access.workspace.organization_id,
             workspace_id=workspace_id,
-            safe_metadata={"outcome": "success"},
+            safe_metadata={
+                "outcome": "success",
+                "before_role": before_role,
+                "after_role": None,
+            },
         )
         await session.commit()
 
@@ -425,6 +441,7 @@ class TenantService:
             current_role=target.role if target else "",
             new_role=new_role,
         )
+        before_role = target.role
         target.role = new_role
         append_audit(
             session,
@@ -434,7 +451,11 @@ class TenantService:
             request_id=principal.request_id,
             actor_user_id=self._user_id(principal),
             organization_id=organization_id,
-            safe_metadata={"role": new_role},
+            safe_metadata={
+                "role": new_role,
+                "before_role": before_role,
+                "after_role": new_role,
+            },
         )
         await session.commit()
         return target
@@ -473,6 +494,7 @@ class TenantService:
             current_role=target.role if target else "",
             new_role=None,
         )
+        before_role = target.role
         await session.execute(
             delete(WorkspaceMembership).where(
                 WorkspaceMembership.user_id == target_user_id,
@@ -490,32 +512,93 @@ class TenantService:
             request_id=principal.request_id,
             actor_user_id=self._user_id(principal),
             organization_id=organization_id,
-            safe_metadata={"outcome": "success"},
+            safe_metadata={
+                "outcome": "success",
+                "before_role": before_role,
+                "after_role": None,
+            },
         )
         await session.commit()
 
-    async def _require_workspace_admin(
+    async def _lock_workspace_admin_access(
         self,
         session: AsyncSession,
         principal: PrincipalContext,
         workspace_id: UUID,
         operation: str,
-    ) -> WorkspaceAccess:
-        access = await self.get_workspace_access(
-            session, principal=principal, workspace_id=workspace_id
-        )
-        if not has_permission(access.context.permissions, WORKSPACE_ADMIN):
+    ) -> tuple[WorkspaceAccess, list[OrganizationMembership]]:
+        tenant: TenantRepository = SqlAlchemyTenantRepository(session)
+        workspace = await tenant.get_workspace(workspace_id)
+        if workspace is None:
             await self._deny(
                 session,
                 principal=principal,
                 resource_type="workspace",
                 resource_id=str(workspace_id),
-                organization_id=access.workspace.organization_id,
+                organization_id=None,
+                operation=operation,
+                status_code=404,
+            )
+        organization_memberships = await tenant.get_organization_memberships_for_update(
+            workspace.organization_id
+        )
+        actor = self._find_membership(
+            organization_memberships, self._user_id(principal), required=False
+        )
+        if actor is None:
+            await self._deny(
+                session,
+                principal=principal,
+                resource_type="workspace",
+                resource_id=str(workspace_id),
+                organization_id=workspace.organization_id,
+                workspace_id=workspace_id,
+                operation=operation,
+                status_code=404,
+            )
+        if actor.role in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
+            workspace_role = None
+        else:
+            membership = await tenant.get_workspace_membership(
+                workspace_id,
+                self._user_id(principal),
+                for_update=True,
+            )
+            if membership is None:
+                await self._deny(
+                    session,
+                    principal=principal,
+                    resource_type="workspace",
+                    resource_id=str(workspace_id),
+                    organization_id=workspace.organization_id,
+                    workspace_id=workspace_id,
+                    operation=operation,
+                    status_code=404,
+                )
+            workspace_role = membership.role
+        permissions = resolve_permissions(actor.role, workspace_role)
+        if not has_permission(permissions, WORKSPACE_ADMIN):
+            await self._deny(
+                session,
+                principal=principal,
+                resource_type="workspace",
+                resource_id=str(workspace_id),
+                organization_id=workspace.organization_id,
                 workspace_id=workspace_id,
                 operation=operation,
                 status_code=403,
             )
-        return access
+        context = WorkspaceExecutionContext(
+            organization=OrganizationContext(
+                principal=principal,
+                organization_id=str(workspace.organization_id),
+                org_role=actor.role,
+            ),
+            workspace_id=str(workspace.id),
+            workspace_role=workspace_role,
+            permissions=permissions,
+        )
+        return WorkspaceAccess(workspace=workspace, context=context), organization_memberships
 
     async def _require_organization_admin(
         self,

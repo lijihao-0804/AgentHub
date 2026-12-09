@@ -70,6 +70,7 @@ from packages.approvals import ApprovalExecutionStatus, ApprovalService
 from packages.approvals.models import Approval, ApprovalPreference, PersonalApprovalRun
 from packages.approvals.service import cancel_pending_in_session
 from packages.control_plane.models import User
+from packages.control_plane.rbac import APPROVE_ACTION
 from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
@@ -404,7 +405,10 @@ class AgentRunService:
         approval_id: UUID,
         case_budget: CaseRunBudget | None = None,
     ) -> AgentRunResult:
-        self._require_permission(context, "agent_run")
+        # Approval routes have already persisted the decision. Resuming it
+        # executes under the original Run actor's current grants.
+        if APPROVE_ACTION not in context.permissions:
+            self._require_permission(context, "agent_run")
         async with run_execution_lease(
             self.session_factory,
             UUID(context.workspace_id),
@@ -432,7 +436,6 @@ class AgentRunService:
     ) -> AgentRunResult:
         """Resume the same durable Run after a decision has been persisted."""
 
-        self._require_permission(context, "agent_run")
         run: AgentRun | None = None
         runtime_context: WorkspaceExecutionContext | None = None
         approval: Approval | None = None

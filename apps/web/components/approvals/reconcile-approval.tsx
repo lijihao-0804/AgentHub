@@ -33,7 +33,7 @@ export default function ReconcileApproval({
   const { locale } = useI18n();
   const isZh = locale === "zh-CN";
   const { workspaceId, accessToken, permissions } = useFrontendSession();
-  const canDecide = Boolean(permissions?.includes("approve_action"));
+  const canReconcile = Boolean(permissions?.includes("reconcile_action"));
 
   const [receipt, setReceipt] = useState<ApprovalReceipt | null>(null);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
@@ -115,10 +115,10 @@ export default function ReconcileApproval({
     );
   }
 
-  if (!canDecide) {
+  if (!canReconcile) {
     return (
       <p className="state-hint" role="note">
-        {isZh ? "需要审批权限才能进行外部回执核对。" : "Approver permission is required to reconcile."}
+        {isZh ? "需要对账权限才能核对外部回执。" : "Reconciliation permission is required."}
       </p>
     );
   }

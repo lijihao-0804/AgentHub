@@ -22,6 +22,9 @@ const ROLE_KEYS: Record<string, MessageKey> = {
   MEMBER: "settings.members.roleMember",
   DEVELOPER: "settings.members.roleDeveloper",
   VIEWER: "settings.members.roleViewer",
+  APPROVER: "settings.members.roleApprover",
+  RECONCILER: "settings.members.roleReconciler",
+  RELEASE_MANAGER: "settings.members.roleReleaseManager",
 };
 
 export default function SettingsMembersPage() {

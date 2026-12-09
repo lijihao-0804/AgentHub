@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.control_plane.rbac import EVALUATION_READ, EVALUATION_RUN
+from packages.control_plane.rbac import EVALUATION_READ, MANAGE_RELEASE
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -1477,7 +1477,7 @@ class EvaluationReleaseGateService:
 
     @staticmethod
     def _require_mutation(context: WorkspaceExecutionContext) -> None:
-        if EVALUATION_RUN not in context.permissions:
+        if MANAGE_RELEASE not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
 
     @staticmethod
