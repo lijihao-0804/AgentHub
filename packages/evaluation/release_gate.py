@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from packages.control_plane.rbac import EVALUATION_READ, MANAGE_RELEASE
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -346,19 +347,18 @@ class EvaluationReleaseGateService:
                 EvaluationExperimentRun.id == run_id,
             )
         )
-        comparison = await session.scalar(
-            select(EvaluationExperimentComparison).where(
-                EvaluationExperimentComparison.workspace_id == workspace_id,
-                EvaluationExperimentComparison.id == comparison_id,
-                EvaluationExperimentComparison.experiment_run_id == run_id,
-            )
+        comparison = await self._load_comparison(
+            session,
+            workspace_id,
+            run_id,
+            comparison_id,
+            lock_for_write=True,
         )
         policy = await self._load_policy(session, workspace_id, policy_id)
-        if run is None or comparison is None:
+        if run is None:
             raise AgentHubError(
                 "EVALUATION_COMPARISON_NOT_FOUND", "The comparison was not found.", 404
             )
-        self._verify_comparison(comparison)
         self._verify_policy(policy)
         if run.purpose != "RELEASE_GATE" or run.split != "HOLDOUT":
             raise AgentHubError(
@@ -366,17 +366,54 @@ class EvaluationReleaseGateService:
                 "Release gates require a HOLDOUT RELEASE_GATE run.",
                 422,
             )
-        existing = await session.scalar(
-            select(EvaluationReleaseGateDecision).where(
-                EvaluationReleaseGateDecision.workspace_id == workspace_id,
-                EvaluationReleaseGateDecision.comparison_id == comparison_id,
-                EvaluationReleaseGateDecision.policy_id == policy_id,
-                EvaluationReleaseGateDecision.method_version == method_version,
+        if supersedes_decision_id is None:
+            initial = await session.scalar(
+                select(EvaluationReleaseGateDecision)
+                .where(
+                    EvaluationReleaseGateDecision.workspace_id == workspace_id,
+                    EvaluationReleaseGateDecision.comparison_id == comparison_id,
+                    EvaluationReleaseGateDecision.policy_id == policy_id,
+                    EvaluationReleaseGateDecision.method_version == method_version,
+                    EvaluationReleaseGateDecision.supersedes_decision_id.is_(None),
+                )
+                .order_by(
+                    EvaluationReleaseGateDecision.created_at,
+                    EvaluationReleaseGateDecision.id,
+                )
+                .limit(1)
             )
-        )
-        if existing is not None:
-            self._verify_decision(existing, comparison, policy)
-            return existing
+            if initial is not None:
+                self._verify_decision(initial, comparison, policy)
+                if not defer_commit:
+                    await session.commit()
+                return initial
+            current_head = await session.scalar(
+                self._head_decision_statement(
+                    workspace_id,
+                    comparison_id,
+                    policy_id,
+                    current_method_only=True,
+                )
+            )
+            if current_head is not None:
+                self._verify_decision(current_head, comparison, policy)
+                if not defer_commit:
+                    await session.commit()
+                return current_head
+        else:
+            predecessor = await session.scalar(
+                select(EvaluationReleaseGateDecision).where(
+                    EvaluationReleaseGateDecision.workspace_id == workspace_id,
+                    EvaluationReleaseGateDecision.comparison_id == comparison_id,
+                    EvaluationReleaseGateDecision.id == supersedes_decision_id,
+                )
+            )
+            if predecessor is None:
+                raise AgentHubError(
+                    "EVALUATION_PRIOR_DECISION_NOT_FOUND",
+                    "The prior decision was not found.",
+                    404,
+                )
 
         statistics: Mapping[str, Any] | None = None
         rule_names = {rule["rule"] for rule in policy.policy_json["rules"]}
@@ -430,6 +467,14 @@ class EvaluationReleaseGateService:
         assessment_payload: dict[str, Any] | None = None
         from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 
+        if (
+            supersedes_decision_id is not None
+            and evidence_assessment_id is None
+            and evidence_assessment_hash is None
+            and predecessor.scoring_run_id == scoring_run_id
+        ):
+            evidence_assessment_id = predecessor.evidence_assessment_id
+            evidence_assessment_hash = predecessor.evidence_assessment_hash
         if evidence_assessment_id is not None:
             selected_assessment = await session.scalar(
                 select(EvaluationEvidenceAssessment).where(
@@ -460,14 +505,18 @@ class EvaluationReleaseGateService:
                 "assessment_hash": selected_assessment.assessment_hash,
                 "assessment_id": str(selected_assessment.id),
             }
-        else:
+        elif supersedes_decision_id is None:
             latest_assessment = await session.scalar(
                 select(EvaluationEvidenceAssessment)
                 .where(
                     EvaluationEvidenceAssessment.workspace_id == workspace_id,
                     EvaluationEvidenceAssessment.experiment_run_id == run_id,
+                    EvaluationEvidenceAssessment.case_result_id.is_(None),
                 )
-                .order_by(EvaluationEvidenceAssessment.revision.desc())
+                .order_by(
+                    EvaluationEvidenceAssessment.revision.desc(),
+                    EvaluationEvidenceAssessment.id.desc(),
+                )
                 .limit(1)
             )
             if latest_assessment is not None:
@@ -505,6 +554,28 @@ class EvaluationReleaseGateService:
             evidence_assessment_hash=evidence_assessment_hash,
             scoring_run_id=scoring_run_id,
         )
+        existing = await session.scalar(
+            select(EvaluationReleaseGateDecision).where(
+                EvaluationReleaseGateDecision.workspace_id == workspace_id,
+                EvaluationReleaseGateDecision.comparison_id == comparison_id,
+                EvaluationReleaseGateDecision.policy_id == policy_id,
+                EvaluationReleaseGateDecision.method_version == method_version,
+                EvaluationReleaseGateDecision.decision_hash == decision_hash,
+            )
+        )
+        if existing is not None:
+            self._verify_decision(existing, comparison, policy)
+            if not defer_commit:
+                await session.commit()
+            return existing
+        if supersedes_decision_id is not None:
+            await self._require_current_predecessor(
+                session,
+                workspace_id=workspace_id,
+                comparison_id=comparison_id,
+                predecessor=predecessor,
+                target_policy_id=policy_id,
+            )
         decision = EvaluationReleaseGateDecision(
             workspace_id=workspace_id,
             comparison_id=comparison_id,
@@ -521,13 +592,14 @@ class EvaluationReleaseGateService:
             evidence_assessment_hash=evidence_assessment_hash,
             scoring_run_id=scoring_run_id,
             created_by=self._user_id(context),
+            created_at=func.clock_timestamp(),
         )
         session.add(decision)
-        if defer_commit:
-            await session.flush()
-            return decision
         try:
-            await session.commit()
+            if defer_commit:
+                await session.flush()
+            else:
+                await session.commit()
         except IntegrityError:
             await session.rollback()
             existing = await session.scalar(
@@ -536,6 +608,7 @@ class EvaluationReleaseGateService:
                     EvaluationReleaseGateDecision.comparison_id == comparison_id,
                     EvaluationReleaseGateDecision.policy_id == policy_id,
                     EvaluationReleaseGateDecision.method_version == method_version,
+                    EvaluationReleaseGateDecision.decision_hash == decision_hash,
                 )
             )
             if existing is None:
@@ -584,10 +657,17 @@ class EvaluationReleaseGateService:
         scoring_run_id: UUID | None = None,
         method_version: str = RELEASE_GATE_METHOD_VERSION,
     ) -> EvaluationReleaseGateDecision:
-        """Create a NEW decision for a fixed comparison under a new gate method/policy."""
+        """Create or reuse a V3 decision for a fixed comparison and policy."""
         validate_current_gate_method_version(method_version)
         self._require_mutation(context)
         workspace_id = self._workspace_id(context)
+        comparison = await self._load_comparison(
+            session,
+            workspace_id,
+            run_id,
+            comparison_id,
+            lock_for_write=True,
+        )
         prior = await session.scalar(
             select(EvaluationReleaseGateDecision).where(
                 EvaluationReleaseGateDecision.workspace_id == workspace_id,
@@ -599,8 +679,62 @@ class EvaluationReleaseGateService:
             raise AgentHubError(
                 "EVALUATION_PRIOR_DECISION_NOT_FOUND", "The prior decision was not found.", 404
             )
-        # Recompute from ACTUAL loaded scoring results + verified evidence, not a re-hash
+        assessment_was_explicit = (
+            evidence_assessment_id is not None or evidence_assessment_hash is not None
+        )
+        if evidence_assessment_id is None and evidence_assessment_hash is None:
+            if scoring_run_id is None or scoring_run_id == prior.scoring_run_id:
+                evidence_assessment_id = prior.evidence_assessment_id
+                evidence_assessment_hash = prior.evidence_assessment_hash
+        # Recompute from ACTUAL loaded scoring results + bound evidence, not a re-hash
         # of the prior conclusion.
+        loaded_assessment = None
+        if evidence_assessment_id is not None:
+            from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
+
+            loaded_assessment = await session.scalar(
+                select(EvaluationEvidenceAssessment).where(
+                    EvaluationEvidenceAssessment.workspace_id == workspace_id,
+                    EvaluationEvidenceAssessment.id == evidence_assessment_id,
+                    EvaluationEvidenceAssessment.experiment_run_id == run_id,
+                )
+            )
+            if loaded_assessment is None:
+                raise AgentHubError(
+                    "EVALUATION_EVIDENCE_ASSESSMENT_NOT_FOUND",
+                    "The evidence assessment does not belong to this experiment run.",
+                    404,
+                )
+            if (
+                assessment_was_explicit
+                and (loaded_assessment.dimensions or {}).get("evidence_integrity")
+                != "VERIFIED"
+            ):
+                raise AgentHubError(
+                    "EVALUATION_EVIDENCE_NOT_VERIFIED",
+                    "REGATE requires VERIFIED evidence.",
+                    409,
+                )
+            if (
+                evidence_assessment_hash is not None
+                and evidence_assessment_hash != loaded_assessment.assessment_hash
+            ):
+                raise AgentHubError(
+                    "EVALUATION_EVIDENCE_ASSESSMENT_HASH_MISMATCH",
+                    "The supplied evidence assessment hash does not match the stored assessment.",
+                    409,
+                )
+            evidence_assessment_hash = loaded_assessment.assessment_hash
+        if scoring_run_id is None and prior.scoring_run_id is not None:
+            if loaded_assessment is None and (
+                evidence_assessment_hash != prior.evidence_assessment_hash
+            ):
+                raise AgentHubError(
+                    "EVALUATION_REGATE_SCORING_REQUIRED",
+                    "Changed evidence requires a compatible scoring revision.",
+                    409,
+                )
+            scoring_run_id = prior.scoring_run_id
         loaded_scoring = None
         if scoring_run_id is not None:
             from packages.evaluation.history.models import EvaluationScoringRun
@@ -621,58 +755,12 @@ class EvaluationReleaseGateService:
                     "REGATE requires a COMPLETED scoring run.",
                     409,
                 )
-        if loaded_scoring is not None and loaded_scoring.source_experiment_run_id != run_id:
-            raise AgentHubError(
-                "EVALUATION_SCORING_RUN_RUN_MISMATCH",
-                "REGATE scoring run does not belong to this experiment run.",
-                409,
-            )
-        comparison = await session.scalar(
-            select(EvaluationExperimentComparison).where(
-                EvaluationExperimentComparison.workspace_id == workspace_id,
-                EvaluationExperimentComparison.id == comparison_id,
-                EvaluationExperimentComparison.experiment_run_id == run_id,
-            )
-        )
-        if comparison is None:
-            raise AgentHubError(
-                "EVALUATION_COMPARISON_NOT_FOUND",
-                "The comparison does not belong to this experiment run.",
-                404,
-            )
-        loaded_assessment = None
-        if evidence_assessment_id is not None:
-            from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
-
-            loaded_assessment = await session.scalar(
-                select(EvaluationEvidenceAssessment).where(
-                    EvaluationEvidenceAssessment.workspace_id == workspace_id,
-                    EvaluationEvidenceAssessment.id == evidence_assessment_id,
-                    EvaluationEvidenceAssessment.experiment_run_id == run_id,
-                )
-            )
-            if loaded_assessment is None:
+            if loaded_scoring.source_experiment_run_id != run_id:
                 raise AgentHubError(
-                    "EVALUATION_EVIDENCE_ASSESSMENT_NOT_FOUND",
-                    "The evidence assessment does not belong to this experiment run.",
-                    404,
-                )
-            if (loaded_assessment.dimensions or {}).get("evidence_integrity") != "VERIFIED":
-                raise AgentHubError(
-                    "EVALUATION_EVIDENCE_NOT_VERIFIED",
-                    "REGATE requires VERIFIED evidence.",
+                    "EVALUATION_SCORING_RUN_RUN_MISMATCH",
+                    "REGATE scoring run does not belong to this experiment run.",
                     409,
                 )
-            if (
-                evidence_assessment_hash is not None
-                and evidence_assessment_hash != loaded_assessment.assessment_hash
-            ):
-                raise AgentHubError(
-                    "EVALUATION_EVIDENCE_ASSESSMENT_HASH_MISMATCH",
-                    "The supplied evidence assessment hash does not match the stored assessment.",
-                    409,
-                )
-            evidence_assessment_hash = loaded_assessment.assessment_hash
         if loaded_scoring is not None and loaded_assessment is not None:
             if loaded_scoring.evidence_snapshot_hash != loaded_assessment.facts_hash:
                 raise AgentHubError(
@@ -680,31 +768,48 @@ class EvaluationReleaseGateService:
                     "The scoring run and evidence assessment do not bind the same facts.",
                     409,
                 )
+        lineage_filters = [
+            EvaluationReleaseGateDecision.workspace_id == workspace_id,
+            EvaluationReleaseGateDecision.comparison_id == comparison_id,
+            EvaluationReleaseGateDecision.policy_id == policy_id,
+            EvaluationReleaseGateDecision.method_version == method_version,
+            EvaluationReleaseGateDecision.supersedes_decision_id
+            == supersedes_decision_id,
+            (
+                EvaluationReleaseGateDecision.scoring_run_id.is_(None)
+                if scoring_run_id is None
+                else EvaluationReleaseGateDecision.scoring_run_id == scoring_run_id
+            ),
+            (
+                EvaluationReleaseGateDecision.evidence_assessment_id.is_(None)
+                if evidence_assessment_id is None
+                else EvaluationReleaseGateDecision.evidence_assessment_id
+                == evidence_assessment_id
+            ),
+            (
+                EvaluationReleaseGateDecision.evidence_assessment_hash.is_(None)
+                if evidence_assessment_hash is None
+                else EvaluationReleaseGateDecision.evidence_assessment_hash
+                == evidence_assessment_hash
+            ),
+        ]
         existing = await session.scalar(
-            select(EvaluationReleaseGateDecision).where(
-                EvaluationReleaseGateDecision.workspace_id == workspace_id,
-                EvaluationReleaseGateDecision.comparison_id == comparison_id,
-                EvaluationReleaseGateDecision.policy_id == policy_id,
-                EvaluationReleaseGateDecision.method_version == method_version,
+            select(EvaluationReleaseGateDecision)
+            .where(*lineage_filters)
+            .order_by(
+                EvaluationReleaseGateDecision.created_at,
+                EvaluationReleaseGateDecision.id,
             )
+            .limit(1)
         )
         if existing is not None:
-            if (
-                existing.supersedes_decision_id == supersedes_decision_id
-                and existing.evidence_assessment_hash == evidence_assessment_hash
-                and existing.scoring_run_id == scoring_run_id
-            ):
-                return existing
-            # Existing decision for this (comparison, policy, method) has different lineage.
-            # Never mutate history: require a distinct policy/method version.
-            raise AgentHubError(
-                "EVALUATION_REGATE_IDENTITY_CONFLICT",
-                "A decision already exists for this comparison/policy/method "
-                "with different lineage.",
-                409,
-            )
-        # No existing decision: build the complete REGATE decision from the NEW scoring
-        # snapshot in one transaction. Never create-then-mutate.
+            policy = await self._load_policy(session, workspace_id, policy_id)
+            self._verify_decision(existing, comparison, policy)
+            await session.commit()
+            return existing
+
+        # Build the complete REGATE decision from the NEW scoring snapshot in one
+        # transaction. Never create-then-mutate.
         metrics_override: dict[str, Any] | None = None
         scoring_statistics: dict[str, Any] | None = None
         if loaded_scoring is not None:
@@ -839,23 +944,24 @@ class EvaluationReleaseGateService:
         run_id: UUID,
         comparison_id: UUID,
         policy_id: UUID,
+        lock_for_activation: bool = False,
     ) -> EvaluationReleaseGateDecision:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
-        comparison = await self._load_comparison(session, workspace_id, run_id, comparison_id)
+        comparison = await self._load_comparison(
+            session,
+            workspace_id,
+            run_id,
+            comparison_id,
+            lock_for_read=lock_for_activation,
+        )
         policy = await self._load_policy(session, workspace_id, policy_id)
         decision = await session.scalar(
-            select(EvaluationReleaseGateDecision)
-            .where(
-                EvaluationReleaseGateDecision.workspace_id == workspace_id,
-                EvaluationReleaseGateDecision.comparison_id == comparison_id,
-                EvaluationReleaseGateDecision.policy_id == policy_id,
+            self._head_decision_statement(
+                workspace_id,
+                comparison_id,
+                policy_id,
             )
-            .order_by(
-                EvaluationReleaseGateDecision.created_at.desc(),
-                EvaluationReleaseGateDecision.id.desc(),
-            )
-            .limit(1)
         )
         if decision is None:
             raise AgentHubError(
@@ -1522,6 +1628,76 @@ class EvaluationReleaseGateService:
         )
 
     @staticmethod
+    def _head_decision_statement(
+        workspace_id: UUID,
+        comparison_id: UUID,
+        policy_id: UUID,
+        *,
+        current_method_only: bool = False,
+    ):
+        superseder = aliased(EvaluationReleaseGateDecision)
+        statement = select(EvaluationReleaseGateDecision).where(
+            EvaluationReleaseGateDecision.workspace_id == workspace_id,
+            EvaluationReleaseGateDecision.comparison_id == comparison_id,
+            EvaluationReleaseGateDecision.policy_id == policy_id,
+            ~select(superseder.id)
+            .where(
+                superseder.workspace_id == EvaluationReleaseGateDecision.workspace_id,
+                superseder.comparison_id == EvaluationReleaseGateDecision.comparison_id,
+                superseder.policy_id == EvaluationReleaseGateDecision.policy_id,
+                superseder.supersedes_decision_id == EvaluationReleaseGateDecision.id,
+            )
+            .exists(),
+        )
+        if current_method_only:
+            statement = statement.where(
+                EvaluationReleaseGateDecision.method_version == RELEASE_GATE_METHOD_VERSION
+            )
+        return statement.order_by(
+            func.coalesce(
+                EvaluationReleaseGateDecision.method_version == RELEASE_GATE_METHOD_VERSION,
+                False,
+            ).desc(),
+            EvaluationReleaseGateDecision.created_at.desc(),
+            EvaluationReleaseGateDecision.id.desc(),
+        ).limit(1)
+
+    @classmethod
+    async def _require_current_predecessor(
+        cls,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        comparison_id: UUID,
+        predecessor: EvaluationReleaseGateDecision,
+        target_policy_id: UUID,
+    ) -> None:
+        predecessor_head = await session.scalar(
+            cls._head_decision_statement(
+                workspace_id,
+                comparison_id,
+                predecessor.policy_id,
+            )
+        )
+        target_head = await session.scalar(
+            cls._head_decision_statement(
+                workspace_id,
+                comparison_id,
+                target_policy_id,
+            )
+        )
+        if (
+            predecessor_head is None
+            or predecessor_head.id != predecessor.id
+            or (target_head is not None and target_head.id != predecessor.id)
+        ):
+            raise AgentHubError(
+                "EVALUATION_REGATE_IDENTITY_CONFLICT",
+                "REGATE must supersede the latest decision for each affected policy.",
+                409,
+            )
+
+    @staticmethod
     async def _load_policy(
         session: AsyncSession, workspace_id: UUID, policy_id: UUID
     ) -> EvaluationReleaseGatePolicy:
@@ -1539,15 +1715,24 @@ class EvaluationReleaseGateService:
 
     @staticmethod
     async def _load_comparison(
-        session: AsyncSession, workspace_id: UUID, run_id: UUID, comparison_id: UUID
+        session: AsyncSession,
+        workspace_id: UUID,
+        run_id: UUID,
+        comparison_id: UUID,
+        *,
+        lock_for_write: bool = False,
+        lock_for_read: bool = False,
     ) -> EvaluationExperimentComparison:
-        comparison = await session.scalar(
-            select(EvaluationExperimentComparison).where(
-                EvaluationExperimentComparison.workspace_id == workspace_id,
-                EvaluationExperimentComparison.experiment_run_id == run_id,
-                EvaluationExperimentComparison.id == comparison_id,
-            )
+        statement = select(EvaluationExperimentComparison).where(
+            EvaluationExperimentComparison.workspace_id == workspace_id,
+            EvaluationExperimentComparison.experiment_run_id == run_id,
+            EvaluationExperimentComparison.id == comparison_id,
         )
+        if lock_for_write:
+            statement = statement.with_for_update()
+        elif lock_for_read:
+            statement = statement.with_for_update(read=True)
+        comparison = await session.scalar(statement)
         if comparison is None:
             raise AgentHubError(
                 "EVALUATION_COMPARISON_NOT_FOUND", "The comparison was not found.", 404

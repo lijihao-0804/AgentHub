@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
+from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.evidence import EvidenceService
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.evidence.verifier import VERIFIER_VERSION
@@ -345,34 +346,43 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
         )
         assert again.id == second.id  # idempotent
 
-        # A different lineage for the same policy/method must NOT mutate history: conflict.
-        policy3 = await gate.create_policy(
-            session,
-            context=context,
-            name=f"p3-{uuid4().hex}",
-            description=None,
-            policy_json={"rules": [_RULE]},
-        )
-        third = await gate.create_decision(
+        # A different lineage for the current same-policy head appends a V3 decision.
+        fourth = await gate.regate(
             session,
             context=context,
             run_id=run.id,
             comparison_id=comparison.id,
-            policy_id=policy3.id,
+            policy_id=policy2.id,
+            supersedes_decision_id=second.id,
+            evidence_assessment_hash="b" * 64,
         )
-        from packages.core.errors.exceptions import AgentHubError
+        assert fourth.id != second.id
+        assert fourth.supersedes_decision_id == second.id
+        assert fourth.policy_id == policy2.id
 
-        with pytest.raises(AgentHubError) as exc:
+        retry_second = await gate.regate(
+            session,
+            context=context,
+            run_id=run.id,
+            comparison_id=comparison.id,
+            policy_id=policy2.id,
+            supersedes_decision_id=first.id,
+            evidence_assessment_hash="a" * 64,
+        )
+        assert retry_second.id == second.id
+
+        # A stale predecessor cannot be superseded a second time.
+        with pytest.raises(AgentHubError) as stale:
             await gate.regate(
                 session,
                 context=context,
                 run_id=run.id,
                 comparison_id=comparison.id,
                 policy_id=policy2.id,
-                supersedes_decision_id=third.id,
-                evidence_assessment_hash="b" * 64,
+                supersedes_decision_id=first.id,
+                evidence_assessment_hash="c" * 64,
             )
-        assert exc.value.code == "EVALUATION_REGATE_IDENTITY_CONFLICT"
+        assert stale.value.status_code == 409
         assert second.supersedes_decision_id == first.id  # history unchanged
 
         # IC-06: REGATE loads actual COMPLETED scoring + VERIFIED evidence and binds them.
@@ -424,7 +434,7 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
             run_id=run.id,
             comparison_id=comparison.id,
             policy_id=policy4.id,
-            supersedes_decision_id=second.id,
+            supersedes_decision_id=fourth.id,
             scoring_run_id=scoring.id,
             evidence_assessment_id=assessment.id,
         )
@@ -499,7 +509,7 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
                 run_id=run.id,
                 comparison_id=comparison.id,
                 policy_id=policy4.id,
-                supersedes_decision_id=second.id,
+                supersedes_decision_id=decision4.id,
                 scoring_run_id=pending.id,
             )
         assert exc2.value.code == "EVALUATION_SCORING_RUN_NOT_COMPLETED"

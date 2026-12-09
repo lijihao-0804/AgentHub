@@ -1023,12 +1023,25 @@ class EvaluationReleaseGateDecision(Base):
         CheckConstraint(
             "status IN ('PASS', 'FAIL', 'INCONCLUSIVE')", name="ck_evaluation_gate_decisions_status"
         ),
-        UniqueConstraint(
+        Index(
+            "uq_eval_gate_decisions_nonv3_method",
             "workspace_id",
             "comparison_id",
             "policy_id",
             "method_version",
-            name="uq_evaluation_gate_decisions_identity",
+            unique=True,
+            postgresql_where=sql_text(
+                "method_version IS NOT NULL AND method_version <> 'release_gate_v3'"
+            ),
+        ),
+        Index(
+            "uq_eval_gate_decisions_v3_hash",
+            "workspace_id",
+            "comparison_id",
+            "policy_id",
+            "decision_hash",
+            unique=True,
+            postgresql_where=sql_text("method_version = 'release_gate_v3'"),
         ),
         UniqueConstraint("workspace_id", "id", name="uq_evaluation_gate_decisions_workspace_id"),
         Index("ix_evaluation_gate_decisions_comparison", "workspace_id", "comparison_id"),

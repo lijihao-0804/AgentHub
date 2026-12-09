@@ -185,7 +185,7 @@ async def test_create_decision_queries_requested_method_version_not_hardcoded_v2
             }
         ),
     )
-    # Use a mocked _verify_comparison/_verify_policy to focus on the method_version query.
+    # Use mocked integrity checks to focus on the method-version queries.
     policy = SimpleNamespace(id=policy_id, policy_json=policy_json, policy_hash=policy_hash)
     run = SimpleNamespace(id=run_id, purpose="RELEASE_GATE", split="HOLDOUT")
     context = SimpleNamespace(
@@ -213,9 +213,17 @@ async def test_create_decision_queries_requested_method_version_not_hardcoded_v2
     session.flush = AsyncMock()
     session.commit = AsyncMock()
 
+    monkeypatch.setattr(
+        rg.EvaluationReleaseGateService,
+        "_verify_comparison",
+        staticmethod(lambda comparison: None),
+    )
+    monkeypatch.setattr(
+        rg.EvaluationReleaseGateService,
+        "_verify_policy",
+        staticmethod(lambda policy: None),
+    )
     svc = EvaluationReleaseGateService()
-    svc._verify_comparison = lambda c: None  # type: ignore[method-assign]
-    svc._verify_policy = lambda p: None  # type: ignore[method-assign]
 
     decision = await svc.create_decision(
         session,
@@ -227,9 +235,14 @@ async def test_create_decision_queries_requested_method_version_not_hardcoded_v2
         defer_commit=True,
     )
     assert decision.method_version == "release_gate_v3"
-    # The 4th scalar query is the existing-decision lookup; it MUST filter on release_gate_v3.
-    assert "release_gate_v3" in executed_sqls[3]
-    assert "release_gate_v2" not in executed_sqls[3]
+    decision_queries = [
+        statement
+        for statement in executed_sqls
+        if "FROM evaluation_release_gate_decisions" in statement
+    ]
+    assert decision_queries
+    assert any("release_gate_v3" in statement for statement in decision_queries)
+    assert all("release_gate_v2" not in statement for statement in decision_queries)
 
 
 def test_calibration_rejects_degenerate_all_pass_and_missing_error_pass_rate() -> None:

@@ -221,6 +221,7 @@ class AgentReleaseService:
             run_id=run_id,
             comparison_id=comparison_id,
             policy_id=policy_id,
+            lock_for_activation=True,
         )
         if decision.id != decision_id:
             raise AgentHubError(

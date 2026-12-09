@@ -297,6 +297,20 @@ persisted trial snapshot. Required metrics with missing or inconsistent coverage
 can make a decision inconclusive. Historical aggregate-only snapshots remain
 readable. Construct a new scoring revision to obtain trial-level statistics.
 
+REGATE can append a new V3 decision under the same comparison and release
+policy when scoring or evidence changes. The decision records the predecessor,
+scoring revision, and evidence assessment used. Retrying the same revision
+request returns its original decision ID. To append another revision, select
+the current decision as the predecessor. A new scoring revision with no
+assessment supports diagnostics. To use that revision for activation, select the
+assessment for the same evidence facts. The comparison's decision list retains
+its history, and the policy-specific read returns the current decision for
+activation.
+
+Migration `0084_eval_gate_partial_identity` preserves existing decisions.
+Downgrade to `0083` is refused when the old uniqueness constraint would reject
+stored V3 history.
+
 ## Retrieval model warm-up
 
 `AGENTHUB_KNOWLEDGE_WARM_MODELS_ON_START` (default `false`) loads the embedder,
