@@ -2189,6 +2189,16 @@ export const enUS = {
     open: "Open",
     updated: "Updated {time}",
     turns: "{count} turns",
+    artifactTools: {
+      exportMd: "Markdown",
+      exportDocx: "Word (.docx)",
+      exportCsv: "CSV",
+      exporting: "Exporting…",
+      draftReport: "Draft from evidence",
+      draftShortlist: "Draft shortlist",
+      drafting: "Drafting…",
+      draftNotice: "Draft populated from {count} recorded evidence item(s). Review before saving.",
+    },
     conversation: {
       ticketRequests: "Ticket requests recorded by AgentHub",
       noTicketRequest: "No ticket creation request was recorded for this turn.",

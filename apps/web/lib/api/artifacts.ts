@@ -1,4 +1,4 @@
-import { apiRequest, isRecord, type AuthInput } from "@/lib/api/client";
+import { apiBaseUrl, ApiError, apiRequest, isRecord, type AuthInput } from "@/lib/api/client";
 import { listItems } from "@/lib/api/tenancy";
 
 /**
@@ -471,6 +471,86 @@ export function patchArtifact(
     input.accessToken,
     { method: "PATCH", body },
   );
+}
+
+export type ArtifactExportFormat = "md" | "docx" | "csv";
+
+export type ArtifactDraftResponse = {
+  type: ArtifactType | string;
+  title: string;
+  content: Record<string, unknown>;
+  source_artifact_ids: string[];
+  evidence_count: number;
+  warnings: string[];
+};
+
+export function draftThreadArtifact(
+  input: AuthInput,
+  threadId: string,
+  type: ArtifactType | string,
+): Promise<ArtifactDraftResponse> {
+  return apiRequest<ArtifactDraftResponse>(
+    `${workspaceBase(input.workspaceId)}/threads/${encodeURIComponent(threadId)}/artifacts/draft`,
+    input.accessToken,
+    { method: "POST", body: { type } },
+  );
+}
+
+function parseFilenameFromHeader(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      // fall through
+    }
+  }
+  const plainMatch = /filename="([^"]+)"/i.exec(header);
+  if (plainMatch?.[1]) return plainMatch[1];
+  return fallback;
+}
+
+export async function downloadArtifactExport(
+  input: AuthInput,
+  artifactId: string,
+  format: ArtifactExportFormat,
+): Promise<void> {
+  const token = input.accessToken.trim();
+  if (!token) {
+    throw new ApiError("SESSION_REQUIRED", "A workspace session with an access token is required.", 401);
+  }
+  const path = `${workspaceBase(input.workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/export?format=${encodeURIComponent(format)}`;
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as unknown;
+    const error = isRecord(body) && isRecord(body.error) ? body.error : {};
+    throw new ApiError(
+      typeof error.code === "string" ? error.code : "REQUEST_FAILED",
+      typeof error.message === "string" ? error.message : "Failed to export artifact.",
+      response.status,
+    );
+  }
+  const blob = await response.blob();
+  const filename = parseFilenameFromHeader(
+    response.headers.get("Content-Disposition"),
+    `artifact-${artifactId.slice(0, 8)}.${format}`,
+  );
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 export async function deleteArtifact(input: AuthInput, artifactId: string): Promise<void> {

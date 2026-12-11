@@ -8,6 +8,8 @@ from apps.api.agent_runtime_dependencies import get_production_agent_run_service
 from apps.api.knowledge_dependencies import get_agent_run_workspace_context
 from apps.api.schemas.artifacts import (
     ArtifactCreateRequest,
+    ArtifactDraftRequest,
+    ArtifactDraftResponse,
     ArtifactPatchRequest,
     ArtifactResponse,
 )
@@ -21,6 +23,7 @@ context_dependency = Depends(get_agent_run_workspace_context)
 type_query = Query(default=None, max_length=64)
 limit_query = Query(default=50, ge=1, le=200)
 offset_query = Query(default=0, ge=0)
+export_format_query = Query(default="md", alias="format", min_length=1, max_length=16)
 
 
 def _service(request: Request) -> ArtifactService:
@@ -67,6 +70,31 @@ async def create_thread_artifact(
     return ArtifactResponse.model_validate(artifact)
 
 
+@router.post(
+    "/threads/{thread_id}/artifacts/draft",
+    response_model=ArtifactDraftResponse,
+)
+async def draft_thread_artifact(
+    workspace_id: UUID,
+    thread_id: UUID,
+    payload: ArtifactDraftRequest,
+    request: Request,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> ArtifactDraftResponse:
+    del workspace_id
+    draft = await _service(request).draft_report(
+        context, thread_id, target_type=payload.type
+    )
+    return ArtifactDraftResponse(
+        type=draft.type,
+        title=draft.title,
+        content=draft.content,
+        source_artifact_ids=list(draft.source_artifact_ids),
+        evidence_count=draft.evidence_count,
+        warnings=list(draft.warnings),
+    )
+
+
 @router.get("/artifacts/{artifact_id}", response_model=ArtifactResponse)
 async def get_artifact(
     workspace_id: UUID,
@@ -76,6 +104,26 @@ async def get_artifact(
 ) -> ArtifactResponse:
     del workspace_id
     return ArtifactResponse.model_validate(await _service(request).get(context, artifact_id))
+
+
+@router.get("/artifacts/{artifact_id}/export")
+async def export_artifact(
+    workspace_id: UUID,
+    artifact_id: UUID,
+    request: Request,
+    fmt: str = export_format_query,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> Response:
+    del workspace_id
+    rendered = await _service(request).export(context, artifact_id, fmt=fmt)
+    return Response(
+        content=rendered.content,
+        media_type=rendered.media_type,
+        headers={
+            "Content-Disposition": rendered.content_disposition,
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.patch("/artifacts/{artifact_id}", response_model=ArtifactResponse)

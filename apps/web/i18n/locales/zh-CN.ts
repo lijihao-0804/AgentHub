@@ -2172,6 +2172,16 @@ export const zhCN: MessageSchema = {
     open: "打开",
     updated: "更新于 {time}",
     turns: "{count} 轮对话",
+    artifactTools: {
+      exportMd: "Markdown",
+      exportDocx: "Word (.docx)",
+      exportCsv: "CSV",
+      exporting: "导出中…",
+      draftReport: "基于证据起草",
+      draftShortlist: "起草候选清单",
+      drafting: "起草中…",
+      draftNotice: "已根据 {count} 条已落库证据填充草稿，请审阅修改后再保存。",
+    },
     conversation: {
       ticketRequests: "系统记录的建单申请",
       noTicketRequest: "本轮没有建单申请记录。",

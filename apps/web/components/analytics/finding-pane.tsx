@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
+import ArtifactExportButtons from "@/components/apps/artifact-export-buttons";
 import { QueryTruncation, queryResults } from "@/components/analytics/queries-pane";
 import MetricEvidenceCard, { isMetricEvidence } from "@/components/analytics/metric-evidence-card";
 import { EmptyState, InlineError } from "@/components/ui/states";
@@ -9,6 +10,7 @@ import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceMutation, type WorkspaceQuery } from "@/hooks/use-workspace-data";
 import {
   createThreadArtifact,
+  draftThreadArtifact,
   queryResultPayload,
   readAnalysisFindingContent,
   ANALYSIS_FINDING,
@@ -42,6 +44,7 @@ export default function FindingPane({
   const [evidence, setEvidence] = useState<string[]>([]);
   const [evidenceDraft, setEvidenceDraft] = useState("");
   const [attachQueries, setAttachQueries] = useState(true);
+  const [draftWarnings, setDraftWarnings] = useState<string[]>([]);
 
   // Another thread is another question: nothing half-written carries over.
   useEffect(() => {
@@ -50,7 +53,19 @@ export default function FindingPane({
     setEvidence([]);
     setEvidenceDraft("");
     setAttachQueries(true);
+    setDraftWarnings([]);
   }, [threadId]);
+
+  async function draftFinding() {
+    const draft = await mutation.run((auth) => draftThreadArtifact(auth, threadId, ANALYSIS_FINDING));
+    if (!draft) return;
+    const content = readAnalysisFindingContent(draft.content);
+    setQuestion(content.question);
+    setConclusion(content.conclusion);
+    setEvidence(content.evidence);
+    setAttachQueries(true);
+    setDraftWarnings(draft.warnings);
+  }
 
   const artifactList = artifacts.data ?? [];
   const recorded = queryResults(artifactList);
@@ -106,11 +121,28 @@ export default function FindingPane({
     <section className="research-pane" aria-label={t("analytics.finding.paneTitle")}>
       <div className="research-pane-head">
         <h2>{t("analytics.finding.paneTitle")}</h2>
+        <button
+          type="button"
+          className="button button-ghost"
+          onClick={() => void draftFinding()}
+          disabled={mutation.pending}
+        >
+          {mutation.pending
+            ? t("appThread.artifactTools.drafting")
+            : t("appThread.artifactTools.draftReport")}
+        </button>
       </div>
 
       <div className="research-pane-body">
         <form className="eval-form" onSubmit={submit} noValidate>
           <p className="eval-form-title">{t("analytics.finding.compose")}</p>
+          {draftWarnings.length > 0 && (
+            <div className="state-hint">
+              {draftWarnings.map((warning, idx) => (
+                <p key={idx}>{warning}</p>
+              ))}
+            </div>
+          )}
           <label>
             {t("analytics.finding.question")}
             <input
@@ -224,6 +256,7 @@ export default function FindingPane({
                   ))}
                 </ul>
               )}
+              <ArtifactExportButtons artifactId={artifact.id} />
             </article>
           ))}
         </div>

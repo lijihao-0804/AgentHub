@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import ArtifactExportButtons from "@/components/apps/artifact-export-buttons";
 import PaperCard from "@/components/research/paper-card";
 import ResearchProfileSelector from "@/components/research/research-profile-selector";
 import { InlineConfirm } from "@/components/evaluation/hash-value";
@@ -13,6 +14,7 @@ import {
   artifactPapers,
   createThreadArtifact,
   deleteArtifact,
+  draftThreadArtifact,
   paperPayload,
   patchArtifact,
   readPaperSearchContent,
@@ -148,13 +150,41 @@ export default function ArtifactsPane({
     }
   }
 
+  async function draftShortlist() {
+    const draft = await mutation.run((auth) => draftThreadArtifact(auth, threadId, PAPER_SHORTLIST));
+    if (!draft) return;
+    const created = await mutation.run((auth) =>
+      createThreadArtifact(auth, threadId, {
+        type: PAPER_SHORTLIST,
+        title: draft.title,
+        content: draft.content,
+      }),
+    );
+    if (created) {
+      setTargetShortlistId(created.id);
+      artifacts.reload();
+    }
+  }
+
   return (
     <section className="research-pane research-pane-artifacts" aria-label={t("research.artifacts.paneTitle")}>
       <div className="research-pane-head">
         <h2>{t("research.artifacts.paneTitle")}</h2>
-        <button type="button" className="button button-ghost" onClick={artifacts.reload} disabled={artifacts.loading}>
-          {t("common.refresh")}
-        </button>
+        <div className="artifact-card-actions">
+          <button
+            type="button"
+            className="button button-ghost"
+            onClick={() => void draftShortlist()}
+            disabled={mutation.pending || artifacts.loading}
+          >
+            {mutation.pending
+              ? t("appThread.artifactTools.drafting")
+              : t("appThread.artifactTools.draftShortlist")}
+          </button>
+          <button type="button" className="button button-ghost" onClick={artifacts.reload} disabled={artifacts.loading}>
+            {t("common.refresh")}
+          </button>
+        </div>
       </div>
 
       <div className="research-pane-body">
@@ -302,6 +332,7 @@ export default function ArtifactsPane({
                     </div>
                   )}
                 </header>
+                <ArtifactExportButtons artifactId={artifact.id} />
 
                 {deletingId === artifact.id && (
                   <InlineConfirm

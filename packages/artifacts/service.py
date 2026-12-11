@@ -9,13 +9,16 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from packages.agent_runtime.models import AgentRun
+from packages.artifacts.drafting import DraftReport, SourceArtifactRecord, build_report_draft
 from packages.artifacts.models import Artifact
+from packages.artifacts.renderers import RenderedExport, render_artifact_export
 from packages.artifacts.schemas import validate_artifact_content
 from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.handoffs.models import HandoffCase
-from packages.threads.models import AgentThread
+from packages.threads.models import AgentThread, ThreadTurn
 
 AGENT_RUN = "agent_run"
 
@@ -93,6 +96,106 @@ class ArtifactService:
         workspace_id = _require(context, WORKSPACE_READ)
         async with self.session_factory() as session:
             return await self._load(session, workspace_id, artifact_id)
+
+    async def export(
+        self,
+        context: WorkspaceExecutionContext,
+        artifact_id: UUID,
+        *,
+        fmt: str,
+    ) -> RenderedExport:
+        workspace_id = _require(context, WORKSPACE_READ)
+        async with self.session_factory() as session:
+            artifact = await session.scalar(
+                select(Artifact).where(
+                    Artifact.workspace_id == workspace_id, Artifact.id == artifact_id
+                )
+            )
+            if artifact is None:
+                _not_found()
+        return render_artifact_export(
+            artifact.type,
+            artifact.title,
+            artifact.content,
+            fmt=fmt,
+            artifact_id=artifact.id,
+            created_at=artifact.created_at,
+        )
+
+    async def draft_report(
+        self,
+        context: WorkspaceExecutionContext,
+        thread_id: UUID,
+        *,
+        target_type: str,
+    ) -> DraftReport:
+        workspace_id = _require(context, WORKSPACE_READ)
+        async with self.session_factory() as session:
+            thread = await session.scalar(
+                select(AgentThread).where(
+                    AgentThread.workspace_id == workspace_id,
+                    AgentThread.id == thread_id,
+                )
+            )
+            if thread is None:
+                raise AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
+
+            artifacts = list(
+                await session.scalars(
+                    select(Artifact)
+                    .where(
+                        Artifact.workspace_id == workspace_id,
+                        Artifact.thread_id == thread_id,
+                    )
+                    .order_by(Artifact.created_at.desc(), Artifact.id.desc())
+                    .limit(MAX_PAGE_SIZE)
+                )
+            )
+            turns = list(
+                await session.scalars(
+                    select(ThreadTurn)
+                    .where(
+                        ThreadTurn.workspace_id == workspace_id,
+                        ThreadTurn.thread_id == thread_id,
+                    )
+                    .order_by(ThreadTurn.sequence.asc())
+                    .limit(50)
+                )
+            )
+            run_ids = [turn.agent_run_id for turn in turns if turn.agent_run_id is not None]
+            run_outputs: list[str] = []
+            if run_ids:
+                runs = list(
+                    await session.scalars(
+                        select(AgentRun).where(
+                            AgentRun.workspace_id == workspace_id,
+                            AgentRun.id.in_(run_ids),
+                        )
+                    )
+                )
+                by_id = {run.id: run.final_output for run in runs}
+                for rid in run_ids:
+                    out = by_id.get(rid)
+                    if isinstance(out, str) and out.strip():
+                        run_outputs.append(out.strip())
+
+        sources = [
+            SourceArtifactRecord(
+                id=item.id,
+                type=item.type,
+                title=item.title,
+                content=item.content,
+            )
+            for item in artifacts
+        ]
+        turn_inputs = [turn.user_input for turn in turns if turn.user_input]
+        return build_report_draft(
+            target_type,
+            thread_title=thread.title,
+            sources=sources,
+            turn_inputs=turn_inputs,
+            run_outputs=run_outputs,
+        )
 
     async def create(
         self,

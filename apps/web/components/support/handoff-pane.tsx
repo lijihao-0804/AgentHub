@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import ArtifactExportButtons from "@/components/apps/artifact-export-buttons";
 import { latestHandoff } from "@/components/support/context-pane";
 import HandoffControls from "@/components/support/handoff-controls";
 import { EmptyState, InlineError } from "@/components/ui/states";
@@ -9,6 +10,7 @@ import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceMutation, type WorkspaceQuery } from "@/hooks/use-workspace-data";
 import {
   createThreadArtifact,
+  draftThreadArtifact,
   readSupportHandoffContent,
   SUPPORT_HANDOFF,
   type Artifact,
@@ -50,6 +52,7 @@ export default function HandoffPane({
   const [findingsDraft, setFindingsDraft] = useState("");
   const [recommendedAction, setRecommendedAction] = useState("");
   const [reason, setReason] = useState("");
+  const [draftWarnings, setDraftWarnings] = useState<string[]>([]);
 
   // Another case is another escalation: nothing half-written carries over.
   useEffect(() => {
@@ -64,7 +67,24 @@ export default function HandoffPane({
     setFindingsDraft("");
     setRecommendedAction("");
     setReason("");
+    setDraftWarnings([]);
   }, [threadId, workspaceId, sessionId]);
+
+  async function draftHandoff() {
+    const draft = await mutation.run((auth) => draftThreadArtifact(auth, threadId, SUPPORT_HANDOFF));
+    if (!draft) return;
+    const content = readSupportHandoffContent(draft.content);
+    customerTouchedRef.current = true;
+    caseTouchedRef.current = true;
+    setCustomerRef(content.customer_ref ?? "");
+    setCaseRef(content.case_ref ?? "");
+    setProblem(content.problem);
+    setChecked(content.checked);
+    setFindings(content.findings);
+    setRecommendedAction(content.recommended_action);
+    setReason(content.reason ?? "");
+    setDraftWarnings(draft.warnings);
+  }
 
   const artifactList = artifacts.data ?? [];
   const handoffs = artifactList
@@ -125,12 +145,29 @@ export default function HandoffPane({
     <section className="research-pane" aria-label={t("support.handoff.paneTitle")}>
       <div className="research-pane-head">
         <h2>{t("support.handoff.paneTitle")}</h2>
+        <button
+          type="button"
+          className="button button-ghost"
+          onClick={() => void draftHandoff()}
+          disabled={mutation.pending}
+        >
+          {mutation.pending
+            ? t("appThread.artifactTools.drafting")
+            : t("appThread.artifactTools.draftReport")}
+        </button>
       </div>
 
       <div className="research-pane-body">
         <form className="eval-form" onSubmit={submit} noValidate>
           <p className="eval-form-title">{t("support.handoff.compose")}</p>
           <p className="state-hint">{t("support.handoff.composeHint")}</p>
+          {draftWarnings.length > 0 && (
+            <div className="state-hint">
+              {draftWarnings.map((warning, idx) => (
+                <p key={idx}>{warning}</p>
+              ))}
+            </div>
+          )}
 
           <div className="form-grid">
             <label>
@@ -339,6 +376,7 @@ export default function HandoffPane({
                   </ul>
                 </>
               )}
+              <ArtifactExportButtons artifactId={artifact.id} />
             </article>
           ))}
         </div>

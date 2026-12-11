@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 
+import ArtifactExportButtons from "@/components/apps/artifact-export-buttons";
 import { EmptyState, ErrorState, InlineError, LoadingState } from "@/components/ui/states";
 import { useWorkspaceMutation, type WorkspaceQuery } from "@/hooks/use-workspace-data";
 import { errorHintKey } from "@/lib/api/client";
 import {
   createThreadArtifact,
+  draftThreadArtifact,
   INCIDENT_REPORT,
   INCIDENT_TIMELINE,
   mergeTimelines,
@@ -154,6 +156,23 @@ export default function IncidentPanes({
   const [actions, setActions] = useState<string[]>([]);
   const [risks, setRisks] = useState<string[]>([]);
   const [includeTimeline, setIncludeTimeline] = useState(true);
+  const [draftWarnings, setDraftWarnings] = useState<string[]>([]);
+
+  async function draftReport() {
+    const draft = await mutation.run((auth) => draftThreadArtifact(auth, threadId, INCIDENT_REPORT));
+    if (!draft) return;
+    const content = readIncidentReportContent(draft.content);
+    setIncidentRef(content.incident_ref ?? "");
+    setSeverity(content.severity ?? "");
+    setSummary(content.summary);
+    setImpact(content.impact ?? "");
+    setRootCause(content.root_cause ?? "");
+    setActions(content.actions_taken);
+    setRisks(content.remaining_risks);
+    setIncludeTimeline(true);
+    setDraftWarnings(draft.warnings);
+    setComposing(true);
+  }
 
   function addHypothesis() {
     const name = hypothesisName.trim();
@@ -391,17 +410,36 @@ export default function IncidentPanes({
       <section className="research-pane research-pane-report" aria-label={t("incidents.report.paneTitle")}>
         <div className="research-pane-head">
           <h2>{t("incidents.report.paneTitle")}</h2>
-          <button
-            type="button"
-            className="button button-primary"
-            onClick={() => setComposing((open) => !open)}
-          >
-            {t("incidents.report.compose")}
-          </button>
+          <div className="artifact-card-actions">
+            <button
+              type="button"
+              className="button button-ghost"
+              onClick={() => void draftReport()}
+              disabled={mutation.pending}
+            >
+              {mutation.pending
+                ? t("appThread.artifactTools.drafting")
+                : t("appThread.artifactTools.draftReport")}
+            </button>
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => setComposing((open) => !open)}
+            >
+              {t("incidents.report.compose")}
+            </button>
+          </div>
         </div>
         <div className="research-pane-body">
           {composing && (
             <form className="eval-form" onSubmit={saveReport} noValidate>
+              {draftWarnings.length > 0 && (
+                <div className="state-hint">
+                  {draftWarnings.map((warning, idx) => (
+                    <p key={idx}>{warning}</p>
+                  ))}
+                </div>
+              )}
               <div className="form-grid">
                 <label>
                   {t("incidents.report.incidentRef")}
@@ -561,6 +599,7 @@ export default function IncidentPanes({
                     {t("incidents.timeline.entries", { count: formatNumber(report.timeline.length) })}
                   </p>
                 )}
+                <ArtifactExportButtons artifactId={artifact.id} />
               </article>
             );
           })}

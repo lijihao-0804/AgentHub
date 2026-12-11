@@ -46,4 +46,27 @@ class ArtifactResponse(BaseModel):
     updated_at: datetime
 
 
-__all__ = ["ArtifactCreateRequest", "ArtifactPatchRequest", "ArtifactResponse"]
+class ArtifactDraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(min_length=1, max_length=64)
+
+
+class ArtifactDraftResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str
+    title: str
+    content: dict[str, Any]
+    source_artifact_ids: list[UUID]
+    evidence_count: int
+    warnings: list[str]
+
+
+__all__ = [
+    "ArtifactCreateRequest",
+    "ArtifactDraftRequest",
+    "ArtifactDraftResponse",
+    "ArtifactPatchRequest",
+    "ArtifactResponse",
+]
