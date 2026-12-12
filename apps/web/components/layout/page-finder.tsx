@@ -72,7 +72,7 @@ export default function PageFinder({ groups }: { groups: Group[] }) {
           <div className="finder-input">
             <Icon name="search" size={20} />
             <input ref={input} type="search" value={query} aria-label={label}
-              placeholder={zh ? "输入页面名称或路径" : "Type a page name or path"}
+              placeholder={zh ? "搜索页面…" : "Search pages…"}
               onChange={(event) => setQuery(event.target.value)} />
             <button type="button" onClick={() => dialog.current?.close()}
               aria-label={zh ? "关闭搜索" : "Close search"}>Esc</button>
@@ -84,7 +84,6 @@ export default function PageFinder({ groups }: { groups: Group[] }) {
                 {items.map((item) => (
                   <Link href={item.href} key={item.href} onClick={() => dialog.current?.close()}>
                     <Icon name={item.icon} size={18} />{t(item.labelKey)}
-                    <span>{item.href}</span>
                   </Link>
                 ))}
               </section>

@@ -29,6 +29,7 @@ export type IconName =
   | "evaluations"
   | "settings"
   | "models"
+  | "refresh"
   | "workspace"
   | "arrowRight";
 
@@ -42,6 +43,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
   ),
   // An activity trace — a run is something that happened over time.
   runs: <path d="M3 12h3.8l2.4-6.2 4 12.4 2.4-6.2H21" />,
+  refresh: <path d="M19 10a7.2 7.2 0 1 0-.9 6M19 5v5h-5" />,
   compare: (
     <>
       <rect x="3.5" y="4.5" width="7" height="15" rx="1.6" />

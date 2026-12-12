@@ -20,6 +20,7 @@ import { RouteTitle } from "@/components/layout/route-title";
 import { AutoBreadcrumbs } from "@/components/layout/breadcrumbs";
 import Icon, { type IconName } from "@/components/ui/icon";
 import BrandMark from "@/components/ui/brand-mark";
+import { moveGlassHighlight } from "@/components/ui/glass-highlight";
 import { getObservabilityNavCounts } from "@/lib/api/observability";
 
 type NavItem = {
@@ -95,11 +96,6 @@ function prefixMatch(prefix: string) {
 
 const SIDEBAR_STORAGE_KEY = "agenthub:sidebar-collapsed";
 
-/**
- * Primary sidebar stays focused on core workspace, build, operate, and settings
- * destinations (9 items instead of 13). Individual app workbenches live on Home
- * (/) and remain one keystroke away in Cmd+K PageFinder.
- */
 const PRIMARY_GROUPS: NavGroup[] = [
   {
     headingKey: "nav.workspaceGroup",
@@ -209,7 +205,7 @@ const APP_GROUP: NavGroup = {
   ],
 };
 
-const FINDER_GROUPS: NavGroup[] = [
+const NAV_GROUPS: NavGroup[] = [
   PRIMARY_GROUPS[0],
   APP_GROUP,
   ...PRIMARY_GROUPS.slice(1),
@@ -272,7 +268,7 @@ function NavLink({
         className={`nav-link${active ? " nav-link-active" : ""}`}
         aria-current={active ? "page" : undefined}
         aria-label={badgeTitle ? `${label}, ${badgeTitle}` : label}
-        data-tooltip={label}
+        title={label}
         onClick={onNavigate}
       >
         <span className="nav-link-label">
@@ -317,7 +313,7 @@ function SidebarContent({ onNavigate }: { onNavigate: () => void }) {
       </div>
 
       <nav className="sidebar-nav" aria-label={t("shell.primaryNav")}>
-        {PRIMARY_GROUPS.map((group) => (
+        {NAV_GROUPS.map((group) => (
           <section className="nav-group" key={group.headingKey}>
             <h2 className={group.headingKey === "nav.configureGroup" || group.headingKey === "nav.workspaceGroup" ? "sr-only" : "nav-group-heading"}>{t(group.headingKey)}</h2>
             <ul>
@@ -527,7 +523,7 @@ function ShellChrome({ children }: { children: ReactNode }) {
       )}
 
       <div className="app-frame" inert={navOpen}>
-        <header className="topbar">
+        <header className="topbar" onPointerMove={moveGlassHighlight}>
           <button
             type="button"
             className="shell-control sidebar-toggle"
@@ -559,8 +555,8 @@ function ShellChrome({ children }: { children: ReactNode }) {
 
           <WorkspaceSelector />
           <span className="topbar-spacer" aria-hidden="true" />
+          <PageFinder groups={NAV_GROUPS} />
           <div className="topbar-actions">
-            <PageFinder groups={FINDER_GROUPS} />
             <ThemeSwitcher />
             <LanguageSwitcher />
             <UserMenu />

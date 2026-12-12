@@ -74,7 +74,7 @@ export const enUS = {
   },
   nav: {
     workspaceGroup: "Workbench",
-    home: "Overview",
+    home: "Workbench",
     buildGroup: "Build resources",
     operateGroup: "Run governance",
     configureGroup: "Configuration",

@@ -72,7 +72,7 @@ export const zhCN: MessageSchema = {
   },
   nav: {
     workspaceGroup: "工作台",
-    home: "总览",
+    home: "工作台",
     buildGroup: "构建资源",
     operateGroup: "运行治理",
     configureGroup: "配置",

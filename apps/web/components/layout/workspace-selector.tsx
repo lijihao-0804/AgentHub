@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useI18n } from "@/i18n/provider";
 import { useMenuKeyboardNav } from "@/components/layout/menu-keyboard";
 import { useFrontendSession } from "@/components/providers/session-provider";
+import Icon from "@/components/ui/icon";
 
 /**
  * Topbar organization / workspace selector.
@@ -29,6 +30,11 @@ export default function WorkspaceSelector() {
     closePanel,
   } = useFrontendSession();
   const containerRef = useMenuKeyboardNav(panelOpen);
+
+  function selectWorkspace(id: string) {
+    setActiveWorkspace(id);
+    containerRef.current?.querySelector<HTMLButtonElement>(".ws-selector-trigger")?.focus();
+  }
 
   useEffect(() => {
     if (!panelOpen) return;
@@ -84,6 +90,7 @@ export default function WorkspaceSelector() {
         onClick={() => (panelOpen ? closePanel() : openPanel())}
         title={fullLabel}
       >
+        <Icon name="workspace" size={16} />
         <span className="ws-context">
           <span className="ws-path-line">
             {orgPrefix && <span className="ws-org-prefix">{orgPrefix} /</span>}
@@ -127,7 +134,7 @@ export default function WorkspaceSelector() {
                     className="ws-menu-item"
                     aria-current={workspace.id === workspaceId}
                     key={workspace.id}
-                    onClick={() => setActiveWorkspace(workspace.id)}
+                    onClick={() => selectWorkspace(workspace.id)}
                   >
                     {workspace.name}
                   </button>
@@ -145,7 +152,7 @@ export default function WorkspaceSelector() {
                   className="ws-menu-item"
                   aria-current={workspace.id === workspaceId}
                   key={workspace.id}
-                  onClick={() => setActiveWorkspace(workspace.id)}
+                  onClick={() => selectWorkspace(workspace.id)}
                 >
                   {workspace.name}
                 </button>
