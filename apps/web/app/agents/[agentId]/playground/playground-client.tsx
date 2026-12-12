@@ -647,7 +647,7 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="agents">
         <header className="page-header">
           <h1>{t("agents.playground.title")}</h1>
         </header>
@@ -678,7 +678,7 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
     : [];
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="agents">
       <Breadcrumbs
         items={[
           { label: t("nav.agents"), href: "/agents" },
@@ -710,221 +710,224 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
       )}
       {notice && <p className="inline-notice">{notice}</p>}
 
-      <Panel
-        ariaLabel={t("agents.playground.title")}
-        eyebrow={t("agents.playground.publishedVersion")}
-        title={t("agents.playground.inputTitle")}
-        actions={
-          runStatus ? (
-            <>
-              <StatusBadge status={runStatus} />
-              {runStatus === "NEEDS_ATTENTION" && (
-                <span className="inline-notice" role="status">
-                  {t("agents.playground.needsAttentionNotice")}{" "}
-                  <Link href="/approvals">{t("agents.playground.openApprovals")}</Link>
-                </span>
-              )}
-              {recovered && <span className="state-hint">{t("agents.playground.recoveredRun")}</span>}
-            </>
-          ) : undefined
-        }
-      >
-        {versions.error && (
-          <ErrorState
-            code={versions.error.code}
-            message={versions.error.message || t("errors.loadVersions")}
-            hint={errorHintKey(versions.error) ? t(errorHintKey(versions.error)!) : undefined}
-            onRetry={versions.reload}
-          />
-        )}
-        {versions.loading && !versions.error && <LoadingState />}
-        {versions.loaded && !versions.error && versionList.length === 0 && (
-          <EmptyState
-            title={t("agents.playground.noPublishedVersion")}
-            hint={t("agents.playground.publishFirst")}
-          />
-        )}
-
-        {versionList.length > 0 && (
-          <>
-            <div className="form-grid">
-              <label>
-                {t("agents.version")}
-                <Select
-                  value={selectedVersionId}
-                  onChange={switchVersion}
-                  disabled={streaming || busy}
-                  options={versionList.map((version) => ({ value: version.id, label: `v${version.version_number}` }))}
-                />
-              </label>
-              <label className="query-field">
-                {t("agents.playground.input")}
-                <textarea
-                  value={inputText}
-                  onChange={(event) => setInputText(event.target.value)}
-                  placeholder={t("agents.playground.inputPlaceholder")}
-                  rows={4}
-                  disabled={streaming}
-                />
-              </label>
-            </div>
-
-            {selectedVersion && (
-              <p className="state-hint">
-                {t("agents.playground.runningVersion", { version: selectedVersion.version_number })}{" "}
-                <code className="hash-value">{selectedVersion.resolved_spec_hash}</code>
-              </p>
-            )}
-            <p className="state-hint">{t("agents.playground.immutableHint")}</p>
-
-            <div className="approval-actions">
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => void startRun()}
-                disabled={!canRun}
-              >
-                {streaming ? t("agents.playground.running") : t("agents.playground.run")}
-              </button>
-              {cancellable && (
-                <button
-                  type="button"
-                  className="button button-ghost"
-                  onClick={() => void cancelRun()}
-                  disabled={busy || deciding !== null}
-                >
-                  {t("agents.playground.cancel")}
-                </button>
-              )}
-              {runStatus === "RUNNING" && !streaming && runId && (
-                <button
-                  type="button"
-                  className="button button-ghost"
-                  onClick={() => void refreshStatus()}
-                  disabled={busy}
-                >
-                  {t("agents.playground.refreshStatus")}
-                </button>
-              )}
-            </div>
-
-            {runStatus === "CANCEL_REQUESTED" && (
-              <p className="state-hint">{t("agents.playground.cancelRequestedHint")}</p>
-            )}
-            {runStatus === "RUNNING" && !streaming && (
-              <p className="state-hint">{t("agents.playground.stillRunning")}</p>
-            )}
-            {failureCode && (
-              <p className="state-hint">
-                {t("agents.playground.failureCode")} <code>{failureCode}</code>
-              </p>
-            )}
-          </>
-        )}
-      </Panel>
-
-      {(displayedOutput || streaming) && (
-        <Panel ariaLabel={t("agents.playground.assistant")} title={t("agents.playground.assistant")}>
-          <p className="playground-output">{displayedOutput}</p>
-          {usageEntries.length > 0 && (
-            <>
-              <p className="eyebrow">{t("agents.playground.usage")}</p>
-              <KeyValues entries={usageEntries} />
-            </>
-          )}
-        </Panel>
-      )}
-
-      {approval && (
-        <Panel ariaLabel={t("agents.playground.approvalRequired")} title={t("agents.playground.approvalRequired")}>
-          <article className="approval-card">
-            <div className="approval-header">
-              <div>
-                <p className="eyebrow">{t("approvals.card.toolIdentity")}</p>
-                <code>{approval.tool_identity}</code>
-              </div>
-              <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
-                {t("approvals.card.runLink", { id: approval.run_id.slice(0, 8) + "…" })}
-              </Link>
-            </div>
-
-            <div className="approval-split">
-              <div className="approval-state-block">
-                <span className="approval-state-label">{t("approvals.card.decision")}</span>
-                <StatusBadge status={approval.decision_status} />
-              </div>
-              <div className="approval-state-block">
-                <span className="approval-state-label">{t("approvals.card.execution")}</span>
-                <StatusBadge status={approval.execution_status} />
-              </div>
-            </div>
-
-            {approval.failure_code && (
-              <p className="state-hint">
-                {t("approvals.card.failureCodeOnly", { code: approval.failure_code })}
-              </p>
-            )}
-
-            {argumentEntries(approval).length > 0 && (
+      <div className="build-playground-grid">
+        <Panel
+          ariaLabel={t("agents.playground.title")}
+          eyebrow={t("agents.playground.publishedVersion")}
+          title={t("agents.playground.inputTitle")}
+          actions={
+            runStatus ? (
               <>
-                <KeyValues entries={argumentEntries(approval)} />
-                <TechnicalDetails
-                  summary={t("approvals.card.technicalArguments")}
-                  value={approval.canonical_arguments}
-                />
+                <StatusBadge status={runStatus} />
+                {runStatus === "NEEDS_ATTENTION" && (
+                  <span className="inline-notice" role="status">
+                    {t("agents.playground.needsAttentionNotice")}{" "}
+                    <Link href="/approvals">{t("agents.playground.openApprovals")}</Link>
+                  </span>
+                )}
+                {recovered && <span className="state-hint">{t("agents.playground.recoveredRun")}</span>}
               </>
-            )}
+            ) : undefined
+          }
+        >
+          {versions.error && (
+            <ErrorState
+              code={versions.error.code}
+              message={versions.error.message || t("errors.loadVersions")}
+              hint={errorHintKey(versions.error) ? t(errorHintKey(versions.error)!) : undefined}
+              onRetry={versions.reload}
+            />
+          )}
+          {versions.loading && !versions.error && <LoadingState />}
+          {versions.loaded && !versions.error && versionList.length === 0 && (
+            <EmptyState
+              title={t("agents.playground.noPublishedVersion")}
+              hint={t("agents.playground.publishFirst")}
+            />
+          )}
 
-            {approval.decision_status === "PENDING" && (
+          {versionList.length > 0 && (
+            <>
+              <div className="form-grid">
+                <label>
+                  {t("agents.version")}
+                  <Select
+                    value={selectedVersionId}
+                    onChange={switchVersion}
+                    disabled={streaming || busy}
+                    options={versionList.map((version) => ({ value: version.id, label: `v${version.version_number}` }))}
+                  />
+                </label>
+                <label className="query-field">
+                  {t("agents.playground.input")}
+                  <textarea
+                    value={inputText}
+                    onChange={(event) => setInputText(event.target.value)}
+                    placeholder={t("agents.playground.inputPlaceholder")}
+                    rows={4}
+                    disabled={streaming}
+                  />
+                </label>
+              </div>
+
+              {selectedVersion && (
+                <p className="state-hint">
+                  {t("agents.playground.runningVersion", { version: selectedVersion.version_number })}{" "}
+                  <code className="hash-value">{selectedVersion.resolved_spec_hash}</code>
+                </p>
+              )}
+              <p className="state-hint">{t("agents.playground.immutableHint")}</p>
+
               <div className="approval-actions">
                 <button
                   type="button"
-                  className="button button-ghost"
-                  onClick={() => void decide("deny")}
-                  disabled={deciding !== null || busy || !permissions?.includes("approve_action")}
-                >
-                  {deciding === "deny" ? t("approvals.card.denying") : t("approvals.card.deny")}
-                </button>
-                <button
-                  type="button"
                   className="button button-primary"
-                  onClick={() => void decide("approve")}
-                  disabled={deciding !== null || busy || !permissions?.includes("approve_action")}
+                  onClick={() => void startRun()}
+                  disabled={!canRun}
                 >
-                  {deciding === "approve" ? t("approvals.card.approving") : t("approvals.card.approve")}
+                  {streaming ? t("agents.playground.running") : t("agents.playground.run")}
                 </button>
-                {deciding !== null && <p className="state-hint">{t("agents.playground.resuming")}</p>}
+                {cancellable && (
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    onClick={() => void cancelRun()}
+                    disabled={busy || deciding !== null}
+                  >
+                    {t("agents.playground.cancel")}
+                  </button>
+                )}
+                {runStatus === "RUNNING" && !streaming && runId && (
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    onClick={() => void refreshStatus()}
+                    disabled={busy}
+                  >
+                    {t("agents.playground.refreshStatus")}
+                  </button>
+                )}
               </div>
-            )}
-          </article>
-        </Panel>
-      )}
 
-      {activity.length > 0 && (
-        <Panel ariaLabel={t("agents.playground.activity")} title={t("agents.playground.activity")}>
-          <div className="timeline">
-            {activity.map((entry) => (
-              <article className="timeline-entry" key={entry.key}>
-                <span className="timeline-dot tone-info" aria-hidden="true" />
-                <div className="timeline-body">
-                  <div className="timeline-title">
-                    <strong>{entry.label}</strong>
-                    {entry.status && <StatusBadge status={entry.status} />}
-                    {entry.meta.map((meta) => (
-                      <span className="timeline-meta" key={meta}>
-                        {meta}
-                      </span>
-                    ))}
-                  </div>
-                  {entry.details !== undefined && (
-                    <TechnicalDetails summary={t("common.technicalDetails")} value={entry.details} />
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
+              {runStatus === "CANCEL_REQUESTED" && (
+                <p className="state-hint">{t("agents.playground.cancelRequestedHint")}</p>
+              )}
+              {runStatus === "RUNNING" && !streaming && (
+                <p className="state-hint">{t("agents.playground.stillRunning")}</p>
+              )}
+              {failureCode && (
+                <p className="state-hint">
+                  {t("agents.playground.failureCode")} <code>{failureCode}</code>
+                </p>
+              )}
+            </>
+          )}
         </Panel>
-      )}
+        <div className="build-playground-results">
+          {(displayedOutput || streaming) && (
+            <Panel ariaLabel={t("agents.playground.assistant")} title={t("agents.playground.assistant")}>
+              <p className="playground-output">{displayedOutput}</p>
+              {usageEntries.length > 0 && (
+                <>
+                  <p className="eyebrow">{t("agents.playground.usage")}</p>
+                  <KeyValues entries={usageEntries} />
+                </>
+              )}
+            </Panel>
+          )}
+
+          {approval && (
+            <Panel ariaLabel={t("agents.playground.approvalRequired")} title={t("agents.playground.approvalRequired")}>
+              <article className="approval-card">
+                <div className="approval-header">
+                  <div>
+                    <p className="eyebrow">{t("approvals.card.toolIdentity")}</p>
+                    <code>{approval.tool_identity}</code>
+                  </div>
+                  <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
+                    {t("approvals.card.runLink", { id: approval.run_id.slice(0, 8) + "…" })}
+                  </Link>
+                </div>
+
+                <div className="approval-split">
+                  <div className="approval-state-block">
+                    <span className="approval-state-label">{t("approvals.card.decision")}</span>
+                    <StatusBadge status={approval.decision_status} />
+                  </div>
+                  <div className="approval-state-block">
+                    <span className="approval-state-label">{t("approvals.card.execution")}</span>
+                    <StatusBadge status={approval.execution_status} />
+                  </div>
+                </div>
+
+                {approval.failure_code && (
+                  <p className="state-hint">
+                    {t("approvals.card.failureCodeOnly", { code: approval.failure_code })}
+                  </p>
+                )}
+
+                {argumentEntries(approval).length > 0 && (
+                  <>
+                    <KeyValues entries={argumentEntries(approval)} />
+                    <TechnicalDetails
+                      summary={t("approvals.card.technicalArguments")}
+                      value={approval.canonical_arguments}
+                    />
+                  </>
+                )}
+
+                {approval.decision_status === "PENDING" && (
+                  <div className="approval-actions">
+                    <button
+                      type="button"
+                      className="button button-ghost"
+                      onClick={() => void decide("deny")}
+                      disabled={deciding !== null || busy || !permissions?.includes("approve_action")}
+                    >
+                      {deciding === "deny" ? t("approvals.card.denying") : t("approvals.card.deny")}
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => void decide("approve")}
+                      disabled={deciding !== null || busy || !permissions?.includes("approve_action")}
+                    >
+                      {deciding === "approve" ? t("approvals.card.approving") : t("approvals.card.approve")}
+                    </button>
+                    {deciding !== null && <p className="state-hint">{t("agents.playground.resuming")}</p>}
+                  </div>
+                )}
+              </article>
+            </Panel>
+          )}
+
+          {activity.length > 0 && (
+            <Panel ariaLabel={t("agents.playground.activity")} title={t("agents.playground.activity")}>
+              <div className="timeline">
+                {activity.map((entry) => (
+                  <article className="timeline-entry" key={entry.key}>
+                    <span className="timeline-dot tone-info" aria-hidden="true" />
+                    <div className="timeline-body">
+                      <div className="timeline-title">
+                        <strong>{entry.label}</strong>
+                        {entry.status && <StatusBadge status={entry.status} />}
+                        {entry.meta.map((meta) => (
+                          <span className="timeline-meta" key={meta}>
+                            {meta}
+                          </span>
+                        ))}
+                      </div>
+                      {entry.details !== undefined && (
+                        <TechnicalDetails summary={t("common.technicalDetails")} value={entry.details} />
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </Panel>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

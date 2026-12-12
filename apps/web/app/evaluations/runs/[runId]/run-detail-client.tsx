@@ -200,7 +200,7 @@ function RunDetailSession({ runId }: { runId: string }) {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page">
         <header className="page-header">
           <h1>
             {t("evaluation.run.title")} <code>{runId.slice(0, 8)}…</code>
@@ -215,7 +215,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   const cancelRequested = run?.status === "CANCEL_REQUESTED";
 
   return (
-    <div className="page">
+    <div className="page operations-page">
       <Breadcrumbs
         items={[
           { label: t("nav.evaluations"), href: "/evaluations" },

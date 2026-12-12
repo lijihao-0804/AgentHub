@@ -169,7 +169,7 @@ export default function McpImportPage() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="tools">
         <header className="page-header">
           <h1>{t("tools.mcp.title")}</h1>
         </header>
@@ -179,7 +179,7 @@ export default function McpImportPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="tools">
       <header className="page-header">
         <h1>{t("tools.mcp.title")}</h1>
       </header>

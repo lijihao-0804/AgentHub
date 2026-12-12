@@ -279,7 +279,7 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page">
         <header className="page-header">
         </header>
         <SessionRequired contextKey="session.context.evaluations" />
@@ -290,7 +290,7 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
   const isDraft = experiment?.status === "DRAFT";
 
   return (
-    <div className="page">
+    <div className="page operations-page">
       <header className="page-header">
         <h1>
           {experiment?.name ?? ""}{" "}

@@ -94,7 +94,7 @@ export default function AgentVersionDetailClient({
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="agents">
         <header className="page-header">
           <h1>{t("agents.versionDetail")}</h1>
         </header>
@@ -106,7 +106,7 @@ export default function AgentVersionDetailClient({
   const version = versions.data;
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="agents">
       <Breadcrumbs
         items={[
           { label: t("nav.agents"), href: "/agents" },

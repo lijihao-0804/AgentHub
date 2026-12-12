@@ -26,6 +26,7 @@ import {
 } from "@/lib/api/models";
 import Select from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
+import SettingsLayout from "@/app/settings/settings-layout";
 import type { MessageKey } from "@/i18n/messages";
 
 /**
@@ -173,12 +174,9 @@ export default function ModelSettingsPage() {
 
   if (!connected) {
     return (
-      <div className="page">
-        <header className="page-header">
-          <h1>{t("settings.models.title")}</h1>
-        </header>
+      <SettingsLayout active="/settings/models">
         <SessionRequired contextKey="session.context.models" />
-      </div>
+      </SettingsLayout>
     );
   }
 
@@ -390,12 +388,9 @@ export default function ModelSettingsPage() {
   );
 
   return (
-    <div className="page">
-      <header className="page-header">
-        <h1>{t("settings.models.title")}</h1>
-      </header>
+    <SettingsLayout active="/settings/models">
 
-      {notice && <p className="inline-notice">{notice}</p>}
+      {notice && <p className="inline-notice" role="status">{notice}</p>}
 
       {/* ---------- Provider credentials ---------- */}
       <Panel
@@ -405,6 +400,8 @@ export default function ModelSettingsPage() {
           <button
             type="button"
             className="button button-primary"
+            aria-expanded={showCredentialForm}
+            aria-controls={showCredentialForm ? "add-provider" : undefined}
             onClick={() => {
               setShowCredentialForm((value) => !value);
               setCredentialForm(DEFAULT_CREDENTIAL_FORM);
@@ -417,8 +414,8 @@ export default function ModelSettingsPage() {
         <p className="state-hint">{t("settings.models.secretNote")}</p>
 
         {manageCredentials && showCredentialForm && (
-          <form className="eval-form" onSubmit={submitCredential} noValidate>
-            <p className="eval-form-title">{t("settings.models.addProvider")}</p>
+          <form id="add-provider" className="eval-form" onSubmit={submitCredential} aria-labelledby="add-provider-title" aria-busy={credentialMutation.pending} noValidate>
+            <h3 className="eval-form-title" id="add-provider-title">{t("settings.models.addProvider")}</h3>
             <div className="form-grid">
               <label>
                 {t("settings.models.provider")}
@@ -583,10 +580,10 @@ export default function ModelSettingsPage() {
         )}
 
         {manageCredentials && editingCredentialId && (
-          <form className="eval-form" onSubmit={submitCredentialEdit} noValidate>
-            <p className="eval-form-title">
+          <form id="edit-provider" className="eval-form" onSubmit={submitCredentialEdit} aria-labelledby="edit-provider-title" aria-busy={credentialMutation.pending} noValidate>
+            <h3 className="eval-form-title" id="edit-provider-title">
               {t("settings.models.editProvider")} · {credentialName(editingCredentialId)}
-            </p>
+            </h3>
             <div className="form-grid">
               <label>
                 {t("settings.models.name")}
@@ -624,10 +621,10 @@ export default function ModelSettingsPage() {
         )}
 
         {manageCredentials && rotatingCredentialId && (
-          <form className="eval-form" onSubmit={submitRotate} noValidate>
-            <p className="eval-form-title">
+          <form id="rotate-provider" className="eval-form" onSubmit={submitRotate} aria-labelledby="rotate-provider-title" aria-busy={credentialMutation.pending} noValidate>
+            <h3 className="eval-form-title" id="rotate-provider-title">
               {t("settings.models.rotate")} · {credentialName(rotatingCredentialId)}
-            </p>
+            </h3>
             <label>
               {t("settings.models.newApiKey")}
               <input
@@ -668,6 +665,8 @@ export default function ModelSettingsPage() {
           <button
             type="button"
             className="button button-primary"
+            aria-expanded={showProfileForm}
+            aria-controls={showProfileForm ? "model-profile" : undefined}
             onClick={() => {
               setShowProfileForm((value) => !value);
               setEditingProfileId(null);
@@ -684,10 +683,10 @@ export default function ModelSettingsPage() {
         )}
 
         {manageProfiles && showProfileForm && (
-          <form className="eval-form" onSubmit={submitProfile} noValidate>
-            <p className="eval-form-title">
+          <form id="model-profile" className="eval-form" onSubmit={submitProfile} aria-labelledby="model-profile-title" aria-busy={profileMutation.pending} noValidate>
+            <h3 className="eval-form-title" id="model-profile-title">
               {editingProfileId ? t("settings.models.editProfile") : t("settings.models.addProfile")}
-            </p>
+            </h3>
             <div className="form-grid">
               <label>
                 {t("settings.models.providerCredential")}
@@ -874,7 +873,7 @@ export default function ModelSettingsPage() {
                     </td>
                     <td data-label={t("settings.models.testResult")}>
                       {testingProfileId === profile.id ? (
-                        <span className="muted">{t("settings.models.testing")}</span>
+                        <span className="muted" role="status">{t("settings.models.testing")}</span>
                       ) : (
                         <TestResultCell result={testResults[profile.id]} />
                       )}
@@ -915,7 +914,7 @@ export default function ModelSettingsPage() {
           </div>
         )}
       </Panel>
-    </div>
+    </SettingsLayout>
   );
 }
 

@@ -41,14 +41,14 @@ export default function AgentChatWorkbenchPage() {
       {() => (
         <Panel ariaLabel={t("agents.chat.sideTitle")} title={t("agents.chat.sideTitle")}>
           <p className="state-hint">{t("agents.chat.sideHint")}</p>
-          <div className="form-actions">
+          <nav className="form-actions build-chat-links" aria-label={t("agents.chat.sideTitle")}>
             <Link className="button button-ghost" href={`/agents/${encodeURIComponent(agentId)}`}>
               {t("agents.chat.openAgent")}
             </Link>
             <Link className="button button-ghost" href={`/agents/${encodeURIComponent(agentId)}/playground`}>
               {t("agents.chat.openPlayground")}
             </Link>
-          </div>
+          </nav>
         </Panel>
       )}
     </AppWorkbench>

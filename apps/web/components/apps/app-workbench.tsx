@@ -318,7 +318,7 @@ export default function AppWorkbench({
   }
 
   return (
-    <div className="thread-page">
+    <div className="thread-page glass-thread-page">
       <header className="thread-topbar">
         <button
           type="button"
@@ -376,150 +376,148 @@ export default function AppWorkbench({
         data-rail={railOpen ? "open" : "closed"}
         data-side={threadId && sideOpen ? "open" : "closed"}
       >
-        {railOpen && (
-          <nav className="thread-rail" id="conversation-history" aria-label={t("appThread.threads.paneTitle")}>
-            <button
-              type="button"
-              className="button button-primary thread-new"
-              disabled={cannotCreate}
-              title={cannotCreate && permissions !== null ? t("appThread.createPermissionHint") : undefined}
-              onClick={() => {
-                if (threadId) router.push(copy.basePath);
-                else {
-                  if (window.matchMedia("(max-width: 860px)").matches) setRailOpen(false);
-                  titleInput.current?.focus();
-                }
-              }}
-            >
-              <span aria-hidden="true">+</span>
-              {t(copy.newThread)}
+        <nav className="thread-rail" id="conversation-history" inert={!railOpen} aria-label={t("appThread.threads.paneTitle")}>
+          <button
+            type="button"
+            className="button button-primary thread-new"
+            disabled={cannotCreate}
+            title={cannotCreate && permissions !== null ? t("appThread.createPermissionHint") : undefined}
+            onClick={() => {
+              if (threadId) router.push(copy.basePath);
+              else {
+                if (window.matchMedia("(max-width: 860px)").matches) setRailOpen(false);
+                titleInput.current?.focus();
+              }
+            }}
+          >
+            <span aria-hidden="true">+</span>
+            {t(copy.newThread)}
+          </button>
+          <label className="thread-search">
+            <span className="sr-only">{isChinese ? "筛选已加载对话" : "Filter loaded conversations"}</span>
+            <Icon name="search" size={15} />
+            <input type="search" name="conversation-search" autoComplete="off" value={threadSearch} onChange={(event) => setThreadSearch(event.target.value)} placeholder={isChinese ? "筛选已加载对话…" : "Filter loaded conversations…"} />
+          </label>
+          <div className="thread-list-heading"><span>{t(copy.recent)}</span><span>{formatCount(visibleThreads.length)}</span></div>
+          {threads.error && (
+            <ErrorState
+              code={threads.error.code}
+              message={threads.error.message || t("errors.loadThreads")}
+              hint={errorHintKey(threads.error) ? t(errorHintKey(threads.error)!) : undefined}
+              onRetry={threads.reload}
+            />
+          )}
+          {threads.loading && threadList.length === 0 && !threads.error && <LoadingState />}
+
+          <ul className="thread-list">
+            {visibleThreads.map(({ thread: item, values }) => {
+              const active = item.id === threadId;
+              return (
+                <li key={item.id}>
+                  <Link
+                    className={`thread-list-item${active ? " thread-list-item-active" : ""}`}
+                    href={`${copy.basePath}/${encodeURIComponent(item.id)}`}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => {
+                      if (typeof window !== "undefined" && window.innerWidth <= 860) setRailOpen(false);
+                    }}
+                  >
+                    <span className="thread-list-title">{item.title}</span>
+                    <span className="thread-list-meta" title={formatDateTime(item.updated_at)}>{formatRelativeTime(item.updated_at)}</span>
+                    {values && weight.summaryKey && (
+                      <span className="thread-list-meta">
+                        {t(weight.summaryKey, Object.fromEntries(Object.entries(values).map(([key, value]) => [key, formatCount(value)])))}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {threadSearch.trim() && visibleThreads.length === 0 && <p className="state-hint" role="status">{isChinese ? "已加载的对话中没有匹配结果。" : "No matches in loaded conversations."}</p>}
+          {hasMore && threadList.length > 0 && (
+            <button type="button" className="button button-ghost" onClick={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore ? t("common.loading") : t("appThread.loadMore")}
             </button>
-            <label className="thread-search">
-              <span className="sr-only">{isChinese ? "筛选已加载对话" : "Filter loaded conversations"}</span>
-              <Icon name="search" size={15} />
-              <input type="search" name="conversation-search" autoComplete="off" value={threadSearch} onChange={(event) => setThreadSearch(event.target.value)} placeholder={isChinese ? "筛选已加载对话…" : "Filter loaded conversations…"} />
-            </label>
-            <div className="thread-list-heading"><span>{t(copy.recent)}</span><span>{formatCount(visibleThreads.length)}</span></div>
-            {threads.error && (
-              <ErrorState
-                code={threads.error.code}
-                message={threads.error.message || t("errors.loadThreads")}
-                hint={errorHintKey(threads.error) ? t(errorHintKey(threads.error)!) : undefined}
-                onRetry={threads.reload}
-              />
-            )}
-            {threads.loading && threadList.length === 0 && !threads.error && <LoadingState />}
+          )}
+          {threads.loaded && !threads.error && threadList.length === 0 && (
+            <p className="state-hint">{t(copy.noThreads)}</p>
+          )}
 
-            <ul className="thread-list">
-              {visibleThreads.map(({ thread: item, values }) => {
-                const active = item.id === threadId;
-                return (
-                  <li key={item.id}>
-                    <Link
-                      className={`thread-list-item${active ? " thread-list-item-active" : ""}`}
-                      href={`${copy.basePath}/${encodeURIComponent(item.id)}`}
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => {
-                        if (typeof window !== "undefined" && window.innerWidth <= 860) setRailOpen(false);
-                      }}
-                    >
-                      <span className="thread-list-title">{item.title}</span>
-                      <span className="thread-list-meta" title={formatDateTime(item.updated_at)}>{formatRelativeTime(item.updated_at)}</span>
-                      {values && weight.summaryKey && (
-                        <span className="thread-list-meta">
-                          {t(weight.summaryKey, Object.fromEntries(Object.entries(values).map(([key, value]) => [key, formatCount(value)])))}
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-            {threadSearch.trim() && visibleThreads.length === 0 && <p className="state-hint" role="status">{isChinese ? "已加载的对话中没有匹配结果。" : "No matches in loaded conversations."}</p>}
-            {hasMore && threadList.length > 0 && (
-              <button type="button" className="button button-ghost" onClick={() => void loadMore()} disabled={loadingMore}>
-                {loadingMore ? t("common.loading") : t("appThread.loadMore")}
-              </button>
-            )}
-            {threads.loaded && !threads.error && threadList.length === 0 && (
-              <p className="state-hint">{t(copy.noThreads)}</p>
-            )}
-
-            {threadId && (
-              <div className="thread-admin">
-                {renaming ? (
-                  <div className="thread-rename">
-                    <label>
-                      {t("appThread.threads.renameLabel")}
-                      <input
-                        value={titleDraft}
-                        onChange={(event) => setTitleDraft(event.target.value)}
-                        maxLength={200}
-                      />
-                    </label>
-                    <div className="thread-admin-actions">
-                      <button
-                        type="button"
-                        className="button button-primary"
-                        onClick={() => void rename()}
-                        disabled={cannotDelete || threadMutation.pending || !titleDraft.trim()}
-                      >
-                        {t("appThread.threads.saveTitle")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button button-ghost"
-                        onClick={() => setRenaming(false)}
-                        disabled={threadMutation.pending}
-                      >
-                        {t("appThread.cancel")}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
+          {threadId && (
+            <div className="thread-admin">
+              {renaming ? (
+                <div className="thread-rename">
+                  <label>
+                    {t("appThread.threads.renameLabel")}
+                    <input
+                      value={titleDraft}
+                      onChange={(event) => setTitleDraft(event.target.value)}
+                      maxLength={200}
+                    />
+                  </label>
                   <div className="thread-admin-actions">
                     <button
                       type="button"
-                      className="button button-ghost"
-                      onClick={() => {
-                        setRenaming(true);
-                        setTitleDraft(current?.title ?? "");
-                      }}
-                      disabled={!current || cannotDelete}
+                      className="button button-primary"
+                      onClick={() => void rename()}
+                      disabled={cannotDelete || threadMutation.pending || !titleDraft.trim()}
                     >
-                      {t("appThread.threads.rename")}
+                      {t("appThread.threads.saveTitle")}
                     </button>
                     <button
                       type="button"
                       className="button button-ghost"
-                      onClick={() => setConfirmDelete(true)}
-                      disabled={!current || cannotDelete}
-                      title={cannotDelete && permissions !== null ? t("appThread.noPermissionHint") : undefined}
+                      onClick={() => setRenaming(false)}
+                      disabled={threadMutation.pending}
                     >
-                      {t("appThread.threads.delete")}
+                      {t("appThread.cancel")}
                     </button>
-                    {cannotDelete && permissions !== null && <span className="state-hint" role="note">{t("appThread.noPermissionHint")}</span>}
                   </div>
-                )}
+                </div>
+              ) : (
+                <div className="thread-admin-actions">
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    onClick={() => {
+                      setRenaming(true);
+                      setTitleDraft(current?.title ?? "");
+                    }}
+                    disabled={!current || cannotDelete}
+                  >
+                    {t("appThread.threads.rename")}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    onClick={() => setConfirmDelete(true)}
+                    disabled={!current || cannotDelete}
+                    title={cannotDelete && permissions !== null ? t("appThread.noPermissionHint") : undefined}
+                  >
+                    {t("appThread.threads.delete")}
+                  </button>
+                  {cannotDelete && permissions !== null && <span className="state-hint" role="note">{t("appThread.noPermissionHint")}</span>}
+                </div>
+              )}
 
-                {confirmDelete && (
-                  <InlineConfirm
-                    title={t("appThread.threads.delete")}
-                    text={t("appThread.threads.confirmDelete")}
-                    confirmLabel={t("appThread.threads.confirm")}
-                    pendingLabel={t("common.loading")}
-                    cancelLabel={t("appThread.threads.keep")}
-                    pending={threadMutation.pending}
-                    onConfirm={() => void removeThread()}
-                    onCancel={() => setConfirmDelete(false)}
-                  />
-                )}
+              {confirmDelete && (
+                <InlineConfirm
+                  title={t("appThread.threads.delete")}
+                  text={t("appThread.threads.confirmDelete")}
+                  confirmLabel={t("appThread.threads.confirm")}
+                  pendingLabel={t("common.loading")}
+                  cancelLabel={t("appThread.threads.keep")}
+                  pending={threadMutation.pending}
+                  onConfirm={() => void removeThread()}
+                  onCancel={() => setConfirmDelete(false)}
+                />
+              )}
 
-                <InlineError error={threadMutation.error} fallback={t("errors.requestFailed")} />
-              </div>
-            )}
-          </nav>
-        )}
+              <InlineError error={threadMutation.error} fallback={t("errors.requestFailed")} />
+            </div>
+          )}
+        </nav>
 
         {threadId && current ? (
           <AppConversationPane key={`${sessionId}:${threadId}`} threadId={threadId} turns={turns} onTurnCompleted={onTurnCompleted} />
@@ -589,7 +587,7 @@ export default function AppWorkbench({
         {railOpen && <button className="thread-rail-scrim" type="button" aria-label={isChinese ? "关闭对话列表" : "Close conversation list"} onClick={() => setRailOpen(false)} />}
 
         {threadId && current && (sideOpen || visitedDetails === scope) && (
-          <aside id="conversation-details" className="thread-side" aria-label={t("appThread.railToggle")}>
+          <aside id="conversation-details" className="thread-side" inert={!sideOpen} aria-label={t("appThread.railToggle")}>
             {children({ threadId, thread: current, artifacts, turns })}
           </aside>
         )}

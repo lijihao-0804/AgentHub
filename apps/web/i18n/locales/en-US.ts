@@ -603,7 +603,7 @@ export const enUS = {
     },
     onboarding: {
       eyebrow: "Get started",
-      title: "Get your first run going",
+      title: "Set up this workspace",
       lede: "No runs in this window yet. Complete these three steps and the data shows up here.",
       step1: "1 · Configure a model",
       step1Hint: "Add credentials and a profile →",

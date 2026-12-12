@@ -15,6 +15,18 @@
   --glass-shadow: inset 0 1px 1px var(--glass-edge), 0 12px 30px rgb(36 58 96 / 11%);
   --glass-hover: rgb(67 111 177 / 11%);
   --glass-curve: cubic-bezier(.2, .7, .25, 1);
+  --glass-reflection: linear-gradient(155deg, var(--glass-light), transparent 65%);
+  --glass-panel-radius: 1.15rem;
+  --glass-stage-radius: 1.45rem;
+  --glass-press-duration: 150ms;
+  --glass-reveal-duration: 240ms;
+  --glass-slide-duration: 290ms;
+  --glass-stage-ground: #14213c;
+  --glass-stage-ink: #f5f8ff;
+  --glass-stage-muted: #baccec;
+  --glass-stage-edge: rgb(184 214 255 / 33%);
+  --glass-stage-wash: radial-gradient(ellipse at -4% 118%, #365ab3, transparent 61%),
+    radial-gradient(ellipse at 94% -23%, #5145a4, transparent 62%);
   --glass-wash: radial-gradient(ellipse at 16% 3%, #c6dcf2 0%, transparent 54%),
     radial-gradient(ellipse at 94% 13%, #d8d7fa 0%, transparent 52%);
 }

@@ -21,3 +21,8 @@
 @import "./styles/evaluation-results.css";
 @import "./styles/responsive.css";
 @import "./styles/liquid-glass.css";
+@import "./styles/glass-interactions.css";
+@import "./styles/glass-controls.css";
+@import "./styles/glass-operations.css";
+@import "./styles/glass-build.css";
+@import "./styles/glass-settings.css";

@@ -177,7 +177,7 @@ export default function EvaluationPricingPage() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page">
         <header className="page-header">
           <h1>{t("evaluation.pricing.title")}</h1>
         </header>
@@ -187,7 +187,7 @@ export default function EvaluationPricingPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page operations-page">
       <CatalogPageHeader
         title={t("evaluation.pricing.title")}
         actions={

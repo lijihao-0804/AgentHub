@@ -254,7 +254,7 @@ export default function ApprovalsPage() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page operations-approvals">
         <header className="page-header">
           <h1>{t("approvals.title")}</h1>
         </header>
@@ -282,7 +282,7 @@ export default function ApprovalsPage() {
     : approvals;
 
   return (
-    <div className="page">
+    <div className="page operations-page operations-approvals">
       <CatalogPageHeader
         title={t("approvals.title")}
         actions={
@@ -292,291 +292,294 @@ export default function ApprovalsPage() {
         }
       />
 
-      <PersonalApprovalPreference key={`${workspaceId}:${sessionId}`} />
+      <div className="operations-inbox">
+        <div className="operations-inbox-sidebar">
+          <PersonalApprovalPreference key={`${workspaceId}:${sessionId}`} />
 
-      <CatalogStatStrip
-        items={[
-          { label: copy.inboxTotal, value: total === null ? (loading ? copy.loading : copy.unavailable) : formatCount(total) },
-          { label: copy.loadedHere, value: loading && !loaded ? copy.loading : formatCount(approvals.length) },
-          { label: copy.needsAttention, value: loading && !loaded ? copy.loading : formatCount(counts.needsAttention), tone: counts.needsAttention > 0 ? "attention" : undefined },
-        ]}
-      />
-
-      <Panel
-        ariaLabel={t("approvals.inboxTitle")}
-        title={t("approvals.inboxTitle")}
-        actions={
-          <>
-            <span className="state-hint" aria-live="polite">
-              {loading
-                ? t("common.loading")
-                : total !== null
-                  ? t("approvals.loadedOf", { loaded: approvals.length, total })
-                  : t("approvals.loaded", { count: approvals.length })}
-            </span>
-            <button type="button" className="button button-ghost" onClick={() => void refresh()} disabled={loading}>
-              {t("common.refresh")}
+          <CatalogStatStrip
+            items={[
+              { label: copy.inboxTotal, value: total === null ? (loading ? copy.loading : copy.unavailable) : formatCount(total) },
+              { label: copy.loadedHere, value: loading && !loaded ? copy.loading : formatCount(approvals.length) },
+              { label: copy.needsAttention, value: loading && !loaded ? copy.loading : formatCount(counts.needsAttention), tone: counts.needsAttention > 0 ? "attention" : undefined },
+            ]}
+          />
+        </div>
+        <Panel
+          ariaLabel={t("approvals.inboxTitle")}
+          title={t("approvals.inboxTitle")}
+          actions={
+            <>
+              <span className="state-hint" aria-live="polite">
+                {loading
+                  ? t("common.loading")
+                  : total !== null
+                    ? t("approvals.loadedOf", { loaded: approvals.length, total })
+                    : t("approvals.loaded", { count: approvals.length })}
+              </span>
+              <button type="button" className="button button-ghost" onClick={() => void refresh()} disabled={loading}>
+                {t("common.refresh")}
+              </button>
+            </>
+          }
+        >
+          <div className="tab-strip operations-segment" role="group" aria-label={t("approvals.inboxTitle")}>
+            <button
+              type="button"
+              aria-pressed={decisionTab === "PENDING"}
+              onClick={() => switchDecisionTab("PENDING")}
+            >
+              {t("approvals.tabPending")}
             </button>
-          </>
-        }
-      >
-        <div className="tab-strip" role="tablist" aria-label={t("approvals.inboxTitle")}>
-          <button
-            type="button"
-            aria-selected={decisionTab === "PENDING"}
-            onClick={() => switchDecisionTab("PENDING")}
-          >
-            {t("approvals.tabPending")}
-          </button>
-          <button
-            type="button"
-            aria-selected={decisionTab === "ALL"}
-            onClick={() => switchDecisionTab("ALL")}
-          >
-            {t("approvals.tabAll")}
-          </button>
-        </div>
-        <div className="approval-counts">
-          <StatusBadge status="PENDING" label={t("approvals.counts.pending", { count: counts.pending })} />
-          <StatusBadge status="APPROVED" label={t("approvals.counts.approved", { count: counts.approved })} />
-          <StatusBadge status="DENIED" label={t("approvals.counts.denied", { count: counts.denied })} />
-          <StatusBadge status="EXPIRED" label={t("approvals.counts.expired", { count: counts.expired })} />
-          <StatusBadge
-            status="UNKNOWN_OUTCOME"
-            label={t("approvals.counts.needsAttention", { count: counts.needsAttention })}
-          />
-        </div>
-        <p className="state-hint">{t("approvals.countsReflect")}</p>
+            <button
+              type="button"
+              aria-pressed={decisionTab === "ALL"}
+              onClick={() => switchDecisionTab("ALL")}
+            >
+              {t("approvals.tabAll")}
+            </button>
+          </div>
+          <div className="approval-counts">
+            <StatusBadge status="PENDING" label={t("approvals.counts.pending", { count: counts.pending })} />
+            <StatusBadge status="APPROVED" label={t("approvals.counts.approved", { count: counts.approved })} />
+            <StatusBadge status="DENIED" label={t("approvals.counts.denied", { count: counts.denied })} />
+            <StatusBadge status="EXPIRED" label={t("approvals.counts.expired", { count: counts.expired })} />
+            <StatusBadge
+              status="UNKNOWN_OUTCOME"
+              label={t("approvals.counts.needsAttention", { count: counts.needsAttention })}
+            />
+          </div>
+          <p className="state-hint">{t("approvals.countsReflect")}</p>
 
-        {approvals.length > 0 && (
-          <CatalogToolbar
-            searchLabel={copy.searchLabel}
-            searchPlaceholder={copy.searchPlaceholder}
-            searchValue={search}
-            onSearchChange={setSearch}
-            resultLabel={copy.result(filteredApprovals.length, approvals.length)}
-            clearLabel={copy.clearSearch}
-          />
-        )}
+          {approvals.length > 0 && (
+            <CatalogToolbar
+              searchLabel={copy.searchLabel}
+              searchPlaceholder={copy.searchPlaceholder}
+              searchValue={search}
+              onSearchChange={setSearch}
+              resultLabel={copy.result(filteredApprovals.length, approvals.length)}
+              clearLabel={copy.clearSearch}
+            />
+          )}
 
-        {error && (
-          <ErrorState
-            code={error.code}
-            message={error.message || t("errors.loadApprovals")}
-            hint={hint ? t(hint) : undefined}
-            onRetry={() => void refresh()}
-          />
-        )}
-        {loading && approvals.length === 0 && !error && <LoadingState />}
-        {loaded && approvals.length === 0 && !error && (
-          <EmptyState title={t("approvals.empty")} hint={t("approvals.emptyHint")} />
-        )}
+          {error && (
+            <ErrorState
+              code={error.code}
+              message={error.message || t("errors.loadApprovals")}
+              hint={hint ? t(hint) : undefined}
+              onRetry={() => void refresh()}
+            />
+          )}
+          {loading && approvals.length === 0 && !error && <LoadingState />}
+          {loaded && approvals.length === 0 && !error && (
+            <EmptyState title={t("approvals.empty")} hint={t("approvals.emptyHint")} />
+          )}
 
-        {approvals.length > 0 && filteredApprovals.length === 0 && (
-          <CatalogEmptyNotice title={copy.noMatch} hint={copy.noMatchHint} />
-        )}
+          {approvals.length > 0 && filteredApprovals.length === 0 && (
+            <CatalogEmptyNotice title={copy.noMatch} hint={copy.noMatchHint} />
+          )}
 
-        <div className="approval-list">
-          {filteredApprovals.map((approval) => {
-            const deciding = decisionState?.approvalId === approval.id ? decisionState.decision : null;
-            const cardError = decisionError?.approvalId === approval.id ? decisionError.error : null;
-            const decidedAt = approval.decided_at ? formatDateTime(approval.decided_at) : "—";
-            const expiresAtMs = approval.expires_at ? Date.parse(approval.expires_at) : Number.NaN;
-            const expiryElapsed = approval.decision_status === "PENDING" &&
-              Number.isFinite(expiresAtMs) &&
-              expiresAtMs + EXPIRY_CLOCK_TOLERANCE_MS <= clockNowMs;
-            /** Inside five minutes the countdown turns warning-colored so an
-             * operator scanning the inbox sees urgency without reading. */
-            const expiringSoon = approval.decision_status === "PENDING" &&
-              Number.isFinite(expiresAtMs) &&
-              !expiryElapsed &&
-              expiresAtMs - clockNowMs <= 5 * 60_000;
-            return (
-              <article className="approval-card" key={approval.id}>
-                <div className="approval-header">
-                  <div>
-                    <p className="eyebrow">{t("approvals.card.toolIdentity")}</p>
-                    <code>{approval.tool_identity}</code>
-                  </div>
-                  <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
-                    {t("approvals.card.runLink", { id: approval.run_id.slice(0, 8) + "…" })}
-                  </Link>
-                </div>
-
-                <div className="approval-split">
-                  <div className="approval-state-block">
-                    <span className="approval-state-label">{t("approvals.card.decision")}</span>
-                    <StatusBadge status={approval.decision_status} />
-                    {approval.decision_source === "DELEGATED" && (
-                      <span className="approval-state-meta">{t("approvalPreference.delegated")}</span>
-                    )}
-                    {(approval.routing_reason === "SENSITIVE_OPERATION" || approval.routing_reason === "DENIAL_LIMIT_REACHED" ||
-                      approval.routing_reason === "IDENTITY_CEILING" || approval.routing_reason === "ABOVE_LEVEL") && (
-                      <span className="approval-state-meta">{t(`approvalPreference.${approval.routing_reason}`)}</span>
-                    )}
-                    <span className="approval-state-meta">
-                      {approval.decided_by
-                        ? t("approvals.card.decidedBy", { time: decidedAt, user: approval.decided_by })
-                        : t("approvals.card.decidedAt", { time: decidedAt })}
-                    </span>
-                    <span className="approval-state-meta">
-                      {t("approvals.card.requested", {
-                        time: approval.created_at ? formatDateTime(approval.created_at) : "—",
-                      })}
-                    </span>
-                    {approval.decision_status === "PENDING" && Number.isFinite(expiresAtMs) && (
-                      <span
-                        className={`approval-state-meta${expiringSoon ? " approval-state-expiring" : ""}`}
-                        aria-live="off"
-                        title={t("approvals.card.expiryClockHint")}
-                      >
-                        {expiryElapsed
-                          ? t("approvals.card.expiryElapsed")
-                          : t("approvals.card.expiresIn", {
-                              duration: formatDurationMs(Math.max(0, expiresAtMs - clockNowMs)),
-                            })}
-                      </span>
-                    )}
-                  </div>
-                  <div className="approval-state-block">
-                    <span className="approval-state-label">{t("approvals.card.execution")}</span>
-                    <StatusBadge status={approval.execution_status} />
-                    {approval.execution_status === "UNKNOWN_OUTCOME" && (
-                      <span className="approval-state-meta">{t("approvals.card.unknownWarning")}</span>
-                    )}
-                    <span className="approval-state-meta">
-                      {t("approvals.card.executed", {
-                        time: approval.executed_at ? formatDateTime(approval.executed_at) : "—",
-                      })}
-                    </span>
-                    {approval.execution_attempt_count > 0 && (
-                      <span className="approval-state-meta">
-                        {t("approvals.card.attempts", { count: approval.execution_attempt_count })}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {approval.execution_status === "UNKNOWN_OUTCOME" && (
-                  <ReconcileApproval approval={approval} onReconciled={() => void refresh()} />
-                )}
-
-                {lastDecisionId === approval.id && approval.decision_status !== "PENDING" && (
-                  <p className="inline-notice" role="status">
-                    {t("approvals.card.decisionSaved")} {" "}
+          <div className="approval-list">
+            {filteredApprovals.map((approval) => {
+              const deciding = decisionState?.approvalId === approval.id ? decisionState.decision : null;
+              const cardError = decisionError?.approvalId === approval.id ? decisionError.error : null;
+              const decidedAt = approval.decided_at ? formatDateTime(approval.decided_at) : "—";
+              const expiresAtMs = approval.expires_at ? Date.parse(approval.expires_at) : Number.NaN;
+              const expiryElapsed = approval.decision_status === "PENDING" &&
+                Number.isFinite(expiresAtMs) &&
+                expiresAtMs + EXPIRY_CLOCK_TOLERANCE_MS <= clockNowMs;
+              /** Inside five minutes the countdown turns warning-colored so an
+               * operator scanning the inbox sees urgency without reading. */
+              const expiringSoon = approval.decision_status === "PENDING" &&
+                Number.isFinite(expiresAtMs) &&
+                !expiryElapsed &&
+                expiresAtMs - clockNowMs <= 5 * 60_000;
+              return (
+                <article className="approval-card" data-attention={approval.execution_status === "UNKNOWN_OUTCOME" || expiringSoon || expiryElapsed ? "true" : undefined} key={approval.id}>
+                  <div className="approval-header">
+                    <div>
+                      <p className="eyebrow">{t("approvals.card.toolIdentity")}</p>
+                      <code>{approval.tool_identity}</code>
+                    </div>
                     <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
-                      {t("approvals.card.returnToRun")}
+                      {t("approvals.card.runLink", { id: approval.run_id.slice(0, 8) + "…" })}
                     </Link>
-                  </p>
-                )}
+                  </div>
 
-                {approval.failure_code && (
-                  <p className="state-hint">
-                    {approval.safe_failure_message
-                      ? t("approvals.card.failure", {
-                          code: approval.failure_code,
-                          message: approval.safe_failure_message,
-                        })
-                      : t("approvals.card.failureCodeOnly", { code: approval.failure_code })}
-                  </p>
-                )}
+                  <div className="approval-split">
+                    <div className="approval-state-block">
+                      <span className="approval-state-label">{t("approvals.card.decision")}</span>
+                      <StatusBadge status={approval.decision_status} />
+                      {approval.decision_source === "DELEGATED" && (
+                        <span className="approval-state-meta">{t("approvalPreference.delegated")}</span>
+                      )}
+                      {(approval.routing_reason === "SENSITIVE_OPERATION" || approval.routing_reason === "DENIAL_LIMIT_REACHED" ||
+                        approval.routing_reason === "IDENTITY_CEILING" || approval.routing_reason === "ABOVE_LEVEL") && (
+                        <span className="approval-state-meta">{t(`approvalPreference.${approval.routing_reason}`)}</span>
+                      )}
+                      <span className="approval-state-meta">
+                        {approval.decided_by
+                          ? t("approvals.card.decidedBy", { time: decidedAt, user: approval.decided_by })
+                          : t("approvals.card.decidedAt", { time: decidedAt })}
+                      </span>
+                      <span className="approval-state-meta">
+                        {t("approvals.card.requested", {
+                          time: approval.created_at ? formatDateTime(approval.created_at) : "—",
+                        })}
+                      </span>
+                      {approval.decision_status === "PENDING" && Number.isFinite(expiresAtMs) && (
+                        <span
+                          className={`approval-state-meta${expiringSoon ? " approval-state-expiring" : ""}`}
+                          aria-live="off"
+                          title={t("approvals.card.expiryClockHint")}
+                        >
+                          {expiryElapsed
+                            ? t("approvals.card.expiryElapsed")
+                            : t("approvals.card.expiresIn", {
+                                duration: formatDurationMs(Math.max(0, expiresAtMs - clockNowMs)),
+                              })}
+                        </span>
+                      )}
+                    </div>
+                    <div className="approval-state-block">
+                      <span className="approval-state-label">{t("approvals.card.execution")}</span>
+                      <StatusBadge status={approval.execution_status} />
+                      {approval.execution_status === "UNKNOWN_OUTCOME" && (
+                        <span className="approval-state-meta">{t("approvals.card.unknownWarning")}</span>
+                      )}
+                      <span className="approval-state-meta">
+                        {t("approvals.card.executed", {
+                          time: approval.executed_at ? formatDateTime(approval.executed_at) : "—",
+                        })}
+                      </span>
+                      {approval.execution_attempt_count > 0 && (
+                        <span className="approval-state-meta">
+                          {t("approvals.card.attempts", { count: approval.execution_attempt_count })}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-                {argumentEntries(approval).length > 0 && (
-                  <>
-                    <KeyValues entries={argumentEntries(approval)} />
-                    <TechnicalDetails
-                      summary={t("approvals.card.technicalArguments")}
-                      value={approval.canonical_arguments}
-                    />
-                  </>
-                )}
+                  {approval.execution_status === "UNKNOWN_OUTCOME" && (
+                    <ReconcileApproval approval={approval} onReconciled={() => void refresh()} />
+                  )}
 
-                {approval.decision_status === "PENDING" ? (
-                  <div className="approval-actions">
-                    {cannotDecide && <p className="state-hint" role="note">{t("approvals.noPermissionHint")}</p>}
-                    {denyPromptId === approval.id ? (
-                      <div className="inline-confirm" role="alertdialog" aria-label={t("approvals.denyReasonTitle")}>
-                        <p className="state-title">{t("approvals.denyReasonTitle")}</p>
-                        <textarea
-                          value={denyReason}
-                          onChange={(event) => setDenyReason(event.target.value)}
-                          placeholder={t("approvals.denyReasonPlaceholder")}
-                          rows={3}
-                          maxLength={500}
-                          aria-label={t("approvals.denyReasonTitle")}
-                        />
-                        <p className="state-hint">{t("approvals.denyReasonHint")}</p>
-                        <div className="inline-confirm-actions">
-                          <button
-                            type="button"
-                            className="button button-danger"
-                            disabled={deciding !== null || denyReason.trim().length === 0}
-                            onClick={() => {
-                              const reason = denyReason.trim();
-                              setDenyPromptId(null);
-                              setDenyReason("");
-                              void decide(approval.id, "deny", reason);
-                            }}
-                          >
-                            {deciding === "deny" ? t("approvals.card.denying") : t("approvals.confirmDeny")}
-                          </button>
-                          <button
-                            type="button"
-                            className="button button-ghost"
-                            onClick={() => {
-                              setDenyPromptId(null);
-                              setDenyReason("");
-                            }}
-                            disabled={deciding !== null}
-                          >
-                            {t("common.cancel")}
-                          </button>
+                  {lastDecisionId === approval.id && approval.decision_status !== "PENDING" && (
+                    <p className="inline-notice" role="status">
+                      {t("approvals.card.decisionSaved")} {" "}
+                      <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
+                        {t("approvals.card.returnToRun")}
+                      </Link>
+                    </p>
+                  )}
+
+                  {approval.failure_code && (
+                    <p className="state-hint">
+                      {approval.safe_failure_message
+                        ? t("approvals.card.failure", {
+                            code: approval.failure_code,
+                            message: approval.safe_failure_message,
+                          })
+                        : t("approvals.card.failureCodeOnly", { code: approval.failure_code })}
+                    </p>
+                  )}
+
+                  {argumentEntries(approval).length > 0 && (
+                    <>
+                      <KeyValues entries={argumentEntries(approval)} />
+                      <TechnicalDetails
+                        summary={t("approvals.card.technicalArguments")}
+                        value={approval.canonical_arguments}
+                      />
+                    </>
+                  )}
+
+                  {approval.decision_status === "PENDING" ? (
+                    <div className="approval-actions">
+                      {cannotDecide && <p className="state-hint" role="note">{t("approvals.noPermissionHint")}</p>}
+                      {denyPromptId === approval.id ? (
+                        <div className="inline-confirm" role="alertdialog" aria-label={t("approvals.denyReasonTitle")}>
+                          <p className="state-title">{t("approvals.denyReasonTitle")}</p>
+                          <textarea
+                            value={denyReason}
+                            onChange={(event) => setDenyReason(event.target.value)}
+                            placeholder={t("approvals.denyReasonPlaceholder")}
+                            rows={3}
+                            maxLength={500}
+                            aria-label={t("approvals.denyReasonTitle")}
+                          />
+                          <p className="state-hint">{t("approvals.denyReasonHint")}</p>
+                          <div className="inline-confirm-actions">
+                            <button
+                              type="button"
+                              className="button button-danger"
+                              disabled={deciding !== null || denyReason.trim().length === 0}
+                              onClick={() => {
+                                const reason = denyReason.trim();
+                                setDenyPromptId(null);
+                                setDenyReason("");
+                                void decide(approval.id, "deny", reason);
+                              }}
+                            >
+                              {deciding === "deny" ? t("approvals.card.denying") : t("approvals.confirmDeny")}
+                            </button>
+                            <button
+                              type="button"
+                              className="button button-ghost"
+                              onClick={() => {
+                                setDenyPromptId(null);
+                                setDenyReason("");
+                              }}
+                              disabled={deciding !== null}
+                            >
+                              {t("common.cancel")}
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : (
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button-ghost"
+                          onClick={() => {
+                            setDenyPromptId(approval.id);
+                            setDenyReason("");
+                          }}
+                          disabled={deciding !== null || cannotDecide || expiryElapsed}
+                          title={expiryElapsed ? t("approvals.card.expiryElapsed") : cannotDecide ? t("approvals.noPermissionHint") : undefined}
+                        >
+                          {deciding === "deny" ? t("approvals.card.denying") : t("approvals.card.deny")}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="button button-ghost"
-                        onClick={() => {
-                          setDenyPromptId(approval.id);
-                          setDenyReason("");
-                        }}
+                        className="button button-primary"
+                        onClick={() => void decide(approval.id, "approve")}
                         disabled={deciding !== null || cannotDecide || expiryElapsed}
                         title={expiryElapsed ? t("approvals.card.expiryElapsed") : cannotDecide ? t("approvals.noPermissionHint") : undefined}
                       >
-                        {deciding === "deny" ? t("approvals.card.denying") : t("approvals.card.deny")}
+                        {deciding === "approve" ? t("approvals.card.approving") : t("approvals.card.approve")}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      onClick={() => void decide(approval.id, "approve")}
-                      disabled={deciding !== null || cannotDecide || expiryElapsed}
-                      title={expiryElapsed ? t("approvals.card.expiryElapsed") : cannotDecide ? t("approvals.noPermissionHint") : undefined}
-                    >
-                      {deciding === "approve" ? t("approvals.card.approving") : t("approvals.card.approve")}
-                    </button>
-                    <InlineError error={cardError} fallback={t("errors.decideApproval")} />
-                  </div>
-                ) : (
-                  decisionError?.approvalId === approval.id && (
-                    <div className="approval-actions">
-                      <InlineError error={decisionError.error} fallback={t("errors.decideApproval")} />
+                      <InlineError error={cardError} fallback={t("errors.decideApproval")} />
                     </div>
-                  )
-                )}
-              </article>
-            );
-          })}
-        </div>
-        {loaded && !error && total !== null && approvals.length < total && (
-          <div className="form-actions">
-            <button type="button" className="button button-ghost" onClick={() => void loadMore()} disabled={loading}>
-              {t("approvals.loadMore")}
-            </button>
+                  ) : (
+                    decisionError?.approvalId === approval.id && (
+                      <div className="approval-actions">
+                        <InlineError error={decisionError.error} fallback={t("errors.decideApproval")} />
+                      </div>
+                    )
+                  )}
+                </article>
+              );
+            })}
           </div>
-        )}
-      </Panel>
+          {loaded && !error && total !== null && approvals.length < total && (
+            <div className="form-actions">
+              <button type="button" className="button button-ghost" onClick={() => void loadMore()} disabled={loading}>
+                {t("approvals.loadMore")}
+              </button>
+            </div>
+          )}
+        </Panel>
+      </div>
     </div>
   );
 }

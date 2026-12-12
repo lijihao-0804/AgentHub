@@ -243,7 +243,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page">
         <header className="page-header">
           <h1>
             {t("run.title")} <code title={runId}>{shortId(runId)}</code>
@@ -313,7 +313,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
   }
 
   return (
-    <div className="page">
+    <div className="page operations-page">
       <Breadcrumbs items={[{ label: t("nav.runs"), href: "/runs" }, { label: shortId(runId) }]} />
       <header className="page-header">
         <h1>

@@ -83,7 +83,7 @@ export default function EvaluationOverviewPage() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page operations-evaluations">
         <header className="page-header">
           <h1>{t("evaluation.overview.title")}</h1>
         </header>
@@ -93,7 +93,7 @@ export default function EvaluationOverviewPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page operations-page operations-evaluations">
       <CatalogPageHeader
         title={t("evaluation.overview.title")}
         actions={
@@ -115,7 +115,7 @@ export default function EvaluationOverviewPage() {
       {loading && !error && <LoadingState />}
 
       {!loading && !error && (
-        <section className="kpi-grid" aria-label={t("evaluation.overview.title")}>
+        <section className="kpi-grid operations-evaluation-grid" aria-label={t("evaluation.overview.title")}>
           <MetricCard
             label={t("evaluation.overview.datasets")}
             value={formatNumber(datasetTotal ?? 0)}

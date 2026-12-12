@@ -597,7 +597,7 @@ export const zhCN: MessageSchema = {
     },
     onboarding: {
       eyebrow: "开始使用",
-      title: "让第一次运行跑起来",
+      title: "配置工作区",
       lede: "这个时间段内还没有运行记录。按顺序完成三步，数据就会出现在这里。",
       step1: "1 · 配置模型",
       step1Hint: "添加模型凭证与配置 →",

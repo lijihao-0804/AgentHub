@@ -104,7 +104,7 @@ export default function DatasetVersionDetailClient({
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page">
         <header className="page-header">
         </header>
         <SessionRequired contextKey="session.context.evaluations" />
@@ -115,7 +115,7 @@ export default function DatasetVersionDetailClient({
   const isPublished = version?.status === "PUBLISHED";
 
   return (
-    <div className="page">
+    <div className="page operations-page">
       <header className="page-header">
         <h1>
           {t("evaluation.datasets.version.title", {

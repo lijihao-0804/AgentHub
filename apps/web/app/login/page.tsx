@@ -45,8 +45,10 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthLayout>
-      <h1 id="auth-form-title">{t("auth.loginTitle")}</h1>
+    <AuthLayout
+      title={t("auth.loginTitle")}
+      alternate={<>{t("auth.noAccount")} <Link href="/register">{t("auth.register")}</Link></>}
+    >
       <form onSubmit={handleSubmit} noValidate aria-busy={submitting}>
         <label>
           {t("auth.email")}
@@ -63,12 +65,13 @@ export default function LoginPage() {
             aria-describedby={invalid ? "auth-validation" : undefined}
           />
         </label>
-        <label>
-          {t("auth.password")}
+        <div className="glass-auth-field">
+          <label htmlFor="auth-password">{t("auth.password")}</label>
           <span className="password-field">
             <input
               type={showPassword ? "text" : "password"}
               name="password"
+              id="auth-password"
               required
               aria-invalid={invalid ? true : undefined}
               aria-describedby={invalid ? "auth-validation" : undefined}
@@ -86,7 +89,7 @@ export default function LoginPage() {
               {showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
             </button>
           </span>
-        </label>
+        </div>
         {invalid && (
           <p className="inline-error" id="auth-validation" role="alert">
             {invalid}
@@ -97,9 +100,6 @@ export default function LoginPage() {
           {submitting ? t("common.loading") : t("auth.login")}
         </button>
       </form>
-      <p className="auth-alt">
-        {t("auth.noAccount")} <Link href="/register">{t("auth.register")}</Link>
-      </p>
     </AuthLayout>
   );
 }

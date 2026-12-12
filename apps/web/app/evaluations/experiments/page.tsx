@@ -291,7 +291,7 @@ export default function EvaluationExperimentsPage() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page">
         <header className="page-header">
           <h1>{t("evaluation.experiments.title")}</h1>
         </header>
@@ -309,7 +309,7 @@ export default function EvaluationExperimentsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page operations-page">
       <CatalogPageHeader
         title={t("evaluation.experiments.title")}
         actions={

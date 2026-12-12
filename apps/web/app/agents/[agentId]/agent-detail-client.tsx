@@ -349,7 +349,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="agents">
         <header className="page-header">
           <h1>{t("agents.detail")}</h1>
         </header>
@@ -565,7 +565,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
   }
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="agents">
       <Breadcrumbs
         items={[
           { label: t("nav.agents"), href: "/agents" },
@@ -704,7 +704,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
       )}
       {agent.loading && !agent.error && <LoadingState />}
 
-      <div className="tab-strip" role="tablist" aria-label={t("agents.sections")} onKeyDown={handleTabListKeyDown}>
+      <div className="tab-strip build-tabs" role="tablist" aria-label={t("agents.sections")} onKeyDown={handleTabListKeyDown}>
         {TABS.map((item) => (
           <button
             key={item}
@@ -722,9 +722,8 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
         ))}
       </div>
 
-      <InlineError error={agentMutation.error} fallback={t("errors.requestFailed")} />
-
       <div id="agent-tab-panel" role="tabpanel" aria-labelledby={`agent-tab-${tab}`} tabIndex={0}>
+        <InlineError error={agentMutation.error} fallback={t("errors.requestFailed")} />
       {tab === "general" && loadedAgent && (
         <Panel ariaLabel={t("agents.tab.general")} title={t("agents.tab.general")}>
           <form className="eval-form" onSubmit={saveGeneral} noValidate>

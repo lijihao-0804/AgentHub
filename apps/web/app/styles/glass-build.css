@@ -1,0 +1,168 @@
+/* Build workspaces share the shell material. Tables and editors keep stable fills. */
+.glass-build {
+  container: build-workspace / inline-size;
+  --build-gap: clamp(.85rem, 2cqi, 1.5rem);
+  --build-radius: var(--glass-stage-radius);
+  --build-highlight: var(--glass-reflection);
+}
+
+.glass-build .build-create-rail {
+  background: var(--build-highlight), var(--glass-fill);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--build-radius);
+  box-shadow: var(--glass-shadow);
+  padding: clamp(1rem, 3cqi, 2.35rem);
+}
+
+.glass-build :is(.catalog-page-header, .page-header) {
+  border-block-end: 1px solid var(--border);
+  padding-block-end: var(--space-4);
+}
+
+.glass-build[data-build-area="agents"] {
+  --build-highlight: linear-gradient(132deg, var(--glass-light), transparent 67%);
+}
+
+.glass-build[data-build-area="knowledge"] {
+  --build-highlight: linear-gradient(175deg, var(--glass-light), transparent 68%);
+}
+
+.glass-build[data-build-area="tools"] {
+  --build-highlight: linear-gradient(115deg, var(--glass-light), transparent 55%);
+}
+
+.glass-build :is(.catalog-page-header, .page-header) h1 {
+  font-size: clamp(1.75rem, 3.2cqi, 2.65rem);
+  line-height: 1.08;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.glass-build :is(.catalog-page-header, .page-header) .page-lead { max-width: 65ch; }
+
+.glass-build :is(.catalog-stat-strip, .catalog-toolbar, .build-tabs, .wiki-tabs, .wiki-context-bar) {
+  background: var(--build-highlight), var(--glass-fill);
+  border: 1px solid var(--glass-edge);
+  border-radius: 1rem;
+  box-shadow: var(--glass-shadow);
+  min-width: 0;
+}
+
+.glass-build .catalog-stat-strip { gap: 0; overflow: visible; padding: .25rem; }
+.glass-build .catalog-stat {
+  background: transparent;
+  border-block: 0;
+  border-radius: .7rem;
+  overflow-wrap: anywhere;
+}
+.glass-build a.catalog-stat:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.glass-build .catalog-stat-attention { box-shadow: inset 0 -2px var(--attention); }
+.glass-build .catalog-stat-success { box-shadow: inset 0 -2px var(--success); }
+
+.glass-build .catalog-toolbar { padding: .4rem; }
+.glass-build .catalog-search-control {
+  background: var(--surface);
+  border-radius: .75rem;
+  max-width: none;
+}
+.glass-build .catalog-search-control input { min-width: 0; }
+.glass-build .catalog-search-control input::-webkit-search-cancel-button { appearance: none; }
+.glass-build .catalog-search-clear { min-width: 2.75rem; min-height: 2.75rem; }
+.glass-build .catalog-toolbar-meta { padding-inline: .35rem; }
+.glass-build .catalog-empty-notice { background: transparent; }
+
+.glass-build :is(.build-create-grid, .build-tool-grid, .build-knowledge-grid, .build-playground-grid, .build-playground-results) {
+  align-items: start;
+  display: grid;
+  gap: var(--build-gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.glass-build .build-create-rail { min-width: 0; padding: clamp(.8rem, 2cqi, 1.6rem); }
+.glass-build .build-create-rail .eval-form { margin: 0; min-width: 0; }
+.glass-build .build-create-rail .template-strip { margin-top: 0; }
+.glass-build .build-create-rail :is(.form-grid, .template-strip) { grid-template-columns: minmax(0, 1fr); }
+.glass-build .build-create-rail .overview-card[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.glass-build :is(.panel, .query-panel) {
+  border-radius: var(--glass-panel-radius);
+  min-width: 0;
+}
+.glass-build :is(.build-tabs, .wiki-tabs) {
+  gap: .35rem;
+  margin-block: var(--build-gap);
+  padding: .35rem;
+  width: fit-content;
+  max-width: 100%;
+}
+.glass-build .build-tabs button {
+  border: 1px solid transparent;
+  border-radius: .7rem;
+  min-height: 2.75rem;
+  padding: .45rem .8rem;
+}
+.glass-build .build-tabs button[aria-selected="true"] {
+  background: var(--build-highlight), var(--accent-soft);
+  border-color: var(--glass-edge);
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.glass-build .build-catalog-target { scroll-margin-block-start: 1rem; }
+.glass-build .build-catalog-target:target > .panel { border-color: var(--accent); }
+.glass-build :is(a, button, [tabindex], summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.build-chat-links .button { flex: 1 1 auto; }
+
+.glass-build .stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+@container build-workspace (min-width: 54rem) {
+  .glass-build .build-create-grid:has(.build-create-rail:not([hidden])) {
+    grid-template-columns: minmax(17rem, .8fr) minmax(0, 1.45fr);
+  }
+  .glass-build .build-playground-grid:has(.build-playground-results:not(:empty)) {
+    grid-template-columns: minmax(19rem, .85fr) minmax(0, 1.25fr);
+  }
+  .glass-build .build-knowledge-grid:has(> .panel) {
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, .34fr);
+  }
+  .glass-build .build-tool-grid { grid-template-columns: minmax(18rem, .8fr) minmax(0, 1.25fr); }
+  .glass-build .wiki-workspace { grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr); }
+  .glass-build .stage-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.glass-build .build-playground-results:empty { display: none; }
+
+@container build-workspace (max-width: 48rem) {
+  .glass-build .catalog-page-header { grid-template-columns: minmax(0, 1fr); gap: .9rem; }
+  .glass-build .catalog-page-actions { justify-content: flex-start; }
+  .glass-build .catalog-stat-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); }
+  .glass-build .catalog-stat + .catalog-stat { border-left: 0; }
+}
+@container build-workspace (max-width: 34rem) {
+  .glass-build .catalog-toolbar { align-items: stretch; flex-direction: column; }
+  .glass-build .catalog-search-control { flex-basis: auto; width: 100%; }
+  .glass-build .catalog-toolbar-meta { justify-content: space-between; }
+  .glass-build .catalog-page-actions > .button { flex: 1 1 auto; }
+  .glass-build .stage-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass-build .build-create-rail:not([hidden]),
+  .glass-build .wiki-create-dialog[open] { animation: build-reveal var(--glass-reveal-duration) var(--glass-curve) both; }
+  .glass-build :is(.catalog-search-control, .build-tabs button, a.catalog-stat) {
+    transition: background-color 150ms var(--glass-curve), box-shadow 150ms var(--glass-curve);
+  }
+  @keyframes build-reveal {
+    from { opacity: 0; transform: translateY(-.32rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@media (forced-colors: active) {
+  .glass-build .build-tabs button[aria-selected="true"],
+  .glass-build .build-catalog-target:target > .panel { border-color: Highlight; }
+}

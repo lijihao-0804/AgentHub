@@ -135,7 +135,7 @@ export default function VersionCompareClient({ agentId }: { agentId: string }) {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="agents">
         <header className="page-header">
           <h1>{t("agents.versionDiff.title")}</h1>
         </header>
@@ -208,7 +208,7 @@ export default function VersionCompareClient({ agentId }: { agentId: string }) {
   const loadingSides = comparable && (left.loading || right.loading) && !diff;
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="agents">
       <Breadcrumbs
         items={[
           { label: t("nav.agents"), href: "/agents" },

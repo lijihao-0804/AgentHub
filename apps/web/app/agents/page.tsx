@@ -64,6 +64,7 @@ function AgentCatalog() {
   const mutation = useWorkspaceMutation(`agents:${workspaceId}`);
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const createTrigger = useRef<HTMLButtonElement>(null);
   const [showForm, setShowForm] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [search, setSearch] = useState("");
@@ -129,7 +130,7 @@ function AgentCatalog() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="agents">
         <header className="page-header">
           <h1>{t("agents.title")}</h1>
         </header>
@@ -179,13 +180,16 @@ function AgentCatalog() {
   }
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="agents">
       <CatalogPageHeader
         title={t("agents.title")}
         actions={
           <button
             type="button"
             className="button button-primary"
+            ref={createTrigger}
+            aria-expanded={showForm}
+            aria-controls="catalog-create"
             onClick={() => {
               setShowForm((value) => !value);
               setForm(EMPTY_FORM);
@@ -206,273 +210,277 @@ function AgentCatalog() {
         ]}
       />
 
-      <Panel
-        ariaLabel={t("agents.title")}
-      >
-        {profiles.error && (
-          <ErrorState
-            code={profiles.error.code}
-            message={profiles.error.message || t("errors.loadProfiles")}
-            hint={errorHintKey(profiles.error) ? t(errorHintKey(profiles.error)!) : undefined}
-            onRetry={profiles.reload}
-          />
-        )}
-        {(showForm || templateKey) && templates.error && (
-          <ErrorState code={templates.error.code} message={templates.error.message} onRetry={templates.reload} />
-        )}
-        {profiles.loaded && profileList.length === 0 && (
-          <p className="state-hint">
-            {t("agents.needsProfilePrefix")}{" "}
-            <Link href="/settings/models">{t("agents.needsProfileLink")}</Link>
-            {t("agents.needsProfileSuffix")}
-          </p>
-        )}
+      {profiles.error && (
+        <ErrorState
+          code={profiles.error.code}
+          message={profiles.error.message || t("errors.loadProfiles")}
+          hint={errorHintKey(profiles.error) ? t(errorHintKey(profiles.error)!) : undefined}
+          onRetry={profiles.reload}
+        />
+      )}
+      {(showForm || templateKey) && templates.error && (
+        <ErrorState code={templates.error.code} message={templates.error.message} onRetry={templates.reload} />
+      )}
+      {profiles.loaded && profileList.length === 0 && (
+        <p className="state-hint">
+          {t("agents.needsProfilePrefix")}{" "}
+          <Link href="/settings/models">{t("agents.needsProfileLink")}</Link>
+          {t("agents.needsProfileSuffix")}
+        </p>
+      )}
 
-        {showForm && (templates.data?.length ?? 0) > 0 && (
-          <div className="template-strip" role="group" aria-label={t("agents.templates.title")}>
-            <p className="state-hint">{t("agents.templates.pick")}</p>
-            {templates.data!.map((template) => (
-              <button
-                type="button"
-                key={template.key}
-                className="overview-card"
-                aria-pressed={form.templateKey === template.key}
-                onClick={() =>
-                  setForm((current) => withTemplate(current, template, templates.data ?? []))
-                }
-              >
-                <span className="overview-card-title">{template.name}</span>
-                <span className="overview-card-description">{template.description}</span>
-                {template.tool_hints.length > 0 && (
-                  <span className="overview-card-cta">{t("agents.templates.toolHints", { hints: template.tool_hints.join(", ") })}</span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-        {showForm && (
-          <form className="eval-form" onSubmit={submit} noValidate>
-            <p className="eval-form-title">{t("agents.createAgent")}</p>
-            <div className="form-grid">
-              <label>
-                {t("agents.name")}
-                <input
-                  value={form.name}
-                  onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-                  maxLength={200}
-                />
-              </label>
-              <label>
-                {t("agents.modelProfile")}
-                <Select
-                  value={form.model_profile_id}
-                  onChange={(next) => setForm((current) => ({ ...current, model_profile_id: next }))}
-                  placeholder={t("agents.selectProfile")}
-                  options={profileList.map((profile) => ({ value: profile.id, label: profile.model }))}
-                />
-              </label>
-              <label>
-                {t("agents.description")}
-                <input
-                  value={form.description}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, description: event.target.value }))
+      <div className="build-create-grid">
+        <section id="catalog-create" className="build-create-rail" aria-label={t("agents.createAgent")} hidden={!showForm}>
+          {showForm && (templates.data?.length ?? 0) > 0 && (
+            <div className="template-strip" role="group" aria-label={t("agents.templates.title")}>
+              <p className="state-hint">{t("agents.templates.pick")}</p>
+              {templates.data!.map((template) => (
+                <button
+                  type="button"
+                  key={template.key}
+                  className="overview-card"
+                  aria-pressed={form.templateKey === template.key}
+                  onClick={() =>
+                    setForm((current) => withTemplate(current, template, templates.data ?? []))
                   }
-                  maxLength={500}
-                />
-              </label>
-              <label>
-                {t("agents.bindingMode")}
-                <Select
-                  value={form.knowledge_binding_mode}
-                  onChange={(next) =>
-                    setForm((current) => ({
-                      ...current,
-                      knowledge_binding_mode: next as KnowledgeBindingMode,
-                    }))
-                  }
-                  options={[
-                    { value: "LATEST", label: t("agents.bindingModeLatest") },
-                    { value: "PINNED", label: t("agents.bindingModePinned") },
-                  ]}
-                />
-                <span className="state-hint">{t("agents.bindingModeHint")}</span>
-              </label>
-              <label>
-                {t("agents.memoryScope")}
-                <Select
-                  value={form.memoryScope}
-                  onChange={(next) => setForm((current) => ({
-                    ...current, memoryScope: next === "AGENT" || next === "OFF" ? next : "USER",
-                  }))}
-                  options={[
-                    { value: "USER", label: t("agents.memoryPrivate") },
-                    { value: "AGENT", label: t("agents.memoryShared") },
-                    { value: "OFF", label: t("agents.memoryOff") },
-                  ]}
-                />
-                {form.memoryScope === "AGENT" ? (
-                  <span className="state-hint">{t("agents.memorySharedAdmissionHint")}</span>
-                ) : null}
-              </label>
+                >
+                  <span className="overview-card-title">{template.name}</span>
+                  <span className="overview-card-description">{template.description}</span>
+                  {template.tool_hints.length > 0 && (
+                    <span className="overview-card-cta">{t("agents.templates.toolHints", { hints: template.tool_hints.join(", ") })}</span>
+                  )}
+                </button>
+              ))}
             </div>
-            <label>
-              {t("agents.systemPrompt")}
-              <textarea
-                rows={6}
-                value={form.system_prompt}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, system_prompt: event.target.value }))
-                }
-                placeholder={t("agents.systemPromptPlaceholder")}
-              />
-              <span className="state-hint">{t("agents.systemPromptHint")}</span>
-            </label>
-
-            <details open={showAdvanced} onToggle={(event) => setShowAdvanced(event.currentTarget.open)}>
-              <summary>{t("agents.advanced")}</summary>
-              <p className="state-hint">{t("agents.advancedHint")}</p>
+          )}
+          {showForm && (
+            <form className="eval-form" onSubmit={submit} noValidate>
+              <p className="eval-form-title">{t("agents.createAgent")}</p>
               <div className="form-grid">
                 <label>
-                  {t("agents.maxAttempts")}
+                  {t("agents.name")}
                   <input
-                    type="number"
-                    min="1"
-                    value={form.max_attempts}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, max_attempts: event.target.value }))
-                    }
+                    value={form.name}
+                    onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                    maxLength={200}
                   />
                 </label>
                 <label>
-                  {t("agents.maxSteps")}
-                  <input
-                    type="number"
-                    min="1"
-                    value={form.max_steps}
-                    onChange={(event) => setForm((current) => ({ ...current, max_steps: event.target.value }))}
+                  {t("agents.modelProfile")}
+                  <Select
+                    value={form.model_profile_id}
+                    onChange={(next) => setForm((current) => ({ ...current, model_profile_id: next }))}
+                    placeholder={t("agents.selectProfile")}
+                    options={profileList.map((profile) => ({ value: profile.id, label: profile.model }))}
                   />
                 </label>
                 <label>
-                  {t("agents.maxToolCalls")}
+                  {t("agents.description")}
                   <input
-                    type="number"
-                    min="1"
-                    value={form.max_tool_calls}
+                    value={form.description}
                     onChange={(event) =>
-                      setForm((current) => ({ ...current, max_tool_calls: event.target.value }))
+                      setForm((current) => ({ ...current, description: event.target.value }))
                     }
+                    maxLength={500}
                   />
+                </label>
+                <label>
+                  {t("agents.bindingMode")}
+                  <Select
+                    value={form.knowledge_binding_mode}
+                    onChange={(next) =>
+                      setForm((current) => ({
+                        ...current,
+                        knowledge_binding_mode: next as KnowledgeBindingMode,
+                      }))
+                    }
+                    options={[
+                      { value: "LATEST", label: t("agents.bindingModeLatest") },
+                      { value: "PINNED", label: t("agents.bindingModePinned") },
+                    ]}
+                  />
+                  <span className="state-hint">{t("agents.bindingModeHint")}</span>
+                </label>
+                <label>
+                  {t("agents.memoryScope")}
+                  <Select
+                    value={form.memoryScope}
+                    onChange={(next) => setForm((current) => ({
+                      ...current, memoryScope: next === "AGENT" || next === "OFF" ? next : "USER",
+                    }))}
+                    options={[
+                      { value: "USER", label: t("agents.memoryPrivate") },
+                      { value: "AGENT", label: t("agents.memoryShared") },
+                      { value: "OFF", label: t("agents.memoryOff") },
+                    ]}
+                  />
+                  {form.memoryScope === "AGENT" ? (
+                    <span className="state-hint">{t("agents.memorySharedAdmissionHint")}</span>
+                  ) : null}
                 </label>
               </div>
-            </details>
+              <label>
+                {t("agents.systemPrompt")}
+                <textarea
+                  rows={6}
+                  value={form.system_prompt}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, system_prompt: event.target.value }))
+                  }
+                  placeholder={t("agents.systemPromptPlaceholder")}
+                />
+                <span className="state-hint">{t("agents.systemPromptHint")}</span>
+              </label>
 
-            <InlineError error={mutation.error} fallback={t("errors.requestFailed")} />
-            <div className="form-actions">
-              <button
-                type="submit"
-                className="button button-primary"
-                disabled={
-                  !canCreate || mutation.pending ||
-                  !form.name.trim() ||
-                  !form.model_profile_id ||
-                  !form.system_prompt.trim()
-                }
-              >
-                {t("agents.createAgent")}
+              <details open={showAdvanced} onToggle={(event) => setShowAdvanced(event.currentTarget.open)}>
+                <summary>{t("agents.advanced")}</summary>
+                <p className="state-hint">{t("agents.advancedHint")}</p>
+                <div className="form-grid">
+                  <label>
+                    {t("agents.maxAttempts")}
+                    <input
+                      type="number"
+                      min="1"
+                      value={form.max_attempts}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, max_attempts: event.target.value }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("agents.maxSteps")}
+                    <input
+                      type="number"
+                      min="1"
+                      value={form.max_steps}
+                      onChange={(event) => setForm((current) => ({ ...current, max_steps: event.target.value }))}
+                    />
+                  </label>
+                  <label>
+                    {t("agents.maxToolCalls")}
+                    <input
+                      type="number"
+                      min="1"
+                      value={form.max_tool_calls}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, max_tool_calls: event.target.value }))
+                      }
+                    />
+                  </label>
+                </div>
+              </details>
+
+              <InlineError error={mutation.error} fallback={t("errors.requestFailed")} />
+              <div className="form-actions">
+                <button
+                  type="submit"
+                  className="button button-primary"
+                  disabled={
+                    !canCreate || mutation.pending ||
+                    !form.name.trim() ||
+                    !form.model_profile_id ||
+                    !form.system_prompt.trim()
+                  }
+                >
+                  {t("agents.createAgent")}
+                </button>
+                <button type="button" className="button button-ghost" onClick={() => {
+                    setShowForm(false);
+                    createTrigger.current?.focus();
+                  }}>
+                  {t("session.cancel")}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+        <Panel ariaLabel={t("agents.title")}>
+          {agents.error && (
+            <ErrorState
+              code={agents.error.code}
+              message={agents.error.message || t("errors.loadAgents")}
+              hint={errorHintKey(agents.error) ? t(errorHintKey(agents.error)!) : undefined}
+              onRetry={agents.reload}
+            />
+          )}
+          {agents.loading && !agents.error && <LoadingState />}
+          {agents.loaded && !agents.error && agentList.length > 0 && (
+            <CatalogToolbar
+              searchLabel={copy.searchLabel}
+              searchPlaceholder={copy.searchPlaceholder}
+              searchValue={search}
+              onSearchChange={setSearch}
+              resultLabel={copy.result(filteredAgents.length, agentList.length)}
+              clearLabel={copy.clearSearch}
+            >
+              <button type="button" className="button button-ghost" onClick={agents.reload} disabled={agents.loading}>
+                {t("common.refresh")}
               </button>
-              <button type="button" className="button button-ghost" onClick={() => setShowForm(false)}>
-                {t("session.cancel")}
-              </button>
-            </div>
-          </form>
-        )}
+            </CatalogToolbar>
+          )}
+          {agents.loaded && !agents.error && agentList.length === 0 && (
+            <EmptyState
+              title={t("agents.noAgents")}
+              hint={t("agents.noAgentsHint")}
+              actions={
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => setShowForm(true)}
+                  disabled={!canCreate || profileList.length === 0}
+                  title={!canCreate ? t("agents.noPermissionHint") : undefined}
+                >
+                  {t("agents.createAgent")}
+                </button>
+              }
+            />
+          )}
 
-        {agents.error && (
-          <ErrorState
-            code={agents.error.code}
-            message={agents.error.message || t("errors.loadAgents")}
-            hint={errorHintKey(agents.error) ? t(errorHintKey(agents.error)!) : undefined}
-            onRetry={agents.reload}
-          />
-        )}
-        {agents.loading && !agents.error && <LoadingState />}
-        {agents.loaded && !agents.error && agentList.length > 0 && (
-          <CatalogToolbar
-            searchLabel={copy.searchLabel}
-            searchPlaceholder={copy.searchPlaceholder}
-            searchValue={search}
-            onSearchChange={setSearch}
-            resultLabel={copy.result(filteredAgents.length, agentList.length)}
-            clearLabel={copy.clearSearch}
-          >
-            <button type="button" className="button button-ghost" onClick={agents.reload} disabled={agents.loading}>
-              {t("common.refresh")}
-            </button>
-          </CatalogToolbar>
-        )}
-        {agents.loaded && !agents.error && agentList.length === 0 && (
-          <EmptyState
-            title={t("agents.noAgents")}
-            hint={t("agents.noAgentsHint")}
-            actions={
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => setShowForm(true)}
-                disabled={!canCreate || profileList.length === 0}
-                title={!canCreate ? t("agents.noPermissionHint") : undefined}
-              >
-                {t("agents.createAgent")}
-              </button>
-            }
-          />
-        )}
+          {agents.loaded && !agents.error && agentList.length > 0 && filteredAgents.length === 0 && (
+            <CatalogEmptyNotice title={copy.noMatch} hint={copy.noMatchHint} />
+          )}
 
-        {agents.loaded && !agents.error && agentList.length > 0 && filteredAgents.length === 0 && (
-          <CatalogEmptyNotice title={copy.noMatch} hint={copy.noMatchHint} />
-        )}
-
-        {filteredAgents.length > 0 && (
-          <div className="data-table">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t("agents.name")}</th>
-                  <th scope="col">{t("agents.modelProfile")}</th>
-                  <th scope="col">{t("agents.bindingMode")}</th>
-                  <th scope="col">{t("agents.promptVersion")}</th>
-                  <th scope="col">{t("common.updated")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAgents.map((agent) => (
-                  <tr key={agent.id}>
-                    <td data-label={t("agents.name")}>
-                      <Link href={`/agents/${agent.id}`}>{agent.name}</Link>
-                      {agent.description && (
-                        <span className="state-hint cell-clamp" title={agent.description}>
-                          {agent.description}
-                        </span>
-                      )}
-                    </td>
-                    <td className="tight-cell" data-label={t("agents.modelProfile")}>{profileLabel(agent.model_profile_id)}</td>
-                    <td className="tight-cell" data-label={t("agents.bindingMode")}>
-                      {agent.knowledge_binding_mode === "PINNED"
-                        ? t("agents.bindingModeShortPinned")
-                        : t("agents.bindingModeShortLatest")}
-                    </td>
-                    <td className="tight-cell" data-label={t("agents.promptVersion")}>v{agent.prompt_version}</td>
-                    <td data-label={t("common.updated")}>
-                      {agent.updated_at ? formatDateTime(agent.updated_at) : t("common.none")}
-                    </td>
+          {filteredAgents.length > 0 && (
+            <div className="data-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t("agents.name")}</th>
+                    <th scope="col">{t("agents.modelProfile")}</th>
+                    <th scope="col">{t("agents.bindingMode")}</th>
+                    <th scope="col">{t("agents.promptVersion")}</th>
+                    <th scope="col">{t("common.updated")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
+                </thead>
+                <tbody>
+                  {filteredAgents.map((agent) => (
+                    <tr key={agent.id}>
+                      <td data-label={t("agents.name")}>
+                        <Link href={`/agents/${agent.id}`}>{agent.name}</Link>
+                        {agent.description && (
+                          <span className="state-hint cell-clamp" title={agent.description}>
+                            {agent.description}
+                          </span>
+                        )}
+                      </td>
+                      <td className="tight-cell" data-label={t("agents.modelProfile")}>{profileLabel(agent.model_profile_id)}</td>
+                      <td className="tight-cell" data-label={t("agents.bindingMode")}>
+                        {agent.knowledge_binding_mode === "PINNED"
+                          ? t("agents.bindingModeShortPinned")
+                          : t("agents.bindingModeShortLatest")}
+                      </td>
+                      <td className="tight-cell" data-label={t("agents.promptVersion")}>v{agent.prompt_version}</td>
+                      <td data-label={t("common.updated")}>
+                        {agent.updated_at ? formatDateTime(agent.updated_at) : t("common.none")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </div>
     </div>
   );
 }

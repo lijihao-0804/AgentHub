@@ -121,7 +121,7 @@ export default function ToolsPage() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="tools">
         <header className="page-header">
           <h1>{t("tools.title")}</h1>
         </header>
@@ -182,7 +182,7 @@ export default function ToolsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="tools">
       <CatalogPageHeader
         title={t("tools.title")}
         actions={
@@ -237,7 +237,7 @@ export default function ToolsPage() {
         </CatalogToolbar>
       )}
 
-      <div id="workspace-tools">
+      <div id="workspace-tools" className="build-catalog-target" tabIndex={-1}>
       <Panel ariaLabel={t("tools.workspaceTools")} title={t("tools.workspaceTools")}>
         {tools.error && (
           <ErrorState
@@ -311,7 +311,7 @@ export default function ToolsPage() {
       </Panel>
       </div>
 
-      <div id="tool-catalog">
+      <div id="tool-catalog" className="build-catalog-target" tabIndex={-1}>
       <Panel
         ariaLabel={t("tools.catalog")}
         title={t("tools.catalog")}

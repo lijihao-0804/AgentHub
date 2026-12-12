@@ -1,0 +1,263 @@
+/* Operations surfaces share an edge treatment. Elevated controls and summary
+   surfaces carry the reflection, while dense reading surfaces stay quiet. */
+.operations-page {
+  container: operations / inline-size;
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: 100rem;
+  margin-inline: auto;
+  --operations-gap: clamp(.9rem, 2vw, 1.5rem);
+  --operations-reflection: var(--glass-reflection);
+}
+
+.operations-page :is(.catalog-page-header, .page-header, .panel, .metric-card, .data-table) {
+  min-inline-size: 0;
+}
+
+.operations-page :is(.catalog-page-header, .page-header) h1 {
+  font-size: clamp(1.65rem, 3.2cqi, 2.5rem);
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+
+.operations-page .panel,
+.operations-dashboard .dashboard-readings > section {
+  background: var(--glass-fill, var(--surface));
+  border: 1px solid var(--glass-edge, var(--border));
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px 0 var(--glass-edge, transparent);
+  min-inline-size: 0;
+  padding-inline: var(--operations-gap);
+}
+
+.operations-page :is(.runs-filter-panel, .dashboard-focus),
+.operations-evaluations .operations-evaluation-grid > .metric-card:nth-child(-n + 2) {
+  background: var(--operations-reflection), var(--glass-fill, var(--surface));
+  box-shadow: var(--glass-shadow, none);
+}
+
+.operations-page :is(a, button, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.operations-page .data-table th {
+  background: var(--operations-reflection), var(--surface-inset);
+}
+
+.operations-page .data-table tr:focus-within {
+  background: var(--row-hover);
+}
+
+.operations-dashboard :is(.dashboard-readings, .operations-diagnostics, .dashboard-columns),
+.operations-inbox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--operations-gap);
+}
+
+.operations-dashboard .dashboard-readings > section {
+  padding: var(--operations-gap);
+}
+
+.operations-dashboard .dashboard-readings .kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 0;
+}
+
+.operations-dashboard .dashboard-readings .metric-card {
+  background: var(--glass-fill, var(--surface));
+}
+
+.operations-dashboard .dashboard-readings .metric-card-link:is(:hover, :focus-visible) {
+  background: var(--accent-soft);
+}
+
+.operations-dashboard .dashboard-readings .op-grid .metric-card:last-child {
+  border-bottom: 0;
+}
+
+.operations-dashboard .operations-diagnostics > .panel {
+  margin-block: 0;
+}
+
+.operations-dashboard .bar-row[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+
+.operations-runs .runs-filter-panel .catalog-toolbar {
+  margin-block: var(--space-4) 0;
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+
+.operations-runs .operations-ledger {
+  padding: clamp(.65rem, 1.6cqi, 1.25rem);
+}
+
+.operations-runs .operations-ledger :is(th, td) {
+  padding-inline: clamp(.65rem, 1.25cqi, 1.1rem);
+}
+
+.operations-runs .operations-ledger td:first-child a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2rem;
+  color: var(--accent);
+}
+
+.operations-inbox-sidebar {
+  display: grid;
+  gap: var(--operations-gap);
+  min-inline-size: 0;
+}
+
+.operations-inbox-sidebar :is(details.panel, .catalog-stat-strip, .catalog-stat) {
+  margin-block: 0;
+}
+
+.operations-inbox-sidebar .catalog-stat-strip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--glass-panel-radius);
+  overflow: hidden;
+}
+
+.operations-inbox-sidebar .catalog-stat { background: transparent; }
+
+.operations-dashboard .dashboard-start-guide {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--glass-panel-radius);
+  margin-top: var(--operations-gap);
+  padding: .7rem 1rem;
+}
+
+.dashboard-start-guide > summary { cursor: pointer; font-weight: 650; }
+.dashboard-start-guide[open] > summary { margin-bottom: .65rem; }
+
+.operations-inbox > .panel,
+.operations-approvals .approval-list {
+  margin-top: 0;
+}
+
+.operations-approvals .approval-card {
+  background: var(--surface-raised);
+  border-inline-start-width: 3px;
+  overflow-wrap: anywhere;
+}
+
+.operations-approvals .approval-card[data-attention="true"] {
+  border-inline-start-color: var(--attention);
+}
+
+.operations-approvals .approval-header {
+  flex-wrap: wrap;
+}
+
+.operations-approvals .operations-segment {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-inset);
+  padding: .22rem;
+  gap: .25rem;
+  margin-block: var(--space-3);
+}
+
+.operations-approvals .operations-segment button {
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) - .22rem);
+  padding: .36rem .85rem;
+  min-block-size: 2.25rem;
+}
+
+.operations-approvals .operations-segment button[aria-pressed="true"] {
+  background: var(--operations-reflection), var(--accent-soft);
+  border-color: var(--glass-edge, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-edge, transparent);
+  color: var(--text);
+}
+
+.operations-approvals :is(.approval-counts, .catalog-toolbar) {
+  margin-bottom: var(--space-3);
+}
+
+.operations-evaluations .operations-evaluation-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--operations-gap);
+}
+
+.operations-evaluations .operations-evaluation-grid > .metric-card {
+  min-block-size: 6rem;
+  padding: var(--operations-gap);
+}
+
+.operations-evaluations .operations-evaluation-grid > .metric-card:nth-child(-n + 2) .metric-value {
+  font-size: clamp(1.9rem, 4.3cqi, 3.15rem);
+  letter-spacing: -.04em;
+}
+
+@container operations (min-width: 36rem) {
+  .operations-evaluations .operations-evaluation-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .operations-evaluations .operations-evaluation-grid > .metric-card:nth-child(-n + 2) {
+    min-block-size: 9rem;
+  }
+}
+
+@container operations (min-width: 58rem) {
+  .operations-dashboard :is(.dashboard-readings, .operations-diagnostics) {
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+  }
+
+  .operations-dashboard .dashboard-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .operations-dashboard .dashboard-readings .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .operations-inbox {
+    grid-template-columns: minmax(16rem, 1fr) minmax(0, 2.6fr);
+    align-items: start;
+  }
+
+  .operations-inbox-sidebar .catalog-stat-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .operations-inbox-sidebar .catalog-stat + .catalog-stat {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .operations-evaluations .operations-evaluation-grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container operations (max-width: 26rem) {
+  .operations-approvals .approval-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .operations-page :is(.operations-segment button, .bar-row) {
+    transition: background-color 170ms var(--glass-curve, ease-out),
+      border-color 170ms var(--glass-curve, ease-out);
+  }
+
+  .operations-approvals :is(.inline-confirm, .inline-notice) {
+    animation: operations-feedback 180ms var(--glass-curve, ease-out) both;
+  }
+
+  @keyframes operations-feedback {
+    from { opacity: .35; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}

@@ -137,7 +137,7 @@ function CustomerDirectory({ canManage }: { canManage: boolean }) {
     page.reload();
   }
   return (
-    <div className="records-columns">
+    <div className="records-columns" data-customer-selected={selected !== null}>
       <Panel title={t("support.records.customers")} actions={
         canManage && !registering ? <button className="button button-primary" type="button" onClick={() => setRegistering(true)}>{t("support.records.register")}</button> : undefined
       }>
@@ -167,8 +167,10 @@ function CustomerDirectory({ canManage }: { canManage: boolean }) {
           </>
         )}
       </Panel>
-      {selected ? <CustomerTickets key={selected.id} customerId={selected.id} name={selected.name} customerRef={selected.customer_ref} />
-        : <Panel title={t("support.records.tickets")}><p className="state-hint">{t("support.records.selectCustomer")}</p></Panel>}
+      <div className="records-inspector" key={selected?.id ?? "empty"}>
+        {selected ? <CustomerTickets customerId={selected.id} name={selected.name} customerRef={selected.customer_ref} />
+          : <Panel title={t("support.records.tickets")}><p className="state-hint">{t("support.records.selectCustomer")}</p></Panel>}
+      </div>
     </div>
   );
 }
@@ -242,7 +244,7 @@ export default function SupportRecords({ ticketId }: { ticketId?: string }) {
   const canRead = permissions?.includes("support_records_read") === true;
   const canManage = permissions?.includes("support_records_manage") === true;
   return (
-    <div className="page">
+    <div className="page glass-records-page">
       <CatalogPageHeader title={t("support.records.title")} actions={
         ticketId && canRead ? <Link className="button button-ghost" href="/support/records">{t("support.records.customerList")}</Link> : undefined
       } />

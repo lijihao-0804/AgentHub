@@ -1,0 +1,312 @@
+/*
+ * Shared interactive glass. This layer is intentionally limited to the
+ * application's native tab strips and the reusable Select control. Domain
+ * layouts, buttons, and dense table cells keep their own visual rhythm.
+ */
+
+.app-shell :is(.tab-strip, .wiki-tabs)[role] {
+  background-color: color-mix(in srgb, var(--glass-fill) 82%, transparent);
+  background-image: var(--glass-reflection);
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 54%, var(--border));
+  border-radius: 0.92rem;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-edge) 72%, transparent),
+    0 8px 22px color-mix(in srgb, var(--text) 8%, transparent);
+  gap: 0.22rem;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.22rem;
+  scrollbar-width: thin;
+  width: fit-content;
+}
+
+.app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+  button[role="tab"],
+  button[aria-selected],
+  button[aria-pressed]
+) {
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.68rem;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.76rem;
+  position: relative;
+  transition: background-color var(--glass-press-duration) var(--glass-curve),
+    border-color var(--glass-press-duration) var(--glass-curve), box-shadow var(--glass-press-duration) var(--glass-curve),
+    color var(--glass-press-duration) var(--glass-curve), transform 90ms var(--glass-curve);
+}
+
+.app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+  button[role="tab"],
+  button[aria-selected],
+  button[aria-pressed]
+):hover {
+  background-color: var(--glass-hover);
+  color: var(--text);
+}
+
+.app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+  button[role="tab"],
+  button[aria-selected],
+  button[aria-pressed]
+):active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+  button[role="tab"][aria-selected="true"],
+  button[aria-selected="true"],
+  button[aria-pressed="true"]
+) {
+  background-color: var(--accent-soft);
+  background-image: linear-gradient(155deg, var(--glass-light), transparent 72%);
+  border-color: color-mix(in srgb, var(--glass-edge) 58%, var(--accent));
+  box-shadow: inset 0 1px 0 var(--glass-edge),
+    0 2px 7px color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+.app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+  button[role="tab"],
+  button[aria-selected],
+  button[aria-pressed]
+):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .app-shell :is(.tab-strip, .wiki-tabs)[role] {
+    background-color: var(--glass-translucent);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+  }
+}
+
+.select-control {
+  background-color: color-mix(in srgb, var(--glass-fill) 78%, var(--surface-inset));
+  background-image: linear-gradient(155deg, var(--glass-light), transparent 70%);
+  border-color: color-mix(in srgb, var(--glass-edge) 50%, var(--border-strong));
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+  min-height: 2.55rem;
+  transition: background-color var(--glass-press-duration) var(--glass-curve),
+    border-color var(--glass-press-duration) var(--glass-curve), box-shadow var(--glass-press-duration) var(--glass-curve),
+    color var(--glass-press-duration) var(--glass-curve), transform 90ms var(--glass-curve);
+}
+
+.select-control:hover:not(:disabled),
+.select-root[data-open="true"] .select-control {
+  background-color: color-mix(in srgb, var(--glass-fill) 64%, var(--glass-hover));
+  border-color: var(--border-focus);
+}
+
+.select-control:active:not(:disabled) {
+  transform: translateY(1px) scale(0.995);
+}
+
+.select-control:focus-visible,
+.select-root[data-open="true"] .select-control {
+  box-shadow: inset 0 1px 0 var(--glass-edge),
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--focus-ring);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.select-caret {
+  align-items: center;
+  background: color-mix(in srgb, var(--glass-light) 62%, var(--surface-inset));
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 55%, var(--border));
+  border-radius: 0.55rem;
+  display: inline-grid;
+  flex: 0 0 1.4rem;
+  height: 1.4rem;
+  justify-items: center;
+  line-height: 1;
+  place-items: center;
+  transition: background-color var(--glass-press-duration) var(--glass-curve),
+    border-color var(--glass-press-duration) var(--glass-curve), transform 170ms var(--glass-curve);
+}
+
+.select-root[data-open="true"] .select-caret {
+  background-color: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--border) 35%, var(--accent));
+  transform: rotate(180deg);
+}
+
+.select-menu {
+  background-color: var(--surface-popover);
+  background-image: linear-gradient(165deg, var(--glass-light), transparent 52%);
+  border-color: color-mix(in srgb, var(--glass-edge) 46%, var(--border-strong));
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--shadow-popover);
+  max-width: min(30rem, calc(100vw - 2rem));
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .select-menu {
+    background-color: color-mix(in srgb, var(--surface-popover) 88%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+  }
+}
+
+.select-option {
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  text-overflow: ellipsis;
+  transition: background-color 100ms var(--glass-curve), color 100ms var(--glass-curve);
+}
+
+.select-option-active {
+  background-color: var(--glass-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.select-option-selected {
+  color: var(--text);
+  padding-right: 2.15rem;
+}
+
+.select-option-selected::after {
+  color: var(--accent);
+  content: "✓";
+  font-weight: 700;
+  inset-inline-end: 0.65rem;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.select-option-disabled::after {
+  opacity: 0.55;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .select-control:hover:not(:disabled) {
+    box-shadow: inset 0 1px 0 var(--glass-edge),
+      0 5px 16px color-mix(in srgb, var(--text) 9%, transparent);
+  }
+
+  .select-menu {
+    animation: glass-select-enter var(--glass-press-duration) var(--glass-curve) both;
+    transform-origin: top center;
+  }
+
+  @keyframes glass-select-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-0.22rem) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+}
+
+@media (prefers-contrast: more) {
+  .app-shell :is(.tab-strip, .wiki-tabs)[role],
+  .select-control,
+  .select-menu {
+    background-image: none;
+    border-color: var(--border-strong);
+    box-shadow: none;
+  }
+
+  .app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+    button[role="tab"],
+    button[aria-selected],
+    button[aria-pressed]
+  ) {
+    color: var(--text);
+  }
+
+  .select-option-active {
+    box-shadow: inset 3px 0 0 currentColor;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-shell :is(.tab-strip, .wiki-tabs)[role],
+  .select-control,
+  .select-menu {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+    forced-color-adjust: none;
+  }
+
+  .app-shell :is(.tab-strip, .wiki-tabs)[role]
+    > :is(
+      button[role="tab"][aria-selected="true"],
+      button[aria-selected="true"],
+      button[aria-pressed="true"]
+    ),
+  .select-option-active {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+    button[role="tab"],
+    button[aria-selected],
+    button[aria-pressed]
+  ),
+  .select-control,
+  .select-option {
+    color: ButtonText;
+  }
+
+  .app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+    button[role="tab"],
+    button[aria-selected],
+    button[aria-pressed]
+  ):focus-visible,
+  .select-control:focus-visible {
+    outline-color: Highlight;
+    outline-offset: 2px;
+  }
+
+  .select-caret {
+    background: ButtonFace;
+    border-color: ButtonText;
+  }
+
+  .select-option-disabled {
+    color: GrayText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+    button[role="tab"],
+    button[aria-selected],
+    button[aria-pressed]
+  ),
+  .select-control,
+  .select-caret,
+  .select-option,
+  .select-menu {
+    animation: none;
+    scroll-behavior: auto;
+    transition: none;
+  }
+
+  .app-shell :is(.tab-strip, .wiki-tabs)[role] > :is(
+    button[role="tab"],
+    button[aria-selected],
+    button[aria-pressed]
+  ):active,
+  .select-control:active:not(:disabled),
+  .select-root[data-open="true"] .select-caret {
+    transform: none;
+  }
+}

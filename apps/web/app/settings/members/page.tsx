@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequir
 import { InlineConfirm } from "@/components/evaluation/hash-value";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
+import SettingsLayout from "@/app/settings/settings-layout";
 import type { MessageKey } from "@/i18n/messages";
 import { ApiError, errorHintKey, toApiError } from "@/lib/api/client";
 import {
@@ -158,22 +159,16 @@ export default function SettingsMembersPage() {
 
   if (!connected) {
     return (
-      <div className="page">
-        <header className="page-header">
-          <h1>{t("settings.members.title")}</h1>
-        </header>
+      <SettingsLayout active="/settings/members">
         <SessionRequired contextKey="session.context.settings" />
-      </div>
+      </SettingsLayout>
     );
   }
 
   const hint = error ? errorHintKey(error) : null;
 
   return (
-    <div className="page">
-      <header className="page-header">
-        <h1>{t("settings.members.title")}</h1>
-      </header>
+    <SettingsLayout active="/settings/members">
 
       {error && (
         <ErrorState
@@ -226,6 +221,6 @@ export default function SettingsMembersPage() {
           </Panel>}
         </>
       )}
-    </div>
+    </SettingsLayout>
   );
 }

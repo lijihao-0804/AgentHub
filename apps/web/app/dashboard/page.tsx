@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import MetricCard, { windowDelta } from "@/components/ui/metric-card";
 import Select from "@/components/ui/select";
 import StatusBadge from "@/components/ui/status-badge";
@@ -236,7 +237,7 @@ export default function DashboardPage() {
 
   if (!connected) {
     return (
-      <div className="page dashboard-page">
+      <div className="page dashboard-page operations-page operations-dashboard">
         <header className="page-header">
           <h1>{t("dashboard.title")}</h1>
         </header>
@@ -246,18 +247,20 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="page dashboard-page">
-      <header className="catalog-page-header">
-        <h1>{t("dashboard.title")}</h1>
-        <section className="dashboard-window" aria-label={t("dashboard.window")}>
-          <Select
-            aria-label={t("dashboard.window")}
-            value={days ?? "7"}
-            onChange={changeDays}
-            options={WINDOW_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
-          />
-        </section>
-      </header>
+    <div className="page dashboard-page operations-page operations-dashboard">
+      <CatalogPageHeader
+        title={t("dashboard.title")}
+        actions={
+          <div className="dashboard-window">
+            <Select
+              aria-label={t("dashboard.window")}
+              value={days ?? "7"}
+              onChange={changeDays}
+              options={WINDOW_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
+            />
+          </div>
+        }
+      />
 
       {error && (
         <ErrorState
@@ -303,24 +306,6 @@ export default function DashboardPage() {
               </section>
             );
           })()}
-          {summary.success_rate.denominator === 0 && summary.current.running_count === 0 && (
-            <Panel title={t("dashboard.onboarding.title")}>
-              <div className="split-list">
-                <Link className="stat-row" href="/settings/models">
-                  <span className="stat-row-lead">{t("dashboard.onboarding.step1")}</span>
-                  <span className="stat-row-meta stat-row-meta-end">{t("dashboard.onboarding.step1Hint")}</span>
-                </Link>
-                <Link className="stat-row" href="/agents">
-                  <span className="stat-row-lead">{t("dashboard.onboarding.step2")}</span>
-                  <span className="stat-row-meta stat-row-meta-end">{t("dashboard.onboarding.step2Hint")}</span>
-                </Link>
-                <Link className="stat-row" href="/knowledge">
-                  <span className="stat-row-lead">{t("dashboard.onboarding.step3")}</span>
-                  <span className="stat-row-meta stat-row-meta-end">{t("dashboard.onboarding.step3Hint")}</span>
-                </Link>
-              </div>
-            </Panel>
-          )}
           <div className="dashboard-readings">
             <section aria-label={locale === "zh-CN" ? "时段指标" : "Period metrics"}>
               <div className="kpi-grid">
@@ -443,31 +428,76 @@ export default function DashboardPage() {
             </section>
           </div>
 
-          <Panel title={t("dashboard.approvals.title")}>
-            <div className="run-facts">
-              <span>{t("dashboard.approvals.decisionTotal")}<strong>{formatCount(summary.approvals.approval_total)}</strong></span>
-              <span>{t("dashboard.approvals.waitP50")}<strong>{summary.approvals.wait_latency.p50_ms === null ? "—" : formatDurationMs(summary.approvals.wait_latency.p50_ms)}</strong></span>
-              <span>{t("dashboard.approvals.waitP95")}<strong>{summary.approvals.wait_latency.p95_ms === null ? "—" : formatDurationMs(summary.approvals.wait_latency.p95_ms)}</strong></span>
-            </div>
-            <CountChips
-              entries={[
-                ["PENDING", summary.approvals.pending, t("run.chips.pending", { count: formatCount(summary.approvals.pending) })],
-                ["APPROVED", summary.approvals.approved, t("run.chips.approved", { count: formatCount(summary.approvals.approved) })],
-                ["DENIED", summary.approvals.denied, t("run.chips.denied", { count: formatCount(summary.approvals.denied) })],
-                ["EXPIRED", summary.approvals.expired, t("dashboard.approvals.expired", { count: formatCount(summary.approvals.expired) })],
-                ["CANCELLED", summary.approvals.cancelled, t("dashboard.approvals.cancelled", { count: formatCount(summary.approvals.cancelled) })],
-              ]}
-            />
-            <CountChips
-              entries={[
-                ["NOT_STARTED", summary.approvals.execution_not_started, t("dashboard.approvals.executionNotStarted", { count: formatCount(summary.approvals.execution_not_started) })],
-                ["CLAIMED", summary.approvals.claimed, t("dashboard.approvals.executionClaimed", { count: formatCount(summary.approvals.claimed) })],
-                ["SUCCEEDED", summary.approvals.succeeded, t("dashboard.approvals.executionSucceeded", { count: formatCount(summary.approvals.succeeded) })],
-                ["FAILED", summary.approvals.failed, t("dashboard.approvals.executionFailed", { count: formatCount(summary.approvals.failed) })],
-                ["UNKNOWN_OUTCOME", summary.approvals.unknown_outcome, t("dashboard.approvals.executionUnknown", { count: formatCount(summary.approvals.unknown_outcome) })],
-              ]}
-            />
-          </Panel>
+          {summary.success_rate.denominator === 0 && summary.current.running_count === 0 && (
+            <details className="dashboard-start-guide">
+              <summary>{t("dashboard.onboarding.title")}</summary>
+              <div className="split-list">
+                <Link className="stat-row" href="/settings/models">
+                  <span className="stat-row-lead">{t("dashboard.onboarding.step1")}</span>
+                  <span className="stat-row-meta stat-row-meta-end">{t("dashboard.onboarding.step1Hint")}</span>
+                </Link>
+                <Link className="stat-row" href="/agents">
+                  <span className="stat-row-lead">{t("dashboard.onboarding.step2")}</span>
+                  <span className="stat-row-meta stat-row-meta-end">{t("dashboard.onboarding.step2Hint")}</span>
+                </Link>
+                <Link className="stat-row" href="/knowledge">
+                  <span className="stat-row-lead">{t("dashboard.onboarding.step3")}</span>
+                  <span className="stat-row-meta stat-row-meta-end">{t("dashboard.onboarding.step3Hint")}</span>
+                </Link>
+              </div>
+            </details>
+          )}
+          <div className="operations-diagnostics">
+            <Panel
+              title={t("dashboard.trend.title")}
+              actions={
+                <span className="state-hint">
+                  {t(
+                    "common.utcBucket",
+                    {
+                      bucket:
+                        timeseries?.bucket === "hour"
+                          ? t("common.bucketHour")
+                          : timeseries?.bucket === "day"
+                            ? t("common.bucketDay")
+                            : (timeseries?.bucket ?? t("common.bucketDay")),
+                    },
+                  )}
+                </span>
+              }
+            >
+              {!timeseries || timeseries.items.length === 0 ? (
+                <EmptyState title={t("dashboard.trend.empty")} />
+              ) : (
+                <TimeseriesChart items={timeseries.items} />
+              )}
+            </Panel>
+            <Panel title={t("dashboard.approvals.title")}>
+              <div className="run-facts">
+                <span>{t("dashboard.approvals.decisionTotal")}<strong>{formatCount(summary.approvals.approval_total)}</strong></span>
+                <span>{t("dashboard.approvals.waitP50")}<strong>{summary.approvals.wait_latency.p50_ms === null ? "—" : formatDurationMs(summary.approvals.wait_latency.p50_ms)}</strong></span>
+                <span>{t("dashboard.approvals.waitP95")}<strong>{summary.approvals.wait_latency.p95_ms === null ? "—" : formatDurationMs(summary.approvals.wait_latency.p95_ms)}</strong></span>
+              </div>
+              <CountChips
+                entries={[
+                  ["PENDING", summary.approvals.pending, t("run.chips.pending", { count: formatCount(summary.approvals.pending) })],
+                  ["APPROVED", summary.approvals.approved, t("run.chips.approved", { count: formatCount(summary.approvals.approved) })],
+                  ["DENIED", summary.approvals.denied, t("run.chips.denied", { count: formatCount(summary.approvals.denied) })],
+                  ["EXPIRED", summary.approvals.expired, t("dashboard.approvals.expired", { count: formatCount(summary.approvals.expired) })],
+                  ["CANCELLED", summary.approvals.cancelled, t("dashboard.approvals.cancelled", { count: formatCount(summary.approvals.cancelled) })],
+                ]}
+              />
+              <CountChips
+                entries={[
+                  ["NOT_STARTED", summary.approvals.execution_not_started, t("dashboard.approvals.executionNotStarted", { count: formatCount(summary.approvals.execution_not_started) })],
+                  ["CLAIMED", summary.approvals.claimed, t("dashboard.approvals.executionClaimed", { count: formatCount(summary.approvals.claimed) })],
+                  ["SUCCEEDED", summary.approvals.succeeded, t("dashboard.approvals.executionSucceeded", { count: formatCount(summary.approvals.succeeded) })],
+                  ["FAILED", summary.approvals.failed, t("dashboard.approvals.executionFailed", { count: formatCount(summary.approvals.failed) })],
+                  ["UNKNOWN_OUTCOME", summary.approvals.unknown_outcome, t("dashboard.approvals.executionUnknown", { count: formatCount(summary.approvals.unknown_outcome) })],
+                ]}
+              />
+            </Panel>
+          </div>
 
           <div className="dashboard-columns">
             <Panel title={t("dashboard.failures.title")}>
@@ -502,6 +532,29 @@ export default function DashboardPage() {
                   ))}
                 </div>
               )}
+              {(() => {
+                const totals = new Map<string, number>();
+                for (const category of failures?.categories ?? []) {
+                  for (const entry of category.top_failure_codes) {
+                    totals.set(entry.failure_code, (totals.get(entry.failure_code) ?? 0) + entry.count);
+                  }
+                }
+                const top = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+                if (top.length === 0) return null;
+                return (
+                  <div className="failure-codes">
+                    <p className="state-title">{t("dashboard.failureCodes.title")}</p>
+                    <ul className="failure-code-list">
+                      {top.map(([code, count]) => (
+                        <li key={code}>
+                          <code>{code}</code>
+                          <span>{formatCount(count)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
             </Panel>
 
             <Panel title={t("dashboard.cost.title")}>
@@ -534,56 +587,8 @@ export default function DashboardPage() {
                   ))}
                 </div>
               )}
-                {(() => {
-                  const totals = new Map<string, number>();
-                  for (const category of failures?.categories ?? []) {
-                    for (const entry of category.top_failure_codes) {
-                      totals.set(entry.failure_code, (totals.get(entry.failure_code) ?? 0) + entry.count);
-                    }
-                  }
-                  const top = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
-                  if (top.length === 0) return null;
-                  return (
-                    <div className="failure-codes">
-                      <p className="state-title">{t("dashboard.failureCodes.title")}</p>
-                      <ul className="failure-code-list">
-                        {top.map(([code, count]) => (
-                          <li key={code}>
-                            <code>{code}</code>
-                            <span>{formatCount(count)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  );
-                })()}
             </Panel>
           </div>
-
-          <Panel
-            title={t("dashboard.trend.title")}
-            actions={
-              <span className="state-hint">
-                {t(
-                  "common.utcBucket",
-                  {
-                    bucket:
-                      timeseries?.bucket === "hour"
-                        ? t("common.bucketHour")
-                        : timeseries?.bucket === "day"
-                          ? t("common.bucketDay")
-                          : (timeseries?.bucket ?? t("common.bucketDay")),
-                  },
-                )}
-              </span>
-            }
-          >
-            {!timeseries || timeseries.items.length === 0 ? (
-              <EmptyState title={t("dashboard.trend.empty")} />
-            ) : (
-              <TimeseriesChart items={timeseries.items} />
-            )}
-          </Panel>
 
           <div className="dashboard-columns">
             <Panel

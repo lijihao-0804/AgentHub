@@ -216,7 +216,7 @@ function RunHistory() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page operations-runs">
         <header className="page-header">
           <h1>{t("runs.title")}</h1>
         </header>
@@ -245,7 +245,7 @@ function RunHistory() {
   const attentionCount = runs.filter((run) => run.status === "NEEDS_ATTENTION").length;
 
   return (
-    <div className="page">
+    <div className="page operations-page operations-runs">
       <CatalogPageHeader
         title={t("runs.title")}
         actions={
@@ -341,18 +341,17 @@ function RunHistory() {
             </button>
           </div>
         )}
+        {runs.length > 0 && (
+          <CatalogToolbar
+            searchLabel={copy.searchLabel}
+            searchPlaceholder={copy.searchPlaceholder}
+            searchValue={search}
+            onSearchChange={setSearch}
+            resultLabel={copy.result(filteredRuns.length, runs.length)}
+            clearLabel={copy.clearSearch}
+          />
+        )}
       </section>
-
-      {runs.length > 0 && (
-        <CatalogToolbar
-          searchLabel={copy.searchLabel}
-          searchPlaceholder={copy.searchPlaceholder}
-          searchValue={search}
-          onSearchChange={setSearch}
-          resultLabel={copy.result(filteredRuns.length, runs.length)}
-          clearLabel={copy.clearSearch}
-        />
-      )}
 
       {error && (
         <ErrorState
@@ -376,10 +375,10 @@ function RunHistory() {
       )}
 
       {runs.length > 0 && (
-        <section className="panel" aria-label={t("runs.title")}>
+        <section className="panel operations-ledger" aria-label={t("runs.title")}>
           {filteredRuns.length === 0 ? (
             <CatalogEmptyNotice title={copy.noMatch} hint={nextCursor ? copy.noMatchMore : copy.noMatchHint} />
-          ) : <div className="data-table">
+          ) : <div className="data-table" tabIndex={0} role="region" aria-label={t("runs.title")}>
             <table>
               <thead>
                 <tr>

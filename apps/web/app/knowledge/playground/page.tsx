@@ -181,7 +181,7 @@ export default function RetrievalPlaygroundPage() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="knowledge">
         <header className="page-header">
           <h1>{t("playground.title")}</h1>
         </header>
@@ -191,7 +191,7 @@ export default function RetrievalPlaygroundPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="knowledge">
       <header className="page-header">
         <h1>{t("playground.title")}</h1>
       </header>

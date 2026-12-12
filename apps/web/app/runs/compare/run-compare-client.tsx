@@ -163,7 +163,7 @@ export default function RunCompareClient() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page operations-page">
         <header className="page-header">
           <h1>{t("runCompare.title")}</h1>
         </header>
@@ -249,7 +249,7 @@ export default function RunCompareClient() {
   );
 
   return (
-    <div className="page">
+    <div className="page operations-page">
       <Breadcrumbs items={[{ label: t("nav.runs"), href: "/runs" }, { label: t("runCompare.title") }]} />
       <header className="page-header">
         <h1>{t("runCompare.title")}</h1>

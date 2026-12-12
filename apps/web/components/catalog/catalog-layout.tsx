@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import Icon from "@/components/ui/icon";
 
@@ -49,11 +49,14 @@ export function CatalogToolbar({
   clearLabel: string;
   children?: ReactNode;
 }) {
+  const searchInput = useRef<HTMLInputElement>(null);
+
   return (
-    <div className="catalog-toolbar">
+    <div className="catalog-toolbar" role="search" aria-label={searchLabel}>
       <div className="catalog-search-control">
         <Icon name="search" size={17} />
         <input
+          ref={searchInput}
           type="search"
           value={searchValue}
           onChange={(event) => onSearchChange(event.target.value)}
@@ -65,7 +68,10 @@ export function CatalogToolbar({
           <button
             type="button"
             className="catalog-search-clear"
-            onClick={() => onSearchChange("")}
+            onClick={() => {
+              onSearchChange("");
+              searchInput.current?.focus();
+            }}
             aria-label={clearLabel}
           >
             ×

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { InlineError, Panel } from "@/components/ui/states";
-import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
+import SettingsLayout from "@/app/settings/settings-layout";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import AppearanceSettings from "@/components/layout/appearance-settings";
 import { ApiError, toApiError } from "@/lib/api/client";
@@ -111,87 +111,84 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="page settings-page">
-      <CatalogPageHeader
-        title={t("settings.title")}
-        actions={
-          <>
-            <Link className="button button-ghost" href="/settings/models">{t("settings.models.title")}</Link>
-            <Link className="button button-ghost" href="/settings/members">{t("settings.members.title")}</Link>
-          </>
-        }
-      />
+    <SettingsLayout active="/settings">
+      <div className="glass-settings-overview">
+        <AppearanceSettings />
 
-      <AppearanceSettings />
-
-      <Panel ariaLabel={t("settings.context")} title={t("settings.context")}>
-        {tenancyLoading && <p className="state-hint">{t("common.loading")}</p>}
-        <InlineError error={tenancyError} fallback={t("errors.loadWorkspaces")} />
-        <dl className="key-values">
-          <div className="key-value-row">
-            <dt>{t("settings.organization")}</dt>
-            <dd>{activeOrganization?.name ?? t("common.none")}</dd>
-          </div>
-          <div className="key-value-row">
-            <dt>{t("settings.workspace")}</dt>
-            <dd>{activeWorkspace ? <Link href="/dashboard">{activeWorkspace.name}</Link> : t("common.none")}</dd>
-          </div>
-          <div className="key-value-row">
-            <dt>{t("settings.workspaceId")}</dt>
-            <dd>{workspaceId ? <code>{workspaceId}</code> : t("common.none")}</dd>
-          </div>
-        </dl>
-      </Panel>
+        <Panel ariaLabel={t("settings.context")} title={t("settings.context")}>
+          {tenancyLoading && <p className="state-hint" role="status">{t("common.loading")}</p>}
+          <InlineError error={tenancyError} fallback={t("errors.loadWorkspaces")} />
+          <dl className="key-values">
+            <div className="key-value-row">
+              <dt>{t("settings.organization")}</dt>
+              <dd>{activeOrganization?.name ?? t("common.none")}</dd>
+            </div>
+            <div className="key-value-row">
+              <dt>{t("settings.workspace")}</dt>
+              <dd>{activeWorkspace ? <Link href="/dashboard">{activeWorkspace.name}</Link> : t("common.none")}</dd>
+            </div>
+            <div className="key-value-row">
+              <dt>{t("settings.workspaceId")}</dt>
+              <dd>{workspaceId ? <code>{workspaceId}</code> : t("common.none")}</dd>
+            </div>
+          </dl>
+        </Panel>
+      </div>
 
       <Panel ariaLabel={t("settings.tenancy")} title={t("settings.tenancy")}>
         {notice && <p className="inline-notice" role="status">{notice}</p>}
         <InlineError error={error} fallback={t("errors.requestFailed")} />
 
-        <form id="create-organization" className="eval-form" aria-label={t("settings.createOrganization")} onSubmit={submitOrganization} noValidate>
-          <label>
-            {t("settings.organizationName")}
-            <input name="organization" autoComplete="organization" value={orgName} onChange={(event) => setOrgName(event.target.value)} maxLength={200} />
-          </label>
-          <div className="form-actions">
-            <button type="submit" className="button button-primary" disabled={busy || !orgName.trim()}>
-              {t("settings.createOrganization")}
-            </button>
-          </div>
-        </form>
+        <div className="glass-settings-create">
+          <form id="create-organization" className="eval-form" aria-label={t("settings.createOrganization")} onSubmit={submitOrganization} aria-busy={busy} noValidate>
+            <h3>{t("settings.createOrganization")}</h3>
+            <label>
+              {t("settings.organizationName")}
+              <input name="organization" autoComplete="organization" value={orgName} onChange={(event) => setOrgName(event.target.value)} maxLength={200} />
+            </label>
+            <div className="form-actions">
+              <button type="submit" className="button button-primary" disabled={busy || !orgName.trim()}>
+                {t("settings.createOrganization")}
+              </button>
+            </div>
+          </form>
 
-        <form id="create-workspace" className="eval-form" aria-label={t("settings.createWorkspace")} onSubmit={submitWorkspace} noValidate>
-          <label>
-            {t("settings.organization")}
-            <Select
-              value={targetOrganizationId}
-              onChange={setTargetOrganizationId}
-              placeholder={t("settings.selectOrganization")}
-              options={organizations.map((organization) => ({ value: organization.id, label: organization.name }))}
-            />
-          </label>
-          <label>
-            {t("settings.workspaceName")}
-            <input
-              name="workspace"
-              value={workspaceName}
-              onChange={(event) => setWorkspaceName(event.target.value)}
-              maxLength={200}
-            />
-          </label>
-          {targetOrganization && !canCreateWorkspace && (
-            <p className="state-hint">{t("workspace.createPermission")}</p>
-          )}
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="button button-primary"
-              disabled={busy || !workspaceName.trim() || !canCreateWorkspace}
-            >
-              {t("settings.createWorkspace")}
-            </button>
-          </div>
-        </form>
+          <form id="create-workspace" className="eval-form" aria-label={t("settings.createWorkspace")} onSubmit={submitWorkspace} aria-busy={busy} noValidate>
+            <h3>{t("settings.createWorkspace")}</h3>
+            <label>
+              {t("settings.organization")}
+              <Select
+                ariaLabel={t("settings.organization")}
+                value={targetOrganizationId}
+                onChange={setTargetOrganizationId}
+                placeholder={t("settings.selectOrganization")}
+                options={organizations.map((organization) => ({ value: organization.id, label: organization.name }))}
+              />
+            </label>
+            <label>
+              {t("settings.workspaceName")}
+              <input
+                name="workspace"
+                value={workspaceName}
+                onChange={(event) => setWorkspaceName(event.target.value)}
+                maxLength={200}
+              />
+            </label>
+            {targetOrganization && !canCreateWorkspace && (
+              <p className="state-hint">{t("workspace.createPermission")}</p>
+            )}
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={busy || !workspaceName.trim() || !canCreateWorkspace}
+              >
+                {t("settings.createWorkspace")}
+              </button>
+            </div>
+          </form>
+        </div>
       </Panel>
-    </div>
+    </SettingsLayout>
   );
 }

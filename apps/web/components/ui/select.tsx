@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 export type SelectOption = { value: string; label: ReactNode; disabled?: boolean };
 
@@ -38,6 +38,8 @@ export default function Select({
   const rootRef = useRef<HTMLDivElement>(null);
   const controlRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const controlId = useId();
+  const listboxId = `${controlId}-listbox`;
 
   const openMenu = useCallback(() => {
     if (disabled) return;
@@ -131,10 +133,15 @@ export default function Select({
       <button
         ref={controlRef}
         type="button"
+        id={controlId}
         className="select-control"
         role="combobox"
         aria-expanded={open}
         aria-haspopup="listbox"
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={
+          open && options[activeIndex] ? `${listboxId}-option-${activeIndex}` : undefined
+        }
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openMenu())}
@@ -146,10 +153,18 @@ export default function Select({
         </span>
       </button>
       {open && (
-        <ul className="select-menu" role="listbox" ref={listRef} tabIndex={-1}>
+        <ul
+          className="select-menu"
+          id={listboxId}
+          role="listbox"
+          aria-labelledby={controlId}
+          ref={listRef}
+          tabIndex={-1}
+        >
           {options.map((option, index) => (
             <li
               key={option.value}
+              id={`${listboxId}-option-${index}`}
               role="option"
               aria-selected={option.value === value}
               aria-disabled={option.disabled || undefined}

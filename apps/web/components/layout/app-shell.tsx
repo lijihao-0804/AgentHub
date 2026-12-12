@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { LocaleProvider, useI18n } from "@/i18n/provider";
 import type { MessageKey } from "@/i18n/messages";
@@ -292,6 +292,29 @@ function SidebarContent({ onNavigate }: { onNavigate: () => void }) {
   const { t, formatNumber } = useI18n();
   const counts = useNavCounts();
   const pathname = usePathname() ?? "";
+  const navRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const activeLink = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!nav || !activeLink) {
+      nav?.removeAttribute("data-lens");
+      return;
+    }
+
+    const trackActiveLink = () => {
+      const row = activeLink.getBoundingClientRect();
+      const track = nav.getBoundingClientRect();
+      nav.style.setProperty("--nav-lens-top", `${row.top - track.top}px`);
+      nav.style.setProperty("--nav-lens-height", `${row.height}px`);
+      nav.dataset.lens = "ready";
+    };
+    trackActiveLink();
+    const resize = new ResizeObserver(trackActiveLink);
+    resize.observe(nav);
+    resize.observe(activeLink);
+    return () => resize.disconnect();
+  }, [pathname]);
 
   return (
     <>
@@ -312,7 +335,8 @@ function SidebarContent({ onNavigate }: { onNavigate: () => void }) {
         </button>
       </div>
 
-      <nav className="sidebar-nav" aria-label={t("shell.primaryNav")}>
+      <nav className="sidebar-nav" aria-label={t("shell.primaryNav")} ref={navRef}>
+        <div className="sidebar-selection-lens" aria-hidden="true" />
         {NAV_GROUPS.map((group) => (
           <section className="nav-group" key={group.headingKey}>
             <h2 className={group.headingKey === "nav.configureGroup" || group.headingKey === "nav.workspaceGroup" ? "sr-only" : "nav-group-heading"}>{t(group.headingKey)}</h2>

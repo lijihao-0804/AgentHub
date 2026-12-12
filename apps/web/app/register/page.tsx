@@ -66,8 +66,10 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthLayout>
-      <h1 id="auth-form-title">{t("auth.registerTitle")}</h1>
+    <AuthLayout
+      title={t("auth.registerTitle")}
+      alternate={<>{t("auth.haveAccount")} <Link href="/login">{t("auth.login")}</Link></>}
+    >
       <form onSubmit={handleSubmit} noValidate aria-busy={submitting}>
         <label>
           {t("auth.email")}
@@ -84,15 +86,16 @@ export default function RegisterPage() {
             aria-describedby={invalid ? "auth-validation" : undefined}
           />
         </label>
-        <label>
-          {t("auth.password")}
+        <div className="glass-auth-field">
+          <label htmlFor="auth-password">{t("auth.password")}</label>
           <span className="password-field">
             <input
               type={showPassword ? "text" : "password"}
               name="password"
+              id="auth-password"
               required
               aria-invalid={invalid ? true : undefined}
-              aria-describedby={invalid ? "auth-validation" : undefined}
+              aria-describedby={invalid ? "auth-password-hint auth-validation" : "auth-password-hint"}
               maxLength={128}
               autoComplete="new-password"
               value={password}
@@ -108,8 +111,8 @@ export default function RegisterPage() {
               {showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
             </button>
           </span>
-          <span className="state-hint">{t("auth.passwordHint")}</span>
-        </label>
+          <span className="state-hint" id="auth-password-hint">{t("auth.passwordHint")}</span>
+        </div>
         <label>
           {t("auth.confirmPassword")}
           <input
@@ -134,9 +137,6 @@ export default function RegisterPage() {
           {submitting ? t("common.loading") : t("auth.createAccount")}
         </button>
       </form>
-      <p className="auth-alt">
-        {t("auth.haveAccount")} <Link href="/login">{t("auth.login")}</Link>
-      </p>
     </AuthLayout>
   );
 }

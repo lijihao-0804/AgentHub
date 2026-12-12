@@ -419,7 +419,7 @@ function WikiWorkbenchContent() {
 
   if (!connected) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="knowledge">
         <header className="page-header">
           <h1>{copy.title}</h1>
         </header>
@@ -430,7 +430,7 @@ function WikiWorkbenchContent() {
 
   if (tokenTransition || permissions === null) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="knowledge">
         <header className="page-header">
           <h1>{copy.title}</h1>
         </header>
@@ -443,7 +443,7 @@ function WikiWorkbenchContent() {
 
   if (!canRead) {
     return (
-      <div className="page">
+      <div className="page glass-build" data-build-area="knowledge">
         <header className="page-header">
           <h1>{copy.title}</h1>
           <p className="page-lead">
@@ -480,7 +480,7 @@ function WikiWorkbenchContent() {
   ];
 
   return (
-    <div className="page">
+    <div className="page glass-build" data-build-area="knowledge">
       <CatalogPageHeader
         title={copy.title}
         actions={

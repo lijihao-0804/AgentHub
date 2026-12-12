@@ -310,6 +310,7 @@ async function testRunHistoryFilters() {
 
 function testLabeledSelect() {
   const ui = harness();
+  ui.mocks.react.useId = () => 'test-select';
   const Select = load('components/ui/select.tsx', ui.mocks).default;
   let value = 'one', focused = false;
   const options = [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }];
@@ -317,7 +318,12 @@ function testLabeledSelect() {
   const trigger = elements(render(), node => node.props.role === 'combobox')[0];
   trigger.props.ref.current = { focus: () => { focused = true; } };
   trigger.props.onClick();
-  const option = elements(render(), node => node.props.role === 'option')[1];
+  const opened = render();
+  const activeTrigger = elements(opened, node => node.props.role === 'combobox')[0];
+  const listbox = elements(opened, node => node.props.role === 'listbox')[0];
+  const [activeOption, option] = elements(opened, node => node.props.role === 'option');
+  assert.equal(activeTrigger.props['aria-controls'], listbox.props.id);
+  assert.equal(activeTrigger.props['aria-activedescendant'], activeOption.props.id);
   let forwardedToLabel = true;
   option.props.onClick({ preventDefault() { forwardedToLabel = false; } });
   assert.equal(forwardedToLabel, false, 'a label must not reactivate the trigger after a pointer selection');
