@@ -1,5 +1,6 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -194,14 +195,6 @@ function modeFromValue(value: string): WikiBindingDraftMode {
   return "NONE";
 }
 
-function shortHash(value: string): string {
-  return value.length > 16 ? `${value.slice(0, 16)}…` : value;
-}
-
-function shortIdentifier(value: string): string {
-  return value.length > 20 ? `${value.slice(0, 12)}…${value.slice(-6)}` : value;
-}
-
 function issueCopy(copy: Copy, issue: WikiBindingValidationIssue): string {
   return issue.code === "KNOWLEDGE_BASE_REQUIRED"
     ? copy.kbRequired
@@ -371,11 +364,10 @@ export default function WikiBindingEditor({
   }));
   const publicationSelectOptions = publicationOptions.map((option) => ({
     value: option.id,
-    label: `${shortIdentifier(option.id)} · ${
-      option.contentHash ? option.contentHash.slice(0, 12) : copy.hashUnavailable
-    }${
-      option.preservedFromCurrentBinding ? ` · ${copy.currentOptionSuffix}` : ""
-    }`,
+    label: [
+      option.publishedAt ? formatDateTime(option.publishedAt) : copy.publishedVersion,
+      option.preservedFromCurrentBinding ? copy.currentOptionSuffix : null,
+    ].filter(Boolean).join(" · "),
   }));
 
   return (
@@ -473,30 +465,7 @@ export default function WikiBindingEditor({
             <p className="inline-notice">{copy.preservedVersion}</p>
           )}
           {selectedPublication && (
-            <dl className="key-values">
-              <div className="key-value-row">
-                <dt>{copy.publishedVersion}</dt>
-                <dd>
-                  <code>{selectedPublication.id}</code>
-                </dd>
-              </div>
-              <div className="key-value-row">
-                <dt>{copy.publishedHash}</dt>
-                <dd>
-                  <code className="hash-value">
-                    {selectedPublication.contentHash || "—"}
-                  </code>
-                </dd>
-              </div>
-              <div className="key-value-row">
-                <dt>{copy.publishedAt}</dt>
-                <dd>
-                  {selectedPublication.publishedAt
-                    ? formatDateTime(selectedPublication.publishedAt)
-                    : "—"}
-                </dd>
-              </div>
-            </dl>
+            <TechnicalDetails value={{ publication_id: selectedPublication.id, content_hash: selectedPublication.contentHash }} />
           )}
         </>
       )}
@@ -523,29 +492,14 @@ export default function WikiBindingEditor({
             </div>
             <div className="key-value-row">
               <dt>{copy.knowledgeBase}</dt>
-              <dd>
-                <code>{currentBinding.knowledge_base_id}</code>
-              </dd>
+              <dd>{bases.find((base) => base.id === currentBinding.knowledge_base_id)?.name ?? t("common.unknown")}</dd>
             </div>
-            {currentBinding.wiki_publication_id && (
-              <>
-                <div className="key-value-row">
-                  <dt>{copy.frozenPublication}</dt>
-                  <dd>
-                    <code>{currentBinding.wiki_publication_id}</code>
-                  </dd>
-                </div>
-                <div className="key-value-row">
-                  <dt>{copy.frozenHash}</dt>
-                  <dd>
-                    <code className="hash-value">
-                      {currentBinding.publication_hash ?? "—"}
-                    </code>
-                  </dd>
-                </div>
-              </>
-            )}
           </dl>
+          <TechnicalDetails value={{
+            knowledge_base_id: currentBinding.knowledge_base_id,
+            publication_id: currentBinding.wiki_publication_id,
+            publication_hash: currentBinding.publication_hash,
+          }} />
         </div>
       )}
       {binding.loaded && binding.data === null && (
@@ -579,36 +533,23 @@ export default function WikiBindingEditor({
       <h4>{copy.frozenTitle}</h4>
       <p className="state-hint">{copy.frozenHint}</p>
       {frozen ? (
-        <dl className="key-values">
-          <div className="key-value-row">
-            <dt>{copy.frozenVersion}</dt>
-            <dd>v{frozen.version.version_number}</dd>
-          </div>
-          <div className="key-value-row">
-            <dt>{copy.frozenMode}</dt>
-            <dd>{frozen.binding.binding_mode}</dd>
-          </div>
-          <div className="key-value-row">
-            <dt>{copy.frozenKnowledgeBase}</dt>
-            <dd>
-              <code>{frozen.binding.knowledge_base_id}</code>
-            </dd>
-          </div>
-          <div className="key-value-row">
-            <dt>{copy.frozenPublication}</dt>
-            <dd>
-              <code>{frozen.binding.wiki_publication_id}</code>
-            </dd>
-          </div>
-          <div className="key-value-row">
-            <dt>{copy.frozenHash}</dt>
-            <dd>
-              <code className="hash-value">
-                {shortHash(frozen.binding.publication_hash)}
-              </code>
-            </dd>
-          </div>
-        </dl>
+        <div>
+          <dl className="key-values">
+            <div className="key-value-row">
+              <dt>{copy.frozenVersion}</dt>
+              <dd>v{frozen.version.version_number}</dd>
+            </div>
+            <div className="key-value-row">
+              <dt>{copy.frozenMode}</dt>
+              <dd>{frozen.binding.binding_mode === "LATEST" ? copy.currentLatest : copy.currentPinned}</dd>
+            </div>
+          </dl>
+          <TechnicalDetails value={{
+            knowledge_base_id: frozen.binding.knowledge_base_id,
+            publication_id: frozen.binding.wiki_publication_id,
+            publication_hash: frozen.binding.publication_hash,
+          }} />
+        </div>
       ) : (
         <p className="state-hint">{copy.noFrozen}</p>
       )}

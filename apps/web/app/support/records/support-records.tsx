@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import { useFrontendSession } from "@/components/providers/session-provider";
+import TechnicalDetails from "@/components/ui/technical-details";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { useWorkspaceData, useWorkspaceMutation, type WorkspaceQuery } from "@/hooks/use-workspace-data";
@@ -83,7 +84,8 @@ function CustomerTickets({ customerId, name, customerRef }: { customerId: string
   );
   return (
     <Panel title={t("support.records.tickets")} actions={<button className="button button-ghost" type="button" disabled={page.loading} onClick={page.reload}>{t("common.refresh")}</button>}>
-      <p className="records-customer"><strong>{name}</strong> <code>{customerRef}</code></p>
+      <p className="records-customer"><strong>{name}</strong></p>
+      <TechnicalDetails value={{ customer_ref: customerRef }} />
       <QueryState query={page} />
       {page.loaded && page.data && !page.loading && (
         <>
@@ -157,7 +159,7 @@ function CustomerDirectory({ canManage }: { canManage: boolean }) {
                 {page.data.items.map((customer) => (
                   <li key={customer.id}><button type="button" aria-pressed={selected?.id === customer.id}
                     onClick={() => { setSelected(customer); setSavedRef(""); }}>
-                    <span><strong>{customer.name}</strong><code>{customer.customer_ref}</code></span>
+                    <strong>{customer.name}</strong>
                     {customer.email && <small>{customer.email}</small>}
                   </button></li>
                 ))}
@@ -224,10 +226,11 @@ function TicketView({ ticketId, canManage }: { ticketId: string; canManage: bool
             <button type="button" className="button button-ghost" disabled={mutation.pending} onClick={reload}>{t("common.refresh")}</button>
           }>
             <dl className="artifact-facts">
-              <div><dt>{t("support.records.name")}</dt><dd>{ticket.customer_name} · {ticket.customer_ref}</dd></div>
+              <div><dt>{t("support.records.name")}</dt><dd>{ticket.customer_name}</dd></div>
               <div><dt>{t("support.records.status")}</dt><dd><TicketBadge status={ticket.status} /></dd></div>
               <div><dt>{t("common.created")}</dt><dd>{formatDateTime(ticket.created_at)}</dd></div>
             </dl>
+            <TechnicalDetails value={{ customer_ref: ticket.customer_ref }} />
             {savedVersion === ticket.version && <p className="inline-notice" role="status">{t("support.records.statusSaved")}</p>}
             {canManage && <TicketChangeForm key={ticket.version} ticket={ticket} pending={mutation.pending} onSave={save} />}
           </Panel>

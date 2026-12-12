@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import HashValue from "@/components/evaluation/hash-value";
+import TechnicalDetails from "@/components/ui/technical-details";
 import StatusBadge from "@/components/ui/status-badge";
 import Breadcrumbs from "@/components/layout/breadcrumbs";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
@@ -37,7 +37,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
 }
 
 function RunDetailSession({ runId }: { runId: string }) {
-  const { t, statusLabel, purposeLabel, formatDateTime, formatNumber, locale } = useI18n();
+  const { t, statusLabel, purposeLabel, formatDateTime, formatNumber, locale, errorText } = useI18n();
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canRun = permissions?.includes("evaluation_run") === true;
   const canManage = permissions?.includes("evaluation_manage") === true;
@@ -203,7 +203,7 @@ function RunDetailSession({ runId }: { runId: string }) {
       <div className="page operations-page evaluation-data-page">
         <header className="page-header">
           <h1>
-            {t("evaluation.run.title")} <code>{runId.slice(0, 8)}…</code>
+            {t("evaluation.run.title")}
           </h1>
         </header>
         <SessionRequired contextKey="session.context.evaluations" />
@@ -226,12 +226,12 @@ function RunDetailSession({ runId }: { runId: string }) {
               ? `/evaluations/experiments/${encodeURIComponent(run.experiment_id)}`
               : "/evaluations/experiments",
           },
-          { label: `${runId.slice(0, 8)}…` },
+          { label: t("evaluation.run.title") },
         ]}
       />
       <header className="page-header">
         <h1>
-          {t("evaluation.run.title")} <code title={runId}>{runId.slice(0, 8)}…</code>{" "}
+          {t("evaluation.run.title")}{" "}
           {run && <StatusBadge status={run.status} />}
         </h1>
       </header>
@@ -266,18 +266,6 @@ function RunDetailSession({ runId }: { runId: string }) {
                   <dd>{run.repetitions}</dd>
                 </div>
                 <div>
-                  <dt>{t("evaluation.run.facts.gitCommit")}</dt>
-                  <dd><code>{run.git_commit.slice(0, 12)}</code></dd>
-                </div>
-                <div>
-                  <dt>{t("evaluation.run.facts.datasetHash")}</dt>
-                  <dd><HashValue value={run.dataset_hash} label={t("evaluation.run.facts.datasetHash")} /></dd>
-                </div>
-                <div>
-                  <dt>{t("evaluation.run.facts.specHash")}</dt>
-                  <dd><HashValue value={run.experiment_spec_hash} label={t("evaluation.run.facts.specHash")} /></dd>
-                </div>
-                <div>
                   <dt>{t("evaluation.run.facts.holdoutExposure")}</dt>
                   <dd>{run.holdout_exposure_index ?? "—"}</dd>
                 </div>
@@ -289,12 +277,19 @@ function RunDetailSession({ runId }: { runId: string }) {
                   <dt>{t("evaluation.run.facts.completed")}</dt>
                   <dd>{run.completed_at ? formatDateTime(run.completed_at) : "—"}</dd>
                 </div>
-                <div>
-                  <dt>{t("evaluation.run.facts.failure")}</dt>
-                  <dd>{run.failure_code ?? "—"}</dd>
-                </div>
               </dl>
-              {run.safe_failure_message && <p className="state-hint">{run.safe_failure_message}</p>}
+              {(run.safe_failure_message || run.failure_code) && (
+                <p className="state-hint">
+                  {run.safe_failure_message || errorText(run.failure_code ?? "", t("errors.requestFailed"))}
+                </p>
+              )}
+              <TechnicalDetails value={{
+                run_id: run.id,
+                git_commit: run.git_commit,
+                dataset_hash: run.dataset_hash,
+                experiment_spec_hash: run.experiment_spec_hash,
+                ...(run.failure_code ? { failure_code: run.failure_code } : {}),
+              }} />
               {run.failure_code === "INTERACTIVE_COST_RESERVATION_UNAVAILABLE" && (
                 <p className="inline-notice" role="status">
                   {locale === "zh-CN" ? "本次请求未能预留预算。请核对计费合同、模型配置和案例剩余额度。" : "This run could not reserve its budget. Check the billing contract, model configuration and available case balance."}

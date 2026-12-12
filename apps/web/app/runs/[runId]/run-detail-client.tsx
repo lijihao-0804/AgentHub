@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import StatusBadge from "@/components/ui/status-badge";
 import { statusTone, type StatusTone } from "@/components/ui/badge-tones";
 import Breadcrumbs from "@/components/layout/breadcrumbs";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
+import { toolLabel } from "@/components/approvals/tool-label";
 import TechnicalDetails from "@/components/ui/technical-details";
 import AddRunToDatasetPanel from "@/components/evaluation/add-run-to-dataset-panel";
 import FeedbackPanel from "@/components/feedback/feedback-panel";
@@ -44,10 +45,6 @@ function threadPath(kind: string | null | undefined, threadId: string): string |
 function timelineTone(entry: RunTimelineEntry): StatusTone {
   if (entry.status === "UNKNOWN_OUTCOME") return "attention";
   return statusTone(entry.status);
-}
-
-function shortId(value: string): string {
-  return `${value.slice(0, 8)}…`;
 }
 
 type RunView = { detail: RunDetail; timeline: RunTimelineEntry[] };
@@ -131,6 +128,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
     t,
     locale,
     statusLabel,
+    errorText,
     failureCategoryLabel,
     timelineKindLabel,
     formatDateTime,
@@ -180,30 +178,6 @@ export default function RunDetailClient({ runId }: { runId: string }) {
     return () => window.clearInterval(interval);
   }, [connected, runActive, reloadView]);
 
-  // Copy feedback state; the timer is cleaned up so it cannot fire after
-  // the component is gone.
-  const [copiedId, setCopiedId] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    },
-    [],
-  );
-  const copyRunId = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(runId);
-      setCopiedId(true);
-      copyTimerRef.current = window.setTimeout(() => setCopiedId(false), 1500);
-    } catch {
-      // Clipboard unavailable (permissions/insecure context): say so instead
-      // of failing silently — the user pressed a button and nothing happened.
-      setCopyFailed(true);
-      copyTimerRef.current = window.setTimeout(() => setCopyFailed(false), 1500);
-    }
-  }, [runId]);
-
   // A replay belongs to the workspace session that created it; switching
   // workspaces or runs must not leave a stale replay pointer on screen.
   useEffect(() => {
@@ -246,7 +220,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
       <div className="page operations-page">
         <header className="page-header">
           <h1>
-            {t("run.title")} <code title={runId}>{shortId(runId)}</code>
+            {t("run.title")}
           </h1>
         </header>
         <SessionRequired contextKey="session.context.run" />
@@ -269,7 +243,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
       }
       case "APPROVAL_WAIT": {
         const tool = typeof meta.tool_identity === "string" ? meta.tool_identity : null;
-        return tool ? t("timeline.subtitle.waitingFor", { tool }) : t("timeline.subtitle.waitingGeneric");
+        return tool ? t("timeline.subtitle.waitingFor", { tool: toolLabel(tool) }) : t("timeline.subtitle.waitingGeneric");
       }
       case "TOOL":
       case "RETRIEVAL": {
@@ -277,12 +251,10 @@ export default function RunDetailClient({ runId }: { runId: string }) {
           ? meta.tool_identities.filter((v): v is string => typeof v === "string")
           : [];
         const single = typeof meta.tool_identity === "string" ? meta.tool_identity : identities[0];
-        return single ?? null;
+        return single ? toolLabel(single) : null;
       }
-      case "RUN_STARTED": {
-        const versionId = typeof meta.agent_version_id === "string" ? meta.agent_version_id : null;
-        return versionId ? t("timeline.subtitle.agentVersion", { id: shortId(versionId) }) : null;
-      }
+      case "RUN_STARTED":
+        return run ? t("run.agentVersionEyebrow", { version: run.agent_version_number }) : null;
       case "PREPARE": {
         const history = threadContext(entry);
         if (!history || history.turns_included === null) return t("timeline.subtitle.historyNone");
@@ -295,8 +267,6 @@ export default function RunDetailClient({ runId }: { runId: string }) {
         const dropped = numberOrNull(meta.dropped_exchange_count) ?? 0;
         return dropped > 0 ? t("timeline.subtitle.contextTrimmed", { count: String(dropped) }) : null;
       }
-      case "FAILURE":
-        return entry.failure_code ? t("timeline.subtitle.failureCode", { code: entry.failure_code }) : null;
       default:
         return null;
     }
@@ -306,18 +276,22 @@ export default function RunDetailClient({ runId }: { runId: string }) {
     const meta = entry.metadata;
     const safeMessage = typeof meta.safe_failure_message === "string" ? meta.safe_failure_message : null;
     if (safeMessage) return safeMessage;
-    if (entry.failure_code && entry.failure_category) {
-      return `${failureCategoryLabel(entry.failure_category)}: ${entry.failure_code}`;
-    }
-    return null;
+    return entry.failure_code
+      ? failureText(entry.failure_code, entry.failure_category, entry.status)
+      : null;
+  }
+
+  function failureText(code: string, category: string | null, status: string): string {
+    const label = category ? failureCategoryLabel(category) : null;
+    return errorText(code, label && label !== category ? label : statusLabel(status));
   }
 
   return (
     <div className="page operations-page run-detail-page">
-      <Breadcrumbs items={[{ label: t("nav.runs"), href: "/runs" }, { label: shortId(runId) }]} />
+      <Breadcrumbs items={[{ label: t("nav.runs"), href: "/runs" }, { label: t("run.title") }]} />
       <header className="page-header">
         <h1>
-          {t("run.title")} <code title={runId}>{shortId(runId)}</code>
+          {t("run.title")}
         </h1>
       </header>
 
@@ -340,10 +314,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
               <div className="run-overview-heading">
                 <p className="eyebrow">{t("run.agentVersionEyebrow", { version: run.agent_version_number })}</p>
                 <h2 className="run-overview-status"><StatusBadge status={run.status} /></h2>
-                <p className="run-overview-id">
-                  <span>{t("common.id")}</span>
-                  <code title={runId}>{run.id}</code>
-                </p>
+                <time className="state-hint" dateTime={run.started_at}>{formatDateTime(run.started_at)}</time>
               </div>
               <div className="approval-actions">
                 {run.thread_id && threadPath(run.thread_kind, run.thread_id) && (
@@ -356,9 +327,6 @@ export default function RunDetailClient({ runId }: { runId: string }) {
                     {t("run.openTrace")}
                   </a>
                 ) : null}
-                <button className="button button-ghost" type="button" onClick={() => void copyRunId()}>
-                  {copiedId ? t("common.copied") : copyFailed ? t("run.copyFailed") : t("run.copyId")}
-                </button>
                 {run.status === "WAITING_APPROVAL" && (
                   <Link className="button button-ghost" href="/approvals">
                     {t("run.openApprovals")}
@@ -427,13 +395,8 @@ export default function RunDetailClient({ runId }: { runId: string }) {
                 <p>
                   <strong>{t("run.replay.created")}</strong>
                 </p>
-                <p className="state-hint">
-                  {t("run.replay.original")}: <code title={runId}>{shortId(runId)}</code>
-                </p>
-                <p className="state-hint">
-                  {t("run.replay.replay")}: <code title={replay.id}>{shortId(replay.id)}</code>{" "}
-                  <StatusBadge status={replay.status} />
-                </p>
+                <StatusBadge status={replay.status} />
+                <TechnicalDetails value={{ original_run_id: runId, replay_run_id: replay.id }} />
                 {replay.status === "WAITING_APPROVAL" && (
                   <p className="state-hint">{t("run.replay.waitingApproval")}</p>
                 )}
@@ -499,10 +462,12 @@ export default function RunDetailClient({ runId }: { runId: string }) {
               <div className="run-data-point run-data-point-failure">
                 <dt>{t("run.facts.failure")}</dt>
                 <dd>
-                  {run.failure_code ? <code title={run.failure_code}>{run.failure_code}</code> : <strong>—</strong>}
+                  {run.failure_code ? failureText(run.failure_code, run.failure_category, run.status) : "—"}
                 </dd>
               </div>
             </dl>
+            <TechnicalDetails summary={t("run.copyId")} value={run.id} />
+            {run.failure_code && <TechnicalDetails value={{ failure_code: run.failure_code }} />}
             {/* Zero counts carry no information: only approval states that
                 actually happened get a chip, and an untouched run shows none. */}
             {run.approval_summary.pending +
@@ -706,9 +671,12 @@ export default function RunDetailClient({ runId }: { runId: string }) {
                                 </p>
                               )}
                               <p className="timeline-meta timeline-timestamp">{formatDateTime(entry.occurred_at)}</p>
-                              {Object.keys(entry.metadata ?? {}).length > 0 && (
+                              {(Object.keys(entry.metadata ?? {}).length > 0 || entry.failure_code) && (
                                 <div className="timeline-technical">
-                                  <TechnicalDetails summary={t("run.technicalMetadata")} value={entry.metadata} />
+                                  <TechnicalDetails summary={t("run.technicalMetadata")} value={{
+                                    ...entry.metadata,
+                                    ...(entry.failure_code ? { failure_code: entry.failure_code } : {}),
+                                  }} />
                                 </div>
                               )}
                             </div>

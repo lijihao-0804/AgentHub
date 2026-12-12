@@ -12,8 +12,6 @@ import { errorHintKey, type ApiError, type AuthInput } from "@/lib/api/client";
 import { getAgentVersion, listAgentVersions, type AgentVersion } from "@/lib/api/agents";
 import {
   diffResolvedSpecs,
-  formatScalar,
-  isComplexValue,
   type ChangeType,
   type DiffEntry,
   type DiffGroupKey,
@@ -156,20 +154,7 @@ export default function VersionCompareClient({ agentId }: { agentId: string }) {
     );
   }
 
-  function valueBlock(label: string, value: unknown, present: boolean): ReactNode {
-    if (!present) return <span className="muted">{t("agents.versionDiff.absent")}</span>;
-    if (isComplexValue(value)) return <TechnicalDetails summary={label} value={value} />;
-    return <code className="mono-area">{formatScalar(value)}</code>;
-  }
-
   function renderEntry(entry: DiffEntry): ReactNode {
-    const hasBefore = entry.changeType !== "ADDED";
-    const hasAfter = entry.changeType !== "REMOVED";
-    const beforeLabel = t("agents.versionDiff.before");
-    const afterLabel = t("agents.versionDiff.after");
-    // Two short scalars read better as `8 → 12` than as two blocks.
-    const inline =
-      entry.changeType === "CHANGED" && !isComplexValue(entry.before) && !isComplexValue(entry.after);
 
     return (
       <article className="diff-entry" key={entry.path}>
@@ -181,24 +166,10 @@ export default function VersionCompareClient({ agentId }: { agentId: string }) {
             tone={entry.changeType === "UNCHANGED" ? "neutral" : "info"}
           />
         </div>
-        {inline ? (
-          <p className="diff-inline">
-            <code className="mono-area">{formatScalar(entry.before)}</code>
-            <span aria-hidden="true">→</span>
-            <code className="mono-area">{formatScalar(entry.after)}</code>
-          </p>
-        ) : (
-          <div className="approval-split">
-            <div className="approval-state-block">
-              <span className="approval-state-label">{beforeLabel}</span>
-              {valueBlock(beforeLabel, entry.before, hasBefore)}
-            </div>
-            <div className="approval-state-block">
-              <span className="approval-state-label">{afterLabel}</span>
-              {valueBlock(afterLabel, entry.after, hasAfter)}
-            </div>
-          </div>
-        )}
+        <TechnicalDetails value={{
+          ...(entry.changeType !== "ADDED" && { before: entry.before }),
+          ...(entry.changeType !== "REMOVED" && { after: entry.after }),
+        }} />
       </article>
     );
   }
@@ -238,7 +209,7 @@ export default function VersionCompareClient({ agentId }: { agentId: string }) {
                   placeholder={t("agents.versionDiff.selectPlaceholder")}
                   options={versionList.map((version) => ({
                     value: version.id,
-                    label: `v${version.version_number} · ${formatDateTime(version.created_at)} · ${version.resolved_spec_hash.slice(0, 8)}`,
+                    label: `v${version.version_number} · ${formatDateTime(version.created_at)}`,
                   }))}
                 />
               </label>
@@ -250,7 +221,7 @@ export default function VersionCompareClient({ agentId }: { agentId: string }) {
                   placeholder={t("agents.versionDiff.selectPlaceholder")}
                   options={versionList.map((version) => ({
                     value: version.id,
-                    label: `v${version.version_number} · ${formatDateTime(version.created_at)} · ${version.resolved_spec_hash.slice(0, 8)}`,
+                    label: `v${version.version_number} · ${formatDateTime(version.created_at)}`,
                   }))}
                 />
               </label>
@@ -312,16 +283,12 @@ export default function VersionCompareClient({ agentId }: { agentId: string }) {
               <div className="approval-state-block">
                 <span className="approval-state-label">{t("agents.versionDiff.left")}</span>
                 <span>v{leftVersion.version_number}</span>
-                <span className="approval-state-meta">
-                  <code className="hash-value">{leftVersion.resolved_spec_hash}</code>
-                </span>
+                <TechnicalDetails value={{ resolved_spec_hash: leftVersion.resolved_spec_hash }} />
               </div>
               <div className="approval-state-block">
                 <span className="approval-state-label">{t("agents.versionDiff.right")}</span>
                 <span>v{rightVersion.version_number}</span>
-                <span className="approval-state-meta">
-                  <code className="hash-value">{rightVersion.resolved_spec_hash}</code>
-                </span>
+                <TechnicalDetails value={{ resolved_spec_hash: rightVersion.resolved_spec_hash }} />
               </div>
             </div>
             <label className="checkbox-label compare-toggle">

@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import StatusBadge from "@/components/ui/status-badge";
+import TechnicalDetails from "@/components/ui/technical-details";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import type { WorkspaceQuery } from "@/hooks/use-workspace-data";
 import { errorHintKey } from "@/lib/api/client";
@@ -59,19 +60,21 @@ export default function ActivityPane({
                 {turn.status && <StatusBadge status={turn.status} />}
                 <span>{formatDateTime(turn.created_at)}</span>
                 {turn.agent_run_id ? (
-                  <Link href={`/runs/${encodeURIComponent(turn.agent_run_id)}`} title={turn.agent_run_id}>
+                  <Link href={`/runs/${encodeURIComponent(turn.agent_run_id)}`}>
                     {t("appThread.conversation.viewRun")}
                   </Link>
                 ) : (
                   <span>{t("appThread.conversation.noRun")}</span>
                 )}
                 {agentId && turn.agent_version_id && (
-                  <Link href={`/agents/${agentId}/versions/${turn.agent_version_id}`}
-                    title={turn.agent_version_id}>
-                    {t("agents.version")} {turn.agent_version_id.slice(0, 8)}
+                  <Link href={`/agents/${agentId}/versions/${turn.agent_version_id}`}>
+                    {t("agents.version")}
                   </Link>
                 )}
               </span>
+              {(turn.agent_run_id || turn.agent_version_id) && (
+                <TechnicalDetails value={{ run_id: turn.agent_run_id, agent_version_id: turn.agent_version_id }} />
+              )}
             </li>
           ))}
         </ul>

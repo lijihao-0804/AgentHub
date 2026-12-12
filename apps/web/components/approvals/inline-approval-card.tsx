@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { InlineError } from "@/components/ui/states";
+import { toolLabel } from "@/components/approvals/tool-label";
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 import {
   decideApproval,
@@ -118,14 +120,20 @@ export default function InlineApprovalCard({
           const busy = submittingId === item.id;
           return (
             <div key={item.id} className="inline-approval-item">
-              <p className="state-hint">
-                <strong>
-                  <code>{item.tool_identity}</code>
-                </strong>{" "}
-                {Object.keys(item.canonical_arguments || {}).length > 0 && (
-                  <code>{JSON.stringify(item.canonical_arguments)}</code>
-                )}
+              <p className="state-hint" style={{ overflowWrap: "anywhere" }}>
+                <strong>{toolLabel(item.tool_identity)}</strong>
               </p>
+              <TechnicalDetails
+                summary={Object.keys(item.canonical_arguments ?? {}).length > 0
+                  ? t("approvals.card.technicalArguments")
+                  : undefined}
+                value={{
+                  tool_identity: item.tool_identity,
+                  arguments: Object.keys(item.canonical_arguments ?? {}).length > 0
+                    ? item.canonical_arguments
+                    : undefined,
+                }}
+              />
               <div className="approval-actions">
                 <button
                   type="button"

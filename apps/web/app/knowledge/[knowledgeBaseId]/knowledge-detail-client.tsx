@@ -1,5 +1,6 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
@@ -7,7 +8,6 @@ import { handleTabListKeyDown } from "@/components/ui/tab-keyboard";
 import Breadcrumbs from "@/components/layout/breadcrumbs";
 import SnapshotPreview from "@/components/knowledge/snapshot-preview";
 import ChunkingSelect, { selectedChunking } from "@/components/knowledge/chunking-select";
-import HashValue from "@/components/evaluation/hash-value";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import StatusBadge from "@/components/ui/status-badge";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -49,8 +49,15 @@ function ingestionStatusLabel(status: string, translate: (key: MessageKey) => st
   return translate(`knowledge.ingestionStatus.${status}` as MessageKey);
 }
 
+const INGESTION_STAGE_LABELS: Record<string, [string, string]> = {
+  PARSING: ["解析文件", "Parsing file"],
+  CHUNKING: ["切分文本", "Splitting text"],
+  EMBEDDING: ["生成向量", "Generating embeddings"],
+  INDEXING: ["建立索引", "Indexing"],
+};
+
 export default function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId: string }) {
-  const { t, formatDateTime, formatNumber } = useI18n();
+  const { t, locale, formatDateTime, formatNumber } = useI18n();
   const { connected, sessionId, workspaceId, permissions } = useFrontendSession();
   const canUpload = permissions?.includes("knowledge_create") === true;
   const canEdit = permissions?.includes("knowledge_edit") === true;
@@ -445,7 +452,12 @@ export default function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowled
                                 />
                               </td>
                               <td data-label={t("knowledge.stage")}>
-                                <code>{entry.ingestion_job?.stage ?? "—"}</code>
+                                {entry.ingestion_job && (
+                                  <>
+                                    {INGESTION_STAGE_LABELS[entry.ingestion_job.stage]?.[locale === "zh-CN" ? 0 : 1] ?? t("common.unknown")}
+                                    <TechnicalDetails value={{ stage: entry.ingestion_job.stage, last_error_code: entry.ingestion_job.last_error_code }} />
+                                  </>
+                                )}
                                 {entry.ingestion_job?.safe_error_message && (
                                   <span className="state-hint">{entry.ingestion_job.safe_error_message}</span>
                                 )}
@@ -500,8 +512,7 @@ export default function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowled
                   <table>
                     <thead>
                       <tr>
-                        <th scope="col">{t("common.id")}</th>
-                        <th scope="col">{t("knowledge.contentHash")}</th>
+                        <th scope="col">{t("common.technicalDetails")}</th>
                         <th scope="col">{t("knowledge.items")}</th>
                         <th scope="col">{t("knowledge.schemaVersion")}</th>
                         <th scope="col">{t("common.created")}</th>
@@ -511,11 +522,8 @@ export default function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowled
                     <tbody>
                       {snapshotList.map((snapshot) => (
                         <tr key={snapshot.id}>
-                          <td data-label={t("common.id")}>
-                            <HashValue value={snapshot.id} label={t("common.id")} />
-                          </td>
-                          <td data-label={t("knowledge.contentHash")}>
-                            <HashValue value={snapshot.content_hash} label={t("knowledge.contentHash")} />
+                          <td data-label={t("common.technicalDetails")}>
+                            <TechnicalDetails value={{ id: snapshot.id, content_hash: snapshot.content_hash }} />
                           </td>
                           <td data-label={t("knowledge.items")}>{formatNumber(snapshot.item_count)}</td>
                           <td data-label={t("knowledge.schemaVersion")}>{snapshot.snapshot_schema_version}</td>
@@ -546,11 +554,12 @@ export default function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowled
                   <Link className="research-thread-card" href={`/agents/${encodeURIComponent(agent.id)}`}>
                     <span className="research-thread-card-title">{agent.name}</span>
                     <span className="research-thread-card-meta">
-                      {mode === "PINNED" && snapshotId
-                        ? t("knowledge.usedByPinned", { snapshot: snapshotId.slice(0, 8) })
+                      {mode === "PINNED"
+                        ? t("agents.bindingModePinned")
                         : t("knowledge.usedByLatest")}
                     </span>
                   </Link>
+                  {snapshotId && <TechnicalDetails value={{ snapshot_id: snapshotId }} />}
                 </li>
               ))}
             </ul>

@@ -1,5 +1,6 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 
@@ -44,7 +45,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default function AgentReleasePanel({
   agentId, versions,
 }: { agentId: string; versions: AgentVersion[] }) {
-  const { locale, formatDateTime } = useI18n();
+  const { locale, formatDateTime, t } = useI18n();
   const copy = COPY[locale];
   const { workspaceId, permissions } = useFrontendSession();
   const scope = `${workspaceId}:${agentId}`;
@@ -91,7 +92,7 @@ export default function AgentReleasePanel({
 
   const versionLink = (id: string | null | undefined) => {
     const version = versions.find((item) => item.id === id);
-    return version ? <Link href={`/agents/${agentId}/versions/${version.id}`}>v{version.version_number}</Link> : id ?? "—";
+    return version ? <Link href={`/agents/${agentId}/versions/${version.id}`}>v{version.version_number}</Link> : id ? t("common.unknown") : "—";
   };
 
   function readEvidence(event: FormEvent<HTMLFormElement>) {
@@ -159,10 +160,13 @@ export default function AgentReleasePanel({
       {policy && current && (
         <>
           <p>{copy.current} {versionLink(current)}</p>
-          <p>{copy.policy} {policies.data?.find((item) => item.id === policy)?.name ?? policy}</p>
-          {history && <p>{copy.history} · {versionLink(history.from_version_id)} → {versionLink(history.to_version_id)}
-            {" · "}{formatDateTime(history.created_at)} · {history.reason} <code>{history.actor_user_id}</code>
-          </p>}
+          <p>{copy.policy} {policies.data?.find((item) => item.id === policy)?.name ?? t("common.unknown")}</p>
+          {history && <div><p>{copy.history} · {versionLink(history.from_version_id)} → {versionLink(history.to_version_id)}
+            {" · "}{formatDateTime(history.created_at)} · {history.reason}
+          </p>
+            <TechnicalDetails value={{ actor_user_id: history.actor_user_id, from_version_id: history.from_version_id, to_version_id: history.to_version_id }} />
+          </div>}
+          <TechnicalDetails value={{ policy_id: policy, current_version_id: current }} />
           <form className="form-grid" onSubmit={readEvidence}>
             <p>{copy.selectEvidence}</p>
             <label>{copy.run}<input value={run} onChange={(event) => { setRun(event.target.value); setConfirmed(false); }} /></label>

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import StatusBadge from "@/components/ui/status-badge";
+import { toolLabel } from "@/components/approvals/tool-label";
+import TechnicalDetails from "@/components/ui/technical-details";
 import Breadcrumbs from "@/components/layout/breadcrumbs";
 import { ErrorState, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -74,7 +76,7 @@ function toolIdentity(entry: RunTimelineEntry): string | null {
  * which output is better is what Evaluation exists for.
  */
 export default function RunCompareClient() {
-  const { t, statusLabel, formatDateTime, timelineKindLabel, formatNumber, formatDurationMs, formatCurrencyAmount } =
+  const { t, statusLabel, errorText, failureCategoryLabel, formatDateTime, timelineKindLabel, formatNumber, formatDurationMs, formatCurrencyAmount } =
     useI18n();
   const { connected, workspaceId, sessionId, accessToken } = useFrontendSession();
 
@@ -191,15 +193,20 @@ export default function RunCompareClient() {
       <div className="approval-state-block run-compare-side" data-run-status={side.detail.status}>
         <span className="approval-state-label">{label}</span>
         <span className="run-compare-side-status">
-          <code title={side.detail.id}>{shortId(side.detail.id)}</code>{" "}
+          <time dateTime={side.detail.created_at}>{formatDateTime(side.detail.created_at)}</time>
           <StatusBadge status={side.detail.status} />
         </span>
         <span className="approval-state-meta">
           {t("run.agentVersionEyebrow", { version: side.detail.agent_version_number })}
         </span>
         <span className="approval-state-meta">
-          {t("runCompare.failure")}: {side.detail.failure_code ?? "—"}
+          {t("runCompare.failure")}: {side.detail.failure_code
+            ? errorText(side.detail.failure_code, side.detail.failure_category
+              ? failureCategoryLabel(side.detail.failure_category)
+              : statusLabel(side.detail.status))
+            : "—"}
         </span>
+        <TechnicalDetails value={{ run_id: side.detail.id, failure_code: side.detail.failure_code ?? undefined }} />
         <Link className="button button-ghost run-compare-open" href={`/runs/${side.detail.id}`}>
           {t("runCompare.openRun")}
         </Link>
@@ -226,7 +233,8 @@ export default function RunCompareClient() {
                 <li key={`${entry.sequence}-${entry.kind}`}>
                   <span>{timelineKindLabel(entry.kind)}</span>{" "}
                   <StatusBadge status={entry.status} />
-                  {tool && <span className="approval-state-meta"> {tool}</span>}
+                  {tool && <span className="approval-state-meta"> {toolLabel(tool)}</span>}
+                  {tool && <TechnicalDetails value={{ tool_identity: tool }} />}
                 </li>
               );
             })}

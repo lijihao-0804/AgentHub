@@ -1,11 +1,11 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import Link from "next/link";
 import { useCallback, useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { CatalogEmptyNotice, CatalogPageHeader, CatalogToolbar } from "@/components/catalog/catalog-layout";
-import HashValue from "@/components/evaluation/hash-value";
 import ChunkingSelect, { selectedChunking } from "@/components/knowledge/chunking-select";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceData, useWorkspaceMutation } from "@/hooks/use-workspace-data";
@@ -195,7 +195,7 @@ export default function KnowledgeBasesPage() {
                 <thead>
                   <tr>
                     <th scope="col">{t("knowledge.baseName")}</th>
-                    <th scope="col">{t("common.id")}</th>
+                    <th scope="col">{t("common.technicalDetails")}</th>
                     <th scope="col">{t("common.created")}</th>
                     <th scope="col">{t("common.actions")}</th>
                   </tr>
@@ -206,8 +206,8 @@ export default function KnowledgeBasesPage() {
                       <td data-label={t("knowledge.baseName")}>
                         <Link href={`/knowledge/${base.id}`}>{base.name}</Link>
                       </td>
-                      <td data-label={t("common.id")}>
-                        <HashValue value={base.id} label={t("common.id")} />
+                      <td data-label={t("common.technicalDetails")}>
+                        <TechnicalDetails value={{ id: base.id }} />
                       </td>
                       <td data-label={t("common.created")}>
                         {base.created_at ? formatDateTime(base.created_at) : t("common.none")}

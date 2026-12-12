@@ -1,5 +1,6 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useState } from "react";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
@@ -32,7 +33,7 @@ export function SnapshotChunkPreview({ knowledgeBaseId, snapshotId }: { knowledg
         <p>{t("snapshotPreview.total")}: {formatNumber(page.data.total)}</p>
         {page.data.items.length === 0 && <p>{t("snapshotPreview.empty")}</p>}
         {page.data.items.map((item) => <article key={item.chunk_id} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-          <p><code>{item.chunk_id}</code> · <code>{item.document_revision_id}</code></p>
+          <TechnicalDetails value={{ chunk_id: item.chunk_id, document_revision_id: item.document_revision_id }} />
           {item.locator && <p>{formatLocator(item.locator, t)}</p>}
           <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "20rem", overflow: "auto" }}>{item.text}</pre>
           {item.truncated && <p>{t("snapshotPreview.truncated")}</p>}

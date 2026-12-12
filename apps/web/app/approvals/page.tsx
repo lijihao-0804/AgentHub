@@ -12,7 +12,7 @@ import {
   CatalogPageHeader,
   CatalogToolbar,
 } from "@/components/catalog/catalog-layout";
-import { KeyValues } from "@/components/ui/technical-details";
+import { toolLabel } from "@/components/approvals/tool-label";
 import TechnicalDetails from "@/components/ui/technical-details";
 import { ApiError, errorHintKey, toApiError } from "@/lib/api/client";
 import { Approval, decideApproval, listApprovals } from "@/lib/api/approvals";
@@ -35,23 +35,8 @@ function countSummary(approvals: Approval[]) {
   return { pending, approved, denied, expired, needsAttention };
 }
 
-function argumentEntries(approval: Approval): Array<[string, unknown]> {
-  return Object.entries(approval.canonical_arguments ?? {}).map(([key, value]) => {
-    if (
-      value === null ||
-      value === undefined ||
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    ) {
-      return [key, value] as [string, unknown];
-    }
-    return [key, JSON.stringify(value)] as [string, unknown];
-  });
-}
-
 export default function ApprovalsPage() {
-  const { t, locale, statusLabel, formatCount, formatDateTime, formatDurationMs } = useI18n();
+  const { t, locale, errorText, statusLabel, formatCount, formatDateTime, formatDurationMs } = useI18n();
   const { workspaceId, accessToken, connected, permissions, sessionId } = useFrontendSession();
   const cannotDecide = !permissions?.includes("approve_action");
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -113,7 +98,7 @@ export default function ApprovalsPage() {
         loadedHere: "已加载",
         needsAttention: "执行结果未知（已加载）",
         requestTime: "申请时间",
-        parameters: "工具参数",
+        openRun: "查看运行",
       }
     : {
         searchLabel: "Search loaded approvals",
@@ -128,7 +113,7 @@ export default function ApprovalsPage() {
         loadedHere: "Loaded",
         needsAttention: "Unknown outcome (loaded)",
         requestTime: "Requested",
-        parameters: "Tool arguments",
+        openRun: "View run",
       };
 
   useEffect(() => {
@@ -387,8 +372,14 @@ export default function ApprovalsPage() {
             {filteredApprovals.map((approval) => {
               const deciding = decisionState?.approvalId === approval.id ? decisionState.decision : null;
               const cardError = decisionError?.approvalId === approval.id ? decisionError.error : null;
+              const execution = statusLabel(approval.execution_status);
+              const safeMessage = approval.safe_failure_message?.trim();
+              const explanation = approval.failure_code
+                ? safeMessage && safeMessage !== approval.failure_code
+                  ? safeMessage
+                  : errorText(approval.failure_code, "")
+                : null;
               const decidedAt = approval.decided_at ? formatDateTime(approval.decided_at) : "—";
-              const argumentsList = argumentEntries(approval);
               const expiresAtMs = approval.expires_at ? Date.parse(approval.expires_at) : Number.NaN;
               const expiryElapsed = approval.decision_status === "PENDING" &&
                 Number.isFinite(expiresAtMs) &&
@@ -403,15 +394,18 @@ export default function ApprovalsPage() {
                 <article className="approval-card" data-attention={approval.execution_status === "UNKNOWN_OUTCOME" || expiringSoon || expiryElapsed ? "true" : undefined} key={approval.id}>
                   <div className="approval-header">
                     <div>
-                      <h3><code>{approval.tool_identity}</code></h3>
+                      <h3 style={{ overflowWrap: "anywhere" }}>{toolLabel(approval.tool_identity)}</h3>
                       {approval.created_at && (
                         <p className="approval-state-meta">
                           {copy.requestTime} <time dateTime={approval.created_at}>{formatDateTime(approval.created_at)}</time>
                         </p>
                       )}
                     </div>
-                    <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
-                      {t("approvals.card.runLink", { id: approval.run_id.slice(0, 8) + "…" })}
+                    <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}
+                      aria-label={approval.created_at
+                        ? `${copy.openRun}, ${toolLabel(approval.tool_identity)}, ${formatDateTime(approval.created_at)}`
+                        : `${copy.openRun}, ${toolLabel(approval.tool_identity)}`}>
+                      {copy.openRun}
                     </Link>
                   </div>
 
@@ -426,10 +420,8 @@ export default function ApprovalsPage() {
                         approval.routing_reason === "IDENTITY_CEILING" || approval.routing_reason === "ABOVE_LEVEL") && (
                         <span className="approval-state-meta">{t(`approvalPreference.${approval.routing_reason}`)}</span>
                       )}
-                      {(approval.decided_at || approval.decided_by) && <span className="approval-state-meta">
-                        {approval.decided_by
-                          ? t("approvals.card.decidedBy", { time: decidedAt, user: approval.decided_by })
-                          : t("approvals.card.decidedAt", { time: decidedAt })}
+                      {approval.decided_at && <span className="approval-state-meta">
+                        {t("approvals.card.decidedAt", { time: decidedAt })}
                       </span>}
                       {approval.decision_status === "PENDING" && Number.isFinite(expiresAtMs) && (
                         <span
@@ -477,26 +469,21 @@ export default function ApprovalsPage() {
                     </p>
                   )}
 
-                  {approval.failure_code && (
-                    <p className="state-hint">
-                      {approval.safe_failure_message
-                        ? t("approvals.card.failure", {
-                            code: approval.failure_code,
-                            message: approval.safe_failure_message,
-                          })
-                        : t("approvals.card.failureCodeOnly", { code: approval.failure_code })}
-                    </p>
-                  )}
+                  {explanation && explanation !== execution && <p className="state-hint">{explanation}</p>}
 
-                  {argumentsList.length > 0 && (
-                    <details className="approval-arguments">
-                      <summary>{copy.parameters} <span>({formatCount(argumentsList.length)})</span></summary>
-                      <KeyValues entries={argumentsList} />
-                      <TechnicalDetails
-                        summary={t("approvals.card.technicalArguments")}
-                        value={approval.canonical_arguments}
-                      />
-                    </details>
+                  <TechnicalDetails value={{
+                    approval_id: approval.id,
+                    tool_identity: approval.tool_identity,
+                    run_id: approval.run_id,
+                    logical_action_id: approval.logical_action_id,
+                    decided_by: approval.decided_by ?? undefined,
+                    failure_code: approval.failure_code ?? undefined,
+                  }} />
+                  {Object.keys(approval.canonical_arguments ?? {}).length > 0 && (
+                    <TechnicalDetails
+                      summary={t("approvals.card.technicalArguments")}
+                      value={approval.canonical_arguments}
+                    />
                   )}
 
                   {approval.decision_status === "PENDING" ? (

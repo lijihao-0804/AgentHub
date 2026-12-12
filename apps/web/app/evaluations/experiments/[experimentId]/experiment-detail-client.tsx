@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-import HashValue, { InlineConfirm } from "@/components/evaluation/hash-value";
+import { InlineConfirm } from "@/components/evaluation/hash-value";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import TechnicalDetails from "@/components/ui/technical-details";
@@ -29,7 +29,7 @@ import Select from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
 
 export default function ExperimentDetailClient({ experimentId }: { experimentId: string }) {
-  const { t, statusLabel, purposeLabel, formatDateTime, formatNumber } = useI18n();
+  const { t, statusLabel, purposeLabel, formatDateTime, formatNumber, errorText } = useI18n();
   const router = useRouter();
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canManage = permissions?.includes("evaluation_manage") === true;
@@ -352,14 +352,6 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
                   </>
                 ) : null}
                 <div>
-                  <dt>{t("evaluation.experiment.facts.buildSha")}</dt>
-                  <dd><code>{experiment.build_sha.slice(0, 12)}</code></dd>
-                </div>
-                <div>
-                  <dt>{t("evaluation.experiment.facts.datasetHash")}</dt>
-                  <dd><HashValue value={experiment.dataset_content_hash} label={t("evaluation.experiment.facts.datasetHash")} /></dd>
-                </div>
-                <div>
                   <dt>{t("evaluation.experiment.facts.datasetVersion")}</dt>
                   <dd>
                     <Link href={`/evaluations/datasets/${encodeURIComponent(experiment.dataset_id)}/versions/${encodeURIComponent(experiment.dataset_version_id)}`}>
@@ -368,14 +360,16 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
                   </dd>
                 </div>
                 <div>
-                  <dt>{t("evaluation.experiment.facts.specHash")}</dt>
-                  <dd>{experiment.spec_hash ? <HashValue value={experiment.spec_hash} label={t("evaluation.experiment.facts.specHash")} /> : "—"}</dd>
-                </div>
-                <div>
                   <dt>{t("evaluation.experiment.facts.createdAt")}</dt>
                   <dd>{formatDateTime(experiment.created_at)}</dd>
                 </div>
               </dl>
+              <TechnicalDetails value={{
+                experiment_id: experiment.id,
+                build_sha: experiment.build_sha,
+                dataset_content_hash: experiment.dataset_content_hash,
+                spec_hash: experiment.spec_hash,
+              }} />
               {experiment.split === "HOLDOUT" ? (
                 <p className="state-hint">{t("evaluation.experiment.facts.holdoutFreezeNotice")}</p>
               ) : null}
@@ -457,7 +451,7 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
                         <tr key={run.id}>
                           <td className="tight-cell" data-label={t("evaluation.experiment.runs.columnRun")}>
                             <Link href={`/evaluations/runs/${encodeURIComponent(run.id)}`}>
-                              <code title={run.id}>{run.id.slice(0, 8)}…</code>
+                              {t("evaluation.run.title")}
                             </Link>
                           </td>
                           <td data-label={t("evaluation.experiment.runs.columnStatus")}>
@@ -470,7 +464,11 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
                             {formatDateTime(run.created_at)}
                           </td>
                           <td className="tight-cell" data-label={t("evaluation.experiment.runs.columnFailure")}>
-                            {run.failure_code ? <code>{run.failure_code}</code> : "—"}
+                            {run.failure_code && <span>{errorText(run.failure_code, t("errors.requestFailed"))}</span>}
+                            <TechnicalDetails value={{
+                              run_id: run.id,
+                              ...(run.failure_code ? { failure_code: run.failure_code } : {}),
+                            }} />
                           </td>
                         </tr>
                       ))}
@@ -538,7 +536,7 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
                         placeholder={t("evaluation.experiment.variants.selectVersion")}
                         options={agentVersions.map((version) => ({
                           value: version.id,
-                          label: `v${version.version_number} · ${version.resolved_spec_hash.slice(0, 8)}…`,
+                          label: `v${version.version_number}`,
                         }))}
                       />
                     )}
@@ -609,11 +607,9 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
                     <tr>
                       <th scope="col">{t("evaluation.experiment.variants.columns.label")}</th>
                       <th scope="col">{t("evaluation.experiment.variants.columns.ordinal")}</th>
-                      <th scope="col">{t("evaluation.experiment.variants.columns.agentVersion")}</th>
-                      <th scope="col">{t("evaluation.experiment.variants.columns.specHash")}</th>
                       <th scope="col">{t("evaluation.experiment.variants.columns.pricing")}</th>
                       <th scope="col">{t("evaluation.experiment.variants.columns.knowledgeSnapshots")}</th>
-                      <th scope="col">{t("evaluation.experiment.variants.columns.variantHash")}</th>
+                      <th scope="col">{t("common.technicalDetails")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -624,23 +620,20 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
                         <tr key={variant.id}>
                           <td data-label={t("evaluation.experiment.variants.columns.label")}>{variant.label}</td>
                           <td data-label={t("evaluation.experiment.variants.columns.ordinal")}>{variant.ordinal}</td>
-                          <td data-label={t("evaluation.experiment.variants.columns.agentVersion")}>
-                            <code>{variant.agent_version_id.slice(0, 8)}…</code>
-                          </td>
-                          <td data-label={t("evaluation.experiment.variants.columns.specHash")}>
-                            <HashValue value={variant.resolved_spec_hash} label={t("evaluation.experiment.variants.columns.specHash")} />
-                          </td>
                           <td data-label={t("evaluation.experiment.variants.columns.pricing")}>
-                            {pricingName(variant.pricing_snapshot_id) ?? (
-                              <code>{variant.pricing_snapshot_id.slice(0, 8)}…</code>
-                            )}{" "}
-                            <HashValue value={variant.pricing_snapshot_hash} label={t("evaluation.experiment.variants.columns.pricingHash")} />
+                            {pricingName(variant.pricing_snapshot_id) ?? t("common.unknown")}
                           </td>
                           <td data-label={t("evaluation.experiment.variants.columns.knowledgeSnapshots")}>
                             {formatNumber(variant.effective_knowledge_snapshots?.length ?? 0)}
                           </td>
-                          <td data-label={t("evaluation.experiment.variants.columns.variantHash")}>
-                            <HashValue value={variant.variant_hash} label={t("evaluation.experiment.variants.columns.variantHash")} />
+                          <td data-label={t("common.technicalDetails")}>
+                            <TechnicalDetails value={{
+                              agent_version_id: variant.agent_version_id,
+                              resolved_spec_hash: variant.resolved_spec_hash,
+                              pricing_snapshot_id: variant.pricing_snapshot_id,
+                              pricing_snapshot_hash: variant.pricing_snapshot_hash,
+                              variant_hash: variant.variant_hash,
+                            }} />
                           </td>
                         </tr>
                       ))}

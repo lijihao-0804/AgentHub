@@ -41,6 +41,7 @@ type HomeCopy = {
   refresh: string;
   partialError: string;
   recentTitle: string;
+  runTitle: string;
   viewRuns: string;
   noRuns: string;
   runsUnavailable: string;
@@ -64,6 +65,7 @@ const COPY: Record<Locale, HomeCopy> = {
     refresh: "Refresh",
     partialError: "Some data couldn’t load. Refresh to retry.",
     recentTitle: "Recent runs",
+    runTitle: "Agent run",
     viewRuns: "View all runs",
     noRuns: "No runs yet",
     runsUnavailable: "Recent runs unavailable",
@@ -85,6 +87,7 @@ const COPY: Record<Locale, HomeCopy> = {
     refresh: "刷新",
     partialError: "部分数据加载失败，请刷新。",
     recentTitle: "最近运行",
+    runTitle: "智能体运行",
     viewRuns: "查看全部运行",
     noRuns: "暂无运行",
     runsUnavailable: "最近运行暂时无法加载。",
@@ -348,7 +351,7 @@ function HomeWorkbenchContent() {
                 <li key={run.id}>
                   <Link className="home-run-row" href={`/runs/${encodeURIComponent(run.id)}`}>
                     <span className="home-run-main">
-                      <code title={run.id}>{run.id.slice(0, 8)}…</code>
+                      <strong>{copy.runTitle}</strong>
                       <span>v{run.agent_version_number}</span>
                     </span>
                     <StatusBadge status={run.status} />
@@ -356,7 +359,7 @@ function HomeWorkbenchContent() {
                       {formatRelativeTime(run.started_at || run.created_at)}
                     </time>
                     {run.failure_code && (
-                      <span className="home-run-result" title={run.failure_code}>
+                      <span className="home-run-result">
                         {errorText(run.failure_code, statusLabel(run.status))}
                       </span>
                     )}

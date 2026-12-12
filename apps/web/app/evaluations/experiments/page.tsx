@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
+import TechnicalDetails from "@/components/ui/technical-details";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { ApiError, toApiError } from "@/lib/api/client";
@@ -509,7 +510,7 @@ export default function EvaluationExperimentsPage() {
                     </td>
                     <td data-label={t("evaluation.experiments.columns.repetitions")}>{experiment.repetitions}</td>
                     <td data-label={t("evaluation.experiments.columns.build")}>
-                      <code>{experiment.build_sha.slice(0, 7)}</code>
+                      <TechnicalDetails value={{ build_sha: experiment.build_sha }} />
                     </td>
                     <td data-label={t("evaluation.experiments.columns.holdoutExposure")}>
                       {experiment.holdout_exposure_count ?? "—"}

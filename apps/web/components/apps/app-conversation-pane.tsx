@@ -5,6 +5,7 @@ import InlineApprovalCard from "@/components/approvals/inline-approval-card";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState } from "@/components/ui/states";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -35,10 +36,6 @@ import {
 const PENDING_STATUSES = new Set(["RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"]);
 const TURN_POLL_MS = 2500;
 
-function shortId(id: string): string {
-  return id.slice(0, 8);
-}
-
 function newSubmissionToken(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -65,7 +62,7 @@ export default function AppConversationPane({
   turns: WorkspaceQuery<ThreadTurn[]>;
   onTurnCompleted: () => void;
 }) {
-  const { t, locale, formatDateTime } = useI18n();
+  const { t, locale, formatDateTime, errorText } = useI18n();
   const { workspaceId, accessToken, permissions, permissionsFailed, takeTaskDraft } = useFrontendSession();
   const cannotRun = !permissions?.includes("agent_run");
   const restrictedText = permissions === null
@@ -385,9 +382,10 @@ export default function AppConversationPane({
 
                   {turn.agent_run_id && turn.status && !PENDING_STATUSES.has(turn.status) && <FeedbackPanel runId={turn.agent_run_id} turnId={turn.id} />}
                   {turn.failure_code && (
-                    <p className="conversation-meta">
-                      {t("appThread.conversation.failure")}: <code>{turn.failure_code}</code>
-                    </p>
+                    <div className="conversation-meta diagnostic-note">
+                      {turn.status !== "NEEDS_ATTENTION" && <p>{errorText(turn.failure_code, t("appThread.conversation.failure"))}</p>}
+                      <TechnicalDetails value={{ failure_code: turn.failure_code }} />
+                    </div>
                   )}
                   {/*
                     The chat view never replaces the engineering view: every
@@ -395,14 +393,7 @@ export default function AppConversationPane({
                   */}
                   {turn.agent_run_id ? (
                     <p className="conversation-run">
-                      <Link
-                        className="button button-ghost"
-                        href={`/runs/${encodeURIComponent(turn.agent_run_id)}`}
-                        title={turn.agent_run_id}
-                      >
-                        {t("appThread.conversation.runLabel", { id: shortId(turn.agent_run_id) })}
-                      </Link>
-                      <Link href={`/runs/${encodeURIComponent(turn.agent_run_id)}`}>
+                      <Link className="button button-ghost" href={`/runs/${encodeURIComponent(turn.agent_run_id)}`}>
                         {t("appThread.conversation.viewRun")}
                       </Link>
                       {turn.status === "RUNNING" && (

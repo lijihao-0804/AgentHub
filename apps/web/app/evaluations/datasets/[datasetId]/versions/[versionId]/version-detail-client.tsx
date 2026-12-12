@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import HashValue, { InlineConfirm } from "@/components/evaluation/hash-value";
+import { InlineConfirm } from "@/components/evaluation/hash-value";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import TechnicalDetails from "@/components/ui/technical-details";
@@ -146,11 +146,8 @@ export default function DatasetVersionDetailClient({
                 {t("evaluation.datasets.version.facts.publishedAt")}
                 <strong>{version.published_at ? formatDateTime(version.published_at) : "—"}</strong>
               </span>
-              <span>
-                {t("evaluation.datasets.version.facts.contentHash")}
-                <strong><HashValue value={version.content_hash} label={t("evaluation.datasets.version.facts.contentHash")} /></strong>
-              </span>
             </div>
+            <TechnicalDetails value={{ version_id: version.id, content_hash: version.content_hash }} />
             {canManage && !isPublished && !showPublishConfirm && (
               <div className="form-actions">
                 <button type="button" className="button button-primary" onClick={() => setShowPublishConfirm(true)}>

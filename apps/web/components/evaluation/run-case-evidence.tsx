@@ -11,6 +11,7 @@ import {
   Panel,
   SessionRequired,
 } from "@/components/ui/states";
+import TechnicalDetails from "@/components/ui/technical-details";
 import StatusBadge from "@/components/ui/status-badge";
 import { useI18n } from "@/i18n/provider";
 import type { Locale } from "@/i18n/types";
@@ -50,7 +51,7 @@ const RUN_CASE_COPY = {
     executionStatus: "Case execution",
     observedAgent: "Agent run status",
     taskSuccess: "Task success",
-    failure: "Failure / attention code",
+    failure: "Reason",
     cost: "Pricing estimate",
     openDetails: "Open evidence",
     selected: "Selected",
@@ -102,7 +103,7 @@ const RUN_CASE_COPY = {
     executionStatus: "题目执行状态",
     observedAgent: "智能体运行状态",
     taskSuccess: "任务结果",
-    failure: "异常代码",
+    failure: "原因",
     cost: "计价估算",
     openDetails: "查看证据",
     selected: "已选择",
@@ -207,32 +208,17 @@ function FailureDetails({
   item: CaseEvidenceListItem;
   text: (typeof RUN_CASE_COPY)[Locale];
 }) {
-  const codes: Array<{ source: string; code: string }> = [];
-  if (item.failure_code) {
-    codes.push({ source: text.caseFailureCode, code: item.failure_code });
-  }
-  if (item.observed_agent_failure_code) {
-    codes.push({ source: text.agentFailureCode, code: item.observed_agent_failure_code });
-  }
-  if (codes.length === 0 && !item.safe_failure_message) {
-    return <span>{text.notRecorded}</span>;
-  }
+  const { t, errorText } = useI18n();
+  const code = item.failure_code ?? item.observed_agent_failure_code;
+  if (!code && !item.safe_failure_message) return <span>{text.notRecorded}</span>;
   return (
     <div className="case-evidence-failures">
-      {codes.map((entry) => (
-        <div key={`${entry.source}:${entry.code}`}>
-          <span className="state-hint">{entry.source}</span>
-          <code>{entry.code}</code>
-          {entry.code.toUpperCase() === COST_RESERVATION_UNAVAILABLE && (
-            <span className="state-hint">{text.costReservation}</span>
-          )}
-        </div>
-      ))}
-      {item.safe_failure_message && (
-        <span className="state-hint" title={item.safe_failure_message}>
-          {item.safe_failure_message}
-        </span>
-      )}
+      <p>{item.safe_failure_message
+        || (code?.toUpperCase() === COST_RESERVATION_UNAVAILABLE ? text.costReservation : errorText(code ?? "", t("errors.requestFailed")))}</p>
+      {code && <TechnicalDetails value={{
+        ...(item.failure_code ? { failure_code: item.failure_code } : {}),
+        ...(item.observed_agent_failure_code ? { observed_agent_failure_code: item.observed_agent_failure_code } : {}),
+      }} />}
     </div>
   );
 }
@@ -518,15 +504,17 @@ function RunCaseEvidenceSession({
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((item) => {
+                  {items.map((item, index) => {
                     const evidence = evidenceCache[item.id];
                     const identity = caseDisplayIdentity(item, evidence);
                     const task = describeTaskSuccess(identity.taskSuccess);
                     const cost = describeCost(item.cost_amount, item.cost_currency);
                     const variantLabel =
                       identity.variantLabel ??
-                      variants.find((variant) => variant.id === item.experiment_variant_id)?.label ??
-                      item.experiment_variant_id;
+                      variants.find((variant) => variant.id === item.experiment_variant_id)?.label;
+                    const caseTitle = identity.caseKey && identity.caseKey.length <= 32
+                      ? identity.caseKey
+                      : `${text.case} ${formatCount(index + 1)}`;
                     const selected = selectedCaseId === item.id;
                     return (
                       <tr className={selected ? "case-evidence-row-selected" : undefined} key={item.id}>
@@ -535,10 +523,9 @@ function RunCaseEvidenceSession({
                             type="button"
                             className="case-evidence-row-select"
                             aria-pressed={selected}
-                            title={identity.caseKey ?? item.id}
                             onClick={() => void openCase(item)}
                           >
-                            <code>{identity.caseKey ?? item.id}</code>
+                            <strong>{caseTitle}</strong>
                             <span>{selected ? text.selected : text.openDetails}</span>
                           </button>
                         </td>

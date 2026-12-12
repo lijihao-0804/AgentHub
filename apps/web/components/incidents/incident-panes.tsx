@@ -19,6 +19,7 @@ import {
   type TimelineEntry,
 } from "@/lib/api/artifacts";
 import Select from "@/components/ui/select";
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 
 const HYPOTHESIS_STATUSES = ["INSUFFICIENT", "SUPPORTED"] as const;
@@ -279,13 +280,12 @@ export default function IncidentPanes({
                     <p className="incident-timeline-summary">{entry.summary}</p>
                     {entry.detail && <p className="incident-timeline-detail">{entry.detail}</p>}
                     {entry.provenance && (
-                      <p className="conversation-meta">
-                        {t("appThread.artifacts.provenanceTool")}: <code>{entry.provenance.tool_identity}</code>
-                        {" · "}
+                      <div className="conversation-meta">
                         <Link href={`/runs/${encodeURIComponent(entry.provenance.run_id)}`}>
                           {t("appThread.artifacts.provenanceRun")}
                         </Link>
-                      </p>
+                        <TechnicalDetails value={{ run_id: entry.provenance.run_id, tool_identity: entry.provenance.tool_identity }} />
+                      </div>
                     )}
                   </li>
                 ))}

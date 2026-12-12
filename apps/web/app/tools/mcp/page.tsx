@@ -1,9 +1,9 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
-import HashValue from "@/components/evaluation/hash-value";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -208,7 +208,6 @@ export default function McpImportPage() {
               <thead>
                 <tr>
                   <th scope="col">{t("tools.mcp.connections.name")}</th>
-                  <th scope="col">{t("tools.mcp.connections.endpoint")}</th>
                   <th scope="col">{t("tools.mcp.connections.auth")}</th>
                   <th scope="col">{t("tools.mcp.connections.enabled")}</th>
                   <th scope="col">{t("settings.models.actions")}</th>
@@ -217,10 +216,8 @@ export default function McpImportPage() {
               <tbody>
                 {connectionList.map((connection) => (
                   <tr key={connection.id}>
-                    <td data-label={t("tools.mcp.connections.name")}>{connection.name}</td>
-                    <td data-label={t("tools.mcp.connections.endpoint")}>
-                      <code>{connection.endpoint_url}</code>
-                    </td>
+                    <td data-label={t("tools.mcp.connections.name")}>{connection.name}
+                      <TechnicalDetails value={{ endpoint_url: connection.endpoint_url }} /></td>
                     <td data-label={t("tools.mcp.connections.auth")}>
                       {AUTH_LABELS[connection.auth_type] ? t(AUTH_LABELS[connection.auth_type]) : connection.auth_type}
                       {connection.secret_configured ? " · ✓" : ""}
@@ -331,9 +328,7 @@ export default function McpImportPage() {
                 })}
               </span>
               {testResult.failure_code && (
-                <span className="state-hint">
-                  {t("tools.mcp.wizard.testFailure")} <code>{testResult.failure_code}</code>
-                </span>
+                <TechnicalDetails value={{ failure_code: testResult.failure_code }} />
               )}
             </div>
           )}
@@ -357,8 +352,8 @@ export default function McpImportPage() {
                     return (
                       <div className="split-row" key={tool.name}>
                         <div>
-                          <strong>{tool.title ?? tool.name}</strong>
-                          <span className="state-hint"> · <code>{tool.name}</code></span>
+                          <strong>{tool.title || tool.name.replaceAll("_", " ")}</strong>
+                          <TechnicalDetails value={{ name: tool.name }} />
                           {tool.description && (
                             <p className="state-hint">
                               {tool.description.length > 160 ? `${tool.description.slice(0, 160)}…` : tool.description}
@@ -487,7 +482,8 @@ export default function McpImportPage() {
                   })}
                 </div>
               )}
-              <p className="state-hint">{t("tools.mcp.wizard.importedNote")} <HashValue value={selectedConnection.id} label={t("common.id")} /></p>
+              <p className="state-hint">{t("tools.mcp.wizard.importedNote")}</p>
+              <TechnicalDetails value={{ id: selectedConnection.id }} />
             </>
           )}
         </Panel>

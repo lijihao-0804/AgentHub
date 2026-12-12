@@ -120,7 +120,7 @@ export default function SettingsMembersPage() {
       return (
         <tr key={`${scope}-${member.user_id}`}>
           <td data-label={t("settings.members.email")}>
-            <code>{member.email}</code>
+            <span className="member-email">{member.email}</span>
           </td>
           <td data-label={t("settings.members.role")}>
             {ROLE_KEYS[member.role] ? t(ROLE_KEYS[member.role]) : member.role}

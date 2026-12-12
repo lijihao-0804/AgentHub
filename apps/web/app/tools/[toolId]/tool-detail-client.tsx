@@ -153,12 +153,6 @@ export default function ToolDetailClient({ toolId }: { toolId: string }) {
             <>
               <dl className="key-values">
                 <div className="key-value-row">
-                  <dt>{t("tools.identity")}</dt>
-                  <dd>
-                    <code>{current.identity ?? "—"}</code>
-                  </dd>
-                </div>
-                <div className="key-value-row">
                   <dt>{t("tools.description")}</dt>
                   <dd>{current.description || t("common.none")}</dd>
                 </div>
@@ -195,16 +189,6 @@ export default function ToolDetailClient({ toolId }: { toolId: string }) {
                   </dd>
                 </div>
                 <div className="key-value-row">
-                  <dt>{t("tools.specHash")}</dt>
-                  <dd>
-                    {current.current_spec_hash ? (
-                      <code className="hash-value">{current.current_spec_hash}</code>
-                    ) : (
-                      "—"
-                    )}
-                  </dd>
-                </div>
-                <div className="key-value-row">
                   <dt>{t("settings.models.status")}</dt>
                   <dd>
                     <StatusBadge
@@ -215,6 +199,7 @@ export default function ToolDetailClient({ toolId }: { toolId: string }) {
                   </dd>
                 </div>
               </dl>
+              <TechnicalDetails value={{ identity: current.identity, spec_hash: current.current_spec_hash }} />
 
               <InlineError error={mutation.error} fallback={t("errors.requestFailed")} />
 
@@ -273,7 +258,7 @@ export default function ToolDetailClient({ toolId }: { toolId: string }) {
                 <thead>
                   <tr>
                     <th scope="col">{t("tools.revision")}</th>
-                    <th scope="col">{t("tools.specHash")}</th>
+                    <th scope="col">{t("common.technicalDetails")}</th>
                     <th scope="col">{t("common.created")}</th>
                     <th scope="col">{t("settings.models.actions")}</th>
                   </tr>
@@ -282,8 +267,8 @@ export default function ToolDetailClient({ toolId }: { toolId: string }) {
                   {revisionList.map((revision) => (
                     <tr key={revision.id}>
                       <td data-label={t("tools.revision")}>#{revision.revision_number}</td>
-                      <td data-label={t("tools.specHash")}>
-                        <code className="hash-value">{revision.spec_hash}</code>
+                      <td data-label={t("common.technicalDetails")}>
+                        <TechnicalDetails value={{ spec_hash: revision.spec_hash }} />
                       </td>
                       <td data-label={t("common.created")}>{formatDateTime(revision.created_at)}</td>
                       <td data-label={t("settings.models.actions")}>

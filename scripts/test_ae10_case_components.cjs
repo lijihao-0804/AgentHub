@@ -786,7 +786,7 @@ async function testTaskZeroAndStepBoundaries() {
   const detailHtml = html(detailTree(world, mounted.tree));
   const fullHtml = html(mounted.tree);
   assert.ok(detailHtml.includes('Failure (value 0)'));
-  assert.ok(detailHtml.includes('value: 0'));
+  assert.match(detailHtml, /(?:"|&quot;)value(?:"|&quot;): 0/);
   assert.ok(!detailHtml.includes('Success (value 1)'));
   assert.ok(detailHtml.includes('Proposed'));
   assert.ok(detailHtml.includes('Policy/approval rejected'));

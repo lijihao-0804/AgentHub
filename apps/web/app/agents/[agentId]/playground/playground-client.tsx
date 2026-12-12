@@ -54,22 +54,6 @@ type UsageTotals = {
   cached: number | null;
 };
 
-/** Mirrors the Approvals inbox: scalars inline, structures stringified. */
-function argumentEntries(approval: Approval): Array<[string, unknown]> {
-  return Object.entries(approval.canonical_arguments ?? {}).map(([key, value]) => {
-    if (
-      value === null ||
-      value === undefined ||
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    ) {
-      return [key, value] as [string, unknown];
-    }
-    return [key, JSON.stringify(value)] as [string, unknown];
-  });
-}
-
 function latestPublished(versions: AgentVersion[]): AgentVersion | null {
   return versions.reduce<AgentVersion | null>(
     (best, version) => (best === null || version.version_number > best.version_number ? version : best),
@@ -334,8 +318,8 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
             meta: [
               ...toolMeta(),
               ...durationMeta(),
-              ...(code ? [t("agents.playground.errorCode", { code })] : []),
             ],
+            details: code ? { error_code: code } : undefined,
           });
           break;
         }
@@ -771,10 +755,10 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
               </div>
 
               {selectedVersion && (
-                <p className="state-hint">
-                  {t("agents.playground.runningVersion", { version: selectedVersion.version_number })}{" "}
-                  <code className="hash-value">{selectedVersion.resolved_spec_hash}</code>
-                </p>
+                <div>
+                  <p className="state-hint">{t("agents.playground.runningVersion", { version: selectedVersion.version_number })}</p>
+                  <TechnicalDetails value={{ resolved_spec_hash: selectedVersion.resolved_spec_hash }} />
+                </div>
               )}
               <p className="state-hint">{t("agents.playground.immutableHint")}</p>
 
@@ -816,9 +800,7 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
                 <p className="state-hint">{t("agents.playground.stillRunning")}</p>
               )}
               {failureCode && (
-                <p className="state-hint">
-                  {t("agents.playground.failureCode")} <code>{failureCode}</code>
-                </p>
+                <TechnicalDetails value={{ failure_code: failureCode }} />
               )}
             </>
           )}
@@ -840,12 +822,9 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
             <Panel ariaLabel={t("agents.playground.approvalRequired")} title={t("agents.playground.approvalRequired")}>
               <article className="approval-card">
                 <div className="approval-header">
-                  <div>
-                    <p className="eyebrow">{t("approvals.card.toolIdentity")}</p>
-                    <code>{approval.tool_identity}</code>
-                  </div>
+                  <strong>{approval.tool_identity.replaceAll("_", " ")}</strong>
                   <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
-                    {t("approvals.card.runLink", { id: approval.run_id.slice(0, 8) + "…" })}
+                    {t("agents.memory.viewRun")}
                   </Link>
                 </div>
 
@@ -860,20 +839,19 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
                   </div>
                 </div>
 
-                {approval.failure_code && (
-                  <p className="state-hint">
-                    {t("approvals.card.failureCodeOnly", { code: approval.failure_code })}
-                  </p>
+                {approval.safe_failure_message && approval.safe_failure_message !== approval.failure_code && (
+                  <p className="state-hint">{approval.safe_failure_message}</p>
                 )}
-
-                {argumentEntries(approval).length > 0 && (
-                  <>
-                    <KeyValues entries={argumentEntries(approval)} />
-                    <TechnicalDetails
-                      summary={t("approvals.card.technicalArguments")}
-                      value={approval.canonical_arguments}
-                    />
-                  </>
+                <TechnicalDetails value={{
+                  tool_identity: approval.tool_identity,
+                  run_id: approval.run_id,
+                  failure_code: approval.failure_code,
+                }} />
+                {Object.keys(approval.canonical_arguments ?? {}).length > 0 && (
+                  <TechnicalDetails
+                    summary={t("approvals.card.technicalArguments")}
+                    value={approval.canonical_arguments}
+                  />
                 )}
 
                 {approval.decision_status === "PENDING" && (

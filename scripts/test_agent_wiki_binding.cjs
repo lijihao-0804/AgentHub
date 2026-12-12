@@ -394,6 +394,10 @@ function loadComponent(helper, queryState) {
       }),
     },
     "@/components/ui/select": { __esModule: true, default: Select },
+    "@/components/ui/technical-details": {
+      __esModule: true,
+      default: ({ value }) => React.createElement("details", null, JSON.stringify(value)),
+    },
     "@/components/ui/states": {
       __esModule: true,
       ErrorState: ({ code, message }) =>

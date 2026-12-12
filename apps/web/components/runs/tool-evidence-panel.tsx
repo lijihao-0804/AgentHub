@@ -4,6 +4,8 @@ import { useCallback, useState } from "react";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
 import { useI18n } from "@/i18n/provider";
+import TechnicalDetails from "@/components/ui/technical-details";
+import { TechnicalCopyButton } from "@/components/ui/technical-value";
 import { EmptyState, ErrorState, LoadingState, Panel } from "@/components/ui/states";
 import { apiRequest, type AuthInput } from "@/lib/api/client";
 
@@ -30,34 +32,39 @@ function eventTime(event: ToolEvent): string | null {
  * not something the reader needs to see for every call.
  */
 function ToolEventRow({ event }: { event: ToolEvent }) {
-  const { t, formatDateTime, formatDurationMs } = useI18n();
+  const { t, formatDateTime, formatDurationMs, errorText } = useI18n();
   const kind = eventKind(event);
   const failed = kind === "failed" || typeof event.payload.error_code === "string";
   const tool = String(event.payload.tool_identity ?? "");
   const time = eventTime(event);
   const summary = typeof event.payload.arguments_summary === "string" ? event.payload.arguments_summary : null;
-  const detailParts = [
-    summary ? `${t("runEvidence.arguments")}: ${summary}` : null,
-    typeof event.payload.status === "string" ? `${t("runEvidence.status")}: ${event.payload.status}` : null,
-  ].filter((part): part is string => Boolean(part));
+  const code = typeof event.payload.error_code === "string" ? event.payload.error_code : null;
+  const diagnostics = {
+    ...(summary ? { arguments_summary: summary } : {}),
+    ...(typeof event.payload.status === "string" ? { status: event.payload.status } : {}),
+    ...(code ? { error_code: code } : {}),
+  };
 
   return (
     <details className={`tool-event-row${failed ? " tool-event-row-failed" : ""}`}>
       <summary>
         <span className={`tool-event-dot tool-event-dot-${kind}`} aria-hidden="true" />
-        <span className="tool-event-name" title={tool}>{tool || event.type}</span>
+        <span className="tool-event-name">{tool || t("nav.tools")}</span>
         <span className="tool-event-kind">{t(`runEvidence.events.${kind}`)}</span>
         {typeof event.payload.duration_ms === "number" && (
           <span className="tool-event-meta">{formatDurationMs(event.payload.duration_ms)}</span>
         )}
-        {typeof event.payload.error_code === "string" && <code className="tool-event-error">{event.payload.error_code}</code>}
+        {code && <span className="tool-event-error">{errorText(code, t("runEvidence.events.failed"))}</span>}
         {time && <span className="tool-event-meta tool-event-time">{formatDateTime(time)}</span>}
       </summary>
-      {detailParts.length > 0 && (
+      {Object.keys(diagnostics).length > 0 && (
         <div className="tool-event-detail">
-          {detailParts.map((part) => (
-            <p key={part}>{part}</p>
-          ))}
+          <dl className="key-values">
+            {Object.entries(diagnostics).map(([key, value]) => (
+              <div className="key-value-row" key={key}><dt>{key}</dt><dd><code>{value}</code></dd></div>
+            ))}
+          </dl>
+          <TechnicalCopyButton value={JSON.stringify(diagnostics, null, 2)} label={t("common.technicalDetails")} />
         </div>
       )}
     </details>
@@ -89,8 +96,9 @@ function Body({ runId }: { runId: string }) {
       <h3>{t("runEvidence.citations")}</h3>
       <ul>
         {citations.map(ref => <li key={ref.handle}>
-          <code>{ref.handle}</code> · <code style={{ overflowWrap: "anywhere" }}>{ref.chunk_id}</code>{" · "}
+          <span>{ref.handle} · </span>
           <Link href={`/knowledge/playground?knowledge_base_id=${encodeURIComponent(ref.knowledge_base_id)}&snapshot_id=${encodeURIComponent(ref.snapshot_id)}`}>{t("runEvidence.inspectSnapshot")}</Link>
+          <TechnicalDetails value={{ chunk_id: ref.chunk_id, snapshot_id: ref.snapshot_id }} />
         </li>)}
       </ul>
     </>}
@@ -98,9 +106,10 @@ function Body({ runId }: { runId: string }) {
       <>
         <h3>{t("runEvidence.evidence")}</h3>
         <div className="tool-event-list">
-          {tools.data.evidence_refs.map((ref) => (
+          {tools.data.evidence_refs.map((ref, index) => (
             <div key={`${ref.snapshot_id}:${ref.chunk_id}`} className="tool-event-row tool-evidence-row">
-              <code title={ref.snapshot_id}>{ref.chunk_id.slice(0, 12)} · {ref.snapshot_id.slice(0, 8)}</code>
+              <span>{t("runEvidence.evidence")} {index + 1}</span>
+              <TechnicalDetails value={{ chunk_id: ref.chunk_id, snapshot_id: ref.snapshot_id }} />
               <button
                 type="button"
                 className="button button-ghost"

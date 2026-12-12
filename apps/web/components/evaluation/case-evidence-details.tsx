@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import HashValue from "@/components/evaluation/hash-value";
 import { Panel } from "@/components/ui/states";
 import StatusBadge from "@/components/ui/status-badge";
@@ -288,9 +289,7 @@ function CostReservationNotice({
     <div className="case-evidence-notice case-evidence-notice-attention" role="alert">
       <p className="state-title">{text.costReservationTitle}</p>
       <p>{text.costReservationBody}</p>
-      {uniqueCodes.map((code) => (
-        <code key={code}>{code}</code>
-      ))}
+      {uniqueCodes.length > 0 && <TechnicalDetails value={{ failure_codes: uniqueCodes }} />}
     </div>
   );
 }
@@ -307,7 +306,7 @@ export function CaseEvidenceDetails({
   const identity = caseResult
     ? caseDisplayIdentity(caseResult, evidence)
     : {
-        caseKey: evidence.case_key ?? (evidence.case_id || text.fallbackTitle),
+        caseKey: evidence.case_key,
         category: evidence.category,
         variantLabel: evidence.variant_label,
         taskSuccess: evidence.task_success,
@@ -316,7 +315,7 @@ export function CaseEvidenceDetails({
   const cost = describeCost(caseResult?.cost_amount, caseResult?.cost_currency);
   const unknownOutcome = hasUnknownOutcomeEvidence(evidence, caseResult);
   const legacy = evidence.schema_version !== 1;
-  const title = identity.caseKey ?? evidence.case_id ?? text.fallbackTitle;
+  const title = identity.caseKey && identity.caseKey.length <= 32 ? identity.caseKey : text.fallbackTitle;
   const stepOrderCounts = new Map<number, number>();
   for (const step of evidence.steps) {
     stepOrderCounts.set(step.step_order, (stepOrderCounts.get(step.step_order) ?? 0) + 1);
@@ -344,10 +343,6 @@ export function CaseEvidenceDetails({
 
         <dl className="case-evidence-summary">
           <div>
-            <dt>{text.identity}</dt>
-            <dd><code title={evidence.case_id}>{evidence.case_id || text.notRecorded}</code></dd>
-          </div>
-          <div>
             <dt>{text.category}</dt>
             <dd>{identity.category ?? text.notRecorded}</dd>
           </div>
@@ -364,6 +359,11 @@ export function CaseEvidenceDetails({
             <dd>{evidence.schema_version ?? text.notRecorded}</dd>
           </div>
         </dl>
+        <TechnicalDetails value={{
+          ...(evidence.case_id ? { case_id: evidence.case_id } : {}),
+          ...(identity.caseKey ? { case_key: identity.caseKey } : {}),
+          ...(caseResult?.experiment_variant_id ? { experiment_variant_id: caseResult.experiment_variant_id } : {}),
+        }} />
 
         <section className="case-evidence-section" aria-label={text.taskSuccess}>
           <h3>{text.taskSuccess}</h3>
@@ -374,9 +374,7 @@ export function CaseEvidenceDetails({
               label={text.taskSuccessLabels[taskSuccess.kind]}
               tone={taskSuccessTone(taskSuccess.kind)}
             />
-            <span>{text.status}: {taskSuccess.status || text.notRecorded}</span>
-            <span>value: {taskSuccess.value === null ? text.notRecorded : String(taskSuccess.value)}</span>
-            {taskSuccess.reason && <code>{taskSuccess.reason}</code>}
+            {taskSuccess.reason && <TechnicalDetails value={{ status: taskSuccess.status, value: taskSuccess.value, reason: taskSuccess.reason }} />}
           </div>
         </section>
 
@@ -387,34 +385,13 @@ export function CaseEvidenceDetails({
           !caseResult?.safe_failure_message ? (
             <p className="case-evidence-empty">{text.notRecorded}</p>
           ) : (
-            <dl className="case-evidence-inline-facts">
-              <div>
-                <dt>{text.caseFailureCode}</dt>
-                <dd>
-                  {caseResult?.failure_code ? (
-                    <code>{caseResult.failure_code}</code>
-                  ) : (
-                    text.notRecorded
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>{text.agentFailureCode}</dt>
-                <dd>
-                  {caseResult?.observed_agent_failure_code ? (
-                    <code>{caseResult.observed_agent_failure_code}</code>
-                  ) : (
-                    text.notRecorded
-                  )}
-                </dd>
-              </div>
-              {caseResult?.safe_failure_message && (
-                <div>
-                  <dt>{text.safeFailureMessage}</dt>
-                  <dd>{caseResult.safe_failure_message}</dd>
-                </div>
-              )}
-            </dl>
+            <div>
+              {caseResult?.safe_failure_message && <p>{caseResult.safe_failure_message}</p>}
+              {(caseResult?.failure_code || caseResult?.observed_agent_failure_code) && <TechnicalDetails value={{
+                ...(caseResult.failure_code ? { failure_code: caseResult.failure_code } : {}),
+                ...(caseResult.observed_agent_failure_code ? { observed_agent_failure_code: caseResult.observed_agent_failure_code } : {}),
+              }} />}
+            </div>
           )}
         </section>
 
@@ -450,7 +427,7 @@ export function CaseEvidenceDetails({
               <p>{text.notRecorded}</p>
             )}
             {evidence.episode?.cleanup_error && (
-              <code>{evidence.episode.cleanup_error}</code>
+              <TechnicalDetails value={{ cleanup_error: evidence.episode.cleanup_error }} />
             )}
           </section>
         </div>
@@ -462,10 +439,6 @@ export function CaseEvidenceDetails({
           ) : (
             <>
               <dl className="case-evidence-summary">
-                <div>
-                  <dt>{text.episodeId}</dt>
-                  <dd><code>{evidence.episode.episode_id ?? text.notRecorded}</code></dd>
-                </div>
                 <div>
                   <dt>{text.executionStatus}</dt>
                   <dd>
@@ -480,23 +453,13 @@ export function CaseEvidenceDetails({
                   <dt>{text.currentTermination}</dt>
                   <dd>{evidence.episode.termination_reason ?? text.notRecorded}</dd>
                 </div>
-                <div>
-                  <dt>{text.cleanupError}</dt>
-                  <dd>{evidence.episode.cleanup_error ?? text.notRecorded}</dd>
-                </div>
-                <div>
-                  <dt>{text.thread}</dt>
-                  <dd><code title={evidence.episode.thread_id ?? undefined}>{evidence.episode.thread_id ?? text.notRecorded}</code></dd>
-                </div>
-                <div>
-                  <dt>{text.observationHash}</dt>
-                  <dd><HashValue value={evidence.episode.observation_hash} label={text.observationHash} /></dd>
-                </div>
-                <div>
-                  <dt>{text.assertionHash}</dt>
-                  <dd><HashValue value={evidence.episode.assertion_hash} label={text.assertionHash} /></dd>
-                </div>
               </dl>
+              <TechnicalDetails value={{
+                episode_id: evidence.episode.episode_id,
+                thread_id: evidence.episode.thread_id,
+                observation_hash: evidence.episode.observation_hash,
+                assertion_hash: evidence.episode.assertion_hash,
+              }} />
 
               <h4>{text.turns}</h4>
               {evidence.episode.turns.length === 0 ? (
@@ -579,7 +542,7 @@ export function CaseEvidenceDetails({
                       </div>
                       <div>
                         <dt>{text.error}</dt>
-                        <dd>{step.error_code ? <code>{step.error_code}</code> : text.notRecorded}</dd>
+                        <dd>{step.error_code ? <TechnicalDetails value={{ error_code: step.error_code }} /> : text.notRecorded}</dd>
                       </div>
                       <div>
                         <dt>{text.actionId}</dt>

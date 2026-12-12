@@ -1,5 +1,6 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import Link from "next/link";
 import { useCallback, useDeferredValue, useEffect, useState, type FormEvent } from "react";
 
@@ -53,6 +54,18 @@ export default function ToolsPage() {
   const { t, locale, formatCount } = useI18n();
   const { connected, sessionId, workspaceId, permissions } = useFrontendSession();
   const canCreate = permissions?.includes("tool_create") === true;
+
+  function catalogName(identity: string): string {
+    const names: Record<string, [string, string]> = {
+      calculator: ["计算器", "Calculator"],
+      query_customer: ["查询客户", "Find customer"],
+      search_knowledge: ["搜索知识库", "Search knowledge"],
+      query_wiki: ["查询 Wiki", "Query Wiki"],
+      create_ticket: ["创建工单", "Create ticket"],
+    };
+    return names[identity]?.[locale === "zh-CN" ? 0 : 1]
+      ?? identity.replaceAll("_", " ");
+  }
 
   function catalogDescription(identity: string, fallback: string | null): string {
     const key = CATALOG_DESCRIPTION_KEYS[identity];
@@ -262,7 +275,6 @@ export default function ToolsPage() {
               <thead>
                 <tr>
                   <th scope="col">{t("tools.name")}</th>
-                  <th scope="col">{t("tools.identity")}</th>
                   <th scope="col">{t("tools.effect")}</th>
                   <th scope="col">{t("tools.risk")}</th>
                   <th scope="col">{t("tools.approval")}</th>
@@ -275,9 +287,7 @@ export default function ToolsPage() {
                   <tr key={tool.id}>
                     <td data-label={t("tools.name")}>
                       <Link href={`/tools/${tool.id}`}>{tool.name}</Link>
-                    </td>
-                    <td data-label={t("tools.identity")}>
-                      <code>{tool.identity ?? "—"}</code>
+                      {tool.identity && <TechnicalDetails value={{ identity: tool.identity }} />}
                     </td>
                     <td data-label={t("tools.effect")}>
                       {tool.effect ? <StatusBadge status={tool.effect} /> : "—"}
@@ -340,7 +350,7 @@ export default function ToolsPage() {
             <table>
               <thead>
                 <tr>
-                  <th scope="col">{t("tools.identity")}</th>
+                  <th scope="col">{t("tools.name")}</th>
                   <th scope="col">{t("tools.kind")}</th>
                   <th scope="col">{t("tools.effect")}</th>
                   <th scope="col">{t("tools.risk")}</th>
@@ -351,9 +361,10 @@ export default function ToolsPage() {
               <tbody>
                 {filteredCatalog.map((item) => (
                   <tr key={item.identity}>
-                    <td data-label={t("tools.identity")}>
-                      <code>{item.identity}</code>
+                    <td data-label={t("tools.name")}>
+                      <strong>{catalogName(item.identity)}</strong>
                       <span className="state-hint">{catalogDescription(item.identity, item.description ?? null)}</span>
+                      <TechnicalDetails value={{ identity: item.identity }} />
                     </td>
                     <td data-label={t("tools.kind")}>
                       {executionKindLabel(item.execution_kind)}
@@ -392,7 +403,7 @@ export default function ToolsPage() {
         {selectedIdentity && (
           <form className="eval-form" onSubmit={submitAdd} noValidate>
             <p className="eval-form-title">
-              {t("tools.addToWorkspace")} · <code>{selectedIdentity}</code>
+              {t("tools.addToWorkspace")} · {catalogName(selectedIdentity)}
             </p>
             <div className="form-grid">
               <label>

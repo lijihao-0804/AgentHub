@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
+import TechnicalDetails from "@/components/ui/technical-details";
 import StatusBadge from "@/components/ui/status-badge";
 import type { StatusTone } from "@/components/ui/badge-tones";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -528,7 +529,7 @@ export default function ModelSettingsPage() {
                       <code>{credential.provider}</code>
                     </td>
                     <td data-label={t("settings.models.baseUrl")}>
-                      {credential.base_url ? <code>{credential.base_url}</code> : t("common.none")}
+                      {credential.base_url ? <TechnicalDetails summary={t("settings.models.baseUrl")} value={credential.base_url} /> : t("common.none")}
                     </td>
                     <td data-label={t("settings.models.status")}>
                       <StatusBadge
@@ -856,7 +857,7 @@ export default function ModelSettingsPage() {
                 {profileList.map((profile) => (
                   <tr key={profile.id}>
                     <td data-label={t("settings.models.model")}>
-                      <code>{profile.model}</code>
+                      <span>{profile.model}</span>
                     </td>
                     <td data-label={t("settings.models.providerCredential")}>
                       {credentialName(profile.provider_credential_id)}
@@ -919,22 +920,26 @@ export default function ModelSettingsPage() {
 }
 
 /**
- * Renders one backend verdict verbatim: status badge, the failure code
- * when the backend supplied one, and the measured latency.
+ * Presents the test verdict first and keeps the diagnostic identifier available.
  */
 function TestResultCell({ result }: { result: ModelProfileTestResult | undefined }) {
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   if (!result) return <span className="muted">{t("common.none")}</span>;
   return (
-    <span className="approval-chips">
+    <div className="approval-chips">
       <StatusBadge
         status={result.status.toUpperCase()}
         tone={TEST_STATUS_TONE[result.status]}
         label={t(TEST_STATUS_LABEL[result.status])}
       />
-      {result.failure_code && <code>{result.failure_code}</code>}
+      {result.failure_code && (
+        <div className="diagnostic-note">
+          <p>{errorText(result.failure_code, t("errors.requestFailed"))}</p>
+          <TechnicalDetails value={{ failure_code: result.failure_code }} />
+        </div>
+      )}
       <span className="muted">{t("settings.models.latencyMs", { ms: Math.round(result.latency_ms) })}</span>
-    </span>
+    </div>
   );
 }
 

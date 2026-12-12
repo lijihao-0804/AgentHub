@@ -1,23 +1,17 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import "@/app/styles/wiki.css";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
-import HashValue, { InlineConfirm } from "@/components/evaluation/hash-value";
+import { InlineConfirm } from "@/components/evaluation/hash-value";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { Markdown } from "@/components/ui/markdown";
 import Select from "@/components/ui/select";
-import {
-  EmptyState,
-  ErrorState,
-  InlineError,
-  LoadingState,
-  Panel,
-  SessionRequired,
-} from "@/components/ui/states";
+import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { handleTabListKeyDown } from "@/components/ui/tab-keyboard";
 import StatusBadge from "@/components/ui/status-badge";
 import { useWorkspaceData, useWorkspaceMutation } from "@/hooks/use-workspace-data";
@@ -83,10 +77,6 @@ function displayValue(value: unknown): string {
   } catch {
     return String(value);
   }
-}
-
-function shortId(value: string): string {
-  return value.length > 12 ? `${value.slice(0, 8)}…` : value;
 }
 
 function canInspectCompilation(
@@ -314,6 +304,7 @@ function WikiWorkbenchContent() {
   const selectedPage =
     pageList.find((page) => page.page_key === selectedPageKey) ?? pageList[0] ?? null;
   const lintIssues = lint.data ?? [];
+  const pageTitles = new Map(pageList.map((page) => [page.page_key, page.title]));
   const queryMatchesInput =
     queryDisplay !== null &&
     queryDisplay.query === queryInput.trim() &&
@@ -475,7 +466,7 @@ function WikiWorkbenchContent() {
     { value: "LATEST", label: copy.latestSnapshot },
     ...(snapshots.data ?? []).map((snapshot) => ({
       value: snapshot.id,
-      label: `${shortId(snapshot.id)} · ${copy.snapshotItems(formatNumber(snapshot.item_count))}`,
+      label: `${formatDateTime(snapshot.created_at)} · ${copy.snapshotItems(formatNumber(snapshot.item_count))}`,
     })),
   ];
 
@@ -685,7 +676,7 @@ function WikiWorkbenchContent() {
                 <table>
                   <thead>
                     <tr>
-                      <th scope="col">{t("common.id")}</th>
+                      <th scope="col">{t("common.technicalDetails")}</th>
                       <th scope="col">{t("runs.columns.status")}</th>
                       <th scope="col">{copy.attempts}</th>
                       <th scope="col">{t("common.created")}</th>
@@ -695,8 +686,8 @@ function WikiWorkbenchContent() {
                   <tbody>
                     {compilationList.map((compilation) => (
                       <tr key={compilation.id}>
-                        <td data-label={t("common.id")}>
-                          <HashValue value={compilation.id} label={t("common.id")} />
+                        <td data-label={t("common.technicalDetails")}>
+                          <TechnicalDetails value={{ id: compilation.id }} />
                         </td>
                         <td data-label={t("runs.columns.status")}>
                           <StatusBadge status={compilation.status} />
@@ -727,7 +718,6 @@ function WikiWorkbenchContent() {
           {selectedCompilation ? (
             <Panel
               title={copy.compilationReview}
-              eyebrow={`ID ${shortId(selectedCompilation.id)}`}
               ariaLabel={copy.selectedCompilationAria}
               actions={
                 canEdit && selectedCompilation.status === "FAILED" ? (
@@ -758,27 +748,6 @@ function WikiWorkbenchContent() {
                     <StatusBadge status={selectedCompilation.status} />
                   </div>
                   <div className="key-value-row">
-                    <span>{copy.sourceSnapshot}</span>
-                    <HashValue
-                      value={selectedCompilation.source_snapshot_id}
-                      label={copy.sourceSnapshot}
-                    />
-                  </div>
-                  <div className="key-value-row">
-                    <span>{copy.sourceHash}</span>
-                    <HashValue
-                      value={selectedCompilation.source_snapshot_hash}
-                      label={copy.sourceHash}
-                    />
-                  </div>
-                  <div className="key-value-row">
-                    <span>{copy.contentHash}</span>
-                    <HashValue
-                      value={selectedCompilation.content_hash}
-                      label={copy.contentHash}
-                    />
-                  </div>
-                  <div className="key-value-row">
                     <span>{copy.published}</span>
                     <span>
                       {selectedCompilation.published_at
@@ -790,11 +759,12 @@ function WikiWorkbenchContent() {
                 <p className="approval-state-meta">
                   {statusGuidance(selectedCompilation.status, copy)}
                 </p>
-                {selectedCompilation.error_code && (
-                  <p className="inline-error" role="alert">
-                    {copy.failureCode} <code className="state-code">{selectedCompilation.error_code}</code>
-                  </p>
-                )}
+                <TechnicalDetails value={{
+                  source_snapshot_id: selectedCompilation.source_snapshot_id,
+                  source_snapshot_hash: selectedCompilation.source_snapshot_hash,
+                  content_hash: selectedCompilation.content_hash,
+                  error_code: selectedCompilation.error_code,
+                }} />
               </div>
 
               {publishConfirm && (
@@ -910,17 +880,13 @@ function WikiWorkbenchContent() {
                                 {selectedPage.kind} · {copy.sourceClaims(selectedPage.claims.length)}
                               </p>
                             </div>
-                            <HashValue value={selectedPage.page_key} label={copy.pageKey} />
+                            <TechnicalDetails summary={copy.pageKey} value={selectedPage.page_key} />
                           </div>
                           <Markdown text={selectedPage.markdown} />
                           {selectedPage.relations.length > 0 && (
                             <p className="evidence-meta">
                               <span>{copy.relations}</span>
-                              {selectedPage.relations.map((relation, index) => (
-                                <code key={`${relationTarget(relation)}:${index}`}>
-                                  {shortId(relationTarget(relation))}
-                                </code>
-                              ))}
+                              <TechnicalDetails value={selectedPage.relations.map(relationTarget)} />
                             </p>
                           )}
                           <details className="advanced-options">
@@ -946,10 +912,7 @@ function WikiWorkbenchContent() {
                                         </span>
                                       </td>
                                       <td data-label={copy.sourceRevision}>
-                                        <HashValue
-                                          value={claim.document_revision_id}
-                                          label={copy.sourceRevision}
-                                        />
+                                        <TechnicalDetails summary={copy.sourceRevision} value={claim.document_revision_id} />
                                       </td>
                                       <td data-label={copy.conflict}>
                                         {claim.conflict ? copy.needsReview : t("common.none")}
@@ -989,8 +952,7 @@ function WikiWorkbenchContent() {
                         <thead>
                           <tr>
                             <th scope="col">{copy.severity}</th>
-                            <th scope="col">{copy.code}</th>
-                            <th scope="col">{copy.pageKeyLabel}</th>
+                            <th scope="col">{copy.lintIssue}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -999,15 +961,12 @@ function WikiWorkbenchContent() {
                               <td data-label={copy.severity}>
                                 <StatusBadge status={issue.severity.toUpperCase()} />
                               </td>
-                              <td data-label={copy.code}>
-                                <code>{issue.code}</code>
-                              </td>
-                              <td data-label={copy.pageKeyLabel}>
-                                {issue.page_key ? (
-                                  <HashValue value={issue.page_key} label={copy.lintPageKey} />
-                                ) : (
-                                  t("common.none")
+                              <td data-label={copy.lintIssue}>
+                                {copy.lintIssueLabels[issue.code] ?? copy.needsReview}
+                                {issue.page_key && pageTitles.get(issue.page_key) && (
+                                  <span className="state-hint">{pageTitles.get(issue.page_key)}</span>
                                 )}
+                                <TechnicalDetails value={{ code: issue.code, page_key: issue.page_key }} />
                               </td>
                             </tr>
                           ))}
@@ -1205,10 +1164,7 @@ function EvidenceRow({
         <code>{evidence.origin ?? evidence.source ?? noneLabel}</code>
       </td>
       <td data-label={copy.evidenceSourceRevision}>
-        <HashValue
-          value={evidence.document_revision_id}
-          label={copy.evidenceSourceRevision}
-        />
+        <TechnicalDetails summary={copy.evidenceSourceRevision} value={evidence.document_revision_id} />
       </td>
       <td data-label={copy.conflict}>
         {evidence.conflict ? copy.needsReview : noneLabel}

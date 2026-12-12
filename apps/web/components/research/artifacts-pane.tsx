@@ -25,6 +25,7 @@ import {
   type PaperRecord,
 } from "@/lib/api/artifacts";
 import Select from "@/components/ui/select";
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 import type { MessageKey } from "@/i18n/messages";
 
@@ -300,8 +301,8 @@ export default function ArtifactsPane({
                           <span className="artifact-readonly">{t("research.artifacts.readOnly")}</span>
                           <span>
                             {t("research.artifacts.producedBy")}{" "}
-                            <Link href={`/runs/${encodeURIComponent(artifact.run_id)}`} title={artifact.run_id}>
-                              {t("research.conversation.runLabel", { id: artifact.run_id.slice(0, 8) })}
+                            <Link href={`/runs/${encodeURIComponent(artifact.run_id)}`}>
+                              {t("appThread.conversation.viewRun")}
                             </Link>
                           </span>
                         </>
@@ -309,6 +310,7 @@ export default function ArtifactsPane({
                         <span>{t("research.artifacts.manual")}</span>
                       )}
                     </p>
+                    {artifact.run_id && <TechnicalDetails value={{ run_id: artifact.run_id }} />}
                   </div>
                   {editable && renamingId !== artifact.id && (
                     <div className="artifact-card-actions">

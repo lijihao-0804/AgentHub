@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { PaperRecord } from "@/lib/api/artifacts";
 import { resolveDirectPdfUrl } from "@/lib/research/profiles";
 import { useI18n } from "@/i18n/provider";
+import TechnicalDetails from "@/components/ui/technical-details";
 
 /**
  * One paper, rendered as a record rather than as a line of prose.
@@ -93,11 +94,8 @@ export default function PaperCard({
       </details>
 
       {showProvenance && paper.provenance && (
-        <p className="paper-card-provenance">
+        <div className="paper-card-provenance">
           <span>{t("research.artifacts.provenance")}</span>
-          <span>
-            {t("research.artifacts.provenanceTool")}: <code>{paper.provenance.tool_identity}</code>
-          </span>
           {paper.provenance.step_sequence !== null && (
             <span>
               {t("research.artifacts.provenanceStep")}: {formatNumber(paper.provenance.step_sequence)}
@@ -106,7 +104,8 @@ export default function PaperCard({
           <Link href={`/runs/${encodeURIComponent(paper.provenance.run_id)}`}>
             {t("research.artifacts.provenanceRun")}
           </Link>
-        </p>
+          <TechnicalDetails value={{ run_id: paper.provenance.run_id, tool_identity: paper.provenance.tool_identity }} />
+        </div>
       )}
     </article>
   );

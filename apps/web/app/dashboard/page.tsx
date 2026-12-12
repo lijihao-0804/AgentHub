@@ -7,6 +7,7 @@ import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import MetricCard from "@/components/ui/metric-card";
 import { moveGlassHighlight } from "@/components/ui/glass-highlight";
 import Select from "@/components/ui/select";
+import TechnicalDetails from "@/components/ui/technical-details";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import { ApiError, errorHintKey, toApiError } from "@/lib/api/client";
@@ -87,6 +88,7 @@ export default function DashboardPage() {
     statusLabel,
     failureCategoryLabel,
     formatNumber,
+    formatDateTime,
     formatCount,
     formatDurationMs,
     formatPercent,
@@ -480,17 +482,25 @@ export default function DashboardPage() {
                 }
                 const top = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
                 if (top.length === 0) return null;
+                const groups = new Map<string, { count: number; codes: Array<{ failure_code: string; count: number }> }>();
+                for (const [code, count] of top) {
+                  const label = errorText(code, t("dashboard.failureCodes.unknown"));
+                  const group = groups.get(label) ?? { count: 0, codes: [] };
+                  group.count += count;
+                  group.codes.push({ failure_code: code, count });
+                  groups.set(label, group);
+                }
                 return (
                   <div className="failure-codes">
                     <p className="state-title">{t("dashboard.failureCodes.title")}</p>
                     <ul className="failure-code-list">
-                      {top.map(([code, count]) => (
-                        <li key={code}>
-                          <span className="dashboard-error-detail">
-                            <strong>{errorText(code, t("dashboard.failureCodes.unknown"))}</strong>
-                            <code>{code}</code>
-                          </span>
-                          <span>{formatCount(count)}</span>
+                      {[...groups].sort(([, a], [, b]) => b.count - a.count).map(([label, group]) => (
+                        <li key={label}>
+                          <div style={{ minWidth: 0 }}>
+                            <strong>{label}</strong>
+                            <TechnicalDetails value={group.codes} />
+                          </div>
+                          <span>{formatCount(group.count)}</span>
                         </li>
                       ))}
                     </ul>
@@ -558,8 +568,8 @@ export default function DashboardPage() {
                           <th scope="row">
                             <Link href={`/runs?agent_version_id=${encodeURIComponent(item.agent_version_id)}`}>
                               <strong>v{item.version_number}</strong>
-                              <code title={item.agent_version_id}>{item.agent_version_id.slice(0, 8)}…</code>
                             </Link>
+                            <TechnicalDetails value={{ agent_version_id: item.agent_version_id }} />
                           </th>
                           <td>
                             <strong>{formatCount(item.run_count)}</strong>
@@ -606,23 +616,34 @@ export default function DashboardPage() {
                 <EmptyState title={t("dashboard.failureRuns.empty")} hint={t("dashboard.failureRuns.emptyHint")} />
               ) : (
                 <div className="split-list">
-                  {failures.items.map((item) => (
-                    <Link className="dashboard-failure-record" href={`/runs/${encodeURIComponent(item.run_id)}`} key={item.run_id}>
-                      <span className="dashboard-error-detail">
-                        <strong>{errorText(item.failure_code, statusLabel(item.status))}</strong>
-                        <code>{item.failure_code}</code>
-                      </span>
-                      <span className="dashboard-failure-meta">
-                        <StatusBadge status={item.status} />
-                        <span>{failureCategoryLabel(item.failure_category)} · v{item.agent_version_number}</span>
-                      </span>
-                      <span className="stat-row-meta stat-row-meta-end">
-                        {item.action_failure_code
-                          ? t("dashboard.failureRuns.actionPrefix", { code: item.action_failure_code })
-                          : ""}
-                      </span>
-                    </Link>
-                  ))}
+                  {failures.items.map((item) => {
+                    const category = failureCategoryLabel(item.failure_category);
+                    const explanation = errorText(item.failure_code, t("dashboard.failureCodes.unknown"));
+                    const actionExplanation = item.action_failure_code ? errorText(item.action_failure_code, "") : "";
+                    return (
+                      <article className="dashboard-failure-record" key={item.run_id}>
+                        <Link className="dashboard-error-detail" href={`/runs/${encodeURIComponent(item.run_id)}`}
+                          aria-label={`${explanation}, ${category}, v${item.agent_version_number}, ${formatDateTime(item.started_at)}`}>
+                          <strong>{explanation}</strong>
+                        </Link>
+                        <span className="dashboard-failure-meta" style={{ flexWrap: "wrap" }}>
+                          <StatusBadge status={item.status} />
+                          <span>{category} · v{item.agent_version_number}</span>
+                          <time dateTime={item.started_at}>{formatDateTime(item.started_at)}</time>
+                        </span>
+                        {actionExplanation && actionExplanation !== explanation && (
+                          <span className="stat-row-meta">{actionExplanation}</span>
+                        )}
+                        <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+                          <TechnicalDetails value={{
+                            run_id: item.run_id,
+                            failure_code: item.failure_code,
+                            action_failure_code: item.action_failure_code ?? undefined,
+                          }} />
+                        </div>
+                      </article>
+                    );
+                  })}
                   <div className="stat-row">
                     <Link className="button button-ghost" href="/runs?status=FAILED">
                       {t("dashboard.failureRuns.viewAll")}

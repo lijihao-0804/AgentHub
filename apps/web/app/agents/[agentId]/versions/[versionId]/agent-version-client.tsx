@@ -33,7 +33,7 @@ export default function AgentVersionDetailClient({
   agentId: string;
   versionId: string;
 }) {
-  const { t, formatDateTime } = useI18n();
+  const { t, locale, formatDateTime } = useI18n();
   const { connected, workspaceId, accessToken } = useFrontendSession();
 
   // One version is fetched by id: the page never downloads the whole
@@ -139,22 +139,17 @@ export default function AgentVersionDetailClient({
       {derive && (
         <Panel ariaLabel={t("agents.derive.title")} title={t("agents.derive.title")}>
           <p className="state-hint">
-            {t("agents.derive.note", {
-              version: `v${derive.source_version_number}`,
-              hash: derive.source_resolved_spec_hash.slice(0, 8),
-            })}
+            {locale === "zh-CN"
+              ? `这些设置来自已发布的 v${derive.source_version_number}。应用后会更新当前草稿。知识库和工具绑定可在各自的编辑器中调整。`
+              : `These settings come from published version v${derive.source_version_number}. Applying them updates the current draft. Edit knowledge and tool bindings in their own editors.`}
           </p>
           <div className="approval-split">
             <div className="approval-state-block">
               <span className="approval-state-label">{t("agents.derive.systemPrompt")}</span>
               <p className="state-hint">{derive.values.system_prompt}</p>
             </div>
-            <div className="approval-state-block">
-              <span className="approval-state-label">{t("agents.derive.modelProfile")}</span>
-              <code>{derive.values.model_profile_id}</code>
-            </div>
           </div>
-          <TechnicalDetails summary={t("common.technicalDetails")} value={derive.values} />
+          <TechnicalDetails summary={t("common.technicalDetails")} value={{ source_resolved_spec_hash: derive.source_resolved_spec_hash, values: derive.values }} />
           <div className="form-actions">
             <button type="button" className="button button-primary" onClick={() => void applyDerive()} disabled={deriving}>
               {t("agents.derive.apply")}
@@ -188,12 +183,6 @@ export default function AgentVersionDetailClient({
                 <dd>v{version.version_number}</dd>
               </div>
               <div className="key-value-row">
-                <dt>{t("agents.specHash")}</dt>
-                <dd>
-                  <code className="hash-value">{version.resolved_spec_hash}</code>
-                </dd>
-              </div>
-              <div className="key-value-row">
                 <dt>{t("agents.schemaVersion")}</dt>
                 <dd>{version.spec_schema_version}</dd>
               </div>
@@ -201,12 +190,8 @@ export default function AgentVersionDetailClient({
                 <dt>{t("common.created")}</dt>
                 <dd>{formatDateTime(version.created_at)}</dd>
               </div>
-              <div className="key-value-row">
-                <dt>{t("agents.createdBy")}</dt>
-                <dd>{version.created_by ? <code>{version.created_by}</code> : t("common.none")}</dd>
-              </div>
             </dl>
-            <TechnicalDetails summary={t("agents.resolvedSpec")} value={version.resolved_spec} />
+            <TechnicalDetails summary={t("agents.resolvedSpec")} value={{ resolved_spec_hash: version.resolved_spec_hash, created_by: version.created_by, resolved_spec: version.resolved_spec }} />
           </>
         )}
       </Panel>

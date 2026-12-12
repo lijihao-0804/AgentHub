@@ -1,5 +1,6 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { EmptyState, ErrorState, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
@@ -26,10 +27,6 @@ const stageLabels: Array<[keyof RetrievalPlaygroundResponse["stages"], string]> 
   ["rerank", "Rerank"],
 ];
 
-function shortId(value: string | null): string {
-  return value ? `${value.slice(0, 8)}…` : "—";
-}
-
 function StageCard({ label, stage }: { label: string; stage: PlaygroundStage }) {
   const { t, formatNumber } = useI18n();
   return (
@@ -53,11 +50,10 @@ function StageCard({ label, stage }: { label: string; stage: PlaygroundStage }) 
                 <strong>#{item.rank}</strong>
                 <span>{item.score.toFixed(4)}</span>
               </div>
-              <code>{shortId(item.chunk_id)}</code>
               <span className="stage-result-meta">
-                {t("playground.stage.revision", { id: shortId(item.document_revision_id) })} ·{" "}
                 {formatLocator(item.locator, t)}
               </span>
+              <TechnicalDetails value={{ chunk_id: item.chunk_id, document_revision_id: item.document_revision_id }} />
             </div>
           ))
         )}
@@ -233,7 +229,7 @@ export default function RetrievalPlaygroundPage() {
               }
               options={(snapshots.data ?? []).map((snapshot) => ({
                 value: snapshot.id,
-                label: `${formatNumber(snapshot.item_count)} · ${snapshot.content_hash.slice(0, 8)} · ${formatDateTime(snapshot.created_at)}`,
+                label: `${formatNumber(snapshot.item_count)} · ${formatDateTime(snapshot.created_at)}`,
               }))}
             />
           </label>
@@ -302,10 +298,6 @@ export default function RetrievalPlaygroundPage() {
         <>
           <section className="playground-overview" aria-label={t("playground.overview.finalEvidence")}>
             <div>
-              <span>{t("playground.overview.snapshot")}</span>
-              <strong>{shortId(result.snapshot_id)}</strong>
-            </div>
-            <div>
               <span>{t("playground.overview.totalLatency")}</span>
               <strong>{result.total_latency_ms.toFixed(1)} ms</strong>
             </div>
@@ -314,6 +306,7 @@ export default function RetrievalPlaygroundPage() {
               <strong>{formatNumber(result.evidence.length)}</strong>
             </div>
           </section>
+          <TechnicalDetails summary={t("playground.overview.snapshot")} value={{ snapshot_id: result.snapshot_id }} />
           <section className="stage-grid" aria-label={t("playground.title")}>
             {stageLabels.map(([key, label]) => (
               <StageCard key={key} label={label} stage={result.stages[key]} />

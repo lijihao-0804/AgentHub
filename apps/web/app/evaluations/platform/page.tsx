@@ -7,6 +7,7 @@ import { useFrontendSession } from "@/components/providers/session-provider";
 import Select from "@/components/ui/select";
 import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import StatusBadge from "@/components/ui/status-badge";
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 import { ApiError, toApiError } from "@/lib/api/client";
 import {
@@ -49,9 +50,11 @@ export default function EvaluationPlatformPage() {
         title: "策略与档案",
         policies: "执行策略",
         profiles: "评分档案",
+        profile: "评分档案",
         environments: "环境档案",
         online: "在线采样",
         calibration: "校准记录",
+        calibrationRecord: "校准记录",
         scoringRuns: "重评分记录",
         newPolicy: "策略名称",
         newEnv: "环境名称",
@@ -68,9 +71,11 @@ export default function EvaluationPlatformPage() {
         title: "Policies & profiles",
         policies: "Execution policies",
         profiles: "Scoring profiles",
+        profile: "Scoring profile",
         environments: "Environments",
         online: "Online sampling",
         calibration: "Calibration",
+        calibrationRecord: "Calibration run",
         scoringRuns: "Re-scores",
         newPolicy: "Policy name",
         newEnv: "Environment name",
@@ -249,7 +254,8 @@ export default function EvaluationPlatformPage() {
                   <li key={row.id} className="clean-row">
                     <div className="clean-row-main">
                       <span className="clean-row-title">{modeLabel(row.mode)}</span>
-                      <span className="clean-row-meta">{`v${row.revision ?? 1} · ${row.id.slice(0, 8)}`}</span>
+                      <span className="clean-row-meta">{`v${row.revision ?? 1}`}</span>
+                      <TechnicalDetails value={{ policy_version_id: row.id }} />
                     </div>
                     <div className="clean-row-actions">
                       <StatusBadge status={row.status ?? "DRAFT"} />
@@ -278,8 +284,9 @@ export default function EvaluationPlatformPage() {
                 {data.profiles.map((row) => (
                   <li key={row.id} className="clean-row">
                     <div className="clean-row-main">
-                      <span className="clean-row-title">{row.name ?? row.id.slice(0, 8)}</span>
+                      <span className="clean-row-title">{row.name ?? copy.profile}</span>
                       <span className="clean-row-meta">{`v${row.revision ?? 1}`}</span>
+                      <TechnicalDetails value={{ profile_version_id: row.id }} />
                     </div>
                     <div className="clean-row-actions">
                       <StatusBadge status={row.status ?? "DRAFT"} />
@@ -385,9 +392,12 @@ export default function EvaluationPlatformPage() {
           {data.calibration.length > 0 && (
             <Panel title={copy.calibration}>
               <ul className="clean-list">
-                {data.calibration.map((row) => (
+                {data.calibration.map((row, index) => (
                   <li key={row.id} className="clean-row">
-                    <span className="clean-row-title">{row.id.slice(0, 8)}</span>
+                    <div className="clean-row-main">
+                      <span className="clean-row-title">{copy.calibrationRecord} {index + 1}</span>
+                      <TechnicalDetails value={{ calibration_run_id: row.id }} />
+                    </div>
                     <StatusBadge status={row.status} />
                   </li>
                 ))}

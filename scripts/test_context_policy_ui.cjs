@@ -498,6 +498,7 @@ function tryRenderWithInstalledToolchain() {
     );
   const Editor = loadTs("components/agents/context-policy-editor.tsx", {
     "@/components/ui/select": { __esModule: true, default: Select },
+    "@/components/ui/technical-details": { __esModule: true, default: () => null },
     "@/i18n/provider": {
       useI18n: () => ({
         locale: "zh-CN",

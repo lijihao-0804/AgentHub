@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import { InlineError, Panel } from "@/components/ui/states";
 import SettingsLayout from "@/app/settings/settings-layout";
 import { useFrontendSession } from "@/components/providers/session-provider";
@@ -21,6 +22,7 @@ export default function SettingsPage() {
   const {
     accessToken,
     sessionId,
+    userId,
     organizations,
     workspaces,
     organizationId,
@@ -127,11 +129,13 @@ export default function SettingsPage() {
               <dt>{t("settings.workspace")}</dt>
               <dd>{activeWorkspace ? <Link href="/dashboard">{activeWorkspace.name}</Link> : t("common.none")}</dd>
             </div>
-            <div className="key-value-row">
-              <dt>{t("settings.workspaceId")}</dt>
-              <dd>{workspaceId ? <code>{workspaceId}</code> : t("common.none")}</dd>
-            </div>
           </dl>
+          {(workspaceId || userId) && (
+            <TechnicalDetails value={{
+              ...(workspaceId ? { workspace_id: workspaceId } : {}),
+              ...(userId ? { user_id: userId } : {}),
+            }} />
+          )}
         </Panel>
       </div>
 

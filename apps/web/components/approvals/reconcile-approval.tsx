@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { InlineError } from "@/components/ui/states";
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 import {
   getExternalReceipt,
@@ -149,8 +150,6 @@ export default function ReconcileApproval({
         <div className="approval-receipt">
           <dl>
             <div><dt>{isZh ? "回执" : "Receipt"}</dt><dd>{receipt.found ? (isZh ? "已找到" : "Found") : isZh ? "未找到" : "Missing"}</dd></div>
-            <div><dt>{isZh ? "外部状态" : "External status"}</dt><dd>{receipt.external_status}</dd></div>
-            <div><dt>{isZh ? "来源" : "Source"}</dt><dd>{receipt.source}</dd></div>
           </dl>
           <p>
             {receipt.verified_conclusion === "CONFIRMED_SUCCEEDED"
@@ -159,7 +158,11 @@ export default function ReconcileApproval({
                 ? isZh ? "回执确认未执行" : "Receipt confirms no execution"
                 : isZh ? "暂无可核验结论" : "No verified conclusion available"}
           </p>
-          {receipt.receipt ? <code>{JSON.stringify(receipt.receipt)}</code> : null}
+          <TechnicalDetails value={{
+            external_status: receipt.external_status,
+            source: receipt.source,
+            receipt: receipt.receipt ?? undefined,
+          }} />
         </div>
       ) : null}
       <label>

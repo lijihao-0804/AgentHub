@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/provider";
 import type { MessageKey } from "@/i18n/messages";
 import type { ApiError } from "@/lib/api/client";
 import { useFrontendSession } from "@/components/providers/session-provider";
+import TechnicalDetails from "@/components/ui/technical-details";
 
 /** Quiet, structural placeholder for "nothing here yet". */
 export function EmptyState({
@@ -28,15 +29,12 @@ export function EmptyState({
   );
 }
 
-/**
- * Safe API error presentation: a sentence the reader can act on, with the
- * documented error code kept underneath for support. Stack traces never
- * reach this component.
- *
- * The code used to lead the line, which meant the first thing a reader met
- * was `REQUEST_FAILED`. It is still shown — it is what you quote in a bug
- * report — but it no longer stands in for an explanation.
- */
+function readableError(message: string | undefined, fallback: string): string {
+  const text = message?.trim();
+  return text && !/^[\[{]|\S{32,}|\b[A-Z0-9]+(?:_[A-Z0-9]+){2,}\b/.test(text) ? text : fallback;
+}
+
+/** Reader-facing error with the API code available on demand. */
 export function ErrorState({
   code,
   message,
@@ -51,11 +49,9 @@ export function ErrorState({
   const { t, errorText } = useI18n();
   return (
     <div className="state-block state-error" role="alert">
-      <p className="state-title">{errorText(code, message)}</p>
+      <p className="state-title">{errorText(code, readableError(message, t("errors.requestFailed")))}</p>
       {hint && <p className="state-hint">{hint}</p>}
-      <p className="state-hint error-code-line">
-        {t("errors.codeLabel")} <code className="state-code">{code}</code>
-      </p>
+      {code && <TechnicalDetails value={{ code }} />}
       {onRetry && (
         <button type="button" className="button button-ghost" onClick={onRetry}>
           {t("common.retry")}
@@ -67,8 +63,7 @@ export function ErrorState({
 
 /**
  * One-line error for forms and panels, where a full block would push the
- * control the reader is trying to fix off the screen. Same localization
- * rule as {@link ErrorState}: sentence first, code alongside.
+ * control the reader is trying to fix off the screen.
  */
 export function InlineError({
   error,
@@ -77,13 +72,13 @@ export function InlineError({
   error: ApiError | null | undefined;
   fallback?: string;
 }) {
-  const { errorText } = useI18n();
+  const { t, errorText } = useI18n();
   if (!error) return null;
   return (
-    <p className="inline-error" role="alert">
-      {errorText(error.code, error.message || fallback || "")}
-      <code className="state-code">{error.code}</code>
-    </p>
+    <div className="inline-error" role="alert">
+      <p>{errorText(error.code, readableError(error.message, fallback || t("errors.requestFailed")))}</p>
+      {error.code && <TechnicalDetails value={{ code: error.code }} />}
+    </div>
   );
 }
 

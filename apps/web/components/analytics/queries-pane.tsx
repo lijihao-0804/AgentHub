@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import MetricEvidenceCard, { isMetricEvidence } from "@/components/analytics/metric-evidence-card";
 import type { WorkspaceQuery } from "@/hooks/use-workspace-data";
@@ -47,13 +47,6 @@ export default function QueriesPane({
 }) {
   const { t, formatDateTime, formatNumber } = useI18n();
 
-  /** Which SQL blocks the reader opened. The rows lead; the SQL is the audit. */
-  const [openSql, setOpenSql] = useState<string[]>([]);
-
-  useEffect(() => {
-    setOpenSql([]);
-  }, [threadId]);
-
   const results = queryResults(artifacts.data ?? []);
 
   /**
@@ -66,7 +59,7 @@ export default function QueriesPane({
   }
 
   return (
-    <section className="research-pane" aria-label={t("analytics.queries.paneTitle")}>
+    <section key={threadId} className="research-pane" aria-label={t("analytics.queries.paneTitle")}>
       <div className="research-pane-head">
         <h2>{t("analytics.queries.paneTitle")}</h2>
         <button
@@ -95,7 +88,6 @@ export default function QueriesPane({
 
         <div className="artifact-list">
           {results.map(({ artifact, query }) => {
-            const sqlOpen = openSql.includes(artifact.id);
             const rowCount = query.row_count ?? query.rows.length;
 
             return (
@@ -117,41 +109,19 @@ export default function QueriesPane({
                       <p className="artifact-card-meta">
                         <span>
                           {t("appThread.artifacts.producedBy")}{" "}
-                          <Link href={`/runs/${encodeURIComponent(artifact.run_id)}`} title={artifact.run_id}>
-                            {t("appThread.conversation.runLabel", { id: artifact.run_id.slice(0, 8) })}
+                          <Link href={`/runs/${encodeURIComponent(artifact.run_id)}`}>
+                            {t("appThread.conversation.viewRun")}
                           </Link>
                         </span>
                       </p>
                     )}
                   </div>
-                  <div className="artifact-card-actions">
-                    <button
-                      type="button"
-                      className="button button-ghost"
-                      onClick={() =>
-                        setOpenSql((open) =>
-                          open.includes(artifact.id)
-                            ? open.filter((id) => id !== artifact.id)
-                            : [...open, artifact.id],
-                        )
-                      }
-                      aria-expanded={sqlOpen}
-                    >
-                      {query.metric_arguments
-                        ? t(sqlOpen ? "analytics.queries.hideArguments" : "analytics.queries.showArguments")
-                        : t(sqlOpen ? "analytics.queries.hideSql" : "analytics.queries.showSql")}
-                    </button>
-                  </div>
                 </header>
-
-                {sqlOpen && (
-                  <div className="query-sql">
-                    <p className="artifact-card-meta">{query.metric_arguments ? query.provenance?.tool_identity : t("analytics.queries.sql")}</p>
-                    <pre>
-                      <code>{query.metric_arguments ? JSON.stringify(query.metric_arguments, null, 2) : query.sql}</code>
-                    </pre>
-                  </div>
-                )}
+                {artifact.run_id && <TechnicalDetails value={{ run_id: artifact.run_id }} />}
+                <TechnicalDetails
+                  summary={t(query.metric_arguments ? "analytics.queries.showArguments" : "analytics.queries.showSql")}
+                  value={query.metric_arguments ?? query.sql}
+                />
 
                 <QueryTruncation query={query} />
 

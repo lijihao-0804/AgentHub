@@ -606,18 +606,20 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
 
       {notice && <p className="inline-notice">{notice}</p>}
       {publishResult && (
-        <p className="inline-notice">
-          {t("agents.publishedVersion", { version: publishResult.version })}{" "}
-          <code className="hash-value">{publishResult.hash}</code>{" "}
-          {/* The Playground button just became usable: point at it directly,
-              preloaded with the version that was just published. */}
-          <Link
-            className="button button-ghost"
-            href={`/agents/${agentId}/playground?version=${encodeURIComponent(publishResult.versionId)}`}
-          >
-            {t("agents.goVerify")}
-          </Link>
-        </p>
+        <div>
+          <p className="inline-notice">
+            {t("agents.publishedVersion", { version: publishResult.version })}{" "}
+            {/* The Playground button just became usable: point at it directly,
+                preloaded with the version that was just published. */}
+            <Link
+              className="button button-ghost"
+              href={`/agents/${agentId}/playground?version=${encodeURIComponent(publishResult.versionId)}`}
+            >
+              {t("agents.goVerify")}
+            </Link>
+          </p>
+          <TechnicalDetails value={{ resolved_spec_hash: publishResult.hash }} />
+        </div>
       )}
       <InlineError error={publishMutation.error} fallback={t("errors.requestFailed")} />
 
@@ -637,12 +639,6 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
             <div className="key-value-row">
               <dt>{t("agents.schemaVersion")}</dt>
               <dd>{preflight.spec_schema_version}</dd>
-            </div>
-            <div className="key-value-row">
-              <dt>{t("agents.specHash")}</dt>
-              <dd>
-                <code className="hash-value">{preflight.resolved_spec_hash}</code>
-              </dd>
             </div>
             <div className="key-value-row">
               <dt>{t("agents.draftCheckedAt")}</dt>
@@ -675,7 +671,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
               </dd>
             </div>
           </dl>
-          <TechnicalDetails summary={t("agents.resolvedSpec")} value={preflight.resolved_spec} />
+          <TechnicalDetails summary={t("agents.resolvedSpec")} value={{ resolved_spec_hash: preflight.resolved_spec_hash, resolved_spec: preflight.resolved_spec }} />
           <p className="state-hint">{t("agents.preflightNotGuarantee")}</p>
           <p className="state-hint">{t("agents.publishConfirm")}</p>
           <div className="form-actions">
@@ -1377,7 +1373,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                 <thead>
                   <tr>
                     <th scope="col">{t("agents.version")}</th>
-                    <th scope="col">{t("agents.specHash")}</th>
+                    <th scope="col">{t("common.technicalDetails")}</th>
                     <th scope="col">{t("agents.schemaVersion")}</th>
                     <th scope="col">{t("common.created")}</th>
                     <th scope="col">{t("agents.playground.run")}</th>
@@ -1396,8 +1392,8 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                             v{version.version_number}
                           </Link>
                         </td>
-                        <td data-label={t("agents.specHash")}>
-                          <code className="hash-value">{version.resolved_spec_hash}</code>
+                        <td data-label={t("common.technicalDetails")}>
+                          <TechnicalDetails value={{ resolved_spec_hash: version.resolved_spec_hash }} />
                         </td>
                         <td data-label={t("agents.schemaVersion")}>{version.spec_schema_version}</td>
                         <td data-label={t("common.created")}>{formatDateTime(version.created_at)}</td>
@@ -1445,7 +1441,7 @@ function KnowledgeBindingRow({
   onChange: (next: AgentKnowledgeBinding) => void;
   onRemove: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, formatDateTime, formatNumber } = useI18n();
   const { workspaceId } = useFrontendSession();
   const knowledgeBaseId = binding.knowledge_base_id;
   const pinned = binding.binding_mode === "PINNED";
@@ -1503,10 +1499,9 @@ function KnowledgeBindingRow({
             placeholder={t("agents.selectSnapshot")}
             options={snapshotList.map((snapshot) => ({
               value: snapshot.id,
-              label: `${snapshot.content_hash.slice(0, 12)} · ${snapshot.item_count}`,
+              label: `${formatDateTime(snapshot.created_at)} · ${formatNumber(snapshot.item_count)}`,
             }))}
           />
-          <InlineError error={snapshots.error} fallback={t("errors.loadSnapshots")} />
         </label>
       ) : (
         <span className="state-hint">{t("agents.latestResolves")}</span>
@@ -1514,6 +1509,7 @@ function KnowledgeBindingRow({
       <button type="button" className="button button-ghost" onClick={onRemove}>
         {t("common.remove")}
       </button>
+      {pinned && <InlineError error={snapshots.error} fallback={t("errors.loadSnapshots")} />}
       {pinned && binding.snapshot_id && <SnapshotPreview knowledgeBaseId={knowledgeBaseId} snapshotId={binding.snapshot_id} />}
     </div>
   );
@@ -1561,7 +1557,7 @@ function ToolBindingRow({
             { value: "", label: t("agents.latestRevision") },
             ...revisionList.map((revision) => ({
               value: revision.id,
-              label: `#${revision.revision_number} · ${revision.spec_hash.slice(0, 12)}`,
+              label: `#${revision.revision_number}`,
             })),
           ]}
         />

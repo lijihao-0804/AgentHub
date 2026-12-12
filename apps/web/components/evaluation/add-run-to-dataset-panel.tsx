@@ -167,7 +167,7 @@ export default function AddRunToDatasetPanel({
   open: boolean;
   onClose: () => void;
 }) {
-  const { t: translate, statusLabel, formatCount } = useI18n();
+  const { t: translate, statusLabel, formatCount, errorText } = useI18n();
   const t = useCallback(
     (key: string, values?: Record<string, string | number>) =>
       translate(
@@ -359,9 +359,9 @@ export default function AddRunToDatasetPanel({
             <div className="eval-form-title" id="observed-run-title">{t("evaluation.addToEvaluation.observed")}</div>
             <div className="run-facts">
               <span>{t("evaluation.addToEvaluation.observedStatus")}<strong><StatusBadge status={sourceRun.status} /></strong></span>
-              <span>{t("evaluation.addToEvaluation.observedFailure")}<strong>{sourceRun.failure_code ?? "—"}</strong></span>
-              <span>{t("evaluation.addToEvaluation.observedResolvedHash")}<strong>{sourceRun.resolved_spec_hash ? shortId(sourceRun.resolved_spec_hash) : "—"}</strong></span>
+              {sourceRun.failure_code && <span>{t("evaluation.addToEvaluation.observedFailure")}<strong>{errorText(sourceRun.failure_code, t("errors.requestFailed"))}</strong></span>}
             </div>
+            <TechnicalDetails value={{ failure_code: sourceRun.failure_code, resolved_spec_hash: sourceRun.resolved_spec_hash }} />
             <TechnicalDetails summary={t("evaluation.addToEvaluation.observedInput")} value={sourceRun.input_text} />
           </section>
 

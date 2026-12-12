@@ -53,7 +53,8 @@ export type WikiWorkbenchCopy = {
   sourceHash: string;
   contentHash: string;
   published: string;
-  failureCode: string;
+  lintIssue: string;
+  lintIssueLabels: Record<string, string>;
   publishTitle: string;
   publishText: string;
   publishConfirm: string;
@@ -167,7 +168,15 @@ const ZH_CN: WikiWorkbenchCopy = {
   sourceHash: "来源 hash",
   contentHash: "内容 hash",
   published: "发布时间",
-  failureCode: "失败代码",
+  lintIssue: "检查问题",
+  lintIssueLabels: {
+    BROKEN_LINK: "页面链接的目标不存在",
+    NO_SOURCE: "页面缺少来源",
+    INVALID_SOURCE: "声明引用的来源无效",
+    DUPLICATE_CLAIM: "页面有重复声明",
+    POSSIBLE_CONFLICT: "声明之间可能存在冲突",
+    CONTENT_HASH_MISMATCH: "编译内容与已记录的内容不一致",
+  },
   publishTitle: "发布此 Wiki 编译？",
   publishText: "发布后会为调用方冻结已审核页面及其来源证据。服务端仍会阻止存在 lint 错误的发布。",
   publishConfirm: "发布",
@@ -287,7 +296,15 @@ const EN_US: WikiWorkbenchCopy = {
   sourceHash: "Source hash",
   contentHash: "Content hash",
   published: "Published",
-  failureCode: "Failure code",
+  lintIssue: "Review issue",
+  lintIssueLabels: {
+    BROKEN_LINK: "A page link points to a missing page",
+    NO_SOURCE: "The page is missing a source",
+    INVALID_SOURCE: "A claim cites an invalid source",
+    DUPLICATE_CLAIM: "The page contains a duplicate claim",
+    POSSIBLE_CONFLICT: "Claims may conflict",
+    CONTENT_HASH_MISMATCH: "The compiled content differs from the recorded content",
+  },
   publishTitle: "Publish this Wiki compilation?",
   publishText: "Publication freezes the reviewed pages and their source evidence for consumers. Lint errors still block the server-side action.",
   publishConfirm: "Publish",

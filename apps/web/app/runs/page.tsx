@@ -17,6 +17,7 @@ import { Agent, AgentVersion, listAgents, listAgentVersions } from "@/lib/api/ag
 import { listRuns, RunListItem } from "@/lib/api/runs";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import Select, { type SelectOption } from "@/components/ui/select";
+import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 
 const RUN_STATUS_OPTIONS = [
@@ -33,16 +34,12 @@ const RUN_STATUS_OPTIONS = [
 const ACTIVE_RUN_STATUSES = new Set(["RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"]);
 const RUNS_POLL_MS = 5000;
 
-function shortId(id: string): string {
-  return `${id.slice(0, 8)}…`;
-}
-
 export default function RunsPage() {
   return <Suspense fallback={<LoadingState />}><RunHistory /></Suspense>;
 }
 
 function RunHistory() {
-  const { t, locale, statusLabel, failureCategoryLabel, formatDateTime, formatRelativeTime, formatCount, formatDurationMs, formatCurrencyAmount } =
+  const { t, locale, statusLabel, errorText, failureCategoryLabel, formatDateTime, formatRelativeTime, formatCount, formatDurationMs, formatCurrencyAmount } =
     useI18n();
   const { workspaceId, accessToken, connected } = useFrontendSession();
   const query = useSearchParams();
@@ -172,6 +169,7 @@ function RunHistory() {
         needsAttention: "需要处理",
         loading: "加载中",
         unavailable: "不可用",
+        openRun: "查看运行",
       }
     : {
         searchLabel: "Search runs in this view",
@@ -186,6 +184,7 @@ function RunHistory() {
         needsAttention: "Needs attention",
         loading: "Loading",
         unavailable: "Unavailable",
+        openRun: "View run",
       };
 
   useEffect(() => {
@@ -228,11 +227,24 @@ function RunHistory() {
   const hint = error ? errorHintKey(error) : null;
   const hasFilters = Boolean(status || agentVersionId);
   const normalizedSearch = deferredSearch.trim().toLocaleLowerCase(locale);
+  const selectedAgentName = agents.find((agent) => agent.id === selectedAgentId)?.name;
+  const catalogVersions = new Map(agentVersions.map((version) => [version.id, version]));
+  const linkedVersion = catalogVersions.get(agentVersionId);
+  function runName(run: RunListItem) {
+    return catalogVersions.has(run.agent_version_id) ? selectedAgentName : undefined;
+  }
+  function failureText(run: RunListItem) {
+    const category = run.failure_category ? failureCategoryLabel(run.failure_category) : null;
+    const fallback = category && category !== run.failure_category ? category : statusLabel(run.status);
+    return run.failure_code ? errorText(run.failure_code, fallback) : "";
+  }
   const filteredRuns = normalizedSearch
     ? runs.filter((run) =>
         [
           run.id,
           run.trace_id,
+          runName(run) ?? "",
+          failureText(run),
           run.status,
           statusLabel(run.status),
           `v${run.agent_version_number}`,
@@ -314,7 +326,7 @@ function RunHistory() {
                 ...agentVersions.map(
                   (version): SelectOption => ({
                     value: version.id,
-                    label: `v${version.version_number} · ${version.resolved_spec_hash.slice(0, 8)}`,
+                    label: `v${version.version_number}`,
                   }),
                 ),
               ]}
@@ -328,6 +340,9 @@ function RunHistory() {
             )}
           </div>
         </div>
+        {linkedVersion?.resolved_spec_hash && (
+          <TechnicalDetails value={{ agent_version_id: linkedVersion.id, resolved_spec_hash: linkedVersion.resolved_spec_hash }} />
+        )}
         {roster?.workspaceId === workspaceId && roster.failed && (
           <div role="alert">
             <button type="button" className="button button-ghost" onClick={() => retryRoster(count => count + 1)}>
@@ -404,9 +419,20 @@ function RunHistory() {
                     key={run.id}
                   >
                     <td className="tight-cell run-identity-cell" data-label={t("runs.columns.run")}>
-                      <Link className="run-id-link" href={`/runs/${encodeURIComponent(run.id)}`} title={run.id}>
-                        <code>{shortId(run.id)}</code>
-                      </Link>
+                      <div style={{ minWidth: 0, maxWidth: "22rem" }}>
+                        <Link className="run-id-link" href={`/runs/${encodeURIComponent(run.id)}`}
+                          aria-label={`${runName(run) ?? copy.openRun}, v${run.agent_version_number}, ${formatDateTime(run.started_at)}`}
+                          style={{ overflowWrap: "anywhere" }}>
+                          {runName(run) ?? copy.openRun}
+                        </Link>
+                        <TechnicalDetails value={{
+                          run_id: run.id,
+                          trace_id: run.trace_id,
+                          agent_version_id: run.agent_version_id,
+                          failure_code: run.failure_code ?? undefined,
+                          failure_category: run.failure_category ?? undefined,
+                        }} />
+                      </div>
                     </td>
                     <td className="run-status-cell" data-label={t("runs.columns.status")}>
                       <StatusBadge status={run.status} />
@@ -436,17 +462,7 @@ function RunHistory() {
                     </td>
                     <td className="numeric-cell" data-label={t("runs.columns.tools")}>{run.tool_call_count}</td>
                     <td className="run-failure-cell" data-label={t("runs.columns.failure")}>
-                      {run.failure_code ? (
-                        <span
-                          className="failure-cell run-failure"
-                          title={`${failureCategoryLabel(run.failure_category ?? "")}: ${run.failure_code}`}
-                        >
-                          <span>{failureCategoryLabel(run.failure_category ?? "")}</span>
-                          <code>{run.failure_code}</code>
-                        </span>
-                      ) : (
-                        "—"
-                      )}
+                      {failureText(run) || "—"}
                     </td>
                   </tr>
                 ))}

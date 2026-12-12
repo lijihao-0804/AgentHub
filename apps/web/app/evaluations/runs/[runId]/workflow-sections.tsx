@@ -894,10 +894,11 @@ function GateDecisionView({
       <div className="gate-decision-header">
         <StatusBadge status={decision.status} />
         <div>
-          <strong>{policy?.name ?? decision.policy_id.slice(0, 8) + "…"}</strong>
+          <strong>{policy?.name ?? t("evaluation.gate.policySelect")}</strong>
           <span className="state-hint"> · {formatDateTime(decision.created_at)}</span>
         </div>
       </div>
+      <TechnicalDetails value={{ policy_id: decision.policy_id }} />
       {(candidateVersionHref || candidatePlaygroundHref) && (
         <div className="form-actions">
           {/* The gate verdict should lead to the exact immutable version that
@@ -940,10 +941,12 @@ function GateDecisionView({
                   <StatusBadge status={result.status} />
                 </td>
                 <td data-label={t("evaluation.gate.ruleColumns.reason")} className="muted">
-                  <code>{result.reason ?? "—"}</code>
-                  {gateReasonExplanation(result.reason, locale) && (
-                    <p className="state-hint">{gateReasonExplanation(result.reason, locale)}</p>
-                  )}
+                  {result.reason ? (
+                    <>
+                      <p className="state-hint">{gateReasonExplanation(result.reason, locale) || statusLabel(result.status)}</p>
+                      <TechnicalDetails value={{ reason: result.reason }} />
+                    </>
+                  ) : "—"}
                   {result.status === "PASS" && result.reason === "compensated_tradeoff" && (
                     <span className="inline-notice">{t("evaluation.gate.compensation.passedNotice")}</span>
                   )}
@@ -995,7 +998,7 @@ export function RunCaseResults({
   runId: string;
   variants: EvaluationExperimentVariant[];
 }) {
-  const { t, statusLabel, formatCount, formatDurationMs, formatCurrencyAmount } = useI18n();
+  const { t, statusLabel, formatCount, formatDurationMs, formatCurrencyAmount, errorText } = useI18n();
   const [statusFilter, setStatusFilter] = useState("");
   const [items, setItems] = useState<EvaluationCaseResult[]>([]);
   const [total, setTotal] = useState(0);
@@ -1007,7 +1010,7 @@ export function RunCaseResults({
   const activeRunRef = useRef(runId);
   activeRunRef.current = runId;
   const variantLabel = useCallback(
-    (id: string) => variants.find((variant) => variant.id === id)?.label ?? `${id.slice(0, 8)}…`,
+    (id: string) => variants.find((variant) => variant.id === id)?.label ?? t("common.unknown"),
     [variants],
   );
   // A case's PENDING means "not executed yet". The shared status label for
@@ -1131,14 +1134,11 @@ export function RunCaseResults({
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
+                {items.map((item, index) => (
                   <tr key={item.id}>
                     <td className="tight-cell" data-label={t("evaluation.run.caseResults.columnCase")}>
-                      <code title={item.case_execution_key}>
-                        {item.case_execution_key.length > 28
-                          ? `${item.case_execution_key.slice(0, 28)}…`
-                          : item.case_execution_key}
-                      </code>
+                      {t("evaluation.run.caseResults.columnCase")} {formatCount(index + 1)}
+                      <TechnicalDetails value={{ case_execution_key: item.case_execution_key }} />
                     </td>
                     <td data-label={t("evaluation.run.caseResults.columnStatus")}>
                       <StatusBadge status={item.status} label={caseStatusLabel(item.status)} />
@@ -1157,21 +1157,15 @@ export function RunCaseResults({
                     </td>
                     <td data-label={t("evaluation.run.caseResults.columnFailure")}>
                       {item.failure_code ? (
-                        <span>
-                          <code>{item.failure_code}</code>
-                          {item.safe_failure_message && (
-                            <span className="state-hint" title={item.safe_failure_message}>
-                              {item.safe_failure_message.length > 80
-                                ? `${item.safe_failure_message.slice(0, 80)}…`
-                                : item.safe_failure_message}
-                            </span>
-                          )}
+                        <div className="diagnostic-note">
+                          <p>{item.safe_failure_message || errorText(item.failure_code, t("errors.requestFailed"))}</p>
+                          <TechnicalDetails value={{ failure_code: item.failure_code }} />
                           {item.agent_run_id && (
                             <Link href={`/runs/${encodeURIComponent(item.agent_run_id)}`}>
                               {t("evaluation.run.caseResults.openAgentRun")}
                             </Link>
                           )}
-                        </span>
+                        </div>
                       ) : (
                         "—"
                       )}

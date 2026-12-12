@@ -116,7 +116,8 @@ async function main() {
     for (const [locale, phrase] of [['en-US', fixture.en], ['zh-CN', fixture.zh]]) {
       h.i18n.locale = locale;
       const tree = h.render(gate, { decision: { status: 'INCONCLUSIVE', policy_id: 'policy-a', created_at: '2026-11-04', reasons: [], rule_results: [{ metric: 'task_success', rule: 'paired_interval', status: 'INCONCLUSIVE', reason: fixture.reason }] }, policy: null, candidateVersionHref: null, candidatePlaygroundHref: null });
-      assert.ok(elements(tree, n => n.type === 'code' && n.props.children === fixture.reason).length);
+      assert.ok(elements(tree, n => n.props.value?.reason === fixture.reason).length);
+      assert.equal(elements(tree, n => n.type === 'code' && n.props.children === fixture.reason).length, 0);
       assert.ok(elements(tree, n => n.type === 'p' && typeof n.props.children === 'string' && n.props.children.includes(phrase)).length);
     }
   }

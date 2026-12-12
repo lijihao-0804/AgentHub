@@ -1,5 +1,6 @@
 "use client";
 
+import TechnicalDetails from "@/components/ui/technical-details";
 import Select from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
 import type {
@@ -254,8 +255,7 @@ function FrozenPolicyDetails({
         <div className="key-value-row">
           <dt>{copy.workspaceLimit}</dt>
           <dd>
-            <code>{formatNumber(policy.workspace_input_limit)}</code> ·{" "}
-            {policy.workspace_input_limit_source}
+            {formatNumber(policy.workspace_input_limit)}
           </dd>
         </div>
         <div className="key-value-row">
@@ -295,32 +295,24 @@ function FrozenPolicyDetails({
               <tr key={`${model.profile_id}:${model.credential_ref}`}>
                 <td>
                   <code>{`${model.provider}/${model.model}`}</code>
-                  <span className="state-hint">{model.profile_id}</span>
+                  <TechnicalDetails value={{ profile_id: model.profile_id }} />
                 </td>
                 <td className="numeric-cell">
                   {formatNumber(model.budget.available_input_tokens)}
                 </td>
-                <td>{model.reasons.length > 0 ? model.reasons.join(", ") : "—"}</td>
+                <td>{model.reasons.length > 0 ? <TechnicalDetails value={model.reasons} /> : "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {policy.limitations.length > 0 && (
-        <p className="state-hint">
-          {copy.limitations}:{" "}
-          {policy.limitations
-            .map((limitation) =>
-              typeof limitation.code === "string" ? limitation.code : JSON.stringify(limitation),
-            )
-            .join(", ")}
-        </p>
-      )}
-      {policy.unknowns.length > 0 && (
-        <p className="state-hint">
-          {copy.unknowns}: {policy.unknowns.join(", ")}
-        </p>
-      )}
+      <TechnicalDetails value={{
+        workspace_input_limit_source: policy.workspace_input_limit_source,
+        limitations: policy.limitations.map((limitation) =>
+          typeof limitation.code === "string" ? limitation.code : limitation,
+        ),
+        unknowns: policy.unknowns,
+      }} />
     </div>
   );
 }
