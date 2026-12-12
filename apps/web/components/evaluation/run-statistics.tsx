@@ -131,11 +131,11 @@ function copyFor(locale: Locale): Copy {
       notRecorded: "旧版本未记录",
       variants: "按 Variant 统计",
       samples: "样本量",
-      cases: "case",
-      trials: "trial",
-      repetitions: "重复数 K",
-      completeCases: "完整 case",
-      incompleteCases: "不完整 case",
+      cases: "题目数",
+      trials: "试验次数",
+      repetitions: "每题重复次数（K）",
+      completeCases: "完整题目",
+      incompleteCases: "未完成题目",
       taskOutcomes: "任务结果",
       knownTrials: "已获得 task_success 结果的 trial",
       taskSuccesses: "任务成功 trial",
@@ -194,9 +194,9 @@ function copyFor(locale: Locale): Copy {
     notRecorded: "Not recorded by this version",
     variants: "Statistics by variant",
     samples: "Sample volume",
-    cases: "cases",
-    trials: "trials",
-    repetitions: "Repetitions K",
+    cases: "Cases",
+    trials: "Trials",
+    repetitions: "Repetitions per case (K)",
     completeCases: "Complete cases",
     incompleteCases: "Incomplete cases",
     taskOutcomes: "Task outcomes",
@@ -528,8 +528,8 @@ export function RunStatistics({
           )}
 
           {current.statistics && variants.length > 0 && (
-            <section aria-label={text.variants}>
-              <p className="eyebrow">{text.variants}</p>
+            <section className="evaluation-variants" aria-label={text.variants}>
+              <h3>{text.variants}</h3>
               {variants.map(({ id, variant }) => {
                 const outcomes = taskOutcomeCounts(variant);
                 const successInterval = usableInterval(variant.success_rate_interval);
@@ -540,15 +540,15 @@ export function RunStatistics({
                 const successReason = taskOutcomeUnavailableReason(variant, locale);
                 const passReason = passHatKUnavailableReason(variant, locale);
                 return (
-                  <article className="state-block" key={id}>
-                    <p className="state-title">{variant.variant_label}</p>
-                    <p className="state-hint">
-                      {text.samples}: {formatCount(variant.case_count)} {text.cases} ·{" "}
-                      {formatCount(variant.trial_count)} {text.trials} · {text.repetitions}{" "}
-                      {formatCount(variant.k)} · {text.completeCases}{" "}
-                      {formatCount(variant.complete_case_count)} · {text.incompleteCases}{" "}
-                      {formatCount(variant.incomplete_case_count)}
-                    </p>
+                  <article className="state-block evaluation-variant" key={id}>
+                    <h4>{variant.variant_label}</h4>
+                    <dl className="evaluation-facts" aria-label={text.samples}>
+                      <div><dt>{text.cases}</dt><dd>{formatCount(variant.case_count)}</dd></div>
+                      <div><dt>{text.trials}</dt><dd>{formatCount(variant.trial_count)}</dd></div>
+                      <div><dt>{text.repetitions}</dt><dd>{formatCount(variant.k)}</dd></div>
+                      <div><dt>{text.completeCases}</dt><dd>{formatCount(variant.complete_case_count)}</dd></div>
+                      <div><dt>{text.incompleteCases}</dt><dd>{formatCount(variant.incomplete_case_count)}</dd></div>
+                    </dl>
 
                     <div className="kpi-grid">
                       <MetricCard
@@ -566,7 +566,7 @@ export function RunStatistics({
                         value={rateValue(variant.pass_hat_k, formatPercent, text.notAvailable)}
                         hint={
                           passReason ??
-                          `${formatCount(variant.complete_case_count)} ${text.completeCases}. ${text.passHatKHint}`
+                          `${text.completeCases} (${formatCount(variant.complete_case_count)}). ${text.passHatKHint}`
                         }
                       />
                       <MetricCard

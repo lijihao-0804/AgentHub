@@ -1,0 +1,173 @@
+.operations-approvals .approval-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.approval-desk > :is(.panel, .approval-preference),
+.approval-preference > details.panel {
+  margin-block: 0;
+  min-inline-size: 0;
+}
+
+.approval-desk > .panel,
+.approval-preference > details.panel {
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.approval-preference summary,
+.approval-arguments summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.approval-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 0 var(--space-4);
+  border: 1px solid var(--glass-edge, var(--border));
+  border-radius: var(--glass-panel-radius, var(--radius));
+  background: var(--glass-reflection), var(--glass-fill);
+  box-shadow: var(--glass-shadow);
+}
+
+.approval-overview[data-view="ALL"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.approval-overview > div {
+  min-inline-size: 0;
+  padding: clamp(.75rem, 2vw, 1.25rem);
+}
+
+.approval-overview > div + div {
+  border-inline-start: 1px solid var(--border);
+}
+
+.approval-overview dt,
+.approval-receipt dt {
+  color: var(--text-muted);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+
+.approval-overview dd,
+.approval-receipt dd { margin: 0; }
+
+.approval-overview-number {
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.approval-overview dd[data-attention="true"] { color: var(--warning); }
+
+.approval-decision-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-block-start: .55rem;
+}
+
+.approval-desk .approval-header h3,
+.approval-desk .approval-header p,
+.approval-desk .approval-state-label {
+  margin: 0;
+}
+
+.approval-desk .approval-header h3 { line-height: 1.35; }
+.approval-desk .approval-header p { margin-block-start: .3rem; }
+
+.approval-desk .approval-split { gap: 0; }
+
+.approval-desk .approval-state-block {
+  align-content: start;
+  justify-items: start;
+  background: transparent;
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  border-radius: 0;
+  min-inline-size: 0;
+  padding: .75rem;
+}
+
+.approval-desk .approval-state-label {
+  font-size: .85rem;
+  letter-spacing: normal;
+}
+
+.approval-desk .approval-state-meta { font-size: .85rem; }
+
+.approval-arguments {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: .75rem;
+  min-inline-size: 0;
+}
+
+.approval-arguments summary span {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.approval-desk .approval-reconcile {
+  display: grid;
+  gap: .75rem;
+  justify-items: start;
+}
+
+.approval-reconcile textarea { inline-size: 100%; }
+
+.approval-receipt {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-inline-size: 0;
+  padding: .75rem;
+}
+
+.approval-receipt dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1.5rem;
+  margin: 0 0 .5rem;
+}
+
+.approval-receipt p { margin: 0; }
+
+.approval-desk :is(a, button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (min-width: 701px) {
+  .approval-desk .approval-state-block + .approval-state-block {
+    border-inline-start: 1px solid var(--border);
+  }
+}
+
+@media (min-width: 1200px) {
+  .operations-approvals .approval-desk {
+    grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .approval-overview[data-view="ALL"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .approval-overview > div:nth-child(3) {
+    grid-column: 1 / -1;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+  .approval-desk .approval-split { grid-template-columns: 1fr; }
+  .approval-desk .approval-card { padding-inline: var(--space-3); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .operations-approvals .approval-desk :is(button, .inline-confirm, .inline-notice) {
+    animation: none;
+    transition: none;
+  }
+}

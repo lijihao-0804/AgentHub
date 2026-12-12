@@ -1,0 +1,167 @@
+/* Keep the reflection at the summary layer and use solid reading surfaces. */
+.evaluation-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+  gap: var(--operations-gap);
+  align-items: start;
+}
+
+.evaluation-overview-group {
+  min-width: 0;
+  padding: var(--operations-gap);
+  border: 1px solid var(--border);
+  border-radius: var(--glass-panel-radius);
+  background: var(--surface);
+}
+
+.evaluation-overview-group h2,
+.evaluation-variants h3,
+.evaluation-variant h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.evaluation-overview-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--space-4);
+}
+
+.evaluation-overview-metrics > .metric-card {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding-block: var(--space-3);
+  padding-inline: clamp(.55rem, 2cqi, 1.2rem);
+  overflow-wrap: anywhere;
+}
+
+.evaluation-overview-metrics > .metric-card + .metric-card {
+  border-inline-start: 1px solid var(--border);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.evaluation-overview-metrics > .metric-card:is(:hover, :focus-visible) {
+  background: var(--glass-hover);
+  box-shadow: none;
+}
+
+.evaluation-summary .metric-value {
+  font-size: clamp(1.65rem, 3.4cqi, 2.65rem);
+}
+
+.evaluation-data-page .panel,
+.evaluation-data-page .data-table {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+.evaluation-data-page .data-table th {
+  background: var(--surface-inset);
+}
+
+.evaluation-overview .evaluation-summary,
+.evaluation-data-page .evaluation-summary-frame > .panel {
+  background: var(--glass-reflection), var(--glass-fill);
+  border-color: var(--glass-edge);
+  border-radius: var(--glass-panel-radius);
+  box-shadow: var(--glass-shadow);
+}
+
+.evaluation-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin: 0;
+}
+
+.evaluation-facts > div {
+  min-width: 0;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--space-3);
+}
+
+.evaluation-facts dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.evaluation-facts dd {
+  margin: var(--space-1) 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.evaluation-summary-frame .evaluation-facts + .state-hint {
+  margin-top: var(--space-4);
+}
+
+.evaluation-variants,
+.evaluation-variant {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.evaluation-variant .kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.evaluation-data-page .case-evidence-row-select {
+  min-block-size: 2.75rem;
+  align-content: center;
+}
+
+.evaluation-data-page .case-evidence-list .case-evidence-row-selected {
+  background: var(--accent-soft);
+}
+
+.evaluation-data-page .case-evidence-list table {
+  min-width: 76rem;
+}
+
+.evaluation-data-page .case-evidence-list:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@container operations (max-width: 46rem) {
+  .evaluation-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .evaluation-data-page .data-table td::before {
+    font-size: var(--text-xs);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .evaluation-data-page .case-evidence-list table {
+    min-width: 0;
+  }
+
+  .evaluation-data-page .case-evidence-list tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .evaluation-data-page .case-evidence-list td {
+    min-width: 0;
+    max-width: none;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .evaluation-data-page .case-evidence-list td:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evaluation-overview-metrics > .metric-card {
+    transition: none;
+  }
+}

@@ -188,9 +188,9 @@ export default function RunCompareClient() {
 
   function sideHeader(side: RunSide, label: string): ReactNode {
     return (
-      <div className="approval-state-block">
+      <div className="approval-state-block run-compare-side" data-run-status={side.detail.status}>
         <span className="approval-state-label">{label}</span>
-        <span>
+        <span className="run-compare-side-status">
           <code title={side.detail.id}>{shortId(side.detail.id)}</code>{" "}
           <StatusBadge status={side.detail.status} />
         </span>
@@ -200,7 +200,7 @@ export default function RunCompareClient() {
         <span className="approval-state-meta">
           {t("runCompare.failure")}: {side.detail.failure_code ?? "—"}
         </span>
-        <Link className="button button-ghost" href={`/runs/${side.detail.id}`}>
+        <Link className="button button-ghost run-compare-open" href={`/runs/${side.detail.id}`}>
           {t("runCompare.openRun")}
         </Link>
       </div>
@@ -214,12 +214,12 @@ export default function RunCompareClient() {
   function trajectoryList(side: RunSide, label: string): ReactNode {
     const steps = trajectory(side);
     return (
-      <div className="approval-state-block">
+      <div className="approval-state-block run-trajectory-side">
         <span className="approval-state-label">{label}</span>
         {steps.length === 0 ? (
           <span className="muted">{t("runCompare.trajectory.empty")}</span>
         ) : (
-          <ol className="trajectory-list">
+          <ol className="trajectory-list run-trajectory-list">
             {steps.map((entry) => {
               const tool = toolIdentity(entry);
               return (
@@ -249,12 +249,14 @@ export default function RunCompareClient() {
   );
 
   return (
-    <div className="page operations-page">
+    <div className="page operations-page run-compare-page">
       <Breadcrumbs items={[{ label: t("nav.runs"), href: "/runs" }, { label: t("runCompare.title") }]} />
       <header className="page-header">
         <h1>{t("runCompare.title")}</h1>
+        <p className="page-lede run-compare-lede">{t("runCompare.lede")}</p>
       </header>
 
+      <div className="run-compare-selector-panel">
       <Panel title={t("runCompare.title")} ariaLabel={t("runCompare.title")}>
         <div className="form-grid compare-selectors">
           <label>
@@ -304,6 +306,7 @@ export default function RunCompareClient() {
           <p className="state-hint">{t("runCompare.sameRun")}</p>
         )}
       </Panel>
+      </div>
 
       {comparable && left.error && renderError(left.error, left.reload, t("runCompare.left"))}
       {comparable && right.error && renderError(right.error, right.reload, t("runCompare.right"))}
@@ -335,20 +338,20 @@ export default function RunCompareClient() {
               {sameInput ? t("runCompare.input.same") : t("runCompare.input.different")}
             </p>
             {sameInput ? (
-              <p className="playground-output">
+              <p className="playground-output run-reading-surface">
                 {leftSide.agent.input_text || t("runCompare.input.empty")}
               </p>
             ) : (
               <div className="approval-split">
-                <div className="approval-state-block">
+                <div className="approval-state-block run-reading-block">
                   <span className="approval-state-label">{t("runCompare.left")}</span>
-                  <p className="playground-output">
+                  <p className="playground-output run-reading-surface">
                     {leftSide.agent.input_text || t("runCompare.input.empty")}
                   </p>
                 </div>
-                <div className="approval-state-block">
+                <div className="approval-state-block run-reading-block">
                   <span className="approval-state-label">{t("runCompare.right")}</span>
-                  <p className="playground-output">
+                  <p className="playground-output run-reading-surface">
                     {rightSide.agent.input_text || t("runCompare.input.empty")}
                   </p>
                 </div>
@@ -358,15 +361,15 @@ export default function RunCompareClient() {
 
           <Panel title={t("runCompare.output.title")}>
             <div className="approval-split">
-              <div className="approval-state-block">
+              <div className="approval-state-block run-reading-block">
                 <span className="approval-state-label">{t("runCompare.left")}</span>
-                <p className="playground-output">
+                <p className="playground-output run-reading-surface">
                   {leftSide.agent.final_output ?? t("runCompare.output.empty")}
                 </p>
               </div>
-              <div className="approval-state-block">
+              <div className="approval-state-block run-reading-block">
                 <span className="approval-state-label">{t("runCompare.right")}</span>
-                <p className="playground-output">
+                <p className="playground-output run-reading-surface">
                   {rightSide.agent.final_output ?? t("runCompare.output.empty")}
                 </p>
               </div>
@@ -387,11 +390,11 @@ export default function RunCompareClient() {
                 </thead>
                 <tbody>
                   {metrics.map((row) => (
-                    <tr key={row.key}>
-                      <td>{row.label}</td>
-                      <td>{row.left}</td>
-                      <td>{row.right}</td>
-                      <td>{row.delta}</td>
+                    <tr data-metric={row.key} key={row.key}>
+                      <th scope="row" className="run-metric-name">{row.label}</th>
+                      <td className="run-metric-value" data-label={t("runCompare.left")}>{row.left}</td>
+                      <td className="run-metric-value" data-label={t("runCompare.right")}>{row.right}</td>
+                      <td className="run-metric-delta" data-label={t("runCompare.metrics.delta")}>{row.delta}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -313,7 +313,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
   }
 
   return (
-    <div className="page operations-page">
+    <div className="page operations-page run-detail-page">
       <Breadcrumbs items={[{ label: t("nav.runs"), href: "/runs" }, { label: shortId(runId) }]} />
       <header className="page-header">
         <h1>
@@ -334,11 +334,16 @@ export default function RunDetailClient({ runId }: { runId: string }) {
 
       {run && (
         <>
+          <div className="run-overview-panel">
           <Panel ariaLabel={t("run.eyebrow")}>
-            <div className="approval-header">
-              <div>
+            <div className="approval-header run-overview-header">
+              <div className="run-overview-heading">
                 <p className="eyebrow">{t("run.agentVersionEyebrow", { version: run.agent_version_number })}</p>
-                <h2><StatusBadge status={run.status} /></h2>
+                <h2 className="run-overview-status"><StatusBadge status={run.status} /></h2>
+                <p className="run-overview-id">
+                  <span>{t("common.id")}</span>
+                  <code title={runId}>{run.id}</code>
+                </p>
               </div>
               <div className="approval-actions">
                 {run.thread_id && threadPath(run.thread_kind, run.thread_id) && (
@@ -406,10 +411,16 @@ export default function RunDetailClient({ runId }: { runId: string }) {
                 )}
               </div>
             </div>
-            {run.status === "WAITING_APPROVAL" && <p className="state-hint">{t("run.waitingCallout")}</p>}
-            {run.status === "NEEDS_ATTENTION" && <p className="state-hint">{t("run.attentionCallout")}</p>}
+            {run.status === "WAITING_APPROVAL" && (
+              <p className="run-state-callout run-state-callout-waiting">{t("run.waitingCallout")}</p>
+            )}
+            {run.status === "NEEDS_ATTENTION" && (
+              <p className="run-state-callout run-state-callout-attention">{t("run.attentionCallout")}</p>
+            )}
             {/* Stated before the confirming click: a replay really does execute again. */}
-            {replayConfirmOpen && <p className="state-hint">{t("run.replay.warning")}</p>}
+            {replayConfirmOpen && (
+              <p className="run-state-callout run-state-callout-neutral">{t("run.replay.warning")}</p>
+            )}
             <InlineError error={replayMutation.error} fallback={t("run.replay.failed")} />
             {replay && (
               <div className="inline-notice replay-notice">
@@ -439,42 +450,59 @@ export default function RunDetailClient({ runId }: { runId: string }) {
                 </div>
               </div>
             )}
-            <div className="run-facts">
-              <span>
-                {t("run.facts.duration")}
-                <strong title={run.duration_ms === null ? undefined : `${run.duration_ms} ms`}>
-                  {run.duration_ms === null ? "—" : formatDurationMs(run.duration_ms)}
-                </strong>
-              </span>
-              <span>
-                {t("run.facts.tokens")}
-                <strong>{run.total_tokens === null ? "—" : formatCount(run.total_tokens)}</strong>
-                <span className="state-hint">
-                  {t("run.facts.tokensSplit", {
-                    input: run.total_input_tokens === null ? "—" : formatCount(run.total_input_tokens),
-                    output: run.total_output_tokens === null ? "—" : formatCount(run.total_output_tokens),
-                    cached: run.total_cached_tokens === null ? "—" : formatCount(run.total_cached_tokens),
-                  })}
-                </span>
-              </span>
-              <span>
-                {t("run.facts.cost")}
-                <strong
-                  title={
-                    run.total_cost_amount === null
-                      ? undefined
-                      : `${run.total_cost_amount} ${run.cost_currency ?? ""}`.trim()
-                  }
-                >
-                  {run.total_cost_amount === null
-                    ? "—"
-                    : formatCurrencyAmount(run.total_cost_amount, run.cost_currency)}
-                </strong>
-              </span>
-              <span>{t("run.facts.modelSteps")}<strong>{run.model_step_count}</strong></span>
-              <span>{t("run.facts.toolCalls")}<strong>{run.tool_call_count}</strong></span>
-              <span>{t("run.facts.failure")}<strong>{run.failure_code ?? "—"}</strong></span>
-            </div>
+            <dl className="run-data-grid run-summary-grid">
+              <div className="run-data-point">
+                <dt>{t("run.facts.duration")}</dt>
+                <dd>
+                  <strong title={run.duration_ms === null ? undefined : `${run.duration_ms} ms`}>
+                    {run.duration_ms === null ? "—" : formatDurationMs(run.duration_ms)}
+                  </strong>
+                </dd>
+              </div>
+              <div className="run-data-point run-data-point-tokens">
+                <dt>{t("run.facts.tokens")}</dt>
+                <dd>
+                  <strong>{run.total_tokens === null ? "—" : formatCount(run.total_tokens)}</strong>
+                  <span className="run-data-note">
+                    {t("run.facts.tokensSplit", {
+                      input: run.total_input_tokens === null ? "—" : formatCount(run.total_input_tokens),
+                      output: run.total_output_tokens === null ? "—" : formatCount(run.total_output_tokens),
+                      cached: run.total_cached_tokens === null ? "—" : formatCount(run.total_cached_tokens),
+                    })}
+                  </span>
+                </dd>
+              </div>
+              <div className="run-data-point run-data-point-cost">
+                <dt>{t("run.facts.cost")}</dt>
+                <dd>
+                  <strong
+                    title={
+                      run.total_cost_amount === null
+                        ? undefined
+                        : `${run.total_cost_amount} ${run.cost_currency ?? ""}`.trim()
+                    }
+                  >
+                    {run.total_cost_amount === null
+                      ? "—"
+                      : formatCurrencyAmount(run.total_cost_amount, run.cost_currency)}
+                  </strong>
+                </dd>
+              </div>
+              <div className="run-data-point">
+                <dt>{t("run.facts.modelSteps")}</dt>
+                <dd><strong>{run.model_step_count}</strong></dd>
+              </div>
+              <div className="run-data-point">
+                <dt>{t("run.facts.toolCalls")}</dt>
+                <dd><strong>{run.tool_call_count}</strong></dd>
+              </div>
+              <div className="run-data-point run-data-point-failure">
+                <dt>{t("run.facts.failure")}</dt>
+                <dd>
+                  {run.failure_code ? <code title={run.failure_code}>{run.failure_code}</code> : <strong>—</strong>}
+                </dd>
+              </div>
+            </dl>
             {/* Zero counts carry no information: only approval states that
                 actually happened get a chip, and an untouched run shows none. */}
             {run.approval_summary.pending +
@@ -483,7 +511,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
               run.approval_summary.failed +
               run.approval_summary.unknown_outcome >
               0 && (
-              <div className="approval-chips">
+              <div className="approval-chips run-approval-summary">
                 <span className="state-hint">{t("run.approvalsLabel")}</span>
                 {run.approval_summary.pending > 0 && (
                   <StatusBadge status="PENDING" label={t("run.chips.pending", { count: run.approval_summary.pending })} />
@@ -506,91 +534,113 @@ export default function RunDetailClient({ runId }: { runId: string }) {
               </div>
             )}
           </Panel>
+          </div>
 
-          <AddRunToDatasetPanel
-            runId={runId}
-            open={addToEvaluationOpen}
-            onClose={() => setAddToEvaluationOpen(false)}
-          />
-          {(TERMINAL_RUN_STATUSES.has(run.status) || run.status === "NEEDS_ATTENTION") && <FeedbackPanel runId={runId} />}
-          <ToolEvidencePanel runId={runId} />
+          <div className="run-support-panel">
+            <AddRunToDatasetPanel
+              runId={runId}
+              open={addToEvaluationOpen}
+              onClose={() => setAddToEvaluationOpen(false)}
+            />
+          </div>
+          {(TERMINAL_RUN_STATUSES.has(run.status) || run.status === "NEEDS_ATTENTION") && (
+            <div className="run-feedback-section">
+              <FeedbackPanel runId={runId} />
+            </div>
+          )}
+          <div className="run-evidence-section">
+            <ToolEvidencePanel runId={runId} />
+          </div>
 
-          <Panel title={t("run.context.title")}>
+          <div className="run-data-section run-context-section">
+          <Panel title={t("run.context.title")} eyebrow={t("run.context.eyebrow")}>
             {!context.sawAdmission ? (
               <EmptyState title={t("run.context.empty")} hint={t("run.context.emptyHint")} />
             ) : (
               <>
-                <div className="run-facts">
-                  <span>
-                    {t("run.context.contextLimit")}
-                    <strong>{context.contextLimit === null ? "—" : formatCount(context.contextLimit)}</strong>
-                  </span>
-                  <span>
-                    {t("run.context.reservedOutput")}
-                    <strong>{context.reservedOutput === null ? "—" : formatCount(context.reservedOutput)}</strong>
-                  </span>
-                  <span>
-                    {t("run.context.estimatedBefore")}
-                    <strong>{context.estimatedBefore === null ? "—" : formatCount(context.estimatedBefore)}</strong>
-                  </span>
-                  <span>
-                    {t("run.context.estimatedAfter")}
-                    <strong>{context.estimatedAfter === null ? "—" : formatCount(context.estimatedAfter)}</strong>
-                  </span>
-                  <span>
-                    {t("run.context.droppedExchanges")}
-                    <strong>{formatCount(context.droppedExchanges)}</strong>
-                  </span>
-                  <span>
-                    {t("run.context.truncated")}
-                    <strong>
-                      {context.truncated ? t("run.context.truncatedYes") : t("run.context.truncatedNo")}
-                    </strong>
-                  </span>
-                </div>
-                {context.truncated && <p className="state-hint">{t("run.context.trimmedNotice")}</p>}
-                <p className="eyebrow">{t("run.context.historyTitle")}</p>
+                <dl className="run-data-grid run-context-grid">
+                  <div className="run-data-point">
+                    <dt>{t("run.context.contextLimit")}</dt>
+                    <dd><strong>{context.contextLimit === null ? "—" : formatCount(context.contextLimit)}</strong></dd>
+                  </div>
+                  <div className="run-data-point">
+                    <dt>{t("run.context.reservedOutput")}</dt>
+                    <dd><strong>{context.reservedOutput === null ? "—" : formatCount(context.reservedOutput)}</strong></dd>
+                  </div>
+                  <div className="run-data-point">
+                    <dt>{t("run.context.estimatedBefore")}</dt>
+                    <dd><strong>{context.estimatedBefore === null ? "—" : formatCount(context.estimatedBefore)}</strong></dd>
+                  </div>
+                  <div className="run-data-point">
+                    <dt>{t("run.context.estimatedAfter")}</dt>
+                    <dd><strong>{context.estimatedAfter === null ? "—" : formatCount(context.estimatedAfter)}</strong></dd>
+                  </div>
+                  <div className="run-data-point">
+                    <dt>{t("run.context.droppedExchanges")}</dt>
+                    <dd><strong>{formatCount(context.droppedExchanges)}</strong></dd>
+                  </div>
+                  <div className="run-data-point" data-emphasis={context.truncated ? "attention" : undefined}>
+                    <dt>{t("run.context.truncated")}</dt>
+                    <dd>
+                      <strong>
+                        {context.truncated ? t("run.context.truncatedYes") : t("run.context.truncatedNo")}
+                      </strong>
+                    </dd>
+                  </div>
+                </dl>
+                {context.truncated && <p className="run-inline-note">{t("run.context.trimmedNotice")}</p>}
+                <h3 className="run-subsection-title">{t("run.context.historyTitle")}</h3>
                 {context.history === null ? (
                   <p className="state-hint">{t("run.context.standalone")}</p>
                 ) : (
-                  <div className="run-facts">
-                    <span>
-                      {t("run.context.turnsAvailable")}
-                      <strong>
-                        {context.history.turns_available === null
-                          ? "—"
-                          : formatCount(context.history.turns_available)}
-                      </strong>
-                    </span>
-                    <span>
-                      {t("run.context.turnsIncluded")}
-                      <strong>
-                        {context.history.turns_included === null
-                          ? "—"
-                          : formatCount(context.history.turns_included)}
-                      </strong>
-                    </span>
-                    <span>
-                      {t("run.context.turnsDroppedByWindow")}
-                      <strong>
-                        {context.history.turns_dropped_by_window === null
-                          ? "—"
-                          : formatCount(context.history.turns_dropped_by_window)}
-                      </strong>
-                    </span>
-                    <span>
-                      {t("run.context.maxTurns")}
-                      <strong>
-                        {context.history.max_turns === null ? "—" : formatCount(context.history.max_turns)}
-                      </strong>
-                    </span>
-                  </div>
+                  <dl className="run-data-grid run-context-grid">
+                    <div className="run-data-point">
+                      <dt>{t("run.context.turnsAvailable")}</dt>
+                      <dd>
+                        <strong>
+                          {context.history.turns_available === null
+                            ? "—"
+                            : formatCount(context.history.turns_available)}
+                        </strong>
+                      </dd>
+                    </div>
+                    <div className="run-data-point">
+                      <dt>{t("run.context.turnsIncluded")}</dt>
+                      <dd>
+                        <strong>
+                          {context.history.turns_included === null
+                            ? "—"
+                            : formatCount(context.history.turns_included)}
+                        </strong>
+                      </dd>
+                    </div>
+                    <div className="run-data-point">
+                      <dt>{t("run.context.turnsDroppedByWindow")}</dt>
+                      <dd>
+                        <strong>
+                          {context.history.turns_dropped_by_window === null
+                            ? "—"
+                            : formatCount(context.history.turns_dropped_by_window)}
+                        </strong>
+                      </dd>
+                    </div>
+                    <div className="run-data-point">
+                      <dt>{t("run.context.maxTurns")}</dt>
+                      <dd>
+                        <strong>
+                          {context.history.max_turns === null ? "—" : formatCount(context.history.max_turns)}
+                        </strong>
+                      </dd>
+                    </div>
+                  </dl>
                 )}
               </>
             )}
           </Panel>
+          </div>
 
-          <Panel title={t("timeline.title")}>
+          <div className="run-data-section run-timeline-section">
+          <Panel title={t("timeline.title")} eyebrow={t("timeline.eyebrow")}>
             {timeline.length === 0 ? (
               <EmptyState title={t("timeline.empty")} />
             ) : (
@@ -603,7 +653,7 @@ export default function RunDetailClient({ runId }: { runId: string }) {
                 return (
                   <>
                     {kinds.length > 1 && (
-                      <div className="filter-pills" role="group">
+                      <div className="filter-pills run-timeline-filters" role="group">
                         <button
                           type="button"
                           className={`filter-pill${timelineFilter === "ALL" ? " is-active" : ""}`}
@@ -623,33 +673,55 @@ export default function RunDetailClient({ runId }: { runId: string }) {
                         ))}
                       </div>
                     )}
-                    <div className="timeline">
-                      {visibleTimeline.map((entry) => (
-                        <article className="timeline-entry" key={`${entry.sequence}-${entry.kind}`}>
-                          <span className={`timeline-dot tone-${timelineTone(entry)}`} aria-hidden="true" />
-                          <div className="timeline-body">
-                            <div className="timeline-title">
-                              <strong>{timelineKindLabel(entry.kind)}</strong>
-                              <StatusBadge status={entry.status} />
-                              {entry.duration_ms !== null && (
-                                <span className="timeline-meta">{formatDurationMs(entry.duration_ms)}</span>
+                    <div className="timeline run-timeline">
+                      {visibleTimeline.map((entry) => {
+                        const tone = timelineTone(entry);
+                        const subtitle = entrySubtitle(entry);
+                        const summary = entrySummary(entry);
+                        return (
+                          <article
+                            className="timeline-entry run-timeline-entry"
+                            data-tone={tone}
+                            data-kind={entry.kind}
+                            key={`${entry.sequence}-${entry.kind}`}
+                          >
+                            <span className="timeline-marker" aria-hidden="true">
+                              <span className="timeline-sequence">{entry.sequence}</span>
+                              <span className={`timeline-dot tone-${tone}`} />
+                            </span>
+                            <div className="timeline-body run-timeline-body">
+                              <div className="timeline-title run-timeline-title">
+                                <strong>{timelineKindLabel(entry.kind)}</strong>
+                                <StatusBadge status={entry.status} />
+                                {entry.duration_ms !== null && (
+                                  <span className="timeline-meta run-timeline-duration">
+                                    {formatDurationMs(entry.duration_ms)}
+                                  </span>
+                                )}
+                              </div>
+                              {subtitle && <p className="timeline-summary">{subtitle}</p>}
+                              {summary && (
+                                <p className={`timeline-summary${entry.failure_code ? " timeline-summary-failure" : ""}`}>
+                                  {summary}
+                                </p>
+                              )}
+                              <p className="timeline-meta timeline-timestamp">{formatDateTime(entry.occurred_at)}</p>
+                              {Object.keys(entry.metadata ?? {}).length > 0 && (
+                                <div className="timeline-technical">
+                                  <TechnicalDetails summary={t("run.technicalMetadata")} value={entry.metadata} />
+                                </div>
                               )}
                             </div>
-                            {entrySubtitle(entry) && <p className="timeline-summary">{entrySubtitle(entry)}</p>}
-                            {entrySummary(entry) && <p className="timeline-summary">{entrySummary(entry)}</p>}
-                            <p className="timeline-meta">{formatDateTime(entry.occurred_at)}</p>
-                            {Object.keys(entry.metadata ?? {}).length > 0 && (
-                              <TechnicalDetails summary={t("run.technicalMetadata")} value={entry.metadata} />
-                            )}
-                          </div>
-                        </article>
-                      ))}
+                          </article>
+                        );
+                      })}
                     </div>
                   </>
                 );
               })()
             )}
           </Panel>
+          </div>
         </>
       )}
     </div>

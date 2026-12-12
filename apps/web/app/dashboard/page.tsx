@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
-import MetricCard, { windowDelta } from "@/components/ui/metric-card";
+import MetricCard from "@/components/ui/metric-card";
+import { moveGlassHighlight } from "@/components/ui/glass-highlight";
 import Select from "@/components/ui/select";
 import StatusBadge from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
@@ -83,7 +84,6 @@ function windowFromUrl(): string {
 export default function DashboardPage() {
   const {
     t,
-    locale,
     statusLabel,
     failureCategoryLabel,
     formatNumber,
@@ -91,6 +91,7 @@ export default function DashboardPage() {
     formatDurationMs,
     formatPercent,
     formatCurrencyAmount,
+    errorText,
   } = useI18n();
   const { workspaceId, accessToken, connected } = useFrontendSession();
   // null until the URL has been read, so a deep link such as /dashboard?days=30
@@ -110,30 +111,6 @@ export default function DashboardPage() {
   const selectedCategoryRef = useRef<string | null>(null);
   /** True while a full load is on the wire, so polls cannot stack up. */
   const loadingRef = useRef(false);
-  const copy = locale === "zh-CN"
-    ? {
-        focusTitle: "需要处理",
-        focusLiveTitle: "运行进行中",
-        focusClearTitle: "工作区空闲",
-        focusAttention: (attention: string, waiting: string) => `${attention} 次运行需要关注，${waiting} 次运行正在等待审批。`,
-        focusLive: (running: string) => `${running} 次运行正在执行；当前没有阻塞或未知结果。`,
-        reviewRuns: "查看异常运行",
-        reviewApprovals: "查看审批",
-        liveRuns: "查看活动运行",
-        emptyWorkspace: "设置智能体",
-      }
-    : {
-        focusTitle: "Needs attention",
-        focusLiveTitle: "Runs in flight",
-        focusClearTitle: "Workspace is quiet",
-        focusAttention: (attention: string, waiting: string) => `${attention} ${attention === "1" ? "run needs" : "runs need"} attention and ${waiting} ${waiting === "1" ? "approval is" : "approvals are"} waiting.`,
-        focusLive: (running: string) => `${running} ${running === "1" ? "run is" : "runs are"} in flight, with no current blocker or unknown outcome.`,
-        reviewRuns: "Review attention runs",
-        reviewApprovals: "Review approvals",
-        liveRuns: "View active runs",
-        emptyWorkspace: "Set up an agent",
-      };
-
   const load = useCallback(
     async (dayOverride?: string) => {
       if (!connected) return;
@@ -274,56 +251,24 @@ export default function DashboardPage() {
 
       {summary && (
         <>
-          {(() => {
-            const attention = summary.current.needs_attention_count;
-            const waiting = summary.current.waiting_approval_count;
-            const running = summary.current.running_count;
-            const urgent = attention > 0 || waiting > 0;
-            const active = urgent || running > 0;
-            const isEmpty = summary.success_rate.denominator === 0 && running === 0;
-            if (isEmpty && !urgent) return null;
-            return (
-              <section className={`dashboard-focus${urgent ? " is-urgent" : active ? " is-live" : " is-clear"}`} aria-live="polite">
-                <div className="dashboard-focus-copy">
-                  <h2>{urgent ? copy.focusTitle : active ? copy.focusLiveTitle : copy.focusClearTitle}</h2>
-                  {active && <p>
-                    {urgent
-                      ? copy.focusAttention(formatCount(attention), formatCount(waiting))
-                      : copy.focusLive(formatCount(running))}
-                  </p>}
-                </div>
-                <div className="dashboard-focus-actions">
-                  {attention > 0 && (
-                    <Link className="button button-primary" href="/runs?status=NEEDS_ATTENTION">{copy.reviewRuns}</Link>
-                  )}
-                  {waiting > 0 && (
-                    <Link className="button button-ghost" href="/approvals">{copy.reviewApprovals}</Link>
-                  )}
-                  {!urgent && running > 0 && (
-                    <Link className="button button-primary" href="/runs?status=RUNNING">{copy.liveRuns}</Link>
-                  )}
-                </div>
-              </section>
-            );
-          })()}
           <div className="dashboard-readings">
-            <section aria-label={locale === "zh-CN" ? "时段指标" : "Period metrics"}>
-              <div className="kpi-grid">
+            <section className="dashboard-period" aria-labelledby="dashboard-period-title" onPointerMove={moveGlassHighlight}>
+              <h2 id="dashboard-period-title">{t("dashboard.period.title")}</h2>
+              <div className="dashboard-period-priority">
                 <MetricCard
                   label={t("dashboard.kpi.finishedRuns")}
                   value={formatCount(summary.finished_runs.denominator)}
                   href="/runs"
-                  hint={
-                    summary.current.running_count + summary.current.waiting_approval_count > 0
-                      ? t("dashboard.kpi.finishedRunsHint", {
-                          running: formatCount(summary.current.running_count),
-                          waitingApproval: formatCount(summary.current.waiting_approval_count),
-                        })
-                      : undefined
-                  }
-                  delta={windowDelta((timeseries?.items ?? []).map((item) => item.runs))}
-                  deltaLabel={t("dashboard.kpi.deltaLabel")}
-                  sparkline={(timeseries?.items ?? []).map((item) => item.runs)}
+                />
+                <MetricCard
+                  label={t("dashboard.kpi.successRate")}
+                  value={summary.success_rate.rate === null ? "—" : formatPercent(summary.success_rate.rate)}
+                  hint={summary.success_rate.denominator === 0
+                    ? t("dashboard.kpi.noCompleted")
+                    : t("dashboard.kpi.successHint", {
+                        numerator: formatCount(summary.success_rate.numerator),
+                        denominator: formatCount(summary.success_rate.denominator),
+                      })}
                 />
                 <MetricCard
                   label={t("dashboard.kpi.failedRuns")}
@@ -331,37 +276,28 @@ export default function DashboardPage() {
                   href="/runs?status=FAILED"
                   emphasis={summary.finished_runs.failed > 0}
                   emphasisTone="danger"
-                  delta={windowDelta((timeseries?.items ?? []).map((item) => item.failed))}
-                  deltaLabel={t("dashboard.kpi.deltaLabel")}
-                  deltaInverse
-                  sparkline={(timeseries?.items ?? []).map((item) => item.failed)}
-                  sparklineTone="danger"
                 />
-                <MetricCard
-                  label={t("dashboard.kpi.successRate")}
-                  value={summary.success_rate.rate === null ? "—" : formatPercent(summary.success_rate.rate)}
-                  hint={t("dashboard.kpi.successHint", {
-                    numerator: formatCount(summary.success_rate.numerator),
-                    denominator: formatCount(summary.success_rate.denominator),
-                  })}
-                />
+              </div>
+              <div className="kpi-grid">
                 <MetricCard
                   label={t("dashboard.kpi.p95Latency")}
                   value={summary.latency.p95_ms === null ? "—" : formatDurationMs(summary.latency.p95_ms)}
-                  hint={t("dashboard.kpi.p95Hint", {
-                    p50: summary.latency.p50_ms === null ? "—" : formatDurationMs(summary.latency.p50_ms),
-                    avg: summary.latency.avg_ms === null ? "—" : formatDurationMs(summary.latency.avg_ms),
-                    count: formatCount(summary.latency.sample_count),
-                  })}
+                  hint={summary.latency.sample_count > 0
+                    ? t("dashboard.kpi.p95Hint", {
+                        p50: summary.latency.p50_ms === null ? "—" : formatDurationMs(summary.latency.p50_ms),
+                        count: formatCount(summary.latency.sample_count),
+                      })
+                    : t("dashboard.kpi.noSamples")}
                 />
                 <MetricCard
                   label={t("dashboard.kpi.tokensPerRun")}
                   value={summary.usage.avg_tokens_per_run === null ? "—" : formatCount(summary.usage.avg_tokens_per_run)}
-                  hint={t("dashboard.kpi.tokensBreakdown", {
-                    input: summary.usage.avg_input_tokens === null ? t("common.unknown") : formatCount(summary.usage.avg_input_tokens),
-                    output: summary.usage.avg_output_tokens === null ? t("common.unknown") : formatCount(summary.usage.avg_output_tokens),
-                    cached: summary.usage.avg_cached_tokens === null ? t("common.unknown") : formatCount(summary.usage.avg_cached_tokens),
-                  })}
+                  hint={summary.usage.known_usage_count > 0
+                    ? t("dashboard.kpi.tokensHint", {
+                        known: formatCount(summary.usage.known_usage_count),
+                        unknown: formatCount(summary.usage.unknown_usage_count),
+                      })
+                    : t("dashboard.kpi.noUsage")}
                 />
                 <MetricCard
                   label={t("dashboard.kpi.costPerSuccess")}
@@ -369,7 +305,7 @@ export default function DashboardPage() {
                     summary.cost.mixed_currency
                       ? t("dashboard.cost.mixed")
                       : summary.cost.cost_per_successful_run === null
-                        ? t("common.unknown")
+                        ? "—"
                         : formatCurrencyAmount(summary.cost.cost_per_successful_run, null)
                   }
                   unit={
@@ -377,22 +313,20 @@ export default function DashboardPage() {
                       ? null
                       : summary.cost.currency
                   }
-                  hint={
-                    summary.cost.total_cost === null || summary.cost.mixed_currency
+                  hint={summary.cost.mixed_currency
+                    ? t("dashboard.cost.mixedNote")
+                    : summary.cost.successful_cost_denominator > 0
                       ? t("dashboard.kpi.costHint", { count: formatCount(summary.cost.successful_cost_denominator) })
-                      : t("dashboard.kpi.costHintTotal", {
-                          total: formatCurrencyAmount(summary.cost.total_cost, null),
-                          average: summary.cost.avg_cost_per_run === null
-                            ? t("common.unknown")
-                            : formatCurrencyAmount(summary.cost.avg_cost_per_run, null),
-                          count: formatCount(summary.cost.successful_cost_denominator),
-                        })
-                  }
+                      : t("dashboard.kpi.noCost")}
                 />
               </div>
             </section>
-            <section aria-labelledby="dashboard-live-title">
-              <h2 id="dashboard-live-title">{locale === "zh-CN" ? "当前状态" : "Current status"}</h2>
+            <section className="dashboard-live" aria-labelledby="dashboard-live-title">
+              <div className="dashboard-live-heading">
+                <h2 id="dashboard-live-title">{t("dashboard.period.live")}</h2>
+                {(summary.current.waiting_approval_count > 0 || summary.current.needs_attention_count > 0) &&
+                  <span className="dashboard-live-attention">{t("dashboard.period.action")}</span>}
+              </div>
               <div className="op-grid">
                 <MetricCard label={t("dashboard.ops.running")} value={formatCount(summary.current.running_count)} href="/runs?status=RUNNING" />
                 <MetricCard
@@ -419,7 +353,7 @@ export default function DashboardPage() {
                 <MetricCard
                   label={t("dashboard.ops.unknownOutcome")}
                   value={formatCount(summary.current.unknown_outcome_action_count)}
-                  hint={t("dashboard.ops.unknownOutcomeHint")}
+                  hint={summary.current.unknown_outcome_action_count > 0 ? t("dashboard.ops.unknownOutcomeHint") : undefined}
                   href="/runs?status=NEEDS_ATTENTION"
                   emphasis={summary.current.unknown_outcome_action_count > 0}
                   emphasisTone="warning"
@@ -469,15 +403,16 @@ export default function DashboardPage() {
               {!timeseries || timeseries.items.length === 0 ? (
                 <EmptyState title={t("dashboard.trend.empty")} />
               ) : (
-                <TimeseriesChart items={timeseries.items} />
+                <TimeseriesChart data={timeseries} />
               )}
             </Panel>
-            <Panel title={t("dashboard.approvals.title")}>
+            <Panel title={t("dashboard.approvals.title")} ariaLabel={t("dashboard.approvals.title")}>
               <div className="run-facts">
                 <span>{t("dashboard.approvals.decisionTotal")}<strong>{formatCount(summary.approvals.approval_total)}</strong></span>
                 <span>{t("dashboard.approvals.waitP50")}<strong>{summary.approvals.wait_latency.p50_ms === null ? "—" : formatDurationMs(summary.approvals.wait_latency.p50_ms)}</strong></span>
                 <span>{t("dashboard.approvals.waitP95")}<strong>{summary.approvals.wait_latency.p95_ms === null ? "—" : formatDurationMs(summary.approvals.wait_latency.p95_ms)}</strong></span>
               </div>
+              <div className="dashboard-distribution"><h3>{t("dashboard.approvals.decisions")}</h3>
               <CountChips
                 entries={[
                   ["PENDING", summary.approvals.pending, t("run.chips.pending", { count: formatCount(summary.approvals.pending) })],
@@ -487,6 +422,8 @@ export default function DashboardPage() {
                   ["CANCELLED", summary.approvals.cancelled, t("dashboard.approvals.cancelled", { count: formatCount(summary.approvals.cancelled) })],
                 ]}
               />
+              </div>
+              <div className="dashboard-distribution"><h3>{t("dashboard.approvals.executionDistribution")}</h3>
               <CountChips
                 entries={[
                   ["NOT_STARTED", summary.approvals.execution_not_started, t("dashboard.approvals.executionNotStarted", { count: formatCount(summary.approvals.execution_not_started) })],
@@ -496,6 +433,8 @@ export default function DashboardPage() {
                   ["UNKNOWN_OUTCOME", summary.approvals.unknown_outcome, t("dashboard.approvals.executionUnknown", { count: formatCount(summary.approvals.unknown_outcome) })],
                 ]}
               />
+              </div>
+              <Link className="dashboard-text-action" href="/approvals">{t("nav.approvals")} <span aria-hidden="true">→</span></Link>
             </Panel>
           </div>
 
@@ -547,7 +486,10 @@ export default function DashboardPage() {
                     <ul className="failure-code-list">
                       {top.map(([code, count]) => (
                         <li key={code}>
-                          <code>{code}</code>
+                          <span className="dashboard-error-detail">
+                            <strong>{errorText(code, t("dashboard.failureCodes.unknown"))}</strong>
+                            <code>{code}</code>
+                          </span>
                           <span>{formatCount(count)}</span>
                         </li>
                       ))}
@@ -590,7 +532,7 @@ export default function DashboardPage() {
             </Panel>
           </div>
 
-          <div className="dashboard-columns">
+          <div className="dashboard-columns dashboard-record-panels">
             <Panel
               title={t("dashboard.versions.title")}
               actions={<span className="state-hint">{t("dashboard.versions.noRanking")}</span>}
@@ -598,58 +540,54 @@ export default function DashboardPage() {
               {!versions || versions.items.length === 0 ? (
                 <EmptyState title={t("dashboard.versions.empty")} />
               ) : (
-                <div className="split-list">
-                  {(() => {
-                    const maxVersionRuns = Math.max(...versions.items.map((item) => item.run_count), 1);
-                    return versions.items.map((item) => (
-                    <Link
-                      className="stat-row stat-row-barred"
-                      href={`/runs?agent_version_id=${encodeURIComponent(item.agent_version_id)}`}
-                      key={item.agent_version_id}
-                      style={{ "--bar": `${Math.max((item.run_count / maxVersionRuns) * 100, 4)}%` } as React.CSSProperties}
-                    >
-                      <span className="stat-row-lead">v{item.version_number}</span>
-                      <span className="stat-row-value">
-                        {t(item.run_count === 1 ? "dashboard.versions.runCountOne" : "dashboard.versions.runCountOther", {
-                          count: formatCount(item.run_count),
-                        })}
-                      </span>
-                      <span className="stat-row-meta">
-                        {([
-                          ["SUCCEEDED", item.success_count],
-                          ["FAILED", item.failed_count],
-                          ["NEEDS_ATTENTION", item.needs_attention_count],
-                        ] as const)
-                          .filter(([, count]) => count > 0)
-                          .map(([status, count]) => (
-                            <StatusBadge
-                              key={status}
-                              status={status}
-                              label={`${statusLabel(status)} ${formatCount(count)}`}
-                            />
-                          ))}
-                      </span>
-                      <span className="stat-row-meta">
-                        {item.avg_tokens === null
-                          ? t("dashboard.versions.tokensUnknown")
-                          : t("dashboard.versions.avgTokens", { count: formatCount(item.avg_tokens) })}
-                      </span>
-                      <span className="stat-row-meta stat-row-meta-end">
-                        {item.p95_latency_ms === null ? "p95 —" : `p95 ${formatDurationMs(item.p95_latency_ms)}`}
-                        {" · "}
-                        {item.cost_by_currency.length === 0
-                          ? t("dashboard.versions.costUnknown")
-                          : item.cost_by_currency
-                              .map((c) =>
-                                c.total_cost === null
-                                  ? t("common.unknown")
-                                  : formatCurrencyAmount(c.total_cost, c.currency),
-                              )
-                              .join(" · ")}
-                      </span>
-                    </Link>
-                    ));
-                    })()}
+                <div className="data-table dashboard-versions-wrap" tabIndex={0} role="region"
+                  aria-label={t("dashboard.versions.title")}>
+                  <table className="dashboard-versions-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("dashboard.versions.version")}</th>
+                        <th scope="col">{t("nav.runs")}</th>
+                        <th scope="col">{t("dashboard.versions.result")}</th>
+                        <th scope="col">{t("dashboard.kpi.p95Latency")}</th>
+                        <th scope="col">{t("dashboard.trend.cost")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {versions.items.map((item) => (
+                        <tr key={item.agent_version_id}>
+                          <th scope="row">
+                            <Link href={`/runs?agent_version_id=${encodeURIComponent(item.agent_version_id)}`}>
+                              <strong>v{item.version_number}</strong>
+                              <code title={item.agent_version_id}>{item.agent_version_id.slice(0, 8)}…</code>
+                            </Link>
+                          </th>
+                          <td>
+                            <strong>{formatCount(item.run_count)}</strong>
+                            {item.avg_tokens !== null && <small>
+                              {t("dashboard.versions.avgTokens", { count: formatCount(item.avg_tokens) })}
+                            </small>}
+                          </td>
+                          <td>
+                            <div className="dashboard-version-status">
+                              {([
+                                ["SUCCEEDED", item.success_count],
+                                ["FAILED", item.failed_count],
+                                ["NEEDS_ATTENTION", item.needs_attention_count],
+                              ] as const).filter(([, count]) => count > 0).map(([status, count]) => (
+                                <StatusBadge key={status} status={status} label={`${statusLabel(status)} ${formatCount(count)}`} />
+                              ))}
+                            </div>
+                          </td>
+                          <td>{item.p95_latency_ms === null ? "—" : formatDurationMs(item.p95_latency_ms)}</td>
+                          <td>{item.cost_by_currency.length === 0 ? "—" : item.cost_by_currency.map(({ currency, total_cost }) => (
+                            <span className="dashboard-version-cost" key={currency}>
+                              {total_cost === null ? "—" : formatCurrencyAmount(total_cost, currency)}
+                            </span>
+                          ))}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </Panel>
@@ -669,13 +607,14 @@ export default function DashboardPage() {
               ) : (
                 <div className="split-list">
                   {failures.items.map((item) => (
-                    <Link className="stat-row" href={`/runs/${encodeURIComponent(item.run_id)}`} key={item.run_id}>
-                      <span className="stat-row-lead">{failureCategoryLabel(item.failure_category)}</span>
-                      <span className="stat-row-value">
+                    <Link className="dashboard-failure-record" href={`/runs/${encodeURIComponent(item.run_id)}`} key={item.run_id}>
+                      <span className="dashboard-error-detail">
+                        <strong>{errorText(item.failure_code, statusLabel(item.status))}</strong>
                         <code>{item.failure_code}</code>
                       </span>
-                      <span className="stat-row-meta">
-                        v{item.agent_version_number} · {statusLabel(item.status)}
+                      <span className="dashboard-failure-meta">
+                        <StatusBadge status={item.status} />
+                        <span>{failureCategoryLabel(item.failure_category)} · v{item.agent_version_number}</span>
                       </span>
                       <span className="stat-row-meta stat-row-meta-end">
                         {item.action_failure_code
@@ -699,148 +638,148 @@ export default function DashboardPage() {
   );
 }
 
-function TimeseriesChart({ items }: { items: TimeseriesResponse["items"] }) {
-  const { t, formatNumber, formatCount, formatUTCBucketDate, formatCurrencyAmount } = useI18n();
-  const maxRuns = Math.max(...items.map((item) => item.runs), 1);
-  const width = Math.max(items.length * 34, 120);
-  const chartHeight = 190;
-  const segmentColors: Array<[keyof Pick<TimeseriesResponse["items"][number], "succeeded" | "failed" | "needs_attention">, string]> = [
-    ["succeeded", "var(--success)"],
-    ["failed", "var(--danger)"],
-    ["needs_attention", "var(--attention)"],
-  ];
-  // At most ~12 x-axis labels; the first and the last always render so the
-  // window edges stay readable on narrow screens.
-  const labelStride = Math.max(1, Math.ceil(items.length / 12));
-  const showLabel = (index: number) =>
-    index % labelStride === 0 || index === items.length - 1;
-  // A cost line is drawn only when every bucket holds a single currency:
-  // converting between currencies client-side is never allowed, so a mixed
-  // window falls back to the per-bucket tooltip amounts only.
-  const costValues: Array<number | null> = items.map((item) => {
-    if (item.cost_by_currency.length !== 1) return null;
-    const raw = item.cost_by_currency[0].total_cost;
-    const parsed = raw === null ? null : Number(raw);
-    return parsed !== null && Number.isFinite(parsed) ? parsed : null;
-  });
-  const currencies = new Set(
-    items.flatMap((item) => item.cost_by_currency.map((entry) => entry.currency)),
-  );
-  const costCurrency = currencies.size === 1 ? [...currencies][0] : null;
-  const drawCostLine = costValues.every((value) => value !== null) && costCurrency !== null;
-  const maxCost = Math.max(...costValues.map((value) => value ?? 0), 0.000001);
-  const costPoints = costValues
-    .map((value, index) => {
-      if (value === null) return null;
-      const x = index * 34 + 6 + 11;
-      const y = chartHeight - (value / maxCost) * (chartHeight * 0.85);
-      return `${x},${Math.max(1, Math.round(y))}`;
-    })
-    .filter((point): point is string => point !== null)
-    .join(" ");
+type TrendPoint = TimeseriesResponse["items"][number];
 
-  const ariaEntries = items
-    .map((item) =>
-      t("dashboard.trend.ariaEntry", {
-        date: formatUTCBucketDate(item.bucket),
-        succeeded: item.succeeded,
-        failed: item.failed,
-        needsAttention: item.needs_attention,
-      }),
-    )
-    .join("; ");
+const RUN_SEGMENTS = [
+  ["succeeded", "success", "dashboard.trend.legendSucceeded"],
+  ["failed", "danger", "dashboard.trend.legendFailed"],
+  ["needs_attention", "attention", "dashboard.trend.legendNeedsAttention"],
+  ["other", "neutral", "dashboard.trend.legendOther"],
+] as const;
+
+function chartBuckets(data: TimeseriesResponse): TrendPoint[] {
+  const step = (data.bucket === "hour" ? 1 : 24) * 60 * 60 * 1000;
+  const start = Math.floor(Date.parse(data.window.from) / step) * step;
+  const end = Date.parse(data.window.to);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || (end - start) / step > 96) return data.items;
+  const recorded = new Map(data.items.map((point) => [Date.parse(point.bucket), point]));
+  return Array.from({ length: Math.ceil((end - start) / step) }, (_, index) => {
+    const time = start + index * step;
+    return recorded.get(time) ?? {
+      bucket: new Date(time).toISOString(),
+      runs: 0,
+      succeeded: 0,
+      failed: 0,
+      needs_attention: 0,
+      tokens: null,
+      cost_by_currency: [],
+    };
+  });
+}
+
+function otherRunCount(point: TrendPoint): number {
+  return Math.max(0, point.runs - point.succeeded - point.failed - point.needs_attention);
+}
+
+function TimeseriesChart({ data }: { data: TimeseriesResponse }) {
+  const { t, locale, formatCount, formatCurrencyAmount } = useI18n();
+  const [bucket, setBucket] = useState<string>();
+  const [view, setView] = useState<"runs" | "cost">("runs");
+  const plot = useRef<HTMLDivElement>(null);
+  const points = chartBuckets(data);
+  const currencySet = new Set(data.items.flatMap((point) => point.cost_by_currency.map(({ currency }) => currency)));
+  const currency = currencySet.size === 1 ? [...currencySet][0] : null;
+  const costs = points.map(({ cost_by_currency }) => {
+    const amount = cost_by_currency[0]?.total_cost;
+    return amount == null || !Number.isFinite(Number(amount)) ? null : Number(amount);
+  });
+  const showCost = view === "cost" && currency !== null;
+  const chosen = points.findIndex((point) => point.bucket === bucket);
+  const latest = points.findIndex((point) => Date.parse(point.bucket) === Date.parse(data.items.at(-1)?.bucket ?? ""));
+  const activeIndex = chosen >= 0 ? chosen : latest >= 0 ? latest : points.length - 1;
+  const active = points[activeIndex];
+  const plotMax = showCost
+    ? Math.max(...costs.map((cost) => cost ?? 0), Number.EPSILON)
+    : Math.max(...points.map((point) => point.runs), 1);
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    month: "short", day: "numeric", timeZone: "UTC",
+    ...(data.bucket === "hour" ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
+
+  useEffect(() => {
+    const scroll = plot.current?.parentElement;
+    const bar = plot.current?.children[activeIndex] as HTMLElement | undefined;
+    if (!scroll || !bar) return;
+    if (bar.offsetLeft < scroll.scrollLeft) scroll.scrollLeft = bar.offsetLeft;
+    if (bar.offsetLeft + bar.offsetWidth > scroll.scrollLeft + scroll.clientWidth) {
+      scroll.scrollLeft = bar.offsetLeft + bar.offsetWidth - scroll.clientWidth;
+    }
+  }, [activeIndex, data.window.from]);
+
+  function moveBucket(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const key = event.key;
+    if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== "Home" && key !== "End") return;
+    event.preventDefault();
+    const next = key === "Home" ? 0 : key === "End" ? points.length - 1
+      : Math.max(0, Math.min(points.length - 1, index + (key === "ArrowRight" ? 1 : -1)));
+    setBucket(points[next].bucket);
+    plot.current?.querySelectorAll("button")[next]?.focus();
+  }
 
   return (
-    <div>
-      <svg
-        className="trend-chart"
-        viewBox={`0 0 ${width} ${chartHeight + 18}`}
-        preserveAspectRatio="xMinYMax meet"
-        role="img"
-        aria-label={`${t("dashboard.trend.ariaPrefix")} ${ariaEntries}`}
-      >
-        {[0.25, 0.5, 0.75].map((fraction) => (
-          <line
-            key={fraction}
-            x1="0"
-            x2={width}
-            y1={chartHeight * fraction}
-            y2={chartHeight * fraction}
-            stroke="var(--border)"
-            strokeWidth="1"
-            strokeDasharray="2 4"
-          />
-        ))}
-        <text x="2" y={chartHeight * 0.25 - 3} fontSize="8" fill="var(--text-muted)">
-          {formatCount(Math.round(maxRuns * 0.75))}
-        </text>
-        {items.map((item, index) => {
-          const x = index * 34 + 6;
-          const barWidth = 22;
-          const scale = chartHeight / maxRuns;
-          let yOffset = chartHeight;
-          return (
-            <g key={item.bucket}>
-              <title>
-                {t("dashboard.trend.barTitle", {
-                  date: formatUTCBucketDate(item.bucket),
-                  runs: formatCount(item.runs),
-                  succeeded: formatCount(item.succeeded),
-                  failed: formatCount(item.failed),
-                  needsAttention: formatCount(item.needs_attention),
-                  tokens: item.tokens === null ? t("common.unknown") : formatCount(item.tokens),
-                  cost:
-                    item.cost_by_currency.length === 0
-                      ? t("common.unknown")
-                      : item.cost_by_currency
-                          .map((entry) =>
-                            entry.total_cost === null
-                              ? t("common.unknown")
-                              : formatCurrencyAmount(entry.total_cost, entry.currency),
-                          )
-                          .join(", "),
-                })}
-              </title>
-              {segmentColors.map(([key, color]) => {
-                const value = item[key];
-                if (value <= 0) return null;
-                const height = Math.max(value * scale, 1.5);
-                yOffset -= height;
-                return <rect key={key} x={x} y={yOffset} width={barWidth} height={height} fill={color} rx="2" />;
-              })}
-              {item.runs === 0 && (
-                <rect x={x} y={chartHeight - 1} width={barWidth} height={1} fill="var(--border-strong)" />
-              )}
-              {showLabel(index) && (
-                <text x={x + barWidth / 2} y={chartHeight + 12} textAnchor="middle" fontSize="8" fill="var(--text-muted)">
-                  {formatUTCBucketDate(item.bucket)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        {drawCostLine && costPoints && (
-          <polyline
-            points={costPoints}
-            fill="none"
-            stroke="var(--info)"
-            strokeWidth="1.5"
-            strokeDasharray="3 2"
-          />
+    <div className="dashboard-trend">
+      <div className="dashboard-trend-toolbar">
+        {currency && (
+          <div className="tab-strip dashboard-trend-switch" role="group" aria-label={t("dashboard.trend.view")}>
+            <button type="button" aria-pressed={!showCost} onClick={() => setView("runs")}>{t("nav.runs")}</button>
+            <button type="button" aria-pressed={showCost} onClick={() => setView("cost")}>{t("dashboard.trend.cost")}</button>
+          </div>
         )}
-      </svg>
-      <div className="trend-legend" aria-hidden="true">
-        {drawCostLine && costCurrency && (
-          <span>
-            <span className="legend-swatch" style={{ background: "var(--info)" }} />{" "}
-            {t("dashboard.trend.costLine", { currency: costCurrency })}
-          </span>
-        )}
-        <span><span className="legend-swatch" style={{ background: "var(--success)" }} /> {t("dashboard.trend.legendSucceeded")}</span>
-        <span><span className="legend-swatch" style={{ background: "var(--danger)" }} /> {t("dashboard.trend.legendFailed")}</span>
-        <span><span className="legend-swatch" style={{ background: "var(--attention)" }} /> {t("dashboard.trend.legendNeedsAttention")}</span>
+        {!showCost && <div className="dashboard-trend-legend">
+          {RUN_SEGMENTS.map(([key, tone, label]) => (
+            <span key={key} data-tone={tone}><i aria-hidden="true" />{t(label)}</span>
+          ))}
+        </div>}
+        {showCost && <span className="state-hint">{t("dashboard.trend.costLine", { currency })}</span>}
       </div>
-
+      <div className="dashboard-plot-frame">
+        <div className="dashboard-plot-scale" aria-hidden="true">
+          <span>{showCost ? formatCurrencyAmount(plotMax, null) : formatCount(plotMax)}</span>
+          <span>0</span>
+        </div>
+        <div className="dashboard-plot-scroll" style={{ "--bucket-count": points.length } as CSSProperties}>
+          <div className="dashboard-plot" ref={plot} role="group" aria-label={t("dashboard.trend.buckets")}>
+            {points.map((point, index) => {
+              const activeBar = index === activeIndex;
+              const relative = ((showCost ? costs[index] ?? 0 : point.runs) / plotMax) * 100;
+              const label = dateFormat.format(new Date(point.bucket));
+              return (
+                <button key={point.bucket} type="button" aria-pressed={activeBar} tabIndex={activeBar ? 0 : -1}
+                  aria-label={`${label} · ${showCost ? costs[index] === null ? t("common.unknown") : formatCurrencyAmount(costs[index], currency) : formatCount(point.runs)}`}
+                  onClick={() => setBucket(point.bucket)} onKeyDown={(event) => moveBucket(event, index)}>
+                  <span className="dashboard-plot-column" aria-hidden="true" style={{ "--bar-height": `${relative}%` } as CSSProperties}
+                    data-empty={relative === 0 || undefined} data-missing={showCost && costs[index] === null || undefined}>
+                    {showCost ? <i data-tone="accent" /> : RUN_SEGMENTS.map(([key, tone]) => {
+                      const amount = key === "other" ? otherRunCount(point) : point[key];
+                      return amount > 0 ? <i key={key} data-tone={tone} style={{ flexGrow: amount }} /> : null;
+                    })}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="dashboard-plot-dates" aria-hidden="true">
+            <time dateTime={points[0].bucket}>{dateFormat.format(new Date(points[0].bucket))}</time>
+            {points.length > 1 && <time dateTime={points.at(-1)?.bucket}>{dateFormat.format(new Date(points.at(-1)!.bucket))}</time>}
+          </div>
+        </div>
+      </div>
+      <section className="dashboard-point" aria-label={t("dashboard.trend.selected")}>
+        <time dateTime={active.bucket}>{dateFormat.format(new Date(active.bucket))}</time>
+        <dl>
+          <div><dt>{t("nav.runs")}</dt><dd>{formatCount(active.runs)}</dd></div>
+          {RUN_SEGMENTS.map(([key, tone, label]) => {
+            const count = key === "other" ? otherRunCount(active) : active[key];
+            if (count === 0 && key === "other") return null;
+            return <div key={key} data-tone={tone}><dt>{t(label)}</dt><dd>{formatCount(count)}</dd></div>;
+          })}
+          <div><dt>Tokens</dt><dd>{active.tokens === null ? "—" : formatCount(active.tokens)}</dd></div>
+          <div><dt>{t("dashboard.trend.cost")}</dt>
+            <dd>{active.cost_by_currency.length > 0 ? active.cost_by_currency.map(({ currency: code, total_cost }) => (
+              <span key={code}>{total_cost === null ? "—" : formatCurrencyAmount(total_cost, code)}</span>
+            )) : "—"}</dd></div>
+        </dl>
+      </section>
     </div>
   );
 }

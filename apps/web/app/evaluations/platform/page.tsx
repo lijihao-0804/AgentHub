@@ -198,7 +198,7 @@ export default function EvaluationPlatformPage() {
 
   if (!connected) {
     return (
-      <div className="page operations-page">
+      <div className="page operations-page evaluation-data-page">
         <CatalogPageHeader title={copy.title} />
         <SessionRequired contextKey="session.context.evaluations" />
       </div>
@@ -208,7 +208,7 @@ export default function EvaluationPlatformPage() {
   const input = { workspaceId, accessToken };
 
   return (
-    <div className="page operations-page">
+    <div className="page operations-page evaluation-data-page">
       <CatalogPageHeader title={copy.title} />
       {loading && !data && <LoadingState />}
       {error && <ErrorState code={error.code} message={error.message || t("errors.loadEvaluation")} onRetry={() => void reload()} />}

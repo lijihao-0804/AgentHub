@@ -177,7 +177,7 @@ export default function DatasetDetailPage({ datasetId }: { datasetId: string }) 
 
   if (!connected) {
     return (
-      <div className="page operations-page">
+      <div className="page operations-page evaluation-data-page">
         <header className="page-header">
           <h1>{t("evaluation.datasets.title")}</h1>
         </header>
@@ -187,7 +187,7 @@ export default function DatasetDetailPage({ datasetId }: { datasetId: string }) 
   }
 
   return (
-    <div className="page operations-page">
+    <div className="page operations-page evaluation-data-page">
       <header className="page-header">
         <h1>{datasetInfo.data?.name ?? t("evaluation.datasets.title")}</h1>
       </header>

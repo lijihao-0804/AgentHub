@@ -309,6 +309,7 @@ function componentHarness() {
       return key;
     },
     formatDateTime: (value) => value,
+    formatCount: (value) => new Intl.NumberFormat(i18n.locale).format(value),
     formatNumber: (value) => String(value),
     statusLabel: (value) => value,
   };

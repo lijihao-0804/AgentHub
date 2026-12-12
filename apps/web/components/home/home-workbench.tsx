@@ -55,7 +55,7 @@ const COPY: Record<Locale, HomeCopy> = {
     taskLabel: "Task",
     destination: "Run with",
     start: "Continue",
-    pulseTitle: "Workspace resources",
+    pulseTitle: "In this workspace",
     agents: "Agents",
     knowledge: "Knowledge bases",
     tools: "Tools",
@@ -63,7 +63,7 @@ const COPY: Record<Locale, HomeCopy> = {
     unavailable: "Unavailable",
     refresh: "Refresh",
     partialError: "Some data couldn’t load. Refresh to retry.",
-    recentTitle: "Recent work",
+    recentTitle: "Recent runs",
     viewRuns: "View all runs",
     noRuns: "No runs yet",
     runsUnavailable: "Recent runs unavailable",
@@ -76,7 +76,7 @@ const COPY: Record<Locale, HomeCopy> = {
     taskLabel: "任务",
     destination: "使用应用",
     start: "继续",
-    pulseTitle: "工作区资源",
+    pulseTitle: "工作区一览",
     agents: "智能体",
     knowledge: "知识库",
     tools: "工具",
@@ -84,7 +84,7 @@ const COPY: Record<Locale, HomeCopy> = {
     unavailable: "暂不可用",
     refresh: "刷新",
     partialError: "部分数据加载失败，请刷新。",
-    recentTitle: "最近工作",
+    recentTitle: "最近运行",
     viewRuns: "查看全部运行",
     noRuns: "暂无运行",
     runsUnavailable: "最近运行暂时无法加载。",
@@ -154,7 +154,7 @@ export default function HomeWorkbench() {
 }
 
 function HomeWorkbenchContent() {
-  const { t, locale, statusLabel, errorText, formatCount, formatRelativeTime } = useI18n();
+  const { t, locale, statusLabel, errorText, formatCount, formatRelativeTime, formatDateTime } = useI18n();
   const { connected, workspaceId, accessToken, sessionId, queueTaskDraft } = useFrontendSession();
   const router = useRouter();
   const copy = COPY[locale];
@@ -352,7 +352,7 @@ function HomeWorkbenchContent() {
                       <span>v{run.agent_version_number}</span>
                     </span>
                     <StatusBadge status={run.status} />
-                    <time className="home-run-time" dateTime={run.started_at || run.created_at} title={run.started_at || run.created_at}>
+                    <time className="home-run-time" dateTime={run.started_at || run.created_at} title={formatDateTime(run.started_at || run.created_at)}>
                       {formatRelativeTime(run.started_at || run.created_at)}
                     </time>
                     {run.failure_code && (
@@ -382,22 +382,22 @@ function HomeWorkbenchContent() {
           </div>
           <div className="home-pulse-grid">
             <Link href="/agents" className="home-pulse-item">
-              <span>{copy.agents}</span>
+              <span className="home-pulse-label"><Icon name="agents" size={16} />{copy.agents}</span>
               <strong>{displayCount(data.agentCount, unknownCountLabel, formatCount)}</strong>
             </Link>
             <Link href="/knowledge" className="home-pulse-item">
-              <span>{copy.knowledge}</span>
+              <span className="home-pulse-label"><Icon name="knowledge" size={16} />{copy.knowledge}</span>
               <strong>{displayCount(data.knowledgeCount, unknownCountLabel, formatCount)}</strong>
             </Link>
             <Link href="/tools" className="home-pulse-item">
-              <span>{copy.tools}</span>
+              <span className="home-pulse-label"><Icon name="tools" size={16} />{copy.tools}</span>
               <strong>{displayCount(data.toolCount, unknownCountLabel, formatCount)}</strong>
             </Link>
             <Link
               href="/approvals"
               className={`home-pulse-item${pendingApprovals && pendingApprovals > 0 ? " is-attention" : ""}`}
             >
-              <span>{copy.approvals}</span>
+              <span className="home-pulse-label"><Icon name="approvals" size={16} />{copy.approvals}</span>
               <strong>{displayCount(pendingApprovals, unknownCountLabel, formatCount)}</strong>
             </Link>
           </div>

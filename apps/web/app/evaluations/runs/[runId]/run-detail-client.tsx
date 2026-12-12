@@ -200,7 +200,7 @@ function RunDetailSession({ runId }: { runId: string }) {
 
   if (!connected) {
     return (
-      <div className="page operations-page">
+      <div className="page operations-page evaluation-data-page">
         <header className="page-header">
           <h1>
             {t("evaluation.run.title")} <code>{runId.slice(0, 8)}…</code>
@@ -215,7 +215,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   const cancelRequested = run?.status === "CANCEL_REQUESTED";
 
   return (
-    <div className="page operations-page">
+    <div className="page operations-page evaluation-data-page">
       <Breadcrumbs
         items={[
           { label: t("nav.evaluations"), href: "/evaluations" },
@@ -246,54 +246,71 @@ function RunDetailSession({ runId }: { runId: string }) {
 
       {run && (
         <>
-          <Panel ariaLabel={t("evaluation.run.eyebrow")}>
-            <div className="run-facts">
-              <span>{t("evaluation.run.facts.status")}<strong><StatusBadge status={run.status} /></strong></span>
-              <span>{t("evaluation.run.facts.purpose")}<strong>{purposeLabel(run.purpose)}</strong></span>
-              <span>{t("evaluation.run.facts.split")}<strong>{run.split}</strong></span>
-              <span>{t("evaluation.run.facts.repetitions")}<strong>{run.repetitions}</strong></span>
-              <span>
-                {t("evaluation.run.facts.gitCommit")}
-                <strong><code>{run.git_commit.slice(0, 12)}</code></strong>
-              </span>
-              <span>
-                {t("evaluation.run.facts.datasetHash")}
-                <strong><HashValue value={run.dataset_hash} label={t("evaluation.run.facts.datasetHash")} /></strong>
-              </span>
-              <span>
-                {t("evaluation.run.facts.specHash")}
-                <strong><HashValue value={run.experiment_spec_hash} label={t("evaluation.run.facts.specHash")} /></strong>
-              </span>
-              <span>{t("evaluation.run.facts.holdoutExposure")}<strong>{run.holdout_exposure_index ?? "—"}</strong></span>
-              <span>
-                {t("evaluation.run.facts.started")}
-                <strong>{run.started_at ? formatDateTime(run.started_at) : "—"}</strong>
-              </span>
-              <span>
-                {t("evaluation.run.facts.completed")}
-                <strong>{run.completed_at ? formatDateTime(run.completed_at) : "—"}</strong>
-              </span>
-              <span>
-                {t("evaluation.run.facts.failure")}
-                <strong>{run.failure_code ?? "—"}</strong>
-              </span>
-            </div>
-            {run.safe_failure_message && <p className="state-hint">{run.safe_failure_message}</p>}
-            {run.failure_code === "INTERACTIVE_COST_RESERVATION_UNAVAILABLE" && (
-              <p className="inline-notice" role="status">
-                {locale === "zh-CN" ? "本次请求未能预留预算。请核对计费合同、模型配置和案例剩余额度。" : "This run could not reserve its budget. Check the billing contract, model configuration and available case balance."}
-              </p>
-            )}
-            {canRun && CANCELLABLE_RUN_STATUSES.has(run.status) && (
-              <div className="form-actions">
-                <button type="button" className="button button-ghost" onClick={() => void requestCancel()} disabled={cancelling}>
-                  {cancelling ? t("evaluation.run.cancelling") : t("evaluation.run.cancel")}
-                </button>
-              </div>
-            )}
-            {cancelRequested && <p className="inline-notice">{t("evaluation.run.cancelRequestedNotice")}</p>}
-            <InlineError error={cancelError} fallback={t("errors.requestFailed")} />
-          </Panel>
+          <div className="evaluation-summary-frame">
+            <Panel ariaLabel={t("evaluation.run.eyebrow")}>
+              <dl className="evaluation-facts">
+                <div>
+                  <dt>{t("evaluation.run.facts.status")}</dt>
+                  <dd><StatusBadge status={run.status} /></dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.purpose")}</dt>
+                  <dd>{purposeLabel(run.purpose)}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.split")}</dt>
+                  <dd>{run.split}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.repetitions")}</dt>
+                  <dd>{run.repetitions}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.gitCommit")}</dt>
+                  <dd><code>{run.git_commit.slice(0, 12)}</code></dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.datasetHash")}</dt>
+                  <dd><HashValue value={run.dataset_hash} label={t("evaluation.run.facts.datasetHash")} /></dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.specHash")}</dt>
+                  <dd><HashValue value={run.experiment_spec_hash} label={t("evaluation.run.facts.specHash")} /></dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.holdoutExposure")}</dt>
+                  <dd>{run.holdout_exposure_index ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.started")}</dt>
+                  <dd>{run.started_at ? formatDateTime(run.started_at) : "—"}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.completed")}</dt>
+                  <dd>{run.completed_at ? formatDateTime(run.completed_at) : "—"}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.run.facts.failure")}</dt>
+                  <dd>{run.failure_code ?? "—"}</dd>
+                </div>
+              </dl>
+              {run.safe_failure_message && <p className="state-hint">{run.safe_failure_message}</p>}
+              {run.failure_code === "INTERACTIVE_COST_RESERVATION_UNAVAILABLE" && (
+                <p className="inline-notice" role="status">
+                  {locale === "zh-CN" ? "本次请求未能预留预算。请核对计费合同、模型配置和案例剩余额度。" : "This run could not reserve its budget. Check the billing contract, model configuration and available case balance."}
+                </p>
+              )}
+              {canRun && CANCELLABLE_RUN_STATUSES.has(run.status) && (
+                <div className="form-actions">
+                  <button type="button" className="button button-ghost" onClick={() => void requestCancel()} disabled={cancelling}>
+                    {cancelling ? t("evaluation.run.cancelling") : t("evaluation.run.cancel")}
+                  </button>
+                </div>
+              )}
+              {cancelRequested && <p className="inline-notice">{t("evaluation.run.cancelRequestedNotice")}</p>}
+              <InlineError error={cancelError} fallback={t("errors.requestFailed")} />
+            </Panel>
+          </div>
 
           {progress && (
             <Panel title={t("evaluation.run.progress.title")}>

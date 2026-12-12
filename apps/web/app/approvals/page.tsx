@@ -10,7 +10,6 @@ import { EmptyState, ErrorState, InlineError, LoadingState, Panel, SessionRequir
 import {
   CatalogEmptyNotice,
   CatalogPageHeader,
-  CatalogStatStrip,
   CatalogToolbar,
 } from "@/components/catalog/catalog-layout";
 import { KeyValues } from "@/components/ui/technical-details";
@@ -102,30 +101,34 @@ export default function ApprovalsPage() {
   );
   const copy = locale === "zh-CN"
     ? {
-        searchLabel: "搜索当前列表中的审批",
-        searchPlaceholder: "按工具、运行、动作 ID 或状态搜索",
+        searchLabel: "搜索已加载的审批",
+        searchPlaceholder: "搜索工具、运行 ID、动作 ID 或状态",
         clearSearch: "清空搜索",
-        result: (visible: number, loaded: number) => `显示 ${visible} / ${loaded}`,
+        result: (visible: number, loaded: number) => `已加载 ${loaded} 条，匹配 ${visible} 条`,
         noMatch: "没有匹配的审批",
-        noMatchHint: "搜索会收窄当前列表。清空搜索即可查看这里的全部审批。",
-        inboxTotal: "队列总数",
-        loadedHere: "当前列表",
-        needsAttention: "结果未知",
-        loading: "加载中",
-        unavailable: "不可用",
+        noMatchHint: "换个关键词，或清空搜索。",
+        summary: "审批概览",
+        pendingTotal: "待审批总数",
+        allTotal: "审批总数",
+        loadedHere: "已加载",
+        needsAttention: "执行结果未知（已加载）",
+        requestTime: "申请时间",
+        parameters: "工具参数",
       }
     : {
-        searchLabel: "Search approvals in this view",
-        searchPlaceholder: "Search tool, run, action ID, or state",
+        searchLabel: "Search loaded approvals",
+        searchPlaceholder: "Search tool, run ID, action ID, or status",
         clearSearch: "Clear search",
-        result: (visible: number, loaded: number) => `${visible} of ${loaded} shown`,
+        result: (visible: number, loaded: number) => `${visible} matches in ${loaded} loaded`,
         noMatch: "No matching approvals",
-        noMatchHint: "Search narrows this view. Clear it to see every approval shown here.",
-        inboxTotal: "Inbox total",
-        loadedHere: "In this view",
-        needsAttention: "Unknown outcome",
-        loading: "Loading",
-        unavailable: "Unavailable",
+        noMatchHint: "Try another search or clear it.",
+        summary: "Approval overview",
+        pendingTotal: "Total pending",
+        allTotal: "Total approvals",
+        loadedHere: "Loaded",
+        needsAttention: "Unknown outcome (loaded)",
+        requestTime: "Requested",
+        parameters: "Tool arguments",
       };
 
   useEffect(() => {
@@ -292,30 +295,15 @@ export default function ApprovalsPage() {
         }
       />
 
-      <div className="operations-inbox">
-        <div className="operations-inbox-sidebar">
+      <div className="approval-desk">
+        <aside className="approval-preference">
           <PersonalApprovalPreference key={`${workspaceId}:${sessionId}`} />
-
-          <CatalogStatStrip
-            items={[
-              { label: copy.inboxTotal, value: total === null ? (loading ? copy.loading : copy.unavailable) : formatCount(total) },
-              { label: copy.loadedHere, value: loading && !loaded ? copy.loading : formatCount(approvals.length) },
-              { label: copy.needsAttention, value: loading && !loaded ? copy.loading : formatCount(counts.needsAttention), tone: counts.needsAttention > 0 ? "attention" : undefined },
-            ]}
-          />
-        </div>
+        </aside>
         <Panel
           ariaLabel={t("approvals.inboxTitle")}
           title={t("approvals.inboxTitle")}
           actions={
             <>
-              <span className="state-hint" aria-live="polite">
-                {loading
-                  ? t("common.loading")
-                  : total !== null
-                    ? t("approvals.loadedOf", { loaded: approvals.length, total })
-                    : t("approvals.loaded", { count: approvals.length })}
-              </span>
               <button type="button" className="button button-ghost" onClick={() => void refresh()} disabled={loading}>
                 {t("common.refresh")}
               </button>
@@ -338,17 +326,34 @@ export default function ApprovalsPage() {
               {t("approvals.tabAll")}
             </button>
           </div>
-          <div className="approval-counts">
-            <StatusBadge status="PENDING" label={t("approvals.counts.pending", { count: counts.pending })} />
-            <StatusBadge status="APPROVED" label={t("approvals.counts.approved", { count: counts.approved })} />
-            <StatusBadge status="DENIED" label={t("approvals.counts.denied", { count: counts.denied })} />
-            <StatusBadge status="EXPIRED" label={t("approvals.counts.expired", { count: counts.expired })} />
-            <StatusBadge
-              status="UNKNOWN_OUTCOME"
-              label={t("approvals.counts.needsAttention", { count: counts.needsAttention })}
-            />
-          </div>
-          <p className="state-hint">{t("approvals.countsReflect")}</p>
+          <dl className="approval-overview" data-view={decisionTab} aria-label={copy.summary}>
+            <div>
+              <dt>{decisionTab === "PENDING" ? copy.pendingTotal : copy.allTotal}</dt>
+              <dd className="approval-overview-number">{total === null ? "—" : formatCount(total)}</dd>
+            </div>
+            <div>
+              <dt>{copy.loadedHere}</dt>
+              <dd>
+                <span className="approval-overview-number">{loaded ? formatCount(approvals.length) : "—"}</span>
+                {loaded && decisionTab === "ALL" && (
+                  <div className="approval-decision-counts">
+                    <StatusBadge status="PENDING" label={t("approvals.counts.pending", { count: counts.pending })} />
+                    <StatusBadge status="APPROVED" label={t("approvals.counts.approved", { count: counts.approved })} />
+                    <StatusBadge status="DENIED" label={t("approvals.counts.denied", { count: counts.denied })} />
+                    <StatusBadge status="EXPIRED" label={t("approvals.counts.expired", { count: counts.expired })} />
+                  </div>
+                )}
+              </dd>
+            </div>
+            {decisionTab === "ALL" && (
+              <div>
+                <dt>{copy.needsAttention}</dt>
+                <dd className="approval-overview-number" data-attention={counts.needsAttention > 0 || undefined}>
+                  {loaded ? formatCount(counts.needsAttention) : "—"}
+                </dd>
+              </div>
+            )}
+          </dl>
 
           {approvals.length > 0 && (
             <CatalogToolbar
@@ -383,6 +388,7 @@ export default function ApprovalsPage() {
               const deciding = decisionState?.approvalId === approval.id ? decisionState.decision : null;
               const cardError = decisionError?.approvalId === approval.id ? decisionError.error : null;
               const decidedAt = approval.decided_at ? formatDateTime(approval.decided_at) : "—";
+              const argumentsList = argumentEntries(approval);
               const expiresAtMs = approval.expires_at ? Date.parse(approval.expires_at) : Number.NaN;
               const expiryElapsed = approval.decision_status === "PENDING" &&
                 Number.isFinite(expiresAtMs) &&
@@ -397,8 +403,12 @@ export default function ApprovalsPage() {
                 <article className="approval-card" data-attention={approval.execution_status === "UNKNOWN_OUTCOME" || expiringSoon || expiryElapsed ? "true" : undefined} key={approval.id}>
                   <div className="approval-header">
                     <div>
-                      <p className="eyebrow">{t("approvals.card.toolIdentity")}</p>
-                      <code>{approval.tool_identity}</code>
+                      <h3><code>{approval.tool_identity}</code></h3>
+                      {approval.created_at && (
+                        <p className="approval-state-meta">
+                          {copy.requestTime} <time dateTime={approval.created_at}>{formatDateTime(approval.created_at)}</time>
+                        </p>
+                      )}
                     </div>
                     <Link href={`/runs/${encodeURIComponent(approval.run_id)}`}>
                       {t("approvals.card.runLink", { id: approval.run_id.slice(0, 8) + "…" })}
@@ -407,7 +417,7 @@ export default function ApprovalsPage() {
 
                   <div className="approval-split">
                     <div className="approval-state-block">
-                      <span className="approval-state-label">{t("approvals.card.decision")}</span>
+                      <h4 className="approval-state-label">{t("approvals.card.decision")}</h4>
                       <StatusBadge status={approval.decision_status} />
                       {approval.decision_source === "DELEGATED" && (
                         <span className="approval-state-meta">{t("approvalPreference.delegated")}</span>
@@ -416,16 +426,11 @@ export default function ApprovalsPage() {
                         approval.routing_reason === "IDENTITY_CEILING" || approval.routing_reason === "ABOVE_LEVEL") && (
                         <span className="approval-state-meta">{t(`approvalPreference.${approval.routing_reason}`)}</span>
                       )}
-                      <span className="approval-state-meta">
+                      {(approval.decided_at || approval.decided_by) && <span className="approval-state-meta">
                         {approval.decided_by
                           ? t("approvals.card.decidedBy", { time: decidedAt, user: approval.decided_by })
                           : t("approvals.card.decidedAt", { time: decidedAt })}
-                      </span>
-                      <span className="approval-state-meta">
-                        {t("approvals.card.requested", {
-                          time: approval.created_at ? formatDateTime(approval.created_at) : "—",
-                        })}
-                      </span>
+                      </span>}
                       {approval.decision_status === "PENDING" && Number.isFinite(expiresAtMs) && (
                         <span
                           className={`approval-state-meta${expiringSoon ? " approval-state-expiring" : ""}`}
@@ -441,16 +446,16 @@ export default function ApprovalsPage() {
                       )}
                     </div>
                     <div className="approval-state-block">
-                      <span className="approval-state-label">{t("approvals.card.execution")}</span>
+                      <h4 className="approval-state-label">{t("approvals.card.execution")}</h4>
                       <StatusBadge status={approval.execution_status} />
                       {approval.execution_status === "UNKNOWN_OUTCOME" && (
                         <span className="approval-state-meta">{t("approvals.card.unknownWarning")}</span>
                       )}
-                      <span className="approval-state-meta">
+                      {approval.executed_at && <span className="approval-state-meta">
                         {t("approvals.card.executed", {
-                          time: approval.executed_at ? formatDateTime(approval.executed_at) : "—",
+                          time: formatDateTime(approval.executed_at),
                         })}
-                      </span>
+                      </span>}
                       {approval.execution_attempt_count > 0 && (
                         <span className="approval-state-meta">
                           {t("approvals.card.attempts", { count: approval.execution_attempt_count })}
@@ -483,14 +488,15 @@ export default function ApprovalsPage() {
                     </p>
                   )}
 
-                  {argumentEntries(approval).length > 0 && (
-                    <>
-                      <KeyValues entries={argumentEntries(approval)} />
+                  {argumentsList.length > 0 && (
+                    <details className="approval-arguments">
+                      <summary>{copy.parameters} <span>({formatCount(argumentsList.length)})</span></summary>
+                      <KeyValues entries={argumentsList} />
                       <TechnicalDetails
                         summary={t("approvals.card.technicalArguments")}
                         value={approval.canonical_arguments}
                       />
-                    </>
+                    </details>
                   )}
 
                   {approval.decision_status === "PENDING" ? (
@@ -500,6 +506,7 @@ export default function ApprovalsPage() {
                         <div className="inline-confirm" role="alertdialog" aria-label={t("approvals.denyReasonTitle")}>
                           <p className="state-title">{t("approvals.denyReasonTitle")}</p>
                           <textarea
+                            autoFocus
                             value={denyReason}
                             onChange={(event) => setDenyReason(event.target.value)}
                             placeholder={t("approvals.denyReasonPlaceholder")}

@@ -167,8 +167,8 @@ function RunHistory() {
         noMatch: "没有匹配的运行",
         noMatchHint: "可清空搜索或调整上方筛选。",
         noMatchMore: "可以加载更多记录，在更早的运行中继续搜索。",
-        loadedOnPage: "当前列表",
-        active: "活动运行",
+        loadedOnPage: "已加载运行",
+        active: "进行中",
         needsAttention: "需要处理",
         loading: "加载中",
         unavailable: "不可用",
@@ -181,8 +181,8 @@ function RunHistory() {
         noMatch: "No matching runs",
         noMatchHint: "Clear the search or change the filters above.",
         noMatchMore: "Load more to search older runs.",
-        loadedOnPage: "In this view",
-        active: "Active",
+        loadedOnPage: "Runs loaded",
+        active: "In flight",
         needsAttention: "Needs attention",
         loading: "Loading",
         unavailable: "Unavailable",
@@ -248,6 +248,7 @@ function RunHistory() {
     <div className="page operations-page operations-runs">
       <CatalogPageHeader
         title={t("runs.title")}
+        context={t("runs.lede")}
         actions={
           <>
             <Link className="button button-ghost" href="/runs/compare">{t("nav.runCompare")}</Link>
@@ -378,8 +379,9 @@ function RunHistory() {
         <section className="panel operations-ledger" aria-label={t("runs.title")}>
           {filteredRuns.length === 0 ? (
             <CatalogEmptyNotice title={copy.noMatch} hint={nextCursor ? copy.noMatchMore : copy.noMatchHint} />
-          ) : <div className="data-table" tabIndex={0} role="region" aria-label={t("runs.title")}>
-            <table>
+          ) : <div className="data-table run-ledger" tabIndex={0} role="region" aria-label={t("runs.title")}>
+            <table className="run-ledger-table">
+              <caption className="sr-only">{t("runs.title")}</caption>
               <thead>
                 <tr>
                   <th scope="col">{t("runs.columns.run")}</th>
@@ -395,15 +397,26 @@ function RunHistory() {
               </thead>
               <tbody>
                 {filteredRuns.map((run) => (
-                  <tr key={run.id}>
-                    <td className="tight-cell" data-label={t("runs.columns.run")}>
-                      <Link href={`/runs/${encodeURIComponent(run.id)}`} title={run.id}>
+                  <tr
+                    className="run-ledger-row"
+                    data-run-status={run.status}
+                    data-attention={run.status === "NEEDS_ATTENTION" ? "true" : undefined}
+                    key={run.id}
+                  >
+                    <td className="tight-cell run-identity-cell" data-label={t("runs.columns.run")}>
+                      <Link className="run-id-link" href={`/runs/${encodeURIComponent(run.id)}`} title={run.id}>
                         <code>{shortId(run.id)}</code>
                       </Link>
                     </td>
-                    <td data-label={t("runs.columns.status")}><StatusBadge status={run.status} /></td>
-                    <td className="tight-cell" data-label={t("runs.columns.version")}>v{run.agent_version_number}</td>
-                    <td className="tight-cell" data-label={t("runs.columns.started")} title={formatDateTime(run.started_at)}>{formatRelativeTime(run.started_at)}</td>
+                    <td className="run-status-cell" data-label={t("runs.columns.status")}>
+                      <StatusBadge status={run.status} />
+                    </td>
+                    <td className="tight-cell run-version-cell" data-label={t("runs.columns.version")}>
+                      v{run.agent_version_number}
+                    </td>
+                    <td className="tight-cell run-started-cell" data-label={t("runs.columns.started")} title={formatDateTime(run.started_at)}>
+                      {formatRelativeTime(run.started_at)}
+                    </td>
                     <td className="numeric-cell" data-label={t("runs.columns.duration")} title={
                       run.duration_ms === null ? undefined : `${run.duration_ms} ms`
                     }>
@@ -412,21 +425,24 @@ function RunHistory() {
                     <td className="numeric-cell" data-label={t("runs.columns.tokens")}>
                       {run.total_tokens === null ? "—" : formatCount(run.total_tokens)}
                     </td>
-                    <td className="numeric-cell" data-label={t("runs.columns.cost")} title={
+                    <td className="numeric-cell run-cost-cell" data-label={t("runs.columns.cost")} title={
                       run.total_cost_amount === null
                         ? undefined
                         : `${run.total_cost_amount} ${run.cost_currency ?? ""}`.trim()
                     }>
-                      {run.total_cost_amount === null ? "—" : formatCurrencyAmount(run.total_cost_amount, run.cost_currency)}
+                      <span className="run-cost-value">
+                        {run.total_cost_amount === null ? "—" : formatCurrencyAmount(run.total_cost_amount, run.cost_currency)}
+                      </span>
                     </td>
                     <td className="numeric-cell" data-label={t("runs.columns.tools")}>{run.tool_call_count}</td>
-                    <td data-label={t("runs.columns.failure")}>
+                    <td className="run-failure-cell" data-label={t("runs.columns.failure")}>
                       {run.failure_code ? (
                         <span
-                          className="failure-cell"
+                          className="failure-cell run-failure"
                           title={`${failureCategoryLabel(run.failure_category ?? "")}: ${run.failure_code}`}
                         >
-                          {failureCategoryLabel(run.failure_category ?? "")}
+                          <span>{failureCategoryLabel(run.failure_category ?? "")}</span>
+                          <code>{run.failure_code}</code>
                         </span>
                       ) : (
                         "—"

@@ -93,11 +93,11 @@ function AgentCatalog() {
   const copy = locale === "zh-CN"
     ? {
         searchLabel: "搜索智能体",
-        searchPlaceholder: "按名称、说明或模型搜索",
+        searchPlaceholder: "名称、说明或模型",
         clearSearch: "清空搜索",
-        result: (visible: number, total: number) => `显示 ${visible} / ${total}`,
+        result: (visible: number, total: number) => visible === total ? `共 ${formatCount(total)} 个智能体` : `匹配 ${formatCount(visible)} 个，共 ${formatCount(total)} 个`,
         noMatch: "没有匹配的智能体",
-        noMatchHint: "尝试更短的关键词，或清空搜索查看全部智能体。",
+        noMatchHint: "换个关键词，或清空搜索查看全部。",
         agents: "智能体",
         profiles: "模型配置",
         templates: "起始模板",
@@ -106,11 +106,11 @@ function AgentCatalog() {
       }
     : {
         searchLabel: "Search agents",
-        searchPlaceholder: "Search by name, description, or model",
+        searchPlaceholder: "Name, description, or model",
         clearSearch: "Clear search",
-        result: (visible: number, total: number) => `${visible} of ${total} shown`,
+        result: (visible: number, total: number) => visible === total ? `${formatCount(total)} ${total === 1 ? "agent" : "agents"}` : `${formatCount(visible)} of ${formatCount(total)}`,
         noMatch: "No matching agents",
-        noMatchHint: "Try a shorter term or clear the search to see every agent.",
+        noMatchHint: "Try another term or clear the search.",
         agents: "Agents",
         profiles: "Model profiles",
         templates: "Start templates",

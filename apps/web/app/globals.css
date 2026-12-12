@@ -26,3 +26,7 @@
 @import "./styles/glass-operations.css";
 @import "./styles/glass-build.css";
 @import "./styles/glass-settings.css";
+@import "./styles/glass-dashboard-data.css";
+@import "./styles/glass-approval-data.css";
+@import "./styles/glass-evaluation-data.css";
+@import "./styles/glass-run-data.css";

@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 import MetricCard from "@/components/ui/metric-card";
 import { ErrorState, LoadingState, SessionRequired } from "@/components/ui/states";
@@ -32,13 +32,13 @@ export default function EvaluationOverviewPage() {
   activeSessionRef.current = sessionId;
   const copy = locale === "zh-CN"
     ? {
-        openDatasets: "数据集",
-        openExperiments: "实验",
+        workflow: "评测工作",
+        settings: "评测配置",
         openPlatform: "策略与档案",
       }
     : {
-        openDatasets: "Datasets",
-        openExperiments: "Experiments",
+        workflow: "Evaluation work",
+        settings: "Evaluation settings",
         openPlatform: "Policies & profiles",
       };
 
@@ -60,7 +60,7 @@ export default function EvaluationOverviewPage() {
     setError(null);
     const input = { workspaceId, accessToken };
     Promise.all([
-      // The overview only needs counts: limit=1 keeps four cards cheap.
+      // The overview needs totals and skips fetching full dataset and experiment lists.
       listDatasets(input, { limit: 1 }),
       listExperiments(input, { limit: 1 }),
       listPricingSnapshots(input),
@@ -96,13 +96,7 @@ export default function EvaluationOverviewPage() {
     <div className="page operations-page operations-evaluations">
       <CatalogPageHeader
         title={t("evaluation.overview.title")}
-        actions={
-          <>
-            <Link className="button button-ghost" href="/evaluations/platform">{copy.openPlatform}</Link>
-            <Link className="button button-ghost" href="/evaluations/datasets">{copy.openDatasets}</Link>
-            <Link className="button button-primary" href="/evaluations/experiments">{copy.openExperiments}</Link>
-          </>
-        }
+        actions={<Link className="button button-ghost" href="/evaluations/platform">{copy.openPlatform}</Link>}
       />
 
       {error && (
@@ -112,31 +106,41 @@ export default function EvaluationOverviewPage() {
           onRetry={() => setLoaded(false)}
         />
       )}
-      {loading && !error && <LoadingState />}
+      {(loading || datasetTotal === null) && !error && <LoadingState />}
 
-      {!loading && !error && (
-        <section className="kpi-grid operations-evaluation-grid" aria-label={t("evaluation.overview.title")}>
-          <MetricCard
-            label={t("evaluation.overview.datasets")}
-            value={formatNumber(datasetTotal ?? 0)}
-            href="/evaluations/datasets"
-          />
-          <MetricCard
-            label={t("evaluation.overview.experiments")}
-            value={formatNumber(experimentTotal ?? 0)}
-            href="/evaluations/experiments"
-          />
-          <MetricCard
-            label={t("evaluation.overview.pricing")}
-            value={pricing?.length ?? 0}
-            href="/evaluations/pricing"
-          />
-          <MetricCard
-            label={t("evaluation.overview.policies")}
-            value={policies?.length ?? 0}
-            href="/evaluations/release-gates"
-          />
-        </section>
+      {!loading && !error && datasetTotal !== null && experimentTotal !== null && pricing && policies && (
+        <div className="evaluation-overview">
+          <section className="evaluation-overview-group evaluation-summary" aria-labelledby="evaluation-work">
+            <h2 id="evaluation-work">{copy.workflow}</h2>
+            <div className="evaluation-overview-metrics">
+              <MetricCard
+                label={t("evaluation.overview.datasets")}
+                value={formatNumber(datasetTotal)}
+                href="/evaluations/datasets"
+              />
+              <MetricCard
+                label={t("evaluation.overview.experiments")}
+                value={formatNumber(experimentTotal)}
+                href="/evaluations/experiments"
+              />
+            </div>
+          </section>
+          <section className="evaluation-overview-group" aria-labelledby="evaluation-settings">
+            <h2 id="evaluation-settings">{copy.settings}</h2>
+            <div className="evaluation-overview-metrics">
+              <MetricCard
+                label={t("evaluation.overview.pricing")}
+                value={formatNumber(pricing.length)}
+                href="/evaluations/pricing"
+              />
+              <MetricCard
+                label={t("evaluation.overview.policies")}
+                value={formatNumber(policies.length)}
+                href="/evaluations/release-gates"
+              />
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

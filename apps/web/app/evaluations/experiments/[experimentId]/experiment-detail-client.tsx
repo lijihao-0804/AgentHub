@@ -279,7 +279,7 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
 
   if (!connected) {
     return (
-      <div className="page operations-page">
+      <div className="page operations-page evaluation-data-page">
         <header className="page-header">
         </header>
         <SessionRequired contextKey="session.context.evaluations" />
@@ -290,7 +290,7 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
   const isDraft = experiment?.status === "DRAFT";
 
   return (
-    <div className="page operations-page">
+    <div className="page operations-page evaluation-data-page">
       <header className="page-header">
         <h1>
           {experiment?.name ?? ""}{" "}
@@ -309,88 +309,114 @@ export default function ExperimentDetailClient({ experimentId }: { experimentId:
 
       {experiment && (
         <>
-          <Panel ariaLabel={t("evaluation.experiment.eyebrow")}>
-            <div className="run-facts">
-              <span>{t("evaluation.experiment.facts.status")}<strong><StatusBadge status={experiment.status} /></strong></span>
-              <span>{t("evaluation.experiment.facts.split")}<strong>{experiment.split}</strong></span>
-              <span>{t("evaluation.experiment.facts.purpose")}<strong>{purposeLabel(experiment.purpose)}</strong></span>
-              <span>{t("evaluation.experiment.facts.repetitions")}<strong>{experiment.repetitions}</strong></span>
-              <span>{t("evaluation.experiment.facts.schemaVersion")}<strong>{experiment.dataset_schema_version}</strong></span>
-              <span>{t("evaluation.experiment.facts.holdoutExposureCount")}<strong>{experiment.holdout_exposure_count ?? "—"}</strong></span>
+          <div className="evaluation-summary-frame">
+            <Panel ariaLabel={t("evaluation.experiment.eyebrow")}>
+              <dl className="evaluation-facts">
+                <div>
+                  <dt>{t("evaluation.experiment.facts.status")}</dt>
+                  <dd><StatusBadge status={experiment.status} /></dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.split")}</dt>
+                  <dd>{experiment.split}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.purpose")}</dt>
+                  <dd>{purposeLabel(experiment.purpose)}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.repetitions")}</dt>
+                  <dd>{experiment.repetitions}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.schemaVersion")}</dt>
+                  <dd>{experiment.dataset_schema_version}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.holdoutExposureCount")}</dt>
+                  <dd>{experiment.holdout_exposure_count ?? "—"}</dd>
+                </div>
+                {experiment.split === "HOLDOUT" ? (
+                  <>
+                    <div>
+                      <dt>{t("evaluation.experiment.facts.holdoutSharedLimit")}</dt>
+                      <dd>
+                        {experiment.shared_holdout_budget?.max_exposures
+                          ?? t("evaluation.experiment.facts.holdoutNotFrozen")}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("evaluation.experiment.facts.holdoutRemaining")}</dt>
+                      <dd>{experiment.shared_holdout_budget?.remaining_exposures ?? "—"}</dd>
+                    </div>
+                  </>
+                ) : null}
+                <div>
+                  <dt>{t("evaluation.experiment.facts.buildSha")}</dt>
+                  <dd><code>{experiment.build_sha.slice(0, 12)}</code></dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.datasetHash")}</dt>
+                  <dd><HashValue value={experiment.dataset_content_hash} label={t("evaluation.experiment.facts.datasetHash")} /></dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.datasetVersion")}</dt>
+                  <dd>
+                    <Link href={`/evaluations/datasets/${encodeURIComponent(experiment.dataset_id)}/versions/${encodeURIComponent(experiment.dataset_version_id)}`}>
+                      {t("evaluation.experiment.facts.openDatasetVersion")}
+                    </Link>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.specHash")}</dt>
+                  <dd>{experiment.spec_hash ? <HashValue value={experiment.spec_hash} label={t("evaluation.experiment.facts.specHash")} /> : "—"}</dd>
+                </div>
+                <div>
+                  <dt>{t("evaluation.experiment.facts.createdAt")}</dt>
+                  <dd>{formatDateTime(experiment.created_at)}</dd>
+                </div>
+              </dl>
               {experiment.split === "HOLDOUT" ? (
-                <>
-                  <span>
-                    {t("evaluation.experiment.facts.holdoutSharedLimit")}
-                    <strong>
-                      {experiment.shared_holdout_budget?.max_exposures
-                        ?? t("evaluation.experiment.facts.holdoutNotFrozen")}
-                    </strong>
-                  </span>
-                  <span>
-                    {t("evaluation.experiment.facts.holdoutRemaining")}
-                    <strong>{experiment.shared_holdout_budget?.remaining_exposures ?? "—"}</strong>
-                  </span>
-                </>
+                <p className="state-hint">{t("evaluation.experiment.facts.holdoutFreezeNotice")}</p>
               ) : null}
-              <span>{t("evaluation.experiment.facts.buildSha")}<strong><code>{experiment.build_sha.slice(0, 12)}</code></strong></span>
-              <span>
-                {t("evaluation.experiment.facts.datasetHash")}
-                <strong><HashValue value={experiment.dataset_content_hash} label={t("evaluation.experiment.facts.datasetHash")} /></strong>
-              </span>
-              <span>
-                {t("evaluation.experiment.facts.datasetVersion")}
-                <strong>
-                  <Link href={`/evaluations/datasets/${encodeURIComponent(experiment.dataset_id)}/versions/${encodeURIComponent(experiment.dataset_version_id)}`}>
-                    {t("evaluation.experiment.facts.openDatasetVersion")}
-                  </Link>
-                </strong>
-              </span>
-              <span>
-                {t("evaluation.experiment.facts.specHash")}
-                <strong>{experiment.spec_hash ? <HashValue value={experiment.spec_hash} label={t("evaluation.experiment.facts.specHash")} /> : "—"}</strong>
-              </span>
-              <span>{t("evaluation.experiment.facts.createdAt")}<strong>{formatDateTime(experiment.created_at)}</strong></span>
-            </div>
-            {experiment.split === "HOLDOUT" ? (
-              <p className="state-hint">{t("evaluation.experiment.facts.holdoutFreezeNotice")}</p>
-            ) : null}
-            <p className="state-hint">
-              {isDraft ? t("evaluation.experiment.draftNotice") : t("evaluation.experiment.readyNotice")}
-            </p>
-            {experiment.description && <p className="state-hint">{experiment.description}</p>}
+              <p className="state-hint">
+                {isDraft ? t("evaluation.experiment.draftNotice") : t("evaluation.experiment.readyNotice")}
+              </p>
+              {experiment.description && <p className="state-hint">{experiment.description}</p>}
 
-            <div className="form-actions">
-              {canManage && isDraft && !showFinalizeConfirm && (
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={() => setShowFinalizeConfirm(true)}
-                  disabled={experiment.variants.length === 0}
-                >
-                  {t("evaluation.experiment.finalize")}
-                </button>
+              <div className="form-actions">
+                {canManage && isDraft && !showFinalizeConfirm && (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => setShowFinalizeConfirm(true)}
+                    disabled={experiment.variants.length === 0}
+                  >
+                    {t("evaluation.experiment.finalize")}
+                  </button>
+                )}
+                {canRun && !isDraft && (
+                  <button type="button" className="button button-primary" onClick={() => void startRun()} disabled={startingRun}>
+                    {startingRun ? t("evaluation.experiment.starting") : t("evaluation.experiment.startRun")}
+                  </button>
+                )}
+              </div>
+              {canManage && showFinalizeConfirm && (
+                <InlineConfirm
+                  title={t("evaluation.experiment.finalizeConfirmTitle")}
+                  text={t("evaluation.experiment.finalizeConfirmText")}
+                  confirmLabel={t("evaluation.experiment.finalize")}
+                  pendingLabel={t("evaluation.experiment.finalizing")}
+                  cancelLabel={t("evaluation.experiment.cancel")}
+                  onConfirm={() => void finalize()}
+                  onCancel={() => setShowFinalizeConfirm(false)}
+                  pending={finalizing}
+                />
               )}
-              {canRun && !isDraft && (
-                <button type="button" className="button button-primary" onClick={() => void startRun()} disabled={startingRun}>
-                  {startingRun ? t("evaluation.experiment.starting") : t("evaluation.experiment.startRun")}
-                </button>
-              )}
-            </div>
-            {canManage && showFinalizeConfirm && (
-              <InlineConfirm
-                title={t("evaluation.experiment.finalizeConfirmTitle")}
-                text={t("evaluation.experiment.finalizeConfirmText")}
-                confirmLabel={t("evaluation.experiment.finalize")}
-                pendingLabel={t("evaluation.experiment.finalizing")}
-                cancelLabel={t("evaluation.experiment.cancel")}
-                onConfirm={() => void finalize()}
-                onCancel={() => setShowFinalizeConfirm(false)}
-                pending={finalizing}
-              />
-            )}
-            <InlineError error={finalizeError} fallback={t("errors.requestFailed")} />
-            <InlineError error={startRunError} fallback={t("errors.requestFailed")} />
-          </Panel>
+              <InlineError error={finalizeError} fallback={t("errors.requestFailed")} />
+              <InlineError error={startRunError} fallback={t("errors.requestFailed")} />
+            </Panel>
+          </div>
 
           {!isDraft && (
             <Panel

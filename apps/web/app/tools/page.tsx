@@ -94,11 +94,11 @@ export default function ToolsPage() {
   const copy = locale === "zh-CN"
     ? {
         searchLabel: "搜索工具",
-        searchPlaceholder: "按名称、标识、效果或风险搜索",
+        searchPlaceholder: "名称、标识、作用或风险",
         clearSearch: "清空搜索",
-        result: (visible: number, total: number) => `显示 ${visible} / ${total}`,
+        result: (visible: number, total: number) => visible === total ? `共 ${formatCount(total)} 个工具` : `匹配 ${formatCount(visible)} 个，共 ${formatCount(total)} 个`,
         noMatch: "没有匹配的工具",
-        noMatchHint: "尝试更短的关键词，或清空搜索查看全部工具。",
+        noMatchHint: "换个关键词，或清空搜索查看全部。",
         workspaceLabel: "工作区工具",
         catalogLabel: "内置目录",
         approvalGated: "需审批项",
@@ -107,11 +107,11 @@ export default function ToolsPage() {
       }
     : {
         searchLabel: "Search tools",
-        searchPlaceholder: "Search by name, identity, effect, or risk",
+        searchPlaceholder: "Name, ID, effect, or risk",
         clearSearch: "Clear search",
-        result: (visible: number, total: number) => `${visible} of ${total} shown`,
+        result: (visible: number, total: number) => visible === total ? `${formatCount(total)} ${total === 1 ? "tool" : "tools"}` : `${formatCount(visible)} of ${formatCount(total)}`,
         noMatch: "No matching tools",
-        noMatchHint: "Try a shorter term or clear the search to see every tool.",
+        noMatchHint: "Try another term or clear the search.",
         workspaceLabel: "Workspace tools",
         catalogLabel: "Built-in catalog",
         approvalGated: "Approval gated",

@@ -30,7 +30,7 @@ export default function ReconcileApproval({
   approval: Approval;
   onReconciled: () => void;
 }) {
-  const { locale } = useI18n();
+  const { locale, formatDateTime } = useI18n();
   const isZh = locale === "zh-CN";
   const { workspaceId, accessToken, permissions } = useFrontendSession();
   const canReconcile = Boolean(permissions?.includes("reconcile_action"));
@@ -99,9 +99,13 @@ export default function ReconcileApproval({
             : isZh
               ? "确认未执行"
               : "Confirmed not executed"}
-          {recon.reconciled_by ? ` · ${recon.reconciled_by}` : ""}
-          {recon.reconciled_at ? ` · ${recon.reconciled_at}` : ""}
         </p>
+        {recon.reconciled_by && <p className="state-hint">{recon.reconciled_by}</p>}
+        {recon.reconciled_at && (
+          <p className="state-hint">
+            <time dateTime={recon.reconciled_at}>{formatDateTime(recon.reconciled_at)}</time>
+          </p>
+        )}
         {recon.note ? <p className="state-hint">{recon.note}</p> : null}
       </div>
     );
@@ -118,18 +122,18 @@ export default function ReconcileApproval({
   if (!canReconcile) {
     return (
       <p className="state-hint" role="note">
-        {isZh ? "需要对账权限才能核对外部回执。" : "Reconciliation permission is required."}
+        {isZh ? "需要核对权限才能记录结论。" : "You need reconciliation permission to record an outcome."}
       </p>
     );
   }
 
   return (
-    <div className="state-block state-inline">
-      <p className="state-title">{isZh ? "核对外部回执" : "Reconcile external receipt"}</p>
+    <div className="state-block state-inline approval-reconcile">
+      <h4 className="state-title">{isZh ? "核对执行结果" : "Verify execution outcome"}</h4>
       <p className="state-hint">
         {isZh
-          ? "查询可核验的外部回执，或记录有依据的人工声明。"
-          : "Check for a verifiable external receipt or record a supported human declaration."}
+          ? "查询外部回执，或填写人工核对的依据。"
+          : "Check for an external receipt or document the evidence you reviewed."}
       </p>
       <div className="approval-actions">
         <button
@@ -138,15 +142,16 @@ export default function ReconcileApproval({
           disabled={loadingReceipt || submitting}
           onClick={() => void fetchReceipt()}
         >
-          {loadingReceipt ? (isZh ? "拉取中…" : "Fetching…") : isZh ? "拉取外部回执" : "Fetch receipt"}
+          {loadingReceipt ? (isZh ? "查询中…" : "Checking…") : isZh ? "查询回执" : "Check for receipt"}
         </button>
       </div>
       {receipt ? (
-        <div className="state-hint">
-          <p>
-            <strong>{isZh ? "外部状态" : "External status"}:</strong> {receipt.external_status} ·{" "}
-            {receipt.found ? (isZh ? "已找到" : "found") : isZh ? "未找到" : "not found"} · {receipt.source}
-          </p>
+        <div className="approval-receipt">
+          <dl>
+            <div><dt>{isZh ? "回执" : "Receipt"}</dt><dd>{receipt.found ? (isZh ? "已找到" : "Found") : isZh ? "未找到" : "Missing"}</dd></div>
+            <div><dt>{isZh ? "外部状态" : "External status"}</dt><dd>{receipt.external_status}</dd></div>
+            <div><dt>{isZh ? "来源" : "Source"}</dt><dd>{receipt.source}</dd></div>
+          </dl>
           <p>
             {receipt.verified_conclusion === "CONFIRMED_SUCCEEDED"
               ? isZh ? "回执确认已执行" : "Receipt confirms execution"
@@ -164,13 +169,14 @@ export default function ReconcileApproval({
           disabled={submitting}
           onChange={(event) => setManual(event.target.checked)}
         />{" "}
-        {isZh ? "以人工声明提交" : "Submit a human declaration"}
+        {isZh ? "记录人工核对结果" : "Record a manual finding"}
       </label>
       {manual ? <div className="approval-actions">
         <button
           type="button"
           className={`button ${conclusion === "CONFIRMED_SUCCEEDED" ? "button-primary" : "button-ghost"}`}
           disabled={submitting}
+          aria-pressed={conclusion === "CONFIRMED_SUCCEEDED"}
           onClick={() => setConclusion("CONFIRMED_SUCCEEDED")}
         >
           {isZh ? "确认已执行" : "Confirm executed"}
@@ -179,6 +185,7 @@ export default function ReconcileApproval({
           type="button"
           className={`button ${conclusion === "CONFIRMED_NOT_EXECUTED" ? "button-primary" : "button-ghost"}`}
           disabled={submitting}
+          aria-pressed={conclusion === "CONFIRMED_NOT_EXECUTED"}
           onClick={() => setConclusion("CONFIRMED_NOT_EXECUTED")}
         >
           {isZh ? "确认未执行" : "Confirm not executed"}
@@ -187,9 +194,9 @@ export default function ReconcileApproval({
       <textarea
         value={note}
         onChange={(event) => setNote(event.target.value)}
-        aria-label={isZh ? "核对依据或备注" : "Reconciliation basis or note"}
+        aria-label={manual ? (isZh ? "核对依据（必填）" : "Evidence (required)") : (isZh ? "核对备注（可选）" : "Note (optional)")}
         placeholder={manual
-          ? isZh ? "人工声明的依据（必填）" : "Basis for the declaration (required)"
+          ? isZh ? "填写核对依据" : "Describe the evidence"
           : isZh ? "核对备注（可选）" : "Reconciliation note (optional)"}
         rows={2}
         maxLength={500}

@@ -14,7 +14,7 @@ import { createKnowledgeBase, listKnowledgeBases, type KnowledgeBase } from "@/l
 import { useI18n } from "@/i18n/provider";
 
 export default function KnowledgeBasesPage() {
-  const { t, locale, formatDateTime } = useI18n();
+  const { t, locale, formatDateTime, formatCount } = useI18n();
   const { connected, sessionId, workspaceId, permissions } = useFrontendSession();
   const canCreate = permissions?.includes("knowledge_create") === true;
 
@@ -37,19 +37,19 @@ export default function KnowledgeBasesPage() {
   const copy = locale === "zh-CN"
     ? {
         searchLabel: "搜索知识库",
-        searchPlaceholder: "按知识库名称或 ID 搜索",
+        searchPlaceholder: "名称或知识库 ID",
         clearSearch: "清空搜索",
-        result: (visible: number, total: number) => `显示 ${visible} / ${total}`,
+        result: (visible: number, total: number) => visible === total ? `共 ${formatCount(total)} 个知识库` : `匹配 ${formatCount(visible)} 个，共 ${formatCount(total)} 个`,
         noMatch: "没有匹配的知识库",
-        noMatchHint: "尝试更短的关键词，或清空搜索查看全部知识库。",
+        noMatchHint: "换个关键词，或清空搜索查看全部。",
       }
     : {
         searchLabel: "Search knowledge bases",
-        searchPlaceholder: "Search by knowledge base name or ID",
+        searchPlaceholder: "Name or ID",
         clearSearch: "Clear search",
-        result: (visible: number, total: number) => `${visible} of ${total} shown`,
+        result: (visible: number, total: number) => visible === total ? `${formatCount(total)} ${total === 1 ? "knowledge base" : "knowledge bases"}` : `${formatCount(visible)} of ${formatCount(total)}`,
         noMatch: "No matching knowledge bases",
-        noMatchHint: "Try a shorter term or clear the search to see every knowledge base.",
+        noMatchHint: "Try another term or clear the search.",
       };
 
   if (!connected) {

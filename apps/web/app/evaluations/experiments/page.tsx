@@ -39,9 +39,9 @@ export default function EvaluationExperimentsPage() {
     ? {
         executionPolicy: "执行策略",
         defaultPolicy: "系统只读（默认）",
-        scoringProfile: "评分档案",
-        noProfile: "默认（无档案）",
-        holdoutBudget: "Holdout 暴露上限",
+        scoringProfile: "评分配置",
+        noProfile: "使用默认评分",
+        holdoutBudget: "留出集暴露上限",
         itemsUnit: "条",
         cancel: "取消",
       }
@@ -49,7 +49,7 @@ export default function EvaluationExperimentsPage() {
         executionPolicy: "Execution policy",
         defaultPolicy: "System read-only (default)",
         scoringProfile: "Scoring profile",
-        noProfile: "Default (none)",
+        noProfile: "Use default scoring",
         holdoutBudget: "Holdout exposure limit",
         itemsUnit: "items",
         cancel: "Cancel",
@@ -291,7 +291,7 @@ export default function EvaluationExperimentsPage() {
 
   if (!connected) {
     return (
-      <div className="page operations-page">
+      <div className="page operations-page evaluation-data-page">
         <header className="page-header">
           <h1>{t("evaluation.experiments.title")}</h1>
         </header>
@@ -309,7 +309,7 @@ export default function EvaluationExperimentsPage() {
   }
 
   return (
-    <div className="page operations-page">
+    <div className="page operations-page evaluation-data-page">
       <CatalogPageHeader
         title={t("evaluation.experiments.title")}
         actions={
