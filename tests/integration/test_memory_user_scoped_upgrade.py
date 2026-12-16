@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import os
+from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from packages.agent_runtime.models import Agent
-from packages.control_plane.models import Organization, User, Workspace
-from packages.core.database import Base
+from packages.control_plane.models import Organization, OrganizationMembership, User, Workspace
+from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import (
     OrganizationContext,
@@ -22,6 +26,7 @@ from packages.memory.contracts import MemoryCandidate
 from packages.memory.models import WorkspaceMemory
 from packages.memory.service import MemoryAdminService
 from packages.memory.store import ACTIVE, SUPERSEDED, SqlAlchemyMemoryStore
+from packages.model_gateway.models import ModelProfile, ProviderCredential
 
 TEST_DB_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL")
 
@@ -50,52 +55,86 @@ def _ctx(
     )
 
 
+def _upgrade_schema(database_url: str) -> None:
+    alembic_ini = Path(__file__).resolve().parents[2] / "alembic.ini"
+    cfg = Config(str(alembic_ini))
+    previous = os.environ.get("AGENTHUB_DATABASE_URL")
+    os.environ["AGENTHUB_DATABASE_URL"] = database_url
+    get_settings.cache_clear()
+    try:
+        command.upgrade(cfg, "head")
+    finally:
+        if previous is None:
+            os.environ.pop("AGENTHUB_DATABASE_URL", None)
+        else:
+            os.environ["AGENTHUB_DATABASE_URL"] = previous
+        get_settings.cache_clear()
+
+
 @pytest.mark.asyncio
 async def test_per_user_isolation_manual_create_and_auto_supersede_in_postgres() -> None:
     assert TEST_DB_URL is not None
+    _upgrade_schema(TEST_DB_URL)
     engine = create_async_engine(TEST_DB_URL)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
 
     factory = async_sessionmaker(engine, expire_on_commit=False)
-    org_id = uuid4()
-    ws_id = uuid4()
-    agent_id = uuid4()
-    user_a = uuid4()
-    user_b = uuid4()
+    email_a = f"a-{uuid4().hex[:8]}@example.test"
+    email_b = f"b-{uuid4().hex[:8]}@example.test"
 
     async with factory() as session:
+        user_a_row = User(email=email_a, normalized_email=email_a, password_hash="not-used")
+        user_b_row = User(email=email_b, normalized_email=email_b, password_hash="not-used")
+        session.add_all([user_a_row, user_b_row])
+        await session.flush()
+        user_a = user_a_row.id
+        user_b = user_b_row.id
+
+        organization = Organization(name="Memory Upgrade Org", created_by=user_a)
+        session.add(organization)
+        await session.flush()
+        org_id = organization.id
+
         session.add_all(
             [
-                User(
-                    id=user_a,
-                    email=f"a-{user_a.hex[:8]}@example.com",
-                    password_hash="hash",
-                    display_name="User A",
-                ),
-                User(
-                    id=user_b,
-                    email=f"b-{user_b.hex[:8]}@example.com",
-                    password_hash="hash",
-                    display_name="User B",
-                ),
-                Organization(id=org_id, name="Test Org", slug=f"org-{org_id.hex[:8]}"),
-                Workspace(
-                    id=ws_id,
-                    organization_id=org_id,
-                    name="Test WS",
-                    slug=f"ws-{ws_id.hex[:8]}",
-                ),
-                Agent(
-                    id=agent_id,
-                    workspace_id=ws_id,
-                    name="Test Agent",
-                    slug=f"agent-{agent_id.hex[:8]}",
-                    created_by=user_a,
-                ),
+                OrganizationMembership(organization_id=org_id, user_id=user_a, role="OWNER"),
+                OrganizationMembership(organization_id=org_id, user_id=user_b, role="MEMBER"),
             ]
         )
+        workspace = Workspace(organization_id=org_id, name="Memory Upgrade WS")
+        session.add(workspace)
+        await session.flush()
+        ws_id = workspace.id
+
+        credential = ProviderCredential(
+            workspace_id=ws_id,
+            provider="fake",
+            name="memory-upgrade-cred",
+            secret="not-used",
+        )
+        session.add(credential)
+        await session.flush()
+
+        profile = ModelProfile(
+            workspace_id=ws_id,
+            provider_credential_id=credential.id,
+            model="fake-model",
+            temperature=Decimal("0"),
+            max_tokens=128,
+            timeout_seconds=Decimal("5"),
+            capabilities={"tool_calling": True},
+        )
+        session.add(profile)
+        await session.flush()
+
+        agent = Agent(
+            workspace_id=ws_id,
+            name="memory-upgrade-agent",
+            system_prompt="test",
+            model_profile_id=profile.id,
+        )
+        session.add(agent)
         await session.commit()
+        agent_id = agent.id
 
     service = MemoryAdminService()
     ctx_a = _ctx(org_id=str(org_id), workspace_id=str(ws_id), user_id=str(user_a))
