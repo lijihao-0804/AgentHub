@@ -57,8 +57,9 @@ from packages.memory.admission import (
     shared_candidate_payload,
     shared_candidate_source,
 )
-from packages.memory.contracts import MemoryCandidate
+from packages.memory.contracts import MemoryCandidate, SelectedMemory
 from packages.memory.extraction import (
+    MAX_EXISTING_CONTEXT_MEMORIES,
     TurnForExtraction,
     extraction_request,
     parse_candidates,
@@ -81,6 +82,39 @@ class _ExtractionPhase(Enum):
     MODEL_CALL_POSSIBLE = auto()
     RESPONSE_RECEIVED = auto()
     CANDIDATES_READY = auto()
+
+
+def _serialize_private_candidates(candidates: tuple[MemoryCandidate, ...]) -> list[dict]:
+    serialized: list[dict] = []
+    for candidate in candidates:
+        item = asdict(candidate)
+        if candidate.supersedes_id is not None:
+            item["supersedes_id"] = str(candidate.supersedes_id)
+        else:
+            item.pop("supersedes_id", None)
+        serialized.append(item)
+    return serialized
+
+
+def _deserialize_private_candidates(stored_payload: list[dict]) -> tuple[MemoryCandidate, ...]:
+    restored: list[MemoryCandidate] = []
+    for item in stored_payload:
+        raw_supersedes = item.get("supersedes_id")
+        supersedes_id: UUID | None = None
+        if isinstance(raw_supersedes, str) and raw_supersedes.strip():
+            try:
+                supersedes_id = UUID(raw_supersedes.strip())
+            except ValueError:
+                supersedes_id = None
+        restored.append(
+            MemoryCandidate(
+                content=item["content"],
+                kind=item["kind"],
+                evidence=item.get("evidence"),
+                supersedes_id=supersedes_id,
+            )
+        )
+    return tuple(restored)
 
 
 def _owner_lock_key(workspace_id: UUID, run_id: UUID) -> str:
@@ -393,8 +427,24 @@ async def _extract_owned_memories(
                 await finish(status="SKIPPED")
                 return
             request_input = input_text if private else shared_source
+            existing_memories: tuple[SelectedMemory, ...] = ()
+            if private and owner_user_id is not None:
+                try:
+                    existing_memories = await SqlAlchemyMemoryStore(factory).select(
+                        workspace_id=workspace_id,
+                        agent_id=agent_id,
+                        query=request_input,
+                        limit=MAX_EXISTING_CONTEXT_MEMORIES,
+                        owner_user_id=owner_user_id,
+                    )
+                except Exception:
+                    logger.warning("memory_extraction_context_lookup_failed", exc_info=True)
+                    existing_memories = ()
             request = extraction_request(
-                TurnForExtraction(user_input=request_input),
+                TurnForExtraction(
+                    user_input=request_input,
+                    existing_memories=existing_memories,
+                ),
                 private=owner_user_id is not None,
             )
             admitted = ContextBudgetPolicy(
@@ -448,9 +498,16 @@ async def _extract_owned_memories(
                 current_context, model_plan, request, before_provider_attempt=mark_handoff
             )
             phase = _ExtractionPhase.RESPONSE_RECEIVED
-            candidates = parse_candidates(response, user_input=request_input)
+            allowed_supersedes = (
+                {memory.id for memory in existing_memories} if private else set()
+            )
+            candidates = parse_candidates(
+                response,
+                user_input=request_input,
+                allowed_supersedes_ids=allowed_supersedes,
+            )
             if private:
-                payload = [asdict(candidate) for candidate in candidates]
+                payload = _serialize_private_candidates(candidates)
             else:
                 candidates = tuple(
                     admit_shared_candidates(
@@ -482,7 +539,7 @@ async def _extract_owned_memories(
                 stored_payload = payload
         else:
             if private:
-                candidates = tuple(MemoryCandidate(**item) for item in stored_payload)
+                candidates = _deserialize_private_candidates(stored_payload)
         if private and not candidates:
             await finish(status="COMPLETED")
             return

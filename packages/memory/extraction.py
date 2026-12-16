@@ -14,13 +14,16 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
+from uuid import UUID
 
 from packages.memory.contracts import (
     MAX_EVIDENCE_LENGTH,
     MAX_MEMORIES_PER_TURN,
     MAX_MEMORY_LENGTH,
     MemoryCandidate,
+    SelectedMemory,
 )
 from packages.memory.models import MEMORY_KINDS
 from packages.model_gateway.contracts import ModelMessage, ModelRequest, ModelResponse
@@ -31,6 +34,7 @@ logger = logging.getLogger(__name__)
 # turn, not a compression of it, so the first part of each side is enough and
 # sending the whole thing would make a background job cost as much as the run.
 MAX_PROMPT_INPUT = 2_000
+MAX_EXISTING_CONTEXT_MEMORIES = 3
 
 SHARED_MEMORY_INSTRUCTIONS = (
     "You extract only explicitly shared team memories from one user's message.\n"
@@ -63,7 +67,13 @@ EXTRACTION_FORMAT = (
     "Reply with JSON only, no prose and no code fence, in exactly this shape:\n"
     '{"memories": [{"content": "<one short standalone sentence>", '
     '"kind": "FACT|PREFERENCE|DECISION|CONSTRAINT", '
-    '"evidence": "<exact non-empty quote from the user message>"}]}\n'
+    '"evidence": "<exact non-empty quote from the user message>", '
+    '"supersedes_id": "<optional id from existing_active_memories if this '
+    'statement contradicts, updates, or replaces that memory, otherwise null>"}]}\n'
+    "When existing_active_memories is provided and a new memory contradicts or "
+    "updates one of them (even implicitly, e.g. relocating from Beijing to "
+    "Shanghai or changing a tool/style preference), set supersedes_id to that "
+    "exact id. Never invent an id that is not in existing_active_memories.\n"
     f"At most {MAX_MEMORIES_PER_TURN} entries. Each content under "
     f"{MAX_MEMORY_LENGTH} characters, written so it makes sense on its own "
     "without this conversation. The evidence must be an exact quote from the "
@@ -105,6 +115,9 @@ class TurnForExtraction:
     # Kept as an optional source-compatible field for callers that still build
     # the old DTO. It is deliberately never sent to the extractor.
     final_output: str | None = None
+    # Top-K active memories belonging strictly to this user+agent, included so
+    # the extractor can flag implicit contradictions in the same model call.
+    existing_memories: tuple[SelectedMemory, ...] = ()
 
 
 def _excerpt(value: str, limit: int) -> str:
@@ -118,15 +131,22 @@ def extraction_request(turn: TurnForExtraction, *, private: bool = False) -> Mod
         if private
         else SHARED_MEMORY_INSTRUCTIONS + SHARED_EXTRACTION_FORMAT
     )
+    user_payload: dict[str, object] = {"user": _excerpt(turn.user_input, MAX_PROMPT_INPUT)}
+    if private and turn.existing_memories:
+        user_payload["existing_active_memories"] = [
+            {
+                "id": str(memory.id),
+                "kind": memory.kind,
+                "content": _excerpt(memory.content, MAX_MEMORY_LENGTH),
+            }
+            for memory in turn.existing_memories[:MAX_EXISTING_CONTEXT_MEMORIES]
+        ]
     return ModelRequest(
         messages=(
             ModelMessage(role="system", content=instructions),
             ModelMessage(
                 role="user",
-                content=json.dumps(
-                    {"user": _excerpt(turn.user_input, MAX_PROMPT_INPUT)},
-                    ensure_ascii=False,
-                ),
+                content=json.dumps(user_payload, ensure_ascii=False),
             ),
         )
     )
@@ -148,8 +168,27 @@ def _strip_fence(content: str) -> str:
     return text[start : end + 1]
 
 
+def _parse_supersedes_id(
+    raw: object, *, allowed_supersedes_ids: Collection[UUID] | None
+) -> UUID | None:
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        return None
+    try:
+        parsed = UUID(raw.strip())
+    except ValueError:
+        return None
+    if allowed_supersedes_ids is not None and parsed not in allowed_supersedes_ids:
+        return None
+    return parsed
+
+
 def parse_candidates(
-    response: ModelResponse, *, user_input: str | None = None
+    response: ModelResponse,
+    *,
+    user_input: str | None = None,
+    allowed_supersedes_ids: Collection[UUID] | None = None,
 ) -> tuple[MemoryCandidate, ...]:
     payload = _strip_fence(response.content)
     if not payload:
@@ -184,11 +223,16 @@ def parse_candidates(
             continue
         if kind.strip().upper() not in MEMORY_KINDS:
             kind = "FACT"
+        supersedes_id = _parse_supersedes_id(
+            entry.get("supersedes_id"),
+            allowed_supersedes_ids=allowed_supersedes_ids,
+        )
         candidates.append(
             MemoryCandidate(
                 content=content,
                 kind=kind.strip().upper(),
                 evidence=evidence,
+                supersedes_id=supersedes_id,
             )
         )
     return tuple(candidates)
@@ -196,6 +240,7 @@ def parse_candidates(
 
 __all__ = [
     "EXTRACTION_SYSTEM_PROMPT",
+    "MAX_EXISTING_CONTEXT_MEMORIES",
     "TurnForExtraction",
     "extraction_request",
     "parse_candidates",

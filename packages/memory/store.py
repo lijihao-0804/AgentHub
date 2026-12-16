@@ -100,7 +100,12 @@ def normalize_candidate(candidate: MemoryCandidate) -> MemoryCandidate | None:
         or len(candidate.evidence) > MAX_EVIDENCE_LENGTH
     ):
         return None
-    return MemoryCandidate(content=content, kind=kind, evidence=candidate.evidence)
+    return MemoryCandidate(
+        content=content,
+        kind=kind,
+        evidence=candidate.evidence,
+        supersedes_id=candidate.supersedes_id,
+    )
 
 
 class SqlAlchemyMemoryStore:
@@ -476,6 +481,18 @@ class SqlAlchemyMemoryStore:
                         memory_id=row.id,
                         digest=digest,
                         increment_salience=False,
+                    )
+                if candidate.supersedes_id is not None and candidate.supersedes_id != row.id:
+                    await session.execute(
+                        update(WorkspaceMemory)
+                        .where(
+                            WorkspaceMemory.workspace_id == workspace_id,
+                            WorkspaceMemory.agent_id == agent_id,
+                            WorkspaceMemory.owner_user_id == owner_user_id,
+                            WorkspaceMemory.id == candidate.supersedes_id,
+                            WorkspaceMemory.status == ACTIVE,
+                        )
+                        .values(status=SUPERSEDED, superseded_by_id=row.id)
                     )
                 if candidate.kind in _CONFLICT_CHECK_KINDS:
                     await self._supersede_conflicts(

@@ -64,6 +64,7 @@ class MemoryCandidate:
     content: str
     kind: str
     evidence: str | None = None
+    supersedes_id: UUID | None = None
 
 
 class MemorySelector(Protocol):

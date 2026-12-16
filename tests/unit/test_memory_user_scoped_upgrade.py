@@ -191,3 +191,77 @@ def test_production_composition_wires_dense_embedder_into_memory_store(
         memory_writer=AsyncMock(),
     )
     assert getattr(service.memory_selector, "_semantic_scorer", None) is not None
+
+
+def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id() -> None:
+    import json
+
+    from apps.worker.tasks.memories import (
+        _deserialize_private_candidates,
+        _serialize_private_candidates,
+    )
+    from packages.memory.contracts import SelectedMemory
+    from packages.memory.extraction import TurnForExtraction, extraction_request, parse_candidates
+    from packages.model_gateway.contracts import ModelResponse
+
+    beijing_id = uuid4()
+    other_id = uuid4()
+    existing = (
+        SelectedMemory(id=beijing_id, kind="FACT", content="我目前住在北京", salience=1),
+    )
+
+    user_msg = "我上周已经搬到上海定居了。"
+    req = extraction_request(
+        TurnForExtraction(user_input=user_msg, existing_memories=existing),
+        private=True,
+    )
+    payload = json.loads(req.messages[1].content)
+    assert payload["existing_active_memories"] == [
+        {"id": str(beijing_id), "kind": "FACT", "content": "我目前住在北京"}
+    ]
+
+    # Shared extraction must never attach private existing memories
+    shared_req = extraction_request(
+        TurnForExtraction(user_input=user_msg, existing_memories=existing),
+        private=False,
+    )
+    assert "existing_active_memories" not in json.loads(shared_req.messages[1].content)
+
+    # Valid supersedes_id in allowlist is accepted; unauthorized UUID is dropped fail-closed
+    model_reply = ModelResponse(
+        provider="fake",
+        model="fake-model",
+        content=json.dumps(
+            {
+                "memories": [
+                    {
+                        "content": "用户已搬到上海定居。",
+                        "kind": "FACT",
+                        "evidence": "我上周已经搬到上海定居了。",
+                        "supersedes_id": str(beijing_id),
+                    },
+                    {
+                        "content": "用户已经完成搬家。",
+                        "kind": "FACT",
+                        "evidence": "已经搬到上海",
+                        "supersedes_id": str(other_id),
+                    },
+                ]
+            },
+            ensure_ascii=False,
+        )
+    )
+    parsed = parse_candidates(
+        model_reply,
+        user_input=user_msg,
+        allowed_supersedes_ids={beijing_id},
+    )
+    assert len(parsed) == 2
+    assert parsed[0].supersedes_id == beijing_id
+    assert parsed[1].supersedes_id is None
+
+    # JSONB crash-recovery round-trip preserves UUID
+    serialized = json.loads(json.dumps(_serialize_private_candidates(parsed)))
+    restored = _deserialize_private_candidates(serialized)
+    assert restored[0].supersedes_id == beijing_id
+    assert restored[1].supersedes_id is None

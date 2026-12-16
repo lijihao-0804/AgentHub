@@ -212,5 +212,66 @@ async def test_per_user_isolation_manual_create_and_auto_supersede_in_postgres()
             owner_user_id=user_b,
         )
         assert [m.id for m in selected_b] == [created_b[0]]
+
+        # Implicit FACT conflict ("Beijing -> Shanghai") via supersedes_id
+        beijing_ids = await store.record(
+            workspace_id=ws_id,
+            agent_id=agent_id,
+            thread_id=None,
+            source_run_id=None,
+            owner_user_id=user_a,
+            candidates=(
+                MemoryCandidate(content="User currently lives in Beijing.", kind="FACT"),
+            ),
+        )
+        assert len(beijing_ids) == 1
+        beijing_id = beijing_ids[0]
+
+        shanghai_ids = await store.record(
+            workspace_id=ws_id,
+            agent_id=agent_id,
+            thread_id=None,
+            source_run_id=None,
+            owner_user_id=user_a,
+            candidates=(
+                MemoryCandidate(
+                    content="User relocated to Shanghai permanently.",
+                    kind="FACT",
+                    supersedes_id=beijing_id,
+                ),
+            ),
+        )
+        assert len(shanghai_ids) == 1
+        shanghai_id = shanghai_ids[0]
+
+        async with factory() as session:
+            beijing_row = await session.scalar(
+                select(WorkspaceMemory).where(WorkspaceMemory.id == beijing_id)
+            )
+            assert beijing_row is not None
+            assert beijing_row.status == SUPERSEDED
+            assert beijing_row.superseded_by_id == shanghai_id
+
+        # Cross-user supersedes_id attack must NOT affect User A's memory
+        await store.record(
+            workspace_id=ws_id,
+            agent_id=agent_id,
+            thread_id=None,
+            source_run_id=None,
+            owner_user_id=user_b,
+            candidates=(
+                MemoryCandidate(
+                    content="User B lives in Shenzhen now.",
+                    kind="FACT",
+                    supersedes_id=shanghai_id,
+                ),
+            ),
+        )
+        async with factory() as session:
+            shanghai_row = await session.scalar(
+                select(WorkspaceMemory).where(WorkspaceMemory.id == shanghai_id)
+            )
+            assert shanghai_row is not None
+            assert shanghai_row.status == ACTIVE
     finally:
         await engine.dispose()
