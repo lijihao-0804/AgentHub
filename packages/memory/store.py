@@ -14,6 +14,7 @@ become something a future run will read.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.semantic_scoring import SemanticTextScorer, TextEmbedder
 from packages.core.text import search_terms
+from packages.memory.admission import contains_secret
 from packages.memory.contracts import (
     MAX_EVIDENCE_LENGTH,
     MAX_MEMORIES_PER_TURN,
@@ -45,6 +47,13 @@ INVALIDATED = "INVALIDATED"
 _TERM_WEIGHT = 100
 _SEMANTIC_WEIGHT = 150.0
 _SEMANTIC_MIN_SCORE = 0.25
+_CONFLICT_CHECK_KINDS = frozenset({"PREFERENCE", "DECISION", "CONSTRAINT"})
+_SEMANTIC_CONFLICT_THRESHOLD = 0.78
+_REPLACEMENT_CUE_RE = re.compile(
+    r"(?:改用|改为|换成|不再|不要再|替代|改为使用|instead\s+of|no\s+longer|"
+    r"switch(?:ed)?\s+to|chang(?:ed?|ing)\s+to|replac(?:e|ing)|prefer\s+\S+\s+over)",
+    re.IGNORECASE,
+)
 
 
 def content_hash(content: str) -> str:
@@ -79,6 +88,8 @@ def normalize_candidate(candidate: MemoryCandidate) -> MemoryCandidate | None:
 
     content = " ".join((candidate.content or "").split())
     if not MIN_MEMORY_LENGTH <= len(content) <= MAX_MEMORY_LENGTH:
+        return None
+    if contains_secret(content):
         return None
     kind = (candidate.kind or "FACT").strip().upper()
     if kind not in MEMORY_KINDS:
@@ -466,9 +477,58 @@ class SqlAlchemyMemoryStore:
                         digest=digest,
                         increment_salience=False,
                     )
+                if candidate.kind in _CONFLICT_CHECK_KINDS:
+                    await self._supersede_conflicts(
+                        session,
+                        workspace_id=workspace_id,
+                        agent_id=agent_id,
+                        owner_user_id=owner_user_id,
+                        new_row=row,
+                    )
                 created.append(row.id)
             await session.commit()
         return tuple(created)
+
+    async def _supersede_conflicts(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        agent_id: UUID,
+        owner_user_id: UUID | None,
+        new_row: WorkspaceMemory,
+    ) -> None:
+        """Mark older active memories of the same kind that conflict with ``new_row``."""
+        peers = (
+            await session.scalars(
+                select(WorkspaceMemory).where(
+                    WorkspaceMemory.workspace_id == workspace_id,
+                    WorkspaceMemory.agent_id == agent_id,
+                    WorkspaceMemory.owner_user_id == owner_user_id,
+                    WorkspaceMemory.status == ACTIVE,
+                    WorkspaceMemory.kind == new_row.kind,
+                    WorkspaceMemory.id != new_row.id,
+                )
+            )
+        ).all()
+        if not peers:
+            return
+        conflicting_ids = _detect_conflicting_ids(
+            new_row.content,
+            peers,
+            semantic_scorer=self._semantic_scorer,
+        )
+        if not conflicting_ids:
+            return
+        await session.execute(
+            update(WorkspaceMemory)
+            .where(
+                WorkspaceMemory.workspace_id == workspace_id,
+                WorkspaceMemory.id.in_(conflicting_ids),
+                WorkspaceMemory.status == ACTIVE,
+            )
+            .values(status=SUPERSEDED, superseded_by_id=new_row.id)
+        )
 
     async def _claim_contribution(
         self,
@@ -560,6 +620,48 @@ class SqlAlchemyMemoryStore:
             )
             await session.commit()
         return bool(result.rowcount)
+
+
+def _detect_conflicting_ids(
+    new_content: str,
+    peers: list[WorkspaceMemory],
+    *,
+    semantic_scorer: SemanticTextScorer | None,
+) -> list[UUID]:
+    """Identify older active memories superseded by ``new_content``.
+
+    Two conservative signals avoid false positives while catching real preference
+    or constraint updates:
+    1. Semantic similarity >= 0.78 when an embedder is configured.
+    2. Explicit replacement/override wording combined with topical term overlap.
+    """
+    conflicting: list[UUID] = []
+    seen_ids: set[UUID] = set()
+
+    if semantic_scorer is not None:
+        scores = semantic_scorer.score_documents(new_content, [p.content for p in peers])
+        if scores is not None:
+            for peer, score in zip(peers, scores, strict=True):
+                if score >= _SEMANTIC_CONFLICT_THRESHOLD:
+                    conflicting.append(peer.id)
+                    seen_ids.add(peer.id)
+
+    if _REPLACEMENT_CUE_RE.search(new_content):
+        new_terms = set(search_terms(new_content))
+        if new_terms:
+            for peer in peers:
+                if peer.id in seen_ids:
+                    continue
+                peer_terms = set(search_terms(peer.content))
+                if not peer_terms:
+                    continue
+                overlap = len(new_terms & peer_terms)
+                union = len(new_terms | peer_terms)
+                if overlap >= 2 or (union > 0 and (overlap / union) >= 0.4):
+                    conflicting.append(peer.id)
+                    seen_ids.add(peer.id)
+
+    return conflicting
 
 
 def _matches(content: str, terms: list[str]) -> int:

@@ -27,7 +27,7 @@ const EMPTY_FORM = {
   system_prompt: "",
   model_profile_id: "",
   knowledge_binding_mode: "LATEST" as KnowledgeBindingMode,
-  memoryScope: "USER" as "USER" | "AGENT" | "OFF",
+  memoryScope: "USER" as "USER" | "OFF",
   max_attempts: "",
   max_steps: "",
   max_tool_calls: "",
@@ -306,17 +306,13 @@ function AgentCatalog() {
                   <Select
                     value={form.memoryScope}
                     onChange={(next) => setForm((current) => ({
-                      ...current, memoryScope: next === "AGENT" || next === "OFF" ? next : "USER",
+                      ...current, memoryScope: next === "OFF" ? "OFF" : "USER",
                     }))}
                     options={[
                       { value: "USER", label: t("agents.memoryPrivate") },
-                      { value: "AGENT", label: t("agents.memoryShared") },
                       { value: "OFF", label: t("agents.memoryOff") },
                     ]}
                   />
-                  {form.memoryScope === "AGENT" ? (
-                    <span className="state-hint">{t("agents.memorySharedAdmissionHint")}</span>
-                  ) : null}
                 </label>
               </div>
               <label>

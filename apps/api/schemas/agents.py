@@ -363,6 +363,15 @@ class AgentMemoryResponse(BaseModel):
     updated_at: datetime
 
 
+class AgentMemoryCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(min_length=1, max_length=400)
+    kind: Literal["FACT", "PREFERENCE", "DECISION", "CONSTRAINT"] = "FACT"
+    expires_at: datetime | None = None
+    supersedes_memory_id: UUID | None = None
+
+
 class AgentMemoryListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

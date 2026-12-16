@@ -11,6 +11,7 @@ from apps.api.knowledge_dependencies import get_workspace_context
 from apps.api.schemas.agents import (
     AgentCreateRequest,
     AgentDeriveResponse,
+    AgentMemoryCreateRequest,
     AgentMemoryListResponse,
     AgentMemoryResponse,
     AgentPatchRequest,
@@ -291,6 +292,33 @@ async def list_agent_memories(
     return AgentMemoryListResponse(
         items=[_memory_response(memory) for memory in page.items], total=page.total
     )
+
+
+@router.post(
+    "/{agent_id}/memories",
+    response_model=AgentMemoryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_agent_memory(
+    workspace_id: UUID,
+    agent_id: UUID,
+    payload: AgentMemoryCreateRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> AgentMemoryResponse:
+    """Manually record a per-user memory for this agent."""
+
+    del workspace_id
+    memory = await MemoryAdminService().create(
+        session,
+        context,
+        agent_id=agent_id,
+        content=payload.content,
+        kind=payload.kind,
+        expires_at=payload.expires_at,
+        supersedes_memory_id=payload.supersedes_memory_id,
+    )
+    return _memory_response(memory)
 
 
 @router.post("/{agent_id}/memories/{memory_id}/invalidate", response_model=AgentMemoryResponse)

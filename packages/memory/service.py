@@ -19,17 +19,27 @@ the row stays so that a run which already used it still explains itself.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from uuid import UUID
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.agent_runtime.models import Agent
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.memory.admission import contains_secret
+from packages.memory.contracts import MAX_MEMORY_LENGTH, MIN_MEMORY_LENGTH
 from packages.memory.models import MEMORY_KINDS, MEMORY_STATUSES, WorkspaceMemory
-from packages.memory.store import ACTIVE, INVALIDATED
+from packages.memory.store import (
+    _CONFLICT_CHECK_KINDS,
+    ACTIVE,
+    INVALIDATED,
+    SUPERSEDED,
+    _detect_conflicting_ids,
+    content_hash,
+)
 
 MAX_PAGE_SIZE = 100
 # Long enough for a phrase, short enough that nobody pushes a novel through
@@ -84,13 +94,11 @@ class MemoryAdminService:
         limit = max(1, min(limit, MAX_PAGE_SIZE))
         offset = max(0, offset)
 
+        owner_user_id = self._require_user_id(context)
         conditions = [
             WorkspaceMemory.workspace_id == workspace_id,
             WorkspaceMemory.agent_id == agent_id,
-            or_(
-                WorkspaceMemory.owner_user_id.is_(None),
-                WorkspaceMemory.owner_user_id == UUID(context.user_id),
-            ),
+            WorkspaceMemory.owner_user_id == owner_user_id,
         ]
         if status is not None:
             conditions.append(WorkspaceMemory.status == status)
@@ -125,6 +133,133 @@ class MemoryAdminService:
             )
         ).all()
         return MemoryPage(items=tuple(rows), total=total)
+
+    async def create(
+        self,
+        session: AsyncSession,
+        context: WorkspaceExecutionContext,
+        *,
+        agent_id: UUID,
+        content: str,
+        kind: str = "FACT",
+        expires_at: datetime | None = None,
+        supersedes_memory_id: UUID | None = None,
+    ) -> WorkspaceMemory:
+        """Create a strictly user-owned memory for (workspace, agent, user)."""
+        self._require_any_permission(context, "agent_run", "agent_edit")
+        workspace_id = UUID(context.workspace_id)
+        owner_user_id = self._require_user_id(context)
+        await self._require_agent(session, workspace_id=workspace_id, agent_id=agent_id)
+
+        normalized_content = " ".join((content or "").split())
+        if not MIN_MEMORY_LENGTH <= len(normalized_content) <= MAX_MEMORY_LENGTH:
+            raise AgentHubError(
+                "VALIDATION_ERROR",
+                f"Memory content must be between {MIN_MEMORY_LENGTH} and "
+                f"{MAX_MEMORY_LENGTH} characters.",
+                422,
+            )
+        if contains_secret(normalized_content):
+            raise AgentHubError(
+                "MEMORY_SECRET_REJECTED",
+                "Memory content must not contain credentials, tokens, or secrets.",
+                422,
+            )
+        normalized_kind = (kind or "FACT").strip().upper()
+        if normalized_kind not in MEMORY_KINDS:
+            raise AgentHubError("VALIDATION_ERROR", "The memory kind is invalid.", 422)
+        now = datetime.now(UTC)
+        if expires_at is not None:
+            aware_expires = (
+                expires_at.replace(tzinfo=UTC) if expires_at.tzinfo is None else expires_at
+            )
+            if aware_expires <= now:
+                raise AgentHubError(
+                    "VALIDATION_ERROR",
+                    "Memory expiration time must be in the future.",
+                    422,
+                )
+            expires_at = aware_expires
+
+        digest = content_hash(normalized_content)
+        existing = await session.scalar(
+            select(WorkspaceMemory).where(
+                WorkspaceMemory.workspace_id == workspace_id,
+                WorkspaceMemory.agent_id == agent_id,
+                WorkspaceMemory.owner_user_id == owner_user_id,
+                WorkspaceMemory.status == ACTIVE,
+                WorkspaceMemory.content_hash == digest,
+            )
+        )
+        if existing is not None:
+            existing.salience += 1
+            if expires_at is not None:
+                existing.expires_at = expires_at
+            await session.commit()
+            await session.refresh(existing)
+            return existing
+
+        explicit_target: WorkspaceMemory | None = None
+        if supersedes_memory_id is not None:
+            explicit_target = await self._require_memory(
+                session, context, agent_id=agent_id, memory_id=supersedes_memory_id
+            )
+
+        row = WorkspaceMemory(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            agent_id=agent_id,
+            owner_user_id=owner_user_id,
+            thread_id=None,
+            source_run_id=None,
+            content=normalized_content,
+            content_hash=digest,
+            kind=normalized_kind,
+            status=ACTIVE,
+            expires_at=expires_at,
+            provenance={"source": "manual", "created_by": str(owner_user_id)},
+        )
+        session.add(row)
+        await session.flush()
+
+        to_supersede: list[UUID] = []
+        if explicit_target is not None and explicit_target.status == ACTIVE:
+            to_supersede.append(explicit_target.id)
+        if normalized_kind in _CONFLICT_CHECK_KINDS:
+            peers = list(
+                (
+                    await session.scalars(
+                        select(WorkspaceMemory).where(
+                            WorkspaceMemory.workspace_id == workspace_id,
+                            WorkspaceMemory.agent_id == agent_id,
+                            WorkspaceMemory.owner_user_id == owner_user_id,
+                            WorkspaceMemory.status == ACTIVE,
+                            WorkspaceMemory.kind == normalized_kind,
+                            WorkspaceMemory.id != row.id,
+                        )
+                    )
+                ).all()
+            )
+            for conflict_id in _detect_conflicting_ids(
+                normalized_content, peers, semantic_scorer=None
+            ):
+                if conflict_id not in to_supersede:
+                    to_supersede.append(conflict_id)
+
+        if to_supersede:
+            await session.execute(
+                update(WorkspaceMemory)
+                .where(
+                    WorkspaceMemory.workspace_id == workspace_id,
+                    WorkspaceMemory.id.in_(to_supersede),
+                    WorkspaceMemory.status == ACTIVE,
+                )
+                .values(status=SUPERSEDED, superseded_by_id=row.id)
+            )
+
+        await session.commit()
+        await session.refresh(row)
+        return row
 
     async def invalidate(
         self,
@@ -217,15 +352,13 @@ class MemoryAdminService:
         memory_id: UUID,
     ) -> WorkspaceMemory:
         workspace_id = UUID(context.workspace_id)
+        owner_user_id = self._require_user_id(context)
         await self._require_agent(session, workspace_id=workspace_id, agent_id=agent_id)
         memory = await session.scalar(
             select(WorkspaceMemory).where(
                 WorkspaceMemory.workspace_id == workspace_id,
                 WorkspaceMemory.agent_id == agent_id,
-                or_(
-                    WorkspaceMemory.owner_user_id.is_(None),
-                    WorkspaceMemory.owner_user_id == UUID(context.user_id),
-                ),
+                WorkspaceMemory.owner_user_id == owner_user_id,
                 WorkspaceMemory.id == memory_id,
             )
         )
@@ -234,6 +367,12 @@ class MemoryAdminService:
             # workspace: a distinguishable error is an existence oracle.
             raise AgentHubError("MEMORY_NOT_FOUND", "The memory was not found.", 404)
         return memory
+
+    @staticmethod
+    def _require_user_id(context: WorkspaceExecutionContext) -> UUID:
+        if not context.user_id:
+            raise AgentHubError("FORBIDDEN", "A user identity is required for memory access.", 403)
+        return UUID(context.user_id)
 
     @staticmethod
     def _require_permission(context: WorkspaceExecutionContext, permission: str) -> None:

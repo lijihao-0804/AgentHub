@@ -20,6 +20,7 @@ import {
   getAgent,
   getAgentKnowledgeBindings,
   getAgentToolBindings,
+  createAgentMemory,
   invalidateAgentMemory,
   listAgentMemories,
   listAgentVersions,
@@ -172,6 +173,8 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
    * the answers would race each other back.
    */
   const [memoryQueryInput, setMemoryQueryInput] = useState("");
+  const [newMemoryContent, setNewMemoryContent] = useState("");
+  const [newMemoryKind, setNewMemoryKind] = useState<AgentMemoryKind>("PREFERENCE");
   const [memoryQuery, setMemoryQuery] = useState("");
   /**
    * A READY preflight, valid only for this session generation, this
@@ -1079,23 +1082,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                 {t("agents.memoryLongTerm")}
               </label>
               {memory.long_term_memory && (
-                <label>
-                  {t("agents.memoryScope")}
-                  <Select
-                    value={memory.scope ?? "USER"}
-                    onChange={(value) => setMemory((current) => ({
-                      ...current, scope: value === "AGENT" ? "AGENT" : "USER",
-                    }))}
-                    disabled={agentMutation.pending || cannotPublish}
-                    options={[
-                      { value: "USER", label: t("agents.memoryPrivate") },
-                      { value: "AGENT", label: t("agents.memoryShared") },
-                    ]}
-                  />
-                  {memory.scope === "AGENT" ? (
-                    <span className="state-hint">{t("agents.memorySharedAdmissionHint")}</span>
-                  ) : null}
-                </label>
+                <p className="state-hint">{t("agents.memoryPrivate")}</p>
               )}
             </div>
             <label>
@@ -1165,6 +1152,64 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
         <Panel ariaLabel={t("agents.tab.memories")} title={t("agents.tab.memories")}>
           <p className="state-hint">{t("agents.memory.hint")}</p>
           {!memory.long_term_memory && <p className="state-hint">{t("agents.memory.disabledHint")}</p>}
+
+          <form
+            className="eval-form"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const trimmed = newMemoryContent.trim();
+              if (!trimmed || memoryMutation.pending) return;
+              const created = await memoryMutation.run((auth) =>
+                createAgentMemory(auth, agentId, {
+                  content: trimmed,
+                  kind: newMemoryKind,
+                }),
+              );
+              if (created) {
+                setNewMemoryContent("");
+                setMemoryOffset(0);
+                memories.reload();
+              }
+            }}
+            noValidate
+          >
+            <p className="eval-form-title">{t("agents.memory.addTitle")}</p>
+            <div className="form-grid">
+              <label>
+                {t("agents.memory.content")}
+                <input
+                  value={newMemoryContent}
+                  maxLength={400}
+                  placeholder={t("agents.memory.addPlaceholder")}
+                  onChange={(event) => setNewMemoryContent(event.target.value)}
+                  disabled={memoryMutation.pending}
+                />
+              </label>
+              <label>
+                {t("agents.memory.kindColumn")}
+                <Select
+                  value={newMemoryKind}
+                  onChange={(next) => setNewMemoryKind(next as AgentMemoryKind)}
+                  disabled={memoryMutation.pending}
+                  options={[
+                    { value: "PREFERENCE", label: t("agents.memory.kind.PREFERENCE") },
+                    { value: "FACT", label: t("agents.memory.kind.FACT") },
+                    { value: "DECISION", label: t("agents.memory.kind.DECISION") },
+                    { value: "CONSTRAINT", label: t("agents.memory.kind.CONSTRAINT") },
+                  ]}
+                />
+              </label>
+            </div>
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={memoryMutation.pending || newMemoryContent.trim().length < 5}
+              >
+                {memoryMutation.pending ? t("agents.memory.adding") : t("agents.memory.addAction")}
+              </button>
+            </div>
+          </form>
 
           <div className="form-grid">
             <label>
@@ -1291,7 +1336,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                               {t("agents.memory.viewRun")}
                             </Link>
                           ) : (
-                            "—"
+                            t("agents.memory.manualSource")
                           )}
                         </td>
                         <td data-label={t("common.actions")}>

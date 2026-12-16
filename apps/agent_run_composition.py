@@ -33,9 +33,10 @@ def build_agent_run_service(
     memory_writer: MemoryWriteQueue,
 ) -> AgentRunService:
     trace_sink = ProductionTraceSink()
+    retrieval_components = production_retrieval_components(settings)
     retriever = SessionScopedKnowledgeRetriever(
         session_factory=session_factory,
-        components=production_retrieval_components(settings),
+        components=retrieval_components,
         rrf_k=settings.knowledge_rrf_k,
         min_rerank_score=settings.knowledge_min_rerank_score,
         superseded_rank_penalty=settings.knowledge_superseded_rank_penalty,
@@ -65,7 +66,9 @@ def build_agent_run_service(
         ),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
         thread_context_provider=SqlAlchemyThreadContextProvider(session_factory),
-        memory_selector=SqlAlchemyMemoryStore(session_factory),
+        memory_selector=SqlAlchemyMemoryStore(
+            session_factory, embedder=retrieval_components.dense
+        ),
         memory_writer=memory_writer,
         artifact_recorder=ToolResultArtifactRecorder(session_factory),
         stream_grace_seconds=settings.run_stream_grace_seconds,

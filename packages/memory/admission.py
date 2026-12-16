@@ -140,6 +140,12 @@ def _contains_invisible_character(text: str) -> bool:
     return any(unicodedata.category(character) in {"Cc", "Cf", "Cs"} for character in text)
 
 
+def contains_secret(text: str) -> bool:
+    """Deterministic credential/secret detector shared by private and shared memories."""
+    scan_text = unicodedata.normalize("NFKC", text or "")
+    return _SECRET_PATTERN.search(scan_text) is not None
+
+
 def _is_disallowed_statement(text: str) -> bool:
     scan_text = unicodedata.normalize("NFKC", text)
     return any(
@@ -366,6 +372,7 @@ def recover_shared_candidates(
 
 __all__ = [
     "admit_shared_candidates",
+    "contains_secret",
     "recover_shared_candidates",
     "shared_candidate_payload",
     "shared_candidate_source",

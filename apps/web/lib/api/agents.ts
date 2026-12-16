@@ -629,6 +629,23 @@ export async function listAgentMemories(
   return { items: payload.items ?? [], total: payload.total ?? 0 };
 }
 
+export async function createAgentMemory(
+  input: AuthInput,
+  agentId: string,
+  body: {
+    content: string;
+    kind: AgentMemoryKind;
+    expires_at?: string | null;
+    supersedes_memory_id?: string | null;
+  },
+): Promise<AgentMemory> {
+  return apiRequest<AgentMemory>(
+    `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/memories`,
+    input.accessToken,
+    { method: "POST", body },
+  );
+}
+
 export async function invalidateAgentMemory(
   input: AuthInput,
   agentId: string,
