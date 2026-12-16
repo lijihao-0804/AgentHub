@@ -473,9 +473,10 @@ TOOLS: tuple[mcp_types.Tool, ...] = (
         name=GET_PAPER,
         title="Get paper",
         description=(
-            "Fetch one scholarly work by its prefixed identifier, e.g. "
-            "'openalex:W2741809807' or 'arxiv:2406.12045'. Returns metadata and "
-            "institutional access hints."
+            "Fetch one scholarly work by its exact prefixed identifier, e.g. "
+            "'openalex:W2741809807' or 'arxiv:2406.12045'. Never pass topic keywords "
+            "or titles; use search_papers or delegate_research_subtasks for topic "
+            "discovery and multi-paper research."
         ),
         inputSchema=GET_PAPER_INPUT_SCHEMA,
         outputSchema=GET_PAPER_OUTPUT_SCHEMA,

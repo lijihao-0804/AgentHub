@@ -515,3 +515,26 @@ async def test_worker_artifact_callback_dedup_and_parent_cascading_cancel() -> N
     assert cancel_res.status.value == "SUCCESS"
     statuses = [r["status"] for r in cancel_res.data["subagent_results"]]
     assert all(s == "CANCELLED" for s in statuses)
+
+
+def test_compact_worker_tool_payload_preserves_ids_and_trims_bulky_text() -> None:
+    from packages.agent_runtime.research_subagents import compact_worker_tool_payload
+
+    raw = {
+        "passages": [
+            {
+                "paper_id": "openalex:W2025MOE",
+                "chunk_id": "chunk-moe-sec4",
+                "year": 2025,
+                "text": "Key finding: 94.6% F1. " + ("ablation noise " * 300),
+            }
+        ]
+    }
+    compacted = compact_worker_tool_payload(raw, max_text_chars=200)
+    passage = compacted["passages"][0]
+    assert passage["paper_id"] == "openalex:W2025MOE"
+    assert passage["chunk_id"] == "chunk-moe-sec4"
+    assert passage["year"] == 2025
+    assert passage["text"].startswith("Key finding: 94.6% F1.")
+    assert passage["text"].endswith("… [compacted]")
+    assert len(passage["text"]) < 240

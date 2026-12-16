@@ -55,6 +55,8 @@ MAX_RESEARCH_SUBTASKS_PER_CALL = 3
 DEFAULT_SUBAGENT_BUDGET_MICRO_USD = 500_000  # USD 0.50 per worker
 DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD = 2_000_000  # USD 2.00 per delegation
 DEFAULT_PER_WORKER_TIMEOUT_SECONDS = 45.0
+DEFAULT_WORKER_TEXT_CHAR_CAP = 1_200
+_COMPACTABLE_TEXT_KEYS = frozenset({"text", "abstract", "content", "body", "snippet"})
 
 ROLE_PAPER_DISCOVERY = "paper_discovery"
 ROLE_PAPER_READER = "paper_reader"
@@ -72,21 +74,23 @@ _ALL_RESEARCH_TOOL_TAILS = _DISCOVERY_TOOL_TAILS | _READER_TOOL_TAILS | _VERIFIE
 
 _ROLE_PROMPTS: dict[str, str] = {
     ROLE_PAPER_DISCOVERY: (
-        "You are a read-only literature discovery subagent. Search academic sources "
-        "using your bound tools for the assigned objective, then return a concise, "
-        "structured summary listing only retrieved papers with their exact paper_id, "
-        "title, year, citation_count, and relevance. Never invent a paper or field."
+        "You are a read-only literature discovery subagent. Use at most 1-2 focused "
+        "tool calls for the assigned objective, stop immediately once verified records "
+        "are retrieved, and reply in <= 120 words as compact bullet points listing ONLY "
+        "retrieved papers with exact paper_id, title, year, citation_count, and key "
+        "metrics. Never invent a paper or field."
     ),
     ROLE_PAPER_READER: (
-        "You are a read-only paper analysis subagent. Inspect bound workspace papers "
-        "and sections using your tools for the assigned objective, then return a concise "
-        "summary of methods, data, and findings with exact evidence IDs (chunk_id or id) "
-        "next to every claim. Never fabricate details not present in retrieved passages."
+        "You are a read-only paper analysis subagent. Use at most 1-2 focused tool calls "
+        "to inspect bound workspace papers/passages for the assigned objective, stop "
+        "immediately once key evidence is retrieved, and reply in <= 120 words as compact "
+        "bullet points with exact paper_id and chunk_id next to every claim. Never "
+        "fabricate details."
     ),
     ROLE_CITATION_VERIFIER: (
-        "You are a read-only citation verification subagent. Verify paper metadata, "
-        "references, and citation relationships using your bound tools, then report "
-        "verified facts with exact paper_ids and clearly mark any missing or unverified fields."
+        "You are a read-only citation verification subagent. Use at most 1-2 focused "
+        "tool calls to verify metadata, references, or citations, then reply in <= 100 "
+        "words with exact paper_ids and explicitly mark any missing or unverified fields."
     ),
 }
 
@@ -264,6 +268,35 @@ def _safe_json_bytes(value: Any) -> tuple[str, int]:
     return text, len(text.encode("utf-8"))
 
 
+def compact_worker_tool_payload(
+    value: Any, *, max_text_chars: int = DEFAULT_WORKER_TEXT_CHAR_CAP
+) -> Any:
+    """Trim verbose prose fields before feeding into a worker LLM while keeping all IDs intact."""
+
+    def _walk(node: Any, depth: int = 0) -> Any:
+        if depth > 5:
+            return node
+        if isinstance(node, Mapping):
+            out: dict[str, Any] = {}
+            for k, v in node.items():
+                if (
+                    isinstance(v, str)
+                    and k in _COMPACTABLE_TEXT_KEYS
+                    and len(v) > max_text_chars
+                ):
+                    out[k] = v[:max_text_chars].rstrip() + "… [compacted]"
+                else:
+                    out[k] = _walk(v, depth + 1)
+            return out
+        if isinstance(node, list):
+            return [_walk(item, depth + 1) for item in node[:20]]
+        if isinstance(node, tuple):
+            return [_walk(item, depth + 1) for item in node[:20]]
+        return node
+
+    return _walk(value)
+
+
 def _pairwise_max_overlap(prompts: Sequence[str]) -> float:
     """Return the maximum Jaccard term overlap across any pair of subtask prompts."""
     if len(prompts) < 2:
@@ -291,8 +324,9 @@ class ResearchSubagentOrchestrator:
         model_call: WorkerModelCallable,
         tool_executor: WorkerToolExecutor,
         parent_budget_micro_usd: int = DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD,
-        max_steps_per_worker: int = 4,
+        max_steps_per_worker: int = 3,
         per_worker_timeout_seconds: float = DEFAULT_PER_WORKER_TIMEOUT_SECONDS,
+        worker_text_char_cap: int = DEFAULT_WORKER_TEXT_CHAR_CAP,
         cancel_event: asyncio.Event | None = None,
         on_tool_result: WorkerToolResultCallback | None = None,
     ) -> None:
@@ -306,6 +340,7 @@ class ResearchSubagentOrchestrator:
         self._parent_budget_micro_usd = parent_budget_micro_usd
         self._max_steps_per_worker = max(1, min(int(max_steps_per_worker), 6))
         self._per_worker_timeout_seconds = max(0.05, float(per_worker_timeout_seconds))
+        self._worker_text_char_cap = max(200, int(worker_text_char_cap))
         self._external_cancel = cancel_event
         self._on_tool_result = on_tool_result
         self._templates = build_research_subagent_templates(
@@ -425,11 +460,12 @@ class ResearchSubagentOrchestrator:
             evidence_refs: list[str] = []
             seen_refs: set[str] = set()
             raw_bytes = 0
+            compacted_bytes = 0
             total_cost_micro_usd = 0
             final_text = ""
 
             async def _loop() -> str:
-                nonlocal steps, raw_bytes, total_cost_micro_usd, final_text
+                nonlocal steps, raw_bytes, compacted_bytes, total_cost_micro_usd, final_text
                 while steps < template.max_steps:
                     if cancel_event.is_set() or (
                         self._external_cancel is not None and self._external_cancel.is_set()
@@ -487,8 +523,13 @@ class ResearchSubagentOrchestrator:
                                 "error": result.error_code or "TOOL_ERROR",
                                 "message": result.safe_message or "Tool execution failed.",
                             }
-                        serialized, nbytes = _safe_json_bytes(payload_obj)
-                        raw_bytes += nbytes
+                        _, raw_nbytes = _safe_json_bytes(payload_obj)
+                        raw_bytes += raw_nbytes
+                        compacted_obj = compact_worker_tool_payload(
+                            payload_obj, max_text_chars=self._worker_text_char_cap
+                        )
+                        serialized, compact_nbytes = _safe_json_bytes(compacted_obj)
+                        compacted_bytes += compact_nbytes
                         messages.append(
                             ModelMessage(
                                 role="tool",
@@ -530,6 +571,7 @@ class ResearchSubagentOrchestrator:
                     "tool_calls": tuple(tool_calls_used),
                     "evidence_refs": tuple(evidence_refs),
                     "raw_tool_output_bytes": raw_bytes,
+                    "worker_prompt_tool_bytes": compacted_bytes,
                     "timed_out": True,
                 }
                 raise TimeoutError(
@@ -541,6 +583,7 @@ class ResearchSubagentOrchestrator:
                 "tool_calls": tuple(tool_calls_used),
                 "evidence_refs": tuple(evidence_refs),
                 "raw_tool_output_bytes": raw_bytes,
+                "worker_prompt_tool_bytes": compacted_bytes,
                 "timed_out": False,
             }
             return text, total_cost_micro_usd
@@ -583,6 +626,7 @@ class ResearchSubagentOrchestrator:
 
         rendered_results: list[dict[str, Any]] = []
         total_raw_bytes = 0
+        total_worker_prompt_bytes = 0
         total_summary_bytes = 0
         total_cost = 0
         succeeded = 0
@@ -593,7 +637,9 @@ class ResearchSubagentOrchestrator:
             meta = worker_traces.get(idx, {})
             summary_bytes = len((res.summary or "").encode("utf-8"))
             raw_bytes = int(meta.get("raw_tool_output_bytes", 0))
+            prompt_bytes = int(meta.get("worker_prompt_tool_bytes", raw_bytes))
             total_raw_bytes += raw_bytes
+            total_worker_prompt_bytes += prompt_bytes
             total_summary_bytes += summary_bytes
             total_cost += res.cost_micro_usd
             if res.status == "SUCCEEDED":
@@ -650,6 +696,7 @@ class ResearchSubagentOrchestrator:
                     "duplicate_tool_calls_prevented": dup_prevented,
                     "duplicate_tool_call_rate": dup_rate,
                     "total_raw_tool_output_bytes": total_raw_bytes,
+                    "total_worker_prompt_tool_bytes": total_worker_prompt_bytes,
                     "total_returned_summary_bytes": total_summary_bytes,
                     "context_reduction_ratio": reduction_ratio,
                     "total_cost_micro_usd": total_cost,

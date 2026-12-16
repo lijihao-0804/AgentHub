@@ -1144,9 +1144,16 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 and spec.runtime["tool_output_offload"].get("enabled") is True
             ):
                 tool_definitions[READ_TOOL_ARTIFACT] = read_tool_artifact_definition()
+            subagent_cfg = spec.runtime.get("research_subagents")
+            subagent_explicit = (
+                subagent_cfg.get("enabled") if isinstance(subagent_cfg, Mapping) else None
+            )
             if (
-                isinstance(spec.runtime.get("research_subagents"), Mapping)
-                and spec.runtime["research_subagents"].get("enabled") is True
+                subagent_explicit is not False
+                and (
+                    subagent_explicit is True
+                    or spec.runtime.get("query_rewrite") == "paper_comparison_v2"
+                )
                 and has_research_read_tools(tool_definitions)
             ):
                 tool_definitions[DELEGATE_RESEARCH_SUBTASKS] = (
