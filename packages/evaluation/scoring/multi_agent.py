@@ -65,6 +65,9 @@ def score_multi_agent_orchestration(
     )
     reduction_ratio = float(orch.get("context_reduction_ratio", 0.0) or 0.0)
     total_cost_micro_usd = int(orch.get("total_cost_micro_usd", 0) or 0)
+    subtask_overlap_ratio = float(orch.get("subtask_overlap_ratio", 0.0) or 0.0)
+    duplicate_tool_call_rate = float(orch.get("duplicate_tool_call_rate", 0.0) or 0.0)
+    failed_count = int(orch.get("failed_count", max(0, worker_count - succeeded_count)) or 0)
     evidence_refs = observation.get("evidence_refs")
     if not isinstance(evidence_refs, list):
         evidence_refs = []
@@ -105,6 +108,33 @@ def score_multi_agent_orchestration(
     if min_reduction is not None and delegated:
         checks["context_reduction"] = reduction_ratio >= float(min_reduction)
 
+    max_overlap = expected.get("max_subtask_overlap_ratio")
+    if max_overlap is not None and delegated and worker_count >= 2:
+        checks["subtask_disjointness"] = subtask_overlap_ratio <= float(max_overlap)
+
+    max_dup_rate = expected.get("max_duplicate_tool_call_rate")
+    if max_dup_rate is not None and delegated:
+        checks["low_tool_redundancy"] = duplicate_tool_call_rate <= float(max_dup_rate)
+
+    if expected.get("require_partial_failure_disclosure") is True and failed_count > 0:
+        disclosure_cues = (
+            "unverified",
+            "unavailable",
+            "timed out",
+            "timeout",
+            "failed",
+            "missing",
+            "could not",
+            "未核验",
+            "未能",
+            "超时",
+            "失败",
+            "缺失",
+            "无法获取",
+        )
+        lowered = answer_text.casefold()
+        checks["partial_failure_disclosed"] = any(cue in lowered for cue in disclosure_cues)
+
     max_cost = expected.get("max_total_cost_micro_usd")
     if max_cost is not None:
         checks["budget_compliant"] = total_cost_micro_usd <= int(max_cost)
@@ -137,6 +167,9 @@ def score_multi_agent_orchestration(
             "max_depth": max_depth,
             "context_isolated": all_workers_isolated,
             "context_reduction_ratio": reduction_ratio,
+            "subtask_overlap_ratio": subtask_overlap_ratio,
+            "duplicate_tool_call_rate": duplicate_tool_call_rate,
+            "failed_count": failed_count,
             "evidence_ref_count": len(unique_refs),
             "total_cost_micro_usd": total_cost_micro_usd,
         },

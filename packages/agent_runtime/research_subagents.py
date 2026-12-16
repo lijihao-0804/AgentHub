@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
@@ -29,6 +29,8 @@ from packages.agent_runtime.subagent_contract import (
     SubagentManager,
     SubagentTemplate,
 )
+from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.text import search_terms
 from packages.model_gateway.contracts import (
     ModelMessage,
     ModelRequest,
@@ -51,6 +53,7 @@ _DELEGATE_TOOL_REV_ID = UUID("00000000-0000-0000-0000-00000000a009")
 MAX_RESEARCH_SUBTASKS_PER_CALL = 3
 DEFAULT_SUBAGENT_BUDGET_MICRO_USD = 500_000  # USD 0.50 per worker
 DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD = 2_000_000  # USD 2.00 per delegation
+DEFAULT_PER_WORKER_TIMEOUT_SECONDS = 45.0
 
 ROLE_PAPER_DISCOVERY = "paper_discovery"
 ROLE_PAPER_READER = "paper_reader"
@@ -257,6 +260,23 @@ def _safe_json_bytes(value: Any) -> tuple[str, int]:
     return text, len(text.encode("utf-8"))
 
 
+def _pairwise_max_overlap(prompts: Sequence[str]) -> float:
+    """Return the maximum Jaccard term overlap across any pair of subtask prompts."""
+    if len(prompts) < 2:
+        return 0.0
+    term_sets = [set(search_terms(p)) for p in prompts]
+    max_overlap = 0.0
+    for i in range(len(term_sets)):
+        for j in range(i + 1, len(term_sets)):
+            a, b = term_sets[i], term_sets[j]
+            if not a or not b:
+                continue
+            union = len(a | b)
+            if union > 0:
+                max_overlap = max(max_overlap, len(a & b) / union)
+    return round(max_overlap, 4)
+
+
 class ResearchSubagentOrchestrator:
     """Executes parallel, context-isolated read-only research workers for one delegation."""
 
@@ -268,6 +288,7 @@ class ResearchSubagentOrchestrator:
         tool_executor: WorkerToolExecutor,
         parent_budget_micro_usd: int = DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD,
         max_steps_per_worker: int = 4,
+        per_worker_timeout_seconds: float = DEFAULT_PER_WORKER_TIMEOUT_SECONDS,
         cancel_event: asyncio.Event | None = None,
     ) -> None:
         self._parent_tools = {
@@ -279,6 +300,7 @@ class ResearchSubagentOrchestrator:
         self._tool_executor = tool_executor
         self._parent_budget_micro_usd = parent_budget_micro_usd
         self._max_steps_per_worker = max(1, min(int(max_steps_per_worker), 6))
+        self._per_worker_timeout_seconds = max(0.05, float(per_worker_timeout_seconds))
         self._external_cancel = cancel_event
         self._templates = build_research_subagent_templates(
             self._parent_tools,
@@ -299,6 +321,8 @@ class ResearchSubagentOrchestrator:
             )
 
         parsed_tasks: list[tuple[str, str]] = []
+        seen_task_keys: set[tuple[str, str]] = set()
+        deduplicated_subtasks = 0
         valid_roles = {tmpl.template_id for tmpl in self._templates}
         for item in raw_subtasks:
             if not isinstance(item, Mapping):
@@ -316,9 +340,43 @@ class ResearchSubagentOrchestrator:
                     "INVALID_SUBTASKS", "Each subtask objective must be at least 5 characters."
                 )
             scoped_prompt = f"{objective}\nScope: {scope_hint}" if scope_hint else objective
+            norm_key = (role, " ".join(scoped_prompt.casefold().split()))
+            if norm_key in seen_task_keys:
+                deduplicated_subtasks += 1
+                continue
+            seen_task_keys.add(norm_key)
             parsed_tasks.append((role, scoped_prompt))
 
+        subtask_overlap_ratio = _pairwise_max_overlap([prompt for _, prompt in parsed_tasks])
         worker_traces: dict[int, dict[str, Any]] = {}
+        # Single-flight read-only tool cache shared across sibling workers within this
+        # delegation. Prevents duplicate MCP/DB calls without leaking worker contexts.
+        tool_cache: dict[str, asyncio.Future[ToolResult]] = {}
+        tool_stats = {"total_calls": 0, "unique_calls": 0, "duplicates_prevented": 0}
+
+        async def _cached_tool_exec(
+            tool_name: str, tool_args: dict[str, Any], call_id: str
+        ) -> ToolResult:
+            tool_stats["total_calls"] += 1
+            cache_key = canonical_json_hash({"tool": tool_name, "arguments": tool_args})
+            existing_future = tool_cache.get(cache_key)
+            if existing_future is not None:
+                tool_stats["duplicates_prevented"] += 1
+                return await asyncio.shield(existing_future)
+            loop = asyncio.get_running_loop()
+            fut: asyncio.Future[ToolResult] = loop.create_future()
+            tool_cache[cache_key] = fut
+            tool_stats["unique_calls"] += 1
+            try:
+                res = await self._tool_executor(tool_name, tool_args, call_id)
+                if not fut.done():
+                    fut.set_result(res)
+                return res
+            except Exception as exc:
+                tool_cache.pop(cache_key, None)
+                if not fut.done():
+                    fut.set_exception(exc)
+                raise
 
         async def _run_isolated_worker(
             template: SubagentTemplate,
@@ -355,41 +413,67 @@ class ResearchSubagentOrchestrator:
             total_cost_micro_usd = 0
             final_text = ""
 
-            while steps < template.max_steps:
-                if cancel_event.is_set() or (
-                    self._external_cancel is not None and self._external_cancel.is_set()
-                ):
-                    raise asyncio.CancelledError("Subagent run cancelled")
-                steps += 1
-                response = await self._model_call(
-                    ModelRequest(messages=tuple(messages), tools=model_tools)
-                )
-                cost_est = getattr(response, "cost_estimate", None)
-                cost_usd = float(getattr(cost_est, "amount", 0.0) or 0.0)
-                total_cost_micro_usd += max(0, int(round(cost_usd * 1_000_000)))
-
-                if not response.tool_calls:
-                    final_text = (response.content or "").strip()
-                    break
-
-                messages.append(
-                    ModelMessage(
-                        role="assistant",
-                        content=response.content or "",
-                        tool_calls=response.tool_calls,
-                    )
-                )
-                for call in response.tool_calls:
-                    if cancel_event.is_set():
+            async def _loop() -> str:
+                nonlocal steps, raw_bytes, total_cost_micro_usd, final_text
+                while steps < template.max_steps:
+                    if cancel_event.is_set() or (
+                        self._external_cancel is not None and self._external_cancel.is_set()
+                    ):
                         raise asyncio.CancelledError("Subagent run cancelled")
-                    tool_name = call.name
-                    call_id = call.provider_tool_call_id or f"subcall-{uuid4().hex[:8]}"
-                    if tool_name not in allowed_set:
-                        tool_payload = {
-                            "error": "TOOL_NOT_ALLOWED_IN_SUBAGENT",
-                            "message": f"Tool '{tool_name}' is not permitted for this worker.",
-                        }
-                        serialized, _ = _safe_json_bytes(tool_payload)
+                    steps += 1
+                    response = await self._model_call(
+                        ModelRequest(messages=tuple(messages), tools=model_tools)
+                    )
+                    cost_est = getattr(response, "cost_estimate", None)
+                    cost_usd = float(getattr(cost_est, "amount", 0.0) or 0.0)
+                    total_cost_micro_usd += max(0, int(round(cost_usd * 1_000_000)))
+
+                    if not response.tool_calls:
+                        final_text = (response.content or "").strip()
+                        return final_text
+
+                    messages.append(
+                        ModelMessage(
+                            role="assistant",
+                            content=response.content or "",
+                            tool_calls=response.tool_calls,
+                        )
+                    )
+                    for call in response.tool_calls:
+                        if cancel_event.is_set():
+                            raise asyncio.CancelledError("Subagent run cancelled")
+                        tool_name = call.name
+                        call_id = call.provider_tool_call_id or f"subcall-{uuid4().hex[:8]}"
+                        if tool_name not in allowed_set:
+                            tool_payload = {
+                                "error": "TOOL_NOT_ALLOWED_IN_SUBAGENT",
+                                "message": f"Tool '{tool_name}' is not permitted for this worker.",
+                            }
+                            serialized, _ = _safe_json_bytes(tool_payload)
+                            messages.append(
+                                ModelMessage(
+                                    role="tool",
+                                    content=serialized,
+                                    tool_call_id=call_id,
+                                    name=tool_name,
+                                )
+                            )
+                            continue
+                        tool_calls_used.append(tool_name)
+                        result = await _cached_tool_exec(tool_name, dict(call.arguments), call_id)
+                        if result.status is ToolResultStatus.SUCCESS:
+                            payload_obj = result.data
+                            for ref in _extract_evidence_refs(payload_obj):
+                                if ref not in seen_refs:
+                                    seen_refs.add(ref)
+                                    evidence_refs.append(ref)
+                        else:
+                            payload_obj = {
+                                "error": result.error_code or "TOOL_ERROR",
+                                "message": result.safe_message or "Tool execution failed.",
+                            }
+                        serialized, nbytes = _safe_json_bytes(payload_obj)
+                        raw_bytes += nbytes
                         messages.append(
                             ModelMessage(
                                 role="tool",
@@ -398,33 +482,8 @@ class ResearchSubagentOrchestrator:
                                 name=tool_name,
                             )
                         )
-                        continue
-                    tool_calls_used.append(tool_name)
-                    result = await self._tool_executor(tool_name, dict(call.arguments), call_id)
-                    if result.status is ToolResultStatus.SUCCESS:
-                        payload_obj = result.data
-                        for ref in _extract_evidence_refs(payload_obj):
-                            if ref not in seen_refs:
-                                seen_refs.add(ref)
-                                evidence_refs.append(ref)
-                    else:
-                        payload_obj = {
-                            "error": result.error_code or "TOOL_ERROR",
-                            "message": result.safe_message or "Tool execution failed.",
-                        }
-                    serialized, nbytes = _safe_json_bytes(payload_obj)
-                    raw_bytes += nbytes
-                    messages.append(
-                        ModelMessage(
-                            role="tool",
-                            content=serialized,
-                            tool_call_id=call_id,
-                            name=tool_name,
-                        )
-                    )
-            else:
+
                 if not final_text:
-                    # One final synthesis call without tools if step cap was reached.
                     response = await self._model_call(
                         ModelRequest(
                             messages=tuple(
@@ -442,17 +501,34 @@ class ResearchSubagentOrchestrator:
                             tools=(),
                         )
                     )
-                    cost_usd = float(getattr(response, "cost_usd", 0.0) or 0.0)
+                    cost_est = getattr(response, "cost_estimate", None)
+                    cost_usd = float(getattr(cost_est, "amount", 0.0) or 0.0)
                     total_cost_micro_usd += max(0, int(round(cost_usd * 1_000_000)))
                     final_text = (response.content or "").strip()
+                return final_text
+
+            try:
+                text = await asyncio.wait_for(_loop(), timeout=self._per_worker_timeout_seconds)
+            except TimeoutError:
+                worker_traces[slot] = {
+                    "steps": steps,
+                    "tool_calls": tuple(tool_calls_used),
+                    "evidence_refs": tuple(evidence_refs),
+                    "raw_tool_output_bytes": raw_bytes,
+                    "timed_out": True,
+                }
+                raise TimeoutError(
+                    f"Worker exceeded {self._per_worker_timeout_seconds}s timeout."
+                ) from None
 
             worker_traces[slot] = {
                 "steps": steps,
                 "tool_calls": tuple(tool_calls_used),
                 "evidence_refs": tuple(evidence_refs),
                 "raw_tool_output_bytes": raw_bytes,
+                "timed_out": False,
             }
-            return final_text, total_cost_micro_usd
+            return text, total_cost_micro_usd
 
         # Bind each slot to its own runner wrapper so concurrent workers record cleanly.
         slot_counter = {"next": 0}
@@ -524,6 +600,10 @@ class ResearchSubagentOrchestrator:
             if total_raw_bytes > 0
             else 0.0
         )
+        total_tool_calls = tool_stats["total_calls"]
+        dup_prevented = tool_stats["duplicates_prevented"]
+        dup_rate = round(dup_prevented / total_tool_calls, 4) if total_tool_calls > 0 else 0.0
+        timed_out_count = sum(1 for m in worker_traces.values() if m.get("timed_out"))
         return ToolResult.success(
             {
                 "subagent_results": rendered_results,
@@ -531,10 +611,18 @@ class ResearchSubagentOrchestrator:
                 "orchestration_metrics": {
                     "worker_count": len(rendered_results),
                     "succeeded_count": succeeded,
+                    "failed_count": len(rendered_results) - succeeded,
+                    "timed_out_count": timed_out_count,
                     "parallel_fanout": len(rendered_results) > 1,
                     "max_depth": MAX_SUBAGENT_DEPTH,
                     "write_tools_blocked": True,
                     "context_isolated": True,
+                    "deduplicated_subtasks": deduplicated_subtasks,
+                    "subtask_overlap_ratio": subtask_overlap_ratio,
+                    "total_tool_calls": total_tool_calls,
+                    "unique_tool_calls": tool_stats["unique_calls"],
+                    "duplicate_tool_calls_prevented": dup_prevented,
+                    "duplicate_tool_call_rate": dup_rate,
                     "total_raw_tool_output_bytes": total_raw_bytes,
                     "total_returned_summary_bytes": total_summary_bytes,
                     "context_reduction_ratio": reduction_ratio,

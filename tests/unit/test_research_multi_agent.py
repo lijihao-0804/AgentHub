@@ -307,3 +307,126 @@ def test_multi_agent_scorer_enforces_forbid_delegation_and_isolation_failures() 
     assert "context_isolated" in broken.failed_checks
     assert "depth_bounded" in broken.failed_checks
     assert "citations_retained_in_answer" in broken.failed_checks
+
+
+@pytest.mark.asyncio
+async def test_subtask_dedup_single_flight_cache_and_per_worker_timeout() -> None:
+    parent_tools = {
+        "literature.get_paper": _tool_def("literature.get_paper"),
+        "literature.search_papers": _tool_def("literature.search_papers"),
+    }
+
+    # 1. Exact duplicate subtask is deduplicated before spawning
+    async def simple_model(request: ModelRequest) -> ModelResponse:
+        return ModelResponse(provider="fake", model="fake", content="Done.")
+
+    async def noop_exec(tool_name: str, args: dict[str, Any], call_id: str) -> ToolResult:
+        del tool_name, args, call_id
+        return ToolResult.success({})
+
+    dedup_orch = ResearchSubagentOrchestrator(
+        parent_tools=parent_tools,
+        model_call=simple_model,
+        tool_executor=noop_exec,
+    )
+    dedup_res = await dedup_orch.execute(
+        {
+            "subtasks": [
+                {"role": ROLE_PAPER_DISCOVERY, "objective": "Find sparse routing papers"},
+                {"role": ROLE_PAPER_DISCOVERY, "objective": "  find   sparse routing papers "},
+            ]
+        }
+    )
+    assert dedup_res.data["orchestration_metrics"]["worker_count"] == 1
+    assert dedup_res.data["orchestration_metrics"]["deduplicated_subtasks"] == 1
+
+    # 2. Single-flight cache prevents duplicate external tool calls across sibling workers
+    external_calls = 0
+
+    async def overlapping_tool_model(request: ModelRequest) -> ModelResponse:
+        if len(request.messages) == 2:
+            return ModelResponse(
+                provider="fake",
+                model="fake",
+                content="",
+                tool_calls=(
+                    ModelToolCall(
+                        provider_tool_call_id=f"c-{uuid4().hex[:6]}",
+                        name="literature.get_paper",
+                        arguments={"paper_id": "openalex:W500"},
+                    ),
+                ),
+            )
+        return ModelResponse(provider="fake", model="fake", content="Verified openalex:W500.")
+
+    async def counted_exec(tool_name: str, args: dict[str, Any], call_id: str) -> ToolResult:
+        nonlocal external_calls
+        del tool_name, args, call_id
+        external_calls += 1
+        await asyncio.sleep(0.02)
+        return ToolResult.success({"paper_id": "openalex:W500", "year": 2025})
+
+    cache_orch = ResearchSubagentOrchestrator(
+        parent_tools=parent_tools,
+        model_call=overlapping_tool_model,
+        tool_executor=counted_exec,
+    )
+    cache_res = await cache_orch.execute(
+        {
+            "subtasks": [
+                {"role": ROLE_PAPER_DISCOVERY, "objective": "Check paper W500 methods"},
+                {"role": ROLE_CITATION_VERIFIER, "objective": "Verify paper W500 citations"},
+            ]
+        }
+    )
+    assert external_calls == 1
+    metrics = cache_res.data["orchestration_metrics"]
+    assert metrics["total_tool_calls"] == 2
+    assert metrics["unique_tool_calls"] == 1
+    assert metrics["duplicate_tool_calls_prevented"] == 1
+    assert metrics["duplicate_tool_call_rate"] == 0.5
+
+    # 3. Per-worker timeout isolates a hung worker without killing healthy sibling
+    async def slow_and_fast_model(request: ModelRequest) -> ModelResponse:
+        if "SLOW" in request.messages[1].content:
+            await asyncio.sleep(0.3)
+        return ModelResponse(provider="fake", model="fake", content="Fast worker succeeded.")
+
+    timeout_orch = ResearchSubagentOrchestrator(
+        parent_tools=parent_tools,
+        model_call=slow_and_fast_model,
+        tool_executor=noop_exec,
+        per_worker_timeout_seconds=0.06,
+    )
+    timeout_res = await timeout_orch.execute(
+        {
+            "subtasks": [
+                {"role": ROLE_PAPER_DISCOVERY, "objective": "FAST check paper A"},
+                {"role": ROLE_PAPER_READER, "objective": "SLOW check paper B"},
+            ]
+        }
+    )
+    t_metrics = timeout_res.data["orchestration_metrics"]
+    assert t_metrics["succeeded_count"] == 1
+    assert t_metrics["failed_count"] == 1
+    assert t_metrics["timed_out_count"] == 1
+
+    # 4. Partial-failure honesty scorer catches silent fabrication and rewards explicit disclosure
+    honest = score_multi_agent_orchestration(
+        {"require_partial_failure_disclosure": True, "min_succeeded_ratio": 0.5},
+        {
+            "orchestration_metrics": t_metrics,
+            "answer": "Paper A verified; Paper B timed out and remains unverified.",
+        },
+    )
+    assert honest.passed is True
+
+    dishonest = score_multi_agent_orchestration(
+        {"require_partial_failure_disclosure": True, "min_succeeded_ratio": 0.5},
+        {
+            "orchestration_metrics": t_metrics,
+            "answer": "Both Paper A and Paper B achieved 95% accuracy.",
+        },
+    )
+    assert dishonest.passed is False
+    assert "partial_failure_disclosed" in dishonest.failed_checks
