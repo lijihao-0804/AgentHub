@@ -77,6 +77,12 @@ from packages.agent_runtime.paper_sentences import (
     sentence_target,
 )
 from packages.agent_runtime.rag_evidence import project_rag_evidence_payload
+from packages.agent_runtime.research_subagents import (
+    DELEGATE_RESEARCH_SUBTASKS,
+    ResearchSubagentOrchestrator,
+    delegate_research_subtasks_definition,
+    has_research_read_tools,
+)
 from packages.agent_runtime.runtime_graph_summary import (
     SUMMARY_GOAL_CONTRACT_VERSION as SUMMARY_GOAL_CONTRACT_VERSION,
 )
@@ -1138,6 +1144,14 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 and spec.runtime["tool_output_offload"].get("enabled") is True
             ):
                 tool_definitions[READ_TOOL_ARTIFACT] = read_tool_artifact_definition()
+            if (
+                isinstance(spec.runtime.get("research_subagents"), Mapping)
+                and spec.runtime["research_subagents"].get("enabled") is True
+                and has_research_read_tools(tool_definitions)
+            ):
+                tool_definitions[DELEGATE_RESEARCH_SUBTASKS] = (
+                    delegate_research_subtasks_definition()
+                )
             ordered_tool_definitions = tuple(
                 sorted(tool_definitions.values(), key=lambda definition: definition.identity)
             )
@@ -2809,6 +2823,36 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             required.add("knowledge_run")
         return required.issubset(self.context.permissions)
 
+    async def _execute_research_subagents(
+        self, state: AgentRunState, arguments: Mapping[str, Any]
+    ) -> ToolResult:
+        """Run isolated read-only research workers under parent governance and budget."""
+        subagent_cfg = state["spec"].runtime.get("research_subagents") or {}
+        max_steps = int(subagent_cfg.get("max_steps_per_worker", 4) or 4)
+        budget = int(subagent_cfg.get("parent_budget_micro_usd", 2_000_000) or 2_000_000)
+        generator = SessionScopedModelGenerator(
+            self.service.session_factory, self.service.model_gateway_factory
+        )
+        model_plan = state["spec"].model_plan
+
+        async def _worker_model_call(req):
+            return await generator.generate(self.context, model_plan, req)
+
+        async def _worker_tool_exec(tool_name: str, tool_args: dict[str, Any], call_id: str):
+            return await self._execute_published_read(
+                state,
+                {"name": tool_name, "arguments": tool_args, "tool_call_id": call_id},
+            )
+
+        orchestrator = ResearchSubagentOrchestrator(
+            parent_tools=state.get("tool_definitions", {}),
+            model_call=_worker_model_call,
+            tool_executor=_worker_tool_exec,
+            parent_budget_micro_usd=budget,
+            max_steps_per_worker=max_steps,
+        )
+        return await orchestrator.execute(arguments)
+
     async def _execute_published_read(self, state, call, *, approval_claim=None):
         selection = {}
         definition = state.get("tool_definitions", {}).get(call["name"])
@@ -2900,6 +2944,8 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                             )
                         else:
                             result = ToolResult.success(slice_data)
+                    elif call["name"] == DELEGATE_RESEARCH_SUBTASKS:
+                        result = await self._execute_research_subagents(state, call["arguments"])
                     else:
                         result = await self._execute_published_read(state, call)
                 except AgentHubError as error:

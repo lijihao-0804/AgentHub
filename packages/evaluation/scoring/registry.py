@@ -35,6 +35,7 @@ SCORER_TYPES = frozenset(
         "PAIRWISE_JUDGE",
         "HUMAN_REVIEW",
         "SAFETY_ASSERTION",
+        "MULTI_AGENT_ORCHESTRATION",
         "LEGACY_EVALUATOR",
     }
 )
@@ -61,6 +62,7 @@ SCORER_IMPLEMENTATIONS = MappingProxyType(
         ("PAIRWISE_JUDGE", "v1"): "pairwise-judge-unavailable-v1",
         ("HUMAN_REVIEW", "v1"): "human-review-unavailable-v1",
         ("SAFETY_ASSERTION", "v1"): "safety-assertion-v1",
+        ("MULTI_AGENT_ORCHESTRATION", "v1"): "multi-agent-orchestration-v1",
         ("LEGACY_EVALUATOR", "legacy-v1"): "legacy-evaluator-v1",
     }
 )

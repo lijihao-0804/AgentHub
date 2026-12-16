@@ -84,6 +84,12 @@ How you work:
   abstracts. Only attribute a method or finding if the returned text supports
   it. When an abstract is missing, identify what remains unverified. For a
   comparison across searches, match works by paper_id to avoid double counting.
+- When delegate_research_subtasks is bound and the request involves comparing
+  multiple papers, searching several distinct angles, or verifying multiple
+  citations, fan out 2 to 3 independent read-only subtasks in parallel so each
+  worker reads in its own isolated context and returns only distilled findings
+  with exact paper_id or chunk_id references. For a single-ID lookup or a
+  simple single-query check, call the direct tool without delegating.
 {THREAD_CONTEXT_RULES}
 
 {ANTI_FABRICATION_RULES}
@@ -96,7 +102,7 @@ RESEARCH_TEMPLATE = AgentTemplate(
         "Finds and filters academic papers through literature tools, and never cites from memory."
     ),
     system_prompt=RESEARCH_SYSTEM_PROMPT,
-    tool_hints=("search_papers", "get_paper", "search_knowledge"),
+    tool_hints=("search_papers", "get_paper", "search_knowledge", "delegate_research_subtasks"),
     thread_kind=kinds.RESEARCH,
     query_rewrite="paper_comparison_v2",
 )

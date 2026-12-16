@@ -18,6 +18,7 @@ from packages.evaluation.answer_normalization import normalize_answer_text, norm
 from packages.evaluation.scoring import scorers
 from packages.evaluation.scoring.contracts import score_result_projection
 from packages.evaluation.scoring.legacy import evaluate_legacy_category
+from packages.evaluation.scoring.multi_agent import score_multi_agent_orchestration
 from packages.evaluation.scoring.numeric import numeric_match
 from packages.evaluation.scoring.reducer import (
     FAIL,
@@ -203,6 +204,17 @@ def _scorer_result(
         return _o(
             recall, role, PASS if recall >= float(min_score or 0.0) else FAIL, weight, min_score
         )
+    if kind == "MULTI_AGENT_ORCHESTRATION":
+        if (
+            "orchestration_metrics" not in observation
+            and "subagent_results" not in observation
+            and not expected.get("forbid_delegation")
+        ):
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
+        result = score_multi_agent_orchestration(expected, observation)
+        threshold = float(min_score) if min_score is not None else 1.0
+        passed = result.passed and result.score >= threshold
+        return _o(result.score, role, PASS if passed else FAIL, weight, min_score)
     # Judge / groundedness / anything not yet wired: diagnostic only.
     return _o(None, role, NOT_AVAILABLE, weight, min_score)
 
