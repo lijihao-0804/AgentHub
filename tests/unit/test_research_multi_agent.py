@@ -430,3 +430,88 @@ async def test_subtask_dedup_single_flight_cache_and_per_worker_timeout() -> Non
     )
     assert dishonest.passed is False
     assert "partial_failure_disclosed" in dishonest.failed_checks
+
+
+@pytest.mark.asyncio
+async def test_worker_artifact_callback_dedup_and_parent_cascading_cancel() -> None:
+    parent_tools = {"literature.search_papers": _tool_def("literature.search_papers")}
+    recorded_callbacks: list[tuple[str, dict[str, Any]]] = []
+
+    async def model_calls_search(request: ModelRequest) -> ModelResponse:
+        if len(request.messages) == 2:
+            return ModelResponse(
+                provider="fake",
+                model="fake",
+                content="",
+                tool_calls=(
+                    ModelToolCall(
+                        provider_tool_call_id=f"c-{uuid4().hex[:6]}",
+                        name="literature.search_papers",
+                        arguments={"query": "sparse routing"},
+                    ),
+                ),
+            )
+        return ModelResponse(provider="fake", model="fake", content="Summary with openalex:W1.")
+
+    async def exec_search(tool_name: str, args: dict[str, Any], call_id: str) -> ToolResult:
+        del tool_name, args, call_id
+        await asyncio.sleep(0.02)
+        return ToolResult.success({"papers": [{"paper_id": "openalex:W1", "title": "Sparse"}]})
+
+    async def on_result(
+        tool_name: str, args: dict[str, Any], call_id: str, res: ToolResult
+    ) -> None:
+        del call_id, res
+        recorded_callbacks.append((tool_name, args))
+
+    orch = ResearchSubagentOrchestrator(
+        parent_tools=parent_tools,
+        model_call=model_calls_search,
+        tool_executor=exec_search,
+        on_tool_result=on_result,
+    )
+    res = await orch.execute(
+        {
+            "subtasks": [
+                {"role": ROLE_PAPER_DISCOVERY, "objective": "Angle 1 sparse routing survey"},
+                {"role": ROLE_PAPER_READER, "objective": "Angle 2 sparse routing ablations"},
+            ]
+        }
+    )
+    assert res.status.value == "SUCCESS"
+    # Single-flight cache means external tool ran once -> artifact callback fires exactly once
+    assert len(recorded_callbacks) == 1
+    assert recorded_callbacks[0][0] == "literature.search_papers"
+
+    # Parent cancel event immediately cascades to running workers
+    cancel_ev = asyncio.Event()
+
+    async def hanging_model(request: ModelRequest) -> ModelResponse:
+        del request
+        await asyncio.sleep(2.0)
+        return ModelResponse(provider="fake", model="fake", content="unreachable")
+
+    cancel_orch = ResearchSubagentOrchestrator(
+        parent_tools=parent_tools,
+        model_call=hanging_model,
+        tool_executor=exec_search,
+        cancel_event=cancel_ev,
+    )
+
+    async def trigger_cancel() -> None:
+        await asyncio.sleep(0.05)
+        cancel_ev.set()
+
+    canceller = asyncio.create_task(trigger_cancel())
+    cancel_res = await cancel_orch.execute(
+        {
+            "subtasks": [
+                {"role": ROLE_PAPER_DISCOVERY, "objective": "Long search task 1"},
+                {"role": ROLE_PAPER_READER, "objective": "Long read task 2"},
+            ]
+        }
+    )
+    await canceller
+    assert cancel_res.status.value == "SUCCESS"
+    statuses = [r["status"] for r in cancel_res.data["subagent_results"]]
+    assert all(s == "CANCELLED" for s in statuses)

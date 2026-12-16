@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -97,6 +98,9 @@ _ROLE_TOOL_TAILS: dict[str, frozenset[str]] = {
 
 WorkerModelCallable = Callable[[ModelRequest], Awaitable[ModelResponse]]
 WorkerToolExecutor = Callable[[str, dict[str, Any], str], Awaitable[ToolResult]]
+WorkerToolResultCallback = Callable[[str, dict[str, Any], str, ToolResult], Awaitable[None]]
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,6 +294,7 @@ class ResearchSubagentOrchestrator:
         max_steps_per_worker: int = 4,
         per_worker_timeout_seconds: float = DEFAULT_PER_WORKER_TIMEOUT_SECONDS,
         cancel_event: asyncio.Event | None = None,
+        on_tool_result: WorkerToolResultCallback | None = None,
     ) -> None:
         self._parent_tools = {
             name: defn
@@ -302,6 +307,7 @@ class ResearchSubagentOrchestrator:
         self._max_steps_per_worker = max(1, min(int(max_steps_per_worker), 6))
         self._per_worker_timeout_seconds = max(0.05, float(per_worker_timeout_seconds))
         self._external_cancel = cancel_event
+        self._on_tool_result = on_tool_result
         self._templates = build_research_subagent_templates(
             self._parent_tools,
             max_steps=self._max_steps_per_worker,
@@ -369,6 +375,15 @@ class ResearchSubagentOrchestrator:
             tool_stats["unique_calls"] += 1
             try:
                 res = await self._tool_executor(tool_name, tool_args, call_id)
+                if self._on_tool_result is not None and res.status is ToolResultStatus.SUCCESS:
+                    try:
+                        await self._on_tool_result(tool_name, tool_args, call_id, res)
+                    except Exception:
+                        logger.warning(
+                            "subagent_tool_result_callback_failed tool=%s",
+                            tool_name,
+                            exc_info=True,
+                        )
                 if not fut.done():
                     fut.set_result(res)
                 return res
@@ -553,7 +568,18 @@ class ResearchSubagentOrchestrator:
             manager.spawn(template_id=role, task=scoped_prompt)
             for role, scoped_prompt in parsed_tasks
         ]
-        results = await asyncio.gather(*tasks)
+        cancel_bridge: asyncio.Task[None] | None = None
+        if self._external_cancel is not None:
+            async def _bridge_external_cancel() -> None:
+                await self._external_cancel.wait()  # type: ignore[union-attr]
+                await manager.cancel_all()
+
+            cancel_bridge = asyncio.create_task(_bridge_external_cancel())
+        try:
+            results = await asyncio.gather(*tasks)
+        finally:
+            if cancel_bridge is not None and not cancel_bridge.done():
+                cancel_bridge.cancel()
 
         rendered_results: list[dict[str, Any]] = []
         total_raw_bytes = 0

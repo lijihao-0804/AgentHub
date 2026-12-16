@@ -2830,6 +2830,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         subagent_cfg = state["spec"].runtime.get("research_subagents") or {}
         max_steps = int(subagent_cfg.get("max_steps_per_worker", 4) or 4)
         budget = int(subagent_cfg.get("parent_budget_micro_usd", 2_000_000) or 2_000_000)
+        per_worker_timeout = float(subagent_cfg.get("per_worker_timeout_seconds", 45.0) or 45.0)
         generator = SessionScopedModelGenerator(
             self.service.session_factory, self.service.model_gateway_factory
         )
@@ -2844,14 +2845,63 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 {"name": tool_name, "arguments": tool_args, "tool_call_id": call_id},
             )
 
-        orchestrator = ResearchSubagentOrchestrator(
-            parent_tools=state.get("tool_definitions", {}),
-            model_call=_worker_model_call,
-            tool_executor=_worker_tool_exec,
-            parent_budget_micro_usd=budget,
-            max_steps_per_worker=max_steps,
-        )
-        return await orchestrator.execute(arguments)
+        async def _record_worker_artifact(
+            tool_name: str, tool_args: dict[str, Any], call_id: str, result: ToolResult
+        ) -> None:
+            thread_id = getattr(self.run, "thread_id", None)
+            recorder = self.service.artifact_recorder
+            if thread_id is None or recorder is None or not isinstance(result.data, dict):
+                return
+            await recorder.record(
+                workspace_id=self.run.workspace_id,
+                thread_id=thread_id,
+                run_id=self.run.id,
+                created_by=self.run.created_by,
+                calls=(
+                    RecordedToolCall(
+                        tool_identity=tool_name,
+                        tool_call_id=call_id,
+                        step_sequence=self.sequence,
+                        arguments=dict(tool_args),
+                        data=result.data,
+                        logical_call_id=canonical_json_hash(
+                            {
+                                "schema": 1,
+                                "subagent_tool": True,
+                                "tool_identity": tool_name,
+                                "arguments": tool_args,
+                            }
+                        ),
+                    ),
+                ),
+            )
+
+        cancel_event = asyncio.Event()
+
+        async def _watch_parent_cancel() -> None:
+            while not cancel_event.is_set():
+                await asyncio.sleep(0.5)
+                if await self._stop_if_requested() is not None:
+                    cancel_event.set()
+                    return
+
+        watcher = asyncio.create_task(_watch_parent_cancel())
+        try:
+            orchestrator = ResearchSubagentOrchestrator(
+                parent_tools=state.get("tool_definitions", {}),
+                model_call=_worker_model_call,
+                tool_executor=_worker_tool_exec,
+                parent_budget_micro_usd=budget,
+                max_steps_per_worker=max_steps,
+                per_worker_timeout_seconds=per_worker_timeout,
+                cancel_event=cancel_event,
+                on_tool_result=_record_worker_artifact,
+            )
+            return await orchestrator.execute(arguments)
+        finally:
+            cancel_event.set()
+            if not watcher.done():
+                watcher.cancel()
 
     async def _execute_published_read(self, state, call, *, approval_claim=None):
         selection = {}
