@@ -227,6 +227,10 @@ class InteractiveScenarioDriver:
                 instance_id=episode.instance_id.hex,
                 thread_id=episode.reserved_thread_id,
                 case_budget=turn_budget(0),
+                policy_version_id=run.execution_policy_version_id,
+                experiment_run_id=run.id,
+                case_result_id=case_identity.case_id,
+                lease_fence=case_identity.generation,
             )
             await lifecycle.bind_thread(case_identity, thread_id=prepared.thread_id)
             await lifecycle.bind_turn(
@@ -588,6 +592,14 @@ class InteractiveScenarioDriver:
                     )
                     await self.scenarios.threads.attach_run(
                         context, turn_id=next_turn.id, run_id=next_run.id
+                    )
+                    await self.scenarios._bind(
+                        context,
+                        next_run.id,
+                        run.execution_policy_version_id,
+                        run.id,
+                        case_result_id=case_identity.case_id,
+                        lease_fence=case_identity.generation,
                     )
                     await lifecycle.bind_turn(
                         case_identity,

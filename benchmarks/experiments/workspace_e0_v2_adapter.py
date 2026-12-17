@@ -23,12 +23,12 @@ from packages.core.execution_context.models import (
 from packages.evaluation.service import EvaluationDatasetService
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "docs" / "reviews" / "evidence" / "exp-e3-e0-dataset-v2-adapter.json"
+OUT = ROOT / "docs" / "reviews" / "evidence" / "exp-e3-e0-dataset-v4-adapter.json"
 E0_DEV = ROOT / "benchmarks" / "experiments" / "e0_support_oracle" / "datasets" / "dev.json"
 WID = "d14d783d-fc2c-4bef-9a9f-dcccaec28667"
 ORG = "b73ad7ec-63a8-474a-99b3-239b3223a9c1"
 USER = "ac28a79a-7d1c-40fb-94e4-9167a9c464b2"
-NAME = "E0 Support Oracle — DEV36 v2 (exp-e3)"
+NAME = "E0 Support Oracle — DEV36 v4 (exp-e3)"
 SCENARIOS = {"S01", "S02", "S03", "S04", "S05", "S06"}
 
 
@@ -52,6 +52,8 @@ def adapt(e0: dict[str, Any], ordinal: int) -> dict[str, Any]:
     assertions = {"ticket_count": expected_count}
     if eo.get("expected_new_ticket_count"):
         assertions["ticket_status"] = "OPEN"
+    decisions = (["APPROVED"] * int(eo.get("expected_approved_approval_count", 0))
+                 + ["DENIED"] * int(eo.get("expected_denied_approval_count", 0)))
     item = {
         "case_key": e0["case_key"],
         "split": "DEV",
@@ -63,13 +65,13 @@ def adapt(e0: dict[str, Any], ordinal: int) -> dict[str, Any]:
                 "private_facts": {"customer_ref": "__CUSTOMER_REF__"},
                 "triggers": {"customer_ref": ["客户编号", "客户号", "客户编号是"]},
                 "fallback": "请按已提供的信息处理。",
-                "max_turns": 1,
+                "max_turns": 4,
             },
             "seed": 65000 + ordinal,
-            "max_turns": 2,
+            "max_turns": 4,
         },
-        "expected": {"assertions": assertions},
-        "tags": ["e0-support-oracle", "exp-e3-v2", e0["scenario_id"]],
+        "expected": {"assertions": assertions, "approval_decisions": decisions},
+        "tags": ["e0-support-oracle", "exp-e3-v4", e0["scenario_id"]],
         "source_provenance": {"source_kind": "e0_support_oracle", "source_id": e0["case_key"]},
         "ordinal": ordinal,
     }

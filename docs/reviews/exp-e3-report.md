@@ -92,3 +92,26 @@ Support Agent v1 + pricing snapshot）并 finalize READY，创建 run。
   - 失败原因：S03/S05 都只调用 `query_customer` 没成功创建新工单（ticket_count 断言失败；S03 0 vs 期望1，S05 只有 seed 旧单1 vs 期望2）；S05 seed_open_ticket 生效
   - 关键性能修复：Windows psycopg 走 `localhost` 连接超时 >20s、`127.0.0.1` 0.03s；将 API/worker 的 `AGENTHUB_DATABASE_URL` 改为 `127.0.0.1` 后，36 题在约 1 分钟内完成（此前单题需 ~2min/turn）
 - 说明：这是 E0 DEV36 v2 的**轻量实测基线**（单轮 S01–S06 子集，repetition=1，不是计划中的 DEV-60×3 正式 E3a）；失败集中在建单/审批场景，下一步可做 B1（工具/审批契约）或 B2（结构化状态）单变量候选。
+
+
+## E3a v2 结果更正与 v4 有效基线（2026-12-17）
+
+- **更正**：上文 v2 基线（24/36）中，S01/S02/S04/S06 的通过多来自不调用工具；检查发现 v2 的
+  所有 tool 调用实际都返回 `EVALUATION_BINDING_MISSING`（interactive_driver 调
+  `scenarios.prepare_first` 未传 `policy_version_id`/`experiment_run_id`，也未给后续 turn 建
+  binding）。因此 v2 不能作为有效 agent 基线。
+- **修复**：`packages/evaluation/interactive_driver.py` 现在向 prepare_first 传入
+  `policy_version_id=run.execution_policy_version_id, experiment_run_id=run.id,
+  case_result_id=case_identity.case_id, lease_fence=case_identity.generation`，并在每个
+  后续 turn 的 `prepare_run` 后调用 `scenarios._bind(...)` 建立 `evaluation_run_bindings`。
+  `tests/unit/test_ae6b_interactive.py` 全过（10 passed + 2 skipped）。
+- **v3 实验**（加 approval_decisions，binding 修复后）：run `ffdda9fc…` SUCCEEDED，18/36
+  （S01/S02/S04 6/6，S03 0/6，S05 0/6，S06 0/6；S06 0 是因为 `approval_decisions=["DENIED"]`
+  要求 agent 实际触发审批，而 agent 未 create_ticket，导致 approvals_satisfied 恒 false）。
+- **v4 实验**（max_turns 4，approval_decisions 保留）：experiment `993fcfe7…` /
+  run **`5df6e635-aa87-4670-af30-7d9b273be651`** SUCCEEDED，**22/36 = 0.6111**
+  （Jeffreys 95% CI 0.4484–0.7568；complete_case_rate 1.0）
+  - 分场景：S01 6/6、S02 6/6、S03 **2/6**、S04 6/6、S05 **2/6**、S06 **0/6**
+  - v4 是 binding 修复后 + approval_decisions + 4-turn 的当前有效轻量基线；S06 的 0 与
+    approval_decisions 约束有关，S03/S05 仍有 4/6 失败（agent 未完成 create_ticket/审批）
+  - 证据：`docs/reviews/evidence/exp-e3-v4-baseline-result.json`、`exp-e3-v3-baseline-result.json`
