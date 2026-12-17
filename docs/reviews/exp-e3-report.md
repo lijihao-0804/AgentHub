@@ -58,3 +58,24 @@ Validation 40 / HOLDOUT 流程。本轮轻量筛查花费 ¥0.241156。
   回合的 runner 调度）。在可用后按上述 protocol 逐步推进，不改 manifest 冻结值。
 - 未使用 E1 的 controlled set 代替真实基线（失败归因只来自真实运行，不能用构造样本）。
 - 审阅门禁：A11/A12 剥离已实现（单测）；其余门禁待真实运行后才能评价。
+
+
+## 本地 API server / worker 实跑尝试（2026-12-17）
+
+用户在允许启动本地 API server（:8000）+ Celery worker 后：通过 API 创建了评测实验
+`c797c4bd-478a-4d48-8d00-273a96727f5d`（dataset version `476a010b…`，split DEV，
+repetitions=3，REAL_PROVIDER），加入 B0 variant `59440938…`（Research 的 Customer
+Support Agent v1 + pricing snapshot）并 finalize READY，创建 run。
+
+- 第 1 次 run `f723367f…`：180/180 FAILED，`EVALUATION_SANDBOX_REQUIRED`
+  （需要 `AGENTHUB_EVALUATION_SANDBOX_WORKSPACE_IDS` 环境变量）。
+- 设置该变量并重启 API+worker 后；另发现 interactive 逐轮需要额外 worker（solo 单 worker
+  会等下一轮）。加第 2 个 worker 后：run `7b80fa6c…` 进入 RUNNING，`e0-s01-dev-00`
+  4 轮跑完 SUCCEEDED（12630 tokens，cost .00140308）。但 business_outcome 失败
+  （ticket_count）+ TOOL_EXECUTE `EVALUATION_BINDING_MISSING`：旧 Customer Support
+  Agent 调 `get_order`（support_fixture 无此绑定），且简单导入的 E0 数据集没带
+  initial_state（orders/tickets）。故随后 cancel（CANCEL_REQUESTED）。
+- 结论：API/worker 链路已实测可达（创建→variant→finalize→run→逐轮→case 结果）；
+  但正式 E3a 还需要一个 **E0 专用 support agent version（query_customer/create_ticket）**
+  和 E0 数据集→interactive 环境 initial_state 的适配。详见
+  `docs/reviews/evidence/exp-e3-live-api-run-attempt.json`。

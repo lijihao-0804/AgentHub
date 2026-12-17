@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-17",
+  "api": {
+    "base": "http://127.0.0.1:8000",
+    "health": "ok",
+    "dependencies": "postgres/redis/qdrant healthy"
+  },
+  "experiment_id": "c797c4bd-478a-4d48-8d00-273a96727f5d",
+  "variant_id": "59440938-8a41-40a7-a467-2a7c6fb991f4",
+  "attempts": [
+    {
+      "run_id": "f723367f-87e8-4208-9dc6-4c750bf11f51",
+      "status": "FAILED",
+      "failed": 180,
+      "code": "EVALUATION_SANDBOX_REQUIRED",
+      "fix": "set AGENTHUB_EVALUATION_SANDBOX_WORKSPACE_IDS and restart API+worker"
+    },
+    {
+      "run_id": "7b80fa6c-0628-43da-93e9-e9d096cd0242",
+      "status_observed": "RUNNING then CANCEL_REQUESTED",
+      "covered": 180,
+      "observed_at": "2026-12-17T04:26Z",
+      "counts": {
+        "succeeded": 1,
+        "running": 1,
+        "pending": 178
+      },
+      "first_case": {
+        "case_key": "e0-s01-dev-00",
+        "status": "SUCCEEDED",
+        "turns": 4,
+        "total_tokens": 12630,
+        "cost_amount": "0.00140308",
+        "business_outcome": {
+          "passed": false,
+          "reason": "ticket_count"
+        },
+        "executed_tool_sequence": [
+          "get_order"
+        ],
+        "evidence_error": "TOOL_EXECUTE ERROR EVALUATION_BINDING_MISSING"
+      },
+      "root_cause": "Research Customer Support Agent uses get_order (no evaluation binding for support_fixture). Imported E0 dataset lacks interactive initial-state (orders/tickets) and its task is a joined multi-turn text; needs an E0 support agent version + env adapter (seed ticket/order) before official E3a can be judged.",
+      "cancelled": true
+    }
+  ],
+  "conclusion": "API server + worker path confirmed live (experiment created DRAFT→READY, variant, run queued→RUNNING→case completed). But official E3a requires a proper E0 support agent (query_customer/create_ticket) and dataset→interactive env adapter; old CSA and simple import are not sufficient."
+}
