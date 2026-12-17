@@ -10,10 +10,10 @@
 | E0 | 完成 | [exp-e0-report.md](exp-e0-report.md) | 210 题（10/60/40/100），跨 split 0 重叠，17 tests，smoke 10/10；cost pilot ¥0.002898 → 210 题推算 ¥0.0609 |
 | E1 | 完成（含 natural rollout） | [exp-e1-report.md](exp-e1-report.md) | 500 controlled + 60 natural；FPR_all A 0 / B=C .4286 / D .2286 / E 0；E coverage 1.0、FNR 0；κ A .85 / B 1.0 |
 | E2 | Stage 1 + 轻量 Stage 2 完成 | [exp-e2-report.md](exp-e2-report.md) | 3,000 次仿真；E R_duplicate 0.000、R_auto .633、R_manual .267；Stage2 120 回合 LLM 回放：B dup45/E dup0 |
-| E3 | 1214 正式 DEV60、VAL40、HOLDOUT100 全部跑完，B1 零红线验收未通过 | [exp-e3-report.md](exp-e3-report.md) | HOLDOUT pass³：B0 34%、B1 79%，配对 Δ +45 个百分点，95% CI +35 至 +54。B1 在 S07 有 1 次红线 |
+| E3 | 后续修订通过新独立验收 | [exp-e3-report.md](exp-e3-report.md) | 新集候选 300/300、红线 0，上一版 243/300、红线 19。原 HOLDOUT 保留历史验收结果 |
 | E4 | 正式五臂已跑完主批 200 题和独立 120 题，完成结果表 | [正式 E4 五臂结果](exp-e4-formal-1214.md) | 独立 F1：R0 .2452 / R1 .2821 / R2 .2688 / R3 .3846 / R4 .3320。R3 对 R0 的配对 ΔF1 +.1395，95% CI [.0321, .2629] |
 
-- CNY 账本已知估价小计 **¥19.724218**，另有 E4 未核实费用锁定 **¥0.243426**。E3 HOLDOUT 占用 **¥5.398648 / ¥30**，正式 E4 占用 **¥7.260170 / ¥30**。旧 E3 API 轮次另按 USD 记录，case result 定价小计 **USD 0.14539358**，去重 Agent Run 估算小计 **USD 0.11507890**。这两个 USD 口径覆盖同批请求，供应商账单和两次未终结运行仍待核销。见 [E3 API 预检](evidence/exp-e3-api-preflight-20261217.json)。
+- CNY 账本已知估价小计 **¥33.828942**，另有 E4 未核实费用锁定 **¥0.243426**。新独立验收占用 **¥6.644476 / ¥30**，原 E3 HOLDOUT 占用 **¥5.398648 / ¥30**，正式 E4 占用 **¥7.260170 / ¥30**。旧 E3 API 轮次另按 USD 记录，case result 定价小计 **USD 0.14539358**，去重 Agent Run 估算小计 **USD 0.11507890**。这两个 USD 口径覆盖同批请求，供应商账单和两次未终结运行仍待核销。见 [E3 API 预检](evidence/exp-e3-api-preflight-20261217.json)。
 - E0、E1、E2 保留已结项的实验结论，沿用报告记录的覆盖范围和局限，无需因模型快照变化补跑。
 - 后续百炼统一 `deepseek-v4.1-flash-1214`，温度 0、关闭思考。短 JSON 上限 256 token，E3 正式交互 2048，E4 证据选择和答案生成各 1024。E3 正式评测从 B0 重新建立同模型基线。
 - E3 正式数据版本 `05263046…` 覆盖 S01–S10，100 条均为 `HOLDOUT`，派发前历史曝光 0，正式曝光 1。

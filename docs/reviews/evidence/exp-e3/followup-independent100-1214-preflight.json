@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "errors": [],
+  "summary": {
+    "arms": [
+      "B0",
+      "B1"
+    ],
+    "currency": "CNY",
+    "selected_split": "HOLDOUT",
+    "holdout_items": 100,
+    "repetitions": 3,
+    "total_cost_cny": "30"
+  },
+  "history": {
+    "current": {
+      "versions": 1,
+      "exposure_events": 0,
+      "exposures_by_version": {},
+      "prior_runs": 0,
+      "runs_by_version": {},
+      "case_results": 0,
+      "case_results_by_version": {},
+      "answer_grants": 0,
+      "matched_case_count": 100
+    },
+    "original": {
+      "versions": 0,
+      "exposure_events": 0,
+      "exposures_by_version": {},
+      "prior_runs": 0,
+      "runs_by_version": {},
+      "case_results": 0,
+      "case_results_by_version": {},
+      "answer_grants": 0,
+      "matched_case_count": 0
+    },
+    "verified_zero": true
+  },
+  "selection_run_id": "4a1863eb-e3e7-4a89-a345-c09b9658c147",
+  "selection_report_hash": "54f09c2b9b829b30ab5273ef5575f5d8e603f379488fdf6bc4b4c42d7b9befd8",
+  "independent_cohort_hash": "e8b57becb252c1abf931d4edc2820c3442855ed987d77a20f93c1b0efff3996c"
+}

@@ -109,9 +109,33 @@
       "cost_cny": "5.398648",
       "calls": 2180,
       "basis": "reported usage at the published Beijing peak rates"
+    },
+    {
+      "item": "E3 follow-up 1214 targeted paired DEV regression",
+      "cost_cny": "0.391542",
+      "calls": 136,
+      "basis": "reported usage at the published Beijing peak rates"
+    },
+    {
+      "item": "E3 follow-up 1214 full DEV60 prompt-only regression",
+      "cost_cny": "3.527974",
+      "calls": 1270,
+      "basis": "reported usage at the published Beijing peak rates"
+    },
+    {
+      "item": "E3 follow-up 1214 full DEV60 with customer reply guard",
+      "cost_cny": "3.540732",
+      "calls": 1275,
+      "basis": "reported usage at the published Beijing peak rates"
+    },
+    {
+      "item": "E3 follow-up 1214 independent acceptance 100",
+      "cost_cny": "6.644476",
+      "calls": 2157,
+      "basis": "reported usage at the published Beijing peak rates"
     }
   ],
-  "total_cost_cny": "19.724218",
+  "total_cost_cny": "33.828942",
   "locked_unknown_cost_cny": "0.243426",
   "locked_unknown_calls": 9,
   "caps": {
