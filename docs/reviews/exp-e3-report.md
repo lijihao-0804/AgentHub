@@ -2,6 +2,7 @@
 
 - 日期：2026-12-17
 - 分支：`exp/e3-support-optimization`（基于 `exp/e2-fault-recovery`）
+- 实现 commit：`cb2e9ee`（support-optimization scaffold）
 - 证据：`docs/reviews/evidence/exp-e3/`（`experiment_manifest.json`、`e3_status.json`）
 
 ## 状态
