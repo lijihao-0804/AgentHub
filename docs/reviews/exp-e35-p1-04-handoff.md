@@ -45,7 +45,7 @@
 - 数据：8 template family × 15 = 120；60 dev / 60 independent；隔离审计 4 个 overlap 全 0；多轮 120/120。
 - 运行：dev60×2 + independent60×2 = **240 trials**，1,050 calls，prompt 1,479,105 / completion 58,018，**¥3.422354**。
   - dev run `c1ea24de-5885-48ef-8bde-e95f9deecada`；independent run `3d7060cd-d851-4295-8b65-8103eedb629b`。
-  - 最终 pilot-03 `6621f6c5-005a-4b31-af66-b7b93d09765c`（10 题，44 calls，62,287/2,303，¥0.142998，推算 full ¥1.715976）。
+  - 最终 pilot-03 `6621f6c5-005a-4b31-af66-b7b93d09765c`（10 题，44 calls，62,287/2,303，¥0.142998，按正式配置 240 trials 推算 ¥3.431952）。
   - 早先 pilot-01 FAILED（fixture FK）¥0.121426；pilot-02 SUCCEEDED 但 pre-polish 数据被取代 ¥0.121962。
 - Oracle V3：dev 83/120 (.6917)，independent 80/120 (.6667)，overall 163/240 (.6792)；
   T1 .7667 / T2 .4333 / T3 1.0 / T4 .8 / T5 .5333 / T6 .4 / T7 .8 / T8 .7。
@@ -112,7 +112,7 @@
 - [ ] `git show 132006c` 的 build sha 与 `p1_04_run_meta.json` 的 `build_sha` 一致；HEAD 是文档提交。
 - [ ] dataset sha `7e498…` = manifest sha；120/60+60/8×15；isolation audit 全 0；validate 单元测试过。
 - [ ] detail 240 行（dev 120 + ind 120），每条 oracle_v3_label/reason_codes/dimensions 存在；summary 所有数字可从 detail 重算。
-- [ ] `p1_04_cost_pilot.json`：pilot-03 10 题 ¥0.142998，推算 full ¥1.715976 ≤ ¥15；`failed_first_attempt`、
+- [ ] `p1_04_cost_pilot.json` 保留 120 次的原始估算字段。按正式配置 240 次重算为 ¥3.431952（≤ ¥13）；`failed_first_attempt`、
       `superseded_attempt` 费用都在 ledger。
 - [ ] ledger `wave2_p1_04`：3.808740 与 `p1_04_summary` cost + 3 pilots 一致；剩余 25.191260。
 - [ ] `pytest` + `ruff check` 全过（见 `docs/reviews/exp-e35-challenge-report.md` §5 命令/测试文件）。

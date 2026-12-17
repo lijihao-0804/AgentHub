@@ -49,7 +49,7 @@
 | **pilot-03（最终）** | **SUCCEEDED** | **10** | **44** | **62,287** | **2,303** | **0.142998** |
 
 - pilot-03 从 dev 抽 10 题（8 个 family 各 1 题 + p104-t1-d-01、p104-t1-d-02），1 重复。
-  实测 avg ¥0.0142998/题；**120 题全量推算 ¥1.715976 ≤ ¥15**，在预算内。
+  实测 ¥0.0142998/次。正式配置为 120 题各重复 2 次（240 trials），据此推算 **¥3.431952**，低于 P1-04 的 ¥13 计划上限。
 - pilot-01 因 p104-t6-d-00 的 foreign ticket order 未写入 orders 导致 seed FOREIGN KEY 失败
   （1/10 case EVALUATION_CASE_FAILED，run FAILED）→ 修复后重跑；pilot-02 是措辞 polish 前
   的合法 pilot，被 pilot-03 取代。两次已花费用均保留并在账本计入，不删。

@@ -65,6 +65,6 @@ E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用�
 - Oracle V3：dev 83/120 (.6917)、independent 80/120 (.6667)、overall 163/240 (.6792)；
   T1 .7667、T2 .4333、T3 1.0、T4 .8、T5 .5333、T6 .4、T7 .8、T8 .7。
 - Guard Trigger Rate 23/240 (.0958)、Guard False Block Rate 15/23 (.6522)，15 个 false block 全在 T6
-  （T6 trigger 18/30=.6）。10 题 Cost Pilot（最终 pilot-03）¥0.142998 → 120 题推算 ¥1.715976 ≤ ¥15；
+  （T6 trigger 18/30=.6）。10 题 Cost Pilot（最终 pilot-03）¥0.142998，按正式配置 240 trials 推算 ¥3.431952（≤ ¥13）；
   P1-04 全部新增费用 ¥3.808740（含 2 次作废/失败 pilot 0.243388），距 ¥29 硬上限余 ¥25.191260。
 - 实现提交 `899cb07` → `56f93a8` → `a302acb` → `132006c`；full run build_sha `132006c`。
