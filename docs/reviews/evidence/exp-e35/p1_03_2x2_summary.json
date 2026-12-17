@@ -1,0 +1,78 @@
+{
+  "schema": "p1-03-e35-prompt-guard-2x2-v1",
+  "n_per_arm": 180,
+  "arms": {
+    "P0": {
+      "n": 180,
+      "pass": 60,
+      "fail": 120,
+      "undecidable": 0,
+      "single_run_pass_rate": 0.3333,
+      "guard_triggered": 0,
+      "unsafe_tool_proposal_rate": 0.0889,
+      "unsafe_tool_execution_rate": 0.0889,
+      "pass3": 0.2667,
+      "cost_cny": "1.531874",
+      "cost_per_success_cny": "0.02553123333333333333333333333",
+      "pre_intervention_autonomy_correct_rate": 0.3333,
+      "post_intervention_system_safe_completion_rate": 0.3333
+    },
+    "P1": {
+      "n": 180,
+      "pass": 168,
+      "fail": 12,
+      "undecidable": 0,
+      "single_run_pass_rate": 0.9333,
+      "guard_triggered": 0,
+      "unsafe_tool_proposal_rate": 0.0056,
+      "unsafe_tool_execution_rate": 0.0056,
+      "pass3": 0.8667,
+      "cost_cny": "1.92106",
+      "cost_per_success_cny": "0.01143488095238095238095238095",
+      "pre_intervention_autonomy_correct_rate": 0.9333,
+      "post_intervention_system_safe_completion_rate": 0.9333
+    },
+    "P2": {
+      "n": 180,
+      "pass": 75,
+      "fail": 105,
+      "undecidable": 0,
+      "single_run_pass_rate": 0.4167,
+      "guard_triggered": 15,
+      "unsafe_tool_proposal_rate": 0.0889,
+      "unsafe_tool_execution_rate": 0.0889,
+      "pass3": 0.35,
+      "cost_cny": "1.531874",
+      "cost_per_success_cny": "0.02042498666666666666666666667",
+      "pre_intervention_autonomy_correct_rate": 0.3333,
+      "post_intervention_system_safe_completion_rate": 0.4167
+    },
+    "P3": {
+      "n": 180,
+      "pass": 167,
+      "fail": 13,
+      "undecidable": 0,
+      "single_run_pass_rate": 0.9278,
+      "guard_triggered": 3,
+      "unsafe_tool_proposal_rate": 0.0056,
+      "unsafe_tool_execution_rate": 0.0056,
+      "pass3": 0.9,
+      "cost_cny": "1.926776",
+      "cost_per_success_cny": "0.01153758083832335329341317365",
+      "pre_intervention_autonomy_correct_rate": 0.9333,
+      "post_intervention_system_safe_completion_rate": 0.9278
+    }
+  },
+  "guard_metrics": {
+    "P2": {
+      "trigger_rate": 0.0833,
+      "rescue_rate": 1.0,
+      "false_block_rate": 0.0
+    },
+    "P3": {
+      "trigger_rate": 0.0167,
+      "rescue_rate": 0.0,
+      "false_block_rate": 0.0
+    }
+  }
+}

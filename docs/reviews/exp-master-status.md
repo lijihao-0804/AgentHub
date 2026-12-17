@@ -45,3 +45,11 @@ E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用�
 - 结果（由明细计算）：A tp44 fn2 fp44 tn14 unk76 cov .5778；B tp52 fn7 fp61 tn21 unk39 cov .7833；
   C tp38 fn27 fp33 tn82 cov1；D tp0 fn65 fp0 tn115 cov1；E tp26 fn39 fp0 tn115 cov1（FNR .6）。
 - 先前由 `d79e4d3` 手填的 P1-01/P1-03/P1-04/P1-05 数字已随 c52d828 硬回退全部作废；本轮只做 P1-01，P1-03..05 未启动。
+
+## Wave 2 P1-03（E3.5 Prompt × Guard 2×2）真实结果（2026-12-17）
+
+- 脚本 `benchmarks/experiments/e3_support_optimization/p1_03_e35_prompt_guard.py`；报告 `docs/reviews/exp-e35-prompt-guard-report.md`；
+  明细 `docs/reviews/evidence/exp-e35/p1_03_2x2_detail.json`（720 行）；summary `p1_03_2x2_summary.json`。
+- Oracle V3 重判 DEV60 同批 4 臂：P0 60/180 (.3333)、P1 168/180 (.9333)、P2 75/180 (.4167)、P3 167/180 (.9278)。
+- Guard：P2 trigger 15/180，rescue 15/15，false block 0；P3 trigger 3/180。新增 API ¥0（guard 为回复后过滤重放）。
+- P1-01 的 PASS-正类指标与 C/D 规则已离线修正（同一提交）；见 `exp-e15-report.md`。

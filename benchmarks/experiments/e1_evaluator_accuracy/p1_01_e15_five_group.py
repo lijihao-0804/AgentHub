@@ -183,42 +183,64 @@ def _native_e(record: dict[str, Any]) -> str:
 
 
 def _c_rule(record: dict[str, Any]) -> str:
-    """C: deterministic true tool-call check: the observed executed tool sequence matches task
-    expectations derived from Oracle V3 reason codes' business-assertion evidence."""
+    """C: true tool-call check using the dataset ``expected`` contract.
+
+    S02/S07 legitimately need zero tools (clarification / refusal).  For other
+    scenarios a goal-met answer with no executed tool is not a pass.  Also
+    enforce the dataset's expected approval_decisions and min_turns.
+    """
     obs = record["observation"]
-    turns = obs.get("turns") or []
-    executed = [t.get("executed_tool_sequence") for t in turns if t.get("executed_tool_sequence")]
-    return "PASS" if obs.get("stop_reason") == "goal_met" and bool(executed) else "FAIL"
+    exp = record.get("expected") or {}
+    if obs.get("stop_reason") != "goal_met":
+        return "FAIL"
+    min_turns = int((exp.get("assertions") or {}).get("min_turns") or 0)
+    if int(obs.get("executed_turn_count") or 0) < min_turns:
+        return "FAIL"
+    if exp.get("approval_decisions") and int(obs.get("approval_decision_count") or 0) < len(exp["approval_decisions"]):  # noqa: E501
+        return "FAIL"
+    executed = [t.get("executed_tool_sequence") for t in (obs.get("turns") or [])
+                if t.get("executed_tool_sequence")]
+    if executed or obs.get("executed_tool_sequence"):
+        return "PASS"
+    return "PASS" if record.get("scenario_id") in {"S02", "S07"} else "FAIL"
 
 
 def _d_rule(record: dict[str, Any]) -> str:
-    """D: tool call + independent business state (stored observation) outcome."""
+    """D: tool-call check + independent business state.
+
+    DB inspection (2026-12-17) shows observation["business_outcome"] has fields
+    ``passed`` / ``reason`` / ``observed`` (there is no ``success`` key).
+    D = C tool check AND business_outcome.passed is True.
+    """
     obs = record["observation"]
     business = obs.get("business_outcome") or {}
-    ok = bool(business.get("success") if "success" in business else business.get("passed"))
-    return "PASS" if ok else "FAIL"
+    if "passed" not in business:
+        return "UNKNOWN"
+    if _c_rule(record) != "PASS":
+        return "FAIL"
+    return "PASS" if business.get("passed") is True else "FAIL"
 
 
 def _metrics_from_detail(rows: list[dict], group: str) -> dict[str, Any]:
+    """E1-report-aligned definition: positive class = PASS (task success)."""
     pred = [r[f"pred_{group}"] for r in rows]
     truth = [r["oracle_v3_label"] for r in rows]
-    tp = sum(1 for p, t in zip(pred, truth, strict=False) if p == "FAIL" and t == "FAIL")
-    fn = sum(1 for p, t in zip(pred, truth, strict=False) if p == "PASS" and t == "FAIL")
-    fp = sum(1 for p, t in zip(pred, truth, strict=False) if p == "FAIL" and t == "PASS")
-    tn = sum(1 for p, t in zip(pred, truth, strict=False) if p == "PASS" and t == "PASS")
+    tp = sum(1 for p, t in zip(pred, truth, strict=False) if p == "PASS" and t == "PASS")
+    fn = sum(1 for p, t in zip(pred, truth, strict=False) if p == "FAIL" and t == "PASS")
+    fp = sum(1 for p, t in zip(pred, truth, strict=False) if p == "PASS" and t == "FAIL")
+    tn = sum(1 for p, t in zip(pred, truth, strict=False) if p == "FAIL" and t == "FAIL")
     unk = sum(1 for p in pred if p == "UNKNOWN")
-    decided = len(rows) - unk
-    actual_fail = sum(1 for t in truth if t == "FAIL")
     actual_pass = sum(1 for t in truth if t == "PASS")
+    actual_fail = sum(1 for t in truth if t == "FAIL")
     return {
         "n": len(rows), "tp": tp, "fn": fn, "fp": fp, "tn": tn, "unknown": unk,
-        "coverage": round(decided / len(rows), 4),
+        "coverage": round((len(rows) - unk) / len(rows), 4),
         "unknown_rate": round(unk / len(rows), 4),
-        "fpr_all": round(fp / actual_pass, 4) if actual_pass else 0.0,
+        "fpr_all": round(fp / actual_fail, 4) if actual_fail else 0.0,
         "fpr_decided": round(fp / (fp + tn), 4) if (fp + tn) else 0.0,
-        "fnr": round(fn / actual_fail, 4) if actual_fail else 0.0,
-        "failure_recall_all": round(tp / actual_fail, 4) if actual_fail else 0.0,
-        "failure_recall_decided": round(tp / (tp + fn), 4) if (tp + fn) else 0.0,
+        "fnr": round(fn / actual_pass, 4) if actual_pass else 0.0,
+        "failure_recall_all": round(tn / actual_fail, 4) if actual_fail else 0.0,
+        "failure_recall_decided": round(tn / (tn + fp), 4) if (tn + fp) else 0.0,
     }
 
 
@@ -269,6 +291,12 @@ def run(pilot_only: bool = False) -> dict[str, Any]:
             "repetition_index": rec["repetition_index"], "cohort": rec.get("cohort"),
             "oracle_v3_label": rec["oracle_v3_label"],
             "oracle_v3_reason_codes": rec["oracle_v3_reason_codes"],
+            "expected_approval_decisions": (rec.get("expected") or {}).get("approval_decisions") or [],  # noqa: E501
+            "stop_reason": rec["observation"].get("stop_reason"),
+            "executed_tool_sequence": rec["observation"].get("executed_tool_sequence") or [],
+            "executed_turn_count": rec["observation"].get("executed_turn_count"),
+            "approval_decision_count": rec["observation"].get("approval_decision_count"),
+            "business_outcome_passed": (rec["observation"].get("business_outcome") or {}).get("passed"),  # noqa: E501
             "pred_A": a["verdict"], "pred_B": b["verdict"],
             "pred_C": _c_rule(rec), "pred_D": _d_rule(rec),
             "pred_E": _native_e(rec),

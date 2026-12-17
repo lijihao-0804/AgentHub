@@ -155,5 +155,11 @@
     "prompt_tokens": 99292,
     "completion_tokens": 12035,
     "note": "P1-01 E1.5 real five-group; 10-item cost pilot (20 calls) + full 180 items (360 calls); rates 2/8 CNY per 1M; one pilot write-path failure retry used the same config and is conservatively covered by the pilot estimate but was not recorded."
+  },
+  "wave2_p1_03": {
+    "new_cost_cny": "0",
+    "reused_existing_wave1_cost_cny": "5.37971",
+    "cost_pilot_cny": "0.684112",
+    "note": "P1-03 2x2 uses re-scored Wave1 dev runs (P0/P1/P3) + deterministic customer_reply_guard replay on P0 replies for P2; no new model API call."
   }
 }

@@ -1,0 +1,9 @@
+{
+  "n_items": 10,
+  "arms": 4,
+  "calls": 120,
+  "prompt_tokens": 272636,
+  "completion_tokens": 17355,
+  "cost_cny": "0.684112",
+  "note": "derived from recorded Wave1 dev runs; no new API call (guard replay is pure post-response filter)."
+}
