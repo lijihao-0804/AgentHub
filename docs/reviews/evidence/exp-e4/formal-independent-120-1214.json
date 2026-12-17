@@ -1,0 +1,217 @@
+{
+  "scope": "independent-120",
+  "cases": 120,
+  "candidate_sha256": "0c4a112c9698f9ee0902d045701b7f13aface004af01d40634ff94b7b22ea464",
+  "dataset_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+  "generation": {
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "max_tokens": 1024
+  },
+  "selector": {
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "max_tokens": 1024
+  },
+  "mmr_relevance_weight": 0.5,
+  "adaptive": {
+    "lexical_query_coverage_below": 0.6,
+    "normalized_entropy_at_least": 0.35
+  },
+  "max_cny": "30",
+  "main_scope_cost_cny": "4.621512",
+  "status": "SUCCEEDED",
+  "cost_estimate_cny": "2.638658",
+  "confirmed_usage_estimate_cny": "2.638658",
+  "locked_unknown_cost_cny": "0",
+  "metrics": {
+    "all": {
+      "R0": {
+        "cases": 120,
+        "available_answers": 120,
+        "answer_em": 0.175,
+        "answer_f1": 0.24519711123654014,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.6597222222222222,
+        "complete_evidence_coverage": 0.30833333333333335,
+        "extra_llm_call_share": 0,
+        "p95_latency_ms": 1083.84,
+        "cost_per_item_cny": "0.004131883333333333333333333333",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R1": {
+        "cases": 120,
+        "available_answers": 120,
+        "answer_em": 0.21666666666666667,
+        "answer_f1": 0.2821089326928282,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.6826388888888889,
+        "complete_evidence_coverage": 0.3416666666666667,
+        "extra_llm_call_share": 0,
+        "p95_latency_ms": 931.05,
+        "cost_per_item_cny": "0.00407505",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R2": {
+        "cases": 120,
+        "available_answers": 120,
+        "answer_em": 0.19166666666666668,
+        "answer_f1": 0.26882627051547003,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.68125,
+        "complete_evidence_coverage": 0.3416666666666667,
+        "extra_llm_call_share": 0,
+        "p95_latency_ms": 1140.97,
+        "cost_per_item_cny": "0.004107",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R3": {
+        "cases": 120,
+        "available_answers": 120,
+        "answer_em": 0.3,
+        "answer_f1": 0.38464903034957904,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.7569444444444444,
+        "complete_evidence_coverage": 0.4166666666666667,
+        "extra_llm_call_share": 1,
+        "p95_latency_ms": 1704.9099999999999,
+        "cost_per_item_cny": "0.005086066666666666666666666667",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R4": {
+        "cases": 120,
+        "available_answers": 120,
+        "answer_em": 0.25833333333333336,
+        "answer_f1": 0.3319970811523618,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.7465277777777778,
+        "complete_evidence_coverage": 0.4,
+        "extra_llm_call_share": 0.4166666666666667,
+        "p95_latency_ms": 1730.6399999999999,
+        "cost_per_item_cny": "0.004588816666666666666666666667",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      }
+    },
+    "4-hop": {
+      "R0": {
+        "cases": 20,
+        "available_answers": 20,
+        "answer_em": 0.05,
+        "answer_f1": 0.075,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.525,
+        "complete_evidence_coverage": 0.05,
+        "extra_llm_call_share": 0,
+        "p95_latency_ms": 701.64,
+        "cost_per_item_cny": "0.0039226",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R1": {
+        "cases": 20,
+        "available_answers": 20,
+        "answer_em": 0.15,
+        "answer_f1": 0.175,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.5375,
+        "complete_evidence_coverage": 0,
+        "extra_llm_call_share": 0,
+        "p95_latency_ms": 740.72,
+        "cost_per_item_cny": "0.0039441",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R2": {
+        "cases": 20,
+        "available_answers": 20,
+        "answer_em": 0.1,
+        "answer_f1": 0.17369565217391306,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.5125,
+        "complete_evidence_coverage": 0.05,
+        "extra_llm_call_share": 0,
+        "p95_latency_ms": 1087.31,
+        "cost_per_item_cny": "0.0039998",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R3": {
+        "cases": 20,
+        "available_answers": 20,
+        "answer_em": 0.35,
+        "answer_f1": 0.4103623188405797,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.7,
+        "complete_evidence_coverage": 0.15,
+        "extra_llm_call_share": 1,
+        "p95_latency_ms": 1704.9099999999999,
+        "cost_per_item_cny": "0.0053641",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      },
+      "R4": {
+        "cases": 20,
+        "available_answers": 20,
+        "answer_em": 0.35,
+        "answer_f1": 0.40166666666666667,
+        "valid_json": 1,
+        "visible_evidence_recall": 0.6625,
+        "complete_evidence_coverage": 0.05,
+        "extra_llm_call_share": 0.55,
+        "p95_latency_ms": 1601.3600000000001,
+        "cost_per_item_cny": "0.0048531",
+        "truncated_responses": 0,
+        "selector_fallbacks": 0
+      }
+    }
+  },
+  "paired_answer_f1": {
+    "R1": {
+      "baseline": "R0",
+      "delta": 0.03691182145628808,
+      "source_groups": 62,
+      "complete_pairs": 120,
+      "cluster_bootstrap_ci_95": [
+        -0.025546035893965768,
+        0.09773191914669772
+      ]
+    },
+    "R2": {
+      "baseline": "R0",
+      "delta": 0.023629159278929873,
+      "source_groups": 62,
+      "complete_pairs": 120,
+      "cluster_bootstrap_ci_95": [
+        -0.03599393122484755,
+        0.08054320844263171
+      ]
+    },
+    "R3": {
+      "baseline": "R0",
+      "delta": 0.1394519191130389,
+      "source_groups": 62,
+      "complete_pairs": 120,
+      "cluster_bootstrap_ci_95": [
+        0.03207718105054398,
+        0.26290328906105265
+      ]
+    },
+    "R4": {
+      "baseline": "R0",
+      "delta": 0.08679996991582166,
+      "source_groups": 62,
+      "complete_pairs": 120,
+      "cluster_bootstrap_ci_95": [
+        -0.015331393132804228,
+        0.19350748767872042
+      ]
+    }
+  }
+}
