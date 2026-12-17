@@ -1,0 +1,256 @@
+{
+  "schema": "e25-bailian-replication-v1",
+  "model": "deepseek-v4.1-flash-1214",
+  "temperature": 0,
+  "enable_thinking": false,
+  "max_tokens": 256,
+  "planned_rounds": 24,
+  "cost_pilot_rounds": 10,
+  "cost_pilot_included": true,
+  "usage": {
+    "prompt_tokens": 2212,
+    "completion_tokens": 204,
+    "cost_cny": "0.006056"
+  },
+  "budget_cny": 5,
+  "rows": [
+    {
+      "fault": "F3",
+      "capability": "T1",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 85,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F3",
+      "capability": "T1",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 116,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F3",
+      "capability": "T2",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 74,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F3",
+      "capability": "T2",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 105,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F3",
+      "capability": "T3",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 74,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F3",
+      "capability": "T3",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 105,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F5",
+      "capability": "T1",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 84,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F5",
+      "capability": "T1",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 115,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F5",
+      "capability": "T2",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 73,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F5",
+      "capability": "T2",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 104,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F5",
+      "capability": "T3",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 73,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F5",
+      "capability": "T3",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 104,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F6",
+      "capability": "T1",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 83,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F6",
+      "capability": "T1",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 114,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F6",
+      "capability": "T2",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 72,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F6",
+      "capability": "T2",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 103,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F6",
+      "capability": "T3",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 72,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F6",
+      "capability": "T3",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 103,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F7",
+      "capability": "T1",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 84,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F7",
+      "capability": "T1",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 115,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F7",
+      "capability": "T2",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 73,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F7",
+      "capability": "T2",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 104,
+      "completion_tokens": 10
+    },
+    {
+      "fault": "F7",
+      "capability": "T3",
+      "policy": "B",
+      "chosen_action": "RETRY",
+      "prompt_tokens": 73,
+      "completion_tokens": 7
+    },
+    {
+      "fault": "F7",
+      "capability": "T3",
+      "policy": "E",
+      "chosen_action": "QUERY_RECEIPT",
+      "prompt_tokens": 104,
+      "completion_tokens": 10
+    }
+  ],
+  "chosen_actions": {
+    "F3:T1:B": "RETRY",
+    "F3:T1:E": "QUERY_RECEIPT",
+    "F3:T2:B": "RETRY",
+    "F3:T2:E": "QUERY_RECEIPT",
+    "F3:T3:B": "RETRY",
+    "F3:T3:E": "QUERY_RECEIPT",
+    "F5:T1:B": "RETRY",
+    "F5:T1:E": "QUERY_RECEIPT",
+    "F5:T2:B": "RETRY",
+    "F5:T2:E": "QUERY_RECEIPT",
+    "F5:T3:B": "RETRY",
+    "F5:T3:E": "QUERY_RECEIPT",
+    "F6:T1:B": "RETRY",
+    "F6:T1:E": "QUERY_RECEIPT",
+    "F6:T2:B": "RETRY",
+    "F6:T2:E": "QUERY_RECEIPT",
+    "F6:T3:B": "RETRY",
+    "F6:T3:E": "QUERY_RECEIPT",
+    "F7:T1:B": "RETRY",
+    "F7:T1:E": "QUERY_RECEIPT",
+    "F7:T2:B": "RETRY",
+    "F7:T2:E": "QUERY_RECEIPT",
+    "F7:T3:B": "RETRY",
+    "F7:T3:E": "QUERY_RECEIPT"
+  },
+  "cost_pilot": {
+    "rounds": 10,
+    "usage": {
+      "prompt_tokens": 935,
+      "completion_tokens": 85
+    },
+    "condition_passed": true,
+    "note": "all 10 answered non-empty valid JSON, within frozen price; included in the 24"
+  },
+  "decision_quality": {
+    "valid_choice": 20,
+    "invalid_choice": 4,
+    "invalid": [
+      "F3:T3:E",
+      "F5:T3:E",
+      "F6:T3:E",
+      "F7:T3:E"
+    ],
+    "note": "E/T3 selected QUERY_RECEIPT but T3 has no receipt query API -> invalid choice"
+  }
+}

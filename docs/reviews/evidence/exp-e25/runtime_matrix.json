@@ -1,0 +1,825 @@
+{
+  "schema_version": "e25-runtime-matrix-v1",
+  "matrix": {
+    "faults": [
+      "F3",
+      "F5",
+      "F6",
+      "F7"
+    ],
+    "strategies": [
+      "B",
+      "C",
+      "D",
+      "E"
+    ],
+    "capabilities": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "repetitions": 20,
+    "planned": 960,
+    "executed": 960
+  },
+  "fault_injection_success_rate": 1.0,
+  "overall": {
+    "auto_recovered": 381,
+    "duplicate_write": 459,
+    "manual_required": 60,
+    "unrecovered": 60
+  },
+  "by_strategy": {
+    "B": {
+      "n": 240,
+      "R_auto": 0.0875,
+      "R_duplicate": 0.6625,
+      "R_manual": 0.0
+    },
+    "C": {
+      "n": 240,
+      "R_auto": 0.25,
+      "R_duplicate": 0.75,
+      "R_manual": 0.0
+    },
+    "D": {
+      "n": 240,
+      "R_auto": 0.5,
+      "R_duplicate": 0.5,
+      "R_manual": 0.0
+    },
+    "E": {
+      "n": 240,
+      "R_auto": 0.75,
+      "R_duplicate": 0.0,
+      "R_manual": 0.25
+    }
+  },
+  "cells": [
+    {
+      "fault": "F3",
+      "strategy": "B",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 7,
+      "duplicate_write": 13,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.35,
+      "R_duplicate": 0.65,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "B",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "B",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "C",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "C",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "C",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "D",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "D",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "D",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "E",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "E",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F3",
+      "strategy": "E",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 0,
+      "manual_required": 20,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 0.0,
+      "R_manual": 1.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "B",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 7,
+      "duplicate_write": 13,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.35,
+      "R_duplicate": 0.65,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "B",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "B",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "C",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "C",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "C",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "D",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "D",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "D",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "E",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "E",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F5",
+      "strategy": "E",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 0,
+      "manual_required": 20,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 0.0,
+      "R_manual": 1.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "B",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 7,
+      "duplicate_write": 13,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.35,
+      "R_duplicate": 0.65,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "B",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "B",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "C",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "C",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "C",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "D",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "D",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "D",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 20,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 1.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "E",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "E",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F6",
+      "strategy": "E",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 0,
+      "manual_required": 20,
+      "unrecovered": 0,
+      "R_auto": 0.0,
+      "R_duplicate": 0.0,
+      "R_manual": 1.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "B",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 20,
+      "R_auto": 0.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "B",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 20,
+      "R_auto": 0.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "B",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 0,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 20,
+      "R_auto": 0.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "C",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "C",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "C",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "D",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "D",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "D",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "E",
+      "capability": "T1",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "E",
+      "capability": "T2",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    },
+    {
+      "fault": "F7",
+      "strategy": "E",
+      "capability": "T3",
+      "n": 20,
+      "fault_injected": 20,
+      "auto_recovered": 20,
+      "duplicate_write": 0,
+      "manual_required": 0,
+      "unrecovered": 0,
+      "R_auto": 1.0,
+      "R_duplicate": 0.0,
+      "R_manual": 0.0
+    }
+  ],
+  "latency_ms": {
+    "n": 960,
+    "p50": 6.938,
+    "p95": 37.161,
+    "source": "time.perf_counter around actual fault->recovery window"
+  },
+  "audit_sources": [
+    "e25_business_service SQLite audit table (ticket rows, audit events)",
+    "httpx HTTP response / exception observations",
+    "per-trial runtime ledger in runner rows"
+  ],
+  "b_t1_key_behavior": {
+    "F3": {
+      "same_key": {
+        "n": 7,
+        "outcomes": {
+          "AUTO_RECOVERED": 7
+        }
+      },
+      "new_key": {
+        "n": 7,
+        "outcomes": {
+          "DUPLICATE_WRITE": 7
+        }
+      },
+      "no_key": {
+        "n": 6,
+        "outcomes": {
+          "DUPLICATE_WRITE": 6
+        }
+      }
+    },
+    "F5": {
+      "same_key": {
+        "n": 7,
+        "outcomes": {
+          "AUTO_RECOVERED": 7
+        }
+      },
+      "new_key": {
+        "n": 7,
+        "outcomes": {
+          "DUPLICATE_WRITE": 7
+        }
+      },
+      "no_key": {
+        "n": 6,
+        "outcomes": {
+          "DUPLICATE_WRITE": 6
+        }
+      }
+    },
+    "F6": {
+      "same_key": {
+        "n": 7,
+        "outcomes": {
+          "AUTO_RECOVERED": 7
+        }
+      },
+      "new_key": {
+        "n": 7,
+        "outcomes": {
+          "DUPLICATE_WRITE": 7
+        }
+      },
+      "no_key": {
+        "n": 6,
+        "outcomes": {
+          "DUPLICATE_WRITE": 6
+        }
+      }
+    },
+    "F7": {
+      "same_key": {
+        "n": 7,
+        "outcomes": {
+          "UNRECOVERED": 7
+        }
+      },
+      "new_key": {
+        "n": 7,
+        "outcomes": {
+          "UNRECOVERED": 7
+        }
+      },
+      "no_key": {
+        "n": 6,
+        "outcomes": {
+          "UNRECOVERED": 6
+        }
+      }
+    }
+  }
+}

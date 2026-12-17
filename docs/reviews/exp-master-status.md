@@ -26,3 +26,11 @@ E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用�
 - 已接通两个带可用 API 的旧工作区：**NJU Research Workspace**（d474f52e…，aliyun-deepseek 同 .env key）与 **Research**（d14d783d…，deepseek 凭证，含 Customer Support Agent）；两者 probe 200，均导入 E0 DEV 60 数据集（`exp-workspace-e0-import.json`）。
 - E3 HOLDOUT 两臂各 300 回合有可用判分。B1 的 S05 为 5/30，S10 为 0/30。E1 自然轨迹与 E2 Stage 2 的运行覆盖按相应结项报告解释。
 - 证据目录：`docs/reviews/evidence/exp-e0…exp-e4/`；代码：`benchmarks/experiments/`。
+
+
+## Wave 2 · P1-02 E2.5 真实 Runtime 故障注入（2026-12-17）
+
+- 报告：`docs/reviews/exp-e25-report.md`；证据 `docs/reviews/evidence/exp-e25/runtime_matrix.json`（960 行逐项在 runtime_matrix_rows.jsonl）、`bailian_replication.json`。
+- ¥0 全量矩阵：4 故障×4 策略×3 能力×20 重复 **960 次**，故障注入成功率 1.0；总体 AUTO 381 / DUP 459 / MANUAL 60 / UNREC 60；按策略 E R_auto .750、R_dup .000、R_manual .250。延迟 p50 6.938 ms / p95 37.161 ms（真实 perf_counter）。
+- 实模复验：deepseek-v4.1-flash-1214，24 回合（10 Cost Pilot+14），2,212 prompt + 204 completion tokens，¥0.006056；B 12/12 RETRY；E T1/T2 8/8 QUERY_RECEIPT；E T3 4/4 误选 QUERY_RECEIPT（无效）→决策质量 20/24。
+- 限制（诚实）：本次是隔离 HTTP/SQLite harness（真实 HTTP 服务 + SQLite 业务库 + 故障窗口）；**未接入完整 AgentRunService/ApprovalService LangGraph 运行时图**，交接口径的全部真实 Runtime 要求尚未满足。
