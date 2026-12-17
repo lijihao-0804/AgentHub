@@ -1,0 +1,10 @@
+{
+  "date": "2026-12-17",
+  "finding": "On Windows, psycopg AsyncConnection via localhost times out >20s; via 127.0.0.1 takes 0.03s. This explains ~2min delay before run_steps PREPARE in every interactive turn.",
+  "measurement": {
+    "psycopg localhost": "TimeoutError after 20.0s (with WindowsSelectorEventLoopPolicy)",
+    "psycopg 127.0.0.1": "0.03s"
+  },
+  "action": "Restarted API and 2 workers with AGENTHUB_DATABASE_URL host=127.0.0.1 plus sandbox workspace ids.",
+  "note": "Current run fd27fb23... is still running under fast workers; first 2 cases already SUCCEEDED before restart."
+}
