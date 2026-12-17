@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-17",
+  "head_commit": "8e562e2b06d16176a056cb47a30f387dd5c19fba",
+  "branch": "exp/e4-rag-e2e",
+  "tests": {
+    "total": 36,
+    "by_file": {
+      "test_e0_support_oracle.py": 17,
+      "test_e1_evaluator_accuracy.py": 5,
+      "test_e2_fault_recovery.py": 6,
+      "test_e3_support_optimization.py": 3,
+      "test_e4_rag_e2e.py": 5
+    }
+  },
+  "ruff": "clean",
+  "master_status": "docs/reviews/exp-master-status.md",
+  "budget_ledger": "docs/reviews/evidence/exp-master-budget-ledger.json"
+}
