@@ -298,5 +298,82 @@
         "reason": "DEV paired improvement and safety gates did not pass"
       }
     ]
+  },
+  "overnight_2_20261218": {
+    "scope": "second overnight experiment, 2026-12-18",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "max_tokens": 2048,
+    "total_cap_cny": "20.000000",
+    "soft_alert_cny": "16.000000",
+    "stop_new_dispatch_cny": "18.000000",
+    "task_b_cap_cny": "15.000000",
+    "dev_cap_including_initial_pilot_cny": "5.000000",
+    "independent_cap_cny": "8.000000",
+    "pricing_basis": "provider-reported prompt/completion usage at 2/8 CNY per million",
+    "non_paid_tasks": {
+      "A_model_cost_cny": "0.000000",
+      "C_model_cost_cny": "0.000000"
+    },
+    "phases": [
+      {
+        "phase": "initial_dev_pilot",
+        "status": "BLOCKED",
+        "run_id": "4bbb9b47-2df3-4ce0-a436-3b52b748da9d",
+        "build_sha": "33266cafc0b7ac5f756036e6aa48a25901a824d1",
+        "physical_calls": 62,
+        "prompt_tokens": 94996,
+        "completion_tokens": 3899,
+        "settled_usage_cost_cny": "0.221184",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "0.221184",
+        "source": "exp-e35/runtime_guard_state_summary.json"
+      },
+      {
+        "phase": "recovery_dev_pilot",
+        "status": "SUCCEEDED",
+        "run_id": "48f7c7e5-ff03-41f0-9289-38de2b5c2594",
+        "build_sha": "dd0e3e19ab1278d3f0832adb5f85e1c6672dac82",
+        "physical_calls": 81,
+        "prompt_tokens": 133512,
+        "completion_tokens": 4986,
+        "settled_usage_cost_cny": "0.306912",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "0.306912",
+        "source": "exp-e35/runtime_guard_state_summary.json"
+      },
+      {
+        "phase": "remaining_dev_50x2",
+        "status": "SUCCEEDED",
+        "run_id": "5f6c1814-1ae0-4c80-9e6b-446f1553e9dc",
+        "build_sha": "dd0e3e19ab1278d3f0832adb5f85e1c6672dac82",
+        "physical_calls": 430,
+        "prompt_tokens": 704512,
+        "completion_tokens": 26495,
+        "settled_usage_cost_cny": "1.620984",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "1.620984",
+        "source": "exp-e35/runtime_guard_state_summary.json"
+      }
+    ],
+    "totals": {
+      "physical_calls": 573,
+      "prompt_tokens": 933020,
+      "completion_tokens": 35380,
+      "settled_usage_cost_cny": "2.149080",
+      "locked_unconfirmed_cost_cny": "0.000000",
+      "occupied_cny": "2.149080"
+    },
+    "remaining_cny": "17.850920",
+    "non_dispatched": [
+      {
+        "phase": "independent",
+        "status": "NOT_RUN",
+        "reason_codes": [
+          "DEV_SAFETY_OR_EVIDENCE_GATE"
+        ]
+      }
+    ]
   }
 }
