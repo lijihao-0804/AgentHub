@@ -79,3 +79,16 @@ Support Agent v1 + pricing snapshot）并 finalize READY，创建 run。
   但正式 E3a 还需要一个 **E0 专用 support agent version（query_customer/create_ticket）**
   和 E0 数据集→interactive 环境 initial_state 的适配。详见
   `docs/reviews/evidence/exp-e3-live-api-run-attempt.json`。
+
+
+## E3a 轻量真实基线 v2（36 题，本地 API/worker 实测）
+
+- 数据：`E0 Support Oracle — DEV36 v2 (exp-e3)`（dataset `642d7b32…` / version `1659ea90…`，S01–S06 各 6 题）
+- Agent：`E0 Support Agent (exp-e3)` v1（`11f97315…` / version `1914ed12…`，工具 query_customer + create_ticket）
+- 实验/运行：experiment `33aed379…` / variant `7c281bcc…` / run **`a8843d1c-e750-4858-86dc-4ccb035ed20f`**（RUN **SUCCEEDED**，36/36 完成，repetition=1）
+- 结果（`docs/reviews/evidence/exp-e3-v2-baseline-result.json`）：
+  - **success 24/36 = 0.6667**（Jeffreys 95% CI 0.5045–0.8032；pass_hat_1 0.6667；complete_case_rate 1.0）
+  - 分场景：S01 6/6、S02 6/6、S03 **0/6**、S04 6/6、S05 **0/6**、S06 6/6
+  - 失败原因：S03/S05 都只调用 `query_customer` 没成功创建新工单（ticket_count 断言失败；S03 0 vs 期望1，S05 只有 seed 旧单1 vs 期望2）；S05 seed_open_ticket 生效
+  - 关键性能修复：Windows psycopg 走 `localhost` 连接超时 >20s、`127.0.0.1` 0.03s；将 API/worker 的 `AGENTHUB_DATABASE_URL` 改为 `127.0.0.1` 后，36 题在约 1 分钟内完成（此前单题需 ~2min/turn）
+- 说明：这是 E0 DEV36 v2 的**轻量实测基线**（单轮 S01–S06 子集，repetition=1，不是计划中的 DEV-60×3 正式 E3a）；失败集中在建单/审批场景，下一步可做 B1（工具/审批契约）或 B2（结构化状态）单变量候选。

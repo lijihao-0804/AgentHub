@@ -1,0 +1,85 @@
+{
+  "run_id": "a8843d1c-e750-4858-86dc-4ccb035ed20f",
+  "experiment_id": "33aed379-5b0a-4273-8cec-dfbb4132fd20",
+  "variant_id": "7c281bcc-c3c9-44be-8146-dc2db0def70a",
+  "dataset_version_id": "1659ea90-236d-4f8b-a4db-b1fae2508133",
+  "stats": {
+    "run_id": "a8843d1c-e750-4858-86dc-4ccb035ed20f",
+    "experiment_id": "33aed379-5b0a-4273-8cec-dfbb4132fd20",
+    "repetitions": 1,
+    "split": "DEV",
+    "purpose": "DEVELOPMENT",
+    "evidence_level": "REAL_PROVIDER",
+    "variants": {
+      "7c281bcc-c3c9-44be-8146-dc2db0def70a": {
+        "k": 1,
+        "case_count": 36,
+        "complete_case_count": 36,
+        "incomplete_case_count": 0,
+        "trial_count": 36,
+        "known_trial_count": 36,
+        "unknown_trial_count": 0,
+        "success_count": 24,
+        "success_rate": 0.6666666666666666,
+        "success_coverage_rate": 1.0,
+        "complete_case_rate": 1.0,
+        "pass_hat_k": 0.6666666666666666,
+        "pass_hat_k_all_cases": 0.6666666666666666,
+        "trial_variance": 0.0,
+        "consistency_at_k": null,
+        "literal_consistency_at_k": null,
+        "success_rate_interval": {
+          "method": "jeffreys",
+          "basis": "known_trials",
+          "lower": 0.5045435602030754,
+          "upper": 0.8031770181457019
+        },
+        "reliability_note": "pass_hat_k uses complete cases only; pass_hat_k_all_cases counts every unknown trial as a failure.  Report complete_case_rate before claiming reliability.",
+        "mde": null,
+        "pass_hat_k_interval": {
+          "method": "cluster_bootstrap",
+          "lower": 0.5,
+          "upper": 0.8055555555555556,
+          "bootstrap_count": 2000
+        },
+        "success_rate_interval_bootstrap": {
+          "method": "cluster_bootstrap",
+          "lower": 0.5,
+          "upper": 0.8055555555555556,
+          "bootstrap_count": 2000
+        },
+        "variant_id": "7c281bcc-c3c9-44be-8146-dc2db0def70a",
+        "variant_label": "B0-E0Agent"
+      }
+    }
+  },
+  "by_scenario": {
+    "S04": {
+      "total": 6,
+      "success": 6
+    },
+    "S01": {
+      "total": 6,
+      "success": 6
+    },
+    "S02": {
+      "total": 6,
+      "success": 6
+    },
+    "S03": {
+      "total": 6,
+      "success": 0
+    },
+    "S05": {
+      "total": 6,
+      "success": 0
+    },
+    "S06": {
+      "total": 6,
+      "success": 6
+    }
+  },
+  "failure_reasons": {
+    "None": 12
+  }
+}
