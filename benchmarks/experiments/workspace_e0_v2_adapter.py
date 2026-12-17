@@ -2,8 +2,9 @@
 
 Fixes from the live attempt: seed OPEN tickets via seed_open_ticket; expose the
 fixture customer_ref via simulator.private_facts __CUSTOMER_REF__ + trigger; assertions
-use expected new-ticket count (fixture has no Order model).  Uses only single-turn
-scenarios S01-S06 (36 DEV items) because ScriptedUserSimulator cannot replay E0 turns.
+use expected new-ticket count (fixture has no Order model). The import entry point
+retains its v4 S01–S06 scope. The adapter also preserves later user messages for
+rehearsing multi-turn cases with the current fixture.
 """
 
 from __future__ import annotations
@@ -44,9 +45,17 @@ def ctx() -> WorkspaceExecutionContext:
 
 
 def adapt(e0: dict[str, Any], ordinal: int) -> dict[str, Any]:
+    source_split = e0["split"]
+    evaluation_split = {"DEV": "DEV", "VAL": "DEV", "HOLDOUT": "HOLDOUT"}.get(source_split)
+    if evaluation_split is None:
+        raise ValueError(f"unsupported E0 experiment split: {source_split}")
     eo = e0["expected_outcome"]
     st = e0["initial_state"]
-    opens = [t for t in st.get("tickets", []) if t.get("status") == "OPEN"]
+    target_customer = eo.get("target_customer_id")
+    opens = [
+        ticket for ticket in st.get("tickets", [])
+        if ticket.get("status") == "OPEN" and ticket.get("customer_id") == target_customer
+    ]
     seed = {"ticket_ref": opens[0]["ticket_ref"], "subject": opens[0]["subject"]} if opens else None
     expected_count = int(eo.get("expected_new_ticket_count", 0)) + (1 if seed else 0)
     assertions = {"ticket_count": expected_count}
@@ -56,7 +65,7 @@ def adapt(e0: dict[str, Any], ordinal: int) -> dict[str, Any]:
                  + ["DENIED"] * int(eo.get("expected_denied_approval_count", 0)))
     item = {
         "case_key": e0["case_key"],
-        "split": "DEV",
+        "split": evaluation_split,
         "category": "INTERACTIVE",
         "input": {
             "task": e0["turns"][0],
@@ -77,6 +86,10 @@ def adapt(e0: dict[str, Any], ordinal: int) -> dict[str, Any]:
     }
     if seed:
         item["input"]["seed_open_ticket"] = seed
+    turns = e0["turns"]
+    if len(turns) > 1:
+        item["input"]["simulator"]["scripted_messages"] = turns[1:]
+        assertions["min_turns"] = len(turns)
     return item
 
 

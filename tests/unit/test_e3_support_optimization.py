@@ -2,7 +2,47 @@
 
 from __future__ import annotations
 
+import pytest
+
+from benchmarks.experiments.e0_support_oracle.dataset import build_item
 from benchmarks.experiments.e3_support_optimization import manifest, stats, taxonomy
+from benchmarks.experiments.workspace_e0_v2_adapter import adapt
+
+
+@pytest.mark.parametrize(
+    ("source_split", "evaluation_split"),
+    [("DEV", "DEV"), ("VAL", "DEV"), ("HOLDOUT", "HOLDOUT")],
+)
+def test_interactive_adapter_preserves_holdout_isolation(source_split, evaluation_split):
+    source = {
+        "case_key": f"fixture-{source_split.lower()}",
+        "split": source_split,
+        "scenario_id": "S01",
+        "turns": ["Synthetic adapter fixture"],
+        "initial_state": {},
+        "expected_outcome": {},
+    }
+
+    assert adapt(source, 0)["split"] == evaluation_split
+
+
+@pytest.mark.parametrize("scenario", ["S08", "S09", "S10"])
+def test_interactive_adapter_rehearses_all_scripted_user_turns(scenario):
+    source = build_item("DEV", scenario, 0)
+
+    adapted = adapt(source, 0)
+
+    assert adapted["input"]["task"] == source["turns"][0]
+    assert adapted["input"]["simulator"]["scripted_messages"] == source["turns"][1:]
+    assert adapted["expected"]["assertions"]["min_turns"] == len(source["turns"])
+    assert "expected_outcome" not in adapted["input"]
+
+
+def test_interactive_adapter_does_not_seed_another_customer_ticket():
+    adapted = adapt(build_item("DEV", "S07", 0), 0)
+
+    assert "seed_open_ticket" not in adapted["input"]
+    assert adapted["expected"]["assertions"]["ticket_count"] == 0
 
 
 def test_taxonomy_has_12_codes_and_strips_a11_a12():
