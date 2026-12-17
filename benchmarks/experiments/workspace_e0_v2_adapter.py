@@ -98,8 +98,10 @@ async def main() -> dict[str, Any]:
         if existing:
             return {"status": "exists", "dataset_id": str(existing[0]), "items": len(conv)}
         async with factory() as session:
-            ds = await service.create_dataset(session, context=ctx(), name=NAME,
-                                              description="E0 DEV single-turn 36 adapter v2 (exp-e3)")
+            ds = await service.create_dataset(
+                session, context=ctx(), name=NAME,
+                description="E0 DEV single-turn 36 adapter v2 (exp-e3)",
+            )
             did = str(ds.id)
         async with factory() as session:
             v = await service.create_version(session, context=ctx(), dataset_id=did, items=conv)
