@@ -11,7 +11,23 @@
     "manifest.py (frozen config: model/temperature/prompt_hash/tool_schema_hash/evaluator_version/max_steps=15/repetitions=3)",
     "stats.py (Win/Loss/Tie, paired bootstrap, exact McNemar, pass^k)"
   ],
-  "reason": "E3a baseline (B0) and single-variable iterations need the full interactive support agent runtime with real Bailian calls (DEV-60 x 3 = 180 rounds). The E0/E1/E2 artefacts are ready but the interactive run harness has not been wired in this session; no numbers are fabricated.",
+  "reason": "Official E3a/E3b not run (needs full interactive runtime). A non-official lightweight DEV-60 screen was run: B0 24/60 PASS; B1/B2 no gain (negative result).",
   "stage": "E3a",
-  "status": "not_run"
+  "status": "lightweight_dev_screen_only",
+  "lightweight_dev_screen": {
+    "baseline_B0": {
+      "PASS": 24,
+      "FAIL": 36
+    },
+    "B1": {
+      "PASS": 24,
+      "FAIL": 36
+    },
+    "B2": {
+      "PASS": 24,
+      "FAIL": 36
+    },
+    "official_E3a_run": false,
+    "cost_cny": "0.241156"
+  }
 }
