@@ -688,7 +688,9 @@ async def _reuse_existing(
     )
 
 
-async def publish_followup_candidate(session_factory, setup: E3PlatformSetup) -> UUID:
+async def publish_followup_candidate(
+    session_factory, setup: E3PlatformSetup, *, policy_suffix: str = ""
+) -> UUID:
     """Publish the follow-up next to the previous B1 without editing either old arm."""
     from benchmarks.experiments.e3_support_optimization.followup_candidate import POLICY
 
@@ -699,7 +701,7 @@ async def publish_followup_candidate(session_factory, setup: E3PlatformSetup) ->
         source = await session.get(Agent, setup.b1_agent_id)
         if previous is None or source is None or previous.agent_id != source.id:
             raise ValueError("The previous frozen E3 candidate is unavailable.")
-        prompt = previous.resolved_spec["prompt"]["system_prompt"] + POLICY
+        prompt = previous.resolved_spec["prompt"]["system_prompt"] + POLICY + policy_suffix
         name = f"E3 follow-up {canonical_json_hash(prompt)[:16]}"
         agent = await session.scalar(
             select(Agent).where(
