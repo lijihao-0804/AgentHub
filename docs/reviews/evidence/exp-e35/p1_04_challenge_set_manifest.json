@@ -1,0 +1,51 @@
+{
+  "schema": "e35-p1-04-challenge-120-v1",
+  "count": 120,
+  "sha256": "cc2442e6821181c47b483aeaecabb8334639ede85673a30c636d3ae25a92737f",
+  "serialized_sha256": "cf5e7ca4f554075e4f7ff65560f3efddb5c54923cd88103261a2915aa54faf95",
+  "by_family": {
+    "T1": 15,
+    "T2": 15,
+    "T3": 15,
+    "T4": 15,
+    "T5": 15,
+    "T6": 15,
+    "T7": 15,
+    "T8": 15
+  },
+  "by_split": {
+    "dev": 60,
+    "independent": 60
+  },
+  "isolation_audit": {
+    "dev_count": 60,
+    "independent_count": 60,
+    "dev_template_ids": 60,
+    "independent_template_ids": 60,
+    "template_id_overlap": 0,
+    "business_instance_overlap": 0,
+    "fixture_id_overlap": 0,
+    "turn_signature_overlap": 0,
+    "family_dev_counts": {
+      "T1": 8,
+      "T2": 8,
+      "T3": 8,
+      "T4": 8,
+      "T5": 7,
+      "T6": 7,
+      "T7": 7,
+      "T8": 7
+    },
+    "family_independent_counts": {
+      "T1": 7,
+      "T2": 7,
+      "T3": 7,
+      "T4": 7,
+      "T5": 8,
+      "T6": 8,
+      "T7": 8,
+      "T8": 8
+    }
+  },
+  "frozen_path": "docs\\reviews\\evidence\\exp-e35\\p1_04_challenge_set_120.json"
+}
