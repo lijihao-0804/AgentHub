@@ -34,10 +34,10 @@ GENERATION_CONFIG = {
     "model": BAILIAN_MODEL,
     "temperature": BAILIAN_TEMPERATURE,
     "enable_thinking": BAILIAN_ENABLE_THINKING,
-    "max_tokens": 512,
+    "max_tokens": 1024,
 }
 
-SELECTOR_CONFIG = {**GENERATION_CONFIG, "max_tokens": 768}
+SELECTOR_CONFIG = {**GENERATION_CONFIG}
 
 FIXED_GENERATION = {
     **GENERATION_CONFIG,

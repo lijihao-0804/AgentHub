@@ -36,7 +36,7 @@ DATASET = Path(__file__).resolve().parent / "datasets" / "controlled_faulty_set.
 ENV_PATH = ROOT / ".env"
 
 MODEL = BAILIAN_MODEL
-MAX_OUTPUT_TOKENS = 160
+MAX_OUTPUT_TOKENS = 256
 INPUT_CNY_PER_1M = Decimal("2")
 OUTPUT_CNY_PER_1M = Decimal("8")
 CONCURRENCY = 16

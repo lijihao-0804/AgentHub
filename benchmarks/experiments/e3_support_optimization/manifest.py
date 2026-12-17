@@ -18,7 +18,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 EXPERIMENT = "e3-support-optimization"
 MODEL = BAILIAN_MODEL
 TEMPERATURE = BAILIAN_TEMPERATURE
-MAX_TOKENS = 1536
+MAX_TOKENS = 2048
 MAX_STEPS = 15
 REPETITIONS = 3
 

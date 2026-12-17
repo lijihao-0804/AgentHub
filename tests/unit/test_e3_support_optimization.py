@@ -59,7 +59,7 @@ def test_manifest_is_frozen_strict_controlled_config():
     m = manifest.build_manifest(git_commit="abc123")
     assert m["model"] == "deepseek-v4.1-flash-1214"
     assert m["temperature"] == 0
-    assert m["enable_thinking"] is False and m["max_tokens"] == 1536
+    assert m["enable_thinking"] is False and m["max_tokens"] == 2048
     assert m["max_steps"] == 15 and m["repetitions"] == 3
     assert m["dataset_version"] == "e0-support-oracle-v1"
     assert m["git_commit"] == "abc123"

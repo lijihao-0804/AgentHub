@@ -1,8 +1,8 @@
 # E3 — 客服智能体持续优化（脚手架）
 
 - `taxonomy.py` — A01–A12 失败归因表（A11/A12 剥离）
-- `manifest.py` — 冻结控制变量 manifest（model/temperature/prompt_hash/tool_schema_hash/…）
-- `preflight.py` — 纯离线 E3b 冻结协议预检。输入是正式 manifest、B0 与 E3a 冻结胜者的已解析参数与定价投影、仅含发布状态/版本哈希/split 计数的数据集元数据，以及拟创建的 run plan。错误只返回结构化代码和字段路径，不回显观察值或样题。
+- `manifest.py` — 实验 manifest 与候选注册表。模型和生成参数由主代理配置，不由 preflight 固定。
+- `preflight.py` — 纯离线 E3b 结构预检。校验 B0 与冻结胜者的已解析参数逐字段一致、已发布 HOLDOUT 数据集结构有效且历史曝光数明确为零、单实验预算不超过 CNY 30。曝光计数缺失或无法确认时拒绝通过。错误只返回结构化代码和字段路径，不回显观察值或样题。
 - `stats.py` — Win/Loss/Tie、paired bootstrap CI、exact McNemar、pass^k
 - `run_status.py` — 写 `docs/reviews/evidence/exp-e3/{experiment_manifest,e3_status}_1214.json`
 
@@ -31,11 +31,18 @@ dataset_metadata = {
     "dataset_version_id": published_version_id,
     "content_hash": published_content_hash,
     "split_counts": {"DEV": dev_count, "HOLDOUT": holdout_count},
+    "prior_holdout_exposure_count": 0,  # 必须来自权威曝光记录，未知时不得填 0
 }
-run_plan = {"split": "HOLDOUT", "repetitions": manifest["repetitions"]}
+run_plan = {
+    "split": "HOLDOUT",
+    "repetitions": manifest["repetitions"],
+    "total_cost_cny": planned_total_cost_cny,
+}
 result = preflight_formal_protocol(manifest, arms, dataset_metadata, run_plan)
 print(result)
 ```
+
+Preflight 不锁定模型小版本、温度、thinking 模式或 token 上限，只要求 B0 与候选臂的完整已解析参数字段和值一致。`total_cost_cny` 是本次实验两臂及所有重复运行的总预算，超过 CNY 30 或缺失、无效时不通过。HOLDOUT 历史曝光计数必须由曝光记录提供，缺失、未知或非零均不通过。
 
 当前没有 runner 接线。`frozen_e3a_winner_label` 必须来自已冻结的 E3a 选型结果，B1 不会被预设为胜者。此函数只检查内存中的冻结元数据。它不读取样题、不访问数据库或服务，也不创建实验、提交运行或产生曝光。正式创建和曝光仍由平台流程校验与记录。
 

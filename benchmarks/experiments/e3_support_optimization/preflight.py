@@ -8,32 +8,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from benchmarks.experiments.e3_support_optimization.manifest import (
+    CANDIDATES,
     EXPERIMENT,
-    MAX_STEPS,
-    MAX_TOKENS,
-    MODEL,
-    REPETITIONS,
-    TEMPERATURE,
-    build_manifest,
 )
 
 MIN_HOLDOUT_ITEMS = 50
 MAX_HOLDOUT_ITEMS = 100
+MAX_EXPERIMENT_COST_CNY = Decimal("30")
 BASELINE_LABEL = "B0"
-EXPECTED_PROVIDER = "openai-compatible"
-MODEL_PARAMETER_FIELDS = (
-    "provider",
-    "model",
-    "temperature",
-    "max_steps",
-    "max_tokens",
-    "enable_thinking",
-)
-PRICE_FIELDS = (
-    "input_price_per_1m",
-    "output_price_per_1m",
-    "cached_input_price_per_1m",
-)
 
 
 def _error(code: str, field: str, expected: str) -> dict[str, str]:
@@ -51,52 +33,54 @@ def _decimal(value: Any) -> Decimal | None:
     return number if number.is_finite() else None
 
 
-def _same_parameter(left: Any, right: Any, field: str) -> bool:
-    if field in {"temperature", "max_tokens"}:
-        left_number = _decimal(left)
-        right_number = _decimal(right)
-        return left_number is not None and left_number == right_number
-    return left == right
-
-
 def _check_manifest(manifest: Mapping[str, Any], errors: list[dict[str, str]]) -> None:
-    expected = build_manifest(git_commit=str(manifest.get("git_commit") or ""))
-    frozen_fields = (
-        "experiment",
+    if manifest.get("experiment") != EXPERIMENT:
+        errors.append(_error("EXPERIMENT_MISMATCH", "manifest.experiment", EXPERIMENT))
+
+    git_commit = manifest.get("git_commit")
+    if (
+        not isinstance(git_commit, str)
+        or re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", git_commit) is None
+    ):
+        errors.append(
+            _error(
+                "INVALID_BUILD_SHA", "manifest.git_commit", "40- or 64-character hexadecimal SHA"
+            )
+        )
+
+    for field in (
         "dataset_version",
         "model",
-        "temperature",
-        "enable_thinking",
-        "max_tokens",
         "prompt_hash",
         "tool_schema_hash",
         "evaluator_version",
-        "max_steps",
-        "repetitions",
-        "candidate_registry",
-        "split_policy",
-    )
-    for field in frozen_fields:
-        if manifest.get(field) != expected[field]:
-            expected_value = {
-                "experiment": EXPERIMENT,
-                "model": MODEL,
-                "temperature": str(TEMPERATURE),
-                "enable_thinking": "false",
-                "max_tokens": str(MAX_TOKENS),
-                "max_steps": str(MAX_STEPS),
-                "repetitions": str(REPETITIONS),
-            }.get(field, "frozen E3 manifest value")
-            errors.append(_error("MANIFEST_MISMATCH", field, expected_value))
+    ):
+        value = manifest.get(field)
+        if not isinstance(value, str) or not value.strip():
+            errors.append(_error("MISSING_FIELD", f"manifest.{field}", "non-empty string"))
 
-    git_commit = manifest.get("git_commit")
-    valid_sha = isinstance(git_commit, str) and re.fullmatch(
-        r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", git_commit
-    )
-    if not valid_sha:
+    for field in ("prompt_hash", "tool_schema_hash"):
+        value = manifest.get(field)
+        if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{64}", value) is None:
+            errors.append(_error("INVALID_HASH", f"manifest.{field}", "SHA-256 hex digest"))
+
+    if not isinstance(manifest.get("candidate_registry"), Mapping):
+        errors.append(_error("MISSING_FIELD", "manifest.candidate_registry", "object"))
+    elif manifest["candidate_registry"] != CANDIDATES:
         errors.append(
-            _error("INVALID_BUILD_SHA", "git_commit", "40- or 64-character hexadecimal SHA")
+            _error(
+                "CANDIDATE_REGISTRY_MISMATCH",
+                "manifest.candidate_registry",
+                "registered candidates",
+            )
         )
+
+    if not isinstance(manifest.get("split_policy"), str) or not manifest["split_policy"].strip():
+        errors.append(_error("MISSING_FIELD", "manifest.split_policy", "non-empty string"))
+
+    repetitions = manifest.get("repetitions")
+    if type(repetitions) is not int or repetitions <= 0:
+        errors.append(_error("INVALID_REPETITIONS", "manifest.repetitions", "positive integer"))
 
 
 def _check_arms(
@@ -105,174 +89,66 @@ def _check_arms(
     errors: list[dict[str, str]],
 ) -> str | None:
     candidate_label = manifest.get("holdout_candidate")
-    candidate_registry = manifest.get("candidate_registry")
     if (
         not isinstance(candidate_label, str)
         or candidate_label == BASELINE_LABEL
-        or not isinstance(candidate_registry, Mapping)
-        or candidate_label not in candidate_registry
+        or candidate_label not in CANDIDATES
     ):
         errors.append(
             _error(
                 "INVALID_HOLDOUT_CANDIDATE",
                 "manifest.holdout_candidate",
-                "frozen non-baseline candidate",
+                "registered non-baseline candidate",
             )
         )
         return None
 
     arm_labels = (BASELINE_LABEL, candidate_label)
     if set(arms) != set(arm_labels):
-        errors.append(
-            _error("ARM_SET_MISMATCH", "arms", f"exactly {BASELINE_LABEL} and frozen candidate")
-        )
+        errors.append(_error("ARM_SET_MISMATCH", "arms", "exactly B0 and frozen candidate"))
         return candidate_label
 
     parameters: dict[str, Mapping[str, Any]] = {}
-    pricing: dict[str, Mapping[str, Any]] = {}
     for label in arm_labels:
         arm = arms[label]
         if not isinstance(arm, Mapping):
             errors.append(_error("INVALID_ARM_METADATA", f"arms.{label}", "object"))
             continue
-
         resolved = arm.get("resolved_parameters")
-        prices = arm.get("pricing")
-        if not isinstance(resolved, Mapping):
+        if not isinstance(resolved, Mapping) or not resolved:
             errors.append(
-                _error("MISSING_RESOLVED_PARAMETERS", f"arms.{label}.resolved_parameters", "object")
+                _error(
+                    "MISSING_RESOLVED_PARAMETERS",
+                    f"arms.{label}.resolved_parameters",
+                    "non-empty object",
+                )
             )
-            continue
-        if not isinstance(prices, Mapping):
-            errors.append(_error("MISSING_PRICING", f"arms.{label}.pricing", "object"))
             continue
         parameters[label] = resolved
-        pricing[label] = prices
-
-        for field in MODEL_PARAMETER_FIELDS:
-            if field not in resolved:
-                errors.append(
-                    _error("MISSING_FIELD", f"arms.{label}.resolved_parameters.{field}", "required")
-                )
-
-        if resolved.get("model") != manifest.get("model"):
-            errors.append(
-                _error(
-                    "MODEL_MISMATCH",
-                    f"arms.{label}.resolved_parameters.model",
-                    "manifest model",
-                )
-            )
-        if resolved.get("provider") != EXPECTED_PROVIDER:
-            errors.append(
-                _error(
-                    "PROVIDER_NOT_ALLOWED",
-                    f"arms.{label}.resolved_parameters.provider",
-                    EXPECTED_PROVIDER,
-                )
-            )
-        if _decimal(resolved.get("temperature")) != _decimal(manifest.get("temperature")):
-            errors.append(
-                _error(
-                    "PARAMETER_MISMATCH",
-                    f"arms.{label}.resolved_parameters.temperature",
-                    "manifest temperature",
-                )
-            )
-        if resolved.get("max_steps") != manifest.get("max_steps"):
-            errors.append(
-                _error(
-                    "PARAMETER_MISMATCH",
-                    f"arms.{label}.resolved_parameters.max_steps",
-                    "manifest max_steps",
-                )
-            )
-        if _decimal(resolved.get("max_tokens")) != _decimal(manifest.get("max_tokens")):
-            errors.append(
-                _error("PARAMETER_MISMATCH", f"arms.{label}.resolved_parameters.max_tokens",
-                       "manifest per-step output cap")
-            )
-        if resolved.get("enable_thinking") is not False:
-            errors.append(
-                _error(
-                    "THINKING_MODE_MISMATCH",
-                    f"arms.{label}.resolved_parameters.enable_thinking",
-                    "false",
-                )
-            )
-
-        for field in ("currency", "provider", "model", "input_price_per_1m", "output_price_per_1m"):
-            if field not in prices:
-                errors.append(_error("MISSING_FIELD", f"arms.{label}.pricing.{field}", "required"))
-
-        if prices.get("currency") != "CNY":
-            errors.append(
-                _error("CURRENCY_NOT_CNY", f"arms.{label}.pricing.currency", "CNY")
-            )
-        if prices.get("provider") != resolved.get("provider"):
-            errors.append(
-                _error(
-                    "PRICING_MODEL_MISMATCH",
-                    f"arms.{label}.pricing.provider",
-                    "resolved model provider",
-                )
-            )
-        if prices.get("model") != resolved.get("model"):
-            errors.append(
-                _error(
-                    "PRICING_MODEL_MISMATCH",
-                    f"arms.{label}.pricing.model",
-                    "resolved model",
-                )
-            )
-
-        for field in PRICE_FIELDS:
-            value = prices.get(field)
-            if value is None and field == "cached_input_price_per_1m":
-                continue
-            number = _decimal(value)
-            if number is None or number < 0:
-                errors.append(
-                    _error(
-                        "INVALID_PRICE",
-                        f"arms.{label}.pricing.{field}",
-                        "finite non-negative number",
-                    )
-                )
 
     if set(parameters) == set(arm_labels):
-        for field in MODEL_PARAMETER_FIELDS:
-            values = [parameters[label].get(field) for label in arm_labels]
-            if values[0] is None and values[1] is None:
-                continue
-            if not _same_parameter(values[0], values[1], field):
-                errors.append(
-                    _error(
-                        "ARM_PARAMETER_MISMATCH",
-                        f"resolved_parameters.{field}",
-                        "same for baseline and frozen candidate",
-                    )
-                )
-
-    if set(pricing) == set(arm_labels):
-        for field in ("currency", "provider", "model", *PRICE_FIELDS):
-            values = [pricing[label].get(field) for label in arm_labels]
-            if values[0] is None and values[1] is None:
-                continue
-            equal = (
-                _decimal(values[0]) == _decimal(values[1])
-                if field in PRICE_FIELDS
-                else values[0] == values[1]
+        left, right = (parameters[label] for label in arm_labels)
+        if set(left) != set(right):
+            errors.append(
+                _error("ARM_PARAMETER_MISMATCH", "resolved_parameters", "same fields for both arms")
             )
-            if not equal:
-                errors.append(
-                    _error(
-                        "ARM_PRICING_MISMATCH",
-                        f"pricing.{field}",
-                        "same for baseline and frozen candidate",
-                    )
+        else:
+            for field in left:
+                left_value = _decimal(left[field])
+                right_value = _decimal(right[field])
+                equal = (
+                    left_value == right_value
+                    if left_value is not None and right_value is not None
+                    else left[field] == right[field]
                 )
-
+                if not equal:
+                    errors.append(
+                        _error(
+                            "ARM_PARAMETER_MISMATCH",
+                            f"resolved_parameters.{field}",
+                            "same for both arms",
+                        )
+                    )
     return candidate_label
 
 
@@ -289,6 +165,16 @@ def _check_holdout(
     if run_plan.get("repetitions") != manifest.get("repetitions"):
         errors.append(
             _error("REPETITIONS_MISMATCH", "run_plan.repetitions", "manifest repetitions")
+        )
+
+    exposure_count = dataset.get("prior_holdout_exposure_count")
+    if type(exposure_count) is not int or exposure_count != 0:
+        errors.append(
+            _error(
+                "HOLDOUT_PREVIOUSLY_EXPOSED_OR_UNKNOWN",
+                "dataset.prior_holdout_exposure_count",
+                "known zero",
+            )
         )
 
     version_id = dataset.get("dataset_version_id")
@@ -319,22 +205,41 @@ def _check_holdout(
     return holdout_count
 
 
+def _check_cost(run_plan: Mapping[str, Any], errors: list[dict[str, str]]) -> Decimal | None:
+    cost = _decimal(run_plan.get("total_cost_cny"))
+    if cost is None or cost < 0:
+        errors.append(
+            _error(
+                "INVALID_EXPERIMENT_COST",
+                "run_plan.total_cost_cny",
+                "finite non-negative CNY amount",
+            )
+        )
+        return None
+    if cost > MAX_EXPERIMENT_COST_CNY:
+        errors.append(
+            _error("EXPERIMENT_COST_LIMIT_EXCEEDED", "run_plan.total_cost_cny", "at most 30 CNY")
+        )
+    return cost
+
+
 def preflight_formal_protocol(
     manifest: Mapping[str, Any],
     arms: Mapping[str, Any],
     dataset: Mapping[str, Any],
     run_plan: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Validate frozen E3b metadata without reading cases or contacting services.
+    """Validate structure, paired arm parameters, HOLDOUT exposure, and experiment cost.
 
-    The manifest's ``holdout_candidate`` field freezes the E3a winner. The input
-    contains only aggregate dataset metadata and resolved arm model/pricing projections.
-    Error objects deliberately omit observed values.
+    Inputs contain aggregate dataset metadata and the same per-arm resolved-parameter
+    fields provided to the platform. Model values and generation settings are not fixed.
+    Unknown HOLDOUT exposure fails closed, and error objects omit observed values.
     """
     errors: list[dict[str, str]] = []
     _check_manifest(manifest, errors)
     candidate_label = _check_arms(arms, manifest, errors)
     holdout_count = _check_holdout(dataset, run_plan, manifest, errors)
+    total_cost = _check_cost(run_plan, errors)
     return {
         "ok": not errors,
         "errors": errors,
@@ -344,7 +249,8 @@ def preflight_formal_protocol(
                 "currency": "CNY",
                 "selected_split": "HOLDOUT",
                 "holdout_items": holdout_count,
-                "repetitions": REPETITIONS,
+                "repetitions": manifest["repetitions"],
+                "total_cost_cny": str(total_cost),
             }
             if not errors
             else None

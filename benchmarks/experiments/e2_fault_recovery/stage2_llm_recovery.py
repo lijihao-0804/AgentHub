@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-e2"
 ENV = ROOT / ".env"
 MODEL = BAILIAN_MODEL
-MAX_OUTPUT_TOKENS = 40
+MAX_OUTPUT_TOKENS = 256
 
 FAULTS = ("F3", "F5", "F6", "F7")
 CAPS = ("T1", "T2", "T3")
