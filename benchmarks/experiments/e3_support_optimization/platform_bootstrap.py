@@ -688,6 +688,91 @@ async def _reuse_existing(
     )
 
 
+async def publish_followup_candidate(session_factory, setup: E3PlatformSetup) -> UUID:
+    """Publish the follow-up next to the previous B1 without editing either old arm."""
+    from benchmarks.experiments.e3_support_optimization.followup_candidate import POLICY
+
+    publisher = AgentPublishService()
+    context = setup.caller_context
+    async with session_factory() as session:
+        previous = await session.get(AgentVersion, setup.b1_version_id)
+        source = await session.get(Agent, setup.b1_agent_id)
+        if previous is None or source is None or previous.agent_id != source.id:
+            raise ValueError("The previous frozen E3 candidate is unavailable.")
+        prompt = previous.resolved_spec["prompt"]["system_prompt"] + POLICY
+        name = f"E3 follow-up {canonical_json_hash(prompt)[:16]}"
+        agent = await session.scalar(
+            select(Agent).where(
+                Agent.workspace_id == setup.workspace_id,
+                Agent.name == name,
+            )
+        )
+        if agent is None:
+            agent = await publisher.create_draft(
+                session,
+                context,
+                name=name,
+                system_prompt=prompt,
+                model_profile_id=source.model_profile_id,
+                prompt_version=source.prompt_version,
+                knowledge_binding_mode=source.knowledge_binding_mode,
+                model_retry_policy=source.model_retry_policy,
+                retrieval_config=source.retrieval_config,
+                runtime_config=source.runtime_config,
+            )
+        version = await session.scalar(
+            select(AgentVersion)
+            .where(
+                AgentVersion.workspace_id == setup.workspace_id,
+                AgentVersion.agent_id == agent.id,
+            )
+            .order_by(AgentVersion.version_number.desc())
+            .limit(1)
+        )
+        if version is None:
+            source_tools = list(
+                await session.scalars(
+                    select(AgentTool).where(
+                        AgentTool.workspace_id == setup.workspace_id,
+                        AgentTool.agent_id == source.id,
+                    )
+                )
+            )
+            existing_tools = set(
+                await session.scalars(
+                    select(AgentTool.tool_id).where(
+                        AgentTool.workspace_id == setup.workspace_id,
+                        AgentTool.agent_id == agent.id,
+                    )
+                )
+            )
+            session.add_all(
+                AgentTool(
+                    workspace_id=setup.workspace_id,
+                    agent_id=agent.id,
+                    tool_id=tool.tool_id,
+                    tool_revision_id=tool.tool_revision_id,
+                )
+                for tool in source_tools
+                if tool.tool_id not in existing_tools
+            )
+            await session.flush()
+            receipt = await publisher.publish(session, context, agent.id)
+            version = await session.get(AgentVersion, receipt.id)
+        expected = {
+            **previous.resolved_spec,
+            "prompt": {
+                **previous.resolved_spec["prompt"],
+                "system_prompt": prompt,
+            },
+        }
+        if version.resolved_spec != expected or version.resolved_spec_hash != canonical_json_hash(
+            expected
+        ):
+            raise RuntimeError("Follow-up differs from the previous candidate outside its prompt.")
+        return version.id
+
+
 async def _bound_tool_identities(session, workspace_id: UUID, agent_id: UUID):
     rows = await session.execute(
         select(ToolRevision.spec)

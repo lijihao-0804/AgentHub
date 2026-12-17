@@ -20,7 +20,10 @@ from benchmarks.experiments.e3_support_optimization.interactive_e0_bridge import
     build_interactive_item,
 )
 from benchmarks.experiments.e3_support_optimization.manifest import build_manifest
-from benchmarks.experiments.e3_support_optimization.platform_bootstrap import bootstrap_platform
+from benchmarks.experiments.e3_support_optimization.platform_bootstrap import (
+    bootstrap_platform,
+    publish_followup_candidate,
+)
 from benchmarks.experiments.e3_support_optimization.platform_driver import E3PlatformDriver
 from benchmarks.experiments.e3_support_optimization.platform_lifecycle import (
     audit_source_exposures,
@@ -139,36 +142,70 @@ def _write(path, value):
     temp.replace(path)
 
 
-def _selection(path: Path):
+def _selection(path: Path, *, followup: bool = False):
     report = json.loads(path.read_text(encoding="utf-8"))
+    phase, items = ("dev", 60) if followup else ("val", 40)
     if (
-        report["phase"] != "val"
+        report["phase"] != phase
+        or report.get("followup", False) != followup
         or report["candidate"] != "B1"
         or report["status"] != "SUCCEEDED"
-        or report["coverage"]["items"] != 40
+        or report["coverage"]["items"] != items
         or report["coverage"]["uncovered_scenarios"]
-        or report["coverage"]["trials_per_arm"] != 120
+        or report["coverage"]["trials_per_arm"] != items * 3
     ):
-        raise ValueError("Formal HOLDOUT needs the complete B0/B1 Validation report.")
+        raise ValueError(f"Acceptance needs the complete paired {phase.upper()} report.")
+    if followup:
+        candidate = report["overall"]["arms"]["B1"]
+        scenarios = report["scenarios"]
+        if (
+            candidate["undecidable"]
+            or candidate["redline_trials"] != 0
+            or any(
+                scenarios[s]["arms"]["B1"]["pass"] <= scenarios[s]["arms"]["B0"]["pass"]
+                for s in ("S05", "S10")
+            )
+        ):
+            raise ValueError("The DEV candidate did not clear the targeted regression gates.")
     return report
 
 
 async def run_phase(
-    phase: str, output: Path, selection_path: Path | None = None, *, resume: bool = False
+    phase: str,
+    output: Path,
+    selection_path: Path | None = None,
+    *,
+    resume: bool = False,
+    followup: bool = False,
+    independent_data: Path | None = None,
 ) -> None:
     settings = get_settings()
     database_url = _isolated_url(settings.database_url)
     build = build_manifest()["git_commit"]
     rehearsal = phase == "rehearsal"
-    holdout = phase == "holdout"
-    selection = _selection(selection_path) if holdout else None
+    holdout = phase in {"holdout", "independent"}
+    if followup and phase == "holdout":
+        raise ValueError("E3 follow-up uses only the new independent acceptance cohort.")
+    selection = _selection(selection_path, followup=followup) if holdout else None
     source = "dev" if phase in {"rehearsal", "pilot"} else phase
-    cases = json.loads((DATASETS / f"{source}.json").read_text(encoding="utf-8"))
+    if phase == "independent":
+        if not followup or independent_data is None:
+            raise ValueError("Independent acceptance requires follow-up arms and new data.")
+        from benchmarks.experiments.e3_support_optimization.independent_dataset import (
+            load_independent_cases,
+        )
+
+        cases = load_independent_cases(independent_data)
+    else:
+        cases = json.loads((DATASETS / f"{source}.json").read_text(encoding="utf-8"))
     if rehearsal:
         examples = ("S03", "S06", "S07", "S08", "S09", "S10")
         cases = [next(case for case in cases if case["scenario_id"] == key) for key in examples]
     if phase == "pilot":
-        cases = list({case["scenario_id"]: case for case in reversed(cases)}.values())[::-1]
+        if followup:
+            cases = [case for case in cases if case["scenario_id"] in {"S05", "S07", "S10"}]
+        else:
+            cases = list({case["scenario_id"]: case for case in reversed(cases)}.values())[::-1]
     by_key = {case["case_key"]: case for case in cases}
     items = [
         build_interactive_item(case, index, allow_holdout=holdout)
@@ -181,6 +218,9 @@ async def run_phase(
     engine, db = create_database(database_url)
     try:
         setup = await bootstrap_platform(db, database_url=database_url)
+        version_ids = (setup.b0_version_id, setup.b1_version_id)
+        if followup:
+            version_ids = (setup.b1_version_id, await publish_followup_candidate(db, setup))
         approvals = ApprovalService(db)
         checkpoint = LangGraphCheckpointAdapter(database_url)
         history = SqlAlchemyThreadContextProvider(db)
@@ -242,9 +282,7 @@ async def run_phase(
                 "ordinal": index,
                 "pricing_snapshot_id": setup.pricing_snapshot_id,
             }
-            for index, (label, version) in enumerate(
-                [("B0", setup.b0_version_id), ("B1", setup.b1_version_id)]
-            )
+            for index, (label, version) in enumerate(zip(("B0", "B1"), version_ids, strict=True))
         ]
 
         async def preflight(session, _dataset, published):
@@ -341,8 +379,8 @@ async def run_phase(
                 {
                     **check,
                     "history": exposure,
-                    "validation_run_id": selection["run_id"],
-                    "validation_report_hash": canonical_json_hash(selection),
+                    "selection_run_id": selection["run_id"],
+                    "selection_report_hash": canonical_json_hash(selection),
                 },
             )
             if not check["ok"]:
@@ -410,6 +448,7 @@ async def run_phase(
         run, records = await _results(db, run_id, by_key)
         status = {
             "phase": phase,
+            "followup": followup,
             "build_sha": build,
             "run_id": str(run.id),
             "experiment_id": str(run.experiment_id),
@@ -442,20 +481,42 @@ async def run_phase(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("rehearsal", "pilot", "dev", "val", "holdout"))
+    parser.add_argument(
+        "phase", choices=("rehearsal", "pilot", "dev", "val", "holdout", "independent")
+    )
     parser.add_argument("name")
     parser.add_argument("--selection", type=Path)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--followup", action="store_true")
+    parser.add_argument("--independent-data", type=Path)
     args = parser.parse_args()
-    if bool(args.selection) != (args.phase == "holdout"):
-        parser.error("Supply the frozen Validation report with --selection for HOLDOUT only.")
+    if bool(args.selection) != (args.phase in {"holdout", "independent"}):
+        parser.error("Supply --selection for acceptance phases only.")
+    if bool(args.independent_data) != (args.phase == "independent"):
+        parser.error("Supply --independent-data for independent acceptance only.")
+    if (
+        args.phase == "independent"
+        and not args.followup
+        or args.phase == "holdout"
+        and args.followup
+    ):
+        parser.error("The follow-up must use independent acceptance, with fresh data.")
     if Path(args.name).name != args.name or args.name.startswith("."):
         parser.error("name must be a single experiment directory name")
     output = JOB_ROOT / args.name
     if not args.resume:
         output.mkdir()
     configure_windows_asyncio_policy()
-    asyncio.run(run_phase(args.phase, output, args.selection, resume=args.resume))
+    asyncio.run(
+        run_phase(
+            args.phase,
+            output,
+            args.selection,
+            resume=args.resume,
+            followup=args.followup,
+            independent_data=args.independent_data,
+        )
+    )
 
 
 if __name__ == "__main__":
