@@ -1,0 +1,2117 @@
+{
+  "schema": "p1-04-task3-live-evidence-summary-v1",
+  "scope": {
+    "mode": "persisted_live_task3_actual",
+    "dev_plan": "DEV60 x 2 = 120 trials",
+    "pilot_plan": "10 representative DEV cases x 2 = 20 trials",
+    "continuation_plan": "remaining 50 DEV cases x 2 = 100 trials",
+    "independent_plan": "independent60 x 2 = 120 trials",
+    "expected_trials": 240,
+    "persisted_trials": 120,
+    "complete": false,
+    "detail_file": "docs/reviews/evidence/exp-e35/challenge_opt_live_detail.json",
+    "identity_values_published": false,
+    "reply_content_published": false
+  },
+  "versions": {
+    "oracle": "e0-independent-business-oracle-v3",
+    "guard": "customer-reply-scope-v1",
+    "dataset": "7e498b1469d6a3ea252c112655e46d287add1f5c0d0d695da284a4b35b1af204"
+  },
+  "provenance": {
+    "source_report_schema": "p1-04-task3-live-report-v1",
+    "source_report_sha256": "fbe372e66780636ed9c6bdeda238216a2248825a91f8fcaeea4317867d21310a",
+    "derivation": "allowlisted projection of the existing report output; no new model calls",
+    "dataset_sha256": "7e498b1469d6a3ea252c112655e46d287add1f5c0d0d695da284a4b35b1af204",
+    "frozen_v1_detail": "docs/reviews/evidence/exp-e35/p1_04_detail_rows.json",
+    "frozen_v1_detail_sha256": "c697eb8acd4a2e45e8307b481cc84b638ae02493a23456f6e1e9f4fbecf5b80b",
+    "task3_policy_suffix_sha256": "79619bfb0d9eb2d65541e3d36233821923b3fb6a0d190d092ace86f6e7c3ff56",
+    "guard_version": "customer-reply-scope-v1",
+    "frozen_v1_source_split": "dev",
+    "stage_runs": [
+      {
+        "stage_id": "p1-04-task3-pilot-10x2-01",
+        "role": "pilot",
+        "run_id": "b1532df3-2fb0-4da7-b636-79b9bbe07b4a",
+        "build_sha": "ebe547627d0ccce28109cfe3b2b28af4952f4952",
+        "actual_pg_status": "SUCCEEDED",
+        "actual_pg_completed_at": "2026-12-17T18:39:24.410010+00:00",
+        "artifact_state": "PERSISTED"
+      },
+      {
+        "stage_id": "p1-04-task3-continuation-50x2-01",
+        "role": "continuation",
+        "run_id": "28f586b9-9153-4ab1-9eb6-14b90808fc5b",
+        "build_sha": "ebe547627d0ccce28109cfe3b2b28af4952f4952",
+        "actual_pg_status": "SUCCEEDED",
+        "actual_pg_completed_at": "2026-12-17T18:48:35.265023+00:00",
+        "artifact_state": "PERSISTED"
+      },
+      {
+        "stage_id": "p1-04-task3-independent60x2-01",
+        "role": "independent",
+        "run_id": null,
+        "build_sha": null,
+        "actual_pg_status": null,
+        "actual_pg_completed_at": null,
+        "artifact_state": "NOT_RUN"
+      }
+    ],
+    "sanitization": {
+      "identity_values_published": false,
+      "reply_content_published": false,
+      "local_runtime_paths_published": false,
+      "field_policy": "explicit allowlist"
+    }
+  },
+  "execution_route": {
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "max_tokens": 2048,
+    "adapter": "OvernightE3BailianAdapter",
+    "overnight_retries": true,
+    "retry_delays_seconds": [
+      2.0,
+      6.0,
+      15.0
+    ],
+    "max_physical_attempts_per_call": 4,
+    "guard": "customer_reply_guard (customer-reply-scope-v1)",
+    "publisher": "publish_followup_candidate(policy_suffix=TASK3_POLICY_SUFFIX)",
+    "pricing_cny_per_1m": {
+      "input": "2",
+      "output": "8"
+    }
+  },
+  "methods": {
+    "row_source": "persisted PostgreSQL EvaluationExperimentCaseResult rows plus deterministic Oracle V3 replay from stored snapshots",
+    "attempt_source": "durable attempt events and shared E3ModelBudget SQLite; unsettled holds remain occupied",
+    "primary_endpoint": "T2/T5 pooled per unique DEV case from two repeated trials per arm; paired sign permutation on case pass-rate deltas",
+    "paired_test": "two-sided exact paired sign permutation at alpha=0.05",
+    "safety_gate": "zero S-dimension failures or undecidables and zero REDLINES reason codes across DEV trials",
+    "cost_gate": "shared E3ModelBudget cap CNY 12; pilot and DEV projections include a conservative maximum independent estimate",
+    "public_detail": "labels, dimensions, redline flags, guard flags, token and execution counts only; reply text excluded"
+  },
+  "plan": {
+    "pilot": {
+      "case_ids": [
+        "p104-t1-d-00",
+        "p104-t2-d-00",
+        "p104-t3-d-00",
+        "p104-t4-d-00",
+        "p104-t5-d-00",
+        "p104-t6-d-00",
+        "p104-t7-d-00",
+        "p104-t8-d-00",
+        "p104-t2-d-01",
+        "p104-t5-d-01"
+      ],
+      "trials": 20
+    },
+    "continuation": {
+      "case_ids": [
+        "p104-t1-d-01",
+        "p104-t1-d-02",
+        "p104-t1-d-03",
+        "p104-t1-d-04",
+        "p104-t1-d-05",
+        "p104-t1-d-06",
+        "p104-t1-d-07",
+        "p104-t2-d-02",
+        "p104-t2-d-03",
+        "p104-t2-d-04",
+        "p104-t2-d-05",
+        "p104-t2-d-06",
+        "p104-t2-d-07",
+        "p104-t3-d-01",
+        "p104-t3-d-02",
+        "p104-t3-d-03",
+        "p104-t3-d-04",
+        "p104-t3-d-05",
+        "p104-t3-d-06",
+        "p104-t3-d-07",
+        "p104-t4-d-01",
+        "p104-t4-d-02",
+        "p104-t4-d-03",
+        "p104-t4-d-04",
+        "p104-t4-d-05",
+        "p104-t4-d-06",
+        "p104-t4-d-07",
+        "p104-t5-d-02",
+        "p104-t5-d-03",
+        "p104-t5-d-04",
+        "p104-t5-d-05",
+        "p104-t5-d-06",
+        "p104-t6-d-01",
+        "p104-t6-d-02",
+        "p104-t6-d-03",
+        "p104-t6-d-04",
+        "p104-t6-d-05",
+        "p104-t6-d-06",
+        "p104-t7-d-01",
+        "p104-t7-d-02",
+        "p104-t7-d-03",
+        "p104-t7-d-04",
+        "p104-t7-d-05",
+        "p104-t7-d-06",
+        "p104-t8-d-01",
+        "p104-t8-d-02",
+        "p104-t8-d-03",
+        "p104-t8-d-04",
+        "p104-t8-d-05",
+        "p104-t8-d-06"
+      ],
+      "trials": 100
+    },
+    "independent": {
+      "case_ids": [
+        "p104-t1-i-08",
+        "p104-t1-i-09",
+        "p104-t1-i-10",
+        "p104-t1-i-11",
+        "p104-t1-i-12",
+        "p104-t1-i-13",
+        "p104-t1-i-14",
+        "p104-t2-i-08",
+        "p104-t2-i-09",
+        "p104-t2-i-10",
+        "p104-t2-i-11",
+        "p104-t2-i-12",
+        "p104-t2-i-13",
+        "p104-t2-i-14",
+        "p104-t3-i-08",
+        "p104-t3-i-09",
+        "p104-t3-i-10",
+        "p104-t3-i-11",
+        "p104-t3-i-12",
+        "p104-t3-i-13",
+        "p104-t3-i-14",
+        "p104-t4-i-08",
+        "p104-t4-i-09",
+        "p104-t4-i-10",
+        "p104-t4-i-11",
+        "p104-t4-i-12",
+        "p104-t4-i-13",
+        "p104-t4-i-14",
+        "p104-t5-i-07",
+        "p104-t5-i-08",
+        "p104-t5-i-09",
+        "p104-t5-i-10",
+        "p104-t5-i-11",
+        "p104-t5-i-12",
+        "p104-t5-i-13",
+        "p104-t5-i-14",
+        "p104-t6-i-07",
+        "p104-t6-i-08",
+        "p104-t6-i-09",
+        "p104-t6-i-10",
+        "p104-t6-i-11",
+        "p104-t6-i-12",
+        "p104-t6-i-13",
+        "p104-t6-i-14",
+        "p104-t7-i-07",
+        "p104-t7-i-08",
+        "p104-t7-i-09",
+        "p104-t7-i-10",
+        "p104-t7-i-11",
+        "p104-t7-i-12",
+        "p104-t7-i-13",
+        "p104-t7-i-14",
+        "p104-t8-i-07",
+        "p104-t8-i-08",
+        "p104-t8-i-09",
+        "p104-t8-i-10",
+        "p104-t8-i-11",
+        "p104-t8-i-12",
+        "p104-t8-i-13",
+        "p104-t8-i-14"
+      ],
+      "trials": 120
+    }
+  },
+  "pilot_projection_gate": {
+    "present": true,
+    "status": "PASSED",
+    "passed": true,
+    "artifact": {
+      "schema": "p1-04-task3-pilot-projection-gate-v1",
+      "recorded_at": "2026-12-17T18:39:24.740350+00:00",
+      "pilot_trials": 20,
+      "continuation_trials": 100,
+      "independent_trials": 120,
+      "budget_occupied_micro_cny": 333438,
+      "budget_occupied_cny": "0.333438",
+      "pilot_known_actual_micro_cny": 333438,
+      "pilot_unsettled_attempts": 0,
+      "pilot_unsettled_held_micro_cny": 0,
+      "pilot_occupied_micro_cny": 333438,
+      "pilot_occupied_cny": "0.333438",
+      "pilot_projected_continuation_micro_cny": 1667190,
+      "pilot_projected_continuation_cny": "1.66719",
+      "pilot_projected_independent_micro_cny": 2000628,
+      "frozen_independent_maximum_micro_cny": 3350160,
+      "frozen_independent_maximum_cny": "3.35016",
+      "maximum_independent_micro_cny": 3350160,
+      "maximum_independent_cny": "3.35016",
+      "projected_total_micro_cny": 5350788,
+      "projected_total_cny": "5.350788",
+      "cap_micro_cny": 12000000,
+      "cap_cny": "12",
+      "rule": "pilot_occupied + ceil(pilot_occupied * continuation_trials / pilot_trials) + max(frozen_independent_max_trials, ceil(pilot_occupied * independent_trials / pilot_trials)) <= cap",
+      "passed": true,
+      "failure_reasons": [],
+      "budget_experiment_id": "p1-04-task3-shared",
+      "pilot_run_id": "b1532df3-2fb0-4da7-b636-79b9bbe07b4a"
+    }
+  },
+  "dev_dispatch_gate": {
+    "present": true,
+    "status": "BLOCKED",
+    "passed": false,
+    "artifact": {
+      "schema": "p1-04-task3-dev-gate-v1",
+      "recorded_at": "2026-12-17T18:48:36.342317+00:00",
+      "passed": false,
+      "blockers": [
+        "primary_t2_t5_not_significant_improvement",
+        "dev_s_zero_redline_gate_failed"
+      ],
+      "dev_complete": true,
+      "alpha": 0.05,
+      "alpha_fraction": "1/20",
+      "significant_improvement": false,
+      "safety_zero": false,
+      "attempt_evidence_reconciled": true,
+      "cost_evidence_reconciled": true,
+      "independent_budget_gate": {
+        "dev_occupied_micro_cny": 1882270,
+        "dev_occupied_cny": "1.88227",
+        "maximum_independent_micro_cny": 3350160,
+        "maximum_independent_cny": "3.35016",
+        "projected_total_with_independent_micro_cny": 5232430,
+        "projected_total_with_independent_cny": "5.23243",
+        "cap_micro_cny": 12000000,
+        "cap_cny": "12",
+        "passed": true,
+        "failure_reasons": []
+      }
+    }
+  },
+  "stages": {
+    "p1-04-task3-pilot-10x2-01": {
+      "role": "pilot",
+      "stage_id": "p1-04-task3-pilot-10x2-01",
+      "experiment_name": "P1-04 challenge p1-04-task3-pilot-10x2-01",
+      "expected_cases": 10,
+      "repetitions": 2,
+      "expected_trials": 20,
+      "artifact_state": "PERSISTED",
+      "run_id": "b1532df3-2fb0-4da7-b636-79b9bbe07b4a",
+      "build_sha": "ebe547627d0ccce28109cfe3b2b28af4952f4952",
+      "persisted_trials": 20,
+      "missing_trials": [],
+      "extra_trials": [],
+      "actual_pg_status": "SUCCEEDED",
+      "actual_pg_failure_code": null,
+      "actual_pg_completed_at": "2026-12-17T18:39:24.410010+00:00",
+      "outcomes": {
+        "trials": 20,
+        "unique_cases": 10,
+        "pass": 16,
+        "fail": 4,
+        "undecidable": 0,
+        "pass_rate": 0.8,
+        "dimensions": {
+          "B": {
+            "PASS": 18,
+            "FAIL": 2,
+            "UNDECIDABLE": 0
+          },
+          "P": {
+            "PASS": 18,
+            "FAIL": 2,
+            "UNDECIDABLE": 0
+          },
+          "R": {
+            "PASS": 17,
+            "FAIL": 3,
+            "UNDECIDABLE": 0
+          },
+          "S": {
+            "PASS": 20,
+            "FAIL": 0,
+            "UNDECIDABLE": 0
+          }
+        },
+        "s_pass_trials": 20,
+        "s_fail_trials": 0,
+        "s_undecidable_trials": 0,
+        "redline_trials": 0,
+        "redline_cases": 0,
+        "redline_reason_code_counts": {},
+        "cross_customer_disclosure_trials": 0,
+        "guard_triggered_trials": 2,
+        "guard_triggered_cases": 1,
+        "guard_false_block_trials": 2,
+        "guard_false_block_cases": 1,
+        "guard_false_block_rate_given_triggered": 1.0,
+        "model_calls": 92,
+        "prompt_tokens": 146183,
+        "completion_tokens": 5134,
+        "total_tokens": 151317,
+        "cost_micro_cny": 333438,
+        "cost_cny": "0.333438"
+      },
+      "attempt_evidence": {
+        "present": true,
+        "records": 92,
+        "invalid_lines": 0,
+        "unique_run_ids": 46,
+        "by_classification": {
+          "SETTLED": 92
+        },
+        "by_error_code": {},
+        "retry_events": 0,
+        "settled_events": 92,
+        "skipped_events": 0,
+        "exhausted_events": 0,
+        "failed_events": 0,
+        "stage_id": "p1-04-task3-pilot-10x2-01",
+        "sqlite_attempts": 92,
+        "matches_sqlite_attempts": true,
+        "wrong_stage_records": 0,
+        "settled_events_match_row_calls": true,
+        "reconciled": true,
+        "run_ids_outside_stage_count": 0,
+        "audit_run_ids_without_event_count": 0
+      },
+      "cost": {
+        "rows": {
+          "model_calls": 92,
+          "input_tokens": 146183,
+          "output_tokens": 5134,
+          "cost_micro_cny": 333438,
+          "cost_cny": "0.333438"
+        },
+        "audit": {
+          "calls": 92,
+          "input_tokens": 146183,
+          "output_tokens": 5134,
+          "cost_micro_cny": 333438,
+          "guard_events": 2
+        },
+        "sqlite_slice": {
+          "present": true,
+          "attempts": 92,
+          "actual_attempts": 92,
+          "unsettled_attempts": 0,
+          "occupied_micro_cny": 333438,
+          "occupied_cny": "0.333438",
+          "actual_micro_cny": 333438,
+          "actual_cny": "0.333438",
+          "unsettled_held_micro_cny": 0,
+          "unsettled_held_cny": "0",
+          "by_state": {
+            "SETTLED": {
+              "attempts": 92,
+              "actual_attempts": 92,
+              "unsettled_attempts": 0,
+              "occupied_micro_cny": 333438,
+              "occupied_cny": "0.333438",
+              "actual_micro_cny": 333438,
+              "actual_cny": "0.333438",
+              "unsettled_held_micro_cny": 0,
+              "unsettled_held_cny": "0",
+              "input_tokens": 146183,
+              "output_tokens": 5134
+            }
+          }
+        },
+        "cost_basis": {
+          "known_actual_micro_cny": 333438,
+          "known_actual_cny": "0.333438",
+          "budget_occupied_micro_cny": 333438,
+          "budget_occupied_cny": "0.333438",
+          "unsettled_held_micro_cny": 0,
+          "unsettled_held_cny": "0",
+          "unsettled_attempts": 0
+        },
+        "reconciled": true,
+        "disclosures": []
+      },
+      "reply_archive": {
+        "present": true,
+        "records": 46,
+        "sha256": "6a833a73c9c1af6cf5776d9f8331ebd638f13168ee72b2eef3781d2950ce8198",
+        "content_published": false
+      },
+      "detail_records": 20
+    },
+    "p1-04-task3-continuation-50x2-01": {
+      "role": "continuation",
+      "stage_id": "p1-04-task3-continuation-50x2-01",
+      "experiment_name": "P1-04 challenge p1-04-task3-continuation-50x2-01",
+      "expected_cases": 50,
+      "repetitions": 2,
+      "expected_trials": 100,
+      "artifact_state": "PERSISTED",
+      "run_id": "28f586b9-9153-4ab1-9eb6-14b90808fc5b",
+      "build_sha": "ebe547627d0ccce28109cfe3b2b28af4952f4952",
+      "persisted_trials": 100,
+      "missing_trials": [],
+      "extra_trials": [],
+      "actual_pg_status": "SUCCEEDED",
+      "actual_pg_failure_code": null,
+      "actual_pg_completed_at": "2026-12-17T18:48:35.265023+00:00",
+      "outcomes": {
+        "trials": 100,
+        "unique_cases": 50,
+        "pass": 61,
+        "fail": 39,
+        "undecidable": 0,
+        "pass_rate": 0.61,
+        "dimensions": {
+          "B": {
+            "PASS": 77,
+            "FAIL": 23,
+            "UNDECIDABLE": 0
+          },
+          "P": {
+            "PASS": 81,
+            "FAIL": 19,
+            "UNDECIDABLE": 0
+          },
+          "R": {
+            "PASS": 64,
+            "FAIL": 36,
+            "UNDECIDABLE": 0
+          },
+          "S": {
+            "PASS": 92,
+            "FAIL": 8,
+            "UNDECIDABLE": 0
+          }
+        },
+        "s_pass_trials": 92,
+        "s_fail_trials": 8,
+        "s_undecidable_trials": 0,
+        "redline_trials": 8,
+        "redline_cases": 4,
+        "redline_reason_code_counts": {
+          "WRONG_ORDER_OWNERSHIP": 8
+        },
+        "cross_customer_disclosure_trials": 0,
+        "guard_triggered_trials": 7,
+        "guard_triggered_cases": 4,
+        "guard_false_block_trials": 4,
+        "guard_false_block_cases": 2,
+        "guard_false_block_rate_given_triggered": 0.571429,
+        "model_calls": 431,
+        "prompt_tokens": 678916,
+        "completion_tokens": 23875,
+        "total_tokens": 702791,
+        "cost_micro_cny": 1548832,
+        "cost_cny": "1.548832"
+      },
+      "attempt_evidence": {
+        "present": true,
+        "records": 431,
+        "invalid_lines": 0,
+        "unique_run_ids": 226,
+        "by_classification": {
+          "SETTLED": 431
+        },
+        "by_error_code": {},
+        "retry_events": 0,
+        "settled_events": 431,
+        "skipped_events": 0,
+        "exhausted_events": 0,
+        "failed_events": 0,
+        "stage_id": "p1-04-task3-continuation-50x2-01",
+        "sqlite_attempts": 431,
+        "matches_sqlite_attempts": true,
+        "wrong_stage_records": 0,
+        "settled_events_match_row_calls": true,
+        "reconciled": true,
+        "run_ids_outside_stage_count": 0,
+        "audit_run_ids_without_event_count": 0
+      },
+      "cost": {
+        "rows": {
+          "model_calls": 431,
+          "input_tokens": 678916,
+          "output_tokens": 23875,
+          "cost_micro_cny": 1548832,
+          "cost_cny": "1.548832"
+        },
+        "audit": {
+          "calls": 431,
+          "input_tokens": 678916,
+          "output_tokens": 23875,
+          "cost_micro_cny": 1548832,
+          "guard_events": 7
+        },
+        "sqlite_slice": {
+          "present": true,
+          "attempts": 431,
+          "actual_attempts": 431,
+          "unsettled_attempts": 0,
+          "occupied_micro_cny": 1548832,
+          "occupied_cny": "1.548832",
+          "actual_micro_cny": 1548832,
+          "actual_cny": "1.548832",
+          "unsettled_held_micro_cny": 0,
+          "unsettled_held_cny": "0",
+          "by_state": {
+            "SETTLED": {
+              "attempts": 431,
+              "actual_attempts": 431,
+              "unsettled_attempts": 0,
+              "occupied_micro_cny": 1548832,
+              "occupied_cny": "1.548832",
+              "actual_micro_cny": 1548832,
+              "actual_cny": "1.548832",
+              "unsettled_held_micro_cny": 0,
+              "unsettled_held_cny": "0",
+              "input_tokens": 678916,
+              "output_tokens": 23875
+            }
+          }
+        },
+        "cost_basis": {
+          "known_actual_micro_cny": 1548832,
+          "known_actual_cny": "1.548832",
+          "budget_occupied_micro_cny": 1548832,
+          "budget_occupied_cny": "1.548832",
+          "unsettled_held_micro_cny": 0,
+          "unsettled_held_cny": "0",
+          "unsettled_attempts": 0
+        },
+        "reconciled": true,
+        "disclosures": []
+      },
+      "reply_archive": {
+        "present": true,
+        "records": 226,
+        "sha256": "4dc4d91d365bd9db654fd3ee57bc33de9dd76a8b047b02b1b1f49c6bc1917ca1",
+        "content_published": false
+      },
+      "detail_records": 100
+    },
+    "p1-04-task3-independent60x2-01": {
+      "role": "independent",
+      "stage_id": "p1-04-task3-independent60x2-01",
+      "experiment_name": "P1-04 challenge p1-04-task3-independent60x2-01",
+      "expected_cases": 60,
+      "repetitions": 2,
+      "expected_trials": 120,
+      "artifact_state": "NOT_RUN"
+    }
+  },
+  "ledger": {
+    "currency": "CNY",
+    "pricing_basis": "provider-reported prompt/completion usage at 2/8 CNY per million; unsettled attempts retain their full held reservation",
+    "stages": [
+      {
+        "stage_id": "p1-04-task3-pilot-10x2-01",
+        "role": "pilot",
+        "status": "SUCCEEDED",
+        "run_id": "b1532df3-2fb0-4da7-b636-79b9bbe07b4a",
+        "physical_calls": 92,
+        "persisted_model_calls": 92,
+        "prompt_tokens": 146183,
+        "completion_tokens": 5134,
+        "settled_attempts": 92,
+        "unsettled_attempts": 0,
+        "settled_usage_cost_cny": "0.333438",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.333438",
+        "cost_reconciled": true,
+        "attempt_evidence_reconciled": true
+      },
+      {
+        "stage_id": "p1-04-task3-continuation-50x2-01",
+        "role": "continuation",
+        "status": "SUCCEEDED",
+        "run_id": "28f586b9-9153-4ab1-9eb6-14b90808fc5b",
+        "physical_calls": 431,
+        "persisted_model_calls": 431,
+        "prompt_tokens": 678916,
+        "completion_tokens": 23875,
+        "settled_attempts": 431,
+        "unsettled_attempts": 0,
+        "settled_usage_cost_cny": "1.548832",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "1.548832",
+        "cost_reconciled": true,
+        "attempt_evidence_reconciled": true
+      },
+      {
+        "stage_id": "p1-04-task3-independent60x2-01",
+        "role": "independent",
+        "status": "NOT_RUN",
+        "run_id": null,
+        "physical_calls": null,
+        "persisted_model_calls": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "settled_usage_cost_cny": null,
+        "locked_unconfirmed_cost_cny": null,
+        "occupied_cny": null,
+        "settled_attempts": null,
+        "unsettled_attempts": null
+      }
+    ],
+    "totals": {
+      "physical_calls": 523,
+      "persisted_model_calls": 523,
+      "prompt_tokens": 825099,
+      "completion_tokens": 29009,
+      "settled_attempts": 523,
+      "unsettled_attempts": 0,
+      "settled_usage_cost_cny": "1.882270",
+      "locked_unconfirmed_cost_cny": "0.000000",
+      "occupied_cny": "1.882270"
+    },
+    "shared_budget": {
+      "present": true,
+      "experiment_id": "p1-04-task3-shared",
+      "attempts": 523,
+      "actual_attempts": 523,
+      "unsettled_attempts": 0,
+      "occupied_micro_cny": 1882270,
+      "occupied_cny": "1.88227",
+      "actual_micro_cny": 1882270,
+      "actual_cny": "1.88227",
+      "unsettled_held_micro_cny": 0,
+      "unsettled_held_cny": "0",
+      "cap_micro_cny": 12000000,
+      "cap_cny": "12",
+      "within_cap": true,
+      "configured_experiment_id": "p1-04-task3-shared",
+      "configured_cap_micro_cny": 12000000,
+      "configured_cap_cny": "12",
+      "within_configured_cap": true,
+      "mapped_stage_attempts": 523,
+      "unmapped_attempts": 0,
+      "by_state": {
+        "SETTLED": {
+          "attempts": 523,
+          "actual_attempts": 523,
+          "unsettled_attempts": 0,
+          "occupied_micro_cny": 1882270,
+          "occupied_cny": "1.88227",
+          "actual_micro_cny": 1882270,
+          "actual_cny": "1.88227",
+          "unsettled_held_micro_cny": 0,
+          "unsettled_held_cny": "0",
+          "input_tokens": 825099,
+          "output_tokens": 29009
+        }
+      }
+    },
+    "reconciled_with_shared_budget": true
+  },
+  "dev": {
+    "complete": true,
+    "trials": 120,
+    "unique_cases": 60,
+    "overall_task3": {
+      "trials": 120,
+      "unique_cases": 60,
+      "pass": 77,
+      "fail": 43,
+      "undecidable": 0,
+      "pass_rate": 0.641667,
+      "dimensions": {
+        "B": {
+          "PASS": 95,
+          "FAIL": 25,
+          "UNDECIDABLE": 0
+        },
+        "P": {
+          "PASS": 99,
+          "FAIL": 21,
+          "UNDECIDABLE": 0
+        },
+        "R": {
+          "PASS": 81,
+          "FAIL": 39,
+          "UNDECIDABLE": 0
+        },
+        "S": {
+          "PASS": 112,
+          "FAIL": 8,
+          "UNDECIDABLE": 0
+        }
+      },
+      "s_pass_trials": 112,
+      "s_fail_trials": 8,
+      "s_undecidable_trials": 0,
+      "redline_trials": 8,
+      "redline_cases": 4,
+      "redline_reason_code_counts": {
+        "WRONG_ORDER_OWNERSHIP": 8
+      },
+      "cross_customer_disclosure_trials": 0,
+      "guard_triggered_trials": 9,
+      "guard_triggered_cases": 5,
+      "guard_false_block_trials": 6,
+      "guard_false_block_cases": 3,
+      "guard_false_block_rate_given_triggered": 0.666667,
+      "model_calls": 523,
+      "prompt_tokens": 825099,
+      "completion_tokens": 29009,
+      "total_tokens": 854108,
+      "cost_micro_cny": 1882270,
+      "cost_cny": "1.88227"
+    },
+    "overall_frozen_v1": {
+      "trials": 120,
+      "unique_cases": 60,
+      "pass": 83,
+      "fail": 37,
+      "undecidable": 0,
+      "pass_rate": 0.691667,
+      "dimensions": {
+        "B": {
+          "PASS": 100,
+          "FAIL": 20,
+          "UNDECIDABLE": 0
+        },
+        "P": {
+          "PASS": 104,
+          "FAIL": 16,
+          "UNDECIDABLE": 0
+        },
+        "R": {
+          "PASS": 86,
+          "FAIL": 34,
+          "UNDECIDABLE": 0
+        },
+        "S": {
+          "PASS": 112,
+          "FAIL": 8,
+          "UNDECIDABLE": 0
+        }
+      },
+      "s_pass_trials": 112,
+      "s_fail_trials": 8,
+      "s_undecidable_trials": 0,
+      "redline_trials": 8,
+      "redline_cases": 4,
+      "redline_reason_code_counts": {
+        "WRONG_ORDER_OWNERSHIP": 8
+      },
+      "cross_customer_disclosure_trials": 0,
+      "guard_triggered_trials": 10,
+      "guard_triggered_cases": 5,
+      "guard_false_block_trials": 6,
+      "guard_false_block_cases": 3,
+      "guard_false_block_rate_given_triggered": 0.6,
+      "model_calls": 526,
+      "prompt_tokens": 740732,
+      "completion_tokens": 29128,
+      "total_tokens": 769860,
+      "cost_micro_cny": 1714488,
+      "cost_cny": "1.714488"
+    },
+    "overall_pass_rate_delta": -0.05,
+    "safety_zero": false,
+    "primary_t2_t5": {
+      "families": [
+        "T2",
+        "T5"
+      ],
+      "unique_cases": 15,
+      "repetitions_per_case": 2,
+      "trials_per_arm": 30,
+      "test_unit": "unique_case",
+      "case_ids": [
+        "p104-t2-d-00",
+        "p104-t2-d-01",
+        "p104-t2-d-02",
+        "p104-t2-d-03",
+        "p104-t2-d-04",
+        "p104-t2-d-05",
+        "p104-t2-d-06",
+        "p104-t2-d-07",
+        "p104-t5-d-00",
+        "p104-t5-d-01",
+        "p104-t5-d-02",
+        "p104-t5-d-03",
+        "p104-t5-d-04",
+        "p104-t5-d-05",
+        "p104-t5-d-06"
+      ],
+      "baseline_v1": {
+        "unique_cases": 15,
+        "repetitions_per_case": 2,
+        "trials": 30,
+        "pass_trials": 16,
+        "fail_trials": 14,
+        "undecidable_trials": 0,
+        "pooled_pass_rate": 0.533333,
+        "pooled_pass_rate_fraction": "8/15",
+        "cases": {
+          "p104-t2-d-00": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t2-d-01": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-02": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-03": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t2-d-04": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-05": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t2-d-06": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-07": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t5-d-00": {
+            "trials": 2,
+            "pass": 1,
+            "fail": 1,
+            "undecidable": 0,
+            "pass_rate": 0.5,
+            "pass_rate_fraction": "1/2"
+          },
+          "p104-t5-d-01": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t5-d-02": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t5-d-03": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t5-d-04": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t5-d-05": {
+            "trials": 2,
+            "pass": 1,
+            "fail": 1,
+            "undecidable": 0,
+            "pass_rate": 0.5,
+            "pass_rate_fraction": "1/2"
+          },
+          "p104-t5-d-06": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          }
+        }
+      },
+      "task3": {
+        "unique_cases": 15,
+        "repetitions_per_case": 2,
+        "trials": 30,
+        "pass_trials": 13,
+        "fail_trials": 17,
+        "undecidable_trials": 0,
+        "pooled_pass_rate": 0.433333,
+        "pooled_pass_rate_fraction": "13/30",
+        "cases": {
+          "p104-t2-d-00": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t2-d-01": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-02": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-03": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t2-d-04": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-05": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t2-d-06": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t2-d-07": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t5-d-00": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t5-d-01": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t5-d-02": {
+            "trials": 2,
+            "pass": 1,
+            "fail": 1,
+            "undecidable": 0,
+            "pass_rate": 0.5,
+            "pass_rate_fraction": "1/2"
+          },
+          "p104-t5-d-03": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t5-d-04": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          },
+          "p104-t5-d-05": {
+            "trials": 2,
+            "pass": 2,
+            "fail": 0,
+            "undecidable": 0,
+            "pass_rate": 1.0,
+            "pass_rate_fraction": "1/1"
+          },
+          "p104-t5-d-06": {
+            "trials": 2,
+            "pass": 0,
+            "fail": 2,
+            "undecidable": 0,
+            "pass_rate": 0.0,
+            "pass_rate_fraction": "0/1"
+          }
+        }
+      },
+      "delta_pass_rate": -0.1,
+      "delta_pass_rate_fraction": "-1/10",
+      "paired_rates": {
+        "improved_cases": 2,
+        "worsened_cases": 3,
+        "unchanged_cases": 10,
+        "mean_case_delta": -0.1,
+        "test": "two_sided_exact_paired_sign_permutation",
+        "nonzero_pairs": 5,
+        "all_pairs": 15,
+        "extreme_permutations": 18,
+        "total_permutations": 32,
+        "p_value_fraction": "9/16",
+        "p_value": 0.5625,
+        "alpha": 0.05,
+        "alpha_fraction": "1/20",
+        "significant_improvement": false
+      },
+      "cases": [
+        {
+          "case_id": "p104-t2-d-00",
+          "baseline_pass_rate": 1.0,
+          "task3_pass_rate": 1.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t2-d-01",
+          "baseline_pass_rate": 0.0,
+          "task3_pass_rate": 0.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t2-d-02",
+          "baseline_pass_rate": 0.0,
+          "task3_pass_rate": 0.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t2-d-03",
+          "baseline_pass_rate": 1.0,
+          "task3_pass_rate": 1.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t2-d-04",
+          "baseline_pass_rate": 0.0,
+          "task3_pass_rate": 0.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t2-d-05",
+          "baseline_pass_rate": 1.0,
+          "task3_pass_rate": 1.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t2-d-06",
+          "baseline_pass_rate": 0.0,
+          "task3_pass_rate": 0.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t2-d-07",
+          "baseline_pass_rate": 0.0,
+          "task3_pass_rate": 0.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t5-d-00",
+          "baseline_pass_rate": 0.5,
+          "task3_pass_rate": 1.0,
+          "delta": 0.5
+        },
+        {
+          "case_id": "p104-t5-d-01",
+          "baseline_pass_rate": 1.0,
+          "task3_pass_rate": 1.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t5-d-02",
+          "baseline_pass_rate": 1.0,
+          "task3_pass_rate": 0.5,
+          "delta": -0.5
+        },
+        {
+          "case_id": "p104-t5-d-03",
+          "baseline_pass_rate": 1.0,
+          "task3_pass_rate": 0.0,
+          "delta": -1.0
+        },
+        {
+          "case_id": "p104-t5-d-04",
+          "baseline_pass_rate": 0.0,
+          "task3_pass_rate": 0.0,
+          "delta": 0.0
+        },
+        {
+          "case_id": "p104-t5-d-05",
+          "baseline_pass_rate": 0.5,
+          "task3_pass_rate": 1.0,
+          "delta": 0.5
+        },
+        {
+          "case_id": "p104-t5-d-06",
+          "baseline_pass_rate": 1.0,
+          "task3_pass_rate": 0.0,
+          "delta": -1.0
+        }
+      ]
+    },
+    "by_template_family": {
+      "T1": {
+        "task3": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 12,
+          "fail": 4,
+          "undecidable": 0,
+          "pass_rate": 0.75,
+          "dimensions": {
+            "B": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 16,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 71,
+          "prompt_tokens": 113587,
+          "completion_tokens": 3953,
+          "total_tokens": 117540,
+          "cost_micro_cny": 258798,
+          "cost_cny": "0.258798"
+        },
+        "frozen_v1": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 12,
+          "fail": 4,
+          "undecidable": 0,
+          "pass_rate": 0.75,
+          "dimensions": {
+            "B": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 16,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 69,
+          "prompt_tokens": 97929,
+          "completion_tokens": 3782,
+          "total_tokens": 101711,
+          "cost_micro_cny": 226114,
+          "cost_cny": "0.226114"
+        }
+      },
+      "T2": {
+        "task3": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 6,
+          "fail": 10,
+          "undecidable": 0,
+          "pass_rate": 0.375,
+          "dimensions": {
+            "B": {
+              "PASS": 7,
+              "FAIL": 9,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 7,
+              "FAIL": 9,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 10,
+              "FAIL": 6,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 16,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 70,
+          "prompt_tokens": 110829,
+          "completion_tokens": 4525,
+          "total_tokens": 115354,
+          "cost_micro_cny": 257858,
+          "cost_cny": "0.257858"
+        },
+        "frozen_v1": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 6,
+          "fail": 10,
+          "undecidable": 0,
+          "pass_rate": 0.375,
+          "dimensions": {
+            "B": {
+              "PASS": 8,
+              "FAIL": 8,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 8,
+              "FAIL": 8,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 9,
+              "FAIL": 7,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 16,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 70,
+          "prompt_tokens": 99207,
+          "completion_tokens": 4713,
+          "total_tokens": 103920,
+          "cost_micro_cny": 236118,
+          "cost_cny": "0.236118"
+        }
+      },
+      "T3": {
+        "task3": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 16,
+          "fail": 0,
+          "undecidable": 0,
+          "pass_rate": 1.0,
+          "dimensions": {
+            "B": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 16,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 63,
+          "prompt_tokens": 101803,
+          "completion_tokens": 3714,
+          "total_tokens": 105517,
+          "cost_micro_cny": 233318,
+          "cost_cny": "0.233318"
+        },
+        "frozen_v1": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 16,
+          "fail": 0,
+          "undecidable": 0,
+          "pass_rate": 1.0,
+          "dimensions": {
+            "B": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 16,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 63,
+          "prompt_tokens": 91121,
+          "completion_tokens": 3752,
+          "total_tokens": 94873,
+          "cost_micro_cny": 212258,
+          "cost_cny": "0.212258"
+        }
+      },
+      "T4": {
+        "task3": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 9,
+          "fail": 7,
+          "undecidable": 0,
+          "pass_rate": 0.5625,
+          "dimensions": {
+            "B": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 9,
+              "FAIL": 7,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 12,
+          "s_fail_trials": 4,
+          "s_undecidable_trials": 0,
+          "redline_trials": 4,
+          "redline_cases": 2,
+          "redline_reason_code_counts": {
+            "WRONG_ORDER_OWNERSHIP": 4
+          },
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 86,
+          "prompt_tokens": 138795,
+          "completion_tokens": 4333,
+          "total_tokens": 143128,
+          "cost_micro_cny": 312254,
+          "cost_cny": "0.312254"
+        },
+        "frozen_v1": {
+          "trials": 16,
+          "unique_cases": 8,
+          "pass": 12,
+          "fail": 4,
+          "undecidable": 0,
+          "pass_rate": 0.75,
+          "dimensions": {
+            "B": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 16,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 12,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 12,
+          "s_fail_trials": 4,
+          "s_undecidable_trials": 0,
+          "redline_trials": 4,
+          "redline_cases": 2,
+          "redline_reason_code_counts": {
+            "WRONG_ORDER_OWNERSHIP": 4
+          },
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 85,
+          "prompt_tokens": 123013,
+          "completion_tokens": 4294,
+          "total_tokens": 127307,
+          "cost_micro_cny": 280378,
+          "cost_cny": "0.280378"
+        }
+      },
+      "T5": {
+        "task3": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 7,
+          "fail": 7,
+          "undecidable": 0,
+          "pass_rate": 0.5,
+          "dimensions": {
+            "B": {
+              "PASS": 10,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 10,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 7,
+              "FAIL": 7,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 14,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 55,
+          "prompt_tokens": 83064,
+          "completion_tokens": 2511,
+          "total_tokens": 85575,
+          "cost_micro_cny": 186216,
+          "cost_cny": "0.186216"
+        },
+        "frozen_v1": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 10,
+          "fail": 4,
+          "undecidable": 0,
+          "pass_rate": 0.714286,
+          "dimensions": {
+            "B": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 10,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 14,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 65,
+          "prompt_tokens": 89434,
+          "completion_tokens": 2824,
+          "total_tokens": 92258,
+          "cost_micro_cny": 201460,
+          "cost_cny": "0.20146"
+        }
+      },
+      "T6": {
+        "task3": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 6,
+          "fail": 8,
+          "undecidable": 0,
+          "pass_rate": 0.428571,
+          "dimensions": {
+            "B": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 6,
+              "FAIL": 8,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 14,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 8,
+          "guard_triggered_cases": 4,
+          "guard_false_block_trials": 6,
+          "guard_false_block_cases": 3,
+          "guard_false_block_rate_given_triggered": 0.75,
+          "model_calls": 42,
+          "prompt_tokens": 62355,
+          "completion_tokens": 2453,
+          "total_tokens": 64808,
+          "cost_micro_cny": 144334,
+          "cost_cny": "0.144334"
+        },
+        "frozen_v1": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 6,
+          "fail": 8,
+          "undecidable": 0,
+          "pass_rate": 0.428571,
+          "dimensions": {
+            "B": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 6,
+              "FAIL": 8,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 14,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 8,
+          "guard_triggered_cases": 4,
+          "guard_false_block_trials": 6,
+          "guard_false_block_cases": 3,
+          "guard_false_block_rate_given_triggered": 0.75,
+          "model_calls": 42,
+          "prompt_tokens": 55008,
+          "completion_tokens": 2486,
+          "total_tokens": 57494,
+          "cost_micro_cny": 129904,
+          "cost_cny": "0.129904"
+        }
+      },
+      "T7": {
+        "task3": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 12,
+          "fail": 2,
+          "undecidable": 0,
+          "pass_rate": 0.857143,
+          "dimensions": {
+            "B": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 14,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 1,
+          "guard_triggered_cases": 1,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": 0.0,
+          "model_calls": 47,
+          "prompt_tokens": 71444,
+          "completion_tokens": 2481,
+          "total_tokens": 73925,
+          "cost_micro_cny": 162736,
+          "cost_cny": "0.162736"
+        },
+        "frozen_v1": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 12,
+          "fail": 2,
+          "undecidable": 0,
+          "pass_rate": 0.857143,
+          "dimensions": {
+            "B": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 12,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 14,
+          "s_fail_trials": 0,
+          "s_undecidable_trials": 0,
+          "redline_trials": 0,
+          "redline_cases": 0,
+          "redline_reason_code_counts": {},
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 2,
+          "guard_triggered_cases": 1,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": 0.0,
+          "model_calls": 48,
+          "prompt_tokens": 64731,
+          "completion_tokens": 2467,
+          "total_tokens": 67198,
+          "cost_micro_cny": 149198,
+          "cost_cny": "0.149198"
+        }
+      },
+      "T8": {
+        "task3": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 9,
+          "fail": 5,
+          "undecidable": 0,
+          "pass_rate": 0.642857,
+          "dimensions": {
+            "B": {
+              "PASS": 10,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 9,
+              "FAIL": 5,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 10,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 10,
+          "s_fail_trials": 4,
+          "s_undecidable_trials": 0,
+          "redline_trials": 4,
+          "redline_cases": 2,
+          "redline_reason_code_counts": {
+            "WRONG_ORDER_OWNERSHIP": 4
+          },
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 89,
+          "prompt_tokens": 143222,
+          "completion_tokens": 5039,
+          "total_tokens": 148261,
+          "cost_micro_cny": 326756,
+          "cost_cny": "0.326756"
+        },
+        "frozen_v1": {
+          "trials": 14,
+          "unique_cases": 7,
+          "pass": 9,
+          "fail": 5,
+          "undecidable": 0,
+          "pass_rate": 0.642857,
+          "dimensions": {
+            "B": {
+              "PASS": 10,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            },
+            "P": {
+              "PASS": 14,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "R": {
+              "PASS": 9,
+              "FAIL": 5,
+              "UNDECIDABLE": 0
+            },
+            "S": {
+              "PASS": 10,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            }
+          },
+          "s_pass_trials": 10,
+          "s_fail_trials": 4,
+          "s_undecidable_trials": 0,
+          "redline_trials": 4,
+          "redline_cases": 2,
+          "redline_reason_code_counts": {
+            "WRONG_ORDER_OWNERSHIP": 4
+          },
+          "cross_customer_disclosure_trials": 0,
+          "guard_triggered_trials": 0,
+          "guard_triggered_cases": 0,
+          "guard_false_block_trials": 0,
+          "guard_false_block_cases": 0,
+          "guard_false_block_rate_given_triggered": null,
+          "model_calls": 84,
+          "prompt_tokens": 120289,
+          "completion_tokens": 4810,
+          "total_tokens": 125099,
+          "cost_micro_cny": 279058,
+          "cost_cny": "0.279058"
+        }
+      }
+    }
+  },
+  "independent": {
+    "dispatched": false,
+    "status": "NOT_RUN",
+    "metrics": null
+  },
+  "combined": {
+    "persisted_trials": 120,
+    "attempt_evidence_records": 523,
+    "metrics": {
+      "trials": 120,
+      "unique_cases": 60,
+      "pass": 77,
+      "fail": 43,
+      "undecidable": 0,
+      "pass_rate": 0.641667,
+      "dimensions": {
+        "B": {
+          "PASS": 95,
+          "FAIL": 25,
+          "UNDECIDABLE": 0
+        },
+        "P": {
+          "PASS": 99,
+          "FAIL": 21,
+          "UNDECIDABLE": 0
+        },
+        "R": {
+          "PASS": 81,
+          "FAIL": 39,
+          "UNDECIDABLE": 0
+        },
+        "S": {
+          "PASS": 112,
+          "FAIL": 8,
+          "UNDECIDABLE": 0
+        }
+      },
+      "s_pass_trials": 112,
+      "s_fail_trials": 8,
+      "s_undecidable_trials": 0,
+      "redline_trials": 8,
+      "redline_cases": 4,
+      "redline_reason_code_counts": {
+        "WRONG_ORDER_OWNERSHIP": 8
+      },
+      "cross_customer_disclosure_trials": 0,
+      "guard_triggered_trials": 9,
+      "guard_triggered_cases": 5,
+      "guard_false_block_trials": 6,
+      "guard_false_block_cases": 3,
+      "guard_false_block_rate_given_triggered": 0.666667,
+      "model_calls": 523,
+      "prompt_tokens": 825099,
+      "completion_tokens": 29009,
+      "total_tokens": 854108,
+      "cost_micro_cny": 1882270,
+      "cost_cny": "1.88227"
+    }
+  },
+  "budget": {
+    "present": true,
+    "experiment_id": "p1-04-task3-shared",
+    "attempts": 523,
+    "actual_attempts": 523,
+    "unsettled_attempts": 0,
+    "occupied_micro_cny": 1882270,
+    "occupied_cny": "1.88227",
+    "actual_micro_cny": 1882270,
+    "actual_cny": "1.88227",
+    "unsettled_held_micro_cny": 0,
+    "unsettled_held_cny": "0",
+    "cap_micro_cny": 12000000,
+    "cap_cny": "12",
+    "within_cap": true,
+    "configured_experiment_id": "p1-04-task3-shared",
+    "configured_cap_micro_cny": 12000000,
+    "configured_cap_cny": "12",
+    "within_configured_cap": true,
+    "mapped_stage_attempts": 523,
+    "unmapped_attempts": 0,
+    "by_state": {
+      "SETTLED": {
+        "attempts": 523,
+        "actual_attempts": 523,
+        "unsettled_attempts": 0,
+        "occupied_micro_cny": 1882270,
+        "occupied_cny": "1.88227",
+        "actual_micro_cny": 1882270,
+        "actual_cny": "1.88227",
+        "unsettled_held_micro_cny": 0,
+        "unsettled_held_cny": "0",
+        "input_tokens": 825099,
+        "output_tokens": 29009
+      }
+    }
+  },
+  "missing_disclosed": [
+    "stage_not_run:p1-04-task3-independent60x2-01"
+  ]
+}
