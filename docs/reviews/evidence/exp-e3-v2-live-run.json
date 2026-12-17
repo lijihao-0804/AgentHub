@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-17",
+  "workspace_id": "d14d783d-fc2c-4bef-9a9f-dcccaec28667",
+  "dataset": {
+    "id": "642d7b32-e7c9-4372-8747-1e258f8a6a9c",
+    "version_id": "1659ea90-236d-4f8b-a4db-b1fae2508133",
+    "name": "E0 Support Oracle — DEV36 v2 (exp-e3)",
+    "items": 36,
+    "scenarios": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06"
+    ],
+    "content_hash": "a399fa14185e988ac597f6f53bd893ca44c01e90901a3e6e1650a81319141e68"
+  },
+  "agent": {
+    "agent_id": "11f97315-1553-4eb6-9be7-7acc14560e4f",
+    "version_id": "1914ed12-9c9a-4954-9c07-dc41bfd58392"
+  },
+  "experiment_id": "33aed379-5b0a-4273-8cec-dfbb4132fd20",
+  "variant_id": "7c281bcc-c3c9-44be-8146-dc2db0def70a",
+  "run_id": "fd27fb23-cec3-4a2d-aa66-8866575052fc",
+  "status_observed": "RUNNING (1 running / 35 pending) with 5 workers",
+  "adapter_changes": [
+    "seed_open_ticket from E0 OPEN tickets",
+    "simulator.private_facts customer_ref=__CUSTOMER_REF__ with trigger",
+    "assertions ticket_count = expected_new + seeded open tickets",
+    "single-turn S01-S06 only (36 items)"
+  ],
+  "note": "v2 run launched after creating E0 Support Agent and dataset adapter; previous run cancelled; worker1 crashed on cancel (CancelledError checkpoint)"
+}
