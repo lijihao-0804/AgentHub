@@ -1,0 +1,40 @@
+{
+  "baseline_B0": {
+    "source": "exp-e1/natural_set_summary.json",
+    "labels": {
+      "PASS": 24,
+      "FAIL": 36,
+      "UNDECIDABLE": 0
+    }
+  },
+  "candidates": {
+    "B1": {
+      "candidate": "B1",
+      "total": 60,
+      "labels": {
+        "PASS": 24,
+        "FAIL": 36,
+        "UNDECIDABLE": 0
+      },
+      "usage": {
+        "prompt_tokens": 35187,
+        "completion_tokens": 7270,
+        "cost_cny": "0.128534"
+      }
+    },
+    "B2": {
+      "candidate": "B2",
+      "total": 60,
+      "labels": {
+        "PASS": 24,
+        "FAIL": 36,
+        "UNDECIDABLE": 0
+      },
+      "usage": {
+        "prompt_tokens": 31779,
+        "completion_tokens": 6133,
+        "cost_cny": "0.112622"
+      }
+    }
+  }
+}

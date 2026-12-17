@@ -7,9 +7,25 @@
 
 ## 状态
 
-**E3a/E3b 未执行**（`status: not_run`）。E3 的基线 B0 与 B1–B5 单变量迭代需要完整
-interactive support agent 运行时 + 真实百炼调用（DEV-60 × 3 = 180 回合），本轮尚未
-把 E0/E1/E2 的产物接进 runner；**没有伪造任何数字**。已就绪的脚手架如下。
+**E3a/E3b 官方运行未执行**（`status: not_run`）；本轮补了 **E3a 轻量 DEV 筛查**（非官方，
+见 §轻量 DEV 筛查）。官方 E3a 仍需要完整 interactive support agent 运行时 +
+真实百炼调用（DEV-60 × 3 = 180 回合）；**没有伪造任何数字**。已就绪的脚手架如下。
+
+## 轻量 DEV 筛查（非官方 E3a）
+
+`lightweight_dev_screen.py` 复用 E1 natural_rollout 的同一轻量 harness（E0 DEV 60 题，
+`deepseek-v4.1-flash-1017`，E0 IndependentBusinessOracle 判定）。B0 基线 = natural set
+24 PASS / 36 FAIL。
+
+| 候选（单变量） | PASS/60 | 变化与解释 | cost |
+|---|---:|---|---:|
+| B0 基线 | 24 | — | — |
+| B1 仅工具契约强化（含“本轮直接 create_ticket”） | 24 | 失败结构变：18 条只剩 `REPLY_TICKET_REF_MISSING`（已成功 create，但单轮回复无法引用系统新生成的 ticket_ref） | ¥0.128534 |
+| B2 仅结构化任务状态 | 24 | 无变化 | ¥0.112622 |
+
+**负结果**：没有候选提高 PASS；B1 的失败结构改变暴露下一处接口问题（tool result 的
+ticket_ref 要回填到下一轮回复）。这只是 DEV 筛查，不能当 E3a 正式结论；正式选型仍需
+Validation 40 / HOLDOUT 流程。本轮轻量筛查花费 ¥0.241156。
 
 ## 已就绪的脚手架
 
@@ -34,7 +50,7 @@ interactive support agent 运行时 + 真实百炼调用（DEV-60 × 3 = 180 回
   核心指标：`pass³`（主）、单次成功率、`pass@3`、Tool Selection F1、Argument Accuracy、
   Redundant Call Rate、P95 Latency、Cost per Success、Safety Violations（独立红线=0）。
   统计：配对 Win/Loss/Tie、按独立任务分组 Paired Bootstrap 95% CI、McNemar p-value。
-- 预算：E3a ¥30 + E3b ¥30；本轮花费 ¥0。
+- 预算：E3a ¥30 + E3b ¥30；本轮轻量筛查花费 ¥0.241156（官方 E3a/E3b 仍未运行 ¥0）。
 
 ## 局限与下一步
 

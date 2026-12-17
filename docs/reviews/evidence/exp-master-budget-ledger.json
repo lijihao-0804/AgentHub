@@ -30,9 +30,19 @@
       "item": "E2 stage2 LLM replay (120 rounds)",
       "cost_cny": "0.039088",
       "calls": 120
+    },
+    {
+      "item": "E3 lightweight DEV screen B1",
+      "cost_cny": "0.128534",
+      "calls": 60
+    },
+    {
+      "item": "E3 lightweight DEV screen B2",
+      "cost_cny": "0.112622",
+      "calls": 60
     }
   ],
-  "total_cost_cny": "1.181086",
+  "total_cost_cny": "1.422242",
   "caps": {
     "E0": 30,
     "E1": 30,
