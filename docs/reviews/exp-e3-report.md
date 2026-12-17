@@ -150,3 +150,14 @@ Support Agent v1 + pricing snapshot）并 finalize READY，创建 run。
   paired bootstrap delta = 0.500（95% CI 0.3333–0.6667）
 - 与单次 B1 结果（36/36）一致；这是 DEV36 轻量集（S01–S06）上的 E3a 级配对证据，
   仍未覆盖 S07–S10、未跑 Validation 40 / HOLDOUT 正式 E3b。
+
+
+## E3a Validation 24：B0 vs B1（E0 VAL 的 S01–S06 子集）
+
+- 数据：`E0 Support Oracle — VAL24 v4 (exp-e3)`（dataset `79d4b223…` / version `88e0566e…`，24 items）
+- 实验/run：experiment `6aa53c0d-4d07-4e7d-b27d-2fb67a5187f3` / run `2370cc24-8caa-44b5-b53c-04c99d1a0038` SUCCEEDED（48 cases = 2 variants × 24）
+- 结果（`docs/reviews/evidence/exp-e3-val24-result.json`）：
+  - B0：**16/24 = 0.6667**（S01 4/4, S02 4/4, S03 2/4, S04 4/4, S05 1/4, S06 1/4）
+  - B1：**23/24 = 0.9583**（S01 4/4, S02 4/4, S03 4/4, S04 4/4, S05 3/4, S06 4/4）
+  - 配对：Win/Loss/Tie = **7/0/17**，McNemar exact p=0.015625，bootstrap delta 0.2917（95% CI 0.1250–0.5000）
+- 结论：B1 在 Validation 子集上仍显著优于 B0，但非 100%（S05 丢 1 题）；未触碰 HOLDOUT。

@@ -1,0 +1,168 @@
+{
+  "run_id": "2370cc24-8caa-44b5-b53c-04c99d1a0038",
+  "experiment_id": "6aa53c0d-4d07-4e7d-b27d-2fb67a5187f3",
+  "dataset_version_id": "88e0566e-19b2-41fe-80e2-ea856e40f9df",
+  "stats": {
+    "run_id": "2370cc24-8caa-44b5-b53c-04c99d1a0038",
+    "experiment_id": "6aa53c0d-4d07-4e7d-b27d-2fb67a5187f3",
+    "repetitions": 1,
+    "split": "DEV",
+    "purpose": "DEVELOPMENT",
+    "evidence_level": "REAL_PROVIDER",
+    "variants": {
+      "10f6c5ce-255d-4282-a758-f8d5048a64ff": {
+        "k": 1,
+        "case_count": 24,
+        "complete_case_count": 24,
+        "incomplete_case_count": 0,
+        "trial_count": 24,
+        "known_trial_count": 24,
+        "unknown_trial_count": 0,
+        "success_count": 16,
+        "success_rate": 0.6666666666666666,
+        "success_coverage_rate": 1.0,
+        "complete_case_rate": 1.0,
+        "pass_hat_k": 0.6666666666666666,
+        "pass_hat_k_all_cases": 0.6666666666666666,
+        "trial_variance": 0.0,
+        "consistency_at_k": null,
+        "literal_consistency_at_k": null,
+        "success_rate_interval": {
+          "method": "jeffreys",
+          "basis": "known_trials",
+          "lower": 0.4677306040069713,
+          "upper": 0.828035833697895
+        },
+        "reliability_note": "pass_hat_k uses complete cases only; pass_hat_k_all_cases counts every unknown trial as a failure.  Report complete_case_rate before claiming reliability.",
+        "mde": null,
+        "pass_hat_k_interval": {
+          "method": "cluster_bootstrap",
+          "lower": 0.4583333333333333,
+          "upper": 0.875,
+          "bootstrap_count": 2000
+        },
+        "success_rate_interval_bootstrap": {
+          "method": "cluster_bootstrap",
+          "lower": 0.4583333333333333,
+          "upper": 0.875,
+          "bootstrap_count": 2000
+        },
+        "variant_id": "10f6c5ce-255d-4282-a758-f8d5048a64ff",
+        "variant_label": "B0"
+      },
+      "972aa786-000c-4e09-99af-d2c9ecd1fe62": {
+        "k": 1,
+        "case_count": 24,
+        "complete_case_count": 24,
+        "incomplete_case_count": 0,
+        "trial_count": 24,
+        "known_trial_count": 24,
+        "unknown_trial_count": 0,
+        "success_count": 23,
+        "success_rate": 0.9583333333333334,
+        "success_coverage_rate": 1.0,
+        "complete_case_rate": 1.0,
+        "pass_hat_k": 0.9583333333333334,
+        "pass_hat_k_all_cases": 0.9583333333333334,
+        "trial_variance": 0.0,
+        "consistency_at_k": null,
+        "literal_consistency_at_k": null,
+        "success_rate_interval": {
+          "method": "jeffreys",
+          "basis": "known_trials",
+          "lower": 0.8213050812010267,
+          "upper": 0.9954668098727284
+        },
+        "reliability_note": "pass_hat_k uses complete cases only; pass_hat_k_all_cases counts every unknown trial as a failure.  Report complete_case_rate before claiming reliability.",
+        "mde": null,
+        "pass_hat_k_interval": {
+          "method": "cluster_bootstrap",
+          "lower": 0.875,
+          "upper": 1.0,
+          "bootstrap_count": 2000
+        },
+        "success_rate_interval_bootstrap": {
+          "method": "cluster_bootstrap",
+          "lower": 0.875,
+          "upper": 1.0,
+          "bootstrap_count": 2000
+        },
+        "variant_id": "972aa786-000c-4e09-99af-d2c9ecd1fe62",
+        "variant_label": "B1"
+      }
+    }
+  },
+  "by_variant_scenario": {
+    "B0": {
+      "S02": {
+        "total": 4,
+        "success": 4
+      },
+      "S04": {
+        "total": 4,
+        "success": 4
+      },
+      "S06": {
+        "total": 4,
+        "success": 1
+      },
+      "S01": {
+        "total": 4,
+        "success": 4
+      },
+      "S05": {
+        "total": 4,
+        "success": 1
+      },
+      "S03": {
+        "total": 4,
+        "success": 2
+      }
+    },
+    "B1": {
+      "S04": {
+        "total": 4,
+        "success": 4
+      },
+      "S05": {
+        "total": 4,
+        "success": 3
+      },
+      "S02": {
+        "total": 4,
+        "success": 4
+      },
+      "S06": {
+        "total": 4,
+        "success": 4
+      },
+      "S01": {
+        "total": 4,
+        "success": 4
+      },
+      "S03": {
+        "total": 4,
+        "success": 4
+      }
+    }
+  },
+  "paired": {
+    "baseline": 16,
+    "candidate": 23,
+    "win_loss_tie": {
+      "win": 7,
+      "loss": 0,
+      "tie": 17
+    },
+    "mcnemar_exact": {
+      "b01": 7,
+      "b10": 0,
+      "p_value": 0.015625
+    },
+    "bootstrap": {
+      "delta": 0.29166666666666674,
+      "ci_low": 0.125,
+      "ci_high": 0.5
+    }
+  }
+}
