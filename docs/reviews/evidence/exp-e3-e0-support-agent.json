@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-17",
+  "workspace_id": "d14d783d-fc2c-4bef-9a9f-dcccaec28667",
+  "agent_id": "11f97315-1553-4eb6-9be7-7acc14560e4f",
+  "agent_name": "E0 Support Agent (exp-e3)",
+  "agent_version_id": "1914ed12-9c9a-4954-9c07-dc41bfd58392",
+  "version_number": 1,
+  "resolved_spec_hash": "f669c38e722277a83e183ff7c8031f559d24971331a6ea9ee92b943d02d58cc0",
+  "model_profile_id": "b28d6fc6-705f-444e-8e6c-f458985b1ee6",
+  "tool_bindings": [
+    {
+      "tool": "create_ticket",
+      "tool_id": "0674fffb-a8ee-4582-adbb-92a4bc7b3de5",
+      "tool_revision_id": "da77d230-e046-42c5-aa97-c40db0ab7fca"
+    },
+    {
+      "tool": "query_customer",
+      "tool_id": "a9df151d-e1fb-4b8f-97fd-ebd3ef92f20b",
+      "tool_revision_id": "2747d18b-230b-445f-87df-e6ef2f6e2384"
+    }
+  ],
+  "note": "created via API POST /api/v1/workspaces/{wid}/agents, PUT tool-bindings, POST publish; E0 support policy prompt; no query_tickets tool exists in workspace so only query_customer + create_ticket are bound"
+}
