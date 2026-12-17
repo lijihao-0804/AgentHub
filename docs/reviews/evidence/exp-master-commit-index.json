@@ -1,0 +1,11 @@
+{
+  "main": "7fb06bef7401e4802fb702b2afe31118c3a870c4",
+  "branches": {
+    "exp/e0-support-dataset-oracle": "d016317e8071dcc0d4e37c7e237424aaf547505f",
+    "exp/e1-evaluator-accuracy": "e24803254908c5a60c7b3df38334735b6b62177f",
+    "exp/e2-fault-recovery": "022295576232ce8c79571020bffa977e3b73e453",
+    "exp/e3-support-optimization": "fcf332aebdb59de5efac0242208d26e3f1a7042e",
+    "exp/e4-rag-e2e": "0ed3b0e1b7512b2e35bc8b65e075527293222405"
+  },
+  "head_branch": "exp/e4-rag-e2e"
+}
