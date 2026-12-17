@@ -90,3 +90,27 @@ E2.5 不再调用 `stage1_simulator.classify()` / `stage2_llm_recovery.resolve()
 `tests/unit/test_e25_runtime_matrix.py`：business service idempotency（T1 vs T2）、T3 无回执、
 F3 提交后断连仍留票、matrix 960 行/48 格/故障注入 100%；并断言 `e25_matrix_runner.py` 不
 import/调用 `classify`/`resolve`。命令：`python -m pytest tests/unit/test_e25_runtime_matrix.py -q`。
+
+
+## 7. 真实 AgentHub Runtime 接线（审阅要求的补充，2026-12-17）
+
+按审阅意见补上最后一块真实链路（¥0 模型费，不重跑实模）：
+- `tests/integration/test_e25_agenthub_runtime.py`（隔离 PostgreSQL `agenthub_e25_test`）：
+  - 薄远程 HTTP `HttpTicketActionExecutor` → 既有 `e25_business_service` `POST /tickets`
+  - 真实 `HttpReceiptConnector` → `e25_business_service` `GET /receipts/{idempotency_key}`
+  - 真实 `AgentRunService` + `ApprovalService` + `ActionRuntime` + `ApprovalReconciliationService`
+  - 覆盖 4 故障 × 3 能力 × 5 重复 = **60 次真实 PostgreSQL 运行**（+ 3 个 F3 参数化小测）
+- **证据**：`docs/reviews/evidence/exp-e25/agenthub_runtime_e2e.json`（60 行 + by_cell + checks + db_verification）
+  - `duplicate_writes_total = 0`（全部 60 次：业务库 ticket_count 从 <=1，无重复）
+  - `duplicate_approvals_total = 0`（每 run 1 条 Approval）
+  - **F3**：15/15 run→NEEDS_ATTENTION（ACTION_RECONCILIATION_REQUIRED），approval `UNKNOWN_OUTCOME`，ticket_count=1；
+    T1/T2 **10/10** 经 `HttpReceiptConnector` 自动 `CONFIRMED_SUCCEEDED`，T3 **5/5** 无回执→人工 `reconcile(manual=True)`。
+  - **F5**：15/15 claim_execution→CLAIMED 后 Worker 租约过期 → `reconcile_run` → NEEDS_ATTENTION
+    (ACTION_RECONCILIATION_REQUIRED)，approval exec `UNKNOWN_OUTCOME`，ticket 0。
+  - **F6**：15/15 并发 `claim_execution` 两次 → 恰好 1 winner / 1 loser（DB 行锁挡住），ticket 0。
+  - **F7**：15/15 APPROVED 后中断后 resume SUCCEEDED，ticket 1，Approval 行 1（无重复审批）。
+  - `db_verification` 快照（`approvals` 69, `agent_runs` 70, `audit_logs` 89; `approval.decide` 69,
+    `approval.reconcile` 20）确认数据来自真实 PostgreSQL 表。
+- 测试命令：`AGENTHUB_TEST_DATABASE_URL=postgresql+asyncpg://agenthub:agenthub@127.0.0.1:5432/agenthub_e25_test pytest tests/integration/test_e25_agenthub_runtime.py -q`
+  → **4 passed**（3 个 F3 参数化 + 60 次矩阵测试）。
+- 说明：§5 中“未接入完整 AgentRunService/ApprovalService”的限制由本节接线补上（F3/F5/F6/F7 真实路径）。

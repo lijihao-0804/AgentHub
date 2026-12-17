@@ -172,13 +172,17 @@ class E25BusinessState:
         with self._lock:
             capability = self._meta_get("capability", "T1")
             if capability == "T3":
-                return {"ok": False, "error": "RECEIPT_QUERY_UNSUPPORTED"}
+                return {"ok": False, "error": "RECEIPT_QUERY_UNSUPPORTED",
+                        "found": False, "status": "UNKNOWN", "receipt": None}
             row = self._conn.execute(
                 "SELECT request_key,ticket_ref,status FROM e25_receipts WHERE request_key=?", (key,)
             ).fetchone()
             if row is None:
-                return {"ok": False, "error": "RECEIPT_NOT_FOUND"}
-            return {"ok": True, "receipt": dict(row)}
+                return {"ok": False, "error": "RECEIPT_NOT_FOUND",
+                        "found": False, "status": "NOT_FOUND", "receipt": None}
+            detail = dict(row)
+            return {"ok": True, "found": True, "status": "SUCCEEDED",
+                    "receipt": detail, "receipt_detail": detail}
 
     def audit(self) -> dict[str, Any]:
         with self._lock:
