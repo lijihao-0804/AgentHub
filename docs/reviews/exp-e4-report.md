@@ -48,6 +48,22 @@ complete_evidence_coverage, answer_em, answer_f1, extra_llm_call_share,
 p95_latency_ms, cost_per_item_cny。防过拟合：另抽 100–200 题未参与调参的 MuSiQue 样本
 做独立确认（未执行）。4-hop 漏斗 6 阶段（`FUNNEL_STAGES`）。
 
+## 3.1 已有确认答案基线（参考，非本轮 R0–R4）
+
+`prior_confirmation_baseline.py` 从上一里程碑 `confirmation-answers-1/report.json`
+（200 题/139 组）提取了已确认答案臂，**只作参考对照，不是本轮 R0–R4 的结果**：
+
+| 已有臂 | token_f1 | exact_match | evidence_recall | complete_evidence_set |
+|---|---:|---:|---:|---:|
+| legacy5 | 0.2792 | 0.2000 | 0.5904 | 0.2550 |
+| legacy5_aligned | 0.3863 | 0.3000 | 0.7829 | 0.5400 |
+| structured5 | 0.3939 | 0.3150 | 0.7829 | 0.5400 |
+| no_rag | 0.0100 | 0.0000 | 0.0000 | 0.0000 |
+| gold_budgeted | 0.6283 | 0.4800 | 1.0000 | 1.0000 |
+
+已写 `docs/reviews/evidence/exp-e4/prior_confirmation_baseline.json`。
+该表可用于给 R0–R4 设定参考量级（effective ceiling / floor），但不能替代 R0–R4。
+
 ## 4. 局限
 
 - 本轮没有 Answer EM / F1 / cost / latency 的端到端数值，不构成 R0–R4 的质量或成本结论。

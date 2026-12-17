@@ -11,7 +11,7 @@
 | E1 | 完成（含 natural rollout） | [exp-e1-report.md](exp-e1-report.md) | 500 controlled + 60 natural；FPR_all A 0 / B=C .4286 / D .2286 / E 0；E coverage 1.0、FNR 0；κ A .85 / B 1.0；¥1.141998 总 |
 | E2 | Stage 1 + 轻量 Stage 2 完成 | [exp-e2-report.md](exp-e2-report.md) | 3,000 次仿真；E R_duplicate 0.000、R_auto .633、R_manual .267；Stage2 120 回合 LLM 回放：B dup45/E dup0 |
 | E3 | 脚手架+轻量 DEV 筛查；官方 E3a/E3b 未运行 | [exp-e3-report.md](exp-e3-report.md) | taxonomy A01–A12、frozen manifest、paired stats；轻量 B0 24/60，B1/B2 无增益 |
-| E4 | 协议+候选池基线；R0–R4 未运行 | [exp-e4-report.md](exp-e4-report.md) | MuSiQue 200 题；4-hop 完整证据 .333 |
+| E4 | 协议+候选池基线+已确认答案参考；R0–R4 未运行 | [exp-e4-report.md](exp-e4-report.md) | MuSiQue 200 题；4-hop 完整证据 .333；参考 legacy5 F1 .279 → structured5 .394 |
 
 - 累计百炼花费：**¥1.141998**（`docs/reviews/evidence/exp-master-budget-ledger.json`），远低于各阶段 ¥30 上限。
 - 全部 5 个新测试文件 33 passed；`ruff check` clean；用户 WIP 未动。

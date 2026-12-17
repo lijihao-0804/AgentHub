@@ -1,0 +1,47 @@
+{
+  "arms": {
+    "gold_budgeted": {
+      "complete_evidence_set": 1.0,
+      "evidence_recall": 1.0,
+      "exact_match": 0.48,
+      "full_text_evidence_recall": 1.0,
+      "token_f1": 0.6283
+    },
+    "legacy5": {
+      "complete_evidence_set": 0.255,
+      "evidence_recall": 0.5904,
+      "exact_match": 0.2,
+      "full_text_evidence_recall": 0.5654,
+      "token_f1": 0.2792
+    },
+    "legacy5_aligned": {
+      "complete_evidence_set": 0.54,
+      "evidence_recall": 0.7829,
+      "exact_match": 0.3,
+      "full_text_evidence_recall": 0.7433,
+      "token_f1": 0.3863
+    },
+    "no_rag": {
+      "complete_evidence_set": 0.0,
+      "evidence_recall": 0.0,
+      "exact_match": 0.0,
+      "full_text_evidence_recall": 0.0,
+      "token_f1": 0.01
+    },
+    "structured5": {
+      "complete_evidence_set": 0.54,
+      "evidence_recall": 0.7829,
+      "exact_match": 0.315,
+      "full_text_evidence_recall": 0.7433,
+      "token_f1": 0.3939
+    }
+  },
+  "denominators": {
+    "captured_questions": 200,
+    "groups": 139,
+    "planned_questions": 200,
+    "unique_query_ids": 200
+  },
+  "note": "prior confirmation-answers milestone (200 questions); reference only, not the new R0-R4 end-to-end experiment",
+  "source": "benchmarks/public_rag/results/consumer-rag-20261023/confirmation-answers-1/report.json"
+}
