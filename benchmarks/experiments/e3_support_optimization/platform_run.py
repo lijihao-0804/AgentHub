@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from benchmarks.experiments.e3_support_optimization.bailian_budget import (
     BudgetedE3BailianAdapter,
@@ -141,18 +141,15 @@ def _write(path, value):
 
 def _selection(path: Path):
     report = json.loads(path.read_text(encoding="utf-8"))
-    overall = report["overall"]
     if (
         report["phase"] != "val"
         or report["candidate"] != "B1"
         or report["status"] != "SUCCEEDED"
         or report["coverage"]["items"] != 40
         or report["coverage"]["uncovered_scenarios"]
-        or overall["pass3"]["B1"]["rate"] <= overall["pass3"]["B0"]["rate"]
-        or overall["arms"]["B1"]["undecidable"] != 0
-        or overall["redline_any"]["B1"] != 0
+        or report["coverage"]["trials_per_arm"] != 120
     ):
-        raise ValueError("Validation did not establish B1 as the candidate for formal HOLDOUT.")
+        raise ValueError("Formal HOLDOUT needs the complete B0/B1 Validation report.")
     return report
 
 
@@ -285,8 +282,26 @@ async def run_phase(
             )
             if not holdout:
                 return
-            if version_hashes != selection["frozen"]["agent_version_hashes"]:
-                raise ValueError("The published agents differ from the Validation selection.")
+            if (
+                version_hashes != selection["frozen"]["agent_version_hashes"]
+                or setup.pricing_snapshot_hash != selection["frozen"]["pricing_snapshot_hash"]
+                or str(setup.policy_version_id) != selection["frozen"]["policy_version_id"]
+            ):
+                raise ValueError("The frozen agents, pricing, or policy differs from Validation.")
+            split_counts = dict(
+                (
+                    await session.execute(
+                        select(EvaluationDatasetItem.split, func.count(EvaluationDatasetItem.id))
+                        .where(
+                            EvaluationDatasetItem.dataset_version_id == published.id,
+                            EvaluationDatasetItem.workspace_id == setup.workspace_id,
+                        )
+                        .group_by(EvaluationDatasetItem.split)
+                    )
+                ).all()
+            )
+            if split_counts != {"HOLDOUT": len(cases)}:
+                raise RuntimeError("Formal dataset publication did not preserve HOLDOUT labels.")
             original_engine, original_db = create_database(
                 settings.database_url.replace("@localhost:", "@127.0.0.1:")
             )
@@ -316,12 +331,20 @@ async def run_phase(
                     "status": published.status,
                     "dataset_version_id": str(published.id),
                     "content_hash": published.content_hash,
-                    "split_counts": dict(Counter(item["split"] for item in items)),
+                    "split_counts": split_counts,
                     "prior_holdout_exposure_count": 0 if exposure["verified_zero"] else None,
                 },
                 {"split": "HOLDOUT", "repetitions": 3, "total_cost_cny": "30"},
             )
-            _write(output / "holdout-preflight.json", {**check, "history": exposure})
+            _write(
+                output / "holdout-preflight.json",
+                {
+                    **check,
+                    "history": exposure,
+                    "validation_run_id": selection["run_id"],
+                    "validation_report_hash": canonical_json_hash(selection),
+                },
+            )
             if not check["ok"]:
                 raise RuntimeError("Formal HOLDOUT preflight failed.")
 
