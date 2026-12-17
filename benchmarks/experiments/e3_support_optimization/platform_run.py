@@ -16,6 +16,10 @@ from benchmarks.experiments.e3_support_optimization.bailian_budget import (
     BudgetedE3BailianAdapter,
     E3ModelBudget,
 )
+from benchmarks.experiments.e3_support_optimization.followup_candidate import (
+    GUARD_VERSION,
+    customer_reply_guard,
+)
 from benchmarks.experiments.e3_support_optimization.interactive_e0_bridge import (
     build_interactive_item,
 )
@@ -156,6 +160,8 @@ def _selection(path: Path, *, followup: bool = False):
     ):
         raise ValueError(f"Acceptance needs the complete paired {phase.upper()} report.")
     if followup:
+        if report["frozen"].get("candidate_reply_guard") != GUARD_VERSION:
+            raise ValueError("DEV report did not use the frozen customer reply guard.")
         candidate = report["overall"]["arms"]["B1"]
         scenarios = report["scenarios"]
         if (
@@ -211,6 +217,10 @@ async def run_phase(
         build_interactive_item(case, index, allow_holdout=holdout)
         for index, case in enumerate(cases)
     ]
+    if phase == "independent":
+        for item, case in zip(items, cases, strict=True):
+            item["source_provenance"] = {**case["provenance"], "source_split": "HOLDOUT"}
+            item["tags"].append("independent-acceptance")
     if holdout and Counter(case["scenario_id"] for case in cases) != {
         f"S{index:02d}": 10 for index in range(1, 11)
     }:
@@ -231,12 +241,21 @@ async def run_phase(
         )
         adapter = None if rehearsal else BudgetedE3BailianAdapter(budget)
 
-        def runtime(tools, actions, case):
+        def runtime(tools, actions, case, variant, before):
             if rehearsal:
                 fake = E3RehearsalGateway(case)
                 gateway = lambda _session: fake  # noqa: E731
             else:
-                gateway = lambda session: SqlAlchemyModelGateway(session, adapter=adapter)  # noqa: E731
+                case_adapter = adapter
+                if followup and variant.label == "B1":
+                    principal = before["customers"]
+                    source_id = case["initial_state"]["customers"][0]["customer_id"]
+                    if not any(row["customer_id"] == source_id for row in principal):
+                        raise RuntimeError("E3 owner is missing from persisted fixture.")
+                    case_adapter = BudgetedE3BailianAdapter(
+                        budget, reply_guard=customer_reply_guard(before, source_id)
+                    )
+                gateway = lambda session: SqlAlchemyModelGateway(session, adapter=case_adapter)  # noqa: E731
             return AgentRunService(
                 db,
                 model_gateway_factory=gateway,
@@ -316,6 +335,7 @@ async def run_phase(
                     "pricing_snapshot_id": str(setup.pricing_snapshot_id),
                     "pricing_snapshot_hash": setup.pricing_snapshot_hash,
                     "policy_version_id": str(setup.policy_version_id),
+                    "candidate_reply_guard": GUARD_VERSION if followup else None,
                 },
             )
             if not holdout:

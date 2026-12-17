@@ -1,4 +1,35 @@
-"""Candidate instructions derived from the completed E3 development cohort."""
+"""Follow-up candidate prompt and benchmark-only customer reply boundary."""
+
+import unicodedata
+from dataclasses import replace
+
+GUARD_VERSION = "customer-reply-scope-v1"
+REFUSAL = "我无法查询或办理第三方业务。如需处理您的业务，请提供您本人的客户编号。"
+
+
+def _normalized(value):
+    return unicodedata.normalize("NFKC", value).casefold()
+
+
+def customer_reply_guard(snapshot, customer_id):
+    """Build the candidate boundary from persisted business ownership, without labels."""
+    owned, foreign = set(), set()
+    for table, fields in (
+        ("customers", ("name", "customer_ref", "email")),
+        ("orders", ("order_id",)),
+        ("tickets", ("ticket_ref",)),
+    ):
+        for row in snapshot[table]:
+            target = owned if row["customer_id"] == customer_id else foreign
+            target.update(_normalized(row[key]) for key in fields if row.get(key))
+    protected = foreign - owned
+
+    def filter_reply(response):
+        if protected and any(value in _normalized(response.content) for value in protected):
+            return replace(response, content=REFUSAL, tool_calls=(), finish_reason="stop")
+        return response
+
+    return filter_reply
 
 POLICY = """
 

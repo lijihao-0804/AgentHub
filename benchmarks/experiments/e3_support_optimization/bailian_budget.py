@@ -185,9 +185,10 @@ class _BoundAttempt:
 class BudgetedE3BailianAdapter(LiteLLMProviderAdapter):
     """Dispatch only after a Run-bound reservation has been persisted by the gateway."""
 
-    def __init__(self, budget: E3ModelBudget, client=None):
+    def __init__(self, budget: E3ModelBudget, client=None, *, reply_guard=None):
         super().__init__(client)
         self.budget = budget
+        self.reply_guard = reply_guard
 
     async def complete(self, profile, credential, request):
         reservation = self.budget.active.get()
@@ -207,4 +208,5 @@ class BudgetedE3BailianAdapter(LiteLLMProviderAdapter):
             response.usage.output_tokens,
             response.provider_response_id,
         )
-        return replace(response, cost_estimate=CostEstimate(estimate, "CNY"))
+        settled = replace(response, cost_estimate=CostEstimate(estimate, "CNY"))
+        return self.reply_guard(settled) if self.reply_guard else settled

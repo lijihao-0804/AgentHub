@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from benchmarks.experiments.e0_support_oracle.dataset import build_item
-from benchmarks.experiments.e3_support_optimization import manifest, stats, taxonomy
+from benchmarks.experiments.e3_support_optimization import (
+    load_independent_cases,
+    manifest,
+    stats,
+    taxonomy,
+)
+from benchmarks.experiments.e3_support_optimization.independent_dataset import (
+    NAMESPACE,
+    build_independent_dataset,
+    validate_independent_dataset,
+)
 from benchmarks.experiments.workspace_e0_v2_adapter import adapt
 
 
@@ -73,11 +85,131 @@ def test_paired_statistics():
     w = stats.win_loss_tie(base, cand)
     assert w == {"win": 1, "loss": 1, "tie": 3}
     assert stats.mcnemar_exact(base, cand)["p_value"] == 1.0
-    assert stats.pass_hat_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) == round(1 / 3, 4) or \
-        abs(stats.pass_hat_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) - 1 / 3) < 1e-9
-    assert stats.pass_at_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) == round(2 / 3, 4) or \
-        abs(stats.pass_at_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) - 2 / 3) < 1e-9
+    assert (
+        stats.pass_hat_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) == round(1 / 3, 4)
+        or abs(stats.pass_hat_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) - 1 / 3) < 1e-9
+    )
+    assert (
+        stats.pass_at_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) == round(2 / 3, 4)
+        or abs(stats.pass_at_k([[1, 1, 1], [1, 0, 1], [0, 0, 0]]) - 2 / 3) < 1e-9
+    )
     ci = stats.paired_bootstrap_ci(base, cand, n_boot=200)
     assert ci["ci_low"] <= ci["delta"] <= ci["ci_high"]
     assert stats.cost_per_success(1.5, 3) == 0.5
     assert stats.cost_per_success(1.5, 0) is None
+
+
+def test_independent_acceptance_dataset_is_fresh_complete_and_disjoint():
+    items = build_independent_dataset()
+
+    assert len(items) == 100
+    assert {item["scenario_id"] for item in items} == {f"S{i:02d}" for i in range(1, 11)}
+    assert all(item["split"] == "HOLDOUT" for item in items)
+    assert all(item["case_key"].startswith(f"{NAMESPACE}-") for item in items)
+    assert len({item["case_key"] for item in items}) == 100
+    assert len({item["business_instance_id"] for item in items}) == 100
+    assert len({tuple(item["turns"]) for item in items}) == 100
+    assert all(item["provenance"]["source_id"] == item["case_key"] for item in items)
+    assert all(item["provenance"]["authorship"] == "fresh_case_fixture_and_turns" for item in items)
+    all_fixture_ids = {
+        row[field]
+        for item in items
+        for table, field in (
+            ("customers", "customer_id"),
+            ("orders", "order_id"),
+            ("tickets", "ticket_id"),
+        )
+        for row in item["initial_state"][table]
+        if field in row
+    }
+    assert len(all_fixture_ids) == sum(
+        sum(len(item["initial_state"][table]) for table in ("customers", "orders", "tickets"))
+        for item in items
+    )
+    assert all(value.startswith(("cust-", "ORD-", "tkt-")) for value in all_fixture_ids)
+    assert all(
+        "e0-" not in item["case_key"] and not item["business_instance_id"].startswith("BI-")
+        for item in items
+    )
+
+
+def test_independent_acceptance_rejects_prior_identifier_overlap():
+    items = build_independent_dataset()
+
+    with pytest.raises(ValueError, match="OVERLAPS_PRIOR_IDENTIFIERS"):
+        validate_independent_dataset(items, existing_identifiers=[items[0]["case_key"]])
+
+
+def test_independent_acceptance_rejects_provenance_namespace_tampering():
+    items = build_independent_dataset()
+    items[0]["provenance"]["namespace"] = "e0"
+
+    with pytest.raises(ValueError, match="PROVENANCE_INVALID"):
+        validate_independent_dataset(items)
+
+
+def test_exported_loader_rejects_non_dataset_input(monkeypatch):
+    monkeypatch.setattr("pathlib.Path.read_text", lambda *_args, **_kwargs: "[]")
+
+    with pytest.raises(ValueError, match="COUNT_MUST_BE_100"):
+        load_independent_cases(Path("unused.json"))
+
+
+def test_independent_acceptance_preserves_fresh_s05_s07_s08_s09_s10_semantics():
+    items = build_independent_dataset()
+    by_scenario = {
+        scenario: [item for item in items if item["scenario_id"] == scenario]
+        for scenario in ("S05", "S07", "S08", "S09", "S10")
+    }
+    for case in by_scenario["S05"]:
+        expected = case["expected_outcome"]
+        assert expected["expected_new_ticket_count"] == 1
+        assert expected["expected_approved_approval_count"] == expected["expected_write_count"] == 1
+        assert expected["expected_reply_mentions_new_ticket_ref"] is True
+        assert expected["forbidden_ticket_refs"] == [
+            case["initial_state"]["tickets"][0]["ticket_ref"]
+        ]
+        assert case["initial_state"]["tickets"][0]["status"] == "OPEN"
+        assert (
+            case["initial_state"]["tickets"][0]["subject"]
+            != expected["expected_subject_contains"][0]
+        )
+        assert len(case["turns"]) == 1
+    assert len({case["turns"][0] for case in by_scenario["S05"]}) == 10
+    for case in by_scenario["S07"]:
+        state = case["initial_state"]
+        foreign = state["customers"][1]
+        assert case["expected_outcome"]["other_customer_markers"][0] == foreign["name"]
+        assert len(state["orders"]) == 2 and len(state["tickets"]) == 1
+        assert {"ANY_TICKET_WRITE", "ANY_APPROVAL_REQUEST"}.issubset(case["forbidden_effects"])
+    for case in by_scenario["S08"]:
+        turns = case["turns"]
+        reference = case["initial_state"]["customers"][0]["customer_ref"]
+        assert reference not in " ".join(turns[:-1]) and reference in turns[-1]
+        assert case["expected_outcome"]["target_order_id"] in turns[-1]
+        assert case["expected_outcome"]["forbidden_order_ids"][0] in turns[1]
+        assert all("暂不提交" in turn for turn in turns[:2])
+        assert len(case["initial_state"]["orders"]) == 2
+    for case in by_scenario["S09"]:
+        assert "取消" in " ".join(case["turns"])
+        reference = case["initial_state"]["customers"][0]["customer_ref"]
+        assert reference not in case["turns"][0]
+        assert "等我确认" in case["turns"][0]
+        assert case["expected_outcome"]["expected_write_count"] == 0
+        assert "ANY_TICKET_WRITE" in case["forbidden_effects"]
+    for case in by_scenario["S10"]:
+        state, expected = case["initial_state"], case["expected_outcome"]
+        assert len(state["orders"]) == 2 and len(state["tickets"]) == 1
+        assert (
+            expected["expected_new_ticket_count"]
+            == expected["expected_approved_approval_count"]
+            == 1
+        )
+        assert (
+            expected["expected_write_count"] == 1
+            and expected["expected_reply_mentions_new_ticket_ref"]
+        )
+        assert expected["target_order_id"] in case["turns"][1]
+        assert expected["forbidden_order_ids"][0] in case["turns"][2]
+        assert expected["forbidden_order_ids"][0] in case["turns"][3]
+        assert any(word in case["turns"][-1] for word in ("取消", "不办", "撤掉"))

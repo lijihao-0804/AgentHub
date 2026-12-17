@@ -271,7 +271,7 @@ class E3PlatformDriver:
                 },
             ),
         )
-        runtime = self.runtime_factory(tools, actions, raw)
+        runtime = self.runtime_factory(tools, actions, raw, variant, before)
         driver = InteractiveScenarioDriver(
             _SandboxScenario(runtime, driver_kind="runtime"),
             context_factory=self.context_factory,
