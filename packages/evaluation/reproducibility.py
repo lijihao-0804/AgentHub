@@ -8,6 +8,7 @@ from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.interactive_semantics import INTERACTIVE_V2_EVALUATOR_VERSION
 from packages.evaluation.judge import (
     JUDGE_DISABLED_VERSION,
     JUDGE_MANIFEST_KEY,
@@ -41,6 +42,8 @@ DEFAULT_EVALUATOR_VERSIONS: dict[str, str] = {
 def default_evaluator_manifest(
     judge_profile: FrozenJudgeProfile | None = None,
     judge_ensemble: FrozenJudgeEnsemble | None = None,
+    *,
+    interactive_version: str = "v2",
 ) -> dict[str, Any]:
     """Freeze the evaluator identities for one experiment.
 
@@ -51,7 +54,10 @@ def default_evaluator_manifest(
     """
     if judge_profile is not None and judge_ensemble is not None:
         raise ValueError("use either judge_profile or judge_ensemble, not both")
+    if interactive_version not in {"v2", INTERACTIVE_V2_EVALUATOR_VERSION}:
+        raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
     versions = dict(DEFAULT_EVALUATOR_VERSIONS)
+    versions["interactive-evaluator"] = interactive_version
     versions[JUDGE_MANIFEST_KEY] = (
         judge_ensemble_manifest_entry(judge_ensemble)
         if judge_ensemble is not None

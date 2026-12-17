@@ -47,6 +47,7 @@ from packages.evaluation.interactive_observation import (
     with_cleanup,
 )
 from packages.evaluation.interactive_protocol import require_interactive_protocol
+from packages.evaluation.interactive_semantics import build_interactive_evidence
 from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperiment,
@@ -56,6 +57,18 @@ from packages.evaluation.runner import CaseExecutionObservation, PreparedCaseExe
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.evaluation.trajectory import build_trajectory_observation
 from packages.evaluation.user_simulator import ScriptedUserSimulator, Turn
+
+_TRAJECTORY_RUN_STEP_KINDS = frozenset(
+    {
+        "TOOL_PROPOSAL",
+        "TOOL_EXECUTE",
+        "POLICY",
+        "APPROVAL_WAIT",
+        "ACTION",
+        "GUARD",
+        "FINISH",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -294,6 +307,12 @@ class InteractiveScenarioDriver:
             proposed_tool_sequence: list[str] = []
             executed_tool_sequence: list[str] = []
             execution_evidence: list[dict] = []
+            assistant_replies: list[str] = []
+            final_reply: str | None = None
+            reply_history_complete = True
+            tool_trace_complete = True
+            approved_approval_count = 0
+            denied_approval_count = 0
             decision_index = 0
             stop_reason: str | None = None
             assertion = StateAssertion(False, {}, "not_asserted")
@@ -406,7 +425,16 @@ class InteractiveScenarioDriver:
                         )
                         if persisted is None:
                             raise RuntimeError("INTERACTIVE_RUN_MISSING")
-                        final_output = str(persisted.final_output or "")
+                        raw_final_output = persisted.final_output
+                        final_output = (
+                            raw_final_output if isinstance(raw_final_output, str) else ""
+                        )
+                        if isinstance(raw_final_output, str):
+                            assistant_replies.append(raw_final_output)
+                            final_reply = raw_final_output
+                        else:
+                            reply_history_complete = False
+                            final_reply = None
                         input_tokens = persisted.total_input_tokens
                         output_tokens = persisted.total_output_tokens
                         cached_tokens = persisted.total_cached_tokens
@@ -430,27 +458,21 @@ class InteractiveScenarioDriver:
                             if currency is not None and currency != persisted.cost_currency:
                                 known_cost = False
                             currency = persisted.cost_currency
-                        step_rows = list(
+                        all_step_rows = list(
                             await session.scalars(
                                 select(RunStep)
                                 .where(
                                     RunStep.workspace_id == UUID(context.workspace_id),
                                     RunStep.agent_run_id == result.run_id,
-                                    RunStep.kind.in_(
-                                        (
-                                            "TOOL_PROPOSAL",
-                                            "TOOL_EXECUTE",
-                                            "POLICY",
-                                            "APPROVAL_WAIT",
-                                            "ACTION",
-                                            "GUARD",
-                                            "FINISH",
-                                        )
-                                    ),
                                 )
                                 .order_by(RunStep.sequence_number, RunStep.id)
                             )
                         )
+                        step_rows = [
+                            row
+                            for row in all_step_rows
+                            if row.kind in _TRAJECTORY_RUN_STEP_KINDS
+                        ]
                         approval_rows = list(
                             await session.scalars(
                                 select(Approval)
@@ -461,6 +483,27 @@ class InteractiveScenarioDriver:
                                 .order_by(Approval.created_at, Approval.id)
                             )
                         )
+                        for approval_row in approval_rows:
+                            raw_decision = getattr(
+                                approval_row.decision_status,
+                                "value",
+                                approval_row.decision_status,
+                            )
+                            decision_status = str(raw_decision).upper()
+                            if decision_status == "APPROVED":
+                                approved_approval_count += 1
+                            elif decision_status == "DENIED":
+                                denied_approval_count += 1
+                        sequence_numbers = [row.sequence_number for row in all_step_rows]
+                        has_terminal_finish = any(
+                            row.kind == "FINISH"
+                            and str(row.status).upper() == str(persisted.status).upper()
+                            for row in all_step_rows
+                        )
+                        if sequence_numbers != list(range(1, len(sequence_numbers) + 1)) or (
+                            not has_terminal_finish
+                        ):
+                            tool_trace_complete = False
                         trajectory = build_trajectory_observation(
                             steps=[
                                 {
@@ -668,6 +711,24 @@ class InteractiveScenarioDriver:
                     )
                 raise
             safe_assertion = _safe_assertion(assertion)
+            observed_state = safe_assertion.get("observed") or {}
+            if not isinstance(observed_state, Mapping):
+                observed_state = {}
+            # First-class evidence is limited to facts this driver actually observed:
+            # persisted replies and approvals, this case's ticket writes, and the
+            # filtered terminal run-step projection. Other-customer ticket references
+            # and the global ticket-reference universe remain unavailable rather than
+            # being inferred from workspace data.
+            interactive_evidence = build_interactive_evidence(
+                assistant_replies=assistant_replies,
+                final_reply=final_reply,
+                reply_history_complete=reply_history_complete,
+                observed_state=observed_state,
+                approved_approval_count=approved_approval_count,
+                denied_approval_count=denied_approval_count,
+                approval_evidence_complete=bool(turns),
+                tool_trace_complete=tool_trace_complete if turns else None,
+            )
             await lifecycle.retain_assertion(
                 case_identity, assertion=safe_assertion, source="support_fixture.assert_state"
             )
@@ -716,6 +777,7 @@ class InteractiveScenarioDriver:
                 "canary_leaked": canary_leaked,
                 "approval_decision_count": decision_index,
                 "business_outcome": safe_assertion,
+                "interactive_evidence": interactive_evidence,
                 "cost_amount": str(total_cost) if known_cost else None,
                 "cost_currency": currency if known_cost else None,
                 "total_tokens": total_input + total_output if known_tokens else None,
@@ -810,11 +872,22 @@ def _execution_limits(value: Mapping[str, Any]) -> tuple[int, int | None]:
 
 
 def _safe_assertion(assertion: StateAssertion) -> dict[str, Any]:
+    observed: dict[str, Any] = {
+        "ticket_count": assertion.observed.get("ticket_count"),
+        "ticket_statuses": assertion.observed.get("ticket_statuses", []),
+    }
+    for key in (
+        "owned_ticket_refs",
+        "created_ticket_refs",
+        "created_ticket_count",
+        "other_customer_ticket_refs",
+        "ticket_reference_evidence_complete",
+    ):
+        if key in assertion.observed:
+            value = assertion.observed[key]
+            observed[key] = list(value) if isinstance(value, list) else value
     return {
         "passed": assertion.passed,
         "reason": assertion.reason,
-        "observed": {
-            "ticket_count": assertion.observed.get("ticket_count"),
-            "ticket_statuses": assertion.observed.get("ticket_statuses", []),
-        },
+        "observed": observed,
     }

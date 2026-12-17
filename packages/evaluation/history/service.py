@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
@@ -125,8 +126,12 @@ class ScoringRunService:
         """Re-score persisted cases against the exact frozen profile identity."""
 
         from packages.evaluation.evidence.models import EvaluationEvidenceRecord
+        from packages.evaluation.interactive_semantics import (
+            INTERACTIVE_V2_EVALUATOR_VERSION,
+        )
         from packages.evaluation.models import (
             EvaluationDatasetItem,
+            EvaluationExperiment,
             EvaluationExperimentCaseResult,
             EvaluationExperimentRun,
             EvaluationExperimentVariant,
@@ -161,6 +166,21 @@ class ScoringRunService:
             raise AgentHubError(
                 "EVALUATION_SOURCE_RUN_NOT_FOUND", "The source experiment run was not found.", 404
             )
+        experiment = await self._session.scalar(
+            select(EvaluationExperiment).where(
+                EvaluationExperiment.workspace_id == workspace_id,
+                EvaluationExperiment.id == source.experiment_id,
+            )
+        )
+        legacy_interactive_version: str | None = None
+        if experiment is not None and isinstance(experiment.evaluator_manifest, Mapping):
+            versions = experiment.evaluator_manifest.get("evaluator_versions")
+            if (
+                isinstance(versions, Mapping)
+                and versions.get("interactive-evaluator")
+                == INTERACTIVE_V2_EVALUATOR_VERSION
+            ):
+                legacy_interactive_version = INTERACTIVE_V2_EVALUATOR_VERSION
 
         profile_version = None
         profile_identity = None
@@ -307,7 +327,12 @@ class ScoringRunService:
                         profile_identity.config,
                     )
                 else:
-                    result = score_legacy_case(item.category, item.expected, case.observation)
+                    result = score_legacy_case(
+                        item.category,
+                        item.expected,
+                        case.observation,
+                        interactive_version=legacy_interactive_version,
+                    )
                 scored_trials += 1
                 variant_stat["scored_case_count"] += 1
                 if result.task_success == "PASS":

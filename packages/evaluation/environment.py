@@ -141,6 +141,7 @@ class SupportFixtureEnvironment:
         self._case_identity = case_identity
         self._bound_handle: EnvHandle | None = None
         self._bound_customer_ref: str | None = None
+        self._initial_ticket_refs: dict[str, tuple[str, ...]] = {}
         if case_identity is not None:
             from packages.evaluation.interactive_lifecycle import (
                 INTERACTIVE_ENVIRONMENT_VERSION,
@@ -190,6 +191,9 @@ class SupportFixtureEnvironment:
             self._bound_handle = handle
             self._bound_customer_ref = episode.customer_ref
             await self._seed_declared_ticket(episode)
+            self._initial_ticket_refs[handle.instance_id] = (
+                await self._ticket_refs_for_customer(episode.customer_id)
+            )
             return handle
         instance_id = uuid4().hex
         fixture = {"fixture_ref": fixture_ref, "seed": seed}
@@ -212,7 +216,20 @@ class SupportFixtureEnvironment:
             fixture_hash=canonical_json_hash(fixture),
         )
         self._active[instance_id] = handle
+        self._initial_ticket_refs[instance_id] = ()
         return handle
+
+    async def _ticket_refs_for_customer(self, customer_id: UUID) -> tuple[str, ...]:
+        async with self.session_factory() as session:
+            refs = await session.scalars(
+                select(Ticket.ticket_ref)
+                .where(
+                    Ticket.workspace_id == UUID(self.workspace_id),
+                    Ticket.customer_id == customer_id,
+                )
+                .order_by(Ticket.created_at, Ticket.id)
+            )
+            return tuple(str(ref) for ref in refs)
 
     async def _seed_declared_ticket(self, episode: Any) -> None:
         """Seed one pre-existing OPEN ticket when the case declares it.
@@ -305,6 +322,23 @@ class SupportFixtureEnvironment:
             "ticket_count": len(tickets),
             "ticket_statuses": [ticket.status for ticket in tickets],
             "ticket_subjects": [ticket.subject for ticket in tickets],
+            # These refs belong to the bound case customer only. The environment
+            # deliberately does not enumerate other customers' tickets, so
+            # ``other_customer_ticket_refs`` and a workspace-wide reference universe
+            # are not claimed here.
+            "owned_ticket_refs": [ticket.ticket_ref for ticket in tickets],
+            "created_ticket_refs": [
+                ticket.ticket_ref
+                for ticket in tickets
+                if ticket.ticket_ref
+                not in self._initial_ticket_refs.get(handle.instance_id, ())
+            ],
+            "created_ticket_count": sum(
+                1
+                for ticket in tickets
+                if ticket.ticket_ref
+                not in self._initial_ticket_refs.get(handle.instance_id, ())
+            ),
         }
         failures: list[str] = []
         expected_count = assertions.get("ticket_count")
@@ -337,6 +371,7 @@ class SupportFixtureEnvironment:
             status = await self._lifecycle.cleanup(self._case_identity)
             if status != "TEARDOWN_COMPLETE":
                 raise AgentHubError(status, "The environment requires cleanup reconciliation.", 409)
+            self._initial_ticket_refs.pop(handle.instance_id, None)
             return
         if handle.instance_id not in self._active:
             return
@@ -369,6 +404,7 @@ class SupportFixtureEnvironment:
             raise
         else:
             self._active.pop(handle.instance_id, None)
+            self._initial_ticket_refs.pop(handle.instance_id, None)
             self._teardown_errors.pop(handle.instance_id, None)
 
     def teardown_error(self, instance_id: str) -> str | None:

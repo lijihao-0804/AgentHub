@@ -29,6 +29,7 @@ from packages.evaluation.interactive_protocol import (
     INTERACTIVE_PROTOCOL_KEY,
     require_interactive_protocol,
 )
+from packages.evaluation.interactive_semantics import INTERACTIVE_V2_EVALUATOR_VERSION
 from packages.evaluation.judge import JUDGE_DISABLED_VERSION, JUDGE_MANIFEST_KEY
 from packages.evaluation.reproducibility import (
     DEFAULT_EVALUATOR_VERSIONS,
@@ -509,10 +510,24 @@ def _manifest_rejection(
         return CaseBudgetAdmissionReason.MANIFEST_INCOMPLETE
     if not version_keys.issubset(expected_version_keys):
         return CaseBudgetAdmissionReason.MANIFEST_UNKNOWN
+    version_matches = all(
+        versions.get(key) == value for key, value in expected_versions.items()
+    )
     if (
         manifest.get("evaluation_schema_version") != EVALUATION_SCHEMA_VERSION
         or manifest.get("observation_schema_version") != OBSERVATION_SCHEMA_VERSION
-        or any(versions.get(key) != value for key, value in expected_versions.items())
+        or not (
+            version_matches
+            or (
+                all(
+                    versions.get(key) == value
+                    for key, value in expected_versions.items()
+                    if key != "interactive-evaluator"
+                )
+                and versions.get("interactive-evaluator")
+                == INTERACTIVE_V2_EVALUATOR_VERSION
+            )
+        )
     ):
         return CaseBudgetAdmissionReason.MANIFEST_VERSION_UNSUPPORTED
     return None

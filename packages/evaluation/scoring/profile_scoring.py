@@ -35,9 +35,18 @@ def _outcome(metric: MetricValue | None, role: str, weight: float = 0.0) -> Scor
 
 
 def score_legacy_case(
-    category: str, expected: Mapping[str, Any], observation: Mapping[str, Any]
+    category: str,
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    *,
+    interactive_version: str | None = None,
 ) -> ProfileResult:
-    metrics = evaluate_legacy_category(category, expected, observation)
+    metrics = evaluate_legacy_category(
+        category,
+        expected,
+        observation,
+        interactive_version=interactive_version,
+    )
     outcomes: dict[str, ScoreOutcome] = {}
     if "task_success" in metrics:
         outcomes["task_success"] = _outcome(metrics["task_success"], "REQUIRED")

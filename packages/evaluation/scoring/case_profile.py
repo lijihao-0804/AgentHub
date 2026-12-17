@@ -15,6 +15,7 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation import metrics as legacy_metrics
 from packages.evaluation.answer_normalization import normalize_answer_text, normalized_answer_hash
+from packages.evaluation.interactive_semantics import INTERACTIVE_V2_EVALUATOR_VERSION
 from packages.evaluation.scoring import scorers
 from packages.evaluation.scoring.contracts import score_result_projection
 from packages.evaluation.scoring.legacy import evaluate_legacy_category
@@ -97,7 +98,18 @@ def _scorer_result(
     if scorer.get("id") and kind is None:
         kind = "LEGACY_EVALUATOR"
     if kind == "LEGACY_EVALUATOR":
-        metrics = evaluate_legacy_category(getattr(item, "category", ""), expected, observation)
+        scorer_version = str(scorer.get("version") or "legacy-v1")
+        interactive_version = (
+            INTERACTIVE_V2_EVALUATOR_VERSION
+            if scorer_version == INTERACTIVE_V2_EVALUATOR_VERSION
+            else None
+        )
+        metrics = evaluate_legacy_category(
+            getattr(item, "category", ""),
+            expected,
+            observation,
+            interactive_version=interactive_version,
+        )
         task = metrics.get("task_success")
         if task is None:
             return _o(None, role, NOT_AVAILABLE)

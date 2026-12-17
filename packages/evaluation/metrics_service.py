@@ -2171,12 +2171,23 @@ def _decimal_or_none(value: Any) -> Decimal | None:
 __all__ = ["EvaluationMetricsService"]
 
 
-def profile_result_for_case(category: str, expected: dict, observation: dict) -> dict:
+def profile_result_for_case(
+    category: str,
+    expected: dict,
+    observation: dict,
+    *,
+    interactive_version: str | None = None,
+) -> dict:
     """V2-3 runner hook: reduce a case through the LEGACY profile without touching persisted
     MetricSnapshot semantics (additive, opt-in for callers)."""
     from packages.evaluation.scoring.profile_scoring import score_legacy_case
 
-    result = score_legacy_case(category, expected, observation)
+    result = score_legacy_case(
+        category,
+        expected,
+        observation,
+        interactive_version=interactive_version,
+    )
     return {
         "status": result.status,
         "task_success": result.task_success,

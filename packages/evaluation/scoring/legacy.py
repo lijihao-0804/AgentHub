@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from packages.evaluation import metrics as m
+from packages.evaluation.interactive_semantics import INTERACTIVE_V2_EVALUATOR_VERSION
 from packages.evaluation.scoring.registry import validate_profile_config
 
 _CATEGORY_EVALUATORS = {
@@ -29,26 +30,42 @@ _CATEGORY_EVALUATORS = {
 
 
 def evaluate_legacy_category(
-    category: str, expected: Mapping[str, Any], observation: Mapping[str, Any]
+    category: str,
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    *,
+    interactive_version: str | None = None,
 ) -> dict[str, Any]:
     """Return the exact legacy metric dict for a category (compatibility contract)."""
+    if interactive_version not in {None, "v1", "v2", INTERACTIVE_V2_EVALUATOR_VERSION}:
+        raise ValueError(f"UNSUPPORTED_INTERACTIVE_VERSION:{interactive_version}")
     evaluator = _CATEGORY_EVALUATORS.get(category)
     if evaluator is None:
         raise ValueError(f"UNKNOWN_CATEGORY:{category}")
+    if (
+        category == "INTERACTIVE"
+        and interactive_version == INTERACTIVE_V2_EVALUATOR_VERSION
+    ):
+        return m.evaluate_interactive_v2(expected, observation)
     return evaluator(expected, observation)
 
 
-def legacy_profile_config(category: str) -> dict[str, Any]:
+def legacy_profile_config(
+    category: str, *, interactive_version: str | None = None
+) -> dict[str, Any]:
+    if interactive_version not in {None, INTERACTIVE_V2_EVALUATOR_VERSION}:
+        raise ValueError(f"UNSUPPORTED_INTERACTIVE_VERSION:{interactive_version}")
+    scorer: dict[str, Any] = {
+        "id": f"legacy:{category}",
+        "type": "LEGACY_EVALUATOR",
+        "role": "REQUIRED",
+        "version": "legacy-v1",
+    }
+    if category == "INTERACTIVE" and interactive_version == INTERACTIVE_V2_EVALUATOR_VERSION:
+        scorer["version"] = INTERACTIVE_V2_EVALUATOR_VERSION
     return validate_profile_config(
         {
-            "scorers": [
-                {
-                    "id": f"legacy:{category}",
-                    "type": "LEGACY_EVALUATOR",
-                    "role": "REQUIRED",
-                    "version": "legacy-v1",
-                }
-            ],
+            "scorers": [scorer],
             "quality_weights": {},
         }
     )
