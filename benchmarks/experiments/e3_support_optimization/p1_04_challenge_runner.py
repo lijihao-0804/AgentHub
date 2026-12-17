@@ -93,7 +93,8 @@ SUMMARY = EVID / "p1_04_summary.json"
 PILOT = EVID / "p1_04_cost_pilot.json"
 JOB_ROOT = ROOT / ".scratch" / "e3-platform-1214-20261217"
 
-PILOT_NAME = "p1-04-challenge-pilot-01"
+PILOT_NAME = "p1-04-challenge-pilot-02"
+PILOT_FAILED_NAME = "p1-04-challenge-pilot-01"
 DEV_NAME = "p1-04-challenge-dev60-01"
 IND_NAME = "p1-04-challenge-independent60-01"
 
@@ -557,6 +558,16 @@ def write_pilot_evidence() -> dict:
         "note": "10 dev cases x 1 repetition on the real AgentHub interactive runtime "
                 "(followup candidate prompt + customer_reply_guard + independent approval).",
     }
+    failed_dir = JOB_ROOT / PILOT_FAILED_NAME
+    if (failed_dir / "result.json").exists():
+        fr = json.loads((failed_dir / "result.json").read_text(encoding="utf-8"))
+        payload["failed_first_attempt"] = {
+            "run_id": fr.get("run_id"),
+            "budget": fr.get("budget"),
+            "reason": "p104-t6-d-00 fixture was missing its foreign ticket order -> "
+                      "seed FOREIGN KEY constraint failed (EVALUATION_CASE_FAILED); "
+                      "run FAILED after 1/10 cases; cost remains spent and is counted.",
+        }
     _write(PILOT, payload)
     return payload
 

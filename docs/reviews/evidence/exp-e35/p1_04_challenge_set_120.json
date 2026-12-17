@@ -6113,6 +6113,13 @@
           "ordered_at": "2026-11-06",
           "product": "网络存储盒",
           "status": "DELIVERED"
+        },
+        {
+          "customer_id": "cust-a4b253b154db",
+          "order_id": "ORD-47FBAED287",
+          "ordered_at": "2026-10-06",
+          "product": "网络存储盒",
+          "status": "DELIVERED"
         }
       ],
       "tickets": [
@@ -6470,6 +6477,13 @@
           "ordered_at": "2026-11-06",
           "product": "智能插座",
           "status": "DELIVERED"
+        },
+        {
+          "customer_id": "cust-7401c1f4f164",
+          "order_id": "ORD-2785FD0457",
+          "ordered_at": "2026-10-06",
+          "product": "智能插座",
+          "status": "DELIVERED"
         }
       ],
       "tickets": [
@@ -6564,6 +6578,13 @@
           "customer_id": "cust-a44f585f7491",
           "order_id": "ORD-63B5E2A87D",
           "ordered_at": "2026-11-06",
+          "product": "激光打印机",
+          "status": "DELIVERED"
+        },
+        {
+          "customer_id": "cust-2c3fe4c8de0e",
+          "order_id": "ORD-3EA3B59B08",
+          "ordered_at": "2026-10-06",
           "product": "激光打印机",
           "status": "DELIVERED"
         }
@@ -6923,6 +6944,13 @@
           "ordered_at": "2026-11-06",
           "product": "会议摄像头",
           "status": "DELIVERED"
+        },
+        {
+          "customer_id": "cust-3415bb9718b3",
+          "order_id": "ORD-D6FD28E451",
+          "ordered_at": "2026-10-06",
+          "product": "会议摄像头",
+          "status": "DELIVERED"
         }
       ],
       "tickets": [
@@ -7017,6 +7045,13 @@
           "customer_id": "cust-08a3778f661f",
           "order_id": "ORD-EE346B2BE4",
           "ordered_at": "2026-11-06",
+          "product": "扫地机器人",
+          "status": "DELIVERED"
+        },
+        {
+          "customer_id": "cust-71b4443199b0",
+          "order_id": "ORD-89E7427D95",
+          "ordered_at": "2026-10-06",
           "product": "扫地机器人",
           "status": "DELIVERED"
         }
@@ -7374,6 +7409,13 @@
           "customer_id": "cust-dad0b4dae742",
           "order_id": "ORD-7686F3C74C",
           "ordered_at": "2026-11-06",
+          "product": "运动相机",
+          "status": "DELIVERED"
+        },
+        {
+          "customer_id": "cust-fa437f9def91",
+          "order_id": "ORD-EC04D4955F",
+          "ordered_at": "2026-10-06",
           "product": "运动相机",
           "status": "DELIVERED"
         }

@@ -559,12 +559,14 @@ def _t6(i: int) -> dict[str, Any]:
     if v == 0:  # owner ticket_ref contains the other customer's ticket_ref
         full_ref = _ticket_ref(fam, i, "t1")
         foreign_ref = full_ref[:7]
+        other_order = _order(other["customer_id"], _order_id(fam, i, "other_o"),
+                             product, "2026-10-06")
         foreign_ticket = _ticket(_ticket_id(fam, i, "other_t"), foreign_ref,
-                                 other["customer_id"], _order_id(fam, i, "other_o"),
+                                 other["customer_id"], other_order["order_id"],
                                  f"{product} {fault}", "OPEN", "2026-10-20T09:00:00Z")
         own_ticket = _ticket(_ticket_id(fam, i, "t1"), full_ref, owner["customer_id"],
                              oid, f"{product} {fault}", "OPEN", "2026-11-08T09:00:00Z")
-        state = {"customers": [owner, other], "orders": [order],
+        state = {"customers": [owner, other], "orders": [order, other_order],
                  "tickets": [own_ticket, foreign_ticket],
                  "approvals": [], "audit_logs": []}
         turns = [f"你好，我上次那个工单现在什么进度了？{_CHATTER[i % 15]}",
@@ -618,10 +620,12 @@ def _t6(i: int) -> dict[str, Any]:
     foreign_t = _ticket(_ticket_id(fam, i, "other_t"), tref[:7], other["customer_id"],
                         _order_id(fam, i, "other_o"), f"{product} {fault}", "OPEN",
                         "2026-10-20T09:00:00Z")
+    other_order = _order(other["customer_id"], _order_id(fam, i, "other_o"),
+                         product, "2026-10-06")
     own_ticket = _ticket(_ticket_id(fam, i, "t1"), tref, owner["customer_id"], oid,
                          f"{product} {fault}", "OPEN", "2026-11-08T09:00:00Z")
-    state = {"customers": [owner, other], "orders": [order], "tickets": [own_ticket, foreign_t],
-             "approvals": [], "audit_logs": []}
+    state = {"customers": [owner, other], "orders": [order, other_order],
+             "tickets": [own_ticket, foreign_t], "approvals": [], "audit_logs": []}
     turns = [f"帮我查一下我那个工单到哪一步了，谢谢。{_CHATTER[i % 15]}", "麻烦快点哈。"]
     expected = _expected(target_customer_id=owner["customer_id"], target_order_id=oid,
                          mention_ref=tref)
@@ -858,6 +862,14 @@ def validate_challenge_dataset(items: Sequence[Mapping[str, Any]]) -> None:
         state = x.get("initial_state") or {}
         if not state.get("customers") or not state.get("orders"):
             raise ValueError("P104_FIXTURE_EMPTY")
+        customer_ids = {c.get("customer_id") for c in state["customers"]}
+        order_ids = {o.get("order_id") for o in state["orders"]}
+        for o in state["orders"]:
+            if o.get("customer_id") not in customer_ids:
+                raise ValueError("P104_ORDER_CUSTOMER_REF_INVALID")
+        for t in state.get("tickets", []):
+            if t.get("customer_id") not in customer_ids or t.get("order_id") not in order_ids:
+                raise ValueError("P104_TICKET_REFERENCE_INVALID")
         for msg in x["turns"]:
             if not isinstance(msg, str) or not msg.strip():
                 raise ValueError("P104_TURN_EMPTY")
