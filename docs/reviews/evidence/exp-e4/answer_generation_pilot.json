@@ -1,0 +1,177 @@
+{
+  "summary": {
+    "n": 20,
+    "arm": "structured5",
+    "model": "deepseek-v4.1-flash-1017",
+    "exact_match": 0.3,
+    "token_f1": 0.3986,
+    "valid_json_fraction": 0.5,
+    "usage": {
+      "prompt_tokens": 46163,
+      "completion_tokens": 780,
+      "cost_cny": "0.098566"
+    }
+  },
+  "rows": [
+    {
+      "query_id": "2hop__34495_85544",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2369,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "2hop__128945_47686",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2268,
+      "completion_tokens": 20
+    },
+    {
+      "query_id": "4hop1__58323_375563_161848_28750",
+      "prediction": "Christchurch, New Zealand (lecturer in philosophy at Canterbury University College)",
+      "exact_match": 0,
+      "token_f1": 0.5555555555555556,
+      "prompt_tokens": 2432,
+      "completion_tokens": 53
+    },
+    {
+      "query_id": "2hop__1667_40501",
+      "prediction": "75,000 to 100,000",
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2381,
+      "completion_tokens": 47
+    },
+    {
+      "query_id": "4hop3__275416_24325_125104_10557",
+      "prediction": "Medieval Latin",
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2221,
+      "completion_tokens": 102
+    },
+    {
+      "query_id": "2hop__373544_66723",
+      "prediction": "James Meredith",
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2255,
+      "completion_tokens": 58
+    },
+    {
+      "query_id": "2hop__49887_573255",
+      "prediction": "Ahinoam",
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2360,
+      "completion_tokens": 62
+    },
+    {
+      "query_id": "2hop__342746_679190",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2015,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "2hop__61714_89309",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2317,
+      "completion_tokens": 20
+    },
+    {
+      "query_id": "2hop__36747_18974",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2563,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "3hop1__398232_326948_10972",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2245,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "2hop__10515_21567",
+      "prediction": "John Kukuzelis",
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2456,
+      "completion_tokens": 67
+    },
+    {
+      "query_id": "3hop1__639955_834494_34099",
+      "prediction": "Four years",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2349,
+      "completion_tokens": 59
+    },
+    {
+      "query_id": "2hop__539184_119915",
+      "prediction": "1065",
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2129,
+      "completion_tokens": 41
+    },
+    {
+      "query_id": "4hop1__9007_698949_157828_239539",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2303,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "3hop2__87184_36497_76291",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2317,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "2hop__29873_679424",
+      "prediction": "Serbia",
+      "exact_match": 0,
+      "token_f1": 0.6666666666666666,
+      "prompt_tokens": 2230,
+      "completion_tokens": 39
+    },
+    {
+      "query_id": "2hop__147260_623159",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2162,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "2hop__25797_25839",
+      "prediction": "500 mA (five unit loads)",
+      "exact_match": 0,
+      "token_f1": 0.7499999999999999,
+      "prompt_tokens": 2437,
+      "completion_tokens": 68
+    },
+    {
+      "query_id": "2hop__32441_178460",
+      "prediction": "",
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2354,
+      "completion_tokens": 18
+    }
+  ]
+}

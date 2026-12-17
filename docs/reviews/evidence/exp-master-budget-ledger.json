@@ -40,9 +40,19 @@
       "item": "E3 lightweight DEV screen B2",
       "cost_cny": "0.112622",
       "calls": 60
+    },
+    {
+      "item": "E4 answer-generation pilot (file-order sample, not used)",
+      "cost_cny": "0.099864",
+      "calls": 20
+    },
+    {
+      "item": "E4 answer-generation pilot (random 20, structured5)",
+      "cost_cny": "0.098566",
+      "calls": 20
     }
   ],
-  "total_cost_cny": "1.422242",
+  "total_cost_cny": "1.620672",
   "caps": {
     "E0": 30,
     "E1": 30,

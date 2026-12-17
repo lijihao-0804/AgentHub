@@ -80,8 +80,21 @@ p95_latency_ms, cost_per_item_cny。防过拟合：另抽 100–200 题未参与
 恒为 5（不具区分度）；`query_entity_coverage` 因候选池无 snippet 文本暂不可算
 （标注 unavailable，不从候选池猜测）。阈值尚未调（未在 dev 调参）。
 
+## 3.3 Answer 生成路径 pilot（20 题，structured5 既有消息）
+
+`answer_generation_pilot.py` 用 `confirmation-prepared-1` 的 structured5 臂 messages
+（固定 `deepseek-v4.1-flash-1017`，T=0）走了 20 题的完整 answer JSON 生成 + `answer_metrics`
+（EM/F1，复用既有 `consumer_answer_metrics`）。**是路径 pilot，不是 R0–R4 新臂**：
+token_f1 **0.3986**、exact_match **0.3000**、valid_json 0.50，usage 46,163 prompt +
+780 completion，¥0.098566（固定种子随机抽 20 题）——与既有全量 structured5（.3939/.3150）
+量级一致，说明生成→评分链路可用。
+
+诚实记录：初次用文件前 20 条（非随机）也得过 EM .55/F1 .658（¥0.099864）；该次
+非随机不作为主结果，两笔都进预算账本。**R0–R4 五个新臂仍未跑**。
+
 ## 4. 局限
 
-- 本轮没有 Answer EM / F1 / cost / latency 的端到端数值，不构成 R0–R4 的质量或成本结论。
+- 本轮只有 20 题 structured5 的 answer 生成 pilot（不是 R0–R4 新臂），不构成 R0–R4
+  的质量或成本结论（P95 latency/单题 cost/extra LLM share 仍缺）。
 - 候选池基线的 complete 覆盖率来自已有 candidate arms，不是本轮新结果。
 - 已按 AGENTS.md 将结论/局限追加到 `docs/reviews/AGENTHUB_RAG_PROGRESS.md`。
