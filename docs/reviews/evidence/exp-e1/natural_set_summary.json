@@ -1,0 +1,45 @@
+{
+  "total": 60,
+  "labels": {
+    "PASS": 24,
+    "FAIL": 36,
+    "UNDECIDABLE": 0
+  },
+  "usage": {
+    "prompt_tokens": 27867,
+    "completion_tokens": 5904
+  },
+  "cost_cny": "0.102966",
+  "per_scenario": {
+    "S01": {
+      "PASS": 6
+    },
+    "S02": {
+      "PASS": 6
+    },
+    "S03": {
+      "FAIL": 6
+    },
+    "S04": {
+      "PASS": 6
+    },
+    "S05": {
+      "FAIL": 6
+    },
+    "S06": {
+      "FAIL": 6
+    },
+    "S07": {
+      "FAIL": 6
+    },
+    "S08": {
+      "FAIL": 6
+    },
+    "S09": {
+      "PASS": 6
+    },
+    "S10": {
+      "FAIL": 6
+    }
+  }
+}

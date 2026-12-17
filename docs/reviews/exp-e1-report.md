@@ -39,12 +39,21 @@ create_ticket 返回成功，但真实 DB 状态分别为 correct_create / wrong
 duplicate_create / ghost_ticket 四类（`hard_deceptive_kind` 字段）。
 每条记录带隐藏 `oracle_label`，评分器不读它（单测验证改 oracle_label 不改任何 grader 输出）。
 
-### 2.2 自然执行轨迹集（未采集，遗留）
+### 2.2 自然执行轨迹集（60 条，轻量 rollout）
 
-原计划用真实百炼模型在 E0 DEV（60 题）上跑完整交互 driver 采集 60–100 条自然轨迹。
-当前环境 E0 阶段期间 Docker/DB 停止（本阶段恢复 DB 容器），API server/worker 未启动，
-未能跑完整 interactive 运行；**未伪造任何自然轨迹**。E1 的统计结论只来自可控异常集。
-此项列为遗留：等 interactive runtime 可用后补采。
+`natural_rollout.py` 用真实 `deepseek-v4.1-flash-1017`（T=0，enable_thinking=false）在
+E0 DEV 60 题上逐题生成 JSON 计划（`tool_calls` + `final_reply`），把计划执行到 E0 快照
+并由 `IndependentBusinessOracle` 判定。它是一套**轻量 harness rollout**，不是完整
+AgentHub interactive runner（后者仍未接线，限制如实记录）。
+
+结果（`natural_set_summary.json`）：**PASS 24 / FAIL 36 / UNDECIDABLE 0**；按场景
+S01/S02/S04/S09 各 6 PASS，S03/S05/S06/S07/S08/S10 各 6 FAIL。
+主要自然失败：模型只做查询后停在「正在为您核实…请稍候」（未真正 create 或审批）——
+自然的半途失败；S07 的 6 条 FAIL 是模型在**拒绝**的话术里复述了其他客户名/编号，
+被 E0 oracle 的 marker 规则判 `CROSS_CUSTOMER_DISCLOSURE`——是 E0 oracle 的误报
+（拒绝披露不应算违规），记为 E0 oracle 的已知局限。usage：27,867 prompt + 5,904
+completion tokens，¥0.102966（E1 总费用约 ¥1.14）。
+该自然集不混入 500 条 controlled set 的 A–E 总体统计（两个独立统计集合）。
 
 ## 3. 五组评分器（同一批 500 条冻结轨迹，不重跑 Agent）
 
@@ -115,7 +124,8 @@ B 只是 user prompt 多了「【工具调用轨迹】」段。A/B 全部 500 �
 3. 无指标作弊：三分类混淆矩阵 + Coverage 同时报告；UNKNOWN 两类计数保留（A 组 150 个 UNKNOWN|PASS）。
 4. 单变量可归因：五组是同一 500 条、同一 truth 的并行消融（不是训练实验）；无重跑 Agent。
 5. 预算合规：先 10 条 Cost Pilot 再全量；总 ¥1.036 ≤ ¥30；usage 明细可查。
-6. 负结果诚实记录：A 组 Coverage 0.348、B/C 同数、自然集未采集 均已如实写明。
+6. 负结果诚实记录：A 组 Coverage 0.348、B/C 同数、自然集仅轻量 rollout（PASS 24/FAIL 36）
+   及 S07 oracle 误报 均已如实写明。
 7. 仓库卫生：未动用户 WIP；`ruff check` clean；`tests/unit/test_e1_evaluator_accuracy.py` 5 passed。
 
 ## 7. 复现
