@@ -9,7 +9,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -99,6 +99,10 @@ from packages.tools.actions import ActionRuntime
 from packages.tools.runtime import ToolRuntime
 from packages.wiki.models import WikiCompilation
 
+if TYPE_CHECKING:
+    from packages.support.order_ownership import OrderOwnershipGuard
+    from packages.support.structured_state import StructuredSupportState
+
 logger = logging.getLogger(__name__)
 
 
@@ -118,6 +122,10 @@ class AgentRunService:
         action_runtime: ActionRuntime | None = None,
         checkpoint_adapter: LangGraphCheckpointAdapter | None = None,
         thread_context_provider: ThreadContextProvider | None = None,
+        support_state_provider: Callable[[AgentRun], StructuredSupportState | None] | None = None,
+        order_ownership_guard_provider: (
+            Callable[[AgentRun], OrderOwnershipGuard | None] | None
+        ) = None,
         memory_selector: MemorySelector | None = None,
         memory_writer: MemoryWriteQueue | None = None,
         artifact_recorder: RunArtifactRecorder | None = None,
@@ -143,6 +151,9 @@ class AgentRunService:
         self.action_runtime = action_runtime
         self.checkpoint_adapter = checkpoint_adapter
         self.thread_context_provider = thread_context_provider
+        # Explicit opt-in collaborators; existing runs keep their behavior.
+        self.support_state_provider = support_state_provider
+        self.order_ownership_guard_provider = order_ownership_guard_provider
         # Both halves of long-term memory are optional collaborators. A
         # deployment that wires neither behaves exactly as it did before the
         # feature existed, which is also what every unit test relies on.

@@ -202,6 +202,7 @@ from packages.model_gateway.gateway import (
 )
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
 from packages.observability.timing import mark_visible_text
+from packages.support.structured_state import MODEL_STATE_MARKER
 from packages.tools.actions import ActionExecutionResult, ActionExecutionStatus
 from packages.tools.contracts import (
     ToolDefinition,
@@ -241,6 +242,23 @@ def _context_runtime_failure_fields(error_code: str) -> dict[str, str]:
     if failure_code in _NEEDS_ATTENTION_CONTEXT_FAILURES:
         fields["run_status"] = "NEEDS_ATTENTION"
     return fields
+
+
+def _with_support_state_prompt(state, prompt):
+    if prompt is None:
+        return state
+    messages = list(state["messages"])
+    if not messages or messages[0].role != "system":
+        raise AgentHubError(
+            "SUPPORT_STATE_CONTEXT_INVALID",
+            "The runtime context must start with a system message.",
+            422,
+        )
+    first = messages[0]
+    base = (first.content or "").split(MODEL_STATE_MARKER, 1)[0].rstrip()
+    content = f"{base}\n\n{prompt.content}" if base else prompt.content
+    messages[0] = replace(first, content=content)
+    return {**state, "messages": messages}
 
 
 def _retain_admission(state, admission):
@@ -1458,7 +1476,13 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                     await self._revalidate_summary_revision(state)
             if state["runtime"].get("summary_policy", {}).get("enabled") is True:
                 await self._assert_summary_run_lease()
-            admission = self._admit_context(state)
+            support_prompt = None
+            support_state_provider = getattr(self.service, "support_state_provider", None)
+            if support_state_provider is not None:
+                support_state = support_state_provider(self.run)
+                if support_state is not None:
+                    support_prompt = support_state.observe_run(self.run)
+            admission = self._admit_context(_with_support_state_prompt(state, support_prompt))
             question = getattr(self.run, "input_text", "")
             target = sentence_target(state, question)
             sentence_selection = None
@@ -1494,8 +1518,12 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                     content=(base_system.content or "") + "\n\n" + selection_instruction(quotes),
                 )
                 try:
+                    candidate_state = {
+                        **state,
+                        "messages": [augmented, *state["messages"][1:]],
+                    }
                     candidate = self._admit_context(
-                        {**state, "messages": [augmented, *state["messages"][1:]]}
+                        _with_support_state_prompt(candidate_state, support_prompt)
                     )
                 except AgentHubError as exc:
                     if exc.code != "AGENT_CONTEXT_BUDGET_EXCEEDED":
@@ -1517,7 +1545,14 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 **_context_runtime_failure_fields(error.code),
             }
 
-        _retain_admission(state, admission)
+        if support_prompt is None:
+            _retain_admission(state, admission)
+        else:
+            persisted_admission = replace(
+                admission,
+                messages=(state["messages"][0], *admission.messages[1:]),
+            )
+            _retain_admission(state, persisted_admission)
         if quotes:
             state["messages"][0] = base_system
         memory_delivery = {} if selector_admission else _memory_delivery_metadata(state, admission)
@@ -1540,6 +1575,15 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             await self._touch_admitted_memories(state, admission)
         delivery = selector_admission or admission
         usage = delivery.usage
+        support_state_metadata = (
+            {
+                "injected": True,
+                "state_version": support_prompt.state_version,
+                "surfaced_counts": dict(support_prompt.surfaced_counts),
+            }
+            if support_prompt is not None
+            else None
+        )
         budget_data = {
             "model_round": next_round,
             "context_limit": usage.context_limit,
@@ -1550,6 +1594,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             "dropped_exchange_count": usage.dropped_exchange_count,
             "window_utilization": usage.window_utilization,
             **context_policy_metadata,
+            **({"support_state": support_state_metadata} if support_state_metadata else {}),
         }
         if usage.context_limit is None:
             budget_data.pop("context_limit")
@@ -1566,6 +1611,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             "dropped_exchange_count": usage.dropped_exchange_count,
             **memory_delivery,
             **context_policy_metadata,
+            **({"support_state": support_state_metadata} if support_state_metadata else {}),
         }
         budget_span = await _safe_start_span(
             self.service.trace_sink, "agent.context_budget", trace_data
@@ -1980,6 +2026,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 "usage_source": "generation",
                 **memory_delivery,
                 **context_policy_metadata,
+                **({"support_state": support_state_metadata} if support_state_metadata else {}),
             },
         )
         next_calibration_scale = update_calibration_scale(
@@ -2600,6 +2647,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                     ApprovalExecutionStatus.FAILED,
                     ApprovalExecutionStatus.UNKNOWN_OUTCOME,
                 }:
+                    self._reconcile_support_state_success(approval)
                     result = _approval_tool_result(approval)
                     executed[call["tool_call_id"]] = result
                     span_execution_status = str(approval.execution_status)
@@ -2676,6 +2724,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         ApprovalExecutionStatus.FAILED,
                         ApprovalExecutionStatus.UNKNOWN_OUTCOME,
                     }:
+                        self._reconcile_support_state_success(current)
                         executed[call["tool_call_id"]] = _approval_tool_result(current)
                         continue
                     span_status = "error"
@@ -2706,6 +2755,48 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         "run_status": "NEEDS_ATTENTION",
                         "failure_code": span_failure_code,
                     }
+                if definition.effect is ToolEffect.WRITE:
+                    guard_provider = getattr(
+                        self.service, "order_ownership_guard_provider", None
+                    )
+                    guard = guard_provider(self.run) if guard_provider is not None else None
+                    if guard is not None:
+                        decision = await guard.check(
+                            context=self.context,
+                            agent_run_id=self.run.id,
+                            approval_id=approval_id,
+                            definition=definition,
+                            arguments=dict(claimed.canonical_arguments),
+                        )
+                        if not decision.allowed:
+                            completed = (
+                                await self.service.approval_service.complete_execution(
+                                    self.context,
+                                    approval_id,
+                                    status=ApprovalExecutionStatus.FAILED,
+                                    failure_code=decision.failure_code,
+                                    safe_failure_message=decision.safe_message,
+                                )
+                            )
+                            executed[call["tool_call_id"]] = _approval_tool_result(completed)
+                            action_results.append(
+                                {
+                                    "tool_call_id": call["tool_call_id"],
+                                    "logical_action_id": approval.logical_action_id,
+                                    "tool_identity": approval.tool_identity,
+                                    "status": ApprovalExecutionStatus.FAILED.value,
+                                    "error_code": decision.failure_code,
+                                    "guard_decision": {
+                                        "allowed": False,
+                                        "failure_code": decision.failure_code,
+                                        "cause": decision.cause,
+                                    },
+                                }
+                            )
+                            span_status = "error"
+                            span_failure_code = decision.failure_code
+                            span_execution_status = ApprovalExecutionStatus.FAILED.value
+                            continue
                 if definition.effect is ToolEffect.READ:
                     read = await self._execute_published_read(
                         state,
@@ -2773,6 +2864,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                     failure_code=result.failure_code,
                     safe_failure_message=result.safe_message,
                 )
+                self._reconcile_support_state_success(completed)
                 span_execution_status = execution_status.value
                 action_results.append(
                     {
@@ -2817,6 +2909,27 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             },
         )
         return {"executed_observations": executed, "action_calls": []}
+
+    def _reconcile_support_state_success(self, approval: Approval) -> None:
+        """Close the crash window between an approved write and state persistence."""
+
+        if approval.execution_status != ApprovalExecutionStatus.SUCCEEDED:
+            return
+        safe_result = approval.safe_result
+        if not isinstance(safe_result, Mapping):
+            return
+        support_state_provider = getattr(self.service, "support_state_provider", None)
+        if support_state_provider is None:
+            return
+        support_state = support_state_provider(self.run)
+        if support_state is not None:
+            support_state.observe_action_result(
+                run_id=self.run.id,
+                tool_identity=approval.tool_identity,
+                arguments=dict(approval.canonical_arguments),
+                status="SUCCEEDED",
+                data=safe_result,
+            )
 
     def _action_permissions_intact(self, definition: ToolDefinition, approval: Approval) -> bool:
         """Recheck the run actor immediately before a claimed action executes."""
@@ -3075,6 +3188,23 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         },
                     )
         await self._record_auxiliary_attempts(auxiliary.records)
+        support_state_provider = getattr(self.service, "support_state_provider", None)
+        if support_state_provider is not None:
+            support_state = support_state_provider(self.run)
+            if support_state is not None:
+                for call, (_, result) in zip(calls, pairs, strict=True):
+                    if (
+                        result.status is ToolResultStatus.SUCCESS
+                        and isinstance(result.data, Mapping)
+                        and support_state.observes_tool_result(call["name"])
+                    ):
+                        support_state.observe_tool_result(
+                            run_id=self.run.id,
+                            tool_identity=call["name"],
+                            arguments=dict(call.get("arguments") or {}),
+                            status=result.status.value,
+                            data=result.data,
+                        )
         await self.step(
             "TOOL_EXECUTE",
             "SUCCEEDED",

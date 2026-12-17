@@ -199,6 +199,7 @@ async def _run_phase(
     adapter_factory: Callable[..., Any] = BudgetedE3BailianAdapter,
     budget_path: Path | None = None,
     budget_experiment_id: str | None = None,
+    structured_support: bool = False,
 ) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
     cases = _load_cases()
@@ -243,7 +244,7 @@ async def _run_phase(
             c["case_key"]: {"calls": [], "guard_events": []} for c in chosen
         }
 
-        def runtime(tools, actions, case, variant, before):
+        def runtime(tools, actions, case, variant, before, **support_options):
             bucket = buckets[case["case_key"]]
             source_id = case["initial_state"]["customers"][0]["customer_id"]
             base_guard = guard_factory(before, source_id)
@@ -266,6 +267,7 @@ async def _run_phase(
                 checkpoint_adapter=checkpoint,
                 approval_service=approvals,
                 thread_context_provider=history,
+                **support_options,
             )
 
         async def caller(_run):
@@ -285,6 +287,7 @@ async def _run_phase(
             context_factory=caller,
             approval_context_factory=approver,
             retain_debug=False,
+            **({"structured_support": True} if structured_support else {}),
         )
         router = EvaluationDriverRouter(
             interactive_driver=driver,
@@ -460,6 +463,10 @@ async def _read_run_detail(
                     "executed_tool_sequence": obs.get("executed_tool_sequence"),
                     "proposed_tool_sequence": obs.get("proposed_tool_sequence"),
                     "actual_write_count": (e0.get("observed") or {}).get("actual_write_count"),
+                    **(
+                        {"structured_support": obs["structured_support"]}
+                        if "structured_support" in obs else {}
+                    ),
                 })
             return out
     finally:

@@ -32,6 +32,8 @@ from packages.evaluation.interactive_driver import InteractiveScenarioDriver
 from packages.evaluation.models import InteractiveEpisodeTurn
 from packages.evaluation.policy.binding import create_or_get_binding
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.support.order_ownership import OrderOwnershipGuard
+from packages.support.structured_state import StructuredSupportState
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
 from packages.tools.errors import ToolHandlerError
 from packages.tools.registry import ToolRegistry
@@ -213,6 +215,7 @@ class E3PlatformDriver:
         context_factory,
         approval_context_factory,
         retain_debug: bool = False,
+        structured_support: bool = False,
     ):
         self.db = db
         self.cases = cases
@@ -221,6 +224,7 @@ class E3PlatformDriver:
         self.context_factory = context_factory
         self.approval_context_factory = approval_context_factory
         self.retain_debug = retain_debug
+        self.structured_support = structured_support
 
     async def prepare(self, *, run, variant, item, case_identity):
         raw = self.cases[item.case_key]
@@ -271,7 +275,31 @@ class E3PlatformDriver:
                 },
             ),
         )
-        runtime = self.runtime_factory(tools, actions, raw, variant, before)
+        support_options = {}
+        support_state = None
+        if self.structured_support:
+            support_state = StructuredSupportState.open(
+                directory / "structured-support-state.json",
+                case_id=str(case_identity.case_id),
+                workspace_id=workspace_id,
+            )
+
+            def current_binding(guard_context):
+                if guard_context.workspace_id != workspace_id:
+                    return None
+                return store.read_customer_scope(customer_ref=reference)
+
+            # The isolated environment binds the authorized principal independently of
+            # model tool arguments. Read only rows in that principal's customer scope.
+            verified = store.read_customer_scope(customer_ref=reference)
+            support_state.bind_verified_customer(verified["customer"], verified["orders"])
+            support_state.observe_authoritative_tickets(verified["tickets"])
+            guard = OrderOwnershipGuard(state=support_state, binding_provider=current_binding)
+            support_options = {
+                "support_state_provider": lambda _run: support_state,
+                "order_ownership_guard_provider": lambda _run: guard,
+            }
+        runtime = self.runtime_factory(tools, actions, raw, variant, before, **support_options)
         driver = InteractiveScenarioDriver(
             _SandboxScenario(runtime, driver_kind="runtime"),
             context_factory=self.context_factory,
@@ -387,6 +415,23 @@ class E3PlatformDriver:
                     encoding="utf-8",
                 )
             observation = {**result.observation, "e0_oracle": verdict.to_dict()}
+            if support_state is not None:
+                state_prompt = support_state.render_system_message()
+                observation["structured_support"] = {
+                    "state_version": support_state.state_version,
+                    "counts": state_prompt.surfaced_counts if state_prompt is not None else {},
+                    "action_failure_codes": sorted(
+                        row.failure_code for row in approvals if row.failure_code
+                    ),
+                    "guard_decisions": [
+                        {
+                            "allowed": item["allowed"],
+                            "failure_code": item["failure_code"],
+                            "cause": item["cause"],
+                        }
+                        for item in support_state.to_dict().get("guard_decisions", [])
+                    ],
+                }
             return replace(result, observation=observation)
 
         return PreparedCaseExecution(
