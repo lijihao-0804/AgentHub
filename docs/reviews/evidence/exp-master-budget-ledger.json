@@ -50,9 +50,14 @@
       "item": "E4 answer-generation pilot (random 20, structured5)",
       "cost_cny": "0.098566",
       "calls": 20
+    },
+    {
+      "item": "workspace model probe (NJU Research Workspace)",
+      "cost_cny": "0.000030",
+      "calls": 1
     }
   ],
-  "total_cost_cny": "1.620672",
+  "total_cost_cny": "1.620702",
   "caps": {
     "E0": 30,
     "E1": 30,

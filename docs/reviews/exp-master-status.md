@@ -8,13 +8,15 @@
 | 阶段 | 状态 | 报告 | 关键数字 |
 |---|---|---|---|
 | E0 | 完成 | [exp-e0-report.md](exp-e0-report.md) | 210 题（10/60/40/100），跨 split 0 重叠，17 tests，smoke 10/10；cost pilot ¥0.002898 → 210 题推算 ¥0.0609 |
-| E1 | 完成（含 natural rollout） | [exp-e1-report.md](exp-e1-report.md) | 500 controlled + 60 natural；FPR_all A 0 / B=C .4286 / D .2286 / E 0；E coverage 1.0、FNR 0；κ A .85 / B 1.0；¥1.141998 总 |
+| E1 | 完成（含 natural rollout） | [exp-e1-report.md](exp-e1-report.md) | 500 controlled + 60 natural；FPR_all A 0 / B=C .4286 / D .2286 / E 0；E coverage 1.0、FNR 0；κ A .85 / B 1.0 |
 | E2 | Stage 1 + 轻量 Stage 2 完成 | [exp-e2-report.md](exp-e2-report.md) | 3,000 次仿真；E R_duplicate 0.000、R_auto .633、R_manual .267；Stage2 120 回合 LLM 回放：B dup45/E dup0 |
 | E3 | 脚手架+轻量 DEV 筛查；官方 E3a/E3b 未运行 | [exp-e3-report.md](exp-e3-report.md) | taxonomy A01–A12、frozen manifest、paired stats；轻量 B0 24/60，B1/B2 无增益 |
-| E4 | 协议+候选池基线+已确认答案参考；R0–R4 未运行 | [exp-e4-report.md](exp-e4-report.md) | MuSiQue 200 题；4-hop 完整证据 .333；参考 legacy5 F1 .279 → structured5 .394 |
+| E4 | 协议+候选池基线+参考+特征/漏斗/answer pilot；R0–R4 未运行 | [exp-e4-report.md](exp-e4-report.md) | 4-hop complete .333；entropy/gap 可用；answer pilot EM .30/F1 .3986；参考 legacy5 F1 .279 → structured5 .394 |
 
-- 累计百炼花费：**¥1.141998**（`docs/reviews/evidence/exp-master-budget-ledger.json`），远低于各阶段 ¥30 上限。
-- 全部 5 个新测试文件 33 passed；`ruff check` clean；用户 WIP 未动。
+- 累计百炼花费：**¥1.620702**（`docs/reviews/evidence/exp-master-budget-ledger.json`），远低于各阶段 ¥30 上限。
+- 全部 5 个新测试文件 36 passed；`ruff check` clean；用户 WIP 未动。
+- 已可从 **NJU Research Workspace**（d474f52e…）的已配 model profile（deepseek-v4.1-flash-1017）
+  解析到同一个 API 凭证（`docs/reviews/evidence/exp-workspace-model-binding.json`，probe 200）。
 - 未完成/阻塞：E1 的 natural rollout 与 E2 Stage 2 为轻量 harness（非完整 interactive runner）；
   E3a/E3b；E4 R0–R4 生成。均未伪造数字，报告与状态 JSON 如实记录。
 - 证据目录：`docs/reviews/evidence/exp-e0…exp-e4/`；代码：`benchmarks/experiments/`。

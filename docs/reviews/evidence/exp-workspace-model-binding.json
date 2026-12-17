@@ -1,0 +1,42 @@
+{
+  "binding": {
+    "workspace_id": "d474f52e-6db7-4666-a88e-ca768238db9f",
+    "workspace_name": "NJU Research Workspace",
+    "org_name": "Nanjing University Research",
+    "model_profile_id": "0a7b0a64-16b4-4026-97c1-d55615fc577d",
+    "model": "deepseek-v4.1-flash-1017",
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "timeout_seconds": 60.0,
+    "capabilities": {
+      "vision": false,
+      "streaming": true,
+      "tool_calling": true,
+      "structured_output": true,
+      "max_context_tokens": 65536
+    },
+    "credential_id": "8e2f9bf6-88f2-4479-931c-45c1f216c7a4",
+    "credential_provider": "openai-compatible",
+    "credential_name": "aliyun-deepseek",
+    "base_url": "https://ws-actclc2u6282ierx.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "secret_sha256_12": "263f64c0ba25",
+    "secret_len": 115
+  },
+  "probe": {
+    "status_code": 200,
+    "ok": true,
+    "usage": {
+      "prompt_tokens": 7,
+      "completion_tokens": 2,
+      "total_tokens": 9,
+      "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "image_tokens": 0,
+        "text_tokens": 7
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 7
+    },
+    "content_present": true
+  }
+}
