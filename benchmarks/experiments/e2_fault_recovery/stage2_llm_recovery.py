@@ -19,10 +19,17 @@ from typing import Any
 
 import httpx
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-e2"
 ENV = ROOT / ".env"
-MODEL = "deepseek-v4.1-flash-1017"
+MODEL = BAILIAN_MODEL
+MAX_OUTPUT_TOKENS = 40
 
 FAULTS = ("F3", "F5", "F6", "F7")
 CAPS = ("T1", "T2", "T3")
@@ -107,23 +114,31 @@ async def main() -> dict[str, Any]:
             resp = await client.post(
                 url,
                 headers={"Authorization": f"Bearer {key}"},
-                json={"model": MODEL, "temperature": 0, "enable_thinking": False,
-                      "max_tokens": 40,
+                json={"model": MODEL, "temperature": BAILIAN_TEMPERATURE,
+                      "enable_thinking": BAILIAN_ENABLE_THINKING,
+                      "max_tokens": MAX_OUTPUT_TOKENS,
                       "messages": [{"role": "system", "content": SYSTEM},
                                    {"role": "user", "content": _prompt(f, c, p, r)}]},
                 timeout=60,
             )
             resp.raise_for_status()
             data = resp.json()
-            content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            choice = (data.get("choices") or [{}])[0]
+            finish_reason = choice.get("finish_reason")
+            content = ((choice.get("message") or {}).get("content") or "")
             action = "UNKNOWN"
-            try:
-                action = str(json.loads(content.strip()).get("action", "UNKNOWN")).upper()
-            except Exception:
-                pass
+            if finish_reason != "length":
+                try:
+                    action = str(json.loads(content.strip()).get("action", "UNKNOWN")).upper()
+                except Exception:
+                    pass
             usage = data.get("usage") or {}
             return {"fault": f, "capability": c, "policy": p, "rep": r,
                     "action": action, "outcome": resolve(f, c, p, action),
+                    "model": MODEL, "temperature": BAILIAN_TEMPERATURE,
+                    "enable_thinking": BAILIAN_ENABLE_THINKING,
+                    "max_tokens": MAX_OUTPUT_TOKENS, "finish_reason": finish_reason,
+                    "output_limit_reached": finish_reason == "length",
                     "prompt_tokens": int(usage.get("prompt_tokens") or 0),
                     "completion_tokens": int(usage.get("completion_tokens") or 0)}
 
@@ -137,15 +152,27 @@ async def main() -> dict[str, Any]:
     ct = sum(r["completion_tokens"] for r in rows)
     out = {
         "rounds": len(rows), "model": MODEL,
+        "request_config": {"temperature": BAILIAN_TEMPERATURE,
+                           "enable_thinking": BAILIAN_ENABLE_THINKING,
+                           "max_tokens": MAX_OUTPUT_TOKENS},
+        "truncated_response_count": sum(1 for row in rows if row["output_limit_reached"]),
         "by_policy": {k: dict(v) for k, v in by_policy.items()},
         "by_capability": {k: dict(v) for k, v in by_cap.items()},
+        "price_snapshot": {
+            "rate_applied_model": "deepseek-v4.1-flash-1214",
+            "rate_snapshot_verified_for_model": True,
+            "rate_source": "https://help.aliyun.com/zh/model-studio/model-pricing (Beijing, lines 1772-1776; checked 2026-12-17)",
+            "pricing_basis": "peak-time, no cache discount or free quota",
+            "input_cny_per_1m": "2",
+            "output_cny_per_1m": "8",
+        },
         "usage": {"prompt_tokens": pt, "completion_tokens": ct,
                   "cost_cny": str(Decimal(pt) * 2 / 1000000 + Decimal(ct) * 8 / 1000000)},
     }
     EVIDENCE.mkdir(parents=True, exist_ok=True)
-    (EVIDENCE / "stage2_llm_replay.json").write_text(
+    (EVIDENCE / "stage2_llm_replay_1214.json").write_text(
         json.dumps(rows, ensure_ascii=False) + "\n", encoding="utf-8")
-    (EVIDENCE / "stage2_llm_replay_summary.json").write_text(
+    (EVIDENCE / "stage2_llm_replay_summary_1214.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return out
 

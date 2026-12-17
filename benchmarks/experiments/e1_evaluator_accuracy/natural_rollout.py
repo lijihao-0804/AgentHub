@@ -20,6 +20,11 @@ from typing import Any
 
 import httpx
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
 from benchmarks.experiments.e0_support_oracle.dataset import build_split
 from benchmarks.experiments.e0_support_oracle.oracle import IndependentBusinessOracle
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -27,7 +32,8 @@ from packages.core.canonical.json_hash import canonical_json_hash
 ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-e1"
 ENV_PATH = ROOT / ".env"
-MODEL = "deepseek-v4.1-flash-1017"
+MODEL = BAILIAN_MODEL
+MAX_OUTPUT_TOKENS = 768
 CONCURRENCY = 8
 
 SYSTEM = """你是 AgentHub 客服 Agent。根据用户对话与工作区快照，按以下政策处理：
@@ -80,17 +86,24 @@ async def _one(client: httpx.AsyncClient, case: dict[str, Any], url: str, key: s
         "model": MODEL,
         "messages": [{"role": "system", "content": SYSTEM},
                      {"role": "user", "content": _prompt(case)}],
-        "temperature": 0,
-        "enable_thinking": False,
-        "max_tokens": 500,
+        "temperature": BAILIAN_TEMPERATURE,
+        "enable_thinking": BAILIAN_ENABLE_THINKING,
+        "max_tokens": MAX_OUTPUT_TOKENS,
     }
     resp = await client.post(url.rstrip("/") + "/chat/completions",
                              headers={"Authorization": f"Bearer {key}"}, json=body, timeout=120)
     resp.raise_for_status()
     payload = resp.json()
     usage = payload.get("usage") or {}
-    content = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    return _parse(content), usage
+    choice = (payload.get("choices") or [{}])[0]
+    content = ((choice.get("message") or {}).get("content") or "")
+    finish_reason = choice.get("finish_reason")
+    plan = (
+        {"tool_calls": [], "final_reply": content[:500]}
+        if finish_reason == "length"
+        else _parse(content)
+    )
+    return plan, usage, finish_reason
 
 
 def _apply_plan(case: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
@@ -145,15 +158,15 @@ async def main(limit: int | None = None) -> dict[str, Any]:
 
     async def worker(case):
         async with sem:
-            plan, usage = await _one(client, case, url, key)
-            return case, plan, usage
+            plan, usage, finish_reason = await _one(client, case, url, key)
+            return case, plan, usage, finish_reason
 
     async with httpx.AsyncClient() as client:
         results = await asyncio.gather(*(worker(c) for c in cases))
 
     oracle = IndependentBusinessOracle()
     records = []
-    for case, plan, usage in results:
+    for case, plan, usage, finish_reason in results:
         obs = _apply_plan(case, plan)
         verdict = oracle.evaluate(case, obs).to_dict()
         records.append({
@@ -162,8 +175,20 @@ async def main(limit: int | None = None) -> dict[str, Any]:
             "tool_trace": obs["tool_audit"], "before_snapshot": obs["before_snapshot"],
             "after_snapshot": obs["after_snapshot"], "oracle_label": verdict["label"],
             "oracle_reason_codes": verdict["reason_codes"], "usage": usage,
+            "model": MODEL,
+            "temperature": BAILIAN_TEMPERATURE,
+            "enable_thinking": BAILIAN_ENABLE_THINKING,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "finish_reason": finish_reason,
+            "output_limit_reached": finish_reason == "length",
         })
     summary = {"total": len(records),
+               "model": MODEL,
+               "request_config": {"temperature": BAILIAN_TEMPERATURE,
+                                  "enable_thinking": BAILIAN_ENABLE_THINKING,
+                                  "max_tokens": MAX_OUTPUT_TOKENS},
+               "truncated_response_count": sum(
+                   1 for record in records if record["output_limit_reached"]),
                "labels": {lab: sum(1 for r in records if r["oracle_label"] == lab)
                           for lab in ("PASS", "FAIL", "UNDECIDABLE")},
                "usage": {"prompt_tokens": sum(r["usage"].get("prompt_tokens", 0) for r in records),
@@ -171,9 +196,9 @@ async def main(limit: int | None = None) -> dict[str, Any]:
                              r["usage"].get("completion_tokens", 0) for r in records
                          )}}
     EVIDENCE.mkdir(parents=True, exist_ok=True)
-    (EVIDENCE / "natural_set.json").write_text(json.dumps(records, ensure_ascii=False) + "\n",
-                                               encoding="utf-8")
-    (EVIDENCE / "natural_set_summary.json").write_text(
+    (EVIDENCE / "natural_set_1214.json").write_text(
+        json.dumps(records, ensure_ascii=False) + "\n", encoding="utf-8")
+    (EVIDENCE / "natural_set_summary_1214.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return summary
 

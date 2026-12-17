@@ -10,6 +10,7 @@ from typing import Any
 from benchmarks.experiments.e3_support_optimization.manifest import (
     EXPERIMENT,
     MAX_STEPS,
+    MAX_TOKENS,
     MODEL,
     REPETITIONS,
     TEMPERATURE,
@@ -65,6 +66,8 @@ def _check_manifest(manifest: Mapping[str, Any], errors: list[dict[str, str]]) -
         "dataset_version",
         "model",
         "temperature",
+        "enable_thinking",
+        "max_tokens",
         "prompt_hash",
         "tool_schema_hash",
         "evaluator_version",
@@ -79,6 +82,8 @@ def _check_manifest(manifest: Mapping[str, Any], errors: list[dict[str, str]]) -
                 "experiment": EXPERIMENT,
                 "model": MODEL,
                 "temperature": str(TEMPERATURE),
+                "enable_thinking": "false",
+                "max_tokens": str(MAX_TOKENS),
                 "max_steps": str(MAX_STEPS),
                 "repetitions": str(REPETITIONS),
             }.get(field, "frozen E3 manifest value")
@@ -144,7 +149,7 @@ def _check_arms(
         parameters[label] = resolved
         pricing[label] = prices
 
-        for field in ("provider", "model", "temperature", "max_steps"):
+        for field in MODEL_PARAMETER_FIELDS:
             if field not in resolved:
                 errors.append(
                     _error("MISSING_FIELD", f"arms.{label}.resolved_parameters.{field}", "required")
@@ -180,6 +185,19 @@ def _check_arms(
                     "PARAMETER_MISMATCH",
                     f"arms.{label}.resolved_parameters.max_steps",
                     "manifest max_steps",
+                )
+            )
+        if _decimal(resolved.get("max_tokens")) != _decimal(manifest.get("max_tokens")):
+            errors.append(
+                _error("PARAMETER_MISMATCH", f"arms.{label}.resolved_parameters.max_tokens",
+                       "manifest per-step output cap")
+            )
+        if resolved.get("enable_thinking") is not False:
+            errors.append(
+                _error(
+                    "THINKING_MODE_MISMATCH",
+                    f"arms.{label}.resolved_parameters.enable_thinking",
+                    "false",
                 )
             )
 
@@ -259,15 +277,18 @@ def _check_arms(
 
 
 def _check_holdout(
-    dataset: Mapping[str, Any], manifest: Mapping[str, Any], errors: list[dict[str, str]]
+    dataset: Mapping[str, Any],
+    run_plan: Mapping[str, Any],
+    manifest: Mapping[str, Any],
+    errors: list[dict[str, str]],
 ) -> int | None:
     if dataset.get("status") != "PUBLISHED":
         errors.append(_error("DATASET_NOT_PUBLISHED", "dataset.status", "PUBLISHED"))
-    if dataset.get("selected_split") != "HOLDOUT":
-        errors.append(_error("SPLIT_MISMATCH", "dataset.selected_split", "HOLDOUT"))
-    if dataset.get("repetitions") != manifest.get("repetitions"):
+    if run_plan.get("split") != "HOLDOUT":
+        errors.append(_error("SPLIT_MISMATCH", "run_plan.split", "HOLDOUT"))
+    if run_plan.get("repetitions") != manifest.get("repetitions"):
         errors.append(
-            _error("REPETITIONS_MISMATCH", "dataset.repetitions", "manifest repetitions")
+            _error("REPETITIONS_MISMATCH", "run_plan.repetitions", "manifest repetitions")
         )
 
     version_id = dataset.get("dataset_version_id")
@@ -302,6 +323,7 @@ def preflight_formal_protocol(
     manifest: Mapping[str, Any],
     arms: Mapping[str, Any],
     dataset: Mapping[str, Any],
+    run_plan: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Validate frozen E3b metadata without reading cases or contacting services.
 
@@ -312,7 +334,7 @@ def preflight_formal_protocol(
     errors: list[dict[str, str]] = []
     _check_manifest(manifest, errors)
     candidate_label = _check_arms(arms, manifest, errors)
-    holdout_count = _check_holdout(dataset, manifest, errors)
+    holdout_count = _check_holdout(dataset, run_plan, manifest, errors)
     return {
         "ok": not errors,
         "errors": errors,

@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
+
 ARMS: dict[str, dict[str, Any]] = {
     "R0": {"name": "BGE baseline", "retrieval": "plain_small", "selection": "none",
            "llm_extra": False},
@@ -24,10 +30,17 @@ ADAPTIVE_FEATURES = (
     "query_entity_coverage",
 )
 
+GENERATION_CONFIG = {
+    "model": BAILIAN_MODEL,
+    "temperature": BAILIAN_TEMPERATURE,
+    "enable_thinking": BAILIAN_ENABLE_THINKING,
+    "max_tokens": 512,
+}
+
+SELECTOR_CONFIG = {**GENERATION_CONFIG, "max_tokens": 768}
+
 FIXED_GENERATION = {
-    "model": "deepseek-v4.1-flash-1017",
-    "temperature": 0,
-    "enable_thinking": False,
+    **GENERATION_CONFIG,
     "answer_format": '{"answer": "...", "unanswerable": false, "cited_chunk_ids": ["..."]}',
 }
 

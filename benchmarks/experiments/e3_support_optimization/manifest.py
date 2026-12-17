@@ -8,11 +8,17 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
 from packages.core.canonical.json_hash import canonical_json_hash
 
 EXPERIMENT = "e3-support-optimization"
-MODEL = "deepseek-v4.1-flash-1017"
-TEMPERATURE = 0
+MODEL = BAILIAN_MODEL
+TEMPERATURE = BAILIAN_TEMPERATURE
+MAX_TOKENS = 1536
 MAX_STEPS = 15
 REPETITIONS = 3
 
@@ -54,6 +60,8 @@ def build_manifest(*, git_commit: str | None = None) -> dict[str, Any]:
         "dataset_version": "e0-support-oracle-v1",
         "model": MODEL,
         "temperature": TEMPERATURE,
+        "enable_thinking": BAILIAN_ENABLE_THINKING,
+        "max_tokens": MAX_TOKENS,
         "prompt_hash": canonical_json_hash(PROMPT_V1),
         "tool_schema_hash": canonical_json_hash(TOOL_SCHEMA_V1),
         "evaluator_version": "e1-evaluator-accuracy-controlled-v1",

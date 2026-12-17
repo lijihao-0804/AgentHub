@@ -1,12 +1,4 @@
-"""Resolve the previously configured workspace's model API and bind experiment calls to it.
-
-The "NJU Research Workspace" (d474f52e-...) owns provider credential ``aliyun-deepseek``
-(provider=openai-compatible, base_url=...aliyuncs.com/compatible-mode/v1) and model
-profile ``deepseek-v4.1-flash-1017``.  Its decrypted secret equals the RAG API key used
-by the E0-E4 pilots, so the experiment can use the workspace binding directly.
-
-No secret is written to evidence; only a truncated SHA-256 fingerprint and a probe result.
-"""
+"""Inspect the workspace model profile and probe the current Bailian snapshot."""
 
 from __future__ import annotations
 
@@ -20,11 +12,19 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
 from packages.core.config.settings import Settings
+from packages.model_gateway.adapters.litellm.adapter import (
+    _is_verified_aliyun_beijing_openai_endpoint,
+)
 from packages.model_gateway.credentials import ProviderCredentialCipher
 
 ROOT = Path(__file__).resolve().parents[2]
-EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-workspace-model-binding.json"
+EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-workspace-model-binding-1214.json"
 WORKSPACE_ID = "d474f52e-6db7-4666-a88e-ca768238db9f"
 WORKSPACE_NAME = "NJU Research Workspace"
 RESEARCH_WORKSPACE_ID = "d14d783d-fc2c-4bef-9a9f-dcccaec28667"
@@ -99,21 +99,28 @@ async def resolve_workspace_model(workspace_id: str = WORKSPACE_ID) -> dict[str,
 
 
 async def probe(binding: dict[str, Any]) -> dict[str, Any]:
+    base_url = binding["base_url"]
+    is_bailian = _is_verified_aliyun_beijing_openai_endpoint(base_url)
+    if binding["workspace_id"] == WORKSPACE_ID and not is_bailian:
+        raise ValueError("The NJU experiment probe requires the Bailian Beijing endpoint.")
+    model = BAILIAN_MODEL if is_bailian else binding["model"]
     async with httpx.AsyncClient() as client:
         r = await client.post(
-            binding["base_url"].rstrip("/") + "/chat/completions",
+            base_url.rstrip("/") + "/chat/completions",
             headers={"Authorization": f"Bearer {binding['_secret']}"},
             json={
-                "model": binding["model"],
+                "model": model,
                 "messages": [{"role": "user", "content": "只回复 OK"}],
-                "temperature": 0,
-                "enable_thinking": False,
-                "max_tokens": 10,
+                "temperature": BAILIAN_TEMPERATURE,
+                "enable_thinking": BAILIAN_ENABLE_THINKING,
+                "max_tokens": 32,
             },
             timeout=30,
         )
     data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     return {
+        "requested_model": model,
+        "served_model": data.get("model"),
         "status_code": r.status_code,
         "ok": r.status_code == 200,
         "usage": data.get("usage"),

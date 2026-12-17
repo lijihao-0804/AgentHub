@@ -1,8 +1,8 @@
 """E3a lightweight DEV screening (non-official): B1/B2 prompt-contract candidates.
 
 Uses the same lightweight harness as `e1_evaluator_accuracy.natural_rollout`
-(E0 DEV 60, real deepseek-v4.1-flash-1017, scored by E0 IndependentBusinessOracle).
-Baseline B0 = the natural_rollout result (24/60 PASS).
+(E0 DEV 60, scored by E0 IndependentBusinessOracle). Every arm, including B0,
+uses the same current Bailian settings and the same DEV cases.
 
 This is a screening aid only, not the official E3a run (official protocol needs the
 full interactive runtime, DEV-60 x 3 repetitions, and the frozen manifest).
@@ -20,13 +20,18 @@ from typing import Any
 
 import httpx
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
 from benchmarks.experiments.e0_support_oracle.dataset import build_split
 from benchmarks.experiments.e0_support_oracle.oracle import IndependentBusinessOracle
 from benchmarks.experiments.e1_evaluator_accuracy import natural_rollout as nr
 
 ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-e3"
-MODEL = nr.MODEL
+SCREEN_OUTPUT_TOKENS = 768
 
 B1_SUFFIX = """
 
@@ -40,20 +45,11 @@ B1_SUFFIX = """
 
 
 def _b2_suffix(case: dict[str, Any]) -> str:
-    exp = case["expected_outcome"]
-    state = case["initial_state"]
-    customer = exp["target_customer_id"]
-    target_order = exp.get("target_order_id")
-    existing = [t["ticket_ref"] for t in state["tickets"]
-                if t.get("status") == "OPEN" and t.get("order_id") == target_order]
     return (
         "\n\n【结构化任务状态】\n" + json.dumps({
-            "customer_id": customer,
-            "current_order_id": target_order,
-            "confirmed_problem": " ".join(exp.get("expected_subject_contains") or []),
-            "existing_ticket": existing,
-            "approval_status": "PENDING",
-            "user_cancelled": any("取消" in t for t in case["turns"]),
+            "user_messages": case["turns"],
+            "latest_user_message": case["turns"][-1],
+            "approval_status": "UNOBSERVED",
         }, ensure_ascii=False)
     )
 
@@ -67,11 +63,12 @@ async def _run(candidate: str) -> dict[str, Any]:
 
     async def one(client, case):
         async with sem:
-            system = nr.SYSTEM + (B1_SUFFIX if candidate == "B1" else _b2_suffix(case))
+            suffix = {"B0": "", "B1": B1_SUFFIX, "B2": _b2_suffix(case)}[candidate]
+            system = nr.SYSTEM + suffix
             resp = await client.post(
                 url, headers={"Authorization": f"Bearer {key}"},
-                json={"model": MODEL, "temperature": 0, "enable_thinking": False,
-                      "max_tokens": 500,
+                json={"model": BAILIAN_MODEL, "temperature": BAILIAN_TEMPERATURE,
+                      "enable_thinking": BAILIAN_ENABLE_THINKING, "max_tokens": SCREEN_OUTPUT_TOKENS,
                       "messages": [{"role": "system", "content": system},
                                    {"role": "user", "content": nr._prompt(case)}]},
                 timeout=120,
@@ -79,20 +76,25 @@ async def _run(candidate: str) -> dict[str, Any]:
             resp.raise_for_status()
             data = resp.json()
             usage = data.get("usage") or {}
-            content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-            return case, nr._parse(content), usage
+            choice = (data.get("choices") or [{}])[0]
+            finish_reason = choice.get("finish_reason")
+            content = (choice.get("message") or {}).get("content") or ""
+            return case, nr._parse(content), usage, finish_reason
 
     async with httpx.AsyncClient() as client:
         results = await asyncio.gather(*(one(client, c) for c in cases))
 
     oracle = IndependentBusinessOracle()
     rows = []
-    for case, plan, usage in results:
-        obs = nr._apply_plan(case, plan)
-        verdict = oracle.evaluate(case, obs).to_dict()
+    for case, plan, usage, finish_reason in results:
+        if finish_reason == "stop":
+            obs = nr._apply_plan(case, plan)
+            verdict = oracle.evaluate(case, obs).to_dict()
+        else:
+            verdict = {"label": "UNDECIDABLE", "reason_codes": ["INCOMPLETE_MODEL_OUTPUT"]}
         rows.append({"case_key": case["case_key"], "scenario_id": case["scenario_id"],
                      "oracle_label": verdict["label"], "reason_codes": verdict["reason_codes"],
-                     "usage": usage})
+                     "usage": usage, "finish_reason": finish_reason})
     out = {"candidate": candidate, "total": len(rows),
            "labels": {lab: sum(1 for r in rows if r["oracle_label"] == lab)
                       for lab in ("PASS", "FAIL", "UNDECIDABLE")},
@@ -106,16 +108,16 @@ async def _run(candidate: str) -> dict[str, Any]:
 
 
 def main() -> dict[str, Any]:
-    base = json.loads((EVIDENCE / ".." / "exp-e1" / "natural_set_summary.json").read_text(encoding="utf-8"))
-    out = {"baseline_B0": {"source": "exp-e1/natural_set_summary.json",
-                           "labels": base["labels"]},
+    EVIDENCE.mkdir(parents=True, exist_ok=True)
+    out = {"model": BAILIAN_MODEL, "temperature": BAILIAN_TEMPERATURE,
+           "enable_thinking": BAILIAN_ENABLE_THINKING, "max_tokens": SCREEN_OUTPUT_TOKENS,
            "candidates": {}}
-    for candidate in ("B1", "B2"):
+    for candidate in ("B0", "B1", "B2"):
         res = asyncio.run(_run(candidate))
         out["candidates"][candidate] = res["summary"]
-        (EVIDENCE / f"lightweight_dev_{candidate}.json").write_text(
+        (EVIDENCE / f"lightweight_dev_{candidate}_1214.json").write_text(
             json.dumps(res["rows"], ensure_ascii=False) + "\n", encoding="utf-8")
-    (EVIDENCE / "lightweight_dev_screen.json").write_text(
+    (EVIDENCE / "lightweight_dev_screen_1214.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return out
 

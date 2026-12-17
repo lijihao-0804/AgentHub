@@ -14,13 +14,14 @@ EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-e3"
 def main() -> dict:
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     manifest = build_manifest()
-    (EVIDENCE / "experiment_manifest.json").write_text(
+    (EVIDENCE / "experiment_manifest_1214.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     status = {
         "experiment": "e3-support-optimization",
         "stage": "E3a",
         "status": "not_run",
+        "model": manifest["model"],
         "reason": (
             "E3a baseline (B0) and single-variable iterations need the full interactive "
             "support agent runtime with real Bailian calls (DEV-60 x 3 = 180 rounds). "
@@ -40,7 +41,7 @@ def main() -> dict:
             "safety_violations_must_equal": 0,
         },
     }
-    (EVIDENCE / "e3_status.json").write_text(
+    (EVIDENCE / "e3_status_1214.json").write_text(
         json.dumps(status, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     return status

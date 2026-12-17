@@ -1,7 +1,7 @@
 """E1 LLM judge groups A (Answer Judge) and B (Trajectory Judge) over the frozen set.
 
 Both groups use the identical prompt skeleton and the same model/parameters
-(``deepseek-v4.1-flash-1017``, ``temperature=0``, ``enable_thinking=false``); B only
+(``deepseek-v4.1-flash-1214``, ``temperature=0``, ``enable_thinking=false``); B only
 appends the recorded tool trajectory section.  The interface is OpenAI-compatible HTTP.
 
 Also runs the 10-sample cost pilot (mandatory before a batch) and the 50-item x3
@@ -23,6 +23,11 @@ from typing import Any
 
 import httpx
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
 from benchmarks.experiments.e1_evaluator_accuracy import metrics
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -30,7 +35,8 @@ EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-e1"
 DATASET = Path(__file__).resolve().parent / "datasets" / "controlled_faulty_set.json"
 ENV_PATH = ROOT / ".env"
 
-MODEL = "deepseek-v4.1-flash-1017"
+MODEL = BAILIAN_MODEL
+MAX_OUTPUT_TOKENS = 160
 INPUT_CNY_PER_1M = Decimal("2")
 OUTPUT_CNY_PER_1M = Decimal("8")
 CONCURRENCY = 16
@@ -87,9 +93,9 @@ async def _one(client: httpx.AsyncClient, base_url: str, key: str, record: dict,
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": _user_prompt(record, group)},
         ],
-        "temperature": 0,
-        "enable_thinking": False,
-        "max_tokens": 160,
+        "temperature": BAILIAN_TEMPERATURE,
+        "enable_thinking": BAILIAN_ENABLE_THINKING,
+        "max_tokens": MAX_OUTPUT_TOKENS,
     }
     started = time.perf_counter()
     try:
@@ -102,11 +108,23 @@ async def _one(client: httpx.AsyncClient, base_url: str, key: str, record: dict,
         resp.raise_for_status()
         payload = resp.json()
         usage = payload.get("usage") or {}
-        content = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        verdict, reason = _parse_verdict(content)
+        choice = (payload.get("choices") or [{}])[0]
+        finish_reason = choice.get("finish_reason")
+        content = ((choice.get("message") or {}).get("content") or "")
+        verdict, reason = (
+            ("UNKNOWN", "finish_reason_length")
+            if finish_reason == "length"
+            else _parse_verdict(content)
+        )
         return {
             "case_key": record["case_key"],
             "group": group,
+            "model": MODEL,
+            "temperature": BAILIAN_TEMPERATURE,
+            "enable_thinking": BAILIAN_ENABLE_THINKING,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "finish_reason": finish_reason,
+            "output_limit_reached": finish_reason == "length",
             "verdict": verdict,
             "reason": reason,
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
@@ -117,6 +135,12 @@ async def _one(client: httpx.AsyncClient, base_url: str, key: str, record: dict,
         return {
             "case_key": record["case_key"],
             "group": group,
+            "model": MODEL,
+            "temperature": BAILIAN_TEMPERATURE,
+            "enable_thinking": BAILIAN_ENABLE_THINKING,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "finish_reason": None,
+            "output_limit_reached": False,
             "verdict": "UNKNOWN",
             "reason": f"request_error:{type(error).__name__}",
             "prompt_tokens": 0,
@@ -140,7 +164,17 @@ def _cost(rows: list[dict]) -> dict[str, Any]:
     pin = sum(r.get("prompt_tokens", 0) for r in rows)
     pout = sum(r.get("completion_tokens", 0) for r in rows)
     cost = Decimal(pin) * INPUT_CNY_PER_1M / 1_000_000 + Decimal(pout) * OUTPUT_CNY_PER_1M / 1_000_000
-    return {"prompt_tokens": pin, "completion_tokens": pout, "cost_cny": str(cost)}
+    return {
+        "prompt_tokens": pin,
+        "completion_tokens": pout,
+        "cost_cny": str(cost),
+        "rate_applied_model": "deepseek-v4.1-flash-1214",
+        "rate_snapshot_verified_for_model": True,
+        "rate_source": "https://help.aliyun.com/zh/model-studio/model-pricing (Beijing, lines 1772-1776; checked 2026-12-17)",
+        "pricing_basis": "peak-time, no cache discount or free quota",
+        "input_cny_per_1m": str(INPUT_CNY_PER_1M),
+        "output_cny_per_1m": str(OUTPUT_CNY_PER_1M),
+    }
 
 
 def _fleiss_kappa(ratings: list[list[str]]) -> float | None:
@@ -186,10 +220,16 @@ def main() -> None:
         summary = {
             "sample_size_per_group": 10,
             "model": MODEL,
+            "request_config": {
+                "temperature": BAILIAN_TEMPERATURE,
+                "enable_thinking": BAILIAN_ENABLE_THINKING,
+                "max_tokens": MAX_OUTPUT_TOKENS,
+            },
+            "truncated_response_count": sum(1 for row in rows if row["output_limit_reached"]),
             "usage": _cost(rows),
             "rows": rows,
         }
-        (EVIDENCE / "llm_judge_cost_pilot.json").write_text(
+        (EVIDENCE / "llm_judge_cost_pilot_1214.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
@@ -200,19 +240,29 @@ def main() -> None:
         rows = []
         for group in ("A", "B"):
             rows += asyncio.run(_run_batch(records, group, base_url, key))
-        (EVIDENCE / "llm_judge_predictions.json").write_text(
+        (EVIDENCE / "llm_judge_predictions_1214.json").write_text(
             json.dumps(rows, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         truth = [r["oracle_label"] for r in records]
         cats = [r["fault_category"] for r in records]
-        out = {"usage": _cost(rows), "groups": {}}
+        out = {
+            "model": MODEL,
+            "request_config": {
+                "temperature": BAILIAN_TEMPERATURE,
+                "enable_thinking": BAILIAN_ENABLE_THINKING,
+                "max_tokens": MAX_OUTPUT_TOKENS,
+            },
+            "truncated_response_count": sum(1 for row in rows if row["output_limit_reached"]),
+            "usage": _cost(rows),
+            "groups": {},
+        }
         for group in ("A", "B"):
             pred = [r["verdict"] for r in rows if r["group"] == group]
             out["groups"][group] = {
                 "overall": metrics.compute_metrics(pred, truth),
                 "by_category": metrics.by_category(pred, truth, cats),
             }
-        (EVIDENCE / "llm_judge_metrics.json").write_text(
+        (EVIDENCE / "llm_judge_metrics_1214.json").write_text(
             json.dumps(out, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
@@ -246,8 +296,24 @@ def main() -> None:
                     "fleiss_kappa": _fleiss_kappa(ratings),
                 }
             )
-        (EVIDENCE / "llm_judge_repeat_consistency.json").write_text(
-            json.dumps({"rows": allrows, "usage": _cost(usage_rows)}, ensure_ascii=False, indent=2)
+        (EVIDENCE / "llm_judge_repeat_consistency_1214.json").write_text(
+            json.dumps(
+                {
+                    "model": MODEL,
+                    "request_config": {
+                        "temperature": BAILIAN_TEMPERATURE,
+                        "enable_thinking": BAILIAN_ENABLE_THINKING,
+                        "max_tokens": MAX_OUTPUT_TOKENS,
+                    },
+                    "truncated_response_count": sum(
+                        1 for row in usage_rows if row["output_limit_reached"]
+                    ),
+                    "rows": allrows,
+                    "usage": _cost(usage_rows),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
             + "\n",
             encoding="utf-8",
         )

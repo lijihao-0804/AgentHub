@@ -1,6 +1,6 @@
 """E0 Bailian 10-item cost pilot (the mandatory pre-batch price sample).
 
-Reads 10 SMOKE questions, asks ``deepseek-v4.1-flash-1017`` (thinking disabled) for a
+Reads 10 SMOKE questions, asks the configured Bailian 1214 model (thinking disabled) for a
 colloquial paraphrase, records the real ``usage`` returned by the provider and converts
 it with the published per-1M-token tariff to estimate the 210-item budget.
 
@@ -19,13 +19,19 @@ from typing import Any
 
 import httpx
 
+from benchmarks.experiments.bailian_protocol import (
+    BAILIAN_ENABLE_THINKING,
+    BAILIAN_MODEL,
+    BAILIAN_TEMPERATURE,
+)
 from benchmarks.experiments.e0_support_oracle.dataset import build_split
 
 ROOT = Path(__file__).resolve().parents[3]
-EVIDENCE_PATH = ROOT / "docs" / "reviews" / "evidence" / "exp-e0" / "cost_pilot.json"
+EVIDENCE_PATH = ROOT / "docs" / "reviews" / "evidence" / "exp-e0" / "cost_pilot_1214.json"
 ENV_PATH = ROOT / ".env"
 
-MODEL = "deepseek-v4.1-flash-1017"
+MODEL = BAILIAN_MODEL
+MAX_OUTPUT_TOKENS = 200
 INPUT_CNY_PER_1M = Decimal("2")
 OUTPUT_CNY_PER_1M = Decimal("8")
 SOFT_BUDGET_CNY = Decimal("25.0")
@@ -68,9 +74,9 @@ def _post_chat(
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": text},
             ],
-            "temperature": 0,
-            "enable_thinking": False,
-            "max_tokens": 200,
+            "temperature": BAILIAN_TEMPERATURE,
+            "enable_thinking": BAILIAN_ENABLE_THINKING,
+            "max_tokens": MAX_OUTPUT_TOKENS,
         },
     )
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -100,6 +106,7 @@ def run_cost_pilot(*, write: bool = True, out_path: Path | None = None) -> dict[
             total_in += prompt_tokens
             total_out += completion_tokens
             choice = (payload.get("choices") or [{}])[0]
+            finish_reason = choice.get("finish_reason")
             content = ((choice.get("message") or {}).get("content") or "").strip()
             calls.append(
                 {
@@ -110,8 +117,9 @@ def run_cost_pilot(*, write: bool = True, out_path: Path | None = None) -> dict[
                         usage.get("total_tokens") or prompt_tokens + completion_tokens
                     ),
                     "latency_ms": latency_ms,
+                    "finish_reason": finish_reason,
+                    "output_limit_reached": finish_reason == "length",
                     "output_chars": len(content),
-                    "sample_output": content[:200],
                 }
             )
 
@@ -122,17 +130,26 @@ def run_cost_pilot(*, write: bool = True, out_path: Path | None = None) -> dict[
     avg_cost = total_cost / Decimal(len(calls) or 1)
     projected_210 = avg_cost * Decimal(210)
     report = {
-        "pilot": "e0-bailian-cost-pilot-v1",
+        "pilot": "e0-bailian-cost-pilot-1214-v1",
         "model": MODEL,
+        "request_config": {
+            "temperature": BAILIAN_TEMPERATURE,
+            "enable_thinking": BAILIAN_ENABLE_THINKING,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+        },
         "sample_size": len(calls),
         "price_snapshot": {
             "input_cny_per_1m": str(INPUT_CNY_PER_1M),
             "output_cny_per_1m": str(OUTPUT_CNY_PER_1M),
+            "rate_applied_model": "deepseek-v4.1-flash-1214",
+            "rate_snapshot_verified_for_model": True,
+            "pricing_basis": "peak-time, no cache discount or free quota",
             "source": (
-                "Aliyun Bailian deepseek-v4.1-flash-1017 token tariff "
-                "(2026-12-02 support pilot billing contract)"
+                "https://help.aliyun.com/zh/model-studio/model-pricing "
+                "(Beijing, deepseek-v4.1-flash-1214, lines 1772-1776; checked 2026-12-17)"
             ),
         },
+        "truncated_call_count": sum(1 for call in calls if call["output_limit_reached"]),
         "usage_totals": {"prompt_tokens": total_in, "completion_tokens": total_out},
         "total_cost_cny": str(total_cost),
         "avg_cost_cny_per_item": str(avg_cost),
