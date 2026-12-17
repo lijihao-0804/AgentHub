@@ -1,0 +1,81 @@
+{
+  "run_id": "0dab281d-1dc7-441f-9af3-26e166d6ce1b",
+  "experiment_id": "7589b8d5-0c18-4b41-ae9c-8dbffdb9377e",
+  "dataset_version_id": "53df6ed4-7b95-44dd-b5ce-96441625064f",
+  "stats": {
+    "run_id": "0dab281d-1dc7-441f-9af3-26e166d6ce1b",
+    "experiment_id": "7589b8d5-0c18-4b41-ae9c-8dbffdb9377e",
+    "repetitions": 1,
+    "split": "DEV",
+    "purpose": "DEVELOPMENT",
+    "evidence_level": "REAL_PROVIDER",
+    "variants": {
+      "6e83b8fd-eb06-406a-82e7-a64c2f5b03d0": {
+        "k": 1,
+        "case_count": 36,
+        "complete_case_count": 36,
+        "incomplete_case_count": 0,
+        "trial_count": 36,
+        "known_trial_count": 36,
+        "unknown_trial_count": 0,
+        "success_count": 36,
+        "success_rate": 1.0,
+        "success_coverage_rate": 1.0,
+        "complete_case_rate": 1.0,
+        "pass_hat_k": 1,
+        "pass_hat_k_all_cases": 1.0,
+        "trial_variance": 0.0,
+        "consistency_at_k": null,
+        "literal_consistency_at_k": null,
+        "success_rate_interval": {
+          "method": "jeffreys",
+          "basis": "known_trials",
+          "lower": 0.9330555176576256,
+          "upper": 0.9999864546330113
+        },
+        "reliability_note": "pass_hat_k uses complete cases only; pass_hat_k_all_cases counts every unknown trial as a failure.  Report complete_case_rate before claiming reliability.",
+        "mde": null,
+        "pass_hat_k_interval": {
+          "method": "cluster_bootstrap",
+          "lower": 1.0,
+          "upper": 1.0,
+          "bootstrap_count": 2000
+        },
+        "success_rate_interval_bootstrap": {
+          "method": "cluster_bootstrap",
+          "lower": 1.0,
+          "upper": 1.0,
+          "bootstrap_count": 2000
+        },
+        "variant_id": "6e83b8fd-eb06-406a-82e7-a64c2f5b03d0",
+        "variant_label": "B1"
+      }
+    }
+  },
+  "by_scenario": {
+    "S05": {
+      "total": 6,
+      "success": 6
+    },
+    "S03": {
+      "total": 6,
+      "success": 6
+    },
+    "S06": {
+      "total": 6,
+      "success": 6
+    },
+    "S02": {
+      "total": 6,
+      "success": 6
+    },
+    "S04": {
+      "total": 6,
+      "success": 6
+    },
+    "S01": {
+      "total": 6,
+      "success": 6
+    }
+  }
+}

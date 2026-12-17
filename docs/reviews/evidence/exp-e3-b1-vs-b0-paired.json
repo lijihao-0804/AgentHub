@@ -1,0 +1,94 @@
+{
+  "baseline_run": "5df6e635-aa87-4670-af30-7d9b273be651",
+  "b1_run": "0dab281d-1dc7-441f-9af3-26e166d6ce1b",
+  "n": 36,
+  "baseline_success": 22,
+  "b1_success": 36,
+  "win_loss_tie": {
+    "win": 14,
+    "loss": 0,
+    "tie": 22
+  },
+  "mcnemar_exact": {
+    "b01": 14,
+    "b10": 0,
+    "p_value": 0.0001220703125
+  },
+  "paired_bootstrap_ci": {
+    "delta": 0.38888888888888884,
+    "ci_low": 0.2222222222222222,
+    "ci_high": 0.5277777777777778
+  },
+  "per_case_changed": [
+    {
+      "case_key": "e0-s03-dev-01",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s03-dev-02",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s03-dev-03",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s03-dev-04",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s05-dev-01",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s05-dev-03",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s05-dev-04",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s05-dev-05",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s06-dev-00",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s06-dev-01",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s06-dev-02",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s06-dev-03",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s06-dev-04",
+      "baseline": 0,
+      "b1": 1
+    },
+    {
+      "case_key": "e0-s06-dev-05",
+      "baseline": 0,
+      "b1": 1
+    }
+  ]
+}

@@ -115,3 +115,23 @@ Support Agent v1 + pricing snapshot）并 finalize READY，创建 run。
   - v4 是 binding 修复后 + approval_decisions + 4-turn 的当前有效轻量基线；S06 的 0 与
     approval_decisions 约束有关，S03/S05 仍有 4/6 失败（agent 未完成 create_ticket/审批）
   - 证据：`docs/reviews/evidence/exp-e3-v4-baseline-result.json`、`exp-e3-v3-baseline-result.json`
+
+
+## E3a B1 单变量候选（prompt 执行指引强化）结果
+
+- 候选：新建 agent `E0 Support Agent B1 (exp-e3)`（agent `c47286eb…` / version `2a1e6650…`），
+  仅改 system prompt：明确“用户未给客户编号先询问、不要用订单号冒充客户编号；得到客户编号先
+  query_customer；用户明确要求建单且信息齐全时直接调用 create_ticket，系统会进入审批，不需
+  在文本中等待确认”。
+- 数据集：同 v4 数据集 `53df6ed4…`（E0 DEV36，S01–S06，max_turns=4，approval_decisions 已含）
+- 实验/run：experiment `7589b8d5…` / run **`0dab281d-1dc7-441f-9af3-26e166d6ce1b`**
+  SUCCEEDED，**36/36 = 1.000**（Jeffreys 95% CI 0.9331–1.000；complete_case_rate 1.0）
+  - 分场景：S01–S06 全 6/6（S03/S05 由 2/6 → 6/6；S06 由 0/6 → 6/6）
+  - 检查 S03/S05 成功 case：确实 `query_customer → create_ticket` 且 approval_decision_count=1；
+    S06 成功 case：query_customer + approval 1（DENIED）+ ticket_count 0
+- 配对比较（同 36 题，`exp-e3-b1-vs-b0-paired.json`）：
+  **Win/Loss/Tie = 14/0/22**，exact McNemar p=0.000122，paired bootstrap delta 0.3889
+  （95% CI 0.2222–0.5278）
+- 证据：`docs/reviews/evidence/exp-e3-b1-result.json`、`exp-e3-b1-vs-b0-paired.json`
+- 说明：这是单变量 B1（prompt 执行指引）在轻量 DEV36 上的筛选结果（repetition=1），未跑
+  Validation 40 / HOLDOUT，也未做 DEV-60×3 正式 E3a；不能直接宣称正式收益。
