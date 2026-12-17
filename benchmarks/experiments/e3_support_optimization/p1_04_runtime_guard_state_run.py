@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 from collections import Counter
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
@@ -51,6 +52,17 @@ DEV_CAP = Decimal("5")
 INDEPENDENT_CAP = Decimal("8")
 
 
+@dataclass(frozen=True)
+class AttemptPlan:
+    output: Path = OUTPUT
+    phases: tuple[str, ...] = PHASES
+    prior_cost: Decimal = Decimal(0)
+
+    @property
+    def dev_cap(self) -> Decimal:
+        return DEV_CAP - self.prior_cost
+
+
 def _write(path: Path, payload: dict | list) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -59,6 +71,26 @@ def _write(path: Path, payload: dict | list) -> None:
 
 def _budget(path: Path) -> dict:
     return _summarize_budget(_read_budget_sqlite(path))
+
+
+def _attempt_plan(retry: bool) -> AttemptPlan:
+    if not retry:
+        return AttemptPlan()
+    prior = json.loads((OUTPUT / "summary.json").read_text(encoding="utf-8"))
+    if (
+        prior["status"] != "BLOCKED"
+        or "pilot" in prior
+        or prior["independent"]["status"] != "NOT_RUN"
+    ):
+        raise ValueError("retry is reserved for an interrupted initial DEV pilot")
+    occupied = Decimal(_budget(OUTPUT / "dev-budget.sqlite3")["occupied_cny"])
+    if not 0 <= occupied < DEV_CAP:
+        raise ValueError("the initial DEV pilot left no budget for recovery")
+    return AttemptPlan(
+        output=OUTPUT.with_name(f"{OUTPUT.name}-retry"),
+        phases=tuple(f"{name}-r2" for name in PHASES),
+        prior_cost=occupied,
+    )
 
 
 def _stats(rows: list[dict]) -> dict:
@@ -126,9 +158,9 @@ def _gate(comparison: dict, dev_occupied: Decimal) -> dict:
     }
 
 
-async def _preflight() -> dict:
+async def _preflight(plan: AttemptPlan) -> dict:
     settings = get_settings()
-    names = [f"P1-04 challenge {phase}" for phase in PHASES]
+    names = [f"P1-04 challenge {phase}" for phase in plan.phases]
     failures = []
     for attempt in range(4):
         engine, db = create_database(_isolated_url(settings.database_url))
@@ -139,9 +171,11 @@ async def _preflight() -> dict:
                     select(EvaluationExperiment.name).where(EvaluationExperiment.name.in_(names))
                 ))
             return {
-                "status": "BLOCKED_PRIOR_DISPATCH" if existing or OUTPUT.exists() else "READY",
+                "status": "BLOCKED_PRIOR_DISPATCH" if existing or plan.output.exists() else "READY",
                 "existing": existing,
                 "pg_retry_errors": failures,
+                "prior_dev_cost_cny": str(plan.prior_cost),
+                "available_dev_cny": str(plan.dev_cap),
             }
         except Exception as exc:
             failures.append(type(exc).__name__)
@@ -152,9 +186,11 @@ async def _preflight() -> dict:
     return {"status": "BLOCKED_DB_UNAVAILABLE", "pg_retry_errors": failures}
 
 
-async def _phase(index: int, ids: list[str], cases: list[dict], budget_path: Path) -> list[dict]:
-    name = PHASES[index]
-    physical = OUTPUT / f"{name}-attempts.jsonl"
+async def _phase(
+    plan: AttemptPlan, index: int, ids: list[str], cases: list[dict], budget_path: Path
+) -> list[dict]:
+    name = plan.phases[index]
+    physical = plan.output / f"{name}-attempts.jsonl"
 
     def on_attempt(event):
         with physical.open("a", encoding="utf-8") as stream:
@@ -165,8 +201,8 @@ async def _phase(index: int, ids: list[str], cases: list[dict], budget_path: Pat
 
     result = await _run_phase(
         name, ids, repetitions=2,
-        limit_cny=DEV_CAP if index < 2 else INDEPENDENT_CAP,
-        output_root=OUTPUT,
+        limit_cny=plan.dev_cap if index < 2 else INDEPENDENT_CAP,
+        output_root=plan.output,
         guard_factory=customer_reply_guard_v2,
         guard_version=GUARD_V2_VERSION,
         adapter_factory=adapter,
@@ -177,15 +213,15 @@ async def _phase(index: int, ids: list[str], cases: list[dict], budget_path: Pat
     status = await _read_run_status(UUID(result["run_id"]))
     if status["status"] != "SUCCEEDED":
         raise RuntimeError(f"{name}: {status['status']} ({status['failure_code']})")
-    rows = await _read_run_detail(name, _by_key(cases), cases, output_root=OUTPUT)
+    rows = await _read_run_detail(name, _by_key(cases), cases, output_root=plan.output)
     if len(rows) != len(ids) * 2:
         raise RuntimeError(f"{name}: incomplete persisted trial denominator")
-    _write(OUTPUT / f"{name}-detail.json", rows)
+    _write(plan.output / f"{name}-detail.json", rows)
     return rows
 
 
-async def run() -> dict:
-    check = await _preflight()
+async def run(plan: AttemptPlan) -> dict:
+    check = await _preflight(plan)
     if check["status"] != "READY":
         return check
     cases = _load_cases()
@@ -196,40 +232,41 @@ async def run() -> dict:
     pilot_ids = pilot_case_ids()
     if len(dev_ids) != 60 or len(independent_ids) != 60 or len(set(pilot_ids)) != 10:
         raise ValueError("unexpected frozen challenge denominators")
-    OUTPUT.mkdir(parents=True)
-    dev_db = OUTPUT / "dev-budget.sqlite3"
-    independent_db = OUTPUT / "independent-budget.sqlite3"
+    plan.output.mkdir(parents=True)
+    dev_db = plan.output / "dev-budget.sqlite3"
+    independent_db = plan.output / "independent-budget.sqlite3"
     result = {
         "status": "RUNNING",
         "model": "deepseek-v4.1-flash-1214",
         "temperature": 0,
         "enable_thinking": False,
         "max_tokens": 2048,
+        "prior_dev_cost_cny": str(plan.prior_cost),
         "independent": {"status": "NOT_RUN"},
     }
     try:
-        pilot = await _phase(0, pilot_ids, cases, dev_db)
+        pilot = await _phase(plan, 0, pilot_ids, cases, dev_db)
         pilot_budget = _budget(dev_db)
         occupied = Decimal(pilot_budget["occupied_cny"])
         projection = occupied * Decimal(len(dev_ids)) / Decimal(len(pilot_ids))
         result["pilot"] = {
             "stats": _stats(pilot), "usage": pilot_budget,
-            "projected_dev_cny": str(projection), "cap_cny": str(DEV_CAP),
+            "projected_dev_cny": str(projection + plan.prior_cost), "cap_cny": str(DEV_CAP),
         }
-        if not 0 < projection <= DEV_CAP:
+        if not 0 < projection <= plan.dev_cap:
             result["status"] = "BLOCKED_PILOT_COST"
             return result
-        _write(OUTPUT / "summary.json", result)
+        _write(plan.output / "summary.json", result)
         remainder = [item for item in dev_ids if item not in pilot_ids]
-        continuation = await _phase(1, remainder, cases, dev_db)
+        continuation = await _phase(plan, 1, remainder, cases, dev_db)
         result["dev"] = _compare(pilot + continuation, dev_ids, baseline)
         result["dev_gate"] = _gate(result["dev"], Decimal(_budget(dev_db)["occupied_cny"]))
         result["status"] = "DEV_COMPLETE"
-        _write(OUTPUT / "summary.json", result)
+        _write(plan.output / "summary.json", result)
         if result["dev_gate"]["pass"]:
             # Select the prefix before any independent outcomes exist. Its paid
             # trials are included once in final scoring, with the same configuration.
-            independent_pilot = await _phase(2, independent_ids[:10], cases, independent_db)
+            independent_pilot = await _phase(plan, 2, independent_ids[:10], cases, independent_db)
             pilot_cost = Decimal(_budget(independent_db)["occupied_cny"])
             projection = pilot_cost * Decimal(6)
             result["independent"] = {
@@ -238,7 +275,7 @@ async def run() -> dict:
                 "projected_independent_cny": str(projection),
             }
             if 0 < projection <= INDEPENDENT_CAP:
-                rest = await _phase(3, independent_ids[10:], cases, independent_db)
+                rest = await _phase(plan, 3, independent_ids[10:], cases, independent_db)
                 result["independent"].update(
                     status="SUCCEEDED",
                     **_compare(independent_pilot + rest, independent_ids, baseline),
@@ -252,15 +289,17 @@ async def run() -> dict:
         return result
     finally:
         result["budget"] = {"dev": _budget(dev_db), "independent": _budget(independent_db)}
-        _write(OUTPUT / "summary.json", result)
+        _write(plan.output / "summary.json", result)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("preflight", "run"))
+    parser.add_argument("--retry-after-blocked-pilot", action="store_true")
     args = parser.parse_args()
     configure_windows_asyncio_policy()
-    output = asyncio.run(_preflight() if args.mode == "preflight" else run())
+    plan = _attempt_plan(args.retry_after_blocked_pilot)
+    output = asyncio.run(_preflight(plan) if args.mode == "preflight" else run(plan))
     print(json.dumps(output, ensure_ascii=False, indent=2))
     if output["status"].startswith("BLOCKED"):
         raise SystemExit(2)

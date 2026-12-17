@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -7,6 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 
 import packages.agent_runtime.runtime_graph as runtime_graph_module
+from packages.agent_runtime.events import AgentEventEmitter, AgentEventType
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.runtime import _AgentRunGraph
 from packages.approvals.contracts import ApprovalDecisionStatus, ApprovalExecutionStatus
@@ -88,6 +90,8 @@ def _model_graph(
     requests: list[ModelRequest],
     state: StructuredSupportState,
     events: list[tuple],
+    steps: list[tuple] | None = None,
+    real_emitter: bool = False,
 ) -> _AgentRunGraph:
     graph = object.__new__(_AgentRunGraph)
     graph.sequence = 0
@@ -126,16 +130,21 @@ def _model_graph(
     async def touch(*_args, **_kwargs):
         return None
 
-    async def emit(event_type, data):
-        events.append((event_type, data))
+    if not real_emitter:
+        async def emit(event_type, data):
+            events.append((event_type, data))
 
-    async def step(*_args, **_kwargs):
-        return None
+        graph._emit = emit
+
+    async def step(*args):
+        if steps is not None:
+            steps.append(args)
 
     graph._stop_if_requested = stop_if_requested
     graph._touch_admitted_memories = touch
-    graph._emit = emit
     graph.step = step
+    graph.event_recorder = None
+    graph.event_queue = None
     graph.model_round_count = 0
     graph.usage_records = []
     graph.service = SimpleNamespace(
@@ -154,11 +163,65 @@ def _model_graph(
 
 
 @pytest.mark.asyncio
+async def test_support_state_metadata_survives_real_context_budget_event_validation() -> None:
+    state = _state(str(uuid4()))
+    requests: list[ModelRequest] = []
+    steps: list[tuple] = []
+    graph = _model_graph(
+        requests=requests,
+        state=state,
+        events=[],
+        steps=steps,
+        real_emitter=True,
+    )
+    graph.emitter = AgentEventEmitter(
+        run_id=str(graph.run.id),
+        agent_version_id=str(graph.run.agent_version_id),
+        request_id="support-state-event-validation",
+    )
+    graph.event_queue = asyncio.Queue()
+    runtime = {
+        "max_steps": 5,
+        "context_budget": graph._runtime_context_budget,
+        "max_cost_micro_usd": None,
+    }
+    input_state = {
+        "messages": [
+            ModelMessage(role="system", content="base system"),
+            ModelMessage(role="user", content="只处理 ORD-1001。"),
+        ],
+        "spec": _frozen_spec(4_096),
+        "runtime": runtime,
+        "tool_definitions": {},
+        "memory_message_count": 0,
+        "history_message_count": 0,
+        "model_round_count": 0,
+        "usage_records": [],
+    }
+
+    await graph.model(input_state)
+
+    queued = []
+    while not graph.event_queue.empty():
+        queued.append(graph.event_queue.get_nowait())
+    context_event = next(
+        event for event in queued if event.type is AgentEventType.CONTEXT_BUDGET
+    )
+    assert context_event.payload["model_round"] == 1
+    assert "support_state" not in context_event.payload
+    model_step = next(step for step in steps if step[0] == "MODEL")
+    assert model_step[2]["support_state"]["injected"] is True
+    assert model_step[2]["support_state"]["surfaced_counts"]["known_orders"] == 2
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_support_state_is_injected_before_gateway_and_not_retained_in_checkpoint() -> None:
     state = _state(str(uuid4()))
     requests: list[ModelRequest] = []
     events: list[tuple] = []
-    graph = _model_graph(requests=requests, state=state, events=events)
+    steps: list[tuple] = []
+    graph = _model_graph(requests=requests, state=state, events=events, steps=steps)
     runtime = {
         "max_steps": 5,
         "context_budget": graph._runtime_context_budget,
@@ -193,7 +256,7 @@ async def test_support_state_is_injected_before_gateway_and_not_retained_in_chec
     assert state.intent_status("ORD-9999") == "UNKNOWN"
     assert state.intent_status("ORD-2002") == "CANCELLED"
     support_metadata = next(
-        data["support_state"] for _event_type, data in events if "support_state" in data
+        step[2]["support_state"] for step in steps if step[0] == "MODEL"
     )
     assert support_metadata["injected"] is True
     assert support_metadata["surfaced_counts"] == {
@@ -205,6 +268,7 @@ async def test_support_state_is_injected_before_gateway_and_not_retained_in_chec
         "superseded_intents": 0,
         "created_tickets": 0,
     }
+    assert all("support_state" not in data for _event_type, data in events)
 
     second_state = {**input_state, **first}
     second_state["runtime"] = runtime

@@ -1594,8 +1594,9 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             "dropped_exchange_count": usage.dropped_exchange_count,
             "window_utilization": usage.window_utilization,
             **context_policy_metadata,
-            **({"support_state": support_state_metadata} if support_state_metadata else {}),
         }
+        # CONTEXT_BUDGET is a public scalar-only event. Structured support state
+        # remains available on the private trace and persisted MODEL step metadata.
         if usage.context_limit is None:
             budget_data.pop("context_limit")
         await self._emit(AgentEventType.CONTEXT_BUDGET, budget_data)
