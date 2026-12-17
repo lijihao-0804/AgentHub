@@ -594,11 +594,11 @@ def main():
     elif args.phase == "full":
         dev_ids = [c["case_id"] for c in _load_cases() if c["split"] == "dev"]
         ind_ids = [c["case_id"] for c in _load_cases() if c["split"] == "independent"]
-        s1 = asyncio.run(_run_phase(DEV_NAME, dev_ids, repetitions=1,
-                                    limit_cny=Decimal("7")))
+        s1 = asyncio.run(_run_phase(DEV_NAME, dev_ids, repetitions=2,
+                                    limit_cny=Decimal("5")))
         print(json.dumps(s1, ensure_ascii=False))
         s2 = asyncio.run(_run_phase(IND_NAME, ind_ids, repetitions=2,
-                                    limit_cny=Decimal("8")))
+                                    limit_cny=Decimal("5")))
         print(json.dumps(s2, ensure_ascii=False))
     elif args.phase == "aggregate":
         rows, s = aggregate_evidence()
