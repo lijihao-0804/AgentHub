@@ -1,0 +1,68 @@
+[
+  {
+    "scope": "frozen-200",
+    "r0_selection": "bge_dense_only",
+    "r1_selection": "qwen3_rerank",
+    "candidate_sha256": "610378d80f465c8e7db6d58f4d4cd969ac1f098afe4e486e7dd5994270707c54",
+    "candidate_sha256_basis": "canonical UTF-8 JSON of candidates array, sorted object keys and compact separators",
+    "source_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+    "source": "musique_ans_v1.0_dev.jsonl",
+    "models": {
+      "r0": {
+        "model": "BAAI/bge-m3",
+        "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+        "score_semantics": "normalized BGE-M3 dense dot product"
+      },
+      "r1": {
+        "model": "Qwen/Qwen3-Reranker-0.6B",
+        "revision": "52857768aa4d06ae51b9fae1572a90ef18082be5",
+        "weights_sha256": "27cd75a405b9c1b46b59abfd88aaa209e6fed2a1972cde9b70e7659537c5e65b",
+        "score_semantics": "yes-minus-no final-token raw logit difference",
+        "instruction": "Given a web search query, retrieve relevant passages that answer the query",
+        "max_length": 8192,
+        "batch_size": 4,
+        "dtype": "float16",
+        "logits_to_keep": 1
+      }
+    },
+    "candidate_count": 200,
+    "nonempty_r0": 200,
+    "nonempty_r1": 200,
+    "groups": 139
+  },
+  {
+    "scope": "independent-120",
+    "r0_selection": "bge_dense_only",
+    "r1_selection": "qwen3_rerank",
+    "candidate_sha256": "0c4a112c9698f9ee0902d045701b7f13aface004af01d40634ff94b7b22ea464",
+    "candidate_sha256_basis": "canonical UTF-8 JSON of candidates array, sorted object keys and compact separators",
+    "source_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+    "source": "musique_ans_v1.0_dev.jsonl",
+    "models": {
+      "r0": {
+        "model": "BAAI/bge-m3",
+        "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+        "score_semantics": "normalized BGE-M3 dense dot product"
+      },
+      "r1": {
+        "model": "Qwen/Qwen3-Reranker-0.6B",
+        "revision": "52857768aa4d06ae51b9fae1572a90ef18082be5",
+        "weights_sha256": "27cd75a405b9c1b46b59abfd88aaa209e6fed2a1972cde9b70e7659537c5e65b",
+        "score_semantics": "yes-minus-no final-token raw logit difference",
+        "instruction": "Given a web search query, retrieve relevant passages that answer the query",
+        "max_length": 8192,
+        "batch_size": 4,
+        "dtype": "float16",
+        "logits_to_keep": 1
+      }
+    },
+    "candidate_count": 120,
+    "grouping": {
+      "method": "support-text overlap connected components over full MuSiQue dev, projected to frozen sample",
+      "selected_group_count": 62
+    },
+    "nonempty_r0": 120,
+    "nonempty_r1": 120,
+    "groups": 62
+  }
+]

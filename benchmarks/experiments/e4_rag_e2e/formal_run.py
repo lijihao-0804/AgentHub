@@ -28,6 +28,7 @@ from benchmarks.experiments.e4_rag_e2e.prepared_dry_run import (
 )
 from benchmarks.experiments.e4_rag_e2e.protocol import GENERATION_CONFIG, SELECTOR_CONFIG
 from benchmarks.public_rag.consumer_answer_metrics import answer_metrics
+from benchmarks.public_rag.musique_data import load_musique
 from benchmarks.public_rag.scenario_metrics import evidence_metrics
 from benchmarks.public_rag.scenario_runner import support_overlap_groups
 from packages.model_gateway.adapters.litellm.adapter import (
@@ -109,9 +110,15 @@ class Meter:
         self.outstanding = {}
         self.stopped = False
         self.spent = Decimal(0)
+        self.locked = Decimal(0)
         for row in previous_rows:
             if row["event"] == "reserve":
                 self.pending.add(row["key"])
+            elif row["event"] == "locked_no_retry":
+                self.pending.remove(row["key"])
+                self.receipts[row["key"]] = row
+                self.spent += Decimal(row["cost_cny"])
+                self.locked += Decimal(row["cost_cny"])
             elif row["event"] == "settle":
                 if row.get("safe_to_resume") is not True:
                     self.stopped = True
@@ -140,6 +147,22 @@ class Meter:
         started = perf_counter()
         try:
             response = await client.post("chat/completions", json={**config, "messages": messages})
+            if response.status_code == 400:
+                row = {
+                    "event": "locked_no_retry",
+                    "key": key,
+                    "status": "HTTP_400_USAGE_UNCONFIRMED",
+                    "cost_cny": str(bound),
+                    "finish_reason": None,
+                    "content": "",
+                    "latency_ms": round((perf_counter() - started) * 1000, 2),
+                }
+                self._record(row)
+                self.outstanding.pop(key)
+                self.spent += bound
+                self.locked += bound
+                self.receipts[key] = row
+                return row
             response.raise_for_status()
             payload = response.json()
             choice = payload["choices"][0]
@@ -188,13 +211,13 @@ async def _case(client, meter, run_id, row, source, gold):
         row["arms"]["plain_small"]["rerank_ranking"], [], raw_chunks=chunks_by_id, raw_units=units
     )
     reranked, _ = _recover_ranked_source(
-        row["arms"]["heading_fill"]["rerank_ranking"], [], raw_chunks=chunks_by_id, raw_units=units
+        row["arms"]["qwen3_rerank"]["rerank_ranking"], [], raw_chunks=chunks_by_id, raw_units=units
     )
     if (
         not dense
         or not reranked
         or len(dense) != len(row["arms"]["plain_small"]["rerank_ranking"])
-        or len(reranked) != len(row["arms"]["heading_fill"]["rerank_ranking"])
+        or len(reranked) != len(row["arms"]["qwen3_rerank"]["rerank_ranking"])
     ):
         raise ValueError("E4 candidate recovery is incomplete.")
     use_adaptive = _adaptive(question, reranked)
@@ -238,15 +261,19 @@ async def _case(client, meter, run_id, row, source, gold):
                 "hop": gold["hops"],
                 "group_id": row.get("group_id", row["query_id"]),
                 "query_id": row["query_id"],
-                "answer_em": metrics["exact_match"],
-                "answer_f1": metrics["token_f1"],
+                "answer_em": metrics["exact_match"] if answer["event"] == "settle" else None,
+                "answer_f1": metrics["token_f1"] if answer["event"] == "settle" else None,
                 "valid_json": valid,
                 "truncated": answer["finish_reason"] == "length",
                 "visible_evidence_recall": evidence["best_evidence_recall"],
                 "complete_evidence_coverage": evidence["complete_evidence_set"],
                 "extra_llm": selector is not None,
                 "selector_valid": selector_valid,
-                "latency_ms": answer["latency_ms"] + (selector["latency_ms"] if selector else 0),
+                "latency_ms": (
+                    answer["latency_ms"] + (selector["latency_ms"] or 0 if selector else 0)
+                    if answer["latency_ms"] is not None
+                    else None
+                ),
                 "cost_cny": str(
                     Decimal(answer["cost_cny"]) + (Decimal(selector["cost_cny"]) if selector else 0)
                 ),
@@ -264,9 +291,13 @@ def _summarize(rows):
             chosen = [row for row in records if row["arm"] == arm]
             if not chosen:
                 continue
-            times = sorted(row["latency_ms"] for row in chosen)
+            times = sorted(row["latency_ms"] for row in chosen if row["latency_ms"] is not None)
             values = {
-                key: mean(row[key] for row in chosen)
+                key: (
+                    mean(known)
+                    if (known := [r[key] for r in chosen if r[key] is not None])
+                    else None
+                )
                 for key in (
                     "answer_em",
                     "answer_f1",
@@ -277,9 +308,10 @@ def _summarize(rows):
             }
             result[group][arm] = {
                 "cases": len(chosen),
+                "available_answers": sum(row["answer_f1"] is not None for row in chosen),
                 **values,
                 "extra_llm_call_share": mean(row["extra_llm"] for row in chosen),
-                "p95_latency_ms": times[math.ceil(0.95 * len(times)) - 1],
+                "p95_latency_ms": times[math.ceil(0.95 * len(times)) - 1] if times else None,
                 "cost_per_item_cny": str(mean(Decimal(row["cost_cny"]) for row in chosen)),
                 "truncated_responses": sum(row["truncated"] for row in chosen),
                 "selector_fallbacks": sum(row["selector_valid"] is False for row in chosen),
@@ -295,7 +327,8 @@ def _paired_f1(rows):
     for arm in ("R1", "R2", "R3", "R4"):
         grouped = defaultdict(list)
         for (group, _), values in pairs.items():
-            grouped[group].append(values[arm] - values["R0"])
+            if values[arm] is not None and values["R0"] is not None:
+                grouped[group].append(values[arm] - values["R0"])
         observed = [(sum(values), len(values)) for values in grouped.values()]
         if not observed:
             continue
@@ -309,6 +342,7 @@ def _paired_f1(rows):
             "baseline": "R0",
             "delta": sum(delta for delta, _ in observed) / sum(n for _, n in observed),
             "source_groups": len(observed),
+            "complete_pairs": sum(n for _, n in observed),
             "cluster_bootstrap_ci_95": [draws[49], draws[1949]],
         }
     return comparisons
@@ -326,13 +360,16 @@ def _write_table(path, result):
                 "",
                 f"## {group}",
                 "",
-                "| 臂 | 题数 | EM | F1 | 可见证据召回 | 完整证据 | 额外调用率 | P95 ms | 元/题 |",
+                "| 臂 | 有回答/题数 | EM | F1 | 可见证据召回 | 完整证据 |"
+                " 额外调用率 | P95 ms | 元/题 |",
                 "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
             ]
         )
         for arm, row in arms.items():
+            em = "—" if row["answer_em"] is None else f"{row['answer_em']:.4f}"
+            f1 = "—" if row["answer_f1"] is None else f"{row['answer_f1']:.4f}"
             sections.append(
-                f"| {arm} | {row['cases']} | {row['answer_em']:.4f} | {row['answer_f1']:.4f} | "
+                f"| {arm} | {row['available_answers']}/{row['cases']} | {em} | {f1} | "
                 f"{row['visible_evidence_recall']:.4f} | {row['complete_evidence_coverage']:.4f} | "
                 f"{row['extra_llm_call_share']:.4f} | {row['p95_latency_ms']:.0f} | "
                 f"{Decimal(row['cost_per_item_cny']):.6f} |"
@@ -433,15 +470,15 @@ async def main():
     )
     scoring = _load_scoring_data(args.raw_data, ids)
     if args.scope == "independent-120":
-        groups = support_overlap_groups(
-            [
-                {"query_id": query_id, "evidence_sets": [gold["documents"]]}
-                for query_id, gold in scoring.items()
-            ],
-            [unit for source in sources.values() for unit in source["units"]],
-        )
+        full_split = load_musique(args.raw_data.parent, "dev")
+        groups = support_overlap_groups(full_split["queries"], full_split["documents"])
         for row in candidates:
             row["group_id"] = groups[row["query_id"]]
+        if (
+            len({row["group_id"] for row in candidates})
+            != json.loads(scope.read_text(encoding="utf-8"))["selected_groups"]
+        ):
+            raise ValueError("E4 independent group assignments differ from the frozen sample.")
     env = _env()
     base = env["AGENTHUB_RAG_BASE_URL"]
     if not _is_verified_aliyun_beijing_openai_endpoint(base):
@@ -495,13 +532,32 @@ async def main():
                     return_exceptions=True,
                 )
                 for result in settled:
+                    if not isinstance(result, BaseException):
+                        rows.extend(result)
+                progress = args.output_dir / "progress.json"
+                temporary = progress.with_suffix(".partial")
+                temporary.write_text(
+                    json.dumps(
+                        {
+                            "scope": args.scope,
+                            "completed_cases": len(rows) // 5,
+                            "planned_cases": expected_count,
+                            "confirmed_ledger_cost_cny": str(meter.spent),
+                            "unconfirmed_request_count": len(meter.outstanding),
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                temporary.replace(progress)
+                for result in settled:
                     if isinstance(result, BaseException):
                         raise result
-                    rows.extend(result)
     result = {
         **metadata,
         "status": "SUCCEEDED",
         "cost_estimate_cny": str(meter.spent),
+        "confirmed_usage_estimate_cny": str(meter.spent - meter.locked),
+        "locked_unknown_cost_cny": str(meter.locked),
         "metrics": _summarize(rows),
         "paired_answer_f1": _paired_f1(rows),
     }
