@@ -6,9 +6,10 @@ results keep their exact meaning. Must reproduce `metrics.evaluate_*` outputs un
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
+from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation import metrics as m
 from packages.evaluation.interactive_semantics import INTERACTIVE_V2_EVALUATOR_VERSION
 from packages.evaluation.scoring.registry import validate_profile_config
@@ -69,3 +70,44 @@ def legacy_profile_config(
             "quality_weights": {},
         }
     )
+
+
+def validate_profile_interactive_manifest(
+    profile_config: Mapping[str, Any],
+    evaluator_manifest: Mapping[str, Any] | None,
+) -> None:
+    """Keep legacy profile scoring consistent with the experiment's frozen version."""
+
+    if not isinstance(evaluator_manifest, Mapping):
+        return
+    versions = evaluator_manifest.get("evaluator_versions")
+    if not isinstance(versions, Mapping):
+        return
+    manifest_version = versions.get("interactive-evaluator")
+    if manifest_version is None:
+        return
+    if manifest_version == INTERACTIVE_V2_EVALUATOR_VERSION:
+        expected_scorer_version = INTERACTIVE_V2_EVALUATOR_VERSION
+    elif manifest_version in {"v1", "v2"}:
+        expected_scorer_version = "legacy-v1"
+    else:
+        raise AgentHubError(
+            "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+            "The frozen interactive evaluator version is unsupported.",
+            409,
+        )
+
+    scorers = profile_config.get("scorers")
+    if not isinstance(scorers, Sequence) or isinstance(scorers, (str, bytes)):
+        return
+    for scorer in scorers:
+        if not isinstance(scorer, Mapping) or scorer.get("type") != "LEGACY_EVALUATOR":
+            continue
+        actual_version = str(scorer.get("version") or "legacy-v1")
+        if actual_version != expected_scorer_version:
+            raise AgentHubError(
+                "EVALUATION_PROFILE_EVALUATOR_VERSION_MISMATCH",
+                "The evaluation profile's legacy interactive scorer does not match "
+                "the experiment manifest.",
+                409,
+            )

@@ -84,6 +84,9 @@ class EvaluationMetricsService:
         if run.profile_version_id is not None:
             from packages.evaluation.reproducibility import experiment_spec_hash
             from packages.evaluation.scoring.identity import verify_profile_identity
+            from packages.evaluation.scoring.legacy import (
+                validate_profile_interactive_manifest,
+            )
             from packages.evaluation.scoring.models import EvaluationProfileVersion
 
             if (
@@ -119,6 +122,11 @@ class EvaluationMetricsService:
                     "EVALUATION_PROFILE_INTEGRITY_ERROR",
                     "The live profile does not match the formal run's frozen profile identity.",
                     409,
+                )
+            if any(item.category == "INTERACTIVE" for _case, item, _variant in rows):
+                validate_profile_interactive_manifest(
+                    profile_identity.config,
+                    experiment.evaluator_manifest,
                 )
             metric_records.extend(
                 service._profile_metric_records(

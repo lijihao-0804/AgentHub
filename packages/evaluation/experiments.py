@@ -146,6 +146,7 @@ class ExperimentService:
         evidence_level: str = EvaluationEvidenceLevel.DETERMINISTIC_CONFORMANCE.value,
         judge_profile: FrozenJudgeProfile | None = None,
         judge_ensemble: FrozenJudgeEnsemble | None = None,
+        interactive_version: str = "v2",
         execution_policy_version_id: UUID | None = None,
         profile_version_id: UUID | None = None,
         environment_profile_version_id: UUID | None = None,
@@ -201,6 +202,50 @@ class ExperimentService:
                 "A formal experiment requires a validated build identity.",
                 422,
             )
+        try:
+            evaluator_manifest = default_evaluator_manifest(
+                judge_profile,
+                judge_ensemble,
+                interactive_version=interactive_version,
+            )
+        except ValueError as exc:
+            raise AgentHubError(
+                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                "Unsupported interactive evaluator version.",
+                422,
+            ) from exc
+        if legacy_mode:
+            evaluator_manifest["legacy_runtime_semantics"] = True
+        scenario_item = await session.scalar(
+            select(EvaluationDatasetItem.id)
+            .where(
+                EvaluationDatasetItem.workspace_id == workspace_id,
+                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
+                EvaluationDatasetItem.split == split,
+                EvaluationDatasetItem.input.has_key("scenario"),
+                EvaluationDatasetItem.category == "MULTI_STEP",
+            )
+            .limit(1)
+        )
+        if scenario_item is not None:
+            evaluator_manifest["scenario"] = {
+                "input_schema_version": 1,
+                "driver_version": "scripted-scenario-v2",
+                "postcondition_version": "support-scenario-postcondition-v2",
+                "recovery_policy": "fail_closed_no_fixture_replay",
+            }
+        interactive_item = await session.scalar(
+            select(EvaluationDatasetItem.id)
+            .where(
+                EvaluationDatasetItem.workspace_id == workspace_id,
+                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
+                EvaluationDatasetItem.split == split,
+                EvaluationDatasetItem.category == "INTERACTIVE",
+            )
+            .limit(1)
+        )
+        if interactive_item is not None:
+            evaluator_manifest[INTERACTIVE_PROTOCOL_KEY] = interactive_protocol_manifest()
         experiment = EvaluationExperiment(
             workspace_id=workspace_id,
             name=normalized_name,
@@ -216,52 +261,13 @@ class ExperimentService:
             build_sha=build_sha,
             # The judge, when one is used, is frozen here with the deterministic
             # evaluators so it cannot be swapped underneath historical scores.
-            evaluator_manifest={
-                **default_evaluator_manifest(judge_profile, judge_ensemble),
-                **({"legacy_runtime_semantics": True} if legacy_mode else {}),
-            },
+            evaluator_manifest=evaluator_manifest,
             execution_policy_version_id=execution_policy_version_id,
             profile_version_id=profile_version_id,
             environment_profile_version_id=environment_profile_version_id,
             budget_policy=budget_policy or {},
             created_by=self._user_id(context),
         )
-        scenario_item = await session.scalar(
-            select(EvaluationDatasetItem.id)
-            .where(
-                EvaluationDatasetItem.workspace_id == workspace_id,
-                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
-                EvaluationDatasetItem.split == split,
-                EvaluationDatasetItem.input.has_key("scenario"),
-                EvaluationDatasetItem.category == "MULTI_STEP",
-            )
-            .limit(1)
-        )
-        if scenario_item is not None:
-            experiment.evaluator_manifest = {
-                **experiment.evaluator_manifest,
-                "scenario": {
-                    "input_schema_version": 1,
-                    "driver_version": "scripted-scenario-v2",
-                    "postcondition_version": "support-scenario-postcondition-v2",
-                    "recovery_policy": "fail_closed_no_fixture_replay",
-                },
-            }
-        interactive_item = await session.scalar(
-            select(EvaluationDatasetItem.id)
-            .where(
-                EvaluationDatasetItem.workspace_id == workspace_id,
-                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
-                EvaluationDatasetItem.split == split,
-                EvaluationDatasetItem.category == "INTERACTIVE",
-            )
-            .limit(1)
-        )
-        if interactive_item is not None:
-            experiment.evaluator_manifest = {
-                **experiment.evaluator_manifest,
-                INTERACTIVE_PROTOCOL_KEY: interactive_protocol_manifest(),
-            }
         session.add(experiment)
         try:
             await session.commit()
@@ -554,6 +560,25 @@ class ExperimentService:
                     "EVALUATION_PROFILE_INTEGRITY_ERROR",
                     "The evaluation profile version is missing or not published.",
                     409,
+                )
+            from packages.evaluation.scoring.identity import verify_profile_identity
+            from packages.evaluation.scoring.legacy import (
+                validate_profile_interactive_manifest,
+            )
+
+            profile_identity = verify_profile_identity(profile, require_published=True)
+            has_interactive_item = await session.scalar(
+                select(func.count(EvaluationDatasetItem.id)).where(
+                    EvaluationDatasetItem.workspace_id == experiment.workspace_id,
+                    EvaluationDatasetItem.dataset_version_id == experiment.dataset_version_id,
+                    EvaluationDatasetItem.split == experiment.split,
+                    EvaluationDatasetItem.category == "INTERACTIVE",
+                )
+            )
+            if has_interactive_item:
+                validate_profile_interactive_manifest(
+                    profile_identity.config,
+                    experiment.evaluator_manifest,
                 )
             runtime["profile"] = {
                 "version_id": str(profile.id),

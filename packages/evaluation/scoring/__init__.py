@@ -5,7 +5,11 @@ from packages.evaluation.scoring.identity import (
     VerifiedProfileIdentity,
     verify_profile_identity,
 )
-from packages.evaluation.scoring.legacy import evaluate_legacy_category, legacy_profile_config
+from packages.evaluation.scoring.legacy import (
+    evaluate_legacy_category,
+    legacy_profile_config,
+    validate_profile_interactive_manifest,
+)
 from packages.evaluation.scoring.models import EvaluationProfile, EvaluationProfileVersion
 from packages.evaluation.scoring.numeric import normalize_v2, numeric_match, parse_number
 from packages.evaluation.scoring.profile_scoring import score_legacy_case
@@ -46,6 +50,7 @@ __all__ = [
     "score_legacy_case",
     "evaluate_legacy_category",
     "legacy_profile_config",
+    "validate_profile_interactive_manifest",
     "normalize_v2",
     "numeric_match",
     "parse_number",

@@ -276,6 +276,19 @@ class ScoringRunService:
         )
         planned_trial_count = planned_item_count * len(variant_ids) * source.repetitions
         planned_variant_count = planned_item_count * source.repetitions
+        if (
+            profile_identity is not None
+            and experiment is not None
+            and any(item.category == "INTERACTIVE" for _case, item in rows)
+        ):
+            from packages.evaluation.scoring.legacy import (
+                validate_profile_interactive_manifest,
+            )
+
+            validate_profile_interactive_manifest(
+                profile_identity.config,
+                experiment.evaluator_manifest,
+            )
 
         successes = 0
         scored_trials = 0

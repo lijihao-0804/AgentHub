@@ -27,7 +27,11 @@ from packages.evaluation.metrics import (
 from packages.evaluation.metrics_service import profile_result_for_case
 from packages.evaluation.reproducibility import default_evaluator_manifest
 from packages.evaluation.scoring.case_profile import evaluate_profile_case
-from packages.evaluation.scoring.legacy import evaluate_legacy_category, legacy_profile_config
+from packages.evaluation.scoring.legacy import (
+    evaluate_legacy_category,
+    legacy_profile_config,
+    validate_profile_interactive_manifest,
+)
 from packages.evaluation.scoring.profile_scoring import score_legacy_case
 from packages.evaluation.scoring.registry import scorer_implementation
 from packages.evaluation.validation import validate_dataset_item
@@ -592,3 +596,26 @@ def test_scoring_adapters_opt_in_without_changing_default_scoring() -> None:
             observation,
             interactive_version="unexpected",
         )
+
+
+def test_profile_interactive_version_must_match_frozen_manifest() -> None:
+    default_manifest = default_evaluator_manifest()
+    opt_in_manifest = default_evaluator_manifest(
+        interactive_version=INTERACTIVE_V2_EVALUATOR_VERSION
+    )
+    default_profile = legacy_profile_config("INTERACTIVE")
+    opt_in_profile = legacy_profile_config(
+        "INTERACTIVE",
+        interactive_version=INTERACTIVE_V2_EVALUATOR_VERSION,
+    )
+
+    validate_profile_interactive_manifest(default_profile, default_manifest)
+    validate_profile_interactive_manifest(opt_in_profile, opt_in_manifest)
+
+    with pytest.raises(AgentHubError) as raised:
+        validate_profile_interactive_manifest(default_profile, opt_in_manifest)
+    assert raised.value.code == "EVALUATION_PROFILE_EVALUATOR_VERSION_MISMATCH"
+
+    with pytest.raises(AgentHubError) as raised:
+        validate_profile_interactive_manifest(opt_in_profile, default_manifest)
+    assert raised.value.code == "EVALUATION_PROFILE_EVALUATOR_VERSION_MISMATCH"
