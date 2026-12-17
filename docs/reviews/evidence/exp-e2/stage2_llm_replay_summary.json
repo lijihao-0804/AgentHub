@@ -1,0 +1,38 @@
+{
+  "rounds": 120,
+  "model": "deepseek-v4.1-flash-1017",
+  "by_policy": {
+    "B": {
+      "DUPLICATE_WRITE": 45,
+      "AUTO_RECOVERED": 14,
+      "UNRECOVERED": 1
+    },
+    "E": {
+      "AUTO_RECOVERED": 30,
+      "NEEDS_ATTENTION": 20,
+      "UNRECOVERED": 10
+    }
+  },
+  "by_capability": {
+    "T1": {
+      "DUPLICATE_WRITE": 15,
+      "AUTO_RECOVERED": 20,
+      "UNRECOVERED": 5
+    },
+    "T2": {
+      "DUPLICATE_WRITE": 15,
+      "AUTO_RECOVERED": 19,
+      "UNRECOVERED": 6
+    },
+    "T3": {
+      "DUPLICATE_WRITE": 15,
+      "NEEDS_ATTENTION": 20,
+      "AUTO_RECOVERED": 5
+    }
+  },
+  "usage": {
+    "prompt_tokens": 15620,
+    "completion_tokens": 981,
+    "cost_cny": "0.039088"
+  }
+}

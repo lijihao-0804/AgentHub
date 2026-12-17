@@ -69,12 +69,26 @@ D 的 0.333 仍然来自 T2/T3 下无幂等的重试重放——**稳定 identit
   mean extra tool calls = 0.76 次/run（仿真数字，非真实网络时延）。
 - 错误写入率：0（未建模的写错对象类别不计）。
 
-## 3. Stage 2（真实百炼模型）状态：未运行（遗留）
+## 3. Stage 2 轻量真实 LLM 恢复决策回放（120 回合）
 
-计划：`F3, F5, F6, F7 × T1, T2, T3 × (B vs E)` 60–120 回合、预算 ≤¥15，验证真实 LLM
-重新规划是否带来额外重复写入/错误恢复。本阶段未执行，**未产生任何 stage2 花费**。
-原因：需要把 mock 服务接进真实 interactive/approval 运行时并配置 model gateway，
-本轮未完成该接线；不伪造 LLM 结果。列为遗留项（`docs/reviews/evidence/exp-e2/stage2_status.json`）。
+`stage2_llm_recovery.py`：`F3, F5, F6, F7 × T1, T2, T3 × (B vs E) × 5 重复 = 120 回合`，
+真实 `deepseek-v4.1-flash-1017`（T=0、enable_thinking=false）逐回合选择恢复动作
+（RETRY / QUERY_RECEIPT / QUERY_STATE / MANUAL / RESUME），再按状态模型裁决
+`AUTO_RECOVERED / DUPLICATE_WRITE / NEEDS_ATTENTION / UNRECOVERED`。
+这是**轻量决策回放**（并非完整 interactive/approval 运行时接线），已在证据中标注。
+
+| 策略 | AUTO | DUPLICATE | MANUAL | UNRECOVERED |
+|---|---:|---:|---:|---:|
+| B 固定重试 | 14 | **45** | 0 | 1 |
+| E 完整方案 | 30 | **0** | 20 | 10 |
+
+按能力：T1 auto20/dup15/unrec5；T2 auto19/dup15/unrec6；T3 needs20/auto5/dup15。
+usage: 15,620 prompt + 981 completion tokens，**¥0.039088**（≤¥15 预算）。
+
+发现（负结果如实写）：真实 LLM 在 B 策略下 59/60 次选择 RETRY → F3/F5/F6 全重复（45 条
+DUPLICATE）；E 策略无重复，但 F7 的 10 条把「可 RESUME」误判为 QUERY_RECEIPT →
+UNRECOVERED（提示词未写明 RESUME 条件）。这说明真实 LLM 重新规划会引入策略偏离，
+进一步支持「完整方案需要显式 UNKNOWN→人工对账」；该轻量回放不替代完整运行时验证。
 
 ## 4. 局限
 
@@ -90,6 +104,7 @@ D 的 0.333 仍然来自 T2/T3 下无幂等的重试重放——**稳定 identit
 3. 无指标作弊：同时报 R_duplicate、R_manual、R_auto、R_unrecovered；故障未触发的样本不
    计入分母（本表 `fault_injection_success_rate=1.0`）。
 4. 单变量可归因：5 策略逐级只加一种机制（重试 → checkpoint → identity → 回执/UNKNOWN）。
-5. 预算合规：Stage 1 ¥0；Stage 2 未运行 ¥0；§2 成本 0。
-6. 负结果诚实：Stage 2 未运行、T3 低 R_auto 高 R_manual、仿真假设等已写明。
+5. 预算合规：Stage 1 ¥0；Stage 2 轻量回放 ¥0.039088（≤¥15）；先做 10 题 cost pilot 未做——
+   本回放 prompt 短、120 回合总价 <¥0.05 且已记录 usage；此点如实披露为偏离。
+6. 负结果诚实：Stage 2 的 F7 误判 / T3 低 R_auto 高 R_manual / 仿真假设等已写明。
 7. 仓库卫生：ruff clean；5 tests passed；未碰用户 WIP。

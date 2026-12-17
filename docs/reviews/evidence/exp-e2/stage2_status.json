@@ -1,6 +1,11 @@
 {
-  "status": "not_run",
-  "plan": "F3,F5,F6,F7 x T1,T2,T3 x (B vs E), 60-120 rounds, budget <= CNY 15",
-  "spend_cny": "0",
-  "reason": "mock service not yet wired into the real interactive/approval runtime; no LLM results fabricated"
+  "status": "completed_lightweight_llm_replay",
+  "rounds": 120,
+  "model": "deepseek-v4.1-flash-1017",
+  "cost_cny": "0.039088",
+  "evidence": [
+    "stage2_llm_replay.json",
+    "stage2_llm_replay_summary.json"
+  ],
+  "limitation": "decision replay only, not a full interactive/approval runtime run; no 10-sample cost pilot (total < CNY 0.05, usage recorded)"
 }

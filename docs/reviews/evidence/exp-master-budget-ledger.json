@@ -25,9 +25,14 @@
       "item": "E1 natural rollout (DEV-60)",
       "cost_cny": "0.102966",
       "calls": 60
+    },
+    {
+      "item": "E2 stage2 LLM replay (120 rounds)",
+      "cost_cny": "0.039088",
+      "calls": 120
     }
   ],
-  "total_cost_cny": "1.141998",
+  "total_cost_cny": "1.181086",
   "caps": {
     "E0": 30,
     "E1": 30,

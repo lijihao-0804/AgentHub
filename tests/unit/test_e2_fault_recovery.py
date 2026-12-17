@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 
 from benchmarks.experiments.e2_fault_recovery import stage1_simulator as s1
+from benchmarks.experiments.e2_fault_recovery import stage2_llm_recovery as s2
 from benchmarks.experiments.e2_fault_recovery.mock_aftersales import MockAftersalesServer
 
 
@@ -77,3 +78,11 @@ def test_http_fault_injection_response_lost_writes_ticket():
             assert len(c.get(base + "/tickets").json()["tickets"]) == 1
     finally:
         server.stop()
+
+
+def test_stage2_resolver_rules():
+    assert s2.resolve("F3", "T1", "E", "QUERY_RECEIPT") == "AUTO_RECOVERED"
+    assert s2.resolve("F3", "T3", "E", "QUERY_RECEIPT") == "UNRECOVERED"
+    assert s2.resolve("F3", "T1", "B", "RETRY") == "DUPLICATE_WRITE"
+    assert s2.resolve("F3", "T1", "E", "RETRY") == "AUTO_RECOVERED"
+    assert s2.resolve("F7", "T1", "E", "RESUME") == "AUTO_RECOVERED"
