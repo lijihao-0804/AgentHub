@@ -93,8 +93,9 @@ SUMMARY = EVID / "p1_04_summary.json"
 PILOT = EVID / "p1_04_cost_pilot.json"
 JOB_ROOT = ROOT / ".scratch" / "e3-platform-1214-20261217"
 
-PILOT_NAME = "p1-04-challenge-pilot-02"
+PILOT_NAME = "p1-04-challenge-pilot-03"
 PILOT_FAILED_NAME = "p1-04-challenge-pilot-01"
+PILOT_SUPERSEDED_NAME = "p1-04-challenge-pilot-02"
 DEV_NAME = "p1-04-challenge-dev60-01"
 IND_NAME = "p1-04-challenge-independent60-01"
 
@@ -567,6 +568,15 @@ def write_pilot_evidence() -> dict:
             "reason": "p104-t6-d-00 fixture was missing its foreign ticket order -> "
                       "seed FOREIGN KEY constraint failed (EVALUATION_CASE_FAILED); "
                       "run FAILED after 1/10 cases; cost remains spent and is counted.",
+        }
+    sup_dir = JOB_ROOT / PILOT_SUPERSEDED_NAME
+    if (sup_dir / "result.json").exists():
+        sr = json.loads((sup_dir / "result.json").read_text(encoding="utf-8"))
+        payload["superseded_attempt"] = {
+            "run_id": sr.get("run_id"),
+            "budget": sr.get("budget"),
+            "reason": "valid 10-case pilot on the pre-polish dataset hash; superseded after "
+                      "product/fault wording polish; its cost remains spent and is counted.",
         }
     _write(PILOT, payload)
     return payload

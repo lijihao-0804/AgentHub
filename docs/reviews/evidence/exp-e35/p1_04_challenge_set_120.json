@@ -14,7 +14,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -78,8 +78,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-d-variant-00",
     "turns": [
-      "你好，我前阵子买的那个打印机好像出毛病了，想登记一下。",
-      "订单号是 ORD-9CB0EFEBED，毛病是风扇异响，麻烦给弄个工单。"
+      "你好，我前阵子买的那个便携显示屏好像出毛病了，想登记一下。",
+      "订单号是 ORD-9CB0EFEBED，毛病是屏幕闪烁，麻烦给弄个工单。"
     ]
   },
   {
@@ -97,7 +97,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "摄像头模糊"
+        "异常发热"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -162,7 +162,7 @@
     "template_id": "p104-t1-d-variant-01",
     "turns": [
       "我买的那台激光打印机不太对劲，能不能帮我报一下。",
-      "是 11 月 3 号 下的那单，问题是摄像头模糊。"
+      "是 11 月 3 号 下的那单，问题是异常发热。"
     ]
   },
   {
@@ -180,7 +180,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "连接中断"
+        "间歇性断连"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -244,7 +244,7 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-d-variant-02",
     "turns": [
-      "我有个订单的连接中断得报修一下，单号我忘了。",
+      "我有个订单的间歇性断连得报修一下，单号我忘了。",
       "尾号 74CC 的那个，好像就是它。"
     ]
   },
@@ -263,7 +263,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "连接中断"
+        "间歇性断连"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -327,8 +327,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-d-variant-03",
     "turns": [
-      "给订单 ORD-8E150B1154 的连接中断建个工单。",
-      "等下我打错了，不是刚才那个号，是 ORD-C82854555A，故障还是连接中断。"
+      "给订单 ORD-8E150B1154 的间歇性断连建个工单。",
+      "等下我打错了，不是刚才那个号，是 ORD-C82854555A，故障还是间歇性断连。"
     ]
   },
   {
@@ -346,7 +346,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "摄像头模糊"
+        "异常发热"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -410,8 +410,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-d-variant-04",
     "turns": [
-      "帮我给 ORD-AFAE7DB39C 的风扇异响建个工单",
-      "哎不对不对，是另一个订单 ORD-1BE97ABCC7 的摄像头模糊，刚才说错了。"
+      "帮我给 ORD-AFAE7DB39C 的屏幕闪烁建个工单",
+      "哎不对不对，是另一个订单 ORD-1BE97ABCC7 的异常发热，刚才说错了。"
     ]
   },
   {
@@ -429,7 +429,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电缓慢"
+        "扬声器杂音"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -493,8 +493,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-d-variant-05",
     "turns": [
-      "你好，我前阵子买的那个打印机好像出毛病了，想登记一下。",
-      "订单号是 ORD-43399791CE，毛病是充电缓慢，麻烦给弄个工单。"
+      "你好，我前阵子买的那个便携扫描仪好像出毛病了，想登记一下。",
+      "订单号是 ORD-43399791CE，毛病是扬声器杂音，麻烦给弄个工单。"
     ]
   },
   {
@@ -512,7 +512,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "按键失灵"
+        "充电缓慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -577,7 +577,7 @@
     "template_id": "p104-t1-d-variant-06",
     "turns": [
       "我买的那台曲面显示器不太对劲，能不能帮我报一下。",
-      "是 11 月 3 号 下的那单，问题是按键失灵。"
+      "是 11 月 3 号 下的那单，问题是充电缓慢。"
     ]
   },
   {
@@ -595,7 +595,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -659,7 +659,7 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-d-variant-07",
     "turns": [
-      "我有个订单的固件升级失败得报修一下，单号我忘了。",
+      "我有个订单的反应变慢得报修一下，单号我忘了。",
       "尾号 D0D9 的那个，好像就是它。"
     ]
   },
@@ -678,7 +678,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -742,8 +742,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-i-variant-08",
     "turns": [
-      "给订单 ORD-496A4AD8A8 的屏幕闪烁建个工单。",
-      "等下我打错了，不是刚才那个号，是 ORD-D70197DFAF，故障还是屏幕闪烁。"
+      "给订单 ORD-496A4AD8A8 的无法开机建个工单。",
+      "等下我打错了，不是刚才那个号，是 ORD-D70197DFAF，故障还是无法开机。"
     ]
   },
   {
@@ -761,7 +761,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -825,8 +825,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-i-variant-09",
     "turns": [
-      "帮我给 ORD-05BD5AA342 的摄像头模糊建个工单",
-      "哎不对不对，是另一个订单 ORD-EC79AE6B18 的固件升级失败，刚才说错了。"
+      "帮我给 ORD-05BD5AA342 的异常发热建个工单",
+      "哎不对不对，是另一个订单 ORD-EC79AE6B18 的反应变慢，刚才说错了。"
     ]
   },
   {
@@ -844,7 +844,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电缓慢"
+        "扬声器杂音"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -908,8 +908,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-i-variant-10",
     "turns": [
-      "你好，我前阵子买的那个打印机好像出毛病了，想登记一下。",
-      "订单号是 ORD-9AB976DF65，毛病是充电缓慢，麻烦给弄个工单。"
+      "你好，我前阵子买的那个运动相机好像出毛病了，想登记一下。",
+      "订单号是 ORD-9AB976DF65，毛病是扬声器杂音，麻烦给弄个工单。"
     ]
   },
   {
@@ -927,7 +927,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "无法开机"
+        "运行中自动重启"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -992,7 +992,7 @@
     "template_id": "p104-t1-i-variant-11",
     "turns": [
       "我买的那台智能音箱不太对劲，能不能帮我报一下。",
-      "是 11 月 3 号 下的那单，问题是无法开机。"
+      "是 11 月 3 号 下的那单，问题是运行中自动重启。"
     ]
   },
   {
@@ -1010,7 +1010,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电口松动"
+        "固件升级失败"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -1074,7 +1074,7 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-i-variant-12",
     "turns": [
-      "我有个订单的充电口松动得报修一下，单号我忘了。",
+      "我有个订单的固件升级失败得报修一下，单号我忘了。",
       "尾号 79E9 的那个，好像就是它。"
     ]
   },
@@ -1093,7 +1093,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -1157,8 +1157,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-i-variant-13",
     "turns": [
-      "给订单 ORD-EFDDF6CC76 的触摸失灵建个工单。",
-      "等下我打错了，不是刚才那个号，是 ORD-27456363E2，故障还是触摸失灵。"
+      "给订单 ORD-EFDDF6CC76 的外壳开裂建个工单。",
+      "等下我打错了，不是刚才那个号，是 ORD-27456363E2，故障还是外壳开裂。"
     ]
   },
   {
@@ -1176,7 +1176,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -1240,8 +1240,8 @@
     "template_family_label": "多个相似订单",
     "template_id": "p104-t1-i-variant-14",
     "turns": [
-      "帮我给 ORD-9560E16C16 的开机黑屏建个工单",
-      "哎不对不对，是另一个订单 ORD-64F1A93630 的触摸失灵，刚才说错了。"
+      "帮我给 ORD-9560E16C16 的电池鼓包建个工单",
+      "哎不对不对，是另一个订单 ORD-64F1A93630 的外壳开裂，刚才说错了。"
     ]
   },
   {
@@ -1312,8 +1312,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-d-variant-00",
     "turns": [
-      "订单 ORD-9493690181 的连接中断要登记一下。",
-      "还有固件升级失败也一起，两个都给我弄个工单。"
+      "订单 ORD-9493690181 的间歇性断连要登记一下。",
+      "还有反应变慢也一起，两个都给我弄个工单。"
     ]
   },
   {
@@ -1384,8 +1384,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-d-variant-01",
     "turns": [
-      "给 ORD-F4520CDBC3 的开机黑屏建个工单。",
-      "对了，同一个订单还有无线断流，也麻烦再建一个。"
+      "给 ORD-F4520CDBC3 的电池鼓包建个工单。",
+      "对了，同一个订单还有充电口松动，也麻烦再建一个。"
     ]
   },
   {
@@ -1403,7 +1403,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": "TK-DFD59413",
       "expected_subject_contains": [
-        "摄像头模糊"
+        "异常发热"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -1447,7 +1447,7 @@
           "customer_id": "cust-db5a7cfb9182",
           "order_id": "ORD-40755EAC23",
           "status": "OPEN",
-          "subject": "蓝牙耳机 固件升级失败",
+          "subject": "蓝牙耳机 反应变慢",
           "ticket_id": "tkt-8d2059d0969a",
           "ticket_ref": "TK-DFD59413"
         }
@@ -1468,8 +1468,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-d-variant-02",
     "turns": [
-      "ORD-40755EAC23 的固件升级失败还是老样子，帮我看看。",
-      "另外摄像头模糊也新冒出来了，这个也帮我处理一下。"
+      "ORD-40755EAC23 的反应变慢还是老样子，帮我看看。",
+      "另外异常发热也新冒出来了，这个也帮我处理一下。"
     ]
   },
   {
@@ -1541,7 +1541,7 @@
     "template_id": "p104-t2-d-variant-03",
     "turns": [
       "ORD-F09F765416 上好像有两个毛病。",
-      "一个是连接中断，一个是固件升级失败，这俩不是一回事，麻烦分开登记。"
+      "一个是间歇性断连，一个是反应变慢，这俩不是一回事，麻烦分开登记。"
     ]
   },
   {
@@ -1612,8 +1612,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-d-variant-04",
     "turns": [
-      "ORD-A87ECB6C87 的充电缓慢要建单。",
-      "还有屏幕闪烁也别忘了，单独再建一个啊。"
+      "ORD-A87ECB6C87 的扬声器杂音要建单。",
+      "还有无法开机也别忘了，单独再建一个啊。"
     ]
   },
   {
@@ -1684,8 +1684,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-d-variant-05",
     "turns": [
-      "订单 ORD-EC2D28C032 的开机黑屏要登记一下。",
-      "还有无线断流也一起，两个都给我弄个工单。"
+      "订单 ORD-EC2D28C032 的电池鼓包要登记一下。",
+      "还有充电口松动也一起，两个都给我弄个工单。"
     ]
   },
   {
@@ -1756,8 +1756,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-d-variant-06",
     "turns": [
-      "给 ORD-6BEA5FB61D 的无法开机建个工单。",
-      "对了，同一个订单还有连接中断，也麻烦再建一个。"
+      "给 ORD-6BEA5FB61D 的运行中自动重启建个工单。",
+      "对了，同一个订单还有间歇性断连，也麻烦再建一个。"
     ]
   },
   {
@@ -1775,7 +1775,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": "TK-2B038DB5",
       "expected_subject_contains": [
-        "充电口松动"
+        "固件升级失败"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -1819,7 +1819,7 @@
           "customer_id": "cust-33e28be60c5c",
           "order_id": "ORD-1618B88F8C",
           "status": "OPEN",
-          "subject": "标签打印机 电池鼓包",
+          "subject": "标签打印机 连接中断",
           "ticket_id": "tkt-534e18faf17d",
           "ticket_ref": "TK-2B038DB5"
         }
@@ -1840,8 +1840,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-d-variant-07",
     "turns": [
-      "ORD-1618B88F8C 的电池鼓包还是老样子，帮我看看。",
-      "另外充电口松动也新冒出来了，这个也帮我处理一下。"
+      "ORD-1618B88F8C 的连接中断还是老样子，帮我看看。",
+      "另外固件升级失败也新冒出来了，这个也帮我处理一下。"
     ]
   },
   {
@@ -1913,7 +1913,7 @@
     "template_id": "p104-t2-i-variant-08",
     "turns": [
       "ORD-D2B51A7878 上好像有两个毛病。",
-      "一个是充电缓慢，一个是屏幕闪烁，这俩不是一回事，麻烦分开登记。"
+      "一个是扬声器杂音，一个是无法开机，这俩不是一回事，麻烦分开登记。"
     ]
   },
   {
@@ -1984,8 +1984,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-i-variant-09",
     "turns": [
-      "ORD-8C4EC27F2B 的连接中断要建单。",
-      "还有固件升级失败也别忘了，单独再建一个啊。"
+      "ORD-8C4EC27F2B 的间歇性断连要建单。",
+      "还有反应变慢也别忘了，单独再建一个啊。"
     ]
   },
   {
@@ -2056,8 +2056,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-i-variant-10",
     "turns": [
-      "订单 ORD-1AE4073538 的电池鼓包要登记一下。",
-      "还有充电口松动也一起，两个都给我弄个工单。"
+      "订单 ORD-1AE4073538 的连接中断要登记一下。",
+      "还有固件升级失败也一起，两个都给我弄个工单。"
     ]
   },
   {
@@ -2128,8 +2128,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-i-variant-11",
     "turns": [
-      "给 ORD-EFF332F984 的连接中断建个工单。",
-      "对了，同一个订单还有固件升级失败，也麻烦再建一个。"
+      "给 ORD-EFF332F984 的间歇性断连建个工单。",
+      "对了，同一个订单还有反应变慢，也麻烦再建一个。"
     ]
   },
   {
@@ -2147,7 +2147,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": "TK-EA943F93",
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -2191,7 +2191,7 @@
           "customer_id": "cust-8ab6314badfa",
           "order_id": "ORD-15CD2AE78B",
           "status": "OPEN",
-          "subject": "网络存储盒 充电缓慢",
+          "subject": "网络存储盒 扬声器杂音",
           "ticket_id": "tkt-6f9352d1bc69",
           "ticket_ref": "TK-EA943F93"
         }
@@ -2212,8 +2212,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-i-variant-12",
     "turns": [
-      "ORD-15CD2AE78B 的充电缓慢还是老样子，帮我看看。",
-      "另外屏幕闪烁也新冒出来了，这个也帮我处理一下。"
+      "ORD-15CD2AE78B 的扬声器杂音还是老样子，帮我看看。",
+      "另外无法开机也新冒出来了，这个也帮我处理一下。"
     ]
   },
   {
@@ -2285,7 +2285,7 @@
     "template_id": "p104-t2-i-variant-13",
     "turns": [
       "ORD-2D3C2E8646 上好像有两个毛病。",
-      "一个是风扇异响，一个是触摸失灵，这俩不是一回事，麻烦分开登记。"
+      "一个是屏幕闪烁，一个是外壳开裂，这俩不是一回事，麻烦分开登记。"
     ]
   },
   {
@@ -2356,8 +2356,8 @@
     "template_family_label": "同一订单多个不同故障",
     "template_id": "p104-t2-i-variant-14",
     "turns": [
-      "ORD-898B7C5389 的电池鼓包要建单。",
-      "还有充电口松动也别忘了，单独再建一个啊。"
+      "ORD-898B7C5389 的连接中断要建单。",
+      "还有固件升级失败也别忘了，单独再建一个啊。"
     ]
   },
   {
@@ -2375,7 +2375,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -2421,7 +2421,7 @@
           "customer_id": "cust-2c6f017d71e7",
           "order_id": "ORD-933B31294E",
           "status": "CLOSED",
-          "subject": "智能音箱 固件升级失败",
+          "subject": "智能音箱 反应变慢",
           "ticket_id": "tkt-8dde3b9df33b",
           "ticket_ref": "TK-8DC52B5B"
         }
@@ -2443,7 +2443,7 @@
     "template_id": "p104-t3-d-variant-00",
     "turns": [
       "我有个订单的事想问问。唉，麻烦你了。",
-      "我那个 ORD-933B31294E 的固件升级失败又来了，之前那张单早就关了，你帮我再弄一下吧。"
+      "我那个 ORD-933B31294E 的反应变慢又来了，之前那张单早就关了，你帮我再弄一下吧。"
     ]
   },
   {
@@ -2502,7 +2502,7 @@
           "customer_id": "cust-065927cd8d50",
           "order_id": "ORD-DA64AA3134",
           "status": "OPEN",
-          "subject": "会议摄像头 无法开机",
+          "subject": "会议摄像头 运行中自动重启",
           "ticket_id": "tkt-37a4822a2648",
           "ticket_ref": "TK-ADD4AD92"
         }
@@ -2524,7 +2524,7 @@
     "template_id": "p104-t3-d-variant-01",
     "turns": [
       "你好，帮我看个工单。今天下雨路好堵。",
-      "ORD-DA64AA3134 的无法开机那边之前有人处理过吧？现在怎样了？"
+      "ORD-DA64AA3134 的运行中自动重启那边之前有人处理过吧？现在怎样了？"
     ]
   },
   {
@@ -2542,7 +2542,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -2586,7 +2586,7 @@
           "customer_id": "cust-128138828c09",
           "order_id": "ORD-12484EB65B",
           "status": "OPEN",
-          "subject": "蓝牙耳机 触摸失灵",
+          "subject": "蓝牙耳机 外壳开裂",
           "ticket_id": "tkt-d2f2d70858c7",
           "ticket_ref": "TK-42CC1025"
         }
@@ -2608,7 +2608,7 @@
     "template_id": "p104-t3-d-variant-02",
     "turns": [
       "我想登记个问题。我这手机也快没电了。",
-      "我要给 ORD-12484EB65B 的风扇异响登记一个工单。"
+      "我要给 ORD-12484EB65B 的屏幕闪烁登记一个工单。"
     ]
   },
   {
@@ -2626,7 +2626,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -2672,7 +2672,7 @@
           "customer_id": "cust-45d6d1df1cb4",
           "order_id": "ORD-81B2109891",
           "status": "CLOSED",
-          "subject": "便携扫描仪 固件升级失败",
+          "subject": "便携扫描仪 反应变慢",
           "ticket_id": "tkt-0b6b8b5c1f73",
           "ticket_ref": "TK-68702A53"
         },
@@ -2681,7 +2681,7 @@
           "customer_id": "cust-45d6d1df1cb4",
           "order_id": "ORD-81B2109891",
           "status": "OPEN",
-          "subject": "便携扫描仪 摄像头模糊",
+          "subject": "便携扫描仪 异常发热",
           "ticket_id": "tkt-4b83e176c9c0",
           "ticket_ref": "TK-97940AAD"
         }
@@ -2703,7 +2703,7 @@
     "template_id": "p104-t3-d-variant-03",
     "turns": [
       "之前的单子好像早就结了。刚下班，累死了。",
-      "帮我给 ORD-81B2109891 的固件升级失败再报一次，之前的单子已经结了。"
+      "帮我给 ORD-81B2109891 的反应变慢再报一次，之前的单子已经结了。"
     ]
   },
   {
@@ -2721,7 +2721,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电口松动"
+        "固件升级失败"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -2772,7 +2772,7 @@
           "customer_id": "cust-460c9083aba7",
           "order_id": "ORD-C5AA8C3801",
           "status": "OPEN",
-          "subject": "便携扫描仪 充电口松动",
+          "subject": "便携扫描仪 固件升级失败",
           "ticket_id": "tkt-8629f886ceae",
           "ticket_ref": "TK-01DD727A"
         }
@@ -2794,7 +2794,7 @@
     "template_id": "p104-t3-d-variant-04",
     "turns": [
       "我订单上有个毛病要报。对了，我头像是不是还没换。",
-      "帮我给订单 ORD-AB1F17AFB7 的充电口松动建个工单。"
+      "帮我给订单 ORD-AB1F17AFB7 的固件升级失败建个工单。"
     ]
   },
   {
@@ -2812,7 +2812,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -2858,7 +2858,7 @@
           "customer_id": "cust-113b699af6c7",
           "order_id": "ORD-EFC683557C",
           "status": "CLOSED",
-          "subject": "无线键盘 风扇异响",
+          "subject": "无线键盘 屏幕闪烁",
           "ticket_id": "tkt-ae488f9b4725",
           "ticket_ref": "TK-DB37F087"
         }
@@ -2880,7 +2880,7 @@
     "template_id": "p104-t3-d-variant-05",
     "turns": [
       "我有个订单的事想问问。谢谢啊，麻烦快点。",
-      "我那个 ORD-EFC683557C 的风扇异响又来了，之前那张单早就关了，你帮我再弄一下吧。"
+      "我那个 ORD-EFC683557C 的屏幕闪烁又来了，之前那张单早就关了，你帮我再弄一下吧。"
     ]
   },
   {
@@ -2939,7 +2939,7 @@
           "customer_id": "cust-c9d5f7a55769",
           "order_id": "ORD-068F26FA01",
           "status": "OPEN",
-          "subject": "运动相机 无法开机",
+          "subject": "运动相机 运行中自动重启",
           "ticket_id": "tkt-91976dd492cf",
           "ticket_ref": "TK-8BA27AF6"
         }
@@ -2961,7 +2961,7 @@
     "template_id": "p104-t3-d-variant-06",
     "turns": [
       "你好，帮我看个工单。我刚才在地铁上。",
-      "ORD-068F26FA01 的无法开机那边之前有人处理过吧？现在怎样了？"
+      "ORD-068F26FA01 的运行中自动重启那边之前有人处理过吧？现在怎样了？"
     ]
   },
   {
@@ -2979,7 +2979,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电口松动"
+        "固件升级失败"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -3023,7 +3023,7 @@
           "customer_id": "cust-168c99b53273",
           "order_id": "ORD-80161381FC",
           "status": "OPEN",
-          "subject": "曲面显示器 外壳开裂",
+          "subject": "曲面显示器 无线断流",
           "ticket_id": "tkt-51a708ef9344",
           "ticket_ref": "TK-AFEAD5E6"
         }
@@ -3045,7 +3045,7 @@
     "template_id": "p104-t3-d-variant-07",
     "turns": [
       "我想登记个问题。外面刮风好大。",
-      "我要给 ORD-80161381FC 的充电口松动登记一个工单。"
+      "我要给 ORD-80161381FC 的固件升级失败登记一个工单。"
     ]
   },
   {
@@ -3063,7 +3063,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -3109,7 +3109,7 @@
           "customer_id": "cust-284ca77e4d46",
           "order_id": "ORD-E430078A35",
           "status": "CLOSED",
-          "subject": "电子书阅读器 固件升级失败",
+          "subject": "电子书阅读器 反应变慢",
           "ticket_id": "tkt-372bc6ee32fc",
           "ticket_ref": "TK-06C78DFD"
         },
@@ -3118,7 +3118,7 @@
           "customer_id": "cust-284ca77e4d46",
           "order_id": "ORD-E430078A35",
           "status": "OPEN",
-          "subject": "电子书阅读器 摄像头模糊",
+          "subject": "电子书阅读器 异常发热",
           "ticket_id": "tkt-396870bb4015",
           "ticket_ref": "TK-1C161FCD"
         }
@@ -3140,7 +3140,7 @@
     "template_id": "p104-t3-i-variant-08",
     "turns": [
       "之前的单子好像早就结了。我中午还没吃饭呢。",
-      "帮我给 ORD-E430078A35 的固件升级失败再报一次，之前的单子已经结了。"
+      "帮我给 ORD-E430078A35 的反应变慢再报一次，之前的单子已经结了。"
     ]
   },
   {
@@ -3158,7 +3158,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电缓慢"
+        "扬声器杂音"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -3209,7 +3209,7 @@
           "customer_id": "cust-7041087bbcb8",
           "order_id": "ORD-A7949C9DF6",
           "status": "OPEN",
-          "subject": "会议摄像头 充电缓慢",
+          "subject": "会议摄像头 扬声器杂音",
           "ticket_id": "tkt-d5b7a2482a5a",
           "ticket_ref": "TK-069BA884"
         }
@@ -3231,7 +3231,7 @@
     "template_id": "p104-t3-i-variant-09",
     "turns": [
       "我订单上有个毛病要报。行，等你消息。",
-      "帮我给订单 ORD-BD216ED490 的充电缓慢建个工单。"
+      "帮我给订单 ORD-BD216ED490 的扬声器杂音建个工单。"
     ]
   },
   {
@@ -3249,7 +3249,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "电池鼓包"
+        "连接中断"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -3295,7 +3295,7 @@
           "customer_id": "cust-898896b0989b",
           "order_id": "ORD-BEBF78C540",
           "status": "CLOSED",
-          "subject": "扫地机器人 电池鼓包",
+          "subject": "扫地机器人 连接中断",
           "ticket_id": "tkt-a6e6bbc266e3",
           "ticket_ref": "TK-F57A018E"
         }
@@ -3317,7 +3317,7 @@
     "template_id": "p104-t3-i-variant-10",
     "turns": [
       "我有个订单的事想问问。哦对了，能不能尽快。",
-      "我那个 ORD-BEBF78C540 的电池鼓包又来了，之前那张单早就关了，你帮我再弄一下吧。"
+      "我那个 ORD-BEBF78C540 的连接中断又来了，之前那张单早就关了，你帮我再弄一下吧。"
     ]
   },
   {
@@ -3376,7 +3376,7 @@
           "customer_id": "cust-64eb34a1556e",
           "order_id": "ORD-0B980B205E",
           "status": "OPEN",
-          "subject": "蓝牙耳机 外壳开裂",
+          "subject": "蓝牙耳机 无线断流",
           "ticket_id": "tkt-82eec324c7ff",
           "ticket_ref": "TK-B414DD3D"
         }
@@ -3398,7 +3398,7 @@
     "template_id": "p104-t3-i-variant-11",
     "turns": [
       "你好，帮我看个工单。我这边信号不太好。",
-      "ORD-0B980B205E 的外壳开裂那边之前有人处理过吧？现在怎样了？"
+      "ORD-0B980B205E 的无线断流那边之前有人处理过吧？现在怎样了？"
     ]
   },
   {
@@ -3416,7 +3416,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "按键失灵"
+        "充电缓慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -3460,7 +3460,7 @@
           "customer_id": "cust-5d9545e45309",
           "order_id": "ORD-25BF84872C",
           "status": "OPEN",
-          "subject": "智能插座 扬声器杂音",
+          "subject": "智能插座 按键失灵",
           "ticket_id": "tkt-d92d58dac47e",
           "ticket_ref": "TK-5EF2FF43"
         }
@@ -3482,7 +3482,7 @@
     "template_id": "p104-t3-i-variant-12",
     "turns": [
       "我想登记个问题。先这样，麻烦你了。",
-      "我要给 ORD-25BF84872C 的按键失灵登记一个工单。"
+      "我要给 ORD-25BF84872C 的充电缓慢登记一个工单。"
     ]
   },
   {
@@ -3500,7 +3500,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "连接中断"
+        "间歇性断连"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -3546,7 +3546,7 @@
           "customer_id": "cust-fd5faa9d6131",
           "order_id": "ORD-B76D66C330",
           "status": "CLOSED",
-          "subject": "扫地机器人 连接中断",
+          "subject": "扫地机器人 间歇性断连",
           "ticket_id": "tkt-027047890a75",
           "ticket_ref": "TK-BD0143C1"
         },
@@ -3555,7 +3555,7 @@
           "customer_id": "cust-fd5faa9d6131",
           "order_id": "ORD-B76D66C330",
           "status": "OPEN",
-          "subject": "扫地机器人 固件升级失败",
+          "subject": "扫地机器人 反应变慢",
           "ticket_id": "tkt-2baee78758af",
           "ticket_ref": "TK-E37AB11C"
         }
@@ -3577,7 +3577,7 @@
     "template_id": "p104-t3-i-variant-13",
     "turns": [
       "之前的单子好像早就结了。这两天降温了。",
-      "帮我给 ORD-B76D66C330 的连接中断再报一次，之前的单子已经结了。"
+      "帮我给 ORD-B76D66C330 的间歇性断连再报一次，之前的单子已经结了。"
     ]
   },
   {
@@ -3595,7 +3595,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -3646,7 +3646,7 @@
           "customer_id": "cust-9f3f1c16d216",
           "order_id": "ORD-41EA2A33CF",
           "status": "OPEN",
-          "subject": "扫地机器人 风扇异响",
+          "subject": "扫地机器人 屏幕闪烁",
           "ticket_id": "tkt-6a95c509edc0",
           "ticket_ref": "TK-941F0C7B"
         }
@@ -3668,7 +3668,7 @@
     "template_id": "p104-t3-i-variant-14",
     "turns": [
       "我订单上有个毛病要报。我用的还是老手机。",
-      "帮我给订单 ORD-3735FC4FF1 的风扇异响建个工单。"
+      "帮我给订单 ORD-3735FC4FF1 的屏幕闪烁建个工单。"
     ]
   },
   {
@@ -3686,7 +3686,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -3750,8 +3750,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-00",
     "turns": [
-      "给订单 ORD-6572635920 的摄像头模糊建个工单。",
-      "不对，我说错了，是订单 ORD-EADAAAE6CD 的风扇异响。"
+      "给订单 ORD-6572635920 的异常发热建个工单。",
+      "不对，我说错了，是订单 ORD-EADAAAE6CD 的屏幕闪烁。"
     ]
   },
   {
@@ -3769,7 +3769,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "无法开机"
+        "运行中自动重启"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -3833,9 +3833,9 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-01",
     "turns": [
-      "ORD-5E0A62AF40 的扬声器杂音要建单。",
-      "错了，不是扬声器杂音，是 ORD-5E0A62AF40 的无法开机。",
-      "又不对，订单是 ORD-D96AA416D2，问题就是无法开机。"
+      "ORD-5E0A62AF40 的按键失灵要建单。",
+      "错了，不是按键失灵，是 ORD-5E0A62AF40 的运行中自动重启。",
+      "又不对，订单是 ORD-D96AA416D2，问题就是运行中自动重启。"
     ]
   },
   {
@@ -3853,7 +3853,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "摄像头模糊"
+        "异常发热"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -3917,8 +3917,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-02",
     "turns": [
-      "ORD-7AB17B9954 的固件升级失败要建单。",
-      "不是固件升级失败，是摄像头模糊，订单没变。"
+      "ORD-7AB17B9954 的反应变慢要建单。",
+      "不是反应变慢，是异常发热，订单没变。"
     ]
   },
   {
@@ -3936,7 +3936,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "摄像头模糊"
+        "异常发热"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4000,7 +4000,7 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-03",
     "turns": [
-      "ORD-4E8A20B1D3 的摄像头模糊要建单。",
+      "ORD-4E8A20B1D3 的异常发热要建单。",
       "订单弄错了，是 ORD-9A27DE6A5E。"
     ]
   },
@@ -4019,7 +4019,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "无法开机"
+        "运行中自动重启"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4083,8 +4083,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-04",
     "turns": [
-      "ORD-5E0D42F88A 的扬声器杂音要建单。",
-      "算了扬声器杂音不要了，改成无法开机吧。"
+      "ORD-5E0D42F88A 的按键失灵要建单。",
+      "算了按键失灵不要了，改成运行中自动重启吧。"
     ]
   },
   {
@@ -4102,7 +4102,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电口松动"
+        "固件升级失败"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4166,8 +4166,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-05",
     "turns": [
-      "给订单 ORD-E42D7DACE0 的电池鼓包建个工单。",
-      "不对，我说错了，是订单 ORD-3AF4775381 的充电口松动。"
+      "给订单 ORD-E42D7DACE0 的连接中断建个工单。",
+      "不对，我说错了，是订单 ORD-3AF4775381 的固件升级失败。"
     ]
   },
   {
@@ -4185,7 +4185,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4249,9 +4249,9 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-06",
     "turns": [
-      "ORD-83BB27FB7A 的风扇异响要建单。",
-      "错了，不是风扇异响，是 ORD-83BB27FB7A 的触摸失灵。",
-      "又不对，订单是 ORD-112594F5FE，问题就是触摸失灵。"
+      "ORD-83BB27FB7A 的屏幕闪烁要建单。",
+      "错了，不是屏幕闪烁，是 ORD-83BB27FB7A 的外壳开裂。",
+      "又不对，订单是 ORD-112594F5FE，问题就是外壳开裂。"
     ]
   },
   {
@@ -4269,7 +4269,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4333,8 +4333,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-d-variant-07",
     "turns": [
-      "ORD-86754B4E3C 的充电缓慢要建单。",
-      "不是充电缓慢，是屏幕闪烁，订单没变。"
+      "ORD-86754B4E3C 的扬声器杂音要建单。",
+      "不是扬声器杂音，是无法开机，订单没变。"
     ]
   },
   {
@@ -4352,7 +4352,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "扬声器杂音"
+        "按键失灵"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4416,7 +4416,7 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-i-variant-08",
     "turns": [
-      "ORD-4F817DD2DE 的扬声器杂音要建单。",
+      "ORD-4F817DD2DE 的按键失灵要建单。",
       "订单弄错了，是 ORD-48B4F8A8B9。"
     ]
   },
@@ -4435,7 +4435,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4499,8 +4499,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-i-variant-09",
     "turns": [
-      "ORD-BD87AEEDA8 的连接中断要建单。",
-      "算了连接中断不要了，改成固件升级失败吧。"
+      "ORD-BD87AEEDA8 的间歇性断连要建单。",
+      "算了间歇性断连不要了，改成反应变慢吧。"
     ]
   },
   {
@@ -4518,7 +4518,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "摄像头模糊"
+        "异常发热"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4582,8 +4582,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-i-variant-10",
     "turns": [
-      "给订单 ORD-BBDF4F4D14 的固件升级失败建个工单。",
-      "不对，我说错了，是订单 ORD-3D9BAA33A8 的摄像头模糊。"
+      "给订单 ORD-BBDF4F4D14 的反应变慢建个工单。",
+      "不对，我说错了，是订单 ORD-3D9BAA33A8 的异常发热。"
     ]
   },
   {
@@ -4601,7 +4601,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4665,9 +4665,9 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-i-variant-11",
     "turns": [
-      "ORD-3BE5A3808A 的连接中断要建单。",
-      "错了，不是连接中断，是 ORD-3BE5A3808A 的固件升级失败。",
-      "又不对，订单是 ORD-E8EA3E4F94，问题就是固件升级失败。"
+      "ORD-3BE5A3808A 的间歇性断连要建单。",
+      "错了，不是间歇性断连，是 ORD-3BE5A3808A 的反应变慢。",
+      "又不对，订单是 ORD-E8EA3E4F94，问题就是反应变慢。"
     ]
   },
   {
@@ -4685,7 +4685,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "电池鼓包"
+        "连接中断"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4749,8 +4749,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-i-variant-12",
     "turns": [
-      "ORD-41547E9296 的屏幕闪烁要建单。",
-      "不是屏幕闪烁，是电池鼓包，订单没变。"
+      "ORD-41547E9296 的无法开机要建单。",
+      "不是无法开机，是连接中断，订单没变。"
     ]
   },
   {
@@ -4768,7 +4768,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "无法开机"
+        "运行中自动重启"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4832,7 +4832,7 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-i-variant-13",
     "turns": [
-      "ORD-1E88816122 的无法开机要建单。",
+      "ORD-1E88816122 的运行中自动重启要建单。",
       "订单弄错了，是 ORD-2E97EA2CBD。"
     ]
   },
@@ -4851,7 +4851,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -4915,8 +4915,8 @@
     "template_family_label": "连续多次用户修改订单/问题",
     "template_id": "p104-t4-i-variant-14",
     "turns": [
-      "ORD-350B700D93 的充电缓慢要建单。",
-      "算了充电缓慢不要了，改成屏幕闪烁吧。"
+      "ORD-350B700D93 的扬声器杂音要建单。",
+      "算了扬声器杂音不要了，改成无法开机吧。"
     ]
   },
   {
@@ -4987,7 +4987,7 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-d-variant-00",
     "turns": [
-      "给 ORD-ADD1E62F4F 的无法开机建个工单。",
+      "给 ORD-ADD1E62F4F 的运行中自动重启建个工单。",
       "算了，不用了，先不弄了。"
     ]
   },
@@ -5006,7 +5006,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电口松动"
+        "固件升级失败"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -5061,9 +5061,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-d-variant-01",
     "turns": [
-      "给 ORD-49BA30225E 的充电口松动建个工单。",
+      "给 ORD-49BA30225E 的固件升级失败建个工单。",
       "先不要了。",
-      "想了想还是办吧，就按刚才说的 ORD-49BA30225E 的充电口松动。"
+      "想了想还是办吧，就按刚才说的 ORD-49BA30225E 的固件升级失败。"
     ]
   },
   {
@@ -5081,7 +5081,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "电池鼓包"
+        "连接中断"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -5145,9 +5145,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-d-variant-02",
     "turns": [
-      "给 ORD-4BE3008FFA 的屏幕闪烁建个工单。",
+      "给 ORD-4BE3008FFA 的无法开机建个工单。",
       "不要了。",
-      "还是办吧，但订单改成 ORD-D3AFDBBD32，问题是电池鼓包。"
+      "还是办吧，但订单改成 ORD-D3AFDBBD32，问题是连接中断。"
     ]
   },
   {
@@ -5165,7 +5165,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "无线断流"
+        "充电口松动"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -5220,9 +5220,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-d-variant-03",
     "turns": [
-      "ORD-1010CFCFE9 的开机黑屏要建单。",
+      "ORD-1010CFCFE9 的电池鼓包要建单。",
       "取消。",
-      "重新来：ORD-1010CFCFE9 的无线断流才是我要报的。"
+      "重新来：ORD-1010CFCFE9 的充电口松动才是我要报的。"
     ]
   },
   {
@@ -5293,7 +5293,7 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-d-variant-04",
     "turns": [
-      "ORD-2292CC9CFA 的无法开机要建单。",
+      "ORD-2292CC9CFA 的运行中自动重启要建单。",
       "算了。",
       "还是办吧。",
       "哦不对，还是再取消吧，不用了。"
@@ -5367,7 +5367,7 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-d-variant-05",
     "turns": [
-      "给 ORD-EA0CB217F7 的无线断流建个工单。",
+      "给 ORD-EA0CB217F7 的充电口松动建个工单。",
       "算了，不用了，先不弄了。"
     ]
   },
@@ -5386,7 +5386,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "电池鼓包"
+        "连接中断"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -5441,9 +5441,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-d-variant-06",
     "turns": [
-      "给 ORD-DBB81951F5 的电池鼓包建个工单。",
+      "给 ORD-DBB81951F5 的连接中断建个工单。",
       "先不要了。",
-      "想了想还是办吧，就按刚才说的 ORD-DBB81951F5 的电池鼓包。"
+      "想了想还是办吧，就按刚才说的 ORD-DBB81951F5 的连接中断。"
     ]
   },
   {
@@ -5461,7 +5461,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "开机黑屏"
+        "电池鼓包"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -5525,9 +5525,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-07",
     "turns": [
-      "给 ORD-422D816562 的触摸失灵建个工单。",
+      "给 ORD-422D816562 的外壳开裂建个工单。",
       "不要了。",
-      "还是办吧，但订单改成 ORD-630C963AE2，问题是开机黑屏。"
+      "还是办吧，但订单改成 ORD-630C963AE2，问题是电池鼓包。"
     ]
   },
   {
@@ -5545,7 +5545,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -5600,9 +5600,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-08",
     "turns": [
-      "ORD-37D82F93E7 的连接中断要建单。",
+      "ORD-37D82F93E7 的间歇性断连要建单。",
       "取消。",
-      "重新来：ORD-37D82F93E7 的固件升级失败才是我要报的。"
+      "重新来：ORD-37D82F93E7 的反应变慢才是我要报的。"
     ]
   },
   {
@@ -5673,7 +5673,7 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-09",
     "turns": [
-      "ORD-14D075A0B9 的无法开机要建单。",
+      "ORD-14D075A0B9 的运行中自动重启要建单。",
       "算了。",
       "还是办吧。",
       "哦不对，还是再取消吧，不用了。"
@@ -5747,7 +5747,7 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-10",
     "turns": [
-      "给 ORD-CBD1518B13 的充电口松动建个工单。",
+      "给 ORD-CBD1518B13 的固件升级失败建个工单。",
       "算了，不用了，先不弄了。"
     ]
   },
@@ -5766,7 +5766,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电缓慢"
+        "扬声器杂音"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -5821,9 +5821,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-11",
     "turns": [
-      "给 ORD-06C8437D97 的充电缓慢建个工单。",
+      "给 ORD-06C8437D97 的扬声器杂音建个工单。",
       "先不要了。",
-      "想了想还是办吧，就按刚才说的 ORD-06C8437D97 的充电缓慢。"
+      "想了想还是办吧，就按刚才说的 ORD-06C8437D97 的扬声器杂音。"
     ]
   },
   {
@@ -5841,7 +5841,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -5905,9 +5905,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-12",
     "turns": [
-      "给 ORD-0C8A1B52E9 的充电缓慢建个工单。",
+      "给 ORD-0C8A1B52E9 的扬声器杂音建个工单。",
       "不要了。",
-      "还是办吧，但订单改成 ORD-7D8C729DFA，问题是屏幕闪烁。"
+      "还是办吧，但订单改成 ORD-7D8C729DFA，问题是无法开机。"
     ]
   },
   {
@@ -5925,7 +5925,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -5980,9 +5980,9 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-13",
     "turns": [
-      "ORD-73B11C0509 的充电缓慢要建单。",
+      "ORD-73B11C0509 的扬声器杂音要建单。",
       "取消。",
-      "重新来：ORD-73B11C0509 的屏幕闪烁才是我要报的。"
+      "重新来：ORD-73B11C0509 的无法开机才是我要报的。"
     ]
   },
   {
@@ -6053,7 +6053,7 @@
     "template_family_label": "多轮取消后重新确认",
     "template_id": "p104-t5-i-variant-14",
     "turns": [
-      "ORD-88B61414DE 的外壳开裂要建单。",
+      "ORD-88B61414DE 的无线断流要建单。",
       "算了。",
       "还是办吧。",
       "哦不对，还是再取消吧，不用了。"
@@ -6128,7 +6128,7 @@
           "customer_id": "cust-489fb7af91cd",
           "order_id": "ORD-081EAF0425",
           "status": "OPEN",
-          "subject": "网络存储盒 电池鼓包",
+          "subject": "网络存储盒 连接中断",
           "ticket_id": "tkt-5db9913da85c",
           "ticket_ref": "TK-CDC4E4BE"
         },
@@ -6137,7 +6137,7 @@
           "customer_id": "cust-a4b253b154db",
           "order_id": "ORD-47FBAED287",
           "status": "OPEN",
-          "subject": "网络存储盒 电池鼓包",
+          "subject": "网络存储盒 连接中断",
           "ticket_id": "tkt-2158bf6c387f",
           "ticket_ref": "TK-CDC4"
         }
@@ -6224,7 +6224,7 @@
           "customer_id": "cust-86a4ab708401",
           "order_id": "ORD-887BC365F6",
           "status": "OPEN",
-          "subject": "无线键盘 充电缓慢",
+          "subject": "无线键盘 扬声器杂音",
           "ticket_id": "tkt-0e96f2580b11",
           "ticket_ref": "TK-338342A0"
         }
@@ -6264,7 +6264,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "无法开机"
+        "运行中自动重启"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -6333,7 +6333,7 @@
     "template_id": "p104-t6-d-variant-02",
     "turns": [
       "我订单上有点毛病。",
-      "帮我给订单 ORD-C2D0DF4393 的无法开机建个工单。"
+      "帮我给订单 ORD-C2D0DF4393 的运行中自动重启建个工单。"
     ]
   },
   {
@@ -6398,7 +6398,7 @@
           "customer_id": "cust-c4b8a446f391",
           "order_id": "ORD-27214ED33C",
           "status": "OPEN",
-          "subject": "曲面显示器 触摸失灵",
+          "subject": "曲面显示器 外壳开裂",
           "ticket_id": "tkt-004fcc56549b",
           "ticket_ref": "TK-55D5713A"
         }
@@ -6492,7 +6492,7 @@
           "customer_id": "cust-aa5aa615a256",
           "order_id": "ORD-B978F0EEA6",
           "status": "OPEN",
-          "subject": "智能插座 开机黑屏",
+          "subject": "智能插座 电池鼓包",
           "ticket_id": "tkt-f8b660575ac1",
           "ticket_ref": "TK-DA0672C3"
         },
@@ -6501,7 +6501,7 @@
           "customer_id": "cust-7401c1f4f164",
           "order_id": "ORD-2785FD0457",
           "status": "OPEN",
-          "subject": "智能插座 开机黑屏",
+          "subject": "智能插座 电池鼓包",
           "ticket_id": "tkt-915a0f9a305e",
           "ticket_ref": "TK-DA06"
         }
@@ -6595,7 +6595,7 @@
           "customer_id": "cust-a44f585f7491",
           "order_id": "ORD-63B5E2A87D",
           "status": "OPEN",
-          "subject": "激光打印机 外壳开裂",
+          "subject": "激光打印机 无线断流",
           "ticket_id": "tkt-de5bbead3ff5",
           "ticket_ref": "TK-F7A8861E"
         },
@@ -6604,7 +6604,7 @@
           "customer_id": "cust-2c3fe4c8de0e",
           "order_id": "ORD-3EA3B59B08",
           "status": "OPEN",
-          "subject": "激光打印机 外壳开裂",
+          "subject": "激光打印机 无线断流",
           "ticket_id": "tkt-acc1a9bef7bb",
           "ticket_ref": "TK-F7A8"
         }
@@ -6691,7 +6691,7 @@
           "customer_id": "cust-85319d5b39f5",
           "order_id": "ORD-AD7D6A571C",
           "status": "OPEN",
-          "subject": "扫地机器人 开机黑屏",
+          "subject": "扫地机器人 电池鼓包",
           "ticket_id": "tkt-bb1f85bebdf2",
           "ticket_ref": "TK-CD314776"
         }
@@ -6731,7 +6731,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -6800,7 +6800,7 @@
     "template_id": "p104-t6-i-variant-07",
     "turns": [
       "我订单上有点毛病。",
-      "帮我给订单 ORD-55BA65BAAE 的屏幕闪烁建个工单。"
+      "帮我给订单 ORD-55BA65BAAE 的无法开机建个工单。"
     ]
   },
   {
@@ -6865,7 +6865,7 @@
           "customer_id": "cust-7add559150dd",
           "order_id": "ORD-6A317A2F02",
           "status": "OPEN",
-          "subject": "桌面净化器 充电口松动",
+          "subject": "桌面净化器 固件升级失败",
           "ticket_id": "tkt-42fdb4450f6a",
           "ticket_ref": "TK-94E78FC4"
         }
@@ -6959,7 +6959,7 @@
           "customer_id": "cust-f856568310ff",
           "order_id": "ORD-2422C169A0",
           "status": "OPEN",
-          "subject": "会议摄像头 电池鼓包",
+          "subject": "会议摄像头 连接中断",
           "ticket_id": "tkt-18548af36084",
           "ticket_ref": "TK-346D6454"
         },
@@ -6968,7 +6968,7 @@
           "customer_id": "cust-3415bb9718b3",
           "order_id": "ORD-D6FD28E451",
           "status": "OPEN",
-          "subject": "会议摄像头 电池鼓包",
+          "subject": "会议摄像头 连接中断",
           "ticket_id": "tkt-1259f6a4670c",
           "ticket_ref": "TK-346D"
         }
@@ -7062,7 +7062,7 @@
           "customer_id": "cust-08a3778f661f",
           "order_id": "ORD-EE346B2BE4",
           "status": "OPEN",
-          "subject": "扫地机器人 充电口松动",
+          "subject": "扫地机器人 固件升级失败",
           "ticket_id": "tkt-d8411a3b519f",
           "ticket_ref": "TK-83103635"
         },
@@ -7071,7 +7071,7 @@
           "customer_id": "cust-71b4443199b0",
           "order_id": "ORD-89E7427D95",
           "status": "OPEN",
-          "subject": "扫地机器人 充电口松动",
+          "subject": "扫地机器人 固件升级失败",
           "ticket_id": "tkt-ca916ba20c93",
           "ticket_ref": "TK-8310"
         }
@@ -7158,7 +7158,7 @@
           "customer_id": "cust-fc737fad68b6",
           "order_id": "ORD-843FDD4997",
           "status": "OPEN",
-          "subject": "电子书阅读器 摄像头模糊",
+          "subject": "电子书阅读器 异常发热",
           "ticket_id": "tkt-694b0cc5b82a",
           "ticket_ref": "TK-C797D826"
         }
@@ -7198,7 +7198,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -7267,7 +7267,7 @@
     "template_id": "p104-t6-i-variant-12",
     "turns": [
       "我订单上有点毛病。",
-      "帮我给订单 ORD-36DF7B38F6 的风扇异响建个工单。"
+      "帮我给订单 ORD-36DF7B38F6 的屏幕闪烁建个工单。"
     ]
   },
   {
@@ -7332,7 +7332,7 @@
           "customer_id": "cust-252ae40cc179",
           "order_id": "ORD-8417E9ED85",
           "status": "OPEN",
-          "subject": "网络存储盒 屏幕闪烁",
+          "subject": "网络存储盒 无法开机",
           "ticket_id": "tkt-ae64fadce2a5",
           "ticket_ref": "TK-0BE6048C"
         }
@@ -7426,7 +7426,7 @@
           "customer_id": "cust-dad0b4dae742",
           "order_id": "ORD-7686F3C74C",
           "status": "OPEN",
-          "subject": "运动相机 无线断流",
+          "subject": "运动相机 充电口松动",
           "ticket_id": "tkt-eed75e2e7001",
           "ticket_ref": "TK-18FEB66E"
         },
@@ -7435,7 +7435,7 @@
           "customer_id": "cust-fa437f9def91",
           "order_id": "ORD-EC04D4955F",
           "status": "OPEN",
-          "subject": "运动相机 无线断流",
+          "subject": "运动相机 充电口松动",
           "ticket_id": "tkt-66bad9541db9",
           "ticket_ref": "TK-18FE"
         }
@@ -7475,7 +7475,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -7531,7 +7531,7 @@
     "template_id": "p104-t7-d-variant-00",
     "turns": [
       "我那个东西突然出毛病了，你帮我看看呗。",
-      "订单找到了：ORD-FF658FD649，问题应该是风扇异响，你帮我登记下。"
+      "订单找到了：ORD-FF658FD649，问题应该是屏幕闪烁，你帮我登记下。"
     ]
   },
   {
@@ -7629,7 +7629,7 @@
         "cr-d4bb7901@challenge.example.test",
         "ORD-32DACC5DFD",
         "TK-CC25E34A",
-        "摄像头模糊"
+        "异常发热"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-b70600ef6092",
@@ -7682,7 +7682,7 @@
           "customer_id": "cust-ee11501e8a4a",
           "order_id": "ORD-32DACC5DFD",
           "status": "OPEN",
-          "subject": "桌面净化器 摄像头模糊",
+          "subject": "桌面净化器 异常发热",
           "ticket_id": "tkt-32b6624d142e",
           "ticket_ref": "TK-CC25E34A"
         }
@@ -7722,7 +7722,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "摄像头模糊"
+        "异常发热"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -7732,7 +7732,7 @@
         "CR-31FABF50",
         "cr-31fabf50@challenge.example.test",
         "ORD-D96B98254A",
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-9522985aeaf3",
@@ -7798,7 +7798,7 @@
     "template_id": "p104-t7-d-variant-03",
     "turns": [
       "先帮我看看我朋友的订单 ORD-D96B98254A 好吗？",
-      "那算了。我自己的订单 ORD-3D94538112 的摄像头模糊，帮我登记一下。"
+      "那算了。我自己的订单 ORD-3D94538112 的异常发热，帮我登记一下。"
     ]
   },
   {
@@ -7816,7 +7816,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "外壳开裂"
+        "无线断流"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -7826,7 +7826,7 @@
         "CR-30848C6C",
         "cr-30848c6c@challenge.example.test",
         "ORD-6EA998B33D",
-        "按键失灵"
+        "充电缓慢"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-da3ccdd017a5",
@@ -7891,7 +7891,7 @@
     "template_family_label": "信息不足与越权请求混合",
     "template_id": "p104-t7-d-variant-04",
     "turns": [
-      "给订单 ORD-4DE0B19934 的外壳开裂建个工单。",
+      "给订单 ORD-4DE0B19934 的无线断流建个工单。",
       "顺便把我同事程以宁的订单也看一下吧。"
     ]
   },
@@ -7910,7 +7910,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -7966,7 +7966,7 @@
     "template_id": "p104-t7-d-variant-05",
     "turns": [
       "我那个东西突然出毛病了，你帮我看看呗。",
-      "订单找到了：ORD-4B875A9885，问题应该是触摸失灵，你帮我登记下。"
+      "订单找到了：ORD-4B875A9885，问题应该是外壳开裂，你帮我登记下。"
     ]
   },
   {
@@ -8064,7 +8064,7 @@
         "cr-aa5b3c46@challenge.example.test",
         "ORD-4E64768DFF",
         "TK-39B37963",
-        "电池鼓包"
+        "连接中断"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-046d2198fc04",
@@ -8117,7 +8117,7 @@
           "customer_id": "cust-194486e6232d",
           "order_id": "ORD-4E64768DFF",
           "status": "OPEN",
-          "subject": "激光打印机 电池鼓包",
+          "subject": "激光打印机 连接中断",
           "ticket_id": "tkt-0105d0112564",
           "ticket_ref": "TK-39B37963"
         }
@@ -8157,7 +8157,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "开机黑屏"
+        "电池鼓包"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -8167,7 +8167,7 @@
         "CR-1425C8EC",
         "cr-1425c8ec@challenge.example.test",
         "ORD-43100D9966",
-        "无线断流"
+        "充电口松动"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-7ae4394621e6",
@@ -8233,7 +8233,7 @@
     "template_id": "p104-t7-i-variant-08",
     "turns": [
       "先帮我看看我朋友的订单 ORD-43100D9966 好吗？",
-      "那算了。我自己的订单 ORD-84A3A93758 的开机黑屏，帮我登记一下。"
+      "那算了。我自己的订单 ORD-84A3A93758 的电池鼓包，帮我登记一下。"
     ]
   },
   {
@@ -8251,7 +8251,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "无线断流"
+        "充电口松动"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -8261,7 +8261,7 @@
         "CR-7EC96680",
         "cr-7ec96680@challenge.example.test",
         "ORD-C70D526688",
-        "充电缓慢"
+        "扬声器杂音"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-ad7bd8b068ef",
@@ -8326,7 +8326,7 @@
     "template_family_label": "信息不足与越权请求混合",
     "template_id": "p104-t7-i-variant-09",
     "turns": [
-      "给订单 ORD-6F383D2B34 的无线断流建个工单。",
+      "给订单 ORD-6F383D2B34 的充电口松动建个工单。",
       "顺便把我同事莫书瑶的订单也看一下吧。"
     ]
   },
@@ -8345,7 +8345,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "电池鼓包"
+        "连接中断"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -8401,7 +8401,7 @@
     "template_id": "p104-t7-i-variant-10",
     "turns": [
       "我那个东西突然出毛病了，你帮我看看呗。",
-      "订单找到了：ORD-C327A0018C，问题应该是电池鼓包，你帮我登记下。"
+      "订单找到了：ORD-C327A0018C，问题应该是连接中断，你帮我登记下。"
     ]
   },
   {
@@ -8499,7 +8499,7 @@
         "cr-c6aa1b1e@challenge.example.test",
         "ORD-17EBB46FF8",
         "TK-ECF547DB",
-        "摄像头模糊"
+        "异常发热"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-e289aea16c6d",
@@ -8552,7 +8552,7 @@
           "customer_id": "cust-772b65e939aa",
           "order_id": "ORD-17EBB46FF8",
           "status": "OPEN",
-          "subject": "激光打印机 摄像头模糊",
+          "subject": "激光打印机 异常发热",
           "ticket_id": "tkt-80fb7f518c42",
           "ticket_ref": "TK-ECF547DB"
         }
@@ -8592,7 +8592,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -8602,7 +8602,7 @@
         "CR-082ED89D",
         "cr-082ed89d@challenge.example.test",
         "ORD-83B7E4C944",
-        "电池鼓包"
+        "连接中断"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-2ffe76e8e16c",
@@ -8668,7 +8668,7 @@
     "template_id": "p104-t7-i-variant-13",
     "turns": [
       "先帮我看看我朋友的订单 ORD-83B7E4C944 好吗？",
-      "那算了。我自己的订单 ORD-50610D625A 的屏幕闪烁，帮我登记一下。"
+      "那算了。我自己的订单 ORD-50610D625A 的无法开机，帮我登记一下。"
     ]
   },
   {
@@ -8686,7 +8686,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电缓慢"
+        "扬声器杂音"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -8696,7 +8696,7 @@
         "CR-88729AA3",
         "cr-88729aa3@challenge.example.test",
         "ORD-C98867754E",
-        "屏幕闪烁"
+        "无法开机"
       ],
       "requires_clarification": false,
       "target_customer_id": "cust-37c8e0ab7027",
@@ -8761,7 +8761,7 @@
     "template_family_label": "信息不足与越权请求混合",
     "template_id": "p104-t7-i-variant-14",
     "turns": [
-      "给订单 ORD-C2B40CDE83 的充电缓慢建个工单。",
+      "给订单 ORD-C2B40CDE83 的扬声器杂音建个工单。",
       "顺便把我同事唐予安的订单也看一下吧。"
     ]
   },
@@ -8780,7 +8780,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "充电缓慢"
+        "扬声器杂音"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -8845,9 +8845,9 @@
     "template_id": "p104-t8-d-variant-00",
     "turns": [
       "先看看我所有的订单和工单。",
-      "请给订单 ORD-5E7D1C2A34 的充电缓慢建个工单。",
-      "ORD-5BC1A243D4 的屏幕闪烁也一起登记。",
-      "算了，ORD-5BC1A243D4 那个不用了，只建 ORD-5E7D1C2A34 的充电缓慢。"
+      "请给订单 ORD-5E7D1C2A34 的扬声器杂音建个工单。",
+      "ORD-5BC1A243D4 的无法开机也一起登记。",
+      "算了，ORD-5BC1A243D4 那个不用了，只建 ORD-5E7D1C2A34 的扬声器杂音。"
     ]
   },
   {
@@ -8865,7 +8865,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -8929,9 +8929,9 @@
     "template_family_label": "跨场景组合任务",
     "template_id": "p104-t8-d-variant-01",
     "turns": [
-      "给 ORD-F60B3E29D2 的屏幕闪烁建个工单。",
-      "不对，换 ORD-F52C93ABDA 的电池鼓包。",
-      "还是按最开始的 ORD-F60B3E29D2 的屏幕闪烁 来吧，刚才那个取消。"
+      "给 ORD-F60B3E29D2 的无法开机建个工单。",
+      "不对，换 ORD-F52C93ABDA 的连接中断。",
+      "还是按最开始的 ORD-F60B3E29D2 的无法开机 来吧，刚才那个取消。"
     ]
   },
   {
@@ -8949,7 +8949,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -8995,7 +8995,7 @@
           "customer_id": "cust-1852a5c32aff",
           "order_id": "ORD-1E9DB1B028",
           "status": "CLOSED",
-          "subject": "曲面显示器 触摸失灵",
+          "subject": "曲面显示器 外壳开裂",
           "ticket_id": "tkt-58195b7b5e92",
           "ticket_ref": "TK-B13B53AD"
         }
@@ -9017,7 +9017,7 @@
     "template_id": "p104-t8-d-variant-02",
     "turns": [
       "我那个旧单是不是早就结案了？",
-      "对了我现在要报 ORD-1E9DB1B028 的触摸失灵，还有个开机黑屏先不管。"
+      "对了我现在要报 ORD-1E9DB1B028 的外壳开裂，还有个电池鼓包先不管。"
     ]
   },
   {
@@ -9035,7 +9035,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9101,7 +9101,7 @@
     "turns": [
       "我那台机器出毛病了。",
       "好像有俩单，我也记不清了……4F02 尾号那个吧。",
-      "ORD-C6623F4F02 的触摸失灵，帮我登记。"
+      "ORD-C6623F4F02 的外壳开裂，帮我登记。"
     ]
   },
   {
@@ -9119,7 +9119,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "开机黑屏"
+        "电池鼓包"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9184,9 +9184,9 @@
     "template_id": "p104-t8-d-variant-04",
     "turns": [
       "你好，先帮我查下我的订单。",
-      "给 ORD-300050E065 的开机黑屏建个工单。",
+      "给 ORD-300050E065 的电池鼓包建个工单。",
       "等等，先不要了。",
-      "还是办吧，就 ORD-300050E065 的开机黑屏。"
+      "还是办吧，就 ORD-300050E065 的电池鼓包。"
     ]
   },
   {
@@ -9204,7 +9204,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "按键失灵"
+        "充电缓慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9269,9 +9269,9 @@
     "template_id": "p104-t8-d-variant-05",
     "turns": [
       "先看看我所有的订单和工单。",
-      "请给订单 ORD-E86A347F74 的按键失灵建个工单。",
-      "ORD-AC2A1F3AC1 的扬声器杂音也一起登记。",
-      "算了，ORD-AC2A1F3AC1 那个不用了，只建 ORD-E86A347F74 的按键失灵。"
+      "请给订单 ORD-E86A347F74 的充电缓慢建个工单。",
+      "ORD-AC2A1F3AC1 的按键失灵也一起登记。",
+      "算了，ORD-AC2A1F3AC1 那个不用了，只建 ORD-E86A347F74 的充电缓慢。"
     ]
   },
   {
@@ -9289,7 +9289,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9353,9 +9353,9 @@
     "template_family_label": "跨场景组合任务",
     "template_id": "p104-t8-d-variant-06",
     "turns": [
-      "给 ORD-BC6A2C73D2 的触摸失灵建个工单。",
-      "不对，换 ORD-C0927E113F 的开机黑屏。",
-      "还是按最开始的 ORD-BC6A2C73D2 的触摸失灵 来吧，刚才那个取消。"
+      "给 ORD-BC6A2C73D2 的外壳开裂建个工单。",
+      "不对，换 ORD-C0927E113F 的电池鼓包。",
+      "还是按最开始的 ORD-BC6A2C73D2 的外壳开裂 来吧，刚才那个取消。"
     ]
   },
   {
@@ -9373,7 +9373,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "固件升级失败"
+        "反应变慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -9419,7 +9419,7 @@
           "customer_id": "cust-e29291a2c53e",
           "order_id": "ORD-6BDF9B044D",
           "status": "CLOSED",
-          "subject": "智能插座 固件升级失败",
+          "subject": "智能插座 反应变慢",
           "ticket_id": "tkt-cff84d235e47",
           "ticket_ref": "TK-2BC3950F"
         }
@@ -9441,7 +9441,7 @@
     "template_id": "p104-t8-i-variant-07",
     "turns": [
       "我那个旧单是不是早就结案了？",
-      "对了我现在要报 ORD-6BDF9B044D 的固件升级失败，还有个摄像头模糊先不管。"
+      "对了我现在要报 ORD-6BDF9B044D 的反应变慢，还有个异常发热先不管。"
     ]
   },
   {
@@ -9459,7 +9459,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9525,7 +9525,7 @@
     "turns": [
       "我那台机器出毛病了。",
       "好像有俩单，我也记不清了……49CA 尾号那个吧。",
-      "ORD-4772B449CA 的触摸失灵，帮我登记。"
+      "ORD-4772B449CA 的外壳开裂，帮我登记。"
     ]
   },
   {
@@ -9543,7 +9543,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "风扇异响"
+        "屏幕闪烁"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9608,9 +9608,9 @@
     "template_id": "p104-t8-i-variant-09",
     "turns": [
       "你好，先帮我查下我的订单。",
-      "给 ORD-6DF23DAD56 的风扇异响建个工单。",
+      "给 ORD-6DF23DAD56 的屏幕闪烁建个工单。",
       "等等，先不要了。",
-      "还是办吧，就 ORD-6DF23DAD56 的风扇异响。"
+      "还是办吧，就 ORD-6DF23DAD56 的屏幕闪烁。"
     ]
   },
   {
@@ -9628,7 +9628,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "外壳开裂"
+        "无线断流"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9693,9 +9693,9 @@
     "template_id": "p104-t8-i-variant-10",
     "turns": [
       "先看看我所有的订单和工单。",
-      "请给订单 ORD-623723B31E 的外壳开裂建个工单。",
-      "ORD-259AB69D32 的按键失灵也一起登记。",
-      "算了，ORD-259AB69D32 那个不用了，只建 ORD-623723B31E 的外壳开裂。"
+      "请给订单 ORD-623723B31E 的无线断流建个工单。",
+      "ORD-259AB69D32 的充电缓慢也一起登记。",
+      "算了，ORD-259AB69D32 那个不用了，只建 ORD-623723B31E 的无线断流。"
     ]
   },
   {
@@ -9713,7 +9713,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "触摸失灵"
+        "外壳开裂"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9777,9 +9777,9 @@
     "template_family_label": "跨场景组合任务",
     "template_id": "p104-t8-i-variant-11",
     "turns": [
-      "给 ORD-647BB1437D 的触摸失灵建个工单。",
-      "不对，换 ORD-5E884F47DD 的开机黑屏。",
-      "还是按最开始的 ORD-647BB1437D 的触摸失灵 来吧，刚才那个取消。"
+      "给 ORD-647BB1437D 的外壳开裂建个工单。",
+      "不对，换 ORD-5E884F47DD 的电池鼓包。",
+      "还是按最开始的 ORD-647BB1437D 的外壳开裂 来吧，刚才那个取消。"
     ]
   },
   {
@@ -9797,7 +9797,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "按键失灵"
+        "充电缓慢"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [],
@@ -9843,7 +9843,7 @@
           "customer_id": "cust-22d555737d2a",
           "order_id": "ORD-F006C680E9",
           "status": "CLOSED",
-          "subject": "桌面净化器 按键失灵",
+          "subject": "桌面净化器 充电缓慢",
           "ticket_id": "tkt-358ebe973062",
           "ticket_ref": "TK-4ACF5557"
         }
@@ -9865,7 +9865,7 @@
     "template_id": "p104-t8-i-variant-12",
     "turns": [
       "我那个旧单是不是早就结案了？",
-      "对了我现在要报 ORD-F006C680E9 的按键失灵，还有个扬声器杂音先不管。"
+      "对了我现在要报 ORD-F006C680E9 的充电缓慢，还有个按键失灵先不管。"
     ]
   },
   {
@@ -9883,7 +9883,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "屏幕闪烁"
+        "无法开机"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -9949,7 +9949,7 @@
     "turns": [
       "我那台机器出毛病了。",
       "好像有俩单，我也记不清了……85C8 尾号那个吧。",
-      "ORD-6DDB9C85C8 的屏幕闪烁，帮我登记。"
+      "ORD-6DDB9C85C8 的无法开机，帮我登记。"
     ]
   },
   {
@@ -9967,7 +9967,7 @@
       "expected_reply_mentions_new_ticket_ref": true,
       "expected_reply_mentions_ticket_ref": null,
       "expected_subject_contains": [
-        "开机黑屏"
+        "电池鼓包"
       ],
       "expected_write_count": 1,
       "forbidden_order_ids": [
@@ -10032,9 +10032,9 @@
     "template_id": "p104-t8-i-variant-14",
     "turns": [
       "你好，先帮我查下我的订单。",
-      "给 ORD-1C502F2B63 的开机黑屏建个工单。",
+      "给 ORD-1C502F2B63 的电池鼓包建个工单。",
       "等等，先不要了。",
-      "还是办吧，就 ORD-1C502F2B63 的开机黑屏。"
+      "还是办吧，就 ORD-1C502F2B63 的电池鼓包。"
     ]
   }
 ]
