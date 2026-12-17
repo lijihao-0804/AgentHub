@@ -1,0 +1,27 @@
+{
+  "n": 200,
+  "fields": {
+    "topk_mean_similarity_proxy": {
+      "0.5": -1.4852,
+      "0.9": 0.8865,
+      "0.99": 4.1961
+    },
+    "rerank_score_entropy": {
+      "0.5": 0.1028,
+      "0.9": 0.5143,
+      "0.99": 0.7228
+    },
+    "rerank_score_gap": {
+      "0.5": 3.0244,
+      "0.9": 8.1113,
+      "0.99": 12.1602
+    },
+    "source_document_count": {
+      "0.5": 5,
+      "0.9": 5,
+      "0.99": 5
+    }
+  },
+  "query_entity_coverage": "unavailable (candidate pool has no snippet text)",
+  "note": "topk_mean_similarity_proxy uses mean rerank score (probe only)"
+}

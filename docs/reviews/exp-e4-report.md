@@ -64,6 +64,22 @@ p95_latency_ms, cost_per_item_cny。防过拟合：另抽 100–200 题未参与
 已写 `docs/reviews/evidence/exp-e4/prior_confirmation_baseline.json`。
 该表可用于给 R0–R4 设定参考量级（effective ceiling / floor），但不能替代 R0–R4。
 
+## 3.2 R4 自适应特征可用性审计（免费）
+
+`adaptive_feature_audit.py` → `adaptive_feature_audit.json`（200 题，基于
+`confirmation-candidates-1` 的 heading_fill 重排分）：
+
+| 特征 | p50 | p90 | p99 |
+|---|---:|---:|---:|
+| topk_mean_similarity_proxy（mean rerank 分） | -1.4852 | 0.8865 | 4.1961 |
+| rerank_score_entropy | 0.1028 | 0.5143 | 0.7228 |
+| rerank_score_gap | 3.0244 | 8.1113 | 12.1602 |
+| source_document_count（top5） | 5 | 5 | 5 |
+
+结论：entropy/gap 有足够离散度，可作 R4 触发特征；`source_document_count` 在 top5
+恒为 5（不具区分度）；`query_entity_coverage` 因候选池无 snippet 文本暂不可算
+（标注 unavailable，不从候选池猜测）。阈值尚未调（未在 dev 调参）。
+
 ## 4. 局限
 
 - 本轮没有 Answer EM / F1 / cost / latency 的端到端数值，不构成 R0–R4 的质量或成本结论。
