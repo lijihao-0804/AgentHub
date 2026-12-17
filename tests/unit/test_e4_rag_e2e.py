@@ -8,6 +8,7 @@ from benchmarks.experiments.e4_rag_e2e import (
     funnel_diagnostic,
     protocol,
 )
+from benchmarks.experiments.e4_rag_e2e.mmr import R2_RELEVANCE_WEIGHT, mmr_top_k
 
 
 def test_protocol_has_five_arms_and_required_metrics():
@@ -15,6 +16,23 @@ def test_protocol_has_five_arms_and_required_metrics():
     assert len(protocol.ADAPTIVE_FEATURES) == 5
     assert len(protocol.REQUIRED_METRICS) == 7
     assert len(protocol.FUNNEL_STAGES) == 6
+    assert protocol.GENERATION_CONFIG == {
+        "model": "deepseek-v4.1-flash-1214", "temperature": 0,
+        "enable_thinking": False, "max_tokens": 1024,
+    }
+    assert protocol.SELECTOR_CONFIG == protocol.GENERATION_CONFIG
+
+
+def test_r2_mmr_avoids_redundancy_that_r1_keeps():
+    ranked = [
+        {"body": "alpha beta", "rerank_score": 7},
+        {"body": "alpha beta", "rerank_score": 6},
+        {"body": "gamma delta", "rerank_score": 3},
+    ]
+
+    assert mmr_top_k(ranked, relevance_weight=1.0, top_k=2) == ranked[:2]
+    selected = mmr_top_k(ranked, relevance_weight=R2_RELEVANCE_WEIGHT, top_k=2)
+    assert selected == [ranked[0], ranked[2]]
 
 
 def test_adaptive_trigger_only_fires_on_hard_features():

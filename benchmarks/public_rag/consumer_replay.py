@@ -186,15 +186,15 @@ class _CaptureGraph(_AgentRunGraph):
         pass
 
 
-def _spec(runtime):
+def _spec(runtime, *, model, max_tokens):
     profile = ResolvedModelExecutionProfile(
         id=UUID(int=6),
         workspace_id=WORKSPACE,
         provider_credential_id=UUID(int=7),
         provider="openai-compatible",
-        model="deepseek-v4.1-flash-1017",
+        model=model,
         temperature=Decimal(0),
-        max_tokens=256,
+        max_tokens=max_tokens,
         timeout_seconds=Decimal(30),
         capabilities=ModelCapabilities(tool_calling=True, max_context_tokens=16384),
     )
@@ -226,11 +226,20 @@ def _expand_compact_view(payload, registry):
 
 
 async def admit_result(
-    query, payload, tool_definition, *, limit=5, no_rag=False, tool_cap=4000, extra=None
+    query,
+    payload,
+    tool_definition,
+    *,
+    limit=5,
+    no_rag=False,
+    tool_cap=4000,
+    extra=None,
+    model="deepseek-v4.1-flash-1017",
+    max_output_tokens=256,
 ):
     runtime = {
         "context_budget": {
-            "reserved_output_tokens": 256,
+            "reserved_output_tokens": max_output_tokens,
             "max_retrieval_tokens": 8000,
             "max_tool_result_tokens": tool_cap,
         }
@@ -253,7 +262,7 @@ async def admit_result(
     state = {
         "messages": messages,
         "runtime": runtime,
-        "spec": _spec(runtime),
+        "spec": _spec(runtime, model=model, max_tokens=max_output_tokens),
         "tool_definitions": {"search_knowledge": tool_definition},
     }
     graph = _CaptureGraph(SimpleNamespace(), CONTEXT, SimpleNamespace(id=UUID(int=8)))
