@@ -59,7 +59,9 @@ _INPUT_KEYS = frozenset(
     }
 )
 _REQUIRED_INPUT_KEYS = frozenset({"task", "environment_ref", "simulator"})
-_SIMULATOR_KEYS = frozenset({"private_facts", "triggers", "fallback", "max_turns"})
+_SIMULATOR_KEYS = frozenset(
+    {"private_facts", "triggers", "fallback", "max_turns", "scripted_messages"}
+)
 _REQUIRED_SIMULATOR_KEYS = frozenset({"private_facts", "triggers"})
 _EXPECTED_KEYS = frozenset(
     {
@@ -390,6 +392,16 @@ def _validated_input(
     if any(
         isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10
         for limit in turn_limits
+    ):
+        return _reject(CaseBudgetAdmissionReason.INPUT_CONTRACT_INVALID)
+    scripted_messages = simulator.get("scripted_messages", [])
+    if (
+        not isinstance(scripted_messages, list)
+        or (scripted_messages and len(scripted_messages) >= min(turn_limits))
+        or any(
+            not isinstance(message, str) or not message.strip() or len(message) > 32_000
+            for message in scripted_messages
+        )
     ):
         return _reject(CaseBudgetAdmissionReason.INPUT_CONTRACT_INVALID)
 

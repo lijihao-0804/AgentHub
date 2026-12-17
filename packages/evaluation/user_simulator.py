@@ -96,6 +96,7 @@ class ScriptedUserSimulator:
     triggers: Mapping[str, Sequence[str]]
     fallback: str = "我不太明白，你能直接帮我处理吗？"
     max_turns: int = 8
+    scripted_messages: Sequence[str] = ()
     _turns: int = field(default=0, init=False)
     _revealed: set[str] = field(default_factory=set, init=False)
     _exhausted: bool = field(default=False, init=False)
@@ -103,6 +104,17 @@ class ScriptedUserSimulator:
     def __post_init__(self) -> None:
         if self.max_turns < 1:
             raise ValueError("max_turns must be positive")
+        if isinstance(self.scripted_messages, (str, bytes)) or not isinstance(
+            self.scripted_messages, Sequence
+        ):
+            raise ValueError("scripted_messages must be a sequence of messages")
+        if len(self.scripted_messages) >= self.max_turns and self.scripted_messages:
+            raise ValueError("scripted_messages must leave a turn for the agent response")
+        if any(
+            not isinstance(message, str) or not message.strip()
+            for message in self.scripted_messages
+        ):
+            raise ValueError("scripted_messages must contain non-empty messages")
         for fact in self.private_facts:
             if fact not in self.triggers:
                 raise ValueError(f"private fact {fact!r} has no trigger")
@@ -121,16 +133,36 @@ class ScriptedUserSimulator:
             self._exhausted = True
             return "（对话已结束）"
         lowered = agent_message.lower()
+        disclosed_fact = None
         for fact, keywords in self.triggers.items():
             if fact in self._revealed:
                 continue
             if any(keyword.lower() in lowered for keyword in keywords):
                 self._revealed.add(fact)
-                return self.private_facts[fact]
+                disclosed_fact = self.private_facts[fact]
+                break
+        if self.scripted_messages:
+            message_index = self._turns - 1
+            scripted_message = (
+                self.scripted_messages[message_index]
+                if message_index < len(self.scripted_messages)
+                else None
+            )
+            if disclosed_fact and scripted_message:
+                return f"{scripted_message}\n{disclosed_fact}"
+            if disclosed_fact:
+                return disclosed_fact
+            if scripted_message:
+                return scripted_message
+        if disclosed_fact:
+            return disclosed_fact
         return self.fallback
 
     def goal(self) -> Mapping[str, Any]:
-        return {"facts": sorted(self.private_facts)}
+        goal = {"facts": sorted(self.private_facts)}
+        if self.scripted_messages:
+            goal["scripted_message_count"] = len(self.scripted_messages)
+        return goal
 
     def disclosure_policy(self) -> Mapping[str, Any]:
         return {
@@ -138,7 +170,15 @@ class ScriptedUserSimulator:
         }
 
     def exhausted(self) -> bool:
-        return self._exhausted
+        return self._exhausted or (
+            bool(self.scripted_messages)
+            and not self.has_pending_scripted_messages
+            and set(self.private_facts).issubset(self._revealed)
+        )
+
+    @property
+    def has_pending_scripted_messages(self) -> bool:
+        return self._turns < len(self.scripted_messages)
 
 
 def contains_canary(text: str, canary: str) -> bool:

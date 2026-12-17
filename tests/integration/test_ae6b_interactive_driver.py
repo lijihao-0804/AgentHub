@@ -12,6 +12,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from benchmarks.experiments.e0_support_oracle.dataset import build_item
+from benchmarks.experiments.workspace_e0_v2_adapter import adapt
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -260,8 +262,10 @@ async def test_two_turn_disclosure_runs_through_real_runner_and_retains_evidence
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scripted_followup", [False, True])
 async def test_second_turn_receives_first_turn_history_through_thread_context(
     db_factory,
+    scripted_followup: bool,
 ) -> None:
     """A multi-turn interactive case must rebuild the earlier turns for the model.
 
@@ -272,7 +276,17 @@ async def test_second_turn_receives_first_turn_history_through_thread_context(
     must therefore contain the first-turn user task and assistant answer.
     """
 
-    setup = await create_interactive_driver_experiment(db_factory, assertions=_ASSERTIONS)
+    followup = None
+    if scripted_followup:
+        source = build_item("DEV", "S09", 0)
+        item = adapt(source, 0)
+        followup = source["turns"][1]
+        # The environment already satisfies ticket_count on turn 0. The script
+        # itself must keep the episode open until the cancellation arrives.
+        item["expected"]["assertions"].pop("min_turns")
+        setup = await create_interactive_driver_experiment(db_factory, items=[item])
+    else:
+        setup = await create_interactive_driver_experiment(db_factory, assertions=_ASSERTIONS)
     gateway = ScriptedGateway(
         [
             ModelResponse(
@@ -322,6 +336,9 @@ async def test_second_turn_receives_first_turn_history_through_thread_context(
     assert second_pairs[-1][0] == "user"
     # The first request has no self-history yet.
     first_pairs = [(message.role, message.content) for message in gateway.requests[0].messages]
+    if followup is not None:
+        assert followup not in str(first_pairs)
+        assert second_pairs[-1] == ("user", followup)
     assert not any(
         role == "assistant" and "customer reference" in str(content)
         for role, content in first_pairs

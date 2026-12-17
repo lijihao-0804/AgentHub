@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -234,11 +234,21 @@ class SupportFixtureEnvironment:
             seed = (item.input or {}).get("seed_open_ticket")
             if not isinstance(seed, Mapping) or not seed:
                 return
-            ticket_ref = str(seed.get("ticket_ref") or f"SEED-{episode.instance_id.hex[:16]}")
+            declared_ticket_ref = seed.get("ticket_ref")
+            if declared_ticket_ref:
+                natural_ref = str(declared_ticket_ref)
+                namespace_ref = uuid5(episode.instance_id, natural_ref).hex
+                ticket_ref = f"SEED-{namespace_ref}-{natural_ref[:90]}"
+                idempotency_refs = (ticket_ref, natural_ref)
+            else:
+                # Keep the legacy default for items without a declared natural ref.
+                ticket_ref = f"SEED-{episode.instance_id.hex[:16]}"
+                idempotency_refs = (ticket_ref,)
             existing = await session.scalar(
                 select(Ticket.id).where(
                     Ticket.workspace_id == episode.workspace_id,
-                    Ticket.ticket_ref == ticket_ref,
+                    Ticket.customer_id == episode.customer_id,
+                    Ticket.ticket_ref.in_(idempotency_refs),
                 )
             )
             if existing is not None:
