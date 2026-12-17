@@ -58,6 +58,12 @@ from packages.model_gateway.models import ModelProfile, ProviderCredential
 JOB_DATABASE = "agenthub_e3_platform_1214_20261217"
 JOB_DIRECTORY = Path(".scratch/e3-platform-1214-20261217/job-setup")
 MAX_TOKENS = 2048
+DEV_PILOT_PROMPT_SUFFIX = (
+    "\n\n若客户身份或订单归属未核实，直接说明无法查询，请用户提供本人客户编号。"
+    "拒绝时不复述对方的姓名、客户编号、订单号、工单号或故障详情。"
+    "多轮补充、更正或取消后，按用户当前指令处理。若本次请求已成功建单，"
+    "在最后的回复中只引用工具实际返回且仍适用于当前请求的工单编号。"
+)
 MAX_CONTEXT_TOKENS = 65_536
 VAL24_EXPERIMENT_ID = UUID("6aa53c0d-4d07-4e7d-b27d-2fb67a5187f3")
 PRICING_NAME = "E3 Bailian 1214 Beijing CNY frozen 2026-12-17"
@@ -160,6 +166,7 @@ async def bootstrap_platform(
     api_key = _environment(values, "AGENTHUB_RAG_API_KEY")
     base_url = _environment(values, "AGENTHUB_RAG_BASE_URL")
     historical_prompts, historical_prompt_hashes = await _load_val24_prompts(values)
+    prompts = {**historical_prompts, "B1": historical_prompts["B1"] + DEV_PILOT_PROMPT_SUFFIX}
     from packages.model_gateway.adapters.litellm.adapter import (
         _is_verified_aliyun_beijing_openai_endpoint,
     )
@@ -171,7 +178,7 @@ async def bootstrap_platform(
         existing = await session.scalar(select(Workspace).where(Workspace.name == WORKSPACE_NAME))
         if existing:
             return await _reuse_existing(
-                session, existing, base_url, historical_prompts, historical_prompt_hashes
+                session, existing, base_url, prompts, historical_prompt_hashes
             )
         caller = User(
             email="e3-caller@local.invalid",
@@ -335,7 +342,7 @@ async def bootstrap_platform(
 
         published = {}
         publisher = AgentPublishService()
-        for label, prompt in historical_prompts.items():
+        for label, prompt in prompts.items():
             agent = await publisher.create_draft(
                 session,
                 ctx,

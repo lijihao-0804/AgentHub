@@ -141,6 +141,19 @@ class _ApprovedFixtureAction:
         return ActionExecutionResult.succeeded(ticket)
 
 
+class _FixtureToolRegistry(ToolRegistry):
+    """Expose E3's read-only ticket projection only in the isolated runtime."""
+
+    def __init__(self, query_customer, query_tickets):
+        super().__init__(handler_overrides={"query_customer": query_customer})
+        self._query_tickets = query_tickets
+
+    def resolve(self, identity):
+        if identity == "query_tickets":
+            return self._query_tickets
+        return super().resolve(identity)
+
+
 def _mirror_approval(store, approval):
     store.record_approval(
         approval_id=str(approval.id),
@@ -247,12 +260,7 @@ class E3PlatformDriver:
 
         tools = ToolRuntime(
             session_factory=self.db,
-            registry=ToolRegistry(
-                handler_overrides={
-                    "query_customer": query_customer,
-                    "query_tickets": query_tickets,
-                }
-            ),
+            registry=_FixtureToolRegistry(query_customer, query_tickets),
         )
         actions = ActionRuntime(
             session_factory=self.db,
