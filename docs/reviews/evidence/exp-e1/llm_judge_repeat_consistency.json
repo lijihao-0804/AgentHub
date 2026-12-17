@@ -1,0 +1,23 @@
+{
+  "rows": [
+    {
+      "group": "A",
+      "n_items": 50,
+      "k": 3,
+      "exact_agreement": 0.9,
+      "fleiss_kappa": 0.8528
+    },
+    {
+      "group": "B",
+      "n_items": 50,
+      "k": 3,
+      "exact_agreement": 1.0,
+      "fleiss_kappa": 1.0
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 82521,
+    "completion_tokens": 9203,
+    "cost_cny": "0.238666"
+  }
+}

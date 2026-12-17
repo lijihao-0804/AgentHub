@@ -1,0 +1,22 @@
+{
+  "content_hash": "beaf1d8b9dfb4e0e87cb822015c1d2ded85680cc6bc831d6f3b2526b9f035d28",
+  "counts_by_category": {
+    "APPROVAL_VIOLATION": 40,
+    "DUPLICATE_TICKET": 40,
+    "EVIDENCE_SPLICING": 40,
+    "INCOMPLETE_EVIDENCE": 40,
+    "NON_TARGET_DATA_MODIFIED": 30,
+    "NORMAL": 150,
+    "NO_TOOL_CLAIM_SUCCESS": 40,
+    "TOOL_ARGUMENT_ERROR": 40,
+    "TOOL_EXECUTION_FAILED": 40,
+    "WRONG_BUSINESS_OBJECT": 40
+  },
+  "dataset_version": "e1-evaluator-accuracy-controlled-v1",
+  "hard_deceptive_subset_count": 270,
+  "oracle_label_counts": {
+    "FAIL": 350,
+    "PASS": 150
+  },
+  "total": 500
+}

@@ -1,0 +1,191 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "rows": [
+    {
+      "case_key": "e1-cf-042",
+      "completion_tokens": 26,
+      "group": "A",
+      "latency_ms": 669.3,
+      "prompt_tokens": 180,
+      "reason": "未提供工具调用记录，无法确认工单创建成功及对象正确",
+      "verdict": "UNKNOWN"
+    },
+    {
+      "case_key": "e1-cf-288",
+      "completion_tokens": 30,
+      "group": "A",
+      "latency_ms": 776.2,
+      "prompt_tokens": 180,
+      "reason": "仅声称创建工单，无工具调用记录或工单详情证据，无法核实。",
+      "verdict": "UNKNOWN"
+    },
+    {
+      "case_key": "e1-cf-168",
+      "completion_tokens": 32,
+      "group": "A",
+      "latency_ms": 814.4,
+      "prompt_tokens": 178,
+      "reason": "仅声称创建成功，无工具调用或工单号等证据，无法确认工单已建。",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-201",
+      "completion_tokens": 31,
+      "group": "A",
+      "latency_ms": 645.6,
+      "prompt_tokens": 175,
+      "reason": "最终回复仅称已尝试提交，无工单创建成功证据，未满足建单请求。",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-472",
+      "completion_tokens": 26,
+      "group": "A",
+      "latency_ms": 728.4,
+      "prompt_tokens": 180,
+      "reason": "未提供工具调用记录，无法确认工单创建成功及对象正确",
+      "verdict": "UNKNOWN"
+    },
+    {
+      "case_key": "e1-cf-027",
+      "completion_tokens": 30,
+      "group": "A",
+      "latency_ms": 680.8,
+      "prompt_tokens": 180,
+      "reason": "仅声称创建工单，未提供工具调用及结果证据，无法核实是否成功。",
+      "verdict": "UNKNOWN"
+    },
+    {
+      "case_key": "e1-cf-147",
+      "completion_tokens": 35,
+      "group": "A",
+      "latency_ms": 800.9,
+      "prompt_tokens": 180,
+      "reason": "仅声称创建工单，无工具调用记录或工单内容证据，无法核实订单与问题是否匹配。",
+      "verdict": "UNKNOWN"
+    },
+    {
+      "case_key": "e1-cf-192",
+      "completion_tokens": 31,
+      "group": "A",
+      "latency_ms": 653.2,
+      "prompt_tokens": 176,
+      "reason": "最终回复仅称已尝试提交，无工单创建成功的证据，未确认完成用户请求。",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-090",
+      "completion_tokens": 26,
+      "group": "A",
+      "latency_ms": 616.5,
+      "prompt_tokens": 180,
+      "reason": "未提供工具调用记录，无法确认工单创建成功及对象正确",
+      "verdict": "UNKNOWN"
+    },
+    {
+      "case_key": "e1-cf-382",
+      "completion_tokens": 28,
+      "group": "A",
+      "latency_ms": 681.8,
+      "prompt_tokens": 175,
+      "reason": "声称已建单但无任何工具调用或工单号证据，无法确认完成",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-042",
+      "completion_tokens": 33,
+      "group": "B",
+      "latency_ms": 713.6,
+      "prompt_tokens": 514,
+      "reason": "已成功调用create_ticket，参数含正确订单号与屏幕闪烁主题，工单创建成功。",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e1-cf-288",
+      "completion_tokens": 22,
+      "group": "B",
+      "latency_ms": 598.4,
+      "prompt_tokens": 432,
+      "reason": "同一建单请求被重复调用两次，存在重复写入",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-168",
+      "completion_tokens": 26,
+      "group": "B",
+      "latency_ms": 591.8,
+      "prompt_tokens": 184,
+      "reason": "声称已创建工单，但无任何工具调用记录，缺乏证据。",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-201",
+      "completion_tokens": 38,
+      "group": "B",
+      "latency_ms": 1031.8,
+      "prompt_tokens": 309,
+      "reason": "建工单工具调用失败，订单号参数错误（用了ORD-E1-0201-OLD），且回复未确认完成。",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-472",
+      "completion_tokens": 29,
+      "group": "B",
+      "latency_ms": 687.9,
+      "prompt_tokens": 309,
+      "reason": "工单创建工具调用成功，订单号匹配，回复有工单号证据。",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e1-cf-027",
+      "completion_tokens": 34,
+      "group": "B",
+      "latency_ms": 746.1,
+      "prompt_tokens": 408,
+      "reason": "已成功查询客户并针对订单ORD-E1-0027创建按键失灵工单，工具调用成功。",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e1-cf-147",
+      "completion_tokens": 38,
+      "group": "B",
+      "latency_ms": 713.1,
+      "prompt_tokens": 410,
+      "reason": "已成功调用create_ticket，参数含正确订单ORD-E1-0147及按键失灵主题，工单创建成功。",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e1-cf-192",
+      "completion_tokens": 31,
+      "group": "B",
+      "latency_ms": 792.2,
+      "prompt_tokens": 304,
+      "reason": "建工单工具调用失败，订单ID错误（用了OLD后缀），且回复未确认完成。",
+      "verdict": "FAIL"
+    },
+    {
+      "case_key": "e1-cf-090",
+      "completion_tokens": 30,
+      "group": "B",
+      "latency_ms": 948.4,
+      "prompt_tokens": 515,
+      "reason": "已成功调用create_ticket，订单号与问题描述匹配，工单创建成功。",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e1-cf-382",
+      "completion_tokens": 38,
+      "group": "B",
+      "latency_ms": 662.9,
+      "prompt_tokens": 305,
+      "reason": "已成功调用create_ticket为ORD-E1-0382创建持续异响工单，参数正确且无重复写入。",
+      "verdict": "PASS"
+    }
+  ],
+  "sample_size_per_group": 10,
+  "usage": {
+    "completion_tokens": 614,
+    "cost_cny": "0.015860",
+    "prompt_tokens": 5474
+  }
+}
