@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / "docs" / "reviews" / "evidence" / "exp-workspace-model-binding.json"
 WORKSPACE_ID = "d474f52e-6db7-4666-a88e-ca768238db9f"
 WORKSPACE_NAME = "NJU Research Workspace"
+RESEARCH_WORKSPACE_ID = "d14d783d-fc2c-4bef-9a9f-dcccaec28667"
 
 
 def _env_values() -> dict[str, str]:
@@ -74,6 +75,9 @@ async def resolve_workspace_model(workspace_id: str = WORKSPACE_ID) -> dict[str,
         credential_master_key=env.get("AGENTHUB_CREDENTIAL_MASTER_KEY", ""),
     )
     secret = ProviderCredentialCipher.from_settings(settings).decrypt(row["secret_ciphertext"])
+    base_url = row["base_url"] or (
+        "https://api.deepseek.com" if row["provider"] == "deepseek" else None
+    )
     return {
         "workspace_id": workspace_id,
         "workspace_name": ws["name"] if ws else None,
@@ -87,7 +91,7 @@ async def resolve_workspace_model(workspace_id: str = WORKSPACE_ID) -> dict[str,
         "credential_id": str(row["credential_id"]),
         "credential_provider": row["provider"],
         "credential_name": row["credential_name"],
-        "base_url": row["base_url"],
+        "base_url": base_url,
         "secret_sha256_12": hashlib.sha256(secret.encode()).hexdigest()[:12],
         "secret_len": len(secret),
         "_secret": secret,

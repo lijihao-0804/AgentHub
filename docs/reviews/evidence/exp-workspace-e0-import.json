@@ -1,10 +1,24 @@
 {
-  "dataset_id": "a57e4c30-6650-4290-9361-7db2578f3aa1",
-  "created": true,
-  "version_id": "20b7e291-4838-4c33-860e-945a20a38f7b",
-  "version_number": 1,
-  "status": "PUBLISHED",
-  "content_hash": "c52a91f941237714f127f3222015eb51a917692edb3dd65be7ba1a169a7c43c8",
-  "workspace_id": "d474f52e-6db7-4666-a88e-ca768238db9f",
-  "dataset_name": "E0 Support Oracle — DEV (60) [exp-e0]"
+  "targets": [
+    {
+      "workspace_id": "d474f52e-6db7-4666-a88e-ca768238db9f",
+      "dataset_name": "E0 Support Oracle — DEV (60) [exp-e0]",
+      "dataset_id": "a57e4c30-6650-4290-9361-7db2578f3aa1",
+      "created": false,
+      "version_id": "20b7e291-4838-4c33-860e-945a20a38f7b",
+      "version_number": 1,
+      "status": "PUBLISHED",
+      "content_hash": "c52a91f941237714f127f3222015eb51a917692edb3dd65be7ba1a169a7c43c8"
+    },
+    {
+      "workspace_id": "d14d783d-fc2c-4bef-9a9f-dcccaec28667",
+      "dataset_name": "E0 Support Oracle — DEV (60) [exp-e0]",
+      "dataset_id": "ea70ea5c-9998-4805-8551-a00b8172ef48",
+      "created": true,
+      "version_id": "476a010b-d6cb-4c2e-82a2-a2e3d02621ad",
+      "version_number": 1,
+      "status": "PUBLISHED",
+      "content_hash": "c52a91f941237714f127f3222015eb51a917692edb3dd65be7ba1a169a7c43c8"
+    }
+  ]
 }

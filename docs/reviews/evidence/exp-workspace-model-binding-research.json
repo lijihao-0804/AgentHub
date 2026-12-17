@@ -1,0 +1,39 @@
+{
+  "binding": {
+    "workspace_id": "d14d783d-fc2c-4bef-9a9f-dcccaec28667",
+    "workspace_name": "Research",
+    "org_name": "Verification Org",
+    "model_profile_id": "b28d6fc6-705f-444e-8e6c-f458985b1ee6",
+    "model": "deepseek-chat",
+    "temperature": 0.2,
+    "max_tokens": 2048,
+    "timeout_seconds": 120.0,
+    "capabilities": {
+      "streaming": true,
+      "tool_calling": true,
+      "structured_output": true,
+      "max_context_tokens": 65536
+    },
+    "credential_id": "bc08c3b5-d08f-4a17-90ec-e440b5b65e44",
+    "credential_provider": "deepseek",
+    "credential_name": "DeepSeek",
+    "base_url": "https://api.deepseek.com",
+    "secret_sha256_12": "43412cdfc497",
+    "secret_len": 35
+  },
+  "probe": {
+    "status_code": 200,
+    "ok": true,
+    "usage": {
+      "prompt_tokens": 7,
+      "completion_tokens": 1,
+      "total_tokens": 8,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 7
+    },
+    "content_present": true
+  }
+}

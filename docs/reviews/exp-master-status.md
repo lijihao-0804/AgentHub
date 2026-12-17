@@ -15,8 +15,7 @@
 
 - 累计百炼花费：**¥1.620702**（`docs/reviews/evidence/exp-master-budget-ledger.json`），远低于各阶段 ¥30 上限。
 - 全部 5 个新测试文件 36 passed；`ruff check` clean；用户 WIP 未动。
-- 已可从 **NJU Research Workspace**（d474f52e…）的已配 model profile（deepseek-v4.1-flash-1017）
-  解析到同一个 API 凭证（`docs/reviews/evidence/exp-workspace-model-binding.json`，probe 200）。
+- 已接通两个带可用 API 的旧工作区：**NJU Research Workspace**（d474f52e…，aliyun-deepseek 同 .env key）与 **Research**（d14d783d…，deepseek 凭证，含 Customer Support Agent）；两者 probe 200，均导入 E0 DEV 60 数据集（`exp-workspace-e0-import.json`）。
 - 未完成/阻塞：E1 的 natural rollout 与 E2 Stage 2 为轻量 harness（非完整 interactive runner）；
   E3a/E3b；E4 R0–R4 生成。均未伪造数字，报告与状态 JSON 如实记录。
 - 证据目录：`docs/reviews/evidence/exp-e0…exp-e4/`；代码：`benchmarks/experiments/`。
