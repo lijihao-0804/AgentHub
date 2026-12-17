@@ -22,8 +22,10 @@ import asyncio
 import json
 import time
 from collections import Counter, defaultdict
+from collections.abc import Awaitable, Callable, Mapping
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -131,19 +133,30 @@ def pilot_case_ids() -> list[str]:
     return picked
 
 
-class _RecordingAdapter(BudgetedE3BailianAdapter):
-    """Budgeted adapter subclass that records call-level finish_reason/latency/guard."""
+class _RecordingAdapter:
+    """Wrap an E3 budget adapter and record call-level finish_reason/latency/guard."""
 
-    def __init__(self, budget, reply_guard, bucket):
-        super().__init__(budget, reply_guard=reply_guard)
+    def __init__(
+        self,
+        budget,
+        reply_guard,
+        bucket,
+        *,
+        adapter_factory=BudgetedE3BailianAdapter,
+    ):
+        self.budget = budget
         self.bucket = bucket
+        self._adapter = adapter_factory(budget, reply_guard=reply_guard)
+
+    def __getattr__(self, name):
+        return getattr(self._adapter, name)
 
     async def complete(self, profile, credential, request):
         reservation = self.budget.active.get()
         self.bucket["_active_run_id"] = str(reservation.run_id) if reservation else None
         before_events = len(self.bucket["guard_events"])
         started = time.perf_counter()
-        response = await super().complete(profile, credential, request)
+        response = await self._adapter.complete(profile, credential, request)
         elapsed = round((time.perf_counter() - started) * 1000, 2)
         usage = response.usage
         self.bucket["calls"].append({
@@ -173,8 +186,20 @@ def _make_guard(bucket, base_guard):
     return guarded
 
 
-async def _run_phase(name: str, case_ids: list[str], *, repetitions: int,
-                     limit_cny: Decimal) -> dict:
+async def _run_phase(
+    name: str,
+    case_ids: list[str],
+    *,
+    repetitions: int,
+    limit_cny: Decimal,
+    output_root: Path = JOB_ROOT,
+    guard_factory: Callable[[Mapping[str, Any], str], Callable] = customer_reply_guard,
+    guard_version: str = GUARD_VERSION,
+    candidate_publisher: Callable[..., Awaitable[UUID]] | None = None,
+    adapter_factory: Callable[..., Any] = BudgetedE3BailianAdapter,
+    budget_path: Path | None = None,
+    budget_experiment_id: str | None = None,
+) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
     cases = _load_cases()
     _verify_frozen(cases)
@@ -183,7 +208,7 @@ async def _run_phase(name: str, case_ids: list[str], *, repetitions: int,
         raise ValueError("P1_04_CASE_IDS_NOT_FOUND")
     chosen.sort(key=lambda c: (c["template_family"], c["ordinal"], c["case_id"]))
 
-    output = JOB_ROOT / name
+    output = Path(output_root) / name
     if output.exists():
         raise FileExistsError(f"P1_04 output dir exists: {output}")
     output.mkdir(parents=True)
@@ -194,12 +219,14 @@ async def _run_phase(name: str, case_ids: list[str], *, repetitions: int,
     engine, db = create_database(database_url)
     try:
         setup = await bootstrap_platform(db, database_url=database_url)
-        followup_id = await publish_followup_candidate(db, setup)
+        publisher = candidate_publisher or publish_followup_candidate
+        followup_id = await publisher(db, setup)
         approvals = ApprovalService(db)
         checkpoint = LangGraphCheckpointAdapter(database_url)
         history = SqlAlchemyThreadContextProvider(db)
-        budget = E3ModelBudget(output / "budget.sqlite3", experiment_id=name,
-                               limit_cny=limit_cny)
+        budget_file = Path(budget_path) if budget_path is not None else output / "budget.sqlite3"
+        budget_id = budget_experiment_id if budget_experiment_id is not None else name
+        budget = E3ModelBudget(budget_file, experiment_id=budget_id, limit_cny=limit_cny)
 
         by_key = _by_key(chosen)
         items = []
@@ -219,8 +246,13 @@ async def _run_phase(name: str, case_ids: list[str], *, repetitions: int,
         def runtime(tools, actions, case, variant, before):
             bucket = buckets[case["case_key"]]
             source_id = case["initial_state"]["customers"][0]["customer_id"]
-            base_guard = customer_reply_guard(before, source_id)
-            adapter = _RecordingAdapter(budget, _make_guard(bucket, base_guard), bucket)
+            base_guard = guard_factory(before, source_id)
+            adapter = _RecordingAdapter(
+                budget,
+                _make_guard(bucket, base_guard),
+                bucket,
+                adapter_factory=adapter_factory,
+            )
 
             def gateway(session):
                 return SqlAlchemyModelGateway(session, adapter=adapter)
@@ -286,7 +318,7 @@ async def _run_phase(name: str, case_ids: list[str], *, repetitions: int,
                 settings=settings,
             )
 
-        audit = {"schema": "p1-04-guard-audit-v1", "guard_version": GUARD_VERSION,
+        audit = {"schema": "p1-04-guard-audit-v1", "guard_version": guard_version,
                  "cases": buckets}
         (output / "guard_audit.json").write_text(
             json.dumps(audit, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -317,9 +349,15 @@ def _write(path: Path, value) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-async def _read_run_detail(name: str, case_by_key: dict, cases: list) -> list[dict]:
+async def _read_run_detail(
+    name: str,
+    case_by_key: dict,
+    cases: list,
+    *,
+    output_root: Path = JOB_ROOT,
+) -> list[dict]:
     """Build per-trial detail rows for one persisted P1-04 challenge run."""
-    output = JOB_ROOT / name
+    output = Path(output_root) / name
     info = json.loads((output / "run.json").read_text(encoding="utf-8"))
     audit = json.loads((output / "guard_audit.json").read_text(encoding="utf-8"))["cases"]
     run_id = UUID(info["run_id"])
