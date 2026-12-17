@@ -2,6 +2,7 @@
 
 - 日期：2026-12-17
 - 分支：`exp/e4-rag-e2e`（基于 `exp/e3-support-optimization`）
+- 实现 commit：`ce92295`（RAG e2e protocol scaffold + MuSiQue candidate-pool baseline）
 - 证据：`docs/reviews/evidence/exp-e4/`
 - 交付目录：`benchmarks/experiments/e4_rag_e2e/`
 
