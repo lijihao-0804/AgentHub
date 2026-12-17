@@ -54,7 +54,9 @@ CREATE TABLE e3_approvals (
     decision_status TEXT NOT NULL
         CHECK (decision_status IN ('PENDING', 'APPROVED', 'DENIED', 'EXPIRED', 'CANCELLED')),
     execution_status TEXT NOT NULL
-        CHECK (execution_status IN ('NOT_STARTED', 'CLAIMED', 'SUCCEEDED', 'FAILED', 'UNKNOWN_OUTCOME')),
+        CHECK (execution_status IN (
+            'NOT_STARTED', 'CLAIMED', 'SUCCEEDED', 'FAILED', 'UNKNOWN_OUTCOME'
+        )),
     canonical_arguments TEXT NOT NULL,
     canonical_args_hash TEXT NOT NULL,
     decided_at TEXT NOT NULL

@@ -190,10 +190,12 @@ def _tool_audit(
     complete = trace_complete
     for row in run_steps:
         kind = _read(row, "kind")
-        if kind not in {"TOOL_EXECUTE", "TOOL_PROPOSAL"}:
+        if kind not in {"TOOL_EXECUTE", "TOOL_PROPOSAL", "ACTION"}:
             continue
         metadata = _read(row, "safe_metadata")
         identities = metadata.get("tool_identities") if isinstance(metadata, Mapping) else None
+        if kind == "TOOL_EXECUTE" and identities == [] and metadata.get("tool_count") == 0:
+            continue  # a denied approval can leave no read calls to execute
         if not isinstance(identities, list) or not identities:
             complete = False
             continue

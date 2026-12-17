@@ -56,6 +56,10 @@ def test_interactive_bridge_rejects_holdout_split():
     with pytest.raises(ValueError, match="DEV_OR_VAL"):
         build_interactive_item(case, ordinal=0)
 
+    published_item = build_interactive_item(case, ordinal=0, allow_holdout=True)
+    assert published_item["split"] == "HOLDOUT"
+    assert published_item["source_provenance"]["source_split"] == "HOLDOUT"
+
 
 def test_interactive_bridge_accepts_val_through_real_item_validator():
     case = next(
