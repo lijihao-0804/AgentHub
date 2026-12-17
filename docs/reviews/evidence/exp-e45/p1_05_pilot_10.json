@@ -1,0 +1,245 @@
+{
+  "schema": "p1-05-e45-pilot-evidence-v1",
+  "experiment": "P1-05",
+  "scope": "confirmation-100-20261218",
+  "status": "SUCCEEDED",
+  "pilot": {
+    "schema": "p1-05-e45-pilot-v1",
+    "status": "SUCCEEDED",
+    "experiment": "P1-05",
+    "build_sha": "aaf551dfd50c0563bebd8b466bde677864e480e9",
+    "scope": "confirmation-100-20261218",
+    "pilot_mode": "confirmation_prefix",
+    "concurrency": 4,
+    "timeout_seconds": 90.0,
+    "cases": 10,
+    "case_ids": [
+      "2hop__115515_779396",
+      "2hop__130984_55721",
+      "2hop__131455_11960",
+      "2hop__131951_643670",
+      "2hop__132854_417697",
+      "2hop__13353_17738",
+      "2hop__141365_417697",
+      "2hop__141456_6455",
+      "2hop__142621_225454",
+      "2hop__143650_152023"
+    ],
+    "cost_cny": "0.161920",
+    "method": "linear_scale_from_10_case_pilot",
+    "average_pilot_case_cost_cny": "0.016192",
+    "projected_confirmation_cost_cny": "1.619200",
+    "projected_total_cost_cny": "1.619200",
+    "max_cny": "15",
+    "within_budget": true,
+    "remaining_budget_after_pilot_cny": "14.838080",
+    "projected_budget_after_confirmation_cny": "13.380800",
+    "pilot_counted_once_in_confirmation": true,
+    "ledger_after_pilot": {
+      "reserve_events": 58,
+      "settle_events": 58,
+      "locked_events": 0,
+      "pending_reserve_events": 0,
+      "pending_reserved_cny": "0",
+      "confirmed_usage_cost_cny": "0.161920",
+      "locked_unconfirmed_cost_cny": "0",
+      "total_occupied_cny": "0.161920"
+    },
+    "metrics": {
+      "R1": {
+        "cases": 10,
+        "available_answers": 10,
+        "missing_answers": 0,
+        "answer_em": 0.3,
+        "answer_f1": 0.325,
+        "answer_em_answered": 0.3,
+        "answer_f1_answered": 0.325,
+        "answer_em_grouped_bootstrap_ci_95": [
+          0.0,
+          0.6
+        ],
+        "answer_f1_grouped_bootstrap_ci_95": [
+          0.075,
+          0.6388888888888888
+        ],
+        "valid_json_rate": 1.0,
+        "visible_evidence_recall": 0.75,
+        "complete_evidence_coverage": 0.5,
+        "extra_llm_call_share": 0.0,
+        "truncated_responses": 0,
+        "selector_fallbacks": 0,
+        "p50_latency_ms": 533.34,
+        "p95_latency_ms": 809.64,
+        "mean_latency_ms": 565.4300000000001,
+        "total_cost_cny": "0.038134",
+        "cost_per_item_cny": "0.0038134",
+        "answer_prompt_tokens": 17839,
+        "answer_completion_tokens": 307,
+        "selector_prompt_tokens": 0,
+        "selector_completion_tokens": 0,
+        "known_prompt_tokens": 17839,
+        "known_completion_tokens": 307,
+        "usage_complete_cases": 10,
+        "usage_partial_cases": 0,
+        "usage_unavailable_cases": 0,
+        "total_physical_attempts": 10,
+        "rows_with_retries": 0,
+        "unknown_answer_usage_cases": 0,
+        "unknown_selector_usage_calls": 0,
+        "status_counts": {
+          "OK": 10
+        }
+      },
+      "R4.1": {
+        "cases": 10,
+        "available_answers": 10,
+        "missing_answers": 0,
+        "answer_em": 0.3,
+        "answer_f1": 0.32,
+        "answer_em_answered": 0.3,
+        "answer_f1_answered": 0.32,
+        "answer_em_grouped_bootstrap_ci_95": [
+          0.0,
+          0.6
+        ],
+        "answer_f1_grouped_bootstrap_ci_95": [
+          0.06,
+          0.6222222222222222
+        ],
+        "valid_json_rate": 1.0,
+        "visible_evidence_recall": 0.75,
+        "complete_evidence_coverage": 0.5,
+        "extra_llm_call_share": 0.4,
+        "truncated_responses": 0,
+        "selector_fallbacks": 0,
+        "p50_latency_ms": 567.63,
+        "p95_latency_ms": 1226.89,
+        "mean_latency_ms": 748.874,
+        "total_cost_cny": "0.038766",
+        "cost_per_item_cny": "0.0038766",
+        "answer_prompt_tokens": 14163,
+        "answer_completion_tokens": 315,
+        "selector_prompt_tokens": 3848,
+        "selector_completion_tokens": 28,
+        "known_prompt_tokens": 18011,
+        "known_completion_tokens": 343,
+        "usage_complete_cases": 10,
+        "usage_partial_cases": 0,
+        "usage_unavailable_cases": 0,
+        "total_physical_attempts": 14,
+        "rows_with_retries": 0,
+        "unknown_answer_usage_cases": 0,
+        "unknown_selector_usage_calls": 0,
+        "status_counts": {
+          "OK": 10
+        }
+      },
+      "R4.2": {
+        "cases": 10,
+        "available_answers": 10,
+        "missing_answers": 0,
+        "answer_em": 0.3,
+        "answer_f1": 0.32105263157894737,
+        "answer_em_answered": 0.3,
+        "answer_f1_answered": 0.32105263157894737,
+        "answer_em_grouped_bootstrap_ci_95": [
+          0.0,
+          0.6
+        ],
+        "answer_f1_grouped_bootstrap_ci_95": [
+          0.06315789473684211,
+          0.6257309941520467
+        ],
+        "valid_json_rate": 1.0,
+        "visible_evidence_recall": 0.75,
+        "complete_evidence_coverage": 0.5,
+        "extra_llm_call_share": 0.4,
+        "truncated_responses": 0,
+        "selector_fallbacks": 0,
+        "p50_latency_ms": 532.24,
+        "p95_latency_ms": 1422.37,
+        "mean_latency_ms": 786.725,
+        "total_cost_cny": "0.038782",
+        "cost_per_item_cny": "0.0038782",
+        "answer_prompt_tokens": 14163,
+        "answer_completion_tokens": 317,
+        "selector_prompt_tokens": 3848,
+        "selector_completion_tokens": 28,
+        "known_prompt_tokens": 18011,
+        "known_completion_tokens": 345,
+        "usage_complete_cases": 10,
+        "usage_partial_cases": 0,
+        "usage_unavailable_cases": 0,
+        "total_physical_attempts": 14,
+        "rows_with_retries": 0,
+        "unknown_answer_usage_cases": 0,
+        "unknown_selector_usage_calls": 0,
+        "status_counts": {
+          "OK": 10
+        }
+      },
+      "R3": {
+        "cases": 10,
+        "available_answers": 10,
+        "missing_answers": 0,
+        "answer_em": 0.3,
+        "answer_f1": 0.36615384615384616,
+        "answer_em_answered": 0.3,
+        "answer_f1_answered": 0.36615384615384616,
+        "answer_em_grouped_bootstrap_ci_95": [
+          0.0,
+          0.6
+        ],
+        "answer_f1_grouped_bootstrap_ci_95": [
+          0.10615384615384615,
+          0.6803418803418804
+        ],
+        "valid_json_rate": 1.0,
+        "visible_evidence_recall": 0.8,
+        "complete_evidence_coverage": 0.6,
+        "extra_llm_call_share": 1.0,
+        "truncated_responses": 0,
+        "selector_fallbacks": 0,
+        "p50_latency_ms": 973.71,
+        "p95_latency_ms": 1186.83,
+        "mean_latency_ms": 1020.698,
+        "total_cost_cny": "0.046238",
+        "cost_per_item_cny": "0.0046238",
+        "answer_prompt_tokens": 9198,
+        "answer_completion_tokens": 416,
+        "selector_prompt_tokens": 11945,
+        "selector_completion_tokens": 78,
+        "known_prompt_tokens": 21143,
+        "known_completion_tokens": 494,
+        "usage_complete_cases": 10,
+        "usage_partial_cases": 0,
+        "usage_unavailable_cases": 0,
+        "total_physical_attempts": 20,
+        "rows_with_retries": 0,
+        "unknown_answer_usage_cases": 0,
+        "unknown_selector_usage_calls": 0,
+        "status_counts": {
+          "OK": 10
+        }
+      }
+    },
+    "paid_api_calls": 58
+  },
+  "source_artifacts_sha256": {
+    "manifest.json": "363435fbf01b9a083f83d6a06f7f29b401dd5d9327a31657d5833c0fa5d392ec",
+    "pilot.json": "8181bc409cc51df79d00cb8d5f983b4399ba4a8f2bf3db294d7744121dbe7139",
+    "summary.json": "10c781a96dfb75081a3433d48f8d62f6231c3696bed992cd89961d724d77b7af",
+    "ledger.jsonl": "7dcfb872a4b05133774b5ef8135e546dc96b6600d432b96cf90265529d1b26a7"
+  },
+  "publication_policy": {
+    "raw_text_included": false,
+    "per_trial_scores_included": false,
+    "excluded_run_artifacts": [
+      "pilot_partial_scores.jsonl",
+      "pilot_scores.jsonl",
+      "confirmation_partial_scores.jsonl",
+      "scores.jsonl"
+    ],
+    "ledger_projection": "aggregate accounting and attempt statistics only; no content, messages, prompts, per-query identifiers or per-call keys"
+  }
+}
