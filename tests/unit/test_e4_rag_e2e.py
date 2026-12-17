@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from benchmarks.experiments.e4_rag_e2e import adaptive_feature_audit, analyze_candidates, protocol
+from benchmarks.experiments.e4_rag_e2e import (
+    adaptive_feature_audit,
+    analyze_candidates,
+    funnel_diagnostic,
+    protocol,
+)
 
 
 def test_protocol_has_five_arms_and_required_metrics():
@@ -41,3 +46,10 @@ def test_adaptive_feature_audit_covers_200_queries():
     assert out["n"] == 200
     assert "rerank_score_entropy" in out["fields"]
     assert "query_entity_coverage" in out
+
+
+def test_funnel_diagnostic_hop4_is_worst():
+    out = funnel_diagnostic.main()
+    assert out["by_hop"]["4"]["n"] == 27
+    assert out["by_hop"]["4"]["arms"]["heading_fill"]["complete_evidence_set"] == 0.3333
+    assert out["by_hop"]["2"]["arms"]["heading_fill"]["complete_evidence_set"] == 0.9474

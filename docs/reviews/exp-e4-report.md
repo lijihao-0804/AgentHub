@@ -29,6 +29,18 @@ MuSiQue confirmation candidate pool 的免费基线诊断（`analyze_candidates.
 **4-hop 是最大损失段**：完整证据覆盖 4-hop 仅 33.3%，2-hop 94.7%。这是 E4 要定位的
 4-hop 漏斗损失（原始语料 → 候选召回 → 重排保留 → 策略选中 → 上下文送达 → 模型利用）。
 
+### 2.1 4-hop 漏斗分层诊断（`funnel_4hop.json`）
+
+| hop | n | plain_small best_recall / complete | heading_fill best_recall / complete / fulltext |
+|---|---:|---|---|
+| 2 | 114 | .8202 / .6754 | .9737 / .9474 / .9605 |
+| 3 | 59 | .7288 / .3898 | .8927 / .7288 / .8475 |
+| 4 | 27 | .5370 / .0741 | .7685 / .3333 / .7315 |
+
+4-hop 的 `best_evidence_recall` 还有 .7685，但**完整证据集只有 .3333**：损失主要在
+「重排保留→完整证据」这一环，而不是候选召回；下一步（正式 R0–R4）应先解决完整证据覆盖。
+（注：仅为候选池诊断，不含原始语料阶段。）
+
 ## 3. 预登记的 E4 协议（`protocol.py`）
 
 | 臂 | 方案 |

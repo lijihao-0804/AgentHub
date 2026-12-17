@@ -1,0 +1,63 @@
+{
+  "source": "benchmarks/public_rag/results/consumer-rag-20261023/confirmation-candidates-1/run.jsonl",
+  "by_hop": {
+    "2": {
+      "n": 114,
+      "arms": {
+        "plain_small": {
+          "best_evidence_recall": 0.8202,
+          "complete_evidence_set": 0.6754,
+          "evidence_precision": 0.3418,
+          "full_text_evidence_recall": 0.7982,
+          "selected_paragraphs": 4.8421
+        },
+        "heading_fill": {
+          "best_evidence_recall": 0.9737,
+          "complete_evidence_set": 0.9474,
+          "evidence_precision": 0.159,
+          "full_text_evidence_recall": 0.9605,
+          "selected_paragraphs": 12.807
+        }
+      }
+    },
+    "3": {
+      "n": 59,
+      "arms": {
+        "plain_small": {
+          "best_evidence_recall": 0.7288,
+          "complete_evidence_set": 0.3898,
+          "evidence_precision": 0.4562,
+          "full_text_evidence_recall": 0.6554,
+          "selected_paragraphs": 4.8305
+        },
+        "heading_fill": {
+          "best_evidence_recall": 0.8927,
+          "complete_evidence_set": 0.7288,
+          "evidence_precision": 0.2419,
+          "full_text_evidence_recall": 0.8475,
+          "selected_paragraphs": 11.5932
+        }
+      }
+    },
+    "4": {
+      "n": 27,
+      "arms": {
+        "plain_small": {
+          "best_evidence_recall": 0.537,
+          "complete_evidence_set": 0.0741,
+          "evidence_precision": 0.4444,
+          "full_text_evidence_recall": 0.4722,
+          "selected_paragraphs": 4.8889
+        },
+        "heading_fill": {
+          "best_evidence_recall": 0.7685,
+          "complete_evidence_set": 0.3333,
+          "evidence_precision": 0.2988,
+          "full_text_evidence_recall": 0.7315,
+          "selected_paragraphs": 10.4815
+        }
+      }
+    }
+  },
+  "caveat": "candidate-pool diagnostic only: no raw-corpus stage; best_evidence_recall is the best recall observed on the candidate budget"
+}
