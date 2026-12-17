@@ -30,5 +30,28 @@
     "assertions ticket_count = expected_new + seeded open tickets",
     "single-turn S01-S06 only (36 items)"
   ],
-  "note": "v2 run launched after creating E0 Support Agent and dataset adapter; previous run cancelled; worker1 crashed on cancel (CancelledError checkpoint)"
+  "note": "v2 run launched after creating E0 Support Agent and dataset adapter; previous run cancelled; worker1 crashed on cancel (CancelledError checkpoint)",
+  "observed_after_worker_ramp": {
+    "status_counts": {
+      "SUCCEEDED": 1,
+      "RUNNING": 1,
+      "PENDING": 34
+    },
+    "first_case": {
+      "case_key": "e0-s01-dev-00",
+      "status": "SUCCEEDED",
+      "business_outcome": {
+        "passed": true,
+        "reason": null,
+        "observed": {
+          "ticket_count": 0,
+          "ticket_statuses": []
+        }
+      },
+      "executed_tool_sequence": [],
+      "stop_reason": "goal_met",
+      "executed_turn_count": 1,
+      "cost_amount": "0.00011945"
+    }
+  }
 }
