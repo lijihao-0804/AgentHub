@@ -38,7 +38,10 @@ logger = logging.getLogger(__name__)
 _MISSING = object()
 _ALIYUN_BEIJING_HOST_SUFFIX = ".cn-beijing.maas.aliyuncs.com"
 _ALIYUN_BEIJING_OPENAI_PATH = "/compatible-mode/v1"
-_ALIYUN_DEEPSEEK_NON_THINKING_MODEL = "deepseek-v4.1-flash-1017"
+_ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS = frozenset({
+    "deepseek-v4.1-flash-1017",
+    "deepseek-v4.1-flash-1214",
+})
 
 
 class LiteLLMClient(Protocol):
@@ -107,7 +110,10 @@ def _aliyun_deepseek_request_options(
         )
         if (
             provider != "openai-compatible"
-            or profile.model not in {"deepseek-v4.1-flash", _ALIYUN_DEEPSEEK_NON_THINKING_MODEL}
+            or (
+                profile.model != "deepseek-v4.1-flash"
+                and profile.model not in _ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS
+            )
             or not credential.base_url
             or not opted_in
         ):
@@ -115,7 +121,7 @@ def _aliyun_deepseek_request_options(
     elif (
         mode is not AliyunDeepSeekRequestMode.NON_THINKING
         or provider != "openai-compatible"
-        or profile.model != _ALIYUN_DEEPSEEK_NON_THINKING_MODEL
+        or profile.model not in _ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS
         or not _is_verified_aliyun_beijing_openai_endpoint(credential.base_url)
     ):
         raise ModelGatewayError(ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH)

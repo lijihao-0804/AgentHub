@@ -124,9 +124,10 @@ async def test_provider_default_does_not_send_thinking_override() -> None:
 
 
 @pytest.mark.asyncio
-async def test_verified_route_explicitly_disables_thinking_without_retry() -> None:
+@pytest.mark.parametrize("model", [NON_THINKING_MODEL, "deepseek-v4.1-flash-1214"])
+async def test_verified_route_explicitly_disables_thinking_without_retry(model: str) -> None:
     client = RecordingCompletionClient()
-    profile, credential = route()
+    profile, credential = route(model=model)
     adapter = LiteLLMProviderAdapter(client)
 
     response = await adapter.complete(
@@ -166,6 +167,7 @@ async def test_request_mode_is_applied_independently_per_call() -> None:
     ("provider", "model", "base_url", "supports_non_thinking", "expected"),
     [
         ("openai-compatible", NON_THINKING_MODEL, ALIYUN_BASE_URL, True, True),
+        ("openai-compatible", "deepseek-v4.1-flash-1214", ALIYUN_BASE_URL, True, True),
         ("openai-compatible", NON_THINKING_MODEL, ALIYUN_BASE_URL, False, False),
         ("openai-compatible", NON_THINKING_MODEL, None, True, False),
         ("deepseek", NON_THINKING_MODEL, ALIYUN_BASE_URL, True, False),
