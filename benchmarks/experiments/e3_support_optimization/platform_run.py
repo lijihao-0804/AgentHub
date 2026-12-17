@@ -381,6 +381,14 @@ async def run_phase(
                     "history": exposure,
                     "selection_run_id": selection["run_id"],
                     "selection_report_hash": canonical_json_hash(selection),
+                    **(
+                        {"independent_cohort_hash": canonical_json_hash(cases)}
+                        if followup
+                        else {
+                            "validation_run_id": selection["run_id"],
+                            "validation_report_hash": canonical_json_hash(selection),
+                        }
+                    ),
                 },
             )
             if not check["ok"]:
@@ -461,6 +469,8 @@ async def run_phase(
             "holdout_exposure_index": exposure_index,
             "budget": budget.summary() if budget else None,
         }
+        if independent_data is not None:
+            status["independent_cohort_hash"] = canonical_json_hash(cases)
         _write(output / "trials.json", records)
         _write(output / "result.json", status)
         print(json.dumps(status), flush=True)

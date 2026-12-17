@@ -387,15 +387,16 @@ async def load_run_evidence(
 async def _main(result_path: Path, output_path: Path | None, *, include_holdout: bool) -> None:
     result = json.loads(result_path.read_text(encoding="utf-8"))
     phase = result.get("phase")
-    if phase not in {"pilot", "dev", "val", "holdout"}:
-        raise ValueError("result.json phase must be pilot, dev, val, or holdout")
-    if (phase == "holdout") != include_holdout:
+    if phase not in {"pilot", "dev", "val", "holdout", "independent"}:
+        raise ValueError("result.json must identify a completed E3 phase")
+    uses_holdout = phase in {"holdout", "independent"}
+    if uses_holdout != include_holdout:
         raise ValueError("use --include-holdout only with a HOLDOUT result.json")
     run_id = UUID(result["run_id"])
     trials, phase_metadata = await load_run_evidence(
         _isolated_url(get_settings().database_url), run_id, include_holdout=include_holdout
     )
-    expected_split = "HOLDOUT" if phase == "holdout" else "DEV"
+    expected_split = "HOLDOUT" if uses_holdout else "DEV"
     if phase_metadata["split"] != expected_split:
         raise ValueError("result.json phase does not match the persisted experiment split")
     report = {
