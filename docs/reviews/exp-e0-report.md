@@ -2,6 +2,7 @@
 
 - 日期：2026-12-17
 - 分支：`exp/e0-support-dataset-oracle`
+- 实现 commit：`5471e89`（`feat(e0): add 210-item support dataset and independent business oracle`）
 - 数据集版本：`e0-support-oracle-v1`
 - 交付目录：`benchmarks/experiments/e0_support_oracle/`
 - 证据目录：`docs/reviews/evidence/exp-e0/`
