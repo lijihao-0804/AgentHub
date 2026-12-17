@@ -1,6 +1,7 @@
 # P1-01（E1.5）真实执行轨迹五组对照报告（重做，真实运行）
 
-日期 2026-12-17；分支 `exp/e4-rag-e2e` 基线 `c52d828` 之后。
+日期 2026-12-17；分支 `exp/e4-rag-e2e` 基线 `c52d828` 之后；实现 commit `ae959eb`。
+测试：`python -m pytest tests/unit/test_p1_01_e15_evidence.py -q` → 3 passed；`ruff check` clean。
 实现：`benchmarks/experiments/e1_evaluator_accuracy/p1_01_e15_five_group.py`
 数据：`docs/reviews/evidence/exp-e15/p1_01_detail_rows.json`（180 行逐条明细）、
 `p1_01_summary.json`（全部指标由脚本从明细计算）、`p1_01_cost_pilot.json`。
