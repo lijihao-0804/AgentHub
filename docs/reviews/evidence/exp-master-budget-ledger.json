@@ -173,5 +173,130 @@
     "completion_tokens": 64647,
     "remaining_under_29_cap_cny": "25.191260",
     "note": "P1-04 E3.5 120-case challenge set: 8 template families x 15 = 120 (60 dev + 60 independent); dev60 x2 + independent60 x2 = 240 trials, 1050 calls, prompt 1479105 / completion 58018, cost 3.422354 CNY; final 10-case cost pilot 0.142998 CNY; two earlier pilot attempts (failed fixture 0.121426 + superseded wording 0.121962) retained in cost; total 3.808740 CNY; P1-04+P1-05 hard cap 29 -> remaining 25.191260 CNY; rates 2/8 CNY per 1M."
+  },
+  "overnight_20261218": {
+    "scope": "new Bailian charges on 2026-12-18; excludes already reviewed historical work",
+    "model": "deepseek-v4.1-flash-1214",
+    "total_cap_cny": "50.000000",
+    "soft_alert_cny": "42.000000",
+    "stop_new_dispatch_cny": "45.000000",
+    "pricing_basis": "provider-reported prompt/completion usage at 2/8 CNY per million; locked requests reported separately",
+    "phases": [
+      {
+        "task": "P1-05",
+        "phase": "pilot_10",
+        "source": "exp-e45/p1_05_formal_100.json",
+        "run_id": null,
+        "physical_calls": 58,
+        "prompt_tokens": 75004,
+        "completion_tokens": 1489,
+        "settled_usage_cost_cny": "0.161920",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "0.161920"
+      },
+      {
+        "task": "P1-05",
+        "phase": "confirmation_remaining_90",
+        "source": "exp-e45/p1_05_formal_100.json",
+        "run_id": null,
+        "physical_calls": 552,
+        "prompt_tokens": 697777,
+        "completion_tokens": 16740,
+        "settled_usage_cost_cny": "1.529474",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "1.529474"
+      },
+      {
+        "task": "Wave 3-A",
+        "phase": "pilot",
+        "source": "exp-e35/guard_v2_live_summary.json",
+        "run_id": "5a65b87a-0706-484d-a6af-a5c3d37824e8",
+        "physical_calls": 62,
+        "prompt_tokens": 82364,
+        "completion_tokens": 3421,
+        "settled_usage_cost_cny": "0.192096",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "0.192096"
+      },
+      {
+        "task": "Wave 3-A",
+        "phase": "continuation",
+        "source": "exp-e35/guard_v2_live_summary.json",
+        "run_id": "cee9ad74-a86d-4e8c-ba4f-13ce024cfc24",
+        "physical_calls": 38,
+        "prompt_tokens": 50982,
+        "completion_tokens": 1963,
+        "settled_usage_cost_cny": "0.117668",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "0.117668"
+      },
+      {
+        "task": "Wave 3-B",
+        "phase": "pilot",
+        "source": "exp-e35/challenge_opt_summary.json",
+        "run_id": "b1532df3-2fb0-4da7-b636-79b9bbe07b4a",
+        "physical_calls": 92,
+        "prompt_tokens": 146183,
+        "completion_tokens": 5134,
+        "settled_usage_cost_cny": "0.333438",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "0.333438"
+      },
+      {
+        "task": "Wave 3-B",
+        "phase": "continuation",
+        "source": "exp-e35/challenge_opt_summary.json",
+        "run_id": "28f586b9-9153-4ab1-9eb6-14b90808fc5b",
+        "physical_calls": 431,
+        "prompt_tokens": 678916,
+        "completion_tokens": 23875,
+        "settled_usage_cost_cny": "1.548832",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "1.548832"
+      }
+    ],
+    "by_task": {
+      "P1-05": {
+        "physical_calls": 610,
+        "prompt_tokens": 772781,
+        "completion_tokens": 18229,
+        "settled_usage_cost_cny": "1.691394",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "1.691394"
+      },
+      "Wave 3-A": {
+        "physical_calls": 100,
+        "prompt_tokens": 133346,
+        "completion_tokens": 5384,
+        "settled_usage_cost_cny": "0.309764",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "0.309764"
+      },
+      "Wave 3-B": {
+        "physical_calls": 523,
+        "prompt_tokens": 825099,
+        "completion_tokens": 29009,
+        "settled_usage_cost_cny": "1.882270",
+        "locked_unconfirmed_cost_cny": "0.000000",
+        "occupied_cny": "1.882270"
+      }
+    },
+    "totals": {
+      "physical_calls": 1233,
+      "prompt_tokens": 1731226,
+      "completion_tokens": 52622,
+      "settled_usage_cost_cny": "3.883428",
+      "locked_unconfirmed_cost_cny": "0.000000",
+      "occupied_cny": "3.883428"
+    },
+    "remaining_cny": "46.116572",
+    "non_dispatched": [
+      {
+        "task": "Wave 3-B",
+        "phase": "independent",
+        "status": "NOT_RUN",
+        "reason": "DEV paired improvement and safety gates did not pass"
+      }
+    ]
   }
 }
