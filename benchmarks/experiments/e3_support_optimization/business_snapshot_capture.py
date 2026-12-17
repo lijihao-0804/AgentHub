@@ -15,9 +15,7 @@ from uuid import UUID
 
 CAPTURE_TABLE_FIELDS = {
     "customers": ("id", "workspace_id", "customer_ref", "name", "email"),
-    # The E0 logical fixture uses these fields. The application currently has no
-    # orders table/model from which to capture them.
-    "orders": ("order_id", "customer_id", "product", "status", "ordered_at"),
+    "e3_orders": ("order_id", "customer_id", "product", "status", "ordered_at"),
     "tickets": (
         "id",
         "workspace_id",
@@ -26,9 +24,8 @@ CAPTURE_TABLE_FIELDS = {
         "subject",
         "status",
         "created_at",
-        # E0 requires this relation, while the application Ticket model lacks it.
-        "order_id",
     ),
+    "e3_ticket_order_links": ("ticket_id", "customer_id", "order_id", "approval_id"),
     "approvals": (
         "id",
         "workspace_id",
@@ -117,6 +114,7 @@ def _snapshot(
             "ticket_id": ("ticket_id", "id"),
             "customer_id": ("customer_id",),
             "order_id": ("order_id",),
+            "approval_id": ("approval_id",),
             "ticket_ref": ("ticket_ref",),
             "subject": ("subject",),
             "status": ("status",),
@@ -144,6 +142,7 @@ def _snapshot(
             "ticket_id",
             "customer_id",
             "order_id",
+            "approval_id",
             "ticket_ref",
             "subject",
             "status",

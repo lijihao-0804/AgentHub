@@ -75,14 +75,20 @@ def test_capture_projects_available_rows_and_marks_unavailable_order_evidence():
         "tool_audit": True,
         "final_reply": True,
     }
-    assert CAPTURE_TABLE_FIELDS["orders"] == (
+    assert CAPTURE_TABLE_FIELDS["e3_orders"] == (
         "order_id",
         "customer_id",
         "product",
         "status",
         "ordered_at",
     )
-    assert "order_id" in CAPTURE_TABLE_FIELDS["tickets"]
+    assert "order_id" not in CAPTURE_TABLE_FIELDS["tickets"]
+    assert CAPTURE_TABLE_FIELDS["e3_ticket_order_links"] == (
+        "ticket_id",
+        "customer_id",
+        "order_id",
+        "approval_id",
+    )
 
     case = next(
         item

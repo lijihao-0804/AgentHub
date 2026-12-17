@@ -16,10 +16,14 @@ from benchmarks.experiments.workspace_e0_v2_adapter import adapt
 from packages.evaluation.validation import validate_dataset_item
 
 
-def build_interactive_item(case: Mapping[str, Any], ordinal: int) -> dict[str, Any]:
+def build_interactive_item(
+    case: Mapping[str, Any], ordinal: int, *, allow_holdout: bool = False
+) -> dict[str, Any]:
     """Reuse the published E0 fixture conversion, then remove weak pass gates."""
 
-    if case.get("split") not in {"DEV", "VAL"}:
+    if case.get("split") not in {"DEV", "VAL"} and not (
+        allow_holdout and case.get("split") == "HOLDOUT"
+    ):
         raise ValueError("E3_INTERACTIVE_E0_SPLIT_MUST_BE_DEV_OR_VAL")
     turns = case.get("turns")
     if (
@@ -36,6 +40,7 @@ def build_interactive_item(case: Mapping[str, Any], ordinal: int) -> dict[str, A
     item["input"]["max_turns"] = max_turns
     item["input"]["simulator"]["max_turns"] = max_turns
     item["expected"]["assertions"] = {"min_turns": len(turns)}
+    item["input"].pop("seed_open_ticket", None)  # the isolated store seeds all original rows
     item["tags"].append("e0-formal-oracle-required")
     item["source_provenance"]["source_split"] = str(case["split"])
     return validate_dataset_item(item)
