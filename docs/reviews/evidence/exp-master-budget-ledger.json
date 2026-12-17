@@ -161,5 +161,17 @@
     "reused_existing_wave1_cost_cny": "5.37971",
     "cost_pilot_cny": "0.684112",
     "note": "P1-03 2x2 uses re-scored Wave1 dev runs (P0/P1/P3) + deterministic customer_reply_guard replay on P0 replies for P2; no new model API call."
+  },
+  "wave2_p1_04": {
+    "status": "real_pilot_and_full_1214_calls",
+    "cost_cny": "3.808740",
+    "cost_pilot_cny": "0.142998",
+    "prior_pilot_attempts_cny": "0.243388",
+    "full_cost_cny": "3.422354",
+    "calls": 1169,
+    "prompt_tokens": 1645782,
+    "completion_tokens": 64647,
+    "remaining_under_29_cap_cny": "25.191260",
+    "note": "P1-04 E3.5 120-case challenge set: 8 template families x 15 = 120 (60 dev + 60 independent); dev60 x2 + independent60 x2 = 240 trials, 1050 calls, prompt 1479105 / completion 58018, cost 3.422354 CNY; final 10-case cost pilot 0.142998 CNY; two earlier pilot attempts (failed fixture 0.121426 + superseded wording 0.121962) retained in cost; total 3.808740 CNY; P1-04+P1-05 hard cap 29 -> remaining 25.191260 CNY; rates 2/8 CNY per 1M."
   }
 }

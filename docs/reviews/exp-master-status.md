@@ -53,3 +53,18 @@ E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用�
 - Oracle V3 重判 DEV60 同批 4 臂：P0 60/180 (.3333)、P1 168/180 (.9333)、P2 75/180 (.4167)、P3 167/180 (.9278)。
 - Guard：P2 trigger 15/180，rescue 15/15，false block 0；P3 trigger 3/180。新增 API ¥0（guard 为回复后过滤重放）。
 - P1-01 的 PASS-正类指标与 C/D 规则已离线修正（同一提交）；见 `exp-e15-report.md`。
+
+## Wave 2 P1-04（E3.5 120 题客服挑战集）真实结果（2026-12-18）
+
+- 脚本 `benchmarks/experiments/e3_support_optimization/p1_04_challenge_dataset.py` / `p1_04_challenge_runner.py`；
+  报告 `docs/reviews/exp-e35-challenge-report.md`；数据集 `docs/reviews/evidence/exp-e35/p1_04_challenge_set_120.json`
+  （sha256 `7e498b1469d6a3ea252c112655e46d287add1f5c0d0d695da284a4b35b1af204`，8 族×15、dev60+independent60，
+  隔离审计 0 重叠）；明细 `p1_04_detail_rows.json`（240 行）；summary `p1_04_summary.json`；pilot `p1_04_cost_pilot.json`。
+- 真实 AgentHub 交互运行时（隔离 PG、followup candidate 修订提示词 + 真实 customer_reply_guard + 独立审批）：
+  dev60×2 + independent60×2 = 240 trials，1,050 次调用，prompt 1,479,105 / completion 58,018，¥3.422354。
+- Oracle V3：dev 83/120 (.6917)、independent 80/120 (.6667)、overall 163/240 (.6792)；
+  T1 .7667、T2 .4333、T3 1.0、T4 .8、T5 .5333、T6 .4、T7 .8、T8 .7。
+- Guard Trigger Rate 23/240 (.0958)、Guard False Block Rate 15/23 (.6522)，15 个 false block 全在 T6
+  （T6 trigger 18/30=.6）。10 题 Cost Pilot（最终 pilot-03）¥0.142998 → 120 题推算 ¥1.715976 ≤ ¥15；
+  P1-04 全部新增费用 ¥3.808740（含 2 次作废/失败 pilot 0.243388），距 ¥29 硬上限余 ¥25.191260。
+- 实现提交 `899cb07` → `56f93a8` → `a302acb` → `132006c`；full run build_sha `132006c`。

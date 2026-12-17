@@ -8,7 +8,7 @@ Every verdict comes from ``IndependentBusinessOracle`` V3.
 
 Phases (CLI subcommands):
   pilot     10-case cost pilot drawn from dev (one repetition each)
-  full      dev 60 (1 repetition) + independent 60 (2 repetitions)
+  full      dev 60 (2 repetitions) + independent 60 (2 repetitions)
   aggregate rebuild detail rows / summary from the persisted runs
 
 No number is typed in by hand: all summary fields are computed from the
@@ -79,6 +79,7 @@ from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperimentCaseResult,
+    EvaluationExperimentRun,
 )
 from packages.evaluation.runner import ExperimentRunner
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
@@ -91,6 +92,7 @@ DATASET_MANIFEST = EVID / "p1_04_challenge_set_manifest.json"
 DETAIL = EVID / "p1_04_detail_rows.json"
 SUMMARY = EVID / "p1_04_summary.json"
 PILOT = EVID / "p1_04_cost_pilot.json"
+RUN_META = EVID / "p1_04_run_meta.json"
 JOB_ROOT = ROOT / ".scratch" / "e3-platform-1214-20261217"
 
 PILOT_NAME = "p1-04-challenge-pilot-03"
@@ -363,7 +365,7 @@ async def _read_run_detail(name: str, case_by_key: dict, cases: list) -> list[di
                 observation = {
                     "before_snapshot": before, "after_snapshot": after,
                     "assistant_replies": replies,
-                    "final_reply": replies[-1] if replies else "",
+                    "final_reply": (replies[-1] or "") if replies else "",
                 }
                 recheck = oracle.evaluate(case, observation)
                 if recheck.label != e0.get("label"):
@@ -386,12 +388,11 @@ async def _read_run_detail(name: str, case_by_key: dict, cases: list) -> list[di
                             changed = True
                     if changed:
                         pre_obs = {**observation, "assistant_replies": alt,
-                                   "final_reply": alt[-1]}
+                                   "final_reply": alt[-1] or ""}
                         pre_guard_label = oracle.evaluate(case, pre_obs).label
 
                 frs = [c.get("finish_reason") for c in calls]
-                finish_reason = frs[0] if frs and len(set(frs)) == 1 else (
-                    "mixed" if frs else None)
+                finish_reason = frs[-1] if frs else None
                 out.append({
                     "case_id": case["case_id"], "case_key": case_key,
                     "split": case["split"], "template_family": case["template_family"],
@@ -530,6 +531,7 @@ def aggregate_evidence() -> tuple[list[dict], dict]:
     }
     _write(DETAIL, rows)
     _write(SUMMARY, summary)
+    write_run_meta()
     return rows, summary
 
 
@@ -580,6 +582,55 @@ def write_pilot_evidence() -> dict:
         }
     _write(PILOT, payload)
     return payload
+
+
+async def _run_statuses(run_ids):
+    settings = get_settings()
+    engine, db = create_database(_isolated_url(settings.database_url))
+    try:
+        async with db() as session:
+            out = {}
+            for rid in run_ids:
+                run = await session.get(EvaluationExperimentRun, UUID(rid))
+                out[rid] = str(run.status) if run else None
+            return out
+    finally:
+        await engine.dispose()
+
+
+def write_run_meta() -> dict:
+    """Write the run-id / budget map for the P1-04 challenge runs."""
+    names = [PILOT_FAILED_NAME, PILOT_SUPERSEDED_NAME, PILOT_NAME, DEV_NAME, IND_NAME]
+    runs, run_ids = {}, []
+    for name in names:
+        d = JOB_ROOT / name
+        rj = json.loads((d / "run.json").read_text(encoding="utf-8"))
+        sj = json.loads((d / "result.json").read_text(encoding="utf-8"))
+        runs[name] = {**rj, "budget_occupied_cny": (sj.get("budget") or {}).get("occupied_cny"),
+                      "trial_count": sj.get("trial_count")}
+        run_ids.append(rj["run_id"])
+    statuses = asyncio.run(_run_statuses(run_ids))
+    for r in runs.values():
+        r["status"] = statuses.get(r["run_id"])
+    pilot = json.loads(PILOT.read_text(encoding="utf-8"))
+    summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
+    prior = (Decimal(pilot["failed_first_attempt"]["budget"]["occupied_cny"])
+             + Decimal(pilot["superseded_attempt"]["budget"]["occupied_cny"]))
+    full = Decimal(summary["cost"]["cost_cny"])
+    pilot_cost = Decimal(pilot["cost_cny"])
+    total = prior + pilot_cost + full
+    meta = {
+        "schema": "p1-04-e35-run-meta-v1",
+        "dataset_sha256": json.loads(DATASET_MANIFEST.read_text(encoding="utf-8"))["sha256"],
+        "runs": runs,
+        "p1_04_total_cost_cny": str(total),
+        "p1_04_pilot_cost_cny": str(pilot_cost),
+        "p1_04_prior_pilot_attempts_cny": str(prior),
+        "p1_04_full_cost_cny": str(full),
+        "p1_05_remaining_under_29_cap_cny": str(Decimal("29") - total),
+    }
+    _write(RUN_META, meta)
+    return meta
 
 
 def main():

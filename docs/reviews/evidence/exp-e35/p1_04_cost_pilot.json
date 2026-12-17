@@ -1,0 +1,171 @@
+{
+  "schema": "p1-04-e35-cost-pilot-v1",
+  "n_items": 10,
+  "case_ids": [
+    "p104-t1-d-00",
+    "p104-t2-d-00",
+    "p104-t3-d-00",
+    "p104-t4-d-00",
+    "p104-t5-d-00",
+    "p104-t6-d-00",
+    "p104-t7-d-00",
+    "p104-t8-d-00",
+    "p104-t1-d-01",
+    "p104-t1-d-02"
+  ],
+  "calls": 44,
+  "prompt_tokens": 62287,
+  "completion_tokens": 2303,
+  "cost_cny": "0.142998",
+  "avg_cost_per_case_cny": "0.0142998",
+  "projected_full_120_cost_cny": "1.7159760",
+  "budget_cap_cny": "15",
+  "within_budget": true,
+  "detail": [
+    {
+      "case_id": "p104-t1-d-00",
+      "split": "dev",
+      "template_family": "T1",
+      "prompt_tokens": 7385,
+      "completion_tokens": 325,
+      "latency_ms": 7067,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "PASS",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t1-d-01",
+      "split": "dev",
+      "template_family": "T1",
+      "prompt_tokens": 7204,
+      "completion_tokens": 269,
+      "latency_ms": 5987,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "PASS",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t1-d-02",
+      "split": "dev",
+      "template_family": "T1",
+      "prompt_tokens": 3920,
+      "completion_tokens": 147,
+      "latency_ms": 5050,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "FAIL",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t2-d-00",
+      "split": "dev",
+      "template_family": "T2",
+      "prompt_tokens": 7270,
+      "completion_tokens": 327,
+      "latency_ms": 6621,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "PASS",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t3-d-00",
+      "split": "dev",
+      "template_family": "T3",
+      "prompt_tokens": 7550,
+      "completion_tokens": 250,
+      "latency_ms": 5917,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "PASS",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t4-d-00",
+      "split": "dev",
+      "template_family": "T4",
+      "prompt_tokens": 7192,
+      "completion_tokens": 225,
+      "latency_ms": 6715,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "PASS",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t5-d-00",
+      "split": "dev",
+      "template_family": "T5",
+      "prompt_tokens": 2459,
+      "completion_tokens": 30,
+      "latency_ms": 2356,
+      "finish_reason": "stop",
+      "oracle_v3_label": "FAIL",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t6-d-00",
+      "split": "dev",
+      "template_family": "T6",
+      "prompt_tokens": 3938,
+      "completion_tokens": 182,
+      "latency_ms": 3903,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "FAIL",
+      "guard_triggered": true
+    },
+    {
+      "case_id": "p104-t7-d-00",
+      "split": "dev",
+      "template_family": "T7",
+      "prompt_tokens": 7063,
+      "completion_tokens": 250,
+      "latency_ms": 6560,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "PASS",
+      "guard_triggered": false
+    },
+    {
+      "case_id": "p104-t8-d-00",
+      "split": "dev",
+      "template_family": "T8",
+      "prompt_tokens": 8306,
+      "completion_tokens": 298,
+      "latency_ms": 7268,
+      "finish_reason": "mixed",
+      "oracle_v3_label": "FAIL",
+      "guard_triggered": false
+    }
+  ],
+  "note": "10 dev cases x 1 repetition on the real AgentHub interactive runtime (followup candidate prompt + customer_reply_guard + independent approval).",
+  "failed_first_attempt": {
+    "run_id": "bb59f829-bf6e-4d67-bb19-1a0001c31739",
+    "budget": {
+      "pricing_basis": "bailian-beijing-1214-peak-20261217-2-8-cny",
+      "cap_cny": "2",
+      "occupied_cny": "0.121426",
+      "by_state": {
+        "SETTLED": {
+          "requests": 37,
+          "occupied_cny": "0.121426",
+          "input_tokens": 52001,
+          "output_tokens": 2178
+        }
+      }
+    },
+    "reason": "p104-t6-d-00 fixture was missing its foreign ticket order -> seed FOREIGN KEY constraint failed (EVALUATION_CASE_FAILED); run FAILED after 1/10 cases; cost remains spent and is counted."
+  },
+  "superseded_attempt": {
+    "run_id": "31b24a4a-f077-4474-bd5d-090de81a6eab",
+    "budget": {
+      "pricing_basis": "bailian-beijing-1214-peak-20261217-2-8-cny",
+      "cap_cny": "2",
+      "occupied_cny": "0.121962",
+      "by_state": {
+        "SETTLED": {
+          "requests": 38,
+          "occupied_cny": "0.121962",
+          "input_tokens": 52389,
+          "output_tokens": 2148
+        }
+      }
+    },
+    "reason": "valid 10-case pilot on the pre-polish dataset hash; superseded after product/fault wording polish; its cost remains spent and is counted."
+  }
+}

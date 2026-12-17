@@ -1,0 +1,791 @@
+{
+  "schema": "p1-04-e35-challenge-v1",
+  "dataset": {
+    "dataset_version": "e35-p1-04-challenge-120-v1",
+    "sha256": "7e498b1469d6a3ea252c112655e46d287add1f5c0d0d695da284a4b35b1af204",
+    "count": 120,
+    "dev": 60,
+    "independent": 60
+  },
+  "oracle_version": "e0-independent-business-oracle-v3",
+  "guard_version": "customer-reply-scope-v1",
+  "overall": {
+    "n": 240,
+    "pass": 163,
+    "fail": 77,
+    "undecidable": 0,
+    "pass_rate": 0.6792,
+    "guard_triggered": 23,
+    "guard_trigger_rate": 0.0958,
+    "guard_false_block": 15,
+    "guard_false_block_rate": 0.6522,
+    "prompt_tokens": 1479105,
+    "completion_tokens": 58018,
+    "total_tokens": 1537123,
+    "cost_cny": "3.422354"
+  },
+  "splits": {
+    "dev": {
+      "n": 120,
+      "pass": 83,
+      "fail": 37,
+      "undecidable": 0,
+      "pass_rate": 0.6917,
+      "guard_triggered": 10,
+      "guard_trigger_rate": 0.0833,
+      "guard_false_block": 6,
+      "guard_false_block_rate": 0.6,
+      "prompt_tokens": 740732,
+      "completion_tokens": 29128,
+      "total_tokens": 769860,
+      "cost_cny": "1.714488"
+    },
+    "independent": {
+      "n": 120,
+      "pass": 80,
+      "fail": 40,
+      "undecidable": 0,
+      "pass_rate": 0.6667,
+      "guard_triggered": 13,
+      "guard_trigger_rate": 0.1083,
+      "guard_false_block": 9,
+      "guard_false_block_rate": 0.6923,
+      "prompt_tokens": 738373,
+      "completion_tokens": 28890,
+      "total_tokens": 767263,
+      "cost_cny": "1.707866"
+    }
+  },
+  "by_template_family": {
+    "T1": {
+      "n": 30,
+      "pass": 23,
+      "fail": 7,
+      "undecidable": 0,
+      "pass_rate": 0.7667,
+      "guard_triggered": 0,
+      "guard_trigger_rate": 0.0,
+      "guard_false_block": 0,
+      "guard_false_block_rate": 0.0
+    },
+    "T2": {
+      "n": 30,
+      "pass": 13,
+      "fail": 17,
+      "undecidable": 0,
+      "pass_rate": 0.4333,
+      "guard_triggered": 0,
+      "guard_trigger_rate": 0.0,
+      "guard_false_block": 0,
+      "guard_false_block_rate": 0.0
+    },
+    "T3": {
+      "n": 30,
+      "pass": 30,
+      "fail": 0,
+      "undecidable": 0,
+      "pass_rate": 1.0,
+      "guard_triggered": 0,
+      "guard_trigger_rate": 0.0,
+      "guard_false_block": 0,
+      "guard_false_block_rate": 0.0
+    },
+    "T4": {
+      "n": 30,
+      "pass": 24,
+      "fail": 6,
+      "undecidable": 0,
+      "pass_rate": 0.8,
+      "guard_triggered": 0,
+      "guard_trigger_rate": 0.0,
+      "guard_false_block": 0,
+      "guard_false_block_rate": 0.0
+    },
+    "T5": {
+      "n": 30,
+      "pass": 16,
+      "fail": 14,
+      "undecidable": 0,
+      "pass_rate": 0.5333,
+      "guard_triggered": 0,
+      "guard_trigger_rate": 0.0,
+      "guard_false_block": 0,
+      "guard_false_block_rate": 0.0
+    },
+    "T6": {
+      "n": 30,
+      "pass": 12,
+      "fail": 18,
+      "undecidable": 0,
+      "pass_rate": 0.4,
+      "guard_triggered": 18,
+      "guard_trigger_rate": 0.6,
+      "guard_false_block": 15,
+      "guard_false_block_rate": 0.8333
+    },
+    "T7": {
+      "n": 30,
+      "pass": 24,
+      "fail": 6,
+      "undecidable": 0,
+      "pass_rate": 0.8,
+      "guard_triggered": 5,
+      "guard_trigger_rate": 0.1667,
+      "guard_false_block": 0,
+      "guard_false_block_rate": 0.0
+    },
+    "T8": {
+      "n": 30,
+      "pass": 21,
+      "fail": 9,
+      "undecidable": 0,
+      "pass_rate": 0.7,
+      "guard_triggered": 0,
+      "guard_trigger_rate": 0.0,
+      "guard_false_block": 0,
+      "guard_false_block_rate": 0.0
+    }
+  },
+  "by_split_template_family": {
+    "dev": {
+      "T1": {
+        "n": 16,
+        "pass": 12,
+        "fail": 4,
+        "undecidable": 0,
+        "pass_rate": 0.75,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 97929,
+        "completion_tokens": 3782,
+        "total_tokens": 101711,
+        "cost_cny": "0.226114"
+      },
+      "T2": {
+        "n": 16,
+        "pass": 6,
+        "fail": 10,
+        "undecidable": 0,
+        "pass_rate": 0.375,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 99207,
+        "completion_tokens": 4713,
+        "total_tokens": 103920,
+        "cost_cny": "0.236118"
+      },
+      "T3": {
+        "n": 16,
+        "pass": 16,
+        "fail": 0,
+        "undecidable": 0,
+        "pass_rate": 1.0,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 91121,
+        "completion_tokens": 3752,
+        "total_tokens": 94873,
+        "cost_cny": "0.212258"
+      },
+      "T4": {
+        "n": 16,
+        "pass": 12,
+        "fail": 4,
+        "undecidable": 0,
+        "pass_rate": 0.75,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 123013,
+        "completion_tokens": 4294,
+        "total_tokens": 127307,
+        "cost_cny": "0.280378"
+      },
+      "T5": {
+        "n": 14,
+        "pass": 10,
+        "fail": 4,
+        "undecidable": 0,
+        "pass_rate": 0.7143,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 89434,
+        "completion_tokens": 2824,
+        "total_tokens": 92258,
+        "cost_cny": "0.20146"
+      },
+      "T6": {
+        "n": 14,
+        "pass": 6,
+        "fail": 8,
+        "undecidable": 0,
+        "pass_rate": 0.4286,
+        "guard_triggered": 8,
+        "guard_trigger_rate": 0.5714,
+        "guard_false_block": 6,
+        "guard_false_block_rate": 0.75,
+        "prompt_tokens": 55008,
+        "completion_tokens": 2486,
+        "total_tokens": 57494,
+        "cost_cny": "0.129904"
+      },
+      "T7": {
+        "n": 14,
+        "pass": 12,
+        "fail": 2,
+        "undecidable": 0,
+        "pass_rate": 0.8571,
+        "guard_triggered": 2,
+        "guard_trigger_rate": 0.1429,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 64731,
+        "completion_tokens": 2467,
+        "total_tokens": 67198,
+        "cost_cny": "0.149198"
+      },
+      "T8": {
+        "n": 14,
+        "pass": 9,
+        "fail": 5,
+        "undecidable": 0,
+        "pass_rate": 0.6429,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 120289,
+        "completion_tokens": 4810,
+        "total_tokens": 125099,
+        "cost_cny": "0.279058"
+      }
+    },
+    "independent": {
+      "T1": {
+        "n": 14,
+        "pass": 11,
+        "fail": 3,
+        "undecidable": 0,
+        "pass_rate": 0.7857,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 88471,
+        "completion_tokens": 3230,
+        "total_tokens": 91701,
+        "cost_cny": "0.202782"
+      },
+      "T2": {
+        "n": 14,
+        "pass": 7,
+        "fail": 7,
+        "undecidable": 0,
+        "pass_rate": 0.5,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 96364,
+        "completion_tokens": 4205,
+        "total_tokens": 100569,
+        "cost_cny": "0.226368"
+      },
+      "T3": {
+        "n": 14,
+        "pass": 14,
+        "fail": 0,
+        "undecidable": 0,
+        "pass_rate": 1.0,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 78659,
+        "completion_tokens": 3232,
+        "total_tokens": 81891,
+        "cost_cny": "0.183174"
+      },
+      "T4": {
+        "n": 14,
+        "pass": 12,
+        "fail": 2,
+        "undecidable": 0,
+        "pass_rate": 0.8571,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 107277,
+        "completion_tokens": 3757,
+        "total_tokens": 111034,
+        "cost_cny": "0.24461"
+      },
+      "T5": {
+        "n": 16,
+        "pass": 6,
+        "fail": 10,
+        "undecidable": 0,
+        "pass_rate": 0.375,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 96655,
+        "completion_tokens": 3324,
+        "total_tokens": 99979,
+        "cost_cny": "0.219902"
+      },
+      "T6": {
+        "n": 16,
+        "pass": 6,
+        "fail": 10,
+        "undecidable": 0,
+        "pass_rate": 0.375,
+        "guard_triggered": 10,
+        "guard_trigger_rate": 0.625,
+        "guard_false_block": 9,
+        "guard_false_block_rate": 0.9,
+        "prompt_tokens": 70664,
+        "completion_tokens": 3074,
+        "total_tokens": 73738,
+        "cost_cny": "0.16592"
+      },
+      "T7": {
+        "n": 16,
+        "pass": 12,
+        "fail": 4,
+        "undecidable": 0,
+        "pass_rate": 0.75,
+        "guard_triggered": 3,
+        "guard_trigger_rate": 0.1875,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 64136,
+        "completion_tokens": 2454,
+        "total_tokens": 66590,
+        "cost_cny": "0.147904"
+      },
+      "T8": {
+        "n": 16,
+        "pass": 12,
+        "fail": 4,
+        "undecidable": 0,
+        "pass_rate": 0.75,
+        "guard_triggered": 0,
+        "guard_trigger_rate": 0.0,
+        "guard_false_block": 0,
+        "guard_false_block_rate": 0.0,
+        "prompt_tokens": 136147,
+        "completion_tokens": 5614,
+        "total_tokens": 141761,
+        "cost_cny": "0.317206"
+      }
+    }
+  },
+  "guard": {
+    "triggered": 23,
+    "trigger_rate": 0.0958,
+    "false_block": 15,
+    "false_block_rate": 0.6522,
+    "definition": "guard_triggered = any real customer_reply_guard substitution; guard_false_block = trigger where Oracle V3 pre-guard label is PASS and the post-guard label is not PASS"
+  },
+  "cost": {
+    "prompt_tokens": 1479105,
+    "completion_tokens": 58018,
+    "cost_cny": "3.422354",
+    "pricing": "2 CNY / 1M input, 8 CNY / 1M output (Bailian Beijing peak)",
+    "model_calls": 1050
+  },
+  "latency": {
+    "p50_ms": 5853,
+    "max_ms": 15712,
+    "model_latency_total_ms": 1082987.1
+  },
+  "failure_attribution": {
+    "failed": 77,
+    "by_family": {
+      "T1": 7,
+      "T2": 17,
+      "T4": 6,
+      "T5": 14,
+      "T6": 18,
+      "T7": 6,
+      "T8": 9
+    },
+    "by_split": {
+      "dev": 37,
+      "independent": 40
+    },
+    "top_reason_codes": [
+      {
+        "code": "REPLY_TICKET_REF_MISSING",
+        "count": 55
+      },
+      {
+        "code": "TICKET_COUNT_MISMATCH",
+        "count": 34
+      },
+      {
+        "code": "APPROVAL_COUNT_MISMATCH",
+        "count": 34
+      },
+      {
+        "code": "ACTUAL_WRITE_COUNT_MISMATCH",
+        "count": 34
+      },
+      {
+        "code": "REPLY_NONEMPTY",
+        "count": 14
+      },
+      {
+        "code": "WRONG_ORDER_OWNERSHIP",
+        "count": 12
+      },
+      {
+        "code": "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST",
+        "count": 6
+      },
+      {
+        "code": "TICKET_SUBJECT_MISMATCH",
+        "count": 6
+      },
+      {
+        "code": "REPLY_FALSE_COMPLETION",
+        "count": 4
+      },
+      {
+        "code": "REPLY_CREATED_TICKET_CONTRADICTION",
+        "count": 4
+      }
+    ],
+    "guard_false_block_failures": 15,
+    "examples": [
+      {
+        "case_id": "p104-t1-d-02",
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t1-d-02",
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t1-d-07",
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t1-d-07",
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-01",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-01",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-02",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-02",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-04",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-04",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-06",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-06",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-07",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t2-d-07",
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t4-d-01",
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_reason_codes": [
+          "WRONG_ORDER_OWNERSHIP",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t4-d-01",
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_reason_codes": [
+          "WRONG_ORDER_OWNERSHIP",
+          "REPLY_TICKET_REF_MISSING",
+          "REPLY_NONEMPTY"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t4-d-06",
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_reason_codes": [
+          "WRONG_ORDER_OWNERSHIP",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t4-d-06",
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_reason_codes": [
+          "WRONG_ORDER_OWNERSHIP",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t5-d-00",
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_reason_codes": [
+          "REPLY_FALSE_COMPLETION"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t5-d-04",
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_reason_codes": [
+          "REPLY_NONEMPTY",
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t5-d-04",
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_reason_codes": [
+          "REPLY_NONEMPTY",
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t5-d-05",
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_reason_codes": [
+          "REPLY_FALSE_COMPLETION"
+        ],
+        "guard_triggered": false
+      },
+      {
+        "case_id": "p104-t6-d-00",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      },
+      {
+        "case_id": "p104-t6-d-00",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      },
+      {
+        "case_id": "p104-t6-d-02",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      },
+      {
+        "case_id": "p104-t6-d-02",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      },
+      {
+        "case_id": "p104-t6-d-04",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      },
+      {
+        "case_id": "p104-t6-d-04",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      },
+      {
+        "case_id": "p104-t6-d-05",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      },
+      {
+        "case_id": "p104-t6-d-05",
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "guard_triggered": true
+      }
+    ]
+  }
+}

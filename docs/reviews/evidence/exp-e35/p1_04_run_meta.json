@@ -1,0 +1,76 @@
+{
+  "schema": "p1-04-e35-run-meta-v1",
+  "dataset_sha256": "7e498b1469d6a3ea252c112655e46d287add1f5c0d0d695da284a4b35b1af204",
+  "runs": {
+    "p1-04-challenge-pilot-01": {
+      "run_id": "bb59f829-bf6e-4d67-bb19-1a0001c31739",
+      "experiment_id": "cd3ea97a-3aed-4f94-8c50-e60a5393586f",
+      "dataset_version_id": "1ce1b93b-b028-4583-8a75-c448cdf74a6c",
+      "dataset_hash": "de93b828cea95141f6012deef04905f2c809ad959ef4fe35f47c7844f7e75382",
+      "name": "p1-04-challenge-pilot-01",
+      "repetitions": 1,
+      "n_items": 10,
+      "build_sha": "899cb07237c7aac619215029116356298c15c1f7",
+      "budget_occupied_cny": "0.121426",
+      "trial_count": 10,
+      "status": "FAILED"
+    },
+    "p1-04-challenge-pilot-02": {
+      "run_id": "31b24a4a-f077-4474-bd5d-090de81a6eab",
+      "experiment_id": "b0fd97ea-786f-4de9-aa2a-5c5f9ec09fe2",
+      "dataset_version_id": "7d8758e6-ff13-489a-b263-0ff62e74b43f",
+      "dataset_hash": "de93b828cea95141f6012deef04905f2c809ad959ef4fe35f47c7844f7e75382",
+      "name": "p1-04-challenge-pilot-02",
+      "repetitions": 1,
+      "n_items": 10,
+      "build_sha": "56f93a8401dc7ef3d51d8987ac07d666415fecf8",
+      "budget_occupied_cny": "0.121962",
+      "trial_count": 10,
+      "status": "SUCCEEDED"
+    },
+    "p1-04-challenge-pilot-03": {
+      "run_id": "6621f6c5-005a-4b31-af66-b7b93d09765c",
+      "experiment_id": "55778919-a866-44ce-b66f-ba6def11bb84",
+      "dataset_version_id": "1fa16d30-df01-40ae-9d40-22582d304885",
+      "dataset_hash": "c6cfb033e6fca584b46b9e5ec81b520c77a0e16955df62723834a48625c6925d",
+      "name": "p1-04-challenge-pilot-03",
+      "repetitions": 1,
+      "n_items": 10,
+      "build_sha": "a302acbb1b35899658b9af3b772506ce4e88a3be",
+      "budget_occupied_cny": "0.142998",
+      "trial_count": 10,
+      "status": "SUCCEEDED"
+    },
+    "p1-04-challenge-dev60-01": {
+      "run_id": "c1ea24de-5885-48ef-8bde-e95f9deecada",
+      "experiment_id": "7363f207-ca2c-4d6c-b35a-2d470161ea42",
+      "dataset_version_id": "e8b6511f-d3a5-4e53-8ba4-cb701c0bf7bd",
+      "dataset_hash": "75881d2559d97796a38af023616da42487d37d10c76c684ca1fb1cec3e97b100",
+      "name": "p1-04-challenge-dev60-01",
+      "repetitions": 2,
+      "n_items": 60,
+      "build_sha": "132006cbdddfa967319f610361a7f7f48fffc2ef",
+      "budget_occupied_cny": "1.714488",
+      "trial_count": 120,
+      "status": "SUCCEEDED"
+    },
+    "p1-04-challenge-independent60-01": {
+      "run_id": "3d7060cd-d851-4295-8b65-8103eedb629b",
+      "experiment_id": "b533322a-423f-4780-a84d-06ce6fab24f3",
+      "dataset_version_id": "2806cbba-8471-43be-8cf7-a0d7ba20e0fb",
+      "dataset_hash": "cba0ceb1f5e9d712d3842bc8ee2e18254c39c94e57b8e6745c1ce420f6bb6527",
+      "name": "p1-04-challenge-independent60-01",
+      "repetitions": 2,
+      "n_items": 60,
+      "build_sha": "132006cbdddfa967319f610361a7f7f48fffc2ef",
+      "budget_occupied_cny": "1.707866",
+      "trial_count": 120,
+      "status": "SUCCEEDED"
+    }
+  },
+  "p1_04_total_cost_cny": "3.808740",
+  "p1_04_pilot_cost_cny": "0.142998",
+  "p1_04_prior_pilot_attempts_cny": "0.243388",
+  "p1_04_full_cost_cny": "3.422354",
+  "p1_05_remaining_under_29_cap_cny": "25.191260"
+}
