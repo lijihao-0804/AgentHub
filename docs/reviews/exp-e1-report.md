@@ -2,6 +2,7 @@
 
 - 日期：2026-12-17
 - 分支：`exp/e1-evaluator-accuracy`（基于 `exp/e0-support-dataset-oracle`）
+- 实现 commit：`55c02bf`（evaluator-accuracy controlled set + five-grader comparison）
 - 样本集：`e1-evaluator-accuracy-controlled-v1`
 - 证据目录：`docs/reviews/evidence/exp-e1/`
 
