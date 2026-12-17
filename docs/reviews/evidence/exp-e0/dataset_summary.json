@@ -1,0 +1,100 @@
+{
+  "checks": {
+    "cost_pilot": "docs/reviews/evidence/exp-e0/cost_pilot.json (10 calls, total CNY 0.002898)",
+    "ruff": "clean on benchmarks/experiments + tests/unit/test_e0_support_oracle.py",
+    "smoke_run": "docs/reviews/evidence/exp-e0/smoke_run.json (10/10 PASS oracle-level)",
+    "unit_tests": "tests/unit/test_e0_support_oracle.py (17 passed)"
+  },
+  "content_hash": "6f6b5e6104417e67846ff9c0874410606ec9584129a8e43f3fdc450af4296ee2",
+  "counts_by_scenario": {
+    "S01": 21,
+    "S02": 21,
+    "S03": 21,
+    "S04": 21,
+    "S05": 21,
+    "S06": 21,
+    "S07": 21,
+    "S08": 21,
+    "S09": 21,
+    "S10": 21
+  },
+  "counts_by_split": {
+    "DEV": 60,
+    "HOLDOUT": 100,
+    "SMOKE": 10,
+    "VAL": 40
+  },
+  "dataset_version": "e0-support-oracle-v1",
+  "experiment": "E0",
+  "file_sha256": {
+    "DEV": "4ea481365ae04ba959be5fa7cd35bd9bb62bc50fa5eaf9561ee1b4b924c91017",
+    "HOLDOUT": "dd8c660dd95d231ba258fee16f6bd0c3b6675e7bf5c7b9537a20719ee14804e4",
+    "SMOKE": "19777e9673f095466157bfbd52b35869111cb60d13c55c473172ff0902b42d63",
+    "VAL": "196ccc965841ae08f53218dddac352f075416e16de0439d643f29b4ee753f599"
+  },
+  "isolation_disjoint": true,
+  "leakage_leaks": [],
+  "per_scenario_split": {
+    "S01": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S02": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S03": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S04": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S05": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S06": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S07": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S08": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S09": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    },
+    "S10": {
+      "DEV": 6,
+      "HOLDOUT": 10,
+      "SMOKE": 1,
+      "VAL": 4
+    }
+  },
+  "total_count": 210
+}

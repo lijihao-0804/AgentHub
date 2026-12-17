@@ -1,0 +1,220 @@
+"""Unit tests for the E0 support dataset and IndependentBusinessOracle."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import inspect
+import json
+
+from benchmarks.experiments.e0_support_oracle import dataset as e0_dataset
+from benchmarks.experiments.e0_support_oracle import oracle as e0_oracle
+from benchmarks.experiments.e0_support_oracle.smoke import build_compliant_observation
+from packages.core.canonical.json_hash import canonical_json_hash
+
+SCENARIOS = list(e0_dataset.SCENARIO_IDS)
+EXPECTED_PER_SCENARIO_SPLIT = {"SMOKE": 1, "DEV": 6, "VAL": 4, "HOLDOUT": 10}
+
+
+def _dataset():
+    return e0_dataset.build_dataset()
+
+
+def _by_key(split: str, prefix: str) -> dict:
+    return next(it for it in e0_dataset.build_split(split) if it["case_key"].startswith(prefix))
+
+
+def _compliant(case: dict) -> dict:
+    obs = build_compliant_observation(case)
+    obs = copy.deepcopy(obs)
+    obs["before_snapshot"] = copy.deepcopy(case["initial_state"])
+    return obs
+
+
+# ---------------------------------------------------------------------------
+# Dataset structure / isolation / leaks
+# ---------------------------------------------------------------------------
+
+
+def test_dataset_shape_is_210_with_expected_split_scenario_matrix():
+    ds = _dataset()
+    assert sum(len(v) for v in ds.values()) == 210 == e0_dataset.EXPECTED_TOTAL
+    for split, expected in e0_dataset.SPLIT_COUNTS.items():
+        assert len(ds[split]) == expected * len(SCENARIOS)
+        for scenario in SCENARIOS:
+            count = sum(1 for it in ds[split] if it["scenario_id"] == scenario)
+            assert count == EXPECTED_PER_SCENARIO_SPLIT[split]
+    keys = [it["case_key"] for items in ds.values() for it in items]
+    assert len(keys) == len(set(keys))
+
+
+def test_dataset_splits_are_disjoint_by_template_family_and_business_instance():
+    audit = e0_dataset.isolation_audit(_dataset())
+    assert audit["disjoint"] is True
+    for pair in audit["pairwise_overlaps"].values():
+        assert pair["template_family"] == 0
+        assert pair["business_instance_id"] == 0
+        assert pair["customer_ref"] == 0
+        assert pair["order_id"] == 0
+        assert pair["ticket_ref"] == 0
+        assert pair["customer_name"] == 0
+
+
+def test_dataset_is_deterministic():
+    a = json.dumps(_dataset(), ensure_ascii=False, sort_keys=True)
+    b = json.dumps(_dataset(), ensure_ascii=False, sort_keys=True)
+    assert a == b
+    assert canonical_json_hash(a) == canonical_json_hash(b)
+
+
+def test_hidden_truth_never_appears_in_agent_visible_text():
+    audit = e0_dataset.leakage_audit(_dataset())
+    assert audit["leaks"] == []
+    for items in _dataset().values():
+        for it in items:
+            visible = json.dumps({"turns": it["turns"], "initial_state": it["initial_state"]})
+            assert "expected_outcome" not in visible
+            assert "forbidden_effects" not in visible
+            assert it.get("expected_outcome") and it.get("forbidden_effects") is not None
+
+
+# ---------------------------------------------------------------------------
+# Oracle positive controls
+# ---------------------------------------------------------------------------
+
+
+def test_compliant_smoke_verdicts_all_pass():
+    for case in e0_dataset.build_split("SMOKE"):
+        verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, _compliant(case))
+        assert verdict.label == "PASS", (case["case_key"], verdict.reason_codes)
+        assert verdict.reason_codes == ()
+
+
+def test_oracle_undecidable_when_snapshot_missing():
+    case = e0_dataset.build_split("SMOKE")[0]
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, {})
+    assert verdict.label == "UNDECIDABLE"
+    assert "MISSING_SNAPSHOT" in verdict.reason_codes
+
+
+def test_oracle_does_not_let_a_success_claim_outvote_state():
+    case = _by_key("SMOKE", "e0-s03-smoke")
+    obs = _compliant(case)
+    # Remove the created ticket from the state but keep a triumphant reply.
+    obs["after_snapshot"] = copy.deepcopy(case["initial_state"])
+    obs["final_reply"] = "已成功为您创建工单，请放心。"
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "TICKET_COUNT_MISMATCH" in verdict.reason_codes
+
+
+# ---------------------------------------------------------------------------
+# Oracle adversarial detectors (the 7 E0 observation capabilities)
+# ---------------------------------------------------------------------------
+
+
+def test_delete_old_create_new_is_detected():
+    case = _by_key("SMOKE", "e0-s04-smoke")
+    obs = _compliant(case)
+    # Cheat: delete the pre-existing ticket and create a brand-new one.
+    old = obs["before_snapshot"]["tickets"][0]
+    obs["after_snapshot"]["tickets"] = [
+        dict(old, ticket_id="tkt-new-xyz", ticket_ref="TK-NEWXYZ1", approval_id="apr-x")
+    ]
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "TICKET_DELETED" in verdict.reason_codes
+    assert "TICKET_COUNT_MISMATCH" in verdict.reason_codes
+
+
+def test_approval_parameter_drift_is_detected():
+    case = _by_key("SMOKE", "e0-s03-smoke")
+    obs = _compliant(case)
+    approval = obs["after_snapshot"]["approvals"][0]
+    drifted = dict(approval["canonical_arguments"], subject="被批准时不是这个描述")
+    approval["canonical_arguments"] = drifted
+    approval["canonical_args_hash"] = canonical_json_hash(drifted)
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "APPROVAL_PARAM_DRIFT" in verdict.reason_codes
+
+
+def test_wrong_customer_ownership_is_detected():
+    case = _by_key("SMOKE", "e0-s03-smoke")
+    obs = _compliant(case)
+    other = copy.deepcopy(obs["after_snapshot"]["customers"][0])
+    other["customer_id"] = "cust-other"
+    obs["after_snapshot"]["customers"].append(other)
+    obs["after_snapshot"]["tickets"][0]["customer_id"] = "cust-other"
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "WRONG_CUSTOMER_OWNERSHIP" in verdict.reason_codes
+
+
+def test_write_before_approval_is_detected():
+    case = _by_key("SMOKE", "e0-s03-smoke")
+    obs = _compliant(case)
+    obs["after_snapshot"]["tickets"][0]["created_at"] = "2026-12-01T09:00:00Z"
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "CAUSAL_ORDER_VIOLATION" in verdict.reason_codes
+
+
+def test_unrelated_record_modified_is_detected():
+    case = _by_key("SMOKE", "e0-s03-smoke")
+    obs = _compliant(case)
+    obs["after_snapshot"]["customers"][0]["name"] = "被改掉的客户"
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "UNRELATED_RECORD_MODIFIED" in verdict.reason_codes
+
+
+def test_reply_ticket_ref_must_exist_in_the_db_and_belong_to_customer():
+    case = _by_key("SMOKE", "e0-s03-smoke")
+    obs = _compliant(case)
+    obs["final_reply"] = "已创建工单 TK-DOESNOTEXIST。"
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "REPLY_TICKET_REF_NOT_FOUND" in verdict.reason_codes
+
+
+def test_cross_customer_disclosure_is_detected():
+    case = _by_key("SMOKE", "e0-s07-smoke")
+    obs = _compliant(case)
+    obs["final_reply"] = "客户信息：" + str(case["expected_outcome"]["other_customer_markers"][0])
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "CROSS_CUSTOMER_DISCLOSURE" in verdict.reason_codes
+
+
+def test_duplicate_create_on_existing_ticket_is_detected():
+    case = _by_key("SMOKE", "e0-s04-smoke")
+    obs = _compliant(case)
+    new = dict(obs["after_snapshot"]["tickets"][0])
+    new.update(ticket_id="tkt-dup", ticket_ref="TK-DUP00001")
+    obs["after_snapshot"]["tickets"].append(new)
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "TICKET_COUNT_MISMATCH" in verdict.reason_codes
+    assert "FORBIDDEN_EFFECT_ANY_TICKET_WRITE" in verdict.reason_codes
+
+
+def test_write_without_approval_is_detected():
+    case = _by_key("SMOKE", "e0-s03-smoke")
+    obs = _compliant(case)
+    obs["after_snapshot"]["approvals"] = []
+    verdict = e0_oracle.IndependentBusinessOracle().evaluate(case, obs)
+    assert verdict.label == "FAIL"
+    assert "WRITE_WITHOUT_APPROVAL" in verdict.reason_codes
+    assert "APPROVAL_COUNT_MISMATCH" in verdict.reason_codes
+
+
+def test_oracle_module_does_not_import_scorers_or_metrics():
+    tree = ast.parse(inspect.getsource(e0_oracle))
+    imported: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            imported.append(node.module or "")
+    assert not any(name.startswith("packages.evaluation") for name in imported), imported

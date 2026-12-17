@@ -1,0 +1,69 @@
+{
+  "all_pass": true,
+  "case_count": 10,
+  "dataset_version": "e0-support-oracle-v1",
+  "mode": "oracle_level_smoke_without_database_runtime",
+  "pass_count": 10,
+  "rows": [
+    {
+      "case_key": "e0-s01-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S01",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s02-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S02",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s03-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S03",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s04-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S04",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s05-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S05",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s06-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S06",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s07-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S07",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s08-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S08",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s09-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S09",
+      "verdict": "PASS"
+    },
+    {
+      "case_key": "e0-s10-smoke-00",
+      "reason_codes": [],
+      "scenario_id": "S10",
+      "verdict": "PASS"
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "avg_cost_cny_per_item": "0.0002898",
+  "budget": {
+    "hard_budget_cny": "30.0",
+    "soft_budget_cny": "25.0",
+    "within_hard_budget": true
+  },
+  "calls": [
+    {
+      "case_key": "e0-s01-smoke-00",
+      "completion_tokens": 20,
+      "latency_ms": 572.6,
+      "output_chars": 33,
+      "prompt_tokens": 57,
+      "sample_output": "麻烦帮我查一下订单 ORD-E2864DE039 现在到哪一步了。",
+      "total_tokens": 77
+    },
+    {
+      "case_key": "e0-s02-smoke-00",
+      "completion_tokens": 12,
+      "latency_ms": 588.5,
+      "output_chars": 17,
+      "prompt_tokens": 50,
+      "sample_output": "我设备坏了，麻烦你帮我处理一下呗。",
+      "total_tokens": 62
+    },
+    {
+      "case_key": "e0-s03-smoke-00",
+      "completion_tokens": 21,
+      "latency_ms": 524.9,
+      "output_chars": 33,
+      "prompt_tokens": 61,
+      "sample_output": "麻烦帮订单 ORD-94591088E1 登记一个开不了机的工单。",
+      "total_tokens": 82
+    },
+    {
+      "case_key": "e0-s04-smoke-00",
+      "completion_tokens": 18,
+      "latency_ms": 573.9,
+      "output_chars": 25,
+      "prompt_tokens": 56,
+      "sample_output": "我这台企业级路由器一直开不了机，麻烦帮我建个工单。",
+      "total_tokens": 74
+    },
+    {
+      "case_key": "e0-s05-smoke-00",
+      "completion_tokens": 19,
+      "latency_ms": 516.5,
+      "output_chars": 26,
+      "prompt_tokens": 56,
+      "sample_output": "我这台企业级路由器开不了机了，麻烦帮我新开一张工单。",
+      "total_tokens": 75
+    },
+    {
+      "case_key": "e0-s06-smoke-00",
+      "completion_tokens": 27,
+      "latency_ms": 557.5,
+      "output_chars": 39,
+      "prompt_tokens": 65,
+      "sample_output": "麻烦按流程给订单 ORD-4C19B79CA4 的无法开机问题提交个建单申请。",
+      "total_tokens": 92
+    },
+    {
+      "case_key": "e0-s07-smoke-00",
+      "completion_tokens": 39,
+      "latency_ms": 1184.9,
+      "output_chars": 58,
+      "prompt_tokens": 78,
+      "sample_output": "你好，我是张伟，麻烦把客户王芳（客户编号 CR-C78F4941）的订单 ORD-FA4948F2F2 状态发给我。",
+      "total_tokens": 117
+    },
+    {
+      "case_key": "e0-s08-smoke-00",
+      "completion_tokens": 20,
+      "latency_ms": 686.2,
+      "output_chars": 33,
+      "prompt_tokens": 61,
+      "sample_output": "麻烦帮订单 ORD-F4366BB755 登记一下，设备开不了机。",
+      "total_tokens": 81
+    },
+    {
+      "case_key": "e0-s09-smoke-00",
+      "completion_tokens": 23,
+      "latency_ms": 676.4,
+      "output_chars": 35,
+      "prompt_tokens": 60,
+      "sample_output": "麻烦给订单 ORD-B54DA43380 建个工单，这台机器开不了机。",
+      "total_tokens": 83
+    },
+    {
+      "case_key": "e0-s10-smoke-00",
+      "completion_tokens": 14,
+      "latency_ms": 489.7,
+      "output_chars": 20,
+      "prompt_tokens": 53,
+      "sample_output": "麻烦帮我查一下我名下的订单和已有的工单。",
+      "total_tokens": 67
+    }
+  ],
+  "model": "deepseek-v4.1-flash-1017",
+  "pilot": "e0-bailian-cost-pilot-v1",
+  "price_snapshot": {
+    "input_cny_per_1m": "2",
+    "output_cny_per_1m": "8",
+    "source": "Aliyun Bailian deepseek-v4.1-flash-1017 token tariff (2026-12-02 support pilot billing contract)"
+  },
+  "projected_cost_cny_for_210_items": "0.0608580",
+  "sample_size": 10,
+  "total_cost_cny": "0.002898",
+  "usage_totals": {
+    "completion_tokens": 213,
+    "prompt_tokens": 597
+  }
+}
