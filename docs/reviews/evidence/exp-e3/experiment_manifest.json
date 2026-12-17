@@ -1,0 +1,39 @@
+{
+  "candidate_registry": {
+    "B0": {
+      "change": "无",
+      "name": "baseline"
+    },
+    "B1": {
+      "change": "只改工具描述/参数约束/示例",
+      "name": "工具描述与参数契约"
+    },
+    "B2": {
+      "change": "只加 structured task state 对象",
+      "name": "上下文与结构化任务状态"
+    },
+    "B3": {
+      "change": "只加进展/循环检测与预算",
+      "name": "循环/进展检测与预算控制"
+    },
+    "B4": {
+      "change": "B1+B2(+B3)",
+      "name": "组合有效项"
+    },
+    "B5": {
+      "change": "在 B4 上逐项移除验证净贡献",
+      "name": "逐项消融"
+    }
+  },
+  "dataset_version": "e0-support-oracle-v1",
+  "evaluator_version": "e1-evaluator-accuracy-controlled-v1",
+  "experiment": "e3-support-optimization",
+  "git_commit": "587d66b3de7249d829e79c7c06409f321834e75a",
+  "max_steps": 15,
+  "model": "deepseek-v4.1-flash-1017",
+  "prompt_hash": "6215ea6fbc8dd803660a1712b54e6275f5ea71fec687eeb94b1f13b021c351bf",
+  "repetitions": 3,
+  "split_policy": "DEV for iteration; VAL only for candidate selection; HOLDOUT one-shot only",
+  "temperature": 0,
+  "tool_schema_hash": "9bdf8f5c281fc545785a3e731b77d23f382a7e7e7651be50433a4f8acc224806"
+}
