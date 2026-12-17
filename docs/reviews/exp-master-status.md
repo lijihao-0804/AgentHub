@@ -10,7 +10,7 @@
 | E0 | 完成 | [exp-e0-report.md](exp-e0-report.md) | 210 题（10/60/40/100），跨 split 0 重叠，17 tests，smoke 10/10；cost pilot ¥0.002898 → 210 题推算 ¥0.0609 |
 | E1 | 完成（含 natural rollout） | [exp-e1-report.md](exp-e1-report.md) | 500 controlled + 60 natural；FPR_all A 0 / B=C .4286 / D .2286 / E 0；E coverage 1.0、FNR 0；κ A .85 / B 1.0 |
 | E2 | Stage 1 + 轻量 Stage 2 完成 | [exp-e2-report.md](exp-e2-report.md) | 3,000 次仿真；E R_duplicate 0.000、R_auto .633、R_manual .267；Stage2 120 回合 LLM 回放：B dup45/E dup0 |
-| E3 | 脚手架 + 轻量 DEV 筛查 + API 实测 E3a v4 基线(36题)；官方 E3a/E3b 未运行 | [exp-e3-report.md](exp-e3-report.md) | taxonomy A01–A12、frozen manifest、paired stats；轻量 B0 24/60，B1/B2 无增益；**v4 live baseline 22/36=0.611**（S03 2/6、S05 2/6、S06 0/6）；已修 interactive binding bug |
+| E3 | 脚手架 + 轻量 DEV 筛查 + API 实测 E3a v4 基线 + B1 候选；官方 E3a/E3b 未运行 | [exp-e3-report.md](exp-e3-report.md) | v4 baseline 22/36=0.611；**B1 prompt 候选 36/36=1.000**（W/L/T 14/0/22，McNemar p=0.000122）；已修 interactive binding bug |
 | E4 | 协议+候选池基线+参考+特征/漏斗/answer pilot；R0–R4 未运行 | [exp-e4-report.md](exp-e4-report.md) | 4-hop complete .333；entropy/gap 可用；answer pilot EM .30/F1 .3986；参考 legacy5 F1 .279 → structured5 .394 |
 
 - 累计百炼花费：**¥1.620702**（`docs/reviews/evidence/exp-master-budget-ledger.json`），远低于各阶段 ¥30 上限。
