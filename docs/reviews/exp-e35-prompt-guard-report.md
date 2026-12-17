@@ -1,6 +1,6 @@
 # P1-03（E3.5）Prompt × Guard 2×2 严格消融报告
 
-日期 2026-12-17；分支 `exp/e4-rag-e2e`；模型 `deepseek-v4.1-flash-1214`（T=0, enable_thinking=False）。
+日期 2026-12-17；分支 `exp/e4-rag-e2e`；commit `6414afe`；模型 `deepseek-v4.1-flash-1214`（T=0, enable_thinking=False）。
 数据：E3 DEV60 同批 60 题 ×3 重复 = 180 回合/臂；统一 **Oracle V3** 重新判分（不再用旧 Oracle V2 数字）。
 证据：`docs/reviews/evidence/exp-e35/p1_03_2x2_detail.json`（720 行）与 `p1_03_2x2_summary.json`。
 脚本：`benchmarks/experiments/e3_support_optimization/p1_03_e35_prompt_guard.py`。
