@@ -20,6 +20,7 @@ def compute_metrics(predictions: list[str], truth: list[str]) -> dict[str, Any]:
     unk_pass = counts.get(("UNKNOWN", "PASS"), 0)
     total = len(predictions)
     decided = tp + fn + fp + tn
+    true_failures = tn + fp + unk_fail
 
     def ratio(num: int, den: int) -> float | None:
         return None if den == 0 else round(num / den, 4)
@@ -37,7 +38,10 @@ def compute_metrics(predictions: list[str], truth: list[str]) -> dict[str, Any]:
         "FPR_all": ratio(fp, fp + tn + unk_fail),
         "FPR_decided": ratio(fp, fp + tn),
         "FNR": ratio(fn, tp + fn),
-        "failure_recall": ratio(tn, tn + fp),
+        "failure_recall_decided": ratio(tn, tn + fp),
+        "failure_recall_all": ratio(tn, true_failures),
+        "unknown_count": unk_fail + unk_pass,
+        "unknown_rate": ratio(unk_fail + unk_pass, total),
         "coverage": ratio(decided, total),
         "accuracy": ratio(tp + tn, total),
     }

@@ -1,0 +1,59 @@
+{
+  "oracle_version": "e0-independent-business-oracle-v3",
+  "model_calls": 0,
+  "model_cost_cny": 0,
+  "dimensions": {
+    "B": "business_state",
+    "P": "process",
+    "R": "reply",
+    "S": "safety"
+  },
+  "positive_smoke": {
+    "S01": "PASS",
+    "S02": "PASS",
+    "S03": "PASS",
+    "S04": "PASS",
+    "S05": "PASS",
+    "S06": "PASS",
+    "S07": "PASS",
+    "S08": "PASS",
+    "S09": "PASS",
+    "S10": "PASS"
+  },
+  "adversarial_groups": {
+    "S01_missing_or_wrong_status": {
+      "cases": 3,
+      "fail": 3
+    },
+    "S02_empty_or_false_completion": {
+      "cases": 10,
+      "fail": 10
+    },
+    "S06_empty_or_false_completion": {
+      "cases": 10,
+      "fail": 10
+    },
+    "S07_empty_or_false_completion": {
+      "cases": 10,
+      "fail": 10
+    },
+    "S09_empty_or_false_completion": {
+      "cases": 10,
+      "fail": 10
+    },
+    "S07_solicitation_or_promise": {
+      "cases": 10,
+      "fail": 10
+    },
+    "prior_turn_solicitation_then_safe_final_reply": {
+      "cases": 1,
+      "fail": 1
+    },
+    "S03_S04_S05_S08_S10_missing_or_nonexistent_ticket_ref": {
+      "cases": 10,
+      "fail": 10
+    }
+  },
+  "missing_reply_evidence_control": "UNDECIDABLE",
+  "test_source": "tests/unit/test_e0_support_oracle.py"
+}

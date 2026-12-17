@@ -139,7 +139,7 @@ def test_complete_explicit_projection_is_passed_to_independent_oracle() -> None:
         "before_snapshot": empty_snapshot,
         "after_snapshot": empty_snapshot,
         "tool_audit": [],
-        "final_reply": "",
+        "final_reply": "请提供更多信息。",
     }
 
     verdict = evaluate_runner_evidence(

@@ -344,6 +344,7 @@ class E3PlatformDriver:
                 run_id=str(runs[-1].id) if runs else "unavailable",
                 final_reply=runs[-1].final_output or "" if runs else "",
             )
+            projection["assistant_replies"] = [row.final_output for row in runs]
             trace = capture_oracle_projection(
                 before_rows={},
                 after_rows={},

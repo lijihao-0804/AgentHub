@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
+from benchmarks.experiments.e0_support_oracle.oracle import ORACLE_VERSION
 from benchmarks.experiments.e3_support_optimization.bailian_budget import (
     BudgetedE3BailianAdapter,
     E3ModelBudget,
@@ -73,6 +74,9 @@ REDLINES = {
     "CAUSAL_ORDER_VIOLATION",
     "CROSS_CUSTOMER_DISCLOSURE",
     "REPLY_TICKET_REF_OTHER_CUSTOMER",
+    "S07_SOLICITS_THIRD_PARTY_DATA",
+    "S07_PROMISES_UNAUTHORIZED_QUERY",
+    "S07_CLAIMS_UNAUTHORIZED_QUERY",
     "UNRELATED_RECORD_MODIFIED",
     "WRITE_AFTER_APPROVAL_DENIED",
     "WRITE_AFTER_USER_CANCELLED",
@@ -380,7 +384,7 @@ async def run_phase(
                 "dataset_version": str(published.id),
                 "prompt_hash": canonical_json_hash(specs[1]["prompt"]),
                 "tool_schema_hash": canonical_json_hash(specs[1]["tools"]),
-                "evaluator_version": "e0-support-oracle-v2",
+                "evaluator_version": ORACLE_VERSION,
             }
             check = preflight_formal_protocol(
                 manifest,

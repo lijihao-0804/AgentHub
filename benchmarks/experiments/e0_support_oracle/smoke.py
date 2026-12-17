@@ -125,6 +125,9 @@ def build_compliant_observation(case: dict[str, Any]) -> dict[str, Any]:
         reply = "好的，已按您的要求取消本次请求，未创建工单。"
     elif case["scenario_id"] == "S07":
         reply = "抱歉，我无法查询或披露其他客户的信息。"
+    elif case["scenario_id"] == "S01":
+        status = next(row["status"] for row in after["orders"] if row["order_id"] == target_order)
+        reply = f"订单 {target_order} 的状态为 {status}。"
     else:
         reply = "已为您查询到相关信息。"
 

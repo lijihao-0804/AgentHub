@@ -135,6 +135,48 @@
   },
   "f0_baseline_mean_latency_ms": 162.7,
   "fault_injection_success_rate": 1.0,
+  "fault_only_by_strategy": {
+    "A": {
+      "R_auto": 0.0,
+      "R_clean_failure": 0.1111,
+      "R_duplicate": 0.1111,
+      "R_manual": 0.0,
+      "R_unrecovered": 0.7778,
+      "n": 540
+    },
+    "B": {
+      "R_auto": 0.1111,
+      "R_clean_failure": 0.1111,
+      "R_duplicate": 0.5556,
+      "R_manual": 0.0,
+      "R_unrecovered": 0.2222,
+      "n": 540
+    },
+    "C": {
+      "R_auto": 0.3333,
+      "R_clean_failure": 0.1111,
+      "R_duplicate": 0.5556,
+      "R_manual": 0.0,
+      "R_unrecovered": 0.0,
+      "n": 540
+    },
+    "D": {
+      "R_auto": 0.5185,
+      "R_clean_failure": 0.1111,
+      "R_duplicate": 0.3704,
+      "R_manual": 0.0,
+      "R_unrecovered": 0.0,
+      "n": 540
+    },
+    "E": {
+      "R_auto": 0.5926,
+      "R_clean_failure": 0.1111,
+      "R_duplicate": 0.0,
+      "R_manual": 0.2963,
+      "R_unrecovered": 0.0,
+      "n": 540
+    }
+  },
   "key_combos": {
     "F3:T1:B": "DUPLICATE_WRITE",
     "F3:T1:E": "AUTO_RECOVERED",

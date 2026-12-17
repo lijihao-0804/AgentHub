@@ -70,3 +70,6 @@ def test_metric_formulas():
     assert m["FPR_all"] == round(1 / 3, 4)
     assert m["FPR_decided"] == 0.5
     assert m["coverage"] == 0.75
+    assert m["failure_recall_decided"] == 0.5
+    assert m["failure_recall_all"] == round(1 / 3, 4)
+    assert m["unknown_rate"] == 0.25

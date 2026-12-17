@@ -148,6 +148,20 @@ def summarise(runs: list[dict[str, Any]]) -> dict[str, Any]:
                 "R_duplicate": _pct(rows, "DUPLICATE_WRITE"),
                 "R_manual": _pct(rows, "NEEDS_ATTENTION"),
             }
+    # F0 is a no-fault baseline, not a recovery opportunity. Report the
+    # fault-conditioned outcome rates separately from the historical all-run rates.
+    fault_runs = [r for r in runs if r["fault"] != "F0"]
+    out["fault_only_by_strategy"] = {}
+    for strategy in STRATEGIES:
+        rows = [r for r in fault_runs if r["strategy"] == strategy]
+        out["fault_only_by_strategy"][strategy] = {
+            "n": len(rows),
+            "R_auto": _pct(rows, "AUTO_RECOVERED"),
+            "R_duplicate": _pct(rows, "DUPLICATE_WRITE"),
+            "R_manual": _pct(rows, "NEEDS_ATTENTION"),
+            "R_unrecovered": _pct(rows, "UNRECOVERED"),
+            "R_clean_failure": _pct(rows, "CLEAN_FAILURE"),
+        }
     key = [
         r
         for r in runs

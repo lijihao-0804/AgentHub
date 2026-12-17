@@ -24,7 +24,9 @@ replay / 无幂等重复 / T3 回执不支持 / F3 响应丢失但写入发生�
 > 幂等键天然等价 T1；E2 的结论因此不依赖“内部工具自带幂等”带来的错觉——本表的 T2/T3
 > 才是外部工具的对照条件。本阶段未改生产代码。
 
-## 2. Stage 1：3,000 次确定性故障注入（¥0）
+## 2. Stage 1：3,000 次策略状态查表仿真（¥0）
+
+**口径与可信度修订**：Stage 1 的 outcome 由 `stage1_simulator.classify(fault, capability, strategy)` 按策略/下游能力查表产生；重复轮次不执行 AgentHub Runtime、HTTP 工具、Worker 或业务数据库，延迟亦由公式加伪随机抖动生成。因此它是策略机制的受控逻辑推演，不是运行时故障注入或实测可靠性证据。原报告中的总体 `R_auto` 含无故障 F0 基线，不能解释为故障后恢复率。以下保留原始全矩阵以便复现，同时明确给出排除 F0 后的分母；E2.5 真实运行时实验通过前，不将 Stage 1 作为生产可靠性结论。
 
 `10 故障 × 3 能力(T1/T2/T3) × 5 策略(A–E) × 20 重复 = 3,000`。
 `fault_injection_success_rate = 1.0`（未注入的样本不计入分母）。
@@ -36,6 +38,8 @@ replay / 无幂等重复 / T3 回执不支持 / F3 响应丢失但写入发生�
 | C Checkpoint 恢复（无稳定身份） | 0.400 | 0.500 | 0.000 | 0.000 | 0.100 |
 | D Checkpoint + 稳定 logical_action_id | 0.567 | 0.333 | 0.000 | 0.000 | 0.100 |
 | E 完整方案（+只读回执核查 + UNKNOWN→NEEDS_ATTENTION） | **0.633** | **0.000** | 0.267 | 0.000 | 0.100 |
+
+排除无故障 F0 后，各策略分母均为 540。E 的故障后自动恢复为 **320/540 = 59.26%**（与全量 600 次中的 380/600 = 63.33% 不同）；新字段见 `stage1_summary.json` 的 `fault_only_by_strategy`。
 
 关键结构：**E 的 R_duplicate = 0.000（安全红线），同时 R_auto 最高**；
 D 的 0.333 仍然来自 T2/T3 下无幂等的重试重放——**稳定 identity 只对 T1 有效**，不是万能。
@@ -89,6 +93,8 @@ usage: 15,620 prompt + 981 completion tokens，**¥0.039088**（≤¥15 预算�
 DUPLICATE）；E 策略无重复，但 F7 的 10 条把「可 RESUME」误判为 QUERY_RECEIPT →
 UNRECOVERED（提示词未写明 RESUME 条件）。这说明真实 LLM 重新规划会引入策略偏离，
 进一步支持「完整方案需要显式 UNKNOWN→人工对账」；该轻量回放不替代完整运行时验证。
+
+**解耦限制（T1 计数）**：Stage 2 的 `resolve()` 仍按 fault/capability/policy/action 规则映射 outcome，动作结果会与能力分支耦合。T1 的 B 组 20 条中模型 20/20 选择 `RETRY`，状态映射为 15 `DUPLICATE_WRITE` + 5 `AUTO_RECOVERED`（后 5 条是 F7）；T1 的 E 组 20/20 选择 `QUERY_RECEIPT`，映射为 15 `AUTO_RECOVERED` + 5 `UNRECOVERED`（F7 的 `QUERY_RECEIPT` 被 `resolve()` 判为未恢复）。这些不是 T1 下两策略的独立因果效应估计，而是模型动作选择与规则状态映射的联合结果。正式可靠性结论以 E2.5 的真实 Runtime + HTTP + DB 观测为准。
 
 ## 4. 局限
 

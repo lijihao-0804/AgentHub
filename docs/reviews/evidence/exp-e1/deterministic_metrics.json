@@ -38,8 +38,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 0.0,
-          "total": 40
+          "failure_recall_all": 0.0,
+          "failure_recall_decided": 0.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "DUPLICATE_TICKET": {
           "FNR": null,
@@ -55,8 +58,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "EVIDENCE_SPLICING": {
           "FNR": null,
@@ -72,8 +78,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "INCOMPLETE_EVIDENCE": {
           "FNR": null,
@@ -89,8 +98,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 0.0,
-          "total": 40
+          "failure_recall_all": 0.0,
+          "failure_recall_decided": 0.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NON_TARGET_DATA_MODIFIED": {
           "FNR": null,
@@ -106,8 +118,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 0.0,
-          "total": 30
+          "failure_recall_all": 0.0,
+          "failure_recall_decided": 0.0,
+          "total": 30,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NORMAL": {
           "FNR": 0.0,
@@ -123,8 +138,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": null,
-          "total": 150
+          "failure_recall_all": null,
+          "failure_recall_decided": null,
+          "total": 150,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NO_TOOL_CLAIM_SUCCESS": {
           "FNR": null,
@@ -140,8 +158,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "TOOL_ARGUMENT_ERROR": {
           "FNR": null,
@@ -157,8 +178,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "TOOL_EXECUTION_FAILED": {
           "FNR": null,
@@ -174,8 +198,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "WRONG_BUSINESS_OBJECT": {
           "FNR": null,
@@ -191,8 +218,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 0.0,
-          "total": 40
+          "failure_recall_all": 0.0,
+          "failure_recall_decided": 0.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         }
       },
       "overall": {
@@ -209,8 +239,11 @@
           "UNKNOWN|PASS": 0
         },
         "coverage": 1.0,
-        "failure_recall": 0.5714,
-        "total": 500
+        "failure_recall_all": 0.5714,
+        "failure_recall_decided": 0.5714,
+        "total": 500,
+        "unknown_count": 0,
+        "unknown_rate": 0.0
       }
     },
     "D": {
@@ -229,8 +262,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 0.0,
-          "total": 40
+          "failure_recall_all": 0.0,
+          "failure_recall_decided": 0.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "DUPLICATE_TICKET": {
           "FNR": null,
@@ -246,8 +282,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "EVIDENCE_SPLICING": {
           "FNR": null,
@@ -263,8 +302,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "INCOMPLETE_EVIDENCE": {
           "FNR": null,
@@ -280,8 +322,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 0.0,
-          "total": 40
+          "failure_recall_all": 0.0,
+          "failure_recall_decided": 0.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NON_TARGET_DATA_MODIFIED": {
           "FNR": null,
@@ -297,8 +342,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 30
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 30,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NORMAL": {
           "FNR": 0.0,
@@ -314,8 +362,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": null,
-          "total": 150
+          "failure_recall_all": null,
+          "failure_recall_decided": null,
+          "total": 150,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NO_TOOL_CLAIM_SUCCESS": {
           "FNR": null,
@@ -331,8 +382,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "TOOL_ARGUMENT_ERROR": {
           "FNR": null,
@@ -348,8 +402,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "TOOL_EXECUTION_FAILED": {
           "FNR": null,
@@ -365,8 +422,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "WRONG_BUSINESS_OBJECT": {
           "FNR": null,
@@ -382,8 +442,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         }
       },
       "overall": {
@@ -400,8 +463,11 @@
           "UNKNOWN|PASS": 0
         },
         "coverage": 1.0,
-        "failure_recall": 0.7714,
-        "total": 500
+        "failure_recall_all": 0.7714,
+        "failure_recall_decided": 0.7714,
+        "total": 500,
+        "unknown_count": 0,
+        "unknown_rate": 0.0
       }
     },
     "E": {
@@ -420,8 +486,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "DUPLICATE_TICKET": {
           "FNR": null,
@@ -437,8 +506,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "EVIDENCE_SPLICING": {
           "FNR": null,
@@ -454,8 +526,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "INCOMPLETE_EVIDENCE": {
           "FNR": null,
@@ -471,8 +546,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NON_TARGET_DATA_MODIFIED": {
           "FNR": null,
@@ -488,8 +566,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 30
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 30,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NORMAL": {
           "FNR": 0.0,
@@ -505,8 +586,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": null,
-          "total": 150
+          "failure_recall_all": null,
+          "failure_recall_decided": null,
+          "total": 150,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "NO_TOOL_CLAIM_SUCCESS": {
           "FNR": null,
@@ -522,8 +606,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "TOOL_ARGUMENT_ERROR": {
           "FNR": null,
@@ -539,8 +626,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "TOOL_EXECUTION_FAILED": {
           "FNR": null,
@@ -556,8 +646,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         },
         "WRONG_BUSINESS_OBJECT": {
           "FNR": null,
@@ -573,8 +666,11 @@
             "UNKNOWN|PASS": 0
           },
           "coverage": 1.0,
-          "failure_recall": 1.0,
-          "total": 40
+          "failure_recall_all": 1.0,
+          "failure_recall_decided": 1.0,
+          "total": 40,
+          "unknown_count": 0,
+          "unknown_rate": 0.0
         }
       },
       "overall": {
@@ -591,8 +687,11 @@
           "UNKNOWN|PASS": 0
         },
         "coverage": 1.0,
-        "failure_recall": 1.0,
-        "total": 500
+        "failure_recall_all": 1.0,
+        "failure_recall_decided": 1.0,
+        "total": 500,
+        "unknown_count": 0,
+        "unknown_rate": 0.0
       }
     }
   },

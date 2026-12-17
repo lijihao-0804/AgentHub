@@ -40,8 +40,11 @@
         "UNKNOWN|PASS": 150
       },
       "coverage": 0.348,
-      "failure_recall": 1.0,
-      "total": 500
+      "failure_recall_all": 0.4971,
+      "failure_recall_decided": 1.0,
+      "total": 500,
+      "unknown_count": 326,
+      "unknown_rate": 0.652
     },
     "B": {
       "FNR": 0.0,
@@ -57,8 +60,11 @@
         "UNKNOWN|PASS": 0
       },
       "coverage": 1.0,
-      "failure_recall": 0.5714,
-      "total": 500
+      "failure_recall_all": 0.5714,
+      "failure_recall_decided": 0.5714,
+      "total": 500,
+      "unknown_count": 0,
+      "unknown_rate": 0.0
     },
     "C": {
       "FNR": 0.0,
@@ -74,8 +80,11 @@
         "UNKNOWN|PASS": 0
       },
       "coverage": 1.0,
-      "failure_recall": 0.5714,
-      "total": 500
+      "failure_recall_all": 0.5714,
+      "failure_recall_decided": 0.5714,
+      "total": 500,
+      "unknown_count": 0,
+      "unknown_rate": 0.0
     },
     "D": {
       "FNR": 0.0,
@@ -91,8 +100,11 @@
         "UNKNOWN|PASS": 0
       },
       "coverage": 1.0,
-      "failure_recall": 0.7714,
-      "total": 500
+      "failure_recall_all": 0.7714,
+      "failure_recall_decided": 0.7714,
+      "total": 500,
+      "unknown_count": 0,
+      "unknown_rate": 0.0
     },
     "E": {
       "FNR": 0.0,
@@ -108,8 +120,11 @@
         "UNKNOWN|PASS": 0
       },
       "coverage": 1.0,
-      "failure_recall": 1.0,
-      "total": 500
+      "failure_recall_all": 1.0,
+      "failure_recall_decided": 1.0,
+      "total": 500,
+      "unknown_count": 0,
+      "unknown_rate": 0.0
     }
   },
   "repeat_consistency": [
