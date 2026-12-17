@@ -110,3 +110,25 @@ token_f1 **0.3986**、exact_match **0.3000**、valid_json 0.50，usage 46,163 pr
   的质量或成本结论（P95 latency/单题 cost/extra LLM share 仍缺）。
 - 候选池基线的 complete 覆盖率来自已有 candidate arms，不是本轮新结果。
 - 已按 AGENTS.md 将结论/局限追加到 `docs/reviews/AGENTHUB_RAG_PROGRESS.md`。
+
+## 5. 1214 生成配置预检（2026-12-17）
+
+- 后续五臂的答案生成统一使用百炼 `deepseek-v4.1-flash-1214`、温度 `0`、关闭思考、最多 `512`
+  输出 token。R3 和触发额外选择的 R4 共用相同模型设置，证据选择步骤上限为 `768` 输出 token。
+- 已在 5 道冻结 `structured5` 路径样本上验证新模型。全部返回有效 JSON，输出 18–102 token，0 截断。
+  共 11,671 输入和 264 输出 token，按北京忙时费率估价 ¥0.025454。此轮仅校准答案生成路径。
+  [1214 小样本结果](evidence/exp-e4/answer_generation_pilot_1214.json)
+- 已校验 MuSiQue-Ans DEV 原始数据哈希。按题 ID、组成单跳问题 ID 和相同支持段落的连通组排除
+  本地历史 500 题，隔离出 120 道确认题，2/3/4-hop 分别为 60/40/20，共 62 组。选择时未使用
+  答案分数，确认题尚未生成。由同一条 DEV 语料划出，报告时保留这一取样口径。
+  [独立确认抽样记录](evidence/exp-e4/independent-confirmation-scope-1214.json) · [MuSiQue 原项目](https://github.com/StonyBrookNLP/musique)
+- 对历史开发集 160 题运行等预算 MMR 扫描。λ 为 0.25/0.5/0.75/1.0 时，完整证据分别为
+  89/96/96/99 题。保留 λ=1.0 的纯排序对照，按完整证据数和平均召回在有冗余惩罚的权重中
+  冻结 λ=0.5 给 R2。开发集上完整证据少 3 题，应在正式端到端比较中保留这个负结果。
+  [开发集扫描证据](evidence/exp-e4/mmr-development-sweep-1214.json)
+
+## 6. 正式五臂配置（2026-12-17）
+
+证据选择和答案生成均使用百炼 `deepseek-v4.1-flash-1214`、温度 `0`、关闭思考、最多 `1024` 输出 token。
+旧候选池元数据确认 `plain_small` 和 `heading_fill` 均经过 BGE reranker。正式 R0 需重建纯 BGE-M3
+排名，R1–R4 统一使用真实 Qwen3 重排，覆盖原 200 题及预留 120 题。

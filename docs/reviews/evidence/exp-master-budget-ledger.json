@@ -55,9 +55,27 @@
       "item": "workspace model probe (NJU Research Workspace)",
       "cost_cny": "0.000030",
       "calls": 1
+    },
+    {
+      "item": "E3a Bailian 1214 text and synthetic function-call probes",
+      "cost_cny": "0.001710",
+      "calls": 3,
+      "basis": "reported usage at the published Beijing peak rates"
+    },
+    {
+      "item": "E4 Bailian 1214 answer-generation path pilot (5 structured5 cases)",
+      "cost_cny": "0.025454",
+      "calls": 5,
+      "basis": "reported usage at the published Beijing peak rates"
+    },
+    {
+      "item": "E0 Bailian 1214 10-case cost pilot",
+      "cost_cny": "0.002842",
+      "calls": 10,
+      "basis": "reported usage at the published Beijing peak rates"
     }
   ],
-  "total_cost_cny": "1.620702",
+  "total_cost_cny": "1.650708",
   "caps": {
     "E0": 30,
     "E1": 30,

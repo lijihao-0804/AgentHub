@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-17",
+  "dataset_id": "327f9b89-bd1b-45be-bb5d-47954016f20d",
+  "version_id": "371a5adc-8645-4b3f-b3ab-0ec0b20a5756",
+  "content_hash": "7452fe6ec0331b096099742f5b5f0c5344b430ecf46013515d97aa1f179a0733",
+  "status": "PUBLISHED",
+  "split_counts": {"HOLDOUT": 100},
+  "prior_holdout_exposure_count": 0,
+  "purpose": "STAGING_PENDING_FULL_ORACLE_CAPTURE",
+  "verification": "Two invocations returned the same immutable version and checked item split counts and exposure metadata in PostgreSQL."
+}

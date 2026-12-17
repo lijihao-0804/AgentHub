@@ -1,0 +1,173 @@
+{
+  "date": "2026-12-17",
+  "repository_head": "34dbe8bd005570bcbffbf606836cd84c9672fc46",
+  "source": "Read-only aggregate SQL against the local AgentHub PostgreSQL database",
+  "val24_frozen_variants": [
+    {
+      "label": "B0",
+      "agent_version_id": "1914ed12-9c9a-4954-9c07-dc41bfd58392",
+      "resolved_spec_hash": "f669c38e722277a83e183ff7c8031f559d24971331a6ea9ee92b943d02d58cc0",
+      "pricing_snapshot_id": "c36c36ad-adfc-4dbb-8b75-480958565843",
+      "currency": "USD",
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "temperature": "0.2",
+      "max_tokens": "2048",
+      "endpoint_host": null,
+      "max_steps": "8"
+    },
+    {
+      "label": "B1",
+      "agent_version_id": "2a1e6650-cea2-4eba-80ad-18e6b663e706",
+      "resolved_spec_hash": "55c10ac2efd523716839169a2b3effd742bc1943a6d64f2542f69577270189ee",
+      "pricing_snapshot_id": "c36c36ad-adfc-4dbb-8b75-480958565843",
+      "currency": "USD",
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "temperature": "0.2",
+      "max_tokens": "2048",
+      "endpoint_host": null,
+      "max_steps": "8"
+    }
+  ],
+  "holdout_preflight": {
+    "dataset_version_id": "ceab1205-2721-49b2-a6da-6d9c29a7d10e",
+    "published_item_split": "DEV",
+    "item_count": 60,
+    "matching_dataset_items_across_versions": 60,
+    "matching_case_results": 0,
+    "runs_on_version": 0,
+    "dataset_answer_grants": 0,
+    "exposure_records_for_e3_named_datasets": 0,
+    "limits": "Counts cover this database snapshot and matching source case keys. They cannot establish whether content was viewed outside the recorded evaluation path."
+  },
+  "e3_api_cost_audit": {
+    "currency": "USD",
+    "case_result_cost_subtotal": "0.14539358",
+    "deduplicated_agent_run_cost_subtotal": "0.11507890",
+    "limitations": [
+      "Two draft-era runs remain nonterminal with incomplete usage.",
+      "Case results and runtime traces are two valuations of overlapping activity. Do not add the subtotals.",
+      "Runtime cost flags mark populated amounts as estimates. This audit has no invoice reconciliation or CNY conversion."
+    ],
+    "runs": [
+      {
+        "run_id": "f723367f-87e8-4208-9dc6-4c750bf11f51",
+        "status": "FAILED",
+        "dataset_version_id": "476a010b-d6cb-4c2e-82a2-a2e3d02621ad",
+        "case_count": 180,
+        "cases_with_cost": 0,
+        "case_result_cost": null,
+        "case_result_tokens": null,
+        "agent_run_count": 0,
+        "agent_runs_with_cost": 0,
+        "recorded_model_steps": null,
+        "agent_run_cost_estimate": null
+      },
+      {
+        "run_id": "7b80fa6c-0628-43da-93e9-e9d096cd0242",
+        "status": "CANCEL_REQUESTED",
+        "dataset_version_id": "476a010b-d6cb-4c2e-82a2-a2e3d02621ad",
+        "case_count": 180,
+        "cases_with_cost": 1,
+        "case_result_cost": "0.00140308",
+        "case_result_tokens": 12630,
+        "agent_run_count": 5,
+        "agent_runs_with_cost": 4,
+        "recorded_model_steps": 6,
+        "agent_run_cost_estimate": "0.00097788"
+      },
+      {
+        "run_id": "fd27fb23-cec3-4a2d-aa66-8866575052fc",
+        "status": "RUNNING",
+        "dataset_version_id": "1659ea90-236d-4f8b-a4db-b1fae2508133",
+        "case_count": 36,
+        "cases_with_cost": 2,
+        "case_result_cost": "0.00020510",
+        "case_result_tokens": 1286,
+        "agent_run_count": 3,
+        "agent_runs_with_cost": 2,
+        "recorded_model_steps": 2,
+        "agent_run_cost_estimate": "0.00020510"
+      },
+      {
+        "run_id": "a8843d1c-e750-4858-86dc-4ccb035ed20f",
+        "status": "SUCCEEDED",
+        "dataset_version_id": "1659ea90-236d-4f8b-a4db-b1fae2508133",
+        "case_count": 36,
+        "cases_with_cost": 36,
+        "case_result_cost": "0.00745492",
+        "case_result_tokens": 46112,
+        "agent_run_count": 36,
+        "agent_runs_with_cost": 36,
+        "recorded_model_steps": 58,
+        "agent_run_cost_estimate": "0.00626617"
+      },
+      {
+        "run_id": "ffdda9fc-155e-456b-a4a6-9655a0276d98",
+        "status": "SUCCEEDED",
+        "dataset_version_id": "dab902e9-8276-49cc-b0f1-cadd37ce2bff",
+        "case_count": 36,
+        "cases_with_cost": 36,
+        "case_result_cost": "0.00675688",
+        "case_result_tokens": 42515,
+        "agent_run_count": 36,
+        "agent_runs_with_cost": 36,
+        "recorded_model_steps": 55,
+        "agent_run_cost_estimate": "0.00544726"
+      },
+      {
+        "run_id": "5df6e635-aa87-4670-af30-7d9b273be651",
+        "status": "SUCCEEDED",
+        "dataset_version_id": "53df6ed4-7b95-44dd-b5ce-96441625064f",
+        "case_count": 36,
+        "cases_with_cost": 36,
+        "case_result_cost": "0.01783367",
+        "case_result_tokens": 130271,
+        "agent_run_count": 86,
+        "agent_runs_with_cost": 86,
+        "recorded_model_steps": 133,
+        "agent_run_cost_estimate": "0.01444148"
+      },
+      {
+        "run_id": "0dab281d-1dc7-441f-9af3-26e166d6ce1b",
+        "status": "SUCCEEDED",
+        "dataset_version_id": "53df6ed4-7b95-44dd-b5ce-96441625064f",
+        "case_count": 36,
+        "cases_with_cost": 36,
+        "case_result_cost": "0.00991178",
+        "case_result_tokens": 87698,
+        "agent_run_count": 54,
+        "agent_runs_with_cost": 54,
+        "recorded_model_steps": 92,
+        "agent_run_cost_estimate": "0.00732944"
+      },
+      {
+        "run_id": "05d08086-6a14-4d55-a04a-3c13cbd873c9",
+        "status": "SUCCEEDED",
+        "dataset_version_id": "53df6ed4-7b95-44dd-b5ce-96441625064f",
+        "case_count": 216,
+        "cases_with_cost": 216,
+        "case_result_cost": "0.08312847",
+        "case_result_tokens": 648192,
+        "agent_run_count": 414,
+        "agent_runs_with_cost": 414,
+        "recorded_model_steps": 664,
+        "agent_run_cost_estimate": "0.06568813"
+      },
+      {
+        "run_id": "2370cc24-8caa-44b5-b53c-04c99d1a0038",
+        "status": "SUCCEEDED",
+        "dataset_version_id": "88e0566e-19b2-41fe-80e2-ea856e40f9df",
+        "case_count": 48,
+        "cases_with_cost": 48,
+        "case_result_cost": "0.01869968",
+        "case_result_tokens": 145940,
+        "agent_run_count": 94,
+        "agent_runs_with_cost": 94,
+        "recorded_model_steps": 152,
+        "agent_run_cost_estimate": "0.01472344"
+      }
+    ]
+  }
+}

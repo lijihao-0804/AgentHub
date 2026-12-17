@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-17",
+  "kind": "bailian-connectivity-probe",
+  "model": "deepseek-v4.1-flash-1214",
+  "temperature": 0,
+  "enable_thinking": false,
+  "max_tokens": 32,
+  "region": "cn-beijing",
+  "paid_requests_attempted": 1,
+  "http_status": 200,
+  "finish_reason": "stop",
+  "reply_matches_probe": true,
+  "served_model": "deepseek-v4.1-flash-1214",
+  "usage": {
+    "input_tokens": 8,
+    "output_tokens": 2
+  },
+  "peak_cost_upper_estimate_cny": "0.000032",
+  "limits": "A single synthetic text request, no tool calls and no evaluation items. Cost is an estimate at the published Beijing peak tariff.",
+  "pricing_source": "https://help.aliyun.com/zh/model-studio/model-pricing"
+}

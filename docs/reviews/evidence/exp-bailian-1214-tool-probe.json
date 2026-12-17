@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-17",
+  "model": "deepseek-v4.1-flash-1214",
+  "temperature": 0,
+  "enable_thinking": false,
+  "max_tokens": 1536,
+  "purpose": "Synthetic provider function-call and continuation probe",
+  "attempted": 2,
+  "steps": [
+    {
+      "step": "tool_selection",
+      "http_status": 200,
+      "finish_reason": "tool_calls",
+      "served_model": "deepseek-v4.1-flash-1214",
+      "input_tokens": 293,
+      "output_tokens": 44,
+      "peak_cost_upper_estimate_cny": "0.000938",
+      "expected_tool_call": true
+    },
+    {
+      "step": "after_tool_result",
+      "http_status": 200,
+      "finish_reason": "stop",
+      "served_model": "deepseek-v4.1-flash-1214",
+      "input_tokens": 350,
+      "output_tokens": 5,
+      "peak_cost_upper_estimate_cny": "0.00074",
+      "expected_reply": false
+    }
+  ],
+  "limitation": "The tool response was generated locally from a synthetic fixture. No application tool or approval path ran. Continuation returned text, but the strict READY assertion did not pass.",
+  "pricing_source": "https://help.aliyun.com/zh/model-studio/model-pricing"
+}

@@ -1,0 +1,69 @@
+{
+  "summary": {
+    "planned": 5,
+    "attempted": 5,
+    "n": 5,
+    "arm": "structured5",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "max_tokens": 512,
+    "complete": true,
+    "exact_match": 0.4,
+    "token_f1": 0.4727,
+    "valid_json_fraction": 1.0,
+    "truncated_responses": 0,
+    "usage": {
+      "prompt_tokens": 11671,
+      "completion_tokens": 264,
+      "cost_cny": "0.025454"
+    }
+  },
+  "rows": [
+    {
+      "query_id": "2hop__34495_85544",
+      "finish_reason": "stop",
+      "valid_json": true,
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2369,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "2hop__128945_47686",
+      "finish_reason": "stop",
+      "valid_json": true,
+      "exact_match": 0,
+      "token_f1": 0.0,
+      "prompt_tokens": 2268,
+      "completion_tokens": 18
+    },
+    {
+      "query_id": "4hop1__58323_375563_161848_28750",
+      "finish_reason": "stop",
+      "valid_json": true,
+      "exact_match": 0,
+      "token_f1": 0.36363636363636365,
+      "prompt_tokens": 2432,
+      "completion_tokens": 62
+    },
+    {
+      "query_id": "2hop__1667_40501",
+      "finish_reason": "stop",
+      "valid_json": true,
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2381,
+      "completion_tokens": 64
+    },
+    {
+      "query_id": "4hop3__275416_24325_125104_10557",
+      "finish_reason": "stop",
+      "valid_json": true,
+      "exact_match": 1,
+      "token_f1": 1.0,
+      "prompt_tokens": 2221,
+      "completion_tokens": 102
+    }
+  ]
+}

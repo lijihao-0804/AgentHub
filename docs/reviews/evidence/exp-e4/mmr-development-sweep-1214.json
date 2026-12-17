@@ -1,0 +1,42 @@
+{
+  "status": "DEV_EVIDENCE_ONLY",
+  "dataset_split": "train",
+  "dataset_sha256": "83a75b1e11e4e9bb8f8308e72ac40ca617ae4431b3a0d955b61cab259248490a",
+  "candidate_source": "benchmarks/public_rag/results/scenario-rag-20261023/musique-dev-1/run.jsonl",
+  "cases": 160,
+  "generation_requests": 0,
+  "relevance": "min–max normalized frozen rerank score per query",
+  "redundancy": "maximum Jaccard similarity of casefolded body-token sets",
+  "top_k": 5,
+  "context_byte_cap": 8000,
+  "selection_rule": "Maximize complete cases, then mean evidence recall, then weight.",
+  "top_k_control_weight": 1.0,
+  "best_weight_including_top_k_control": 1.0,
+  "distinct_r2_weight_selected_on_dev": 0.5,
+  "sweep": [
+    {
+      "relevance_weight": 0.25,
+      "complete_cases": 89,
+      "mean_evidence_recall": 0.8000000000000004,
+      "mean_evidence_bytes": 3283.49375
+    },
+    {
+      "relevance_weight": 0.5,
+      "complete_cases": 96,
+      "mean_evidence_recall": 0.8130208333333335,
+      "mean_evidence_bytes": 3280.5
+    },
+    {
+      "relevance_weight": 0.75,
+      "complete_cases": 96,
+      "mean_evidence_recall": 0.8093750000000002,
+      "mean_evidence_bytes": 3271.05
+    },
+    {
+      "relevance_weight": 1.0,
+      "complete_cases": 99,
+      "mean_evidence_recall": 0.8114583333333334,
+      "mean_evidence_bytes": 3264.225
+    }
+  ]
+}

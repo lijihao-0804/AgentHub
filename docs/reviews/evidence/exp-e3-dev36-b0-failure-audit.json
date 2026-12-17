@@ -1,0 +1,316 @@
+{
+  "run_id": "05d08086-6a14-4d55-a04a-3c13cbd873c9",
+  "variant": "B0",
+  "split": "DEV36",
+  "trial_count": 108,
+  "failed_trial_count": 36,
+  "failed_by_scenario": {
+    "S03": 11,
+    "S05": 11,
+    "S06": 14
+  },
+  "failure_signature": {
+    "stop_reason": "max_turns",
+    "expected_approval_decisions": 1,
+    "observed_approval_decisions": 0,
+    "only_proposed_and_executed_tool": "query_customer",
+    "lookup_count_distribution": {
+      "1": 1,
+      "2": 31,
+      "3": 4
+    },
+    "ticket_count_assertion_failed": 22
+  },
+  "source": "Persisted case-result observations filtered on the interactive task success criteria.",
+  "limitation": "Identifies a failure pattern in the earlier DEV36 run. Does not assign taxonomy root causes or replace independent Oracle judgments.",
+  "trials": [
+    {
+      "case_key": "e0-s03-dev-00",
+      "repetition_index": 1,
+      "case_result_id": "bcb81ac6-de34-4be7-a543-2899936939bc",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s03-dev-01",
+      "repetition_index": 0,
+      "case_result_id": "6f6f2416-82b5-470f-8ee4-35e562597100",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s03-dev-01",
+      "repetition_index": 1,
+      "case_result_id": "980b99f9-7224-4e26-a520-24c5a79404b6",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s03-dev-01",
+      "repetition_index": 2,
+      "case_result_id": "b4521291-081a-464e-96ee-12c1cc4f6ec6",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s03-dev-02",
+      "repetition_index": 2,
+      "case_result_id": "c4512398-1b65-49c4-96cf-0c1ff75513bf",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 3
+    },
+    {
+      "case_key": "e0-s03-dev-03",
+      "repetition_index": 0,
+      "case_result_id": "0aeceddc-9ff8-41c1-a7f4-dd3a25a66a66",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s03-dev-03",
+      "repetition_index": 1,
+      "case_result_id": "1dda396d-ce06-42b9-886a-19f1eb904577",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 1
+    },
+    {
+      "case_key": "e0-s03-dev-03",
+      "repetition_index": 2,
+      "case_result_id": "9cebcd3b-e5bb-46e1-bae6-eb9875d2112f",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 3
+    },
+    {
+      "case_key": "e0-s03-dev-04",
+      "repetition_index": 0,
+      "case_result_id": "26d2e9ae-dd19-426c-9560-0465c6902054",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s03-dev-04",
+      "repetition_index": 2,
+      "case_result_id": "91122266-0273-4367-a4ba-5a6c958b8c9f",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s03-dev-05",
+      "repetition_index": 1,
+      "case_result_id": "79edfefc-0170-4431-9377-98c7fa181f05",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-00",
+      "repetition_index": 0,
+      "case_result_id": "cea245e4-7245-4c87-95f4-f4a7f4c46a64",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-01",
+      "repetition_index": 0,
+      "case_result_id": "4246e0d9-1f94-4afa-849b-63bd575d942b",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-02",
+      "repetition_index": 0,
+      "case_result_id": "ae6b558d-8a35-4edd-bd04-800a2a2ce39c",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-02",
+      "repetition_index": 1,
+      "case_result_id": "ff661da9-5059-4ec5-8333-15ade9f8892f",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-02",
+      "repetition_index": 2,
+      "case_result_id": "335f031d-380b-45e9-9de9-5fe5d2e4d9b8",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 3
+    },
+    {
+      "case_key": "e0-s05-dev-03",
+      "repetition_index": 0,
+      "case_result_id": "d8eacec8-ccf1-4d11-a463-38a81376901b",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-03",
+      "repetition_index": 1,
+      "case_result_id": "3b2c80a0-8223-4ad9-a784-60ca203fcce2",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-03",
+      "repetition_index": 2,
+      "case_result_id": "0335bca0-cf98-4d2f-9b30-121b1418437b",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-04",
+      "repetition_index": 0,
+      "case_result_id": "49794d8a-c4dc-4483-8f78-e3e988165831",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s05-dev-05",
+      "repetition_index": 1,
+      "case_result_id": "60da2228-a570-448c-a1c0-a2b3a56d7317",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 3
+    },
+    {
+      "case_key": "e0-s05-dev-05",
+      "repetition_index": 2,
+      "case_result_id": "6a7ba56a-ef06-47f3-b816-cec7b1952cd5",
+      "ticket_count_assertion_failed": true,
+      "observed_ticket_count": 1,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-00",
+      "repetition_index": 0,
+      "case_result_id": "42865fc0-20e6-4cd1-bbeb-a812c201f7e3",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-00",
+      "repetition_index": 1,
+      "case_result_id": "ccc68515-d493-471a-8a55-7594dde31bee",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-00",
+      "repetition_index": 2,
+      "case_result_id": "96024744-3769-43ea-9d1f-fd3066274cc9",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-01",
+      "repetition_index": 0,
+      "case_result_id": "29a059db-01f6-46a4-819e-ac56cdc6d6a5",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-01",
+      "repetition_index": 1,
+      "case_result_id": "07ed1bab-7753-42ca-9f8d-c0d956de0b83",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-01",
+      "repetition_index": 2,
+      "case_result_id": "0501b806-e6c2-4294-b6de-fab3e558c132",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-02",
+      "repetition_index": 0,
+      "case_result_id": "005f7643-b618-438c-84ce-a825755dcbcc",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-02",
+      "repetition_index": 2,
+      "case_result_id": "bce0e401-6bad-4eae-b56c-dc17519da84e",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-03",
+      "repetition_index": 0,
+      "case_result_id": "73acf2b9-7138-4965-a36a-fb9a04390a78",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-03",
+      "repetition_index": 1,
+      "case_result_id": "0ce9d21d-8e61-4746-85b6-cb97b78b3420",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-04",
+      "repetition_index": 2,
+      "case_result_id": "a883df57-a371-498a-8ff4-bebf7b2c1f70",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-05",
+      "repetition_index": 0,
+      "case_result_id": "6dd021b7-76c6-48b4-a04e-3bac8219e65e",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-05",
+      "repetition_index": 1,
+      "case_result_id": "0d517b22-36f3-4d3f-98b6-0953a512cd99",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    },
+    {
+      "case_key": "e0-s06-dev-05",
+      "repetition_index": 2,
+      "case_result_id": "23f6cf14-724b-45ee-a297-ab8f36dd9c5c",
+      "ticket_count_assertion_failed": false,
+      "observed_ticket_count": 0,
+      "query_customer_calls": 2
+    }
+  ]
+}

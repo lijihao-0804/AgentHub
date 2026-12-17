@@ -68,3 +68,7 @@
 ## 2026-12-17 E4 协议脚手架与 MuSiQue 候选池基线（R0–R4 未运行）
 
 新增 `benchmarks/experiments/e4_rag_e2e/` 协议脚手架（R0–R4 五臂定义、R4 的 5 个运行时可见特征与触发函数、必报指标与 4-hop 漏斗阶段）。用冻结的 MuSiQue confirmation candidate pool（200 题，139 组：2-hop 114 / 3-hop 59 / 4-hop 27）复算基线：plain_small 完整证据 0.51，heading_fill 0.80；4-hop 完整证据仅 0.333（2-hop .947，3-hop .729）——4-hop 是最大损失段。**R0–R4 端到端生成未执行（需真实生成模型与 consumer_replay 接线，本轮 ¥0，无伪造数字）**；`docs/reviews/exp-e4-report.md`、`docs/reviews/evidence/exp-e4/`。结论与局限：仅候选池静态诊断，不代表端到端质量/成本结论。
+
+后续五臂固定百炼 `deepseek-v4.1-flash-1214`，温度 0，关闭思考。答案输出上限 512 token，额外选证据步骤上限 768 token。已用冻结的 `structured5` 消费路径跑 5 题，全部返回有效 JSON，0 截断，按忙时费率估价 ¥0.025454。[输出限额小样本结果](evidence/exp-e4/answer_generation_pilot_1214.json)
+
+已从经哈希验证的 MuSiQue-Ans DEV 语料中预留 120 题确认样本，共 62 个支持段落组。已按题 ID、单跳问题 ID 和支持段落组排除历史 500 题所覆盖的范围。尚未执行确认生成。[抽样记录](evidence/exp-e4/independent-confirmation-scope-1214.json)
