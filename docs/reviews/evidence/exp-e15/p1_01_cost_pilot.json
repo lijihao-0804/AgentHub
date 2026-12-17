@@ -1,0 +1,8 @@
+{
+  "n_items": 10,
+  "calls": 20,
+  "prompt_tokens": 5223,
+  "completion_tokens": 617,
+  "cost_cny": "0.015382",
+  "within_budget": true
+}

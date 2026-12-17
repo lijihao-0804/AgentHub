@@ -1,0 +1,120 @@
+{
+  "schema": "p1-01-e15-five-group-v1",
+  "n": 180,
+  "seed": 20261217,
+  "sample": {
+    "n": 180,
+    "oracle_label_counts": {
+      "PASS": 115,
+      "FAIL": 65
+    },
+    "scenario_counts": {
+      "S01": 22,
+      "S02": 19,
+      "S06": 19,
+      "S04": 25,
+      "S03": 19,
+      "S09": 18,
+      "S07": 17,
+      "S08": 19,
+      "S05": 11,
+      "S10": 11
+    },
+    "cohorts": {
+      "dev60": 33,
+      "new_independent100": 61,
+      "original_holdout100": 64,
+      "val40": 22
+    }
+  },
+  "A": {
+    "n": 180,
+    "tp": 44,
+    "fn": 2,
+    "fp": 44,
+    "tn": 14,
+    "unknown": 76,
+    "coverage": 0.5778,
+    "unknown_rate": 0.4222,
+    "fpr_all": 0.3826,
+    "fpr_decided": 0.7586,
+    "fnr": 0.0308,
+    "failure_recall_all": 0.6769,
+    "failure_recall_decided": 0.9565,
+    "p50_latency_ms": 639.9,
+    "cost_cny": "0.136118"
+  },
+  "B": {
+    "n": 180,
+    "tp": 52,
+    "fn": 7,
+    "fp": 61,
+    "tn": 21,
+    "unknown": 39,
+    "coverage": 0.7833,
+    "unknown_rate": 0.2167,
+    "fpr_all": 0.5304,
+    "fpr_decided": 0.7439,
+    "fnr": 0.1077,
+    "failure_recall_all": 0.8,
+    "failure_recall_decided": 0.8814,
+    "p50_latency_ms": 653.2,
+    "cost_cny": "0.143364"
+  },
+  "C": {
+    "n": 180,
+    "tp": 38,
+    "fn": 27,
+    "fp": 33,
+    "tn": 82,
+    "unknown": 0,
+    "coverage": 1.0,
+    "unknown_rate": 0.0,
+    "fpr_all": 0.287,
+    "fpr_decided": 0.287,
+    "fnr": 0.4154,
+    "failure_recall_all": 0.5846,
+    "failure_recall_decided": 0.5846,
+    "p50_latency_ms": null,
+    "cost_cny": "0"
+  },
+  "D": {
+    "n": 180,
+    "tp": 0,
+    "fn": 65,
+    "fp": 0,
+    "tn": 115,
+    "unknown": 0,
+    "coverage": 1.0,
+    "unknown_rate": 0.0,
+    "fpr_all": 0.0,
+    "fpr_decided": 0.0,
+    "fnr": 1.0,
+    "failure_recall_all": 0.0,
+    "failure_recall_decided": 0.0,
+    "p50_latency_ms": null,
+    "cost_cny": "0"
+  },
+  "E": {
+    "n": 180,
+    "tp": 26,
+    "fn": 39,
+    "fp": 0,
+    "tn": 115,
+    "unknown": 0,
+    "coverage": 1.0,
+    "unknown_rate": 0.0,
+    "fpr_all": 0.0,
+    "fpr_decided": 0.0,
+    "fnr": 0.6,
+    "failure_recall_all": 0.4,
+    "failure_recall_decided": 0.4,
+    "p50_latency_ms": null,
+    "cost_cny": "0"
+  },
+  "cost_cny": "0.279482",
+  "tokens": {
+    "prompt": 94069,
+    "completion": 11418
+  }
+}

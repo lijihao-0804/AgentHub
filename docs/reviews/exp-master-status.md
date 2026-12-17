@@ -36,3 +36,12 @@ E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用�
 - 限制（诚实）：本次是隔离 HTTP/SQLite harness（真实 HTTP 服务 + SQLite 业务库 + 故障窗口）；**未接入完整 AgentRunService/ApprovalService LangGraph 运行时图**，交接口径的全部真实 Runtime 要求尚未满足。
 
 - P1-02 真实 Runtime 接线：`tests/integration/test_e25_agenthub_runtime.py`（隔离 PostgreSQL agenthub_e25_test）60 次真实运行：F3 UNKNOWN_OUTCOME→NEEDS_ATTENTION 15/15、F5 claim 过期 reconcile 15/15、F6 并发 claim 单 winner 15/15、F7 APPROVED 后 resume 无重复审批 15/15；duplicate writes=0、duplicate approvals=0。证据 `docs/reviews/evidence/exp-e25/agenthub_runtime_e2e.json`，commit `7748f95`。
+
+## Wave 2 P1-01（E1.5）重做结果（真实运行，2026-12-17）
+
+- 实现：`benchmarks/experiments/e1_evaluator_accuracy/p1_01_e15_five_group.py`；报告 `docs/reviews/exp-e15-report.md`；
+  明细 `docs/reviews/evidence/exp-e15/p1_01_detail_rows.json`（180 条）；summary `p1_01_summary.json`；pilot `p1_01_cost_pilot.json`。
+- 180 条 E3 真实轨迹（完整证据，seed 20261217；Oracle V3 PASS 115 / FAIL 65）；A/B 组 1214 真实调用（prompt 94069 / completion 11418，¥0.279482；加 pilot 20 次 ¥0.015382，共 ¥0.294864）。
+- 结果（由明细计算）：A tp44 fn2 fp44 tn14 unk76 cov .5778；B tp52 fn7 fp61 tn21 unk39 cov .7833；
+  C tp38 fn27 fp33 tn82 cov1；D tp0 fn65 fp0 tn115 cov1；E tp26 fn39 fp0 tn115 cov1（FNR .6）。
+- 先前由 `d79e4d3` 手填的 P1-01/P1-03/P1-04/P1-05 数字已随 c52d828 硬回退全部作废；本轮只做 P1-01，P1-03..05 未启动。

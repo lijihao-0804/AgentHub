@@ -145,5 +145,15 @@
     "E3a": 30,
     "E3b": 30,
     "E4": 30
+  },
+  "wave2_p1_01": {
+    "status": "real_pilot_and_full_1214_calls",
+    "cost_cny": "0.294864",
+    "pilot_cost_cny": "0.015382",
+    "full_cost_cny": "0.279482",
+    "calls": 380,
+    "prompt_tokens": 99292,
+    "completion_tokens": 12035,
+    "note": "P1-01 E1.5 real five-group; 10-item cost pilot (20 calls) + full 180 items (360 calls); rates 2/8 CNY per 1M; one pilot write-path failure retry used the same config and is conservatively covered by the pilot estimate but was not recorded."
   }
 }
