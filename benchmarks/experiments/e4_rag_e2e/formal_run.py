@@ -11,7 +11,7 @@ import random
 import re
 from collections import defaultdict
 from decimal import Decimal
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
@@ -392,7 +392,18 @@ async def main():
     args = parser.parse_args()
     provenance = json.loads(args.rankings_provenance.read_text(encoding="utf-8"))
     expected_count = {"frozen-200": 200, "independent-120": 120}[args.scope]
-    candidate_hash, raw_hash = _sha(args.candidates), _sha(args.raw_data)
+    raw_hash = _sha(args.raw_data)
+    if "candidates" in provenance:
+        if args.candidates.resolve() != args.rankings_provenance.resolve():
+            raise ValueError("Embedded candidate rankings must come from the same provenance file.")
+        candidates = provenance["candidates"]
+        canonical = json.dumps(
+            candidates, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        candidate_hash = sha256(canonical.encode("utf-8")).hexdigest()
+    else:
+        candidates = _read_jsonl(args.candidates)
+        candidate_hash = _sha(args.candidates)
     if (
         provenance.get("r0_selection") != "bge_dense_only"
         or provenance.get("r1_selection") != "qwen3_rerank"
@@ -401,7 +412,6 @@ async def main():
         or provenance.get("scope") != args.scope
     ):
         raise ValueError("Provide verified BGE-only and Qwen3 ranking provenance.")
-    candidates = _read_jsonl(args.candidates)
     ids = {row["query_id"] for row in candidates}
     if len(ids) != expected_count or len(candidates) != expected_count:
         raise ValueError("E4 candidate coverage does not match the selected experimental scope.")
