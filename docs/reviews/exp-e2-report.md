@@ -2,6 +2,7 @@
 
 - 日期：2026-12-17
 - 分支：`exp/e2-fault-recovery`（基于 `exp/e1-evaluator-accuracy`）
+- 实现 commit：`55c1a1d`（fault-recovery mock aftersales service + 3000-run stage-1 simulation）
 - 证据：`docs/reviews/evidence/exp-e2/`
 - 交付目录：`benchmarks/experiments/e2_fault_recovery/`
 
