@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-17",
+  "api_url": "http://127.0.0.1:8000",
+  "health": {
+    "status": "ok",
+    "service": "agenthub-api",
+    "request_id": "9c3abd41-a4a2-41dd-9323-29c6a22542ef"
+  },
+  "dependencies": {
+    "dependencies": {
+      "postgres": "healthy",
+      "redis": "healthy",
+      "qdrant": "healthy",
+      "langfuse": "disabled"
+    },
+    "request_id": "109db359-ac71-4146-9e02-cd7cdf892f6d"
+  },
+  "note": "API server started by user permission (uvicorn apps.api.main:app --port 8000, AGENTHUB_READY_TIMEOUT_MS=3000); Celery worker started (agenthub-exp@host); redis=healthy, postgres=healthy, qdrant=healthy"
+}
