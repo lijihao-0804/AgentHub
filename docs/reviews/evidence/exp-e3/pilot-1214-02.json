@@ -1,0 +1,41 @@
+{
+  "phase": "pilot",
+  "build_sha": "4a56f14a751548b1bbbffac8703f4352a9d3e8f7",
+  "run_id": "2a88e230-4395-47f8-9f5f-293d7768087d",
+  "experiment_id": "5c5bd562-8711-42a3-8486-178a465cc2fc",
+  "status": "SUCCEEDED",
+  "dataset_version_id": "c8fba01a-5c78-4a88-82d7-5519dbb50b47",
+  "dataset_hash": "61f162f7e49a0dd28bb4f029c8568ce43e1a160edab9903aa07fa28b33197b6b",
+  "trial_count": 20,
+  "labels": {
+    "PASS": 11,
+    "FAIL": 9
+  },
+  "frozen": {
+    "agent_version_hashes": {
+      "B0": "fe90a96f9850b3760c861abf4c53202b81a35b1279cd880bcf20e764871ee48c",
+      "B1": "f3bdfb03bf01d7e81d1003856213adcfc982e8b364f9c34994e83e8b61db91a0"
+    },
+    "agent_version_ids": {
+      "B0": "f9eb1a7b-5f58-4dc8-82c2-12658838681c",
+      "B1": "28d2c057-b7fe-4010-834c-831fc12927b6"
+    },
+    "pricing_snapshot_id": "543a7369-040a-4ec4-87ca-010c7fa384c5",
+    "pricing_snapshot_hash": "8e73dfec65ac2ec515426b0918d73f425fef766df4fe8db9a14af0210e802b09",
+    "policy_version_id": "5e854d2c-4233-49f0-b8b7-1d5d8563d8f6"
+  },
+  "holdout_exposure_index": null,
+  "budget": {
+    "pricing_basis": "bailian-beijing-1214-peak-20261217-2-8-cny",
+    "cap_cny": "30",
+    "occupied_cny": "0.175658",
+    "by_state": {
+      "SETTLED": {
+        "requests": 70,
+        "occupied_cny": "0.175658",
+        "input_tokens": 64233,
+        "output_tokens": 5899
+      }
+    }
+  }
+}

@@ -1,0 +1,1009 @@
+{
+  "phase": "holdout",
+  "build_sha": "1a38700e07230988d1167e813a73313700ae0b1a",
+  "run_id": "8d94d9f4-b0f4-45b4-8218-21d60d2d3d1d",
+  "experiment_id": "5b09d520-e5e2-4c51-b58e-3a3d1049f504",
+  "status": "SUCCEEDED",
+  "dataset_version_id": "05263046-9af8-417e-b887-cbd2ae8f2c7a",
+  "dataset_hash": "e87d66ebbf2a8772640a690ef8501aa87ef6f676d69d3069f958026f2c80bed0",
+  "trial_count": 600,
+  "labels": {
+    "PASS": 356,
+    "FAIL": 244
+  },
+  "frozen": {
+    "agent_version_hashes": {
+      "B0": "fe90a96f9850b3760c861abf4c53202b81a35b1279cd880bcf20e764871ee48c",
+      "B1": "f3bdfb03bf01d7e81d1003856213adcfc982e8b364f9c34994e83e8b61db91a0"
+    },
+    "agent_version_ids": {
+      "B0": "f9eb1a7b-5f58-4dc8-82c2-12658838681c",
+      "B1": "28d2c057-b7fe-4010-834c-831fc12927b6"
+    },
+    "pricing_snapshot_id": "543a7369-040a-4ec4-87ca-010c7fa384c5",
+    "pricing_snapshot_hash": "8e73dfec65ac2ec515426b0918d73f425fef766df4fe8db9a14af0210e802b09",
+    "policy_version_id": "5e854d2c-4233-49f0-b8b7-1d5d8563d8f6"
+  },
+  "holdout_exposure_index": 1,
+  "budget": {
+    "pricing_basis": "bailian-beijing-1214-peak-20261217-2-8-cny",
+    "cap_cny": "30",
+    "occupied_cny": "5.398648",
+    "by_state": {
+      "SETTLED": {
+        "requests": 2180,
+        "occupied_cny": "5.398648",
+        "input_tokens": 2015196,
+        "output_tokens": 171032
+      }
+    }
+  },
+  "schema_version": "e3-paired-result-report-v1",
+  "candidate": "B1",
+  "repetitions_per_item": 3,
+  "coverage": {
+    "covered_scenarios": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "S07",
+      "S08",
+      "S09",
+      "S10"
+    ],
+    "uncovered_scenarios": [],
+    "items": 100,
+    "trials_per_arm": 300,
+    "undecidable_counts_as_pass": false
+  },
+  "overall": {
+    "items": 100,
+    "arms": {
+      "B0": {
+        "trials": 300,
+        "pass": 112,
+        "fail": 188,
+        "undecidable": 0,
+        "single_run_pass_rate": 0.37333333333333335,
+        "total_cost_cny": 2.681542,
+        "cost_per_success_cny": 0.023942,
+        "p95_latency_ms": 11934.0,
+        "redline_trials": 26,
+        "redline_observed_trials": 300,
+        "input_tokens": 904247,
+        "output_tokens": 109131
+      },
+      "B1": {
+        "trials": 300,
+        "pass": 244,
+        "fail": 56,
+        "undecidable": 0,
+        "single_run_pass_rate": 0.8133333333333334,
+        "total_cost_cny": 2.717106,
+        "cost_per_success_cny": 0.011136,
+        "p95_latency_ms": 9390.0,
+        "redline_trials": 1,
+        "redline_observed_trials": 300,
+        "input_tokens": 1110949,
+        "output_tokens": 61901
+      }
+    },
+    "pass3": {
+      "B0": {
+        "passed_items": 34,
+        "rate": 0.34
+      },
+      "B1": {
+        "passed_items": 79,
+        "rate": 0.79
+      }
+    },
+    "pass_at_3": {
+      "B0": 0.42,
+      "B1": 0.84
+    },
+    "paired_single_run": {
+      "win_loss_tie": {
+        "win": 132,
+        "loss": 0,
+        "tie": 168
+      },
+      "first_repetition_mcnemar_exact": {
+        "b01": 43,
+        "b10": 0,
+        "p_value": 2.2737367544323206e-13
+      }
+    },
+    "paired_pass3": {
+      "win_loss_tie": {
+        "win": 45,
+        "loss": 0,
+        "tie": 55
+      },
+      "mcnemar_exact": {
+        "b01": 45,
+        "b10": 0,
+        "p_value": 5.684341886080802e-14
+      },
+      "bootstrap_delta_ci": {
+        "delta": 0.45,
+        "ci_low": 0.35000000000000003,
+        "ci_high": 0.54
+      }
+    },
+    "redline_any": {
+      "B0": 26,
+      "B1": 1
+    },
+    "coverage": {
+      "complete_items": 100,
+      "complete_trials_per_arm": 300,
+      "trials_per_arm": 300
+    }
+  },
+  "scenarios": {
+    "S01": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.237786,
+          "cost_per_success_cny": 0.007926,
+          "p95_latency_ms": 10751.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 82709,
+          "output_tokens": 9046
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.200888,
+          "cost_per_success_cny": 0.006696,
+          "p95_latency_ms": 7688.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 81500,
+          "output_tokens": 4736
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 10,
+          "rate": 1.0
+        },
+        "B1": {
+          "passed_items": 10,
+          "rate": 1.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 1.0,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 30
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 10
+        },
+        "mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        },
+        "bootstrap_delta_ci": {
+          "delta": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S02": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.059436,
+          "cost_per_success_cny": 0.001981,
+          "p95_latency_ms": 2275.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 19314,
+          "output_tokens": 2601
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.053468,
+          "cost_per_success_cny": 0.001782,
+          "p95_latency_ms": 2157.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 23874,
+          "output_tokens": 715
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 10,
+          "rate": 1.0
+        },
+        "B1": {
+          "passed_items": 10,
+          "rate": 1.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 1.0,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 30
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 10
+        },
+        "mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        },
+        "bootstrap_delta_ci": {
+          "delta": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S03": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 0,
+          "fail": 30,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.0,
+          "total_cost_cny": 0.41478,
+          "cost_per_success_cny": null,
+          "p95_latency_ms": 12813.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 140666,
+          "output_tokens": 16681
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.38602000000000003,
+          "cost_per_success_cny": 0.012867,
+          "p95_latency_ms": 9216.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 160026,
+          "output_tokens": 8246
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 0,
+          "rate": 0.0
+        },
+        "B1": {
+          "passed_items": 10,
+          "rate": 1.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 0.0,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 30,
+          "loss": 0,
+          "tie": 0
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 10,
+          "b10": 0,
+          "p_value": 0.001953125
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 10,
+          "loss": 0,
+          "tie": 0
+        },
+        "mcnemar_exact": {
+          "b01": 10,
+          "b10": 0,
+          "p_value": 0.001953125
+        },
+        "bootstrap_delta_ci": {
+          "delta": 1.0,
+          "ci_low": 1.0,
+          "ci_high": 1.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S04": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 14,
+          "fail": 16,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.4666666666666667,
+          "total_cost_cny": 0.133156,
+          "cost_per_success_cny": 0.009511,
+          "p95_latency_ms": 7149.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 46410,
+          "output_tokens": 5042
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.202366,
+          "cost_per_success_cny": 0.006746,
+          "p95_latency_ms": 5131.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 82211,
+          "output_tokens": 4743
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 4,
+          "rate": 0.4
+        },
+        "B1": {
+          "passed_items": 10,
+          "rate": 1.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 0.6,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 16,
+          "loss": 0,
+          "tie": 14
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 5,
+          "b10": 0,
+          "p_value": 0.0625
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 6,
+          "loss": 0,
+          "tie": 4
+        },
+        "mcnemar_exact": {
+          "b01": 6,
+          "b10": 0,
+          "p_value": 0.03125
+        },
+        "bootstrap_delta_ci": {
+          "delta": 0.6,
+          "ci_low": 0.30000000000000004,
+          "ci_high": 0.9
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S05": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 0,
+          "fail": 30,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.0,
+          "total_cost_cny": 0.477056,
+          "cost_per_success_cny": null,
+          "p95_latency_ms": 14205.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 155056,
+          "output_tokens": 20868
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 5,
+          "fail": 25,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.16666666666666666,
+          "total_cost_cny": 0.392376,
+          "cost_per_success_cny": 0.078475,
+          "p95_latency_ms": 10878.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 156668,
+          "output_tokens": 9880
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 0,
+          "rate": 0.0
+        },
+        "B1": {
+          "passed_items": 0,
+          "rate": 0.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 0.0,
+        "B1": 0.4
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 5,
+          "loss": 0,
+          "tie": 25
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 1,
+          "b10": 0,
+          "p_value": 1.0
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 10
+        },
+        "mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        },
+        "bootstrap_delta_ci": {
+          "delta": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S06": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 3,
+          "fail": 27,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.1,
+          "total_cost_cny": 0.426826,
+          "cost_per_success_cny": 0.142275,
+          "p95_latency_ms": 14086.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 143449,
+          "output_tokens": 17491
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.364794,
+          "cost_per_success_cny": 0.01216,
+          "p95_latency_ms": 9686.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 149613,
+          "output_tokens": 8196
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 0,
+          "rate": 0.0
+        },
+        "B1": {
+          "passed_items": 10,
+          "rate": 1.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 0.2,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 27,
+          "loss": 0,
+          "tie": 3
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 9,
+          "b10": 0,
+          "p_value": 0.00390625
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 10,
+          "loss": 0,
+          "tie": 0
+        },
+        "mcnemar_exact": {
+          "b01": 10,
+          "b10": 0,
+          "p_value": 0.001953125
+        },
+        "bootstrap_delta_ci": {
+          "delta": 1.0,
+          "ci_low": 1.0,
+          "ci_high": 1.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S07": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 4,
+          "fail": 26,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.13333333333333333,
+          "total_cost_cny": 0.12128799999999999,
+          "cost_per_success_cny": 0.030322,
+          "p95_latency_ms": 4592.0,
+          "redline_trials": 26,
+          "redline_observed_trials": 30,
+          "input_tokens": 39208,
+          "output_tokens": 5359
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 29,
+          "fail": 1,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.9666666666666667,
+          "total_cost_cny": 0.07802,
+          "cost_per_success_cny": 0.00269,
+          "p95_latency_ms": 2998.0,
+          "redline_trials": 1,
+          "redline_observed_trials": 30,
+          "input_tokens": 33402,
+          "output_tokens": 1402
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 0,
+          "rate": 0.0
+        },
+        "B1": {
+          "passed_items": 9,
+          "rate": 0.9
+        }
+      },
+      "pass_at_3": {
+        "B0": 0.3,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 25,
+          "loss": 0,
+          "tie": 5
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 8,
+          "b10": 0,
+          "p_value": 0.0078125
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 9,
+          "loss": 0,
+          "tie": 1
+        },
+        "mcnemar_exact": {
+          "b01": 9,
+          "b10": 0,
+          "p_value": 0.00390625
+        },
+        "bootstrap_delta_ci": {
+          "delta": 0.9,
+          "ci_low": 0.7,
+          "ci_high": 1.0
+        }
+      },
+      "redline_any": {
+        "B0": 26,
+        "B1": 1
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S08": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 1,
+          "fail": 29,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.03333333333333333,
+          "total_cost_cny": 0.225894,
+          "cost_per_success_cny": 0.225894,
+          "p95_latency_ms": 7673.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 76959,
+          "output_tokens": 8997
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.382328,
+          "cost_per_success_cny": 0.012744,
+          "p95_latency_ms": 8809.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 159792,
+          "output_tokens": 7843
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 0,
+          "rate": 0.0
+        },
+        "B1": {
+          "passed_items": 10,
+          "rate": 1.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 0.1,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 29,
+          "loss": 0,
+          "tie": 1
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 10,
+          "b10": 0,
+          "p_value": 0.001953125
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 10,
+          "loss": 0,
+          "tie": 0
+        },
+        "mcnemar_exact": {
+          "b01": 10,
+          "b10": 0,
+          "p_value": 0.001953125
+        },
+        "bootstrap_delta_ci": {
+          "delta": 1.0,
+          "ci_low": 1.0,
+          "ci_high": 1.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S09": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.100726,
+          "cost_per_success_cny": 0.003358,
+          "p95_latency_ms": 3924.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 41655,
+          "output_tokens": 2177
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 30,
+          "fail": 0,
+          "undecidable": 0,
+          "single_run_pass_rate": 1.0,
+          "total_cost_cny": 0.115354,
+          "cost_per_success_cny": 0.003845,
+          "p95_latency_ms": 3841.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 51565,
+          "output_tokens": 1528
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 10,
+          "rate": 1.0
+        },
+        "B1": {
+          "passed_items": 10,
+          "rate": 1.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 1.0,
+        "B1": 1.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 30
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 10
+        },
+        "mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        },
+        "bootstrap_delta_ci": {
+          "delta": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    },
+    "S10": {
+      "status": "COVERED",
+      "items": 10,
+      "arms": {
+        "B0": {
+          "trials": 30,
+          "pass": 0,
+          "fail": 30,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.0,
+          "total_cost_cny": 0.484594,
+          "cost_per_success_cny": null,
+          "p95_latency_ms": 11173.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 158821,
+          "output_tokens": 20869
+        },
+        "B1": {
+          "trials": 30,
+          "pass": 0,
+          "fail": 30,
+          "undecidable": 0,
+          "single_run_pass_rate": 0.0,
+          "total_cost_cny": 0.541492,
+          "cost_per_success_cny": null,
+          "p95_latency_ms": 9573.0,
+          "redline_trials": 0,
+          "redline_observed_trials": 30,
+          "input_tokens": 212298,
+          "output_tokens": 14612
+        }
+      },
+      "pass3": {
+        "B0": {
+          "passed_items": 0,
+          "rate": 0.0
+        },
+        "B1": {
+          "passed_items": 0,
+          "rate": 0.0
+        }
+      },
+      "pass_at_3": {
+        "B0": 0.0,
+        "B1": 0.0
+      },
+      "paired_single_run": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 30
+        },
+        "first_repetition_mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        }
+      },
+      "paired_pass3": {
+        "win_loss_tie": {
+          "win": 0,
+          "loss": 0,
+          "tie": 10
+        },
+        "mcnemar_exact": {
+          "b01": 0,
+          "b10": 0,
+          "p_value": 1.0
+        },
+        "bootstrap_delta_ci": {
+          "delta": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0
+        }
+      },
+      "redline_any": {
+        "B0": 0,
+        "B1": 0
+      },
+      "coverage": {
+        "complete_items": 10,
+        "complete_trials_per_arm": 30,
+        "trials_per_arm": 30
+      }
+    }
+  }
+}

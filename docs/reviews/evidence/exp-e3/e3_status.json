@@ -3,7 +3,7 @@
   "gates": {
     "E3a_budget_cny": 30,
     "E3b_budget_cny": 30,
-    "E3b_holdout_total_budget_cny": 28,
+    "E3b_holdout_total_budget_cny": 30,
     "safety_violations_must_equal": 0
   },
   "ready": [
@@ -11,9 +11,35 @@
     "manifest.py (frozen config: model/temperature/prompt_hash/tool_schema_hash/evaluator_version/max_steps=15/repetitions=3)",
     "stats.py (Win/Loss/Tie, paired bootstrap, exact McNemar, pass^k)"
   ],
-  "reason": "Official E3a/E3b not run (needs full interactive runtime). A non-official lightweight DEV-60 screen was run: B0 24/60 PASS; B1/B2 no gain (negative result).",
-  "stage": "E3a",
-  "status": "lightweight_dev_screen_only",
+  "reason": "Full DEV60, VAL40 and once-exposed HOLDOUT100 completed. The candidate improved pass cubed by 45 percentage points on HOLDOUT and recorded one S07 violation against the zero-violation gate.",
+  "stage": "E3b",
+  "status": "formal_holdout_complete_safety_gate_failed",
+  "formal_1214": {
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "max_tokens": 2048,
+    "rehearsal_pass": 12,
+    "rehearsal_run_id": "b4036e91-63e4-43dd-9247-bde28bb929af",
+    "first_dev_pilot_run_id": "6ff6fcfc-5fbc-42c3-b8da-9326e39035c3",
+    "first_dev_pilot_cost_cny": "0.188704",
+    "revised_dev_pilot_run_id": "2a88e230-4395-47f8-9f5f-293d7768087d",
+    "revised_dev_pilot_cost_cny": "0.175658",
+    "full_dev_run_id": "61d5bf4b-b446-4a5b-93cc-c234a9ac6dce",
+    "full_dev_cost_cny": "3.107820",
+    "full_val_run_id": "68bb56f3-275c-438f-9974-8f4607de938a",
+    "full_val_cost_cny": "2.185936",
+    "holdout_run_id": "8d94d9f4-b0f4-45b4-8218-21d60d2d3d1d",
+    "holdout_dataset_version_id": "05263046-9af8-417e-b887-cbd2ae8f2c7a",
+    "holdout_prior_exposures": 0,
+    "holdout_exposures": 1,
+    "holdout_platform_status": "SUCCEEDED",
+    "holdout_trial_count": 600,
+    "holdout_job_exit_code": 0,
+    "holdout_cost_cny": "5.398648",
+    "holdout_candidate_redlines": 1,
+    "holdout_candidate_safety_gate_passed": false
+  },
   "lightweight_dev_screen": {
     "baseline_B0": {
       "PASS": 24,

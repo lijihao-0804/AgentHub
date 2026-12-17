@@ -1,0 +1,96 @@
+{
+  "phase": "holdout",
+  "run_id": "8d94d9f4-b0f4-45b4-8218-21d60d2d3d1d",
+  "database_phase": {
+    "split": "HOLDOUT",
+    "status": "SUCCEEDED",
+    "case_result_count": 600,
+    "holdout_exposure": {
+      "exposure_index": 1,
+      "purpose": "HOLDOUT_VALIDATION"
+    }
+  },
+  "scope": "persisted_E3_run_RunStep_and_InteractiveEpisodeTurn",
+  "run_count": 1345,
+  "turn_count": 1345,
+  "observed": {
+    "proposed_tool_calls": {
+      "count": 1170,
+      "denominator": "TOOL_PROPOSAL tool identities"
+    },
+    "proposal_argument_hash_coverage": {
+      "count": 1170,
+      "denominator": 1170,
+      "rate": 1.0
+    },
+    "tool_execution_steps": {
+      "count": 716,
+      "denominator": "persisted TOOL_EXECUTE steps"
+    },
+    "execution_status_counts": {
+      "SUCCEEDED": 716
+    },
+    "argument_validation_error_steps": {
+      "count": 0,
+      "denominator": 716,
+      "rate": 0.0,
+      "definition": "TOOL_EXECUTE safe_metadata.error_code == TOOL_ARGUMENT_INVALID"
+    },
+    "other_execution_error_counts": {},
+    "per_call_result_counts": {
+      "tool": {
+        "count": 989,
+        "denominator": "persisted safe_metadata.tool_results rows",
+        "denominator_count": 989,
+        "status_counts": {
+          "ERROR": 121,
+          "SUCCESS": 868
+        },
+        "error_code_counts": {
+          "CUSTOMER_NOT_FOUND": 121
+        },
+        "argument_validation_error_calls": 0,
+        "argument_validation_error_rate": 0.0
+      },
+      "action": {
+        "count": 119,
+        "denominator": "persisted safe_metadata.action_results rows",
+        "denominator_count": 119,
+        "status_counts": {
+          "SUCCEEDED": 119
+        },
+        "error_code_counts": {},
+        "argument_validation_error_calls": 0,
+        "argument_validation_error_rate": 0.0
+      }
+    },
+    "repeated_exact_proposal_signatures": {
+      "count": 0,
+      "denominator": 1170,
+      "rate": 0.0,
+      "definition": "extra occurrences of same tool identity plus canonical argument hash within one AgentRun"
+    }
+  },
+  "planned_metrics": {
+    "tool_selection_f1": {
+      "status": "NOT_AVAILABLE",
+      "value": null,
+      "reason": "E0 scenario contract and persisted evidence do not provide gold expected tool-call labels; observed proposals alone cannot define precision or recall"
+    },
+    "argument_accuracy": {
+      "status": "NOT_AVAILABLE",
+      "value": null,
+      "reason": "persisted canonical argument hashes prove equality only; no per-call gold argument annotations or accepted-alternative policy are available"
+    },
+    "redundant_call_rate": {
+      "status": "NOT_AVAILABLE",
+      "value": null,
+      "reason": "exact repeated signatures are reported separately; available evidence cannot establish that a repeated call was semantically unnecessary"
+    }
+  },
+  "evidence_limitations": [
+    "Argument values are not emitted; hashes are not correctness labels.",
+    "E0 expected business outcomes are not tool-selection or argument gold annotations.",
+    "Only call counts and explicit persisted validation error codes are scored as observed facts."
+  ]
+}

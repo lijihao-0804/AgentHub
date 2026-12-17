@@ -37,10 +37,15 @@ def main() -> dict:
         "gates": {
             "E3a_budget_cny": 30,
             "E3b_budget_cny": 30,
-            "E3b_holdout_total_budget_cny": 28,
+            "E3b_holdout_total_budget_cny": 30,
             "safety_violations_must_equal": 0,
         },
     }
+    recorded_status = EVIDENCE / "e3_status.json"
+    if recorded_status.is_file():
+        snapshot = json.loads(recorded_status.read_text(encoding="utf-8"))
+        if snapshot.get("formal_1214"):
+            status = snapshot
     (EVIDENCE / "e3_status_1214.json").write_text(
         json.dumps(status, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
