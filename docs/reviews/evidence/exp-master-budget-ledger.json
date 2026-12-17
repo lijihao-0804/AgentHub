@@ -1,0 +1,39 @@
+{
+  "currency": "CNY",
+  "rows": [
+    {
+      "item": "E0 cost pilot",
+      "cost_cny": "0.002898",
+      "calls": 10
+    },
+    {
+      "item": "E1 judge cost pilot",
+      "cost_cny": "0.015860",
+      "calls": 20
+    },
+    {
+      "item": "E1 judge full (A/B x500)",
+      "cost_cny": "0.781608",
+      "calls": 1000
+    },
+    {
+      "item": "E1 judge repeat (50x3x2)",
+      "cost_cny": "0.238666",
+      "calls": 300
+    },
+    {
+      "item": "E1 natural rollout (DEV-60)",
+      "cost_cny": "0.102966",
+      "calls": 60
+    }
+  ],
+  "total_cost_cny": "1.141998",
+  "caps": {
+    "E0": 30,
+    "E1": 30,
+    "E2": 30,
+    "E3a": 30,
+    "E3b": 30,
+    "E4": 30
+  }
+}

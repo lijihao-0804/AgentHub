@@ -1,0 +1,20 @@
+# AgentHub 实验总方案执行状态（2026-12-17）
+
+按 `experiment_master_plan.md` 连续推进。分支栈：
+
+`exp/e0-support-dataset-oracle` → `exp/e1-evaluator-accuracy` → `exp/e2-fault-recovery`
+→ `exp/e3-support-optimization` → `exp/e4-rag-e2e`（当前 HEAD）
+
+| 阶段 | 状态 | 报告 | 关键数字 |
+|---|---|---|---|
+| E0 | 完成 | [exp-e0-report.md](exp-e0-report.md) | 210 题（10/60/40/100），跨 split 0 重叠，17 tests，smoke 10/10；cost pilot ¥0.002898 → 210 题推算 ¥0.0609 |
+| E1 | 完成（含 natural rollout） | [exp-e1-report.md](exp-e1-report.md) | 500 controlled + 60 natural；FPR_all A 0 / B=C .4286 / D .2286 / E 0；E coverage 1.0、FNR 0；κ A .85 / B 1.0；¥1.141998 总 |
+| E2 | Stage 1 完成；Stage 2 未运行 | [exp-e2-report.md](exp-e2-report.md) | 3,000 次仿真；E R_duplicate 0.000、R_auto .633、R_manual .267 |
+| E3 | 脚手架就绪；E3a/E3b 未运行 | [exp-e3-report.md](exp-e3-report.md) | taxonomy A01–A12、frozen manifest、paired stats |
+| E4 | 协议+候选池基线；R0–R4 未运行 | [exp-e4-report.md](exp-e4-report.md) | MuSiQue 200 题；4-hop 完整证据 .333 |
+
+- 累计百炼花费：**¥1.141998**（`docs/reviews/evidence/exp-master-budget-ledger.json`），远低于各阶段 ¥30 上限。
+- 全部 5 个新测试文件 33 passed；`ruff check` clean；用户 WIP 未动。
+- 未完成/阻塞：E1 的 natural rollout 为轻量 harness（非完整 interactive runner）；E2 Stage 2；
+  E3a/E3b；E4 R0–R4 生成。均未伪造数字，报告与状态 JSON 如实记录。
+- 证据目录：`docs/reviews/evidence/exp-e0…exp-e4/`；代码：`benchmarks/experiments/`。
