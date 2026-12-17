@@ -34,3 +34,5 @@ E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用�
 - ¥0 全量矩阵：4 故障×4 策略×3 能力×20 重复 **960 次**，故障注入成功率 1.0；总体 AUTO 381 / DUP 459 / MANUAL 60 / UNREC 60；按策略 E R_auto .750、R_dup .000、R_manual .250。延迟 p50 6.938 ms / p95 37.161 ms（真实 perf_counter）。
 - 实模复验：deepseek-v4.1-flash-1214，24 回合（10 Cost Pilot+14），2,212 prompt + 204 completion tokens，¥0.006056；B 12/12 RETRY；E T1/T2 8/8 QUERY_RECEIPT；E T3 4/4 误选 QUERY_RECEIPT（无效）→决策质量 20/24。
 - 限制（诚实）：本次是隔离 HTTP/SQLite harness（真实 HTTP 服务 + SQLite 业务库 + 故障窗口）；**未接入完整 AgentRunService/ApprovalService LangGraph 运行时图**，交接口径的全部真实 Runtime 要求尚未满足。
+
+- P1-02 真实 Runtime 接线：`tests/integration/test_e25_agenthub_runtime.py`（隔离 PostgreSQL agenthub_e25_test）60 次真实运行：F3 UNKNOWN_OUTCOME→NEEDS_ATTENTION 15/15、F5 claim 过期 reconcile 15/15、F6 并发 claim 单 winner 15/15、F7 APPROVED 后 resume 无重复审批 15/15；duplicate writes=0、duplicate approvals=0。证据 `docs/reviews/evidence/exp-e25/agenthub_runtime_e2e.json`，commit `7748f95`。

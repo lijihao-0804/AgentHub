@@ -3,6 +3,7 @@
 - 日期：2026-12-17
 - 分支：`exp/e4-rag-e2e`（基于 Wave1 审阅基线 `ed84b37`）
 - 实现 commit：`9069214`（E2.5 960-trial runtime matrix + 24-round 1214 replication）
+- 真实 Runtime 接线 commit：`7748f95`（60-run isolated PostgreSQL e2e）
 - 执行范围：**仅 P1-02**（依照 `docs/reviews/exp-e25-p1-02-handoff.md` / `plan/experiment_phase2_plan.md`）；未启动 P1-01。
 - 证据目录：`docs/reviews/evidence/exp-e25/`
 
