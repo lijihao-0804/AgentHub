@@ -1,0 +1,3935 @@
+{
+  "schema_version": 1,
+  "feature_order": [
+    "top5_avg_similarity",
+    "top5_source_doc_count",
+    "top1_top5_gap",
+    "top5_top12_gap",
+    "query_entity_coverage",
+    "content_duplication_rate"
+  ],
+  "training": {
+    "cases": 319,
+    "groups": 201,
+    "mean_delta_f1_r3_minus_r1": 0.07731819614363242,
+    "delta_class_counts": {
+      "negative": 30,
+      "zero": 225,
+      "positive": 64
+    },
+    "selector_cost_cny": {
+      "source": "observed R3 selection-call cost on development rows",
+      "mean": 0.002614605015673981,
+      "median": 0.002625,
+      "min": 0.001586,
+      "max": 0.00411
+    },
+    "target_definition": "F1_R3 - F1_R1 on historical development rows",
+    "operating_max_trigger_rate": 0.5,
+    "lambda_selection_cost_basis": "fixed ex-ante median observed R3 selector cost; actual per-query observed costs are used only for the ex-post Pareto curve",
+    "cross_validation": {
+      "method": "grouped by support-paragraph group",
+      "folds": 5,
+      "seed": 20261218
+    }
+  },
+  "rule_policy": {
+    "model": "R4.1_multi_feature_rule",
+    "feature_names": [
+      "top5_avg_similarity",
+      "top5_source_doc_count",
+      "top1_top5_gap",
+      "top5_top12_gap",
+      "query_entity_coverage",
+      "content_duplication_rate"
+    ],
+    "conditions": [
+      {
+        "feature": "top5_avg_similarity",
+        "op": "<=",
+        "threshold": 0.8734375000000001,
+        "weight": 0.023493230435284063
+      },
+      {
+        "feature": "top5_source_doc_count",
+        "op": "<=",
+        "threshold": 4.5,
+        "weight": 0.015524951047340863
+      },
+      {
+        "feature": "top1_top5_gap",
+        "op": ">=",
+        "threshold": 8.12109375,
+        "weight": 0.026519856873826964
+      },
+      {
+        "feature": "top5_top12_gap",
+        "op": "<=",
+        "threshold": 3.29296875,
+        "weight": 0.04768845999263749
+      },
+      {
+        "feature": "query_entity_coverage",
+        "op": ">=",
+        "threshold": 0.4083333333333333,
+        "weight": 0.0063567611884217945
+      },
+      {
+        "feature": "content_duplication_rate",
+        "op": "<=",
+        "threshold": 0.0884951790454015,
+        "weight": 0.010465095287502904
+      }
+    ],
+    "threshold": 0.08518172086811142,
+    "cost_penalty": 0.0,
+    "default_cost": 0.002625,
+    "grouped_cv": {
+      "cases": 319,
+      "triggered_count": 122,
+      "trigger_rate": 0.3824451410658307,
+      "mean_delta_lift": 0.032072894767456575,
+      "triggered_mean_delta": 0.08386273303949712,
+      "mean_cost": 0.00098276802507837,
+      "net_value": 0.032072894767456575
+    },
+    "feature_ablations": {
+      "model": "R4.1_multi_feature_rule",
+      "full": {
+        "cases": 319,
+        "triggered_count": 122,
+        "trigger_rate": 0.3824451410658307,
+        "mean_delta_lift": 0.032072894767456575,
+        "triggered_mean_delta": 0.08386273303949712,
+        "mean_cost": 0.00098276802507837,
+        "net_value": 0.032072894767456575
+      },
+      "without_feature": {
+        "top5_avg_similarity": {
+          "cases": 319,
+          "triggered_count": 119,
+          "trigger_rate": 0.3730407523510972,
+          "mean_delta_lift": 0.03522206173001097,
+          "triggered_mean_delta": 0.09441880413339074,
+          "mean_cost": 0.0009571504702194357,
+          "net_value": 0.03522206173001097
+        },
+        "top5_source_doc_count": {
+          "cases": 319,
+          "triggered_count": 165,
+          "trigger_rate": 0.5172413793103449,
+          "mean_delta_lift": 0.03806313681198009,
+          "triggered_mean_delta": 0.07358873116982818,
+          "mean_cost": 0.001329489028213166,
+          "net_value": 0.03806313681198009
+        },
+        "top1_top5_gap": {
+          "cases": 319,
+          "triggered_count": 127,
+          "trigger_rate": 0.3981191222570533,
+          "mean_delta_lift": 0.046310094349483744,
+          "triggered_mean_delta": 0.11632220549201036,
+          "mean_cost": 0.0010174764890282131,
+          "net_value": 0.046310094349483744
+        },
+        "top5_top12_gap": {
+          "cases": 319,
+          "triggered_count": 81,
+          "trigger_rate": 0.25391849529780564,
+          "mean_delta_lift": 0.002247048237756093,
+          "triggered_mean_delta": 0.008849486269681404,
+          "mean_cost": 0.0006704984326018809,
+          "net_value": 0.002247048237756093
+        },
+        "query_entity_coverage": {
+          "cases": 319,
+          "triggered_count": 146,
+          "trigger_rate": 0.45768025078369906,
+          "mean_delta_lift": 0.03354380556851092,
+          "triggered_mean_delta": 0.07329091764626701,
+          "mean_cost": 0.0011666833855799373,
+          "net_value": 0.03354380556851092
+        },
+        "content_duplication_rate": {
+          "cases": 319,
+          "triggered_count": 111,
+          "trigger_rate": 0.34796238244514105,
+          "mean_delta_lift": 0.03296217151880229,
+          "triggered_mean_delta": 0.09472912355403543,
+          "mean_cost": 0.0008968871473354232,
+          "net_value": 0.03296217151880229
+        }
+      },
+      "incremental": {
+        "top5_avg_similarity": {
+          "mean_delta_lift": -0.003149166962554392,
+          "net_value": -0.003149166962554392,
+          "trigger_rate": 0.009404388714733536
+        },
+        "top5_source_doc_count": {
+          "mean_delta_lift": -0.005990242044523517,
+          "net_value": -0.005990242044523517,
+          "trigger_rate": -0.13479623824451414
+        },
+        "top1_top5_gap": {
+          "mean_delta_lift": -0.014237199582027169,
+          "net_value": -0.014237199582027169,
+          "trigger_rate": -0.015673981191222597
+        },
+        "top5_top12_gap": {
+          "mean_delta_lift": 0.02982584652970048,
+          "net_value": 0.02982584652970048,
+          "trigger_rate": 0.12852664576802508
+        },
+        "query_entity_coverage": {
+          "mean_delta_lift": -0.0014709108010543467,
+          "net_value": -0.0014709108010543467,
+          "trigger_rate": -0.07523510971786834
+        },
+        "content_duplication_rate": {
+          "mean_delta_lift": -0.0008892767513457162,
+          "net_value": -0.0008892767513457162,
+          "trigger_rate": 0.03448275862068967
+        }
+      }
+    },
+    "in_sample_metrics": {
+      "cases": 319,
+      "triggered_count": 157,
+      "trigger_rate": 0.49216300940438873,
+      "mean_delta_lift": 0.07341969184182974,
+      "triggered_mean_delta": 0.14917759043021458,
+      "mean_cost": 0.0012505329153605015,
+      "net_value": 0.07341969184182974
+    }
+  },
+  "logistic_policy": {
+    "model": "R4.2_logistic_expected_delta",
+    "feature_names": [
+      "top5_avg_similarity",
+      "top5_source_doc_count",
+      "top1_top5_gap",
+      "top5_top12_gap",
+      "query_entity_coverage",
+      "content_duplication_rate"
+    ],
+    "means": [
+      -0.4568573667711599,
+      4.87460815047022,
+      8.21835815047022,
+      3.5375685736677114,
+      0.6869195935602908,
+      0.03156486563554339
+    ],
+    "scales": [
+      2.413257849513899,
+      0.3404971748455048,
+      3.5298452688559867,
+      1.8624582759107826,
+      0.17990571174562872,
+      0.03426967062032503
+    ],
+    "classes": [
+      0,
+      1,
+      2
+    ],
+    "class_conditional_deltas": [
+      -0.4804467172545785,
+      0.0,
+      0.6105922826165016
+    ],
+    "coef": [
+      [
+        0.011252504594053076,
+        0.15653055326541282,
+        -0.05748787610666489,
+        -0.03874053165445786,
+        -0.11657311395945429,
+        0.002690756025675534
+      ],
+      [
+        -0.07326809762272098,
+        -0.07938425634405438,
+        0.08459670783366119,
+        0.20767436916761173,
+        0.16767013226972127,
+        0.06939942102224342
+      ],
+      [
+        0.06201559302866818,
+        -0.07714629692135795,
+        -0.027108831726996345,
+        -0.16893383751315408,
+        -0.051097018310266924,
+        -0.07209017704791883
+      ]
+    ],
+    "intercept": [
+      -0.9471008150468285,
+      1.116957985659492,
+      -0.16985717061266414
+    ],
+    "lambda_cost": 28.39134774019987,
+    "default_cost": 0.002625,
+    "regularization_c": 1.0,
+    "random_state": 0,
+    "grouped_cv": {
+      "predictions_mean": 0.07352937294083862,
+      "pearson_r": -0.10781808465706968,
+      "positive_delta_auc": 0.41942401960784315,
+      "selected_lambda_cost": 28.39134774019987,
+      "selection_rule": "maximize_grouped_cv_mean_delta_lift_subject_to_trigger_rate_at_most_0.500000",
+      "selected_point": {
+        "lambda_cost": 28.39134774019987,
+        "cases": 319,
+        "triggered_count": 152,
+        "trigger_rate": 0.47648902821316613,
+        "mean_delta_lift": 0.027155280895874715,
+        "triggered_mean_delta": 0.05699035924857917,
+        "mean_cost": 0.0012313416927899686,
+        "net_value": -0.0078041692911316445
+      },
+      "metrics": {
+        "cases": 319,
+        "triggered_count": 152,
+        "trigger_rate": 0.47648902821316613,
+        "mean_delta_lift": 0.027155280895874715,
+        "triggered_mean_delta": 0.05699035924857917,
+        "mean_cost": 0.0012313416927899686,
+        "net_value": -0.0078041692911316445
+      }
+    },
+    "pareto": {
+      "points": [
+        {
+          "lambda_cost": 0.0,
+          "cases": 319,
+          "triggered_count": 314,
+          "trigger_rate": 0.9843260188087775,
+          "mean_delta_lift": 0.07617827023881622,
+          "triggered_mean_delta": 0.0773913000196891,
+          "mean_cost": 0.0025734952978056424,
+          "net_value": 0.07617827023881622
+        },
+        {
+          "lambda_cost": 0.8104941548060964,
+          "cases": 319,
+          "triggered_count": 313,
+          "trigger_rate": 0.9811912225705329,
+          "mean_delta_lift": 0.07461087211969397,
+          "triggered_mean_delta": 0.07604111247981589,
+          "mean_cost": 0.0025665673981191224,
+          "net_value": 0.07253068424560252
+        },
+        {
+          "lambda_cost": 1.6214129882813313,
+          "cases": 319,
+          "triggered_count": 312,
+          "trigger_rate": 0.9780564263322884,
+          "mean_delta_lift": 0.07350447344737238,
+          "triggered_mean_delta": 0.07515361227471727,
+          "mean_cost": 0.002556197492163009,
+          "net_value": 0.06935982163296711
+        },
+        {
+          "lambda_cost": 1.7667862556185108,
+          "cases": 319,
+          "triggered_count": 311,
+          "trigger_rate": 0.9749216300940439,
+          "mean_delta_lift": 0.07302219710302707,
+          "triggered_mean_delta": 0.07490058159442327,
+          "mean_cost": 0.002548141065830721,
+          "net_value": 0.06852017649054025
+        },
+        {
+          "lambda_cost": 2.5784734114095835,
+          "cases": 319,
+          "triggered_count": 310,
+          "trigger_rate": 0.9717868338557993,
+          "mean_delta_lift": 0.07302219710302707,
+          "triggered_mean_delta": 0.07514219637376011,
+          "mean_cost": 0.002538548589341693,
+          "net_value": 0.0664766170618382
+        },
+        {
+          "lambda_cost": 3.3848994280171065,
+          "cases": 319,
+          "triggered_count": 309,
+          "trigger_rate": 0.9686520376175548,
+          "mean_delta_lift": 0.07302219710302707,
+          "triggered_mean_delta": 0.0753853750028014,
+          "mean_cost": 0.002530385579937304,
+          "net_value": 0.06445709640083455
+        },
+        {
+          "lambda_cost": 3.398960335551509,
+          "cases": 319,
+          "triggered_count": 308,
+          "trigger_rate": 0.9655172413793104,
+          "mean_delta_lift": 0.07302219710302707,
+          "triggered_mean_delta": 0.07563013271384947,
+          "mean_cost": 0.002520021943573668,
+          "net_value": 0.06445674247210074
+        },
+        {
+          "lambda_cost": 3.8087699377685573,
+          "cases": 319,
+          "triggered_count": 307,
+          "trigger_rate": 0.9623824451410659,
+          "mean_delta_lift": 0.07302219710302707,
+          "triggered_mean_delta": 0.07587648493767307,
+          "mean_cost": 0.002511213166144201,
+          "net_value": 0.06345756388848843
+        },
+        {
+          "lambda_cost": 3.822189415176822,
+          "cases": 319,
+          "triggered_count": 306,
+          "trigger_rate": 0.9592476489028213,
+          "mean_delta_lift": 0.07302219710302707,
+          "triggered_mean_delta": 0.07612444730675044,
+          "mean_cost": 0.0025016332288401253,
+          "net_value": 0.06346048105509972
+        },
+        {
+          "lambda_cost": 4.373371296992699,
+          "cases": 319,
+          "triggered_count": 305,
+          "trigger_rate": 0.9561128526645768,
+          "mean_delta_lift": 0.07197726502361222,
+          "triggered_mean_delta": 0.07528113948371246,
+          "mean_cost": 0.002494448275862069,
+          "net_value": 0.06106811653212413
+        },
+        {
+          "lambda_cost": 4.49700865178345,
+          "cases": 319,
+          "triggered_count": 304,
+          "trigger_rate": 0.9529780564263323,
+          "mean_delta_lift": 0.07093233294419739,
+          "triggered_mean_delta": 0.07443228358289133,
+          "mean_cost": 0.0024874952978056427,
+          "net_value": 0.05974604506869476
+        },
+        {
+          "lambda_cost": 4.51276974040426,
+          "cases": 319,
+          "triggered_count": 303,
+          "trigger_rate": 0.9498432601880877,
+          "mean_delta_lift": 0.07093233294419739,
+          "triggered_mean_delta": 0.07467793468382497,
+          "mean_cost": 0.0024792758620689657,
+          "net_value": 0.059743931855737877
+        },
+        {
+          "lambda_cost": 4.612928204059963,
+          "cases": 319,
+          "triggered_count": 302,
+          "trigger_rate": 0.9467084639498433,
+          "mean_delta_lift": 0.06779753670595287,
+          "triggered_mean_delta": 0.07161395433509592,
+          "mean_cost": 0.002471871473354232,
+          "net_value": 0.05639497106970588
+        },
+        {
+          "lambda_cost": 4.972767761074101,
+          "cases": 319,
+          "triggered_count": 301,
+          "trigger_rate": 0.9435736677115988,
+          "mean_delta_lift": 0.06690188063788301,
+          "triggered_mean_delta": 0.07090265755310526,
+          "mean_cost": 0.0024626865203761757,
+          "net_value": 0.054655512503724614
+        },
+        {
+          "lambda_cost": 5.038865639811505,
+          "cases": 319,
+          "triggered_count": 300,
+          "trigger_rate": 0.9404388714733543,
+          "mean_delta_lift": 0.06690188063788301,
+          "triggered_mean_delta": 0.07113899974494894,
+          "mean_cost": 0.002455056426332288,
+          "net_value": 0.05453118116743882
+        },
+        {
+          "lambda_cost": 5.187840092320824,
+          "cases": 319,
+          "triggered_count": 299,
+          "trigger_rate": 0.9373040752351097,
+          "mean_delta_lift": 0.06690188063788301,
+          "triggered_mean_delta": 0.07137692282101901,
+          "mean_cost": 0.002444485893416928,
+          "net_value": 0.05422027871490198
+        },
+        {
+          "lambda_cost": 7.098229678741838,
+          "cases": 319,
+          "triggered_count": 298,
+          "trigger_rate": 0.9341692789968652,
+          "mean_delta_lift": 0.06690188063788301,
+          "triggered_mean_delta": 0.07161644269625732,
+          "mean_cost": 0.0024375454545454544,
+          "net_value": 0.049599623149146205
+        },
+        {
+          "lambda_cost": 7.209902545897659,
+          "cases": 319,
+          "triggered_count": 297,
+          "trigger_rate": 0.9310344827586207,
+          "mean_delta_lift": 0.06676418196990247,
+          "triggered_mean_delta": 0.07170967693063598,
+          "mean_cost": 0.002427382445141066,
+          "net_value": 0.04926299109881262
+        },
+        {
+          "lambda_cost": 7.85512157373218,
+          "cases": 319,
+          "triggered_count": 296,
+          "trigger_rate": 0.9278996865203761,
+          "mean_delta_lift": 0.06362938573165795,
+          "triggered_mean_delta": 0.06857356097432057,
+          "mean_cost": 0.0024197147335423197,
+          "net_value": 0.04462223232593207
+        },
+        {
+          "lambda_cost": 8.357698197074084,
+          "cases": 319,
+          "triggered_count": 295,
+          "trigger_rate": 0.9247648902821317,
+          "mean_delta_lift": 0.06362938573165795,
+          "triggered_mean_delta": 0.06880601372338606,
+          "mean_cost": 0.002406830721003135,
+          "net_value": 0.04351382095406754
+        },
+        {
+          "lambda_cost": 8.814807181099496,
+          "cases": 319,
+          "triggered_count": 294,
+          "trigger_rate": 0.9216300940438872,
+          "mean_delta_lift": 0.06362938573165795,
+          "triggered_mean_delta": 0.06904004778366969,
+          "mean_cost": 0.002399194357366771,
+          "net_value": 0.04248095008148795
+        },
+        {
+          "lambda_cost": 10.040337654427889,
+          "cases": 319,
+          "triggered_count": 294,
+          "trigger_rate": 0.9216300940438872,
+          "mean_delta_lift": 0.06362938573165795,
+          "triggered_mean_delta": 0.06904004778366969,
+          "mean_cost": 0.002399194357366771,
+          "net_value": 0.03954066428509744
+        },
+        {
+          "lambda_cost": 10.63465264398235,
+          "cases": 319,
+          "triggered_count": 292,
+          "trigger_rate": 0.9153605015673981,
+          "mean_delta_lift": 0.06049458949341344,
+          "triggered_mean_delta": 0.06608826728903729,
+          "mean_cost": 0.002382912225705329,
+          "net_value": 0.0351531456919384
+        },
+        {
+          "lambda_cost": 10.819222022835334,
+          "cases": 319,
+          "triggered_count": 291,
+          "trigger_rate": 0.9122257053291536,
+          "mean_delta_lift": 0.06049458949341344,
+          "triggered_mean_delta": 0.06631537473676594,
+          "mean_cost": 0.002374065830721003,
+          "net_value": 0.0348090441740159
+        },
+        {
+          "lambda_cost": 10.891506996847381,
+          "cases": 319,
+          "triggered_count": 290,
+          "trigger_rate": 0.9090909090909091,
+          "mean_delta_lift": 0.06049458949341344,
+          "triggered_mean_delta": 0.06654404844275479,
+          "mean_cost": 0.002365100313479624,
+          "net_value": 0.03473508288090418
+        },
+        {
+          "lambda_cost": 11.117819454397539,
+          "cases": 319,
+          "triggered_count": 290,
+          "trigger_rate": 0.9090909090909091,
+          "mean_delta_lift": 0.06049458949341344,
+          "triggered_mean_delta": 0.06654404844275479,
+          "mean_cost": 0.002365100313479624,
+          "net_value": 0.03419983121660796
+        },
+        {
+          "lambda_cost": 11.209859530974937,
+          "cases": 319,
+          "triggered_count": 288,
+          "trigger_rate": 0.9028213166144201,
+          "mean_delta_lift": 0.06049458949341344,
+          "triggered_mean_delta": 0.06700615989027392,
+          "mean_cost": 0.0023489184952978056,
+          "net_value": 0.03416354311141603
+        },
+        {
+          "lambda_cost": 11.244897397599235,
+          "cases": 319,
+          "triggered_count": 287,
+          "trigger_rate": 0.8996865203761756,
+          "mean_delta_lift": 0.06318155769762303,
+          "triggered_mean_delta": 0.07022619130850782,
+          "mean_cost": 0.002339858934169279,
+          "net_value": 0.03687008405803358
+        },
+        {
+          "lambda_cost": 11.728740451942972,
+          "cases": 319,
+          "triggered_count": 286,
+          "trigger_rate": 0.896551724137931,
+          "mean_delta_lift": 0.06318155769762303,
+          "triggered_mean_delta": 0.07047173743196415,
+          "mean_cost": 0.0023296520376175547,
+          "net_value": 0.03585767360506664
+        },
+        {
+          "lambda_cost": 11.864297395005465,
+          "cases": 319,
+          "triggered_count": 285,
+          "trigger_rate": 0.8934169278996865,
+          "mean_delta_lift": 0.06248493631134647,
+          "triggered_mean_delta": 0.06993927959059482,
+          "mean_cost": 0.002322084639498433,
+          "net_value": 0.03493503357196301
+        },
+        {
+          "lambda_cost": 12.055566555919663,
+          "cases": 319,
+          "triggered_count": 284,
+          "trigger_rate": 0.890282131661442,
+          "mean_delta_lift": 0.06248493631134647,
+          "triggered_mean_delta": 0.07018554465957579,
+          "mean_cost": 0.0023136206896551726,
+          "net_value": 0.03459292810205578
+        },
+        {
+          "lambda_cost": 12.504610568250445,
+          "cases": 319,
+          "triggered_count": 283,
+          "trigger_rate": 0.8871473354231975,
+          "mean_delta_lift": 0.06248493631134647,
+          "triggered_mean_delta": 0.07043355011773683,
+          "mean_cost": 0.0023043667711598746,
+          "net_value": 0.03366972723157555
+        },
+        {
+          "lambda_cost": 12.594953496000716,
+          "cases": 319,
+          "triggered_count": 282,
+          "trigger_rate": 0.8840125391849529,
+          "mean_delta_lift": 0.06248493631134647,
+          "triggered_mean_delta": 0.07068331447985646,
+          "mean_cost": 0.002296228840125392,
+          "net_value": 0.03356404085379149
+        },
+        {
+          "lambda_cost": 12.619465850298669,
+          "cases": 319,
+          "triggered_count": 281,
+          "trigger_rate": 0.8808777429467085,
+          "mean_delta_lift": 0.05935014007310195,
+          "triggered_mean_delta": 0.06737613766305879,
+          "mean_cost": 0.002289376175548589,
+          "net_value": 0.03045943560727916
+        },
+        {
+          "lambda_cost": 13.163191859399943,
+          "cases": 319,
+          "triggered_count": 280,
+          "trigger_rate": 0.877742946708464,
+          "mean_delta_lift": 0.05935014007310195,
+          "triggered_mean_delta": 0.06761676672614114,
+          "mean_cost": 0.0022803793103448274,
+          "net_value": 0.02933306969882686
+        },
+        {
+          "lambda_cost": 13.348646209102759,
+          "cases": 319,
+          "triggered_count": 279,
+          "trigger_rate": 0.8746081504702194,
+          "mean_delta_lift": 0.05935014007310195,
+          "triggered_mean_delta": 0.06785912072874381,
+          "mean_cost": 0.0022712131661442006,
+          "net_value": 0.029032519052786896
+        },
+        {
+          "lambda_cost": 13.75545920468686,
+          "cases": 319,
+          "triggered_count": 278,
+          "trigger_rate": 0.8714733542319749,
+          "mean_delta_lift": 0.05976811290486789,
+          "triggered_mean_delta": 0.06858283459227647,
+          "mean_cost": 0.0022612507836990594,
+          "net_value": 0.028663569998129284
+        },
+        {
+          "lambda_cost": 14.058770288368,
+          "cases": 319,
+          "triggered_count": 277,
+          "trigger_rate": 0.8683385579937304,
+          "mean_delta_lift": 0.05663331666662338,
+          "triggered_mean_delta": 0.0652203177496493,
+          "mean_cost": 0.002252818181818182,
+          "net_value": 0.0249614633469827
+        },
+        {
+          "lambda_cost": 14.202141333337066,
+          "cases": 319,
+          "triggered_count": 276,
+          "trigger_rate": 0.8652037617554859,
+          "mean_delta_lift": 0.05663331666662338,
+          "triggered_mean_delta": 0.06545662324874224,
+          "mean_cost": 0.0022440532915360503,
+          "net_value": 0.024762954660688143
+        },
+        {
+          "lambda_cost": 14.340349975683171,
+          "cases": 319,
+          "triggered_count": 275,
+          "trigger_rate": 0.8620689655172413,
+          "mean_delta_lift": 0.05663331666662338,
+          "triggered_mean_delta": 0.06569464733328312,
+          "mean_cost": 0.002235050156739812,
+          "net_value": 0.024581915205768943
+        },
+        {
+          "lambda_cost": 14.395288428197556,
+          "cases": 319,
+          "triggered_count": 274,
+          "trigger_rate": 0.8589341692789969,
+          "mean_delta_lift": 0.05796560506787729,
+          "triggered_mean_delta": 0.06748550371041188,
+          "mean_cost": 0.002226021943573668,
+          "net_value": 0.025921377142637442
+        },
+        {
+          "lambda_cost": 14.531491602350052,
+          "cases": 319,
+          "triggered_count": 273,
+          "trigger_rate": 0.8557993730407524,
+          "mean_delta_lift": 0.05796560506787729,
+          "triggered_mean_delta": 0.06773270335770276,
+          "mean_cost": 0.0022189811912225704,
+          "net_value": 0.025720498521853794
+        },
+        {
+          "lambda_cost": 14.69862354926416,
+          "cases": 319,
+          "triggered_count": 272,
+          "trigger_rate": 0.8526645768025078,
+          "mean_delta_lift": 0.05483080882963278,
+          "triggered_mean_delta": 0.06430525006122373,
+          "mean_cost": 0.002210636363636364,
+          "net_value": 0.022337497116227633
+        },
+        {
+          "lambda_cost": 14.786636819928392,
+          "cases": 319,
+          "triggered_count": 271,
+          "trigger_rate": 0.8495297805642633,
+          "mean_delta_lift": 0.05483080882963278,
+          "triggered_mean_delta": 0.06454253880683711,
+          "mean_cost": 0.0022030062695924764,
+          "net_value": 0.022255755209143573
+        },
+        {
+          "lambda_cost": 15.09290818563009,
+          "cases": 319,
+          "triggered_count": 270,
+          "trigger_rate": 0.8463949843260188,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06330010376538095,
+          "mean_cost": 0.0021936959247648904,
+          "net_value": 0.02046763915466759
+        },
+        {
+          "lambda_cost": 15.146734451089834,
+          "cases": 319,
+          "triggered_count": 269,
+          "trigger_rate": 0.8432601880877743,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06353542013625597,
+          "mean_cost": 0.0021827805642633227,
+          "net_value": 0.020514892762438394
+        },
+        {
+          "lambda_cost": 15.388876700645982,
+          "cases": 319,
+          "triggered_count": 268,
+          "trigger_rate": 0.8401253918495298,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06377249259945096,
+          "mean_cost": 0.002173758620689655,
+          "net_value": 0.020125186943575592
+        },
+        {
+          "lambda_cost": 15.407308292093278,
+          "cases": 319,
+          "triggered_count": 267,
+          "trigger_rate": 0.8369905956112853,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06401134088634029,
+          "mean_cost": 0.0021666426332288403,
+          "net_value": 0.02019475932538545
+        },
+        {
+          "lambda_cost": 15.804732766280246,
+          "cases": 319,
+          "triggered_count": 266,
+          "trigger_rate": 0.8338557993730408,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06425198502501074,
+          "mean_cost": 0.002158811912225705,
+          "net_value": 0.019457444968945255
+        },
+        {
+          "lambda_cost": 15.83195195194552,
+          "cases": 319,
+          "triggered_count": 265,
+          "trigger_rate": 0.8307210031347962,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06449444534585984,
+          "mean_cost": 0.0021500219435736678,
+          "net_value": 0.019537846228048144
+        },
+        {
+          "lambda_cost": 15.951933335430013,
+          "cases": 319,
+          "triggered_count": 264,
+          "trigger_rate": 0.8275862068965517,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06473874248732142,
+          "mean_cost": 0.002142974921630094,
+          "net_value": 0.019392297244993355
+        },
+        {
+          "lambda_cost": 16.064928946912282,
+          "cases": 319,
+          "triggered_count": 263,
+          "trigger_rate": 0.8244514106583072,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06498489740172189,
+          "mean_cost": 0.0021350564263322882,
+          "net_value": 0.019277360547658304
+        },
+        {
+          "lambda_cost": 16.145736448143715,
+          "cases": 319,
+          "triggered_count": 262,
+          "trigger_rate": 0.8213166144200627,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06523293136127044,
+          "mean_cost": 0.0021259404388714732,
+          "net_value": 0.01925201630386518
+        },
+        {
+          "lambda_cost": 16.222794716533397,
+          "cases": 319,
+          "triggered_count": 261,
+          "trigger_rate": 0.8181818181818182,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06548286596418719,
+          "mean_cost": 0.002117783699059561,
+          "net_value": 0.019220520130470972
+        },
+        {
+          "lambda_cost": 16.34802371606869,
+          "cases": 319,
+          "triggered_count": 260,
+          "trigger_rate": 0.8150470219435737,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06573472314097252,
+          "mean_cost": 0.0021094200626959247,
+          "net_value": 0.019092041122230896
+        },
+        {
+          "lambda_cost": 16.370950458810462,
+          "cases": 319,
+          "triggered_count": 259,
+          "trigger_rate": 0.8119122257053292,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06598852516082183,
+          "mean_cost": 0.002101012539184953,
+          "net_value": 0.019181318141998537
+        },
+        {
+          "lambda_cost": 16.806343980352313,
+          "cases": 319,
+          "triggered_count": 258,
+          "trigger_rate": 0.8087774294670846,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06624429463818937,
+          "mean_cost": 0.002089971786833856,
+          "net_value": 0.018452105575573634
+        },
+        {
+          "lambda_cost": 17.018369710890585,
+          "cases": 319,
+          "triggered_count": 258,
+          "trigger_rate": 0.8087774294670846,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06624429463818937,
+          "mean_cost": 0.002089971786833856,
+          "net_value": 0.018008977780665805
+        },
+        {
+          "lambda_cost": 17.03580712601674,
+          "cases": 319,
+          "triggered_count": 256,
+          "trigger_rate": 0.8025078369905956,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.06676182819005022,
+          "mean_cost": 0.0020741786833855798,
+          "net_value": 0.018241582339282893
+        },
+        {
+          "lambda_cost": 17.127983659002254,
+          "cases": 319,
+          "triggered_count": 255,
+          "trigger_rate": 0.799373040752351,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.0670236392809916,
+          "mean_cost": 0.0020649937304075233,
+          "net_value": 0.018207711463972803
+        },
+        {
+          "lambda_cost": 17.163672281870596,
+          "cases": 319,
+          "triggered_count": 255,
+          "trigger_rate": 0.799373040752351,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.0670236392809916,
+          "mean_cost": 0.0020649937304075233,
+          "net_value": 0.0181340146815028
+        },
+        {
+          "lambda_cost": 17.178142843558863,
+          "cases": 319,
+          "triggered_count": 253,
+          "trigger_rate": 0.7931034482758621,
+          "mean_delta_lift": 0.053208090776894444,
+          "triggered_mean_delta": 0.06708846228391038,
+          "mean_cost": 0.0020468683385579936,
+          "net_value": 0.018046694075187223
+        },
+        {
+          "lambda_cost": 17.668649475681672,
+          "cases": 319,
+          "triggered_count": 252,
+          "trigger_rate": 0.7899686520376176,
+          "mean_delta_lift": 0.053208090776894444,
+          "triggered_mean_delta": 0.06735468634059256,
+          "mean_cost": 0.0020389310344827586,
+          "net_value": 0.017182933023529558
+        },
+        {
+          "lambda_cost": 17.73389544783971,
+          "cases": 319,
+          "triggered_count": 251,
+          "trigger_rate": 0.786833855799373,
+          "mean_delta_lift": 0.053208090776894444,
+          "triggered_mean_delta": 0.0676230317044993,
+          "mean_cost": 0.002030630094043887,
+          "net_value": 0.01719710899588323
+        },
+        {
+          "lambda_cost": 17.736783404068365,
+          "cases": 319,
+          "triggered_count": 250,
+          "trigger_rate": 0.7836990595611285,
+          "mean_delta_lift": 0.053261830140978635,
+          "triggered_mean_delta": 0.06796209525988874,
+          "mean_cost": 0.0020236771159874607,
+          "net_value": 0.017368307454939308
+        },
+        {
+          "lambda_cost": 17.879367884128744,
+          "cases": 319,
+          "triggered_count": 249,
+          "trigger_rate": 0.780564263322884,
+          "mean_delta_lift": 0.05012703390273412,
+          "triggered_mean_delta": 0.0642189711444666,
+          "mean_cost": 0.00201569592476489,
+          "net_value": 0.014087664921323552
+        },
+        {
+          "lambda_cost": 17.879998185615182,
+          "cases": 319,
+          "triggered_count": 248,
+          "trigger_rate": 0.7774294670846394,
+          "mean_delta_lift": 0.05012703390273412,
+          "triggered_mean_delta": 0.0644779186087588,
+          "mean_cost": 0.002006460815047022,
+          "net_value": 0.014251518170185409
+        },
+        {
+          "lambda_cost": 18.218794120602826,
+          "cases": 319,
+          "triggered_count": 247,
+          "trigger_rate": 0.774294670846395,
+          "mean_delta_lift": 0.05012703390273412,
+          "triggered_mean_delta": 0.06473896281365256,
+          "mean_cost": 0.001998203761755486,
+          "net_value": 0.013722170956296824
+        },
+        {
+          "lambda_cost": 18.29543487323488,
+          "cases": 319,
+          "triggered_count": 246,
+          "trigger_rate": 0.7711598746081505,
+          "mean_delta_lift": 0.04841714504550984,
+          "triggered_mean_delta": 0.06278483442893348,
+          "mean_cost": 0.001987808777429467,
+          "net_value": 0.012049319017604379
+        },
+        {
+          "lambda_cost": 18.58021195948589,
+          "cases": 319,
+          "triggered_count": 245,
+          "trigger_rate": 0.768025078369906,
+          "mean_delta_lift": 0.04841714504550984,
+          "triggered_mean_delta": 0.06304109905925567,
+          "mean_cost": 0.0019792884012539186,
+          "net_value": 0.011641547021260074
+        },
+        {
+          "lambda_cost": 18.74289587161747,
+          "cases": 319,
+          "triggered_count": 244,
+          "trigger_rate": 0.7648902821316614,
+          "mean_delta_lift": 0.05155194128375436,
+          "triggered_mean_delta": 0.06739782487507229,
+          "mean_cost": 0.001969206896551724,
+          "net_value": 0.014643301472014394
+        },
+        {
+          "lambda_cost": 18.94561354838652,
+          "cases": 319,
+          "triggered_count": 243,
+          "trigger_rate": 0.7617554858934169,
+          "mean_delta_lift": 0.05155194128375436,
+          "triggered_mean_delta": 0.06767518217908493,
+          "mean_cost": 0.001960241379310345,
+          "net_value": 0.014413965649784408
+        },
+        {
+          "lambda_cost": 19.131283620699612,
+          "cases": 319,
+          "triggered_count": 243,
+          "trigger_rate": 0.7617554858934169,
+          "mean_delta_lift": 0.05155194128375436,
+          "triggered_mean_delta": 0.06767518217908493,
+          "mean_cost": 0.001960241379310345,
+          "net_value": 0.014050007491136739
+        },
+        {
+          "lambda_cost": 19.180531327736063,
+          "cases": 319,
+          "triggered_count": 241,
+          "trigger_rate": 0.7554858934169278,
+          "mean_delta_lift": 0.05155194128375436,
+          "triggered_mean_delta": 0.06823680194820597,
+          "mean_cost": 0.00194382131661442,
+          "net_value": 0.01426841562491031
+        },
+        {
+          "lambda_cost": 19.263068309771636,
+          "cases": 319,
+          "triggered_count": 240,
+          "trigger_rate": 0.7523510971786834,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.06629889973410127,
+          "mean_cost": 0.0019355830721003134,
+          "net_value": 0.012594781019584637
+        },
+        {
+          "lambda_cost": 19.292516534315777,
+          "cases": 319,
+          "triggered_count": 239,
+          "trigger_rate": 0.7492163009404389,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.06657630098821885,
+          "mean_cost": 0.0019275329153605016,
+          "net_value": 0.012693089316660244
+        },
+        {
+          "lambda_cost": 19.42770001165767,
+          "cases": 319,
+          "triggered_count": 238,
+          "trigger_rate": 0.7460815047021944,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.0668560333453122,
+          "mean_cost": 0.0019197460815047022,
+          "net_value": 0.012583798986661943
+        },
+        {
+          "lambda_cost": 19.671295559734865,
+          "cases": 319,
+          "triggered_count": 237,
+          "trigger_rate": 0.7429467084639498,
+          "mean_delta_lift": 0.0467452537184461,
+          "triggered_mean_delta": 0.06291871703031353,
+          "mean_cost": 0.0019114702194357367,
+          "net_value": 0.009144158078294464
+        },
+        {
+          "lambda_cost": 19.75974463439128,
+          "cases": 319,
+          "triggered_count": 236,
+          "trigger_rate": 0.7398119122257053,
+          "mean_delta_lift": 0.0467452537184461,
+          "triggered_mean_delta": 0.06318532176349281,
+          "mean_cost": 0.0019025297805642634,
+          "net_value": 0.00915175109517178
+        },
+        {
+          "lambda_cost": 20.126184511014113,
+          "cases": 319,
+          "triggered_count": 235,
+          "trigger_rate": 0.7366771159874608,
+          "mean_delta_lift": 0.0467452537184461,
+          "triggered_mean_delta": 0.0634541954731247,
+          "mean_cost": 0.0018930877742946708,
+          "net_value": 0.008644619877446514
+        },
+        {
+          "lambda_cost": 20.161462278876098,
+          "cases": 319,
+          "triggered_count": 234,
+          "trigger_rate": 0.7335423197492164,
+          "mean_delta_lift": 0.0467452537184461,
+          "triggered_mean_delta": 0.06372536724865088,
+          "mean_cost": 0.0018867868338557994,
+          "net_value": 0.008704872139382336
+        },
+        {
+          "lambda_cost": 20.43203650497165,
+          "cases": 319,
+          "triggered_count": 233,
+          "trigger_rate": 0.7304075235109718,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.06829071217246482,
+          "mean_cost": 0.0018781724137931035,
+          "net_value": 0.011505162635439208
+        },
+        {
+          "lambda_cost": 20.558210351415827,
+          "cases": 319,
+          "triggered_count": 233,
+          "trigger_rate": 0.7304075235109718,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.06829071217246482,
+          "mean_cost": 0.0018781724137931035,
+          "net_value": 0.011268186397705583
+        },
+        {
+          "lambda_cost": 20.611657801658637,
+          "cases": 319,
+          "triggered_count": 232,
+          "trigger_rate": 0.7272727272727273,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.06858506869044959,
+          "mean_cost": 0.0018705736677115988,
+          "net_value": 0.011324425625025628
+        },
+        {
+          "lambda_cost": 20.668356555217418,
+          "cases": 319,
+          "triggered_count": 230,
+          "trigger_rate": 0.7210031347962382,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.06918146059210567,
+          "mean_cost": 0.0018529749216300941,
+          "net_value": 0.01158210358856378
+        },
+        {
+          "lambda_cost": 20.844273967210444,
+          "cases": 319,
+          "triggered_count": 229,
+          "trigger_rate": 0.7178683385579937,
+          "mean_delta_lift": 0.04988004995669061,
+          "triggered_mean_delta": 0.06948356304010614,
+          "mean_cost": 0.0018459529780564263,
+          "net_value": 0.011402500351494453
+        },
+        {
+          "lambda_cost": 21.138260790223047,
+          "cases": 319,
+          "triggered_count": 228,
+          "trigger_rate": 0.7147335423197492,
+          "mean_delta_lift": 0.05002216800759621,
+          "triggered_mean_delta": 0.06998715611589118,
+          "mean_cost": 0.001837871473354232,
+          "net_value": 0.011172761504922983
+        },
+        {
+          "lambda_cost": 21.207057840628302,
+          "cases": 319,
+          "triggered_count": 227,
+          "trigger_rate": 0.7115987460815048,
+          "mean_delta_lift": 0.05002216800759621,
+          "triggered_mean_delta": 0.07029546957895678,
+          "mean_cost": 0.0018308495297805643,
+          "net_value": 0.01119523613205265
+        },
+        {
+          "lambda_cost": 21.30230041670955,
+          "cases": 319,
+          "triggered_count": 226,
+          "trigger_rate": 0.7084639498432602,
+          "mean_delta_lift": 0.05002216800759621,
+          "triggered_mean_delta": 0.07060651147974863,
+          "mean_cost": 0.0018229310344827587,
+          "net_value": 0.011189543472101366
+        },
+        {
+          "lambda_cost": 21.523586466365728,
+          "cases": 319,
+          "triggered_count": 226,
+          "trigger_rate": 0.7084639498432602,
+          "mean_delta_lift": 0.05002216800759621,
+          "triggered_mean_delta": 0.07060651147974863,
+          "mean_cost": 0.0018229310344827587,
+          "net_value": 0.010786154264685027
+        },
+        {
+          "lambda_cost": 21.578934448340874,
+          "cases": 319,
+          "triggered_count": 224,
+          "trigger_rate": 0.7021943573667712,
+          "mean_delta_lift": 0.04688737176935169,
+          "triggered_mean_delta": 0.06677264104653209,
+          "mean_cost": 0.0018053322884012538,
+          "net_value": 0.007930224660467812
+        },
+        {
+          "lambda_cost": 21.65385020019359,
+          "cases": 319,
+          "triggered_count": 224,
+          "trigger_rate": 0.7021943573667712,
+          "mean_delta_lift": 0.04688737176935169,
+          "triggered_mean_delta": 0.06677264104653209,
+          "mean_cost": 0.0018053322884012538,
+          "net_value": 0.007794976834738243
+        },
+        {
+          "lambda_cost": 21.82006747946721,
+          "cases": 319,
+          "triggered_count": 222,
+          "trigger_rate": 0.6959247648902821,
+          "mean_delta_lift": 0.04688737176935169,
+          "triggered_mean_delta": 0.06737419637127563,
+          "mean_cost": 0.0017860721003134796,
+          "net_value": 0.007915158017317838
+        },
+        {
+          "lambda_cost": 21.97111027707163,
+          "cases": 319,
+          "triggered_count": 221,
+          "trigger_rate": 0.6927899686520376,
+          "mean_delta_lift": 0.04688737176935169,
+          "triggered_mean_delta": 0.06767905698834022,
+          "mean_cost": 0.0017793260188087774,
+          "net_value": 0.007793603591241212
+        },
+        {
+          "lambda_cost": 22.135461604593434,
+          "cases": 319,
+          "triggered_count": 220,
+          "trigger_rate": 0.6896551724137931,
+          "mean_delta_lift": 0.04688737176935169,
+          "triggered_mean_delta": 0.06798668906555995,
+          "mean_cost": 0.001772498432601881,
+          "net_value": 0.007652300770290715
+        },
+        {
+          "lambda_cost": 22.137035102495215,
+          "cases": 319,
+          "triggered_count": 219,
+          "trigger_rate": 0.6865203761755486,
+          "mean_delta_lift": 0.046051426105819825,
+          "triggered_mean_delta": 0.06707947455596586,
+          "mean_cost": 0.0017633887147335424,
+          "net_value": 0.007015228228419474
+        },
+        {
+          "lambda_cost": 22.18487996745598,
+          "cases": 319,
+          "triggered_count": 219,
+          "trigger_rate": 0.6865203761755486,
+          "mean_delta_lift": 0.046051426105819825,
+          "triggered_mean_delta": 0.06707947455596586,
+          "mean_cost": 0.0017633887147335424,
+          "net_value": 0.00693085913348971
+        },
+        {
+          "lambda_cost": 22.43407378135184,
+          "cases": 319,
+          "triggered_count": 217,
+          "trigger_rate": 0.6802507836990596,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.06905595285650593,
+          "mean_cost": 0.0017463040752351098,
+          "net_value": 0.007798651581223618
+        },
+        {
+          "lambda_cost": 22.746053813548077,
+          "cases": 319,
+          "triggered_count": 216,
+          "trigger_rate": 0.677115987460815,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.06937565634195271,
+          "mean_cost": 0.0017371943573667712,
+          "net_value": 0.007461049712466822
+        },
+        {
+          "lambda_cost": 22.749243620523426,
+          "cases": 319,
+          "triggered_count": 215,
+          "trigger_rate": 0.6739811912225705,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.06969833381331063,
+          "mean_cost": 0.0017288620689655172,
+          "net_value": 0.007645061656544743
+        },
+        {
+          "lambda_cost": 22.85605407465374,
+          "cases": 319,
+          "triggered_count": 214,
+          "trigger_rate": 0.670846394984326,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.07002402696197096,
+          "mean_cost": 0.0017197398119122257,
+          "net_value": 0.007668899914322783
+        },
+        {
+          "lambda_cost": 22.995986866692096,
+          "cases": 319,
+          "triggered_count": 213,
+          "trigger_rate": 0.6677115987460815,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.0703527782622619,
+          "mean_cost": 0.0017100031347962383,
+          "net_value": 0.007652156419946861
+        },
+        {
+          "lambda_cost": 23.044121275666612,
+          "cases": 319,
+          "triggered_count": 212,
+          "trigger_rate": 0.664576802507837,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.07068463098991408,
+          "mean_cost": 0.0017005235109717868,
+          "net_value": 0.007788296030767229
+        },
+        {
+          "lambda_cost": 23.083568138021423,
+          "cases": 319,
+          "triggered_count": 211,
+          "trigger_rate": 0.6614420062695925,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.07101962924105111,
+          "mean_cost": 0.0016908181818181818,
+          "net_value": 0.007945249340717974
+        },
+        {
+          "lambda_cost": 23.17962940263134,
+          "cases": 319,
+          "triggered_count": 210,
+          "trigger_rate": 0.658307210031348,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.07135781795172279,
+          "mean_cost": 0.0016813510971786835,
+          "net_value": 0.008002270721413999
+        },
+        {
+          "lambda_cost": 23.249465751528327,
+          "cases": 319,
+          "triggered_count": 209,
+          "trigger_rate": 0.6551724137931034,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.07169924291799898,
+          "mean_cost": 0.0016725423197492162,
+          "net_value": 0.008089650668732325
+        },
+        {
+          "lambda_cost": 23.271531926762282,
+          "cases": 319,
+          "triggered_count": 208,
+          "trigger_rate": 0.6520376175548589,
+          "mean_delta_lift": 0.045184053913583745,
+          "triggered_mean_delta": 0.06929669806939046,
+          "mean_cost": 0.0016646739811912226,
+          "net_value": 0.006444540212641734
+        },
+        {
+          "lambda_cost": 23.286072589489844,
+          "cases": 319,
+          "triggered_count": 207,
+          "trigger_rate": 0.6489028213166145,
+          "mean_delta_lift": 0.04629045258590534,
+          "triggered_mean_delta": 0.07133649456475268,
+          "mean_cost": 0.0016576645768025078,
+          "net_value": 0.0076899549214561784
+        },
+        {
+          "lambda_cost": 23.321585334412042,
+          "cases": 319,
+          "triggered_count": 206,
+          "trigger_rate": 0.64576802507837,
+          "mean_delta_lift": 0.04629045258590534,
+          "triggered_mean_delta": 0.07168278822768837,
+          "mean_cost": 0.0016488369905956113,
+          "net_value": 0.007836960007194643
+        },
+        {
+          "lambda_cost": 23.373178254183333,
+          "cases": 319,
+          "triggered_count": 206,
+          "trigger_rate": 0.64576802507837,
+          "mean_delta_lift": 0.04629045258590534,
+          "triggered_mean_delta": 0.07168278822768837,
+          "mean_cost": 0.0016488369905956113,
+          "net_value": 0.007751891692622908
+        },
+        {
+          "lambda_cost": 23.54672118007001,
+          "cases": 319,
+          "triggered_count": 204,
+          "trigger_rate": 0.6394984326018809,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07160124693580296,
+          "mean_cost": 0.0016328495297805643,
+          "net_value": 0.007340632581034848
+        },
+        {
+          "lambda_cost": 23.59733429063237,
+          "cases": 319,
+          "triggered_count": 203,
+          "trigger_rate": 0.6363636363636364,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07195396243794977,
+          "mean_cost": 0.0016254263322884013,
+          "net_value": 0.0074331566599803185
+        },
+        {
+          "lambda_cost": 23.612384930519923,
+          "cases": 319,
+          "triggered_count": 202,
+          "trigger_rate": 0.6332288401253918,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07231017017279111,
+          "mean_cost": 0.0016163605015673981,
+          "net_value": 0.007622758838288561
+        },
+        {
+          "lambda_cost": 23.736890978732667,
+          "cases": 319,
+          "triggered_count": 201,
+          "trigger_rate": 0.6300940438871473,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.072669922263203,
+          "mean_cost": 0.0016070940438871473,
+          "net_value": 0.007641469075466387
+        },
+        {
+          "lambda_cost": 23.84958276360169,
+          "cases": 319,
+          "triggered_count": 200,
+          "trigger_rate": 0.6269592476489029,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07303327187451901,
+          "mean_cost": 0.0015979529780564264,
+          "net_value": 0.007678373385285682
+        },
+        {
+          "lambda_cost": 24.015678550127593,
+          "cases": 319,
+          "triggered_count": 199,
+          "trigger_rate": 0.6238244514106583,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07340027324072262,
+          "mean_cost": 0.0015894263322884013,
+          "net_value": 0.007617733312439684
+        },
+        {
+          "lambda_cost": 24.19166813975181,
+          "cases": 319,
+          "triggered_count": 198,
+          "trigger_rate": 0.6206896551724138,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07377098169143335,
+          "mean_cost": 0.0015811818181818182,
+          "net_value": 0.007537459373722288
+        },
+        {
+          "lambda_cost": 24.228365077185412,
+          "cases": 319,
+          "triggered_count": 197,
+          "trigger_rate": 0.6175548589341693,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07414545367971473,
+          "mean_cost": 0.0015740344827586206,
+          "net_value": 0.007652603095431647
+        },
+        {
+          "lambda_cost": 24.35992796186782,
+          "cases": 319,
+          "triggered_count": 196,
+          "trigger_rate": 0.6144200626959248,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07452374681073369,
+          "mean_cost": 0.0015658902821316615,
+          "net_value": 0.007643910718870063
+        },
+        {
+          "lambda_cost": 24.406726317170452,
+          "cases": 319,
+          "triggered_count": 195,
+          "trigger_rate": 0.6112852664576802,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07490591987130156,
+          "mean_cost": 0.0015563730407523511,
+          "net_value": 0.007802914334721207
+        },
+        {
+          "lambda_cost": 24.42647386261085,
+          "cases": 319,
+          "triggered_count": 194,
+          "trigger_rate": 0.6081504702194357,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07529203286032889,
+          "mean_cost": 0.0015483667711598747,
+          "net_value": 0.007967744722314379
+        },
+        {
+          "lambda_cost": 24.75448592553164,
+          "cases": 319,
+          "triggered_count": 193,
+          "trigger_rate": 0.6050156739811913,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07568214702022696,
+          "mean_cost": 0.0015411567398119122,
+          "net_value": 0.007638342363074007
+        },
+        {
+          "lambda_cost": 24.92542079186339,
+          "cases": 319,
+          "triggered_count": 192,
+          "trigger_rate": 0.6018808777429467,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07607632486929064,
+          "mean_cost": 0.0015330752351097178,
+          "net_value": 0.007576339847091595
+        },
+        {
+          "lambda_cost": 25.023564794872843,
+          "cases": 319,
+          "triggered_count": 191,
+          "trigger_rate": 0.5987460815047022,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07647463023509844,
+          "mean_cost": 0.0015240470219435736,
+          "net_value": 0.007651795783748205
+        },
+        {
+          "lambda_cost": 25.112760044597106,
+          "cases": 319,
+          "triggered_count": 190,
+          "trigger_rate": 0.5956112852664577,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07687712828896738,
+          "mean_cost": 0.0015161724137931034,
+          "net_value": 0.007713611173962418
+        },
+        {
+          "lambda_cost": 25.151979693230626,
+          "cases": 319,
+          "triggered_count": 189,
+          "trigger_rate": 0.5924764890282131,
+          "mean_delta_lift": 0.04509226380150966,
+          "triggered_mean_delta": 0.07610810662794487,
+          "mean_cost": 0.0015062288401253919,
+          "net_value": 0.007207626601317482
+        },
+        {
+          "lambda_cost": 25.368962242983493,
+          "cases": 319,
+          "triggered_count": 188,
+          "trigger_rate": 0.5893416927899686,
+          "mean_delta_lift": 0.04509226380150966,
+          "triggered_mean_delta": 0.07651293698234883,
+          "mean_cost": 0.0014993009404388714,
+          "net_value": 0.007056554852646285
+        },
+        {
+          "lambda_cost": 25.389649684275398,
+          "cases": 319,
+          "triggered_count": 187,
+          "trigger_rate": 0.5862068965517241,
+          "mean_delta_lift": 0.04509226380150966,
+          "triggered_mean_delta": 0.07692209707316353,
+          "mean_cost": 0.001492435736677116,
+          "net_value": 0.0071998432709841995
+        },
+        {
+          "lambda_cost": 25.41705286824524,
+          "cases": 319,
+          "triggered_count": 187,
+          "trigger_rate": 0.5862068965517241,
+          "mean_delta_lift": 0.04509226380150966,
+          "triggered_mean_delta": 0.07692209707316353,
+          "mean_cost": 0.001492435736677116,
+          "net_value": 0.00715894577992887
+        },
+        {
+          "lambda_cost": 25.466510985909572,
+          "cases": 319,
+          "triggered_count": 185,
+          "trigger_rate": 0.5799373040752351,
+          "mean_delta_lift": 0.04448272008851767,
+          "triggered_mean_delta": 0.07670263626074128,
+          "mean_cost": 0.0014770313479623824,
+          "net_value": 0.006867885039100833
+        },
+        {
+          "lambda_cost": 25.485275611983326,
+          "cases": 319,
+          "triggered_count": 184,
+          "trigger_rate": 0.5768025078369906,
+          "mean_delta_lift": 0.04448272008851767,
+          "triggered_mean_delta": 0.07711949841433227,
+          "mean_cost": 0.0014691442006269592,
+          "net_value": 0.007041175221792685
+        },
+        {
+          "lambda_cost": 25.489129330476143,
+          "cases": 319,
+          "triggered_count": 183,
+          "trigger_rate": 0.5736677115987461,
+          "mean_delta_lift": 0.04134792385027315,
+          "triggered_mean_delta": 0.07207643556413736,
+          "mean_cost": 0.0014608244514106583,
+          "net_value": 0.004112780479145023
+        },
+        {
+          "lambda_cost": 25.520158603207022,
+          "cases": 319,
+          "triggered_count": 182,
+          "trigger_rate": 0.5705329153605015,
+          "mean_delta_lift": 0.03821312761202864,
+          "triggered_mean_delta": 0.0669779544408634,
+          "mean_cost": 0.0014506865203761756,
+          "net_value": 0.0011913775284941232
+        },
+        {
+          "lambda_cost": 25.572812865072,
+          "cases": 319,
+          "triggered_count": 181,
+          "trigger_rate": 0.567398119122257,
+          "mean_delta_lift": 0.03792814613582459,
+          "triggered_mean_delta": 0.06684573821728201,
+          "mean_cost": 0.0014420846394984327,
+          "net_value": 0.0010499855143363604
+        },
+        {
+          "lambda_cost": 25.660464553242956,
+          "cases": 319,
+          "triggered_count": 180,
+          "trigger_rate": 0.5642633228840125,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.061661547874044695,
+          "mean_cost": 0.0014326489028213165,
+          "net_value": -0.0019690864905087275
+        },
+        {
+          "lambda_cost": 25.674926235564442,
+          "cases": 319,
+          "triggered_count": 179,
+          "trigger_rate": 0.5611285266457681,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.06200602579512875,
+          "mean_cost": 0.0014244200626959249,
+          "net_value": -0.0017785301405958672
+        },
+        {
+          "lambda_cost": 25.782719131757354,
+          "cases": 319,
+          "triggered_count": 178,
+          "trigger_rate": 0.5579937304075235,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.062354374254651936,
+          "mean_cost": 0.001415166144200627,
+          "net_value": -0.0016934813231167113
+        },
+        {
+          "lambda_cost": 25.845026609607107,
+          "cases": 319,
+          "triggered_count": 177,
+          "trigger_rate": 0.554858934169279,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.06270665885496071,
+          "mean_cost": 0.001406344827586207,
+          "net_value": -0.0015536695936687569
+        },
+        {
+          "lambda_cost": 25.920654723114477,
+          "cases": 319,
+          "triggered_count": 176,
+          "trigger_rate": 0.5517241379310345,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.0630629466893639,
+          "mean_cost": 0.0013983887147335423,
+          "net_value": -0.0014538011457278979
+        },
+        {
+          "lambda_cost": 25.962054882121976,
+          "cases": 319,
+          "triggered_count": 175,
+          "trigger_rate": 0.54858934169279,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.06342330638473169,
+          "mean_cost": 0.001388846394984326,
+          "net_value": -0.0012639564318402483
+        },
+        {
+          "lambda_cost": 26.008489183277195,
+          "cases": 319,
+          "triggered_count": 174,
+          "trigger_rate": 0.5454545454545454,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.06378780814556348,
+          "mean_cost": 0.0013823636363636364,
+          "net_value": -0.0011598397861392877
+        },
+        {
+          "lambda_cost": 26.041690137135667,
+          "cases": 319,
+          "triggered_count": 173,
+          "trigger_rate": 0.542319749216301,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.06415652379958407,
+          "mean_cost": 0.0013755109717868339,
+          "net_value": -0.0010272806099230086
+        },
+        {
+          "lambda_cost": 26.045990210901515,
+          "cases": 319,
+          "triggered_count": 172,
+          "trigger_rate": 0.5391849529780565,
+          "mean_delta_lift": 0.03240493371606045,
+          "triggered_mean_delta": 0.06009984799664699,
+          "mean_cost": 0.0013671598746081504,
+          "net_value": -0.003204098994720781
+        },
+        {
+          "lambda_cost": 26.26049605991003,
+          "cases": 319,
+          "triggered_count": 171,
+          "trigger_rate": 0.5360501567398119,
+          "mean_delta_lift": 0.03240493371606045,
+          "triggered_mean_delta": 0.060451309096042585,
+          "mean_cost": 0.0013582633228840125,
+          "net_value": -0.0032637349228554647
+        },
+        {
+          "lambda_cost": 26.426122360238477,
+          "cases": 319,
+          "triggered_count": 170,
+          "trigger_rate": 0.5329153605015674,
+          "mean_delta_lift": 0.03240493371606045,
+          "triggered_mean_delta": 0.06080690503190166,
+          "mean_cost": 0.0013495799373040753,
+          "net_value": -0.0032592308420600143
+        },
+        {
+          "lambda_cost": 26.584558012263926,
+          "cases": 319,
+          "triggered_count": 169,
+          "trigger_rate": 0.5297805642633229,
+          "mean_delta_lift": 0.03240493371606045,
+          "triggered_mean_delta": 0.06116670920368806,
+          "mean_cost": 0.0013406833855799374,
+          "net_value": -0.003236541523967801
+        },
+        {
+          "lambda_cost": 26.94366678181671,
+          "cases": 319,
+          "triggered_count": 168,
+          "trigger_rate": 0.5266457680250783,
+          "mean_delta_lift": 0.03240493371606045,
+          "triggered_mean_delta": 0.061530796758471916,
+          "mean_cost": 0.0013316363636363636,
+          "net_value": -0.0034742327403078387
+        },
+        {
+          "lambda_cost": 27.04839463180972,
+          "cases": 319,
+          "triggered_count": 167,
+          "trigger_rate": 0.5235109717868338,
+          "mean_delta_lift": 0.03267363053648141,
+          "triggered_mean_delta": 0.06241250383914712,
+          "mean_cost": 0.0013240940438871474,
+          "net_value": -0.003140987692206934
+        },
+        {
+          "lambda_cost": 27.12902331171478,
+          "cases": 319,
+          "triggered_count": 166,
+          "trigger_rate": 0.5203761755485894,
+          "mean_delta_lift": 0.029538834298236893,
+          "triggered_mean_delta": 0.056764386392395,
+          "mean_cost": 0.001317228840125392,
+          "net_value": -0.006196297612387881
+        },
+        {
+          "lambda_cost": 27.20567263326773,
+          "cases": 319,
+          "triggered_count": 165,
+          "trigger_rate": 0.5172413793103449,
+          "mean_delta_lift": 0.029538834298236893,
+          "triggered_mean_delta": 0.05710841297659133,
+          "mean_cost": 0.001308652037617555,
+          "net_value": -0.006063924628045073
+        },
+        {
+          "lambda_cost": 27.419432317023436,
+          "cases": 319,
+          "triggered_count": 164,
+          "trigger_rate": 0.5141065830721003,
+          "mean_delta_lift": 0.029538834298236893,
+          "triggered_mean_delta": 0.0574566350069364,
+          "mean_cost": 0.0013003009404388714,
+          "net_value": -0.0061146793298886655
+        },
+        {
+          "lambda_cost": 27.500743232387357,
+          "cases": 319,
+          "triggered_count": 163,
+          "trigger_rate": 0.5109717868338558,
+          "mean_delta_lift": 0.029538834298236893,
+          "triggered_mean_delta": 0.057809129700230485,
+          "mean_cost": 0.0012909968652037617,
+          "net_value": -0.005964539005548751
+        },
+        {
+          "lambda_cost": 27.556951088654863,
+          "cases": 319,
+          "triggered_count": 162,
+          "trigger_rate": 0.5078369905956113,
+          "mean_delta_lift": 0.029538834298236893,
+          "triggered_mean_delta": 0.058165976179861544,
+          "mean_cost": 0.0012827460815047023,
+          "net_value": -0.005809736728951869
+        },
+        {
+          "lambda_cost": 27.565478900089296,
+          "cases": 319,
+          "triggered_count": 161,
+          "trigger_rate": 0.5047021943573667,
+          "mean_delta_lift": 0.029538834298236893,
+          "triggered_mean_delta": 0.05852725553501596,
+          "mean_cost": 0.0012756677115987462,
+          "net_value": -0.00562555708936354
+        },
+        {
+          "lambda_cost": 27.57084158470833,
+          "cases": 319,
+          "triggered_count": 160,
+          "trigger_rate": 0.5015673981191222,
+          "mean_delta_lift": 0.029538834298236893,
+          "triggered_mean_delta": 0.05889305088210981,
+          "mean_cost": 0.0012673291536050156,
+          "net_value": -0.005402497031489485
+        },
+        {
+          "lambda_cost": 27.637851908312665,
+          "cases": 319,
+          "triggered_count": 159,
+          "trigger_rate": 0.49843260188087773,
+          "mean_delta_lift": 0.03267363053648141,
+          "triggered_mean_delta": 0.0655527556046388,
+          "mean_cost": 0.0012584827586206897,
+          "net_value": -0.0021081295754420072
+        },
+        {
+          "lambda_cost": 27.653643131302577,
+          "cases": 319,
+          "triggered_count": 158,
+          "trigger_rate": 0.4952978056426332,
+          "mean_delta_lift": 0.031210725625300636,
+          "triggered_mean_delta": 0.06301405996500571,
+          "mean_cost": 0.0012494796238244515,
+          "net_value": -0.0033419379917749344
+        },
+        {
+          "lambda_cost": 27.88918537128537,
+          "cases": 319,
+          "triggered_count": 157,
+          "trigger_rate": 0.49216300940438873,
+          "mean_delta_lift": 0.033718562615896244,
+          "triggered_mean_delta": 0.06851096480554715,
+          "mean_cost": 0.0012422884012539186,
+          "net_value": -0.000927848891272029
+        },
+        {
+          "lambda_cost": 27.987179762835083,
+          "cases": 319,
+          "triggered_count": 156,
+          "trigger_rate": 0.4890282131661442,
+          "mean_delta_lift": 0.033718562615896244,
+          "triggered_mean_delta": 0.06895013765686475,
+          "mean_cost": 0.0012341880877742948,
+          "net_value": -0.0008228812577926243
+        },
+        {
+          "lambda_cost": 28.136858299494094,
+          "cases": 319,
+          "triggered_count": 155,
+          "trigger_rate": 0.48589341692789967,
+          "mean_delta_lift": 0.033718562615896244,
+          "triggered_mean_delta": 0.06939497725465098,
+          "mean_cost": 0.0012241943573667712,
+          "net_value": -0.0007264205483728279
+        },
+        {
+          "lambda_cost": 28.187800779002412,
+          "cases": 319,
+          "triggered_count": 154,
+          "trigger_rate": 0.4827586206896552,
+          "mean_delta_lift": 0.033718562615896244,
+          "triggered_mean_delta": 0.06984559399007079,
+          "mean_cost": 0.0012152288401253918,
+          "net_value": -0.0005360658304564729
+        },
+        {
+          "lambda_cost": 28.218616460889937,
+          "cases": 319,
+          "triggered_count": 153,
+          "trigger_rate": 0.47962382445141066,
+          "mean_delta_lift": 0.033718562615896244,
+          "triggered_mean_delta": 0.0703021011403327,
+          "mean_cost": 0.0012059247648902821,
+          "net_value": -0.0003109658052314967
+        },
+        {
+          "lambda_cost": 28.345198620629635,
+          "cases": 319,
+          "triggered_count": 152,
+          "trigger_rate": 0.47648902821316613,
+          "mean_delta_lift": 0.03058376637765173,
+          "triggered_mean_delta": 0.0641856675952033,
+          "mean_cost": 0.0011988652037617554,
+          "net_value": -0.0033983059423368456
+        },
+        {
+          "lambda_cost": 28.48171988456809,
+          "cases": 319,
+          "triggered_count": 151,
+          "trigger_rate": 0.47335423197492166,
+          "mean_delta_lift": 0.030178792700940718,
+          "triggered_mean_delta": 0.06375519782516614,
+          "mean_cost": 0.0011905956112852666,
+          "net_value": -0.003731417995482357
+        },
+        {
+          "lambda_cost": 28.607338789338552,
+          "cases": 319,
+          "triggered_count": 150,
+          "trigger_rate": 0.4702194357366771,
+          "mean_delta_lift": 0.030178792700940718,
+          "triggered_mean_delta": 0.06418023247733393,
+          "mean_cost": 0.0011811034482758621,
+          "net_value": -0.0036094337891428726
+        },
+        {
+          "lambda_cost": 28.733951556824238,
+          "cases": 319,
+          "triggered_count": 149,
+          "trigger_rate": 0.4670846394984326,
+          "mean_delta_lift": 0.030178792700940718,
+          "triggered_mean_delta": 0.06461097229261804,
+          "mean_cost": 0.0011716175548589342,
+          "net_value": -0.0034864093635007614
+        },
+        {
+          "lambda_cost": 28.749052054318838,
+          "cases": 319,
+          "triggered_count": 148,
+          "trigger_rate": 0.46394984326018807,
+          "mean_delta_lift": 0.030178792700940718,
+          "triggered_mean_delta": 0.06504753291621682,
+          "mean_cost": 0.0011623009404388715,
+          "net_value": -0.0032362575385201375
+        },
+        {
+          "lambda_cost": 29.234022070000666,
+          "cases": 319,
+          "triggered_count": 147,
+          "trigger_rate": 0.4608150470219436,
+          "mean_delta_lift": 0.027043996462696205,
+          "triggered_mean_delta": 0.05868731205170128,
+          "mean_cost": 0.001155385579937304,
+          "net_value": -0.006732571080551464
+        },
+        {
+          "lambda_cost": 29.259795639152664,
+          "cases": 319,
+          "triggered_count": 146,
+          "trigger_rate": 0.45768025078369906,
+          "mean_delta_lift": 0.027043996462696205,
+          "triggered_mean_delta": 0.059089279942466356,
+          "mean_cost": 0.001146539184952978,
+          "net_value": -0.006503505781308593
+        },
+        {
+          "lambda_cost": 29.265141092497892,
+          "cases": 319,
+          "triggered_count": 145,
+          "trigger_rate": 0.45454545454545453,
+          "mean_delta_lift": 0.02390920022445169,
+          "triggered_mean_delta": 0.05260024049379372,
+          "mean_cost": 0.0011364639498432601,
+          "net_value": -0.009349577614248768
+        },
+        {
+          "lambda_cost": 29.41447538771756,
+          "cases": 319,
+          "triggered_count": 144,
+          "trigger_rate": 0.45141065830721006,
+          "mean_delta_lift": 0.02390920022445169,
+          "triggered_mean_delta": 0.05296551994166729,
+          "mean_cost": 0.0011275485893416928,
+          "net_value": -0.009257050005195186
+        },
+        {
+          "lambda_cost": 29.437329237855643,
+          "cases": 319,
+          "triggered_count": 143,
+          "trigger_rate": 0.4482758620689655,
+          "mean_delta_lift": 0.02390920022445169,
+          "triggered_mean_delta": 0.05333590819300762,
+          "mean_cost": 0.0011187272727272728,
+          "net_value": -0.00902314283018936
+        },
+        {
+          "lambda_cost": 29.59843235114263,
+          "cases": 319,
+          "triggered_count": 142,
+          "trigger_rate": 0.445141065830721,
+          "mean_delta_lift": 0.020774403986207175,
+          "triggered_mean_delta": 0.046669259659155554,
+          "mean_cost": 0.0011103134796238245,
+          "net_value": -0.012089134429000375
+        },
+        {
+          "lambda_cost": 29.657427524745245,
+          "cases": 319,
+          "triggered_count": 141,
+          "trigger_rate": 0.44200626959247646,
+          "mean_delta_lift": 0.0186845398273775,
+          "triggered_mean_delta": 0.04227211492860583,
+          "mean_cost": 0.00110258934169279,
+          "net_value": -0.01401542366343299
+        },
+        {
+          "lambda_cost": 29.70296018450274,
+          "cases": 319,
+          "triggered_count": 140,
+          "trigger_rate": 0.438871473354232,
+          "mean_delta_lift": 0.018742997566086023,
+          "triggered_mean_delta": 0.042707258739867436,
+          "mean_cost": 0.00109458934169279,
+          "net_value": -0.013769546068595984
+        },
+        {
+          "lambda_cost": 30.018762262762397,
+          "cases": 319,
+          "triggered_count": 139,
+          "trigger_rate": 0.43573667711598746,
+          "mean_delta_lift": 0.015608201327841508,
+          "triggered_mean_delta": 0.03582026060130533,
+          "mean_cost": 0.0010870407523510973,
+          "net_value": -0.017023416586920453
+        },
+        {
+          "lambda_cost": 30.258577987165946,
+          "cases": 319,
+          "triggered_count": 138,
+          "trigger_rate": 0.43260188087774293,
+          "mean_delta_lift": 0.014354282832543702,
+          "triggered_mean_delta": 0.03318127698247421,
+          "mean_cost": 0.0010801003134796238,
+          "net_value": -0.01832801673684188
+        },
+        {
+          "lambda_cost": 30.864457594157187,
+          "cases": 319,
+          "triggered_count": 137,
+          "trigger_rate": 0.42946708463949845,
+          "mean_delta_lift": 0.014354282832543702,
+          "triggered_mean_delta": 0.033423476084536066,
+          "mean_cost": 0.0010732789968652039,
+          "net_value": -0.018771891252901945
+        },
+        {
+          "lambda_cost": 31.044211316485974,
+          "cases": 319,
+          "triggered_count": 136,
+          "trigger_rate": 0.4263322884012539,
+          "mean_delta_lift": 0.014354282832543702,
+          "triggered_mean_delta": 0.033669236938098826,
+          "mean_cost": 0.0010642131661442007,
+          "net_value": -0.018683375583023458
+        },
+        {
+          "lambda_cost": 31.055901151784408,
+          "cases": 319,
+          "triggered_count": 135,
+          "trigger_rate": 0.4231974921630094,
+          "mean_delta_lift": 0.014354282832543702,
+          "triggered_mean_delta": 0.033918638693195856,
+          "mean_cost": 0.0010550595611285266,
+          "net_value": -0.01841154260710886
+        },
+        {
+          "lambda_cost": 31.09159515774255,
+          "cases": 319,
+          "triggered_count": 134,
+          "trigger_rate": 0.4200626959247649,
+          "mean_delta_lift": 0.011219486594299187,
+          "triggered_mean_delta": 0.02670907629538389,
+          "mean_cost": 0.0010455360501567398,
+          "net_value": -0.021287896999999376
+        },
+        {
+          "lambda_cost": 31.375911410689568,
+          "cases": 319,
+          "triggered_count": 133,
+          "trigger_rate": 0.4169278996865204,
+          "mean_delta_lift": 0.010737210249953878,
+          "triggered_mean_delta": 0.025753158419062307,
+          "mean_cost": 0.0010365203761755486,
+          "net_value": -0.02178456124830476
+        },
+        {
+          "lambda_cost": 31.481773349801344,
+          "cases": 319,
+          "triggered_count": 132,
+          "trigger_rate": 0.41379310344827586,
+          "mean_delta_lift": 0.010737210249953878,
+          "triggered_mean_delta": 0.025948258104055204,
+          "mean_cost": 0.0010275172413793103,
+          "net_value": -0.02161085465616269
+        },
+        {
+          "lambda_cost": 31.51840215398009,
+          "cases": 319,
+          "triggered_count": 131,
+          "trigger_rate": 0.4106583072100313,
+          "mean_delta_lift": 0.0076024140117093636,
+          "triggered_mean_delta": 0.018512748623933487,
+          "mean_cost": 0.001020025078369906,
+          "net_value": -0.02454714661549839
+        },
+        {
+          "lambda_cost": 31.656164841782378,
+          "cases": 319,
+          "triggered_count": 130,
+          "trigger_rate": 0.40752351097178685,
+          "mean_delta_lift": 0.0076024140117093636,
+          "triggered_mean_delta": 0.018655154382579132,
+          "mean_cost": 0.0010115423197492163,
+          "net_value": -0.024419136406710763
+        },
+        {
+          "lambda_cost": 31.817789420480846,
+          "cases": 319,
+          "triggered_count": 129,
+          "trigger_rate": 0.4043887147335423,
+          "mean_delta_lift": 0.008647346091124202,
+          "triggered_mean_delta": 0.02138374731060946,
+          "mean_cost": 0.0010034420062695925,
+          "net_value": -0.02327996036002651
+        },
+        {
+          "lambda_cost": 32.03184042033142,
+          "cases": 319,
+          "triggered_count": 128,
+          "trigger_rate": 0.4012539184952978,
+          "mean_delta_lift": 0.008647346091124202,
+          "triggered_mean_delta": 0.021550807836473597,
+          "mean_cost": 0.000996652037617555,
+          "net_value": -0.023277252932439464
+        },
+        {
+          "lambda_cost": 32.07566977635026,
+          "cases": 319,
+          "triggered_count": 127,
+          "trigger_rate": 0.3981191222570533,
+          "mean_delta_lift": 0.008647346091124202,
+          "triggered_mean_delta": 0.021720499236760792,
+          "mean_cost": 0.0009894545454545455,
+          "net_value": -0.023090071167584547
+        },
+        {
+          "lambda_cost": 32.39680456384932,
+          "cases": 319,
+          "triggered_count": 126,
+          "trigger_rate": 0.3949843260188088,
+          "mean_delta_lift": 0.008647346091124202,
+          "triggered_mean_delta": 0.021892884151338256,
+          "mean_cost": 0.000982369905956113,
+          "net_value": -0.023178299761543023
+        },
+        {
+          "lambda_cost": 32.434768602890884,
+          "cases": 319,
+          "triggered_count": 125,
+          "trigger_rate": 0.39184952978056425,
+          "mean_delta_lift": 0.008647346091124202,
+          "triggered_mean_delta": 0.022068027224548963,
+          "mean_cost": 0.0009748526645768026,
+          "net_value": -0.02297177450633599
+        },
+        {
+          "lambda_cost": 32.45004826018018,
+          "cases": 319,
+          "triggered_count": 124,
+          "trigger_rate": 0.3887147335423197,
+          "mean_delta_lift": 0.008647346091124202,
+          "triggered_mean_delta": 0.022245995186037263,
+          "mean_cost": 0.0009688025078369906,
+          "net_value": -0.022790342042769734
+        },
+        {
+          "lambda_cost": 32.68675487638352,
+          "cases": 319,
+          "triggered_count": 123,
+          "trigger_rate": 0.38557993730407525,
+          "mean_delta_lift": 0.007200517058088272,
+          "triggered_mean_delta": 0.018674511719757387,
+          "mean_cost": 0.0009610282131661442,
+          "net_value": -0.02421237657496233
+        },
+        {
+          "lambda_cost": 32.8776698941036,
+          "cases": 319,
+          "triggered_count": 122,
+          "trigger_rate": 0.3824451410658307,
+          "mean_delta_lift": 0.007200517058088272,
+          "triggered_mean_delta": 0.01882758148795212,
+          "mean_cost": 0.0009515736677115987,
+          "net_value": -0.024085007868855098
+        },
+        {
+          "lambda_cost": 32.87912647572319,
+          "cases": 319,
+          "triggered_count": 121,
+          "trigger_rate": 0.3793103448275862,
+          "mean_delta_lift": 0.008091084171225919,
+          "triggered_mean_delta": 0.02133104008777742,
+          "mean_cost": 0.0009446457680250784,
+          "net_value": -0.0229680435104273
+        },
+        {
+          "lambda_cost": 32.93836560366028,
+          "cases": 319,
+          "triggered_count": 120,
+          "trigger_rate": 0.3761755485893417,
+          "mean_delta_lift": 0.008091084171225919,
+          "triggered_mean_delta": 0.021508798755175567,
+          "mean_cost": 0.0009370783699059562,
+          "net_value": -0.02277474577601847
+        },
+        {
+          "lambda_cost": 32.99480938285509,
+          "cases": 319,
+          "triggered_count": 119,
+          "trigger_rate": 0.3730407523510972,
+          "mean_delta_lift": 0.0065236860521036616,
+          "triggered_mean_delta": 0.017487864290933342,
+          "mean_cost": 0.0009291724137931034,
+          "net_value": -0.024134180624807138
+        },
+        {
+          "lambda_cost": 33.063102898716885,
+          "cases": 319,
+          "triggered_count": 118,
+          "trigger_rate": 0.36990595611285265,
+          "mean_delta_lift": 0.0065236860521036616,
+          "triggered_mean_delta": 0.017636066530687017,
+          "mean_cost": 0.0009203761755485893,
+          "net_value": -0.023906806145586865
+        },
+        {
+          "lambda_cost": 33.26937495207322,
+          "cases": 319,
+          "triggered_count": 117,
+          "trigger_rate": 0.3667711598746082,
+          "mean_delta_lift": 0.008613550210933338,
+          "triggered_mean_delta": 0.023484807840066107,
+          "mean_cost": 0.0009122570532915361,
+          "net_value": -0.021736671747696217
+        },
+        {
+          "lambda_cost": 33.3567975006162,
+          "cases": 319,
+          "triggered_count": 116,
+          "trigger_rate": 0.36363636363636365,
+          "mean_delta_lift": 0.005478753972688823,
+          "triggered_mean_delta": 0.015066573424894264,
+          "mean_cost": 0.0009040564263322885,
+          "net_value": -0.02467767316960807
+        },
+        {
+          "lambda_cost": 33.437579061972826,
+          "cases": 319,
+          "triggered_count": 115,
+          "trigger_rate": 0.3605015673981191,
+          "mean_delta_lift": 0.002970916982093212,
+          "triggered_mean_delta": 0.008241065367719432,
+          "mean_cost": 0.0008957868338557994,
+          "net_value": -0.026982026097634396
+        },
+        {
+          "lambda_cost": 33.60620091328795,
+          "cases": 319,
+          "triggered_count": 114,
+          "trigger_rate": 0.3573667711598746,
+          "mean_delta_lift": 0.002970916982093212,
+          "triggered_mean_delta": 0.00831335541480469,
+          "mean_cost": 0.0008872037617554859,
+          "net_value": -0.026844630886486504
+        },
+        {
+          "lambda_cost": 33.9319757231595,
+          "cases": 319,
+          "triggered_count": 113,
+          "trigger_rate": 0.3542319749216301,
+          "mean_delta_lift": 0.002970916982093212,
+          "triggered_mean_delta": 0.008386924931749863,
+          "mean_cost": 0.0008781379310344828,
+          "net_value": -0.02682603797535437
+        },
+        {
+          "lambda_cost": 33.98145767359777,
+          "cases": 319,
+          "triggered_count": 112,
+          "trigger_rate": 0.3510971786833856,
+          "mean_delta_lift": 0.002970916982093212,
+          "triggered_mean_delta": 0.008461808190069059,
+          "mean_cost": 0.0008694169278996865,
+          "net_value": -0.026573137554039387
+        },
+        {
+          "lambda_cost": 34.06507143616582,
+          "cases": 319,
+          "triggered_count": 111,
+          "trigger_rate": 0.34796238244514105,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.009785441943687145,
+          "mean_cost": 0.0008618620689655172,
+          "net_value": -0.02595442725542803
+        },
+        {
+          "lambda_cost": 34.14361185852295,
+          "cases": 319,
+          "triggered_count": 110,
+          "trigger_rate": 0.3448275862068966,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.009874400506811572,
+          "mean_cost": 0.0008519749216300941,
+          "net_value": -0.02568453534532945
+        },
+        {
+          "lambda_cost": 34.21168949822037,
+          "cases": 319,
+          "triggered_count": 109,
+          "trigger_rate": 0.34169278996865204,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.009964991337149294,
+          "mean_cost": 0.0008441755485893417,
+          "net_value": -0.025475706058324412
+        },
+        {
+          "lambda_cost": 34.32969700804417,
+          "cases": 319,
+          "triggered_count": 108,
+          "trigger_rate": 0.3385579937304075,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.010057259775456231,
+          "mean_cost": 0.0008361504702194358,
+          "net_value": -0.0252998266037629
+        },
+        {
+          "lambda_cost": 34.33768697164633,
+          "cases": 319,
+          "triggered_count": 107,
+          "trigger_rate": 0.335423197492163,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.010151252857469841,
+          "mean_cost": 0.0008260940438871474,
+          "net_value": -0.02496119299613434
+        },
+        {
+          "lambda_cost": 34.424353582057336,
+          "cases": 319,
+          "triggered_count": 106,
+          "trigger_rate": 0.3322884012539185,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.010247019393861067,
+          "mean_cost": 0.0008172601880877743,
+          "net_value": -0.024728687991268233
+        },
+        {
+          "lambda_cost": 34.494179932573395,
+          "cases": 319,
+          "triggered_count": 105,
+          "trigger_rate": 0.329153605015674,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.01034461005475498,
+          "mean_cost": 0.0008090219435736677,
+          "net_value": -0.024501582799026346
+        },
+        {
+          "lambda_cost": 34.57568202046146,
+          "cases": 319,
+          "triggered_count": 105,
+          "trigger_rate": 0.329153605015674,
+          "mean_delta_lift": 0.003404965692003991,
+          "triggered_mean_delta": 0.01034461005475498,
+          "mean_cost": 0.0008090219435736677,
+          "net_value": -0.024567519776574856
+        },
+        {
+          "lambda_cost": 34.74669080667985,
+          "cases": 319,
+          "triggered_count": 103,
+          "trigger_rate": 0.322884012539185,
+          "mean_delta_lift": 0.002795421979012002,
+          "triggered_mean_delta": 0.008657666129173094,
+          "mean_cost": 0.0007950783699059561,
+          "net_value": -0.024830920307189284
+        },
+        {
+          "lambda_cost": 34.8753556320995,
+          "cases": 319,
+          "triggered_count": 102,
+          "trigger_rate": 0.31974921630094044,
+          "mean_delta_lift": 0.002795421979012002,
+          "triggered_mean_delta": 0.00874254520887087,
+          "mean_cost": 0.000788858934169279,
+          "net_value": -0.024716313893700572
+        },
+        {
+          "lambda_cost": 35.04454666369652,
+          "cases": 319,
+          "triggered_count": 101,
+          "trigger_rate": 0.3166144200626959,
+          "mean_delta_lift": 0.004127710380265921,
+          "triggered_mean_delta": 0.013037025854503254,
+          "mean_cost": 0.0007803072100313479,
+          "net_value": -0.023217802053696498
+        },
+        {
+          "lambda_cost": 35.09751836821334,
+          "cases": 319,
+          "triggered_count": 100,
+          "trigger_rate": 0.31347962382445144,
+          "mean_delta_lift": 0.004127710380265921,
+          "triggered_mean_delta": 0.013167396113048286,
+          "mean_cost": 0.0007716300940438872,
+          "net_value": -0.0229545910189056
+        },
+        {
+          "lambda_cost": 35.14563546247667,
+          "cases": 319,
+          "triggered_count": 99,
+          "trigger_rate": 0.3103448275862069,
+          "mean_delta_lift": 0.00329176471673405,
+          "triggered_mean_delta": 0.010606797420587495,
+          "mean_cost": 0.0007648213166144201,
+          "net_value": -0.023588366470927807
+        },
+        {
+          "lambda_cost": 35.21304883161629,
+          "cases": 319,
+          "triggered_count": 98,
+          "trigger_rate": 0.3072100313479624,
+          "mean_delta_lift": 0.00329176471673405,
+          "triggered_mean_delta": 0.010715030047328183,
+          "mean_cost": 0.0007582257053291537,
+          "net_value": -0.02340767407040814
+        },
+        {
+          "lambda_cost": 35.225691949404506,
+          "cases": 319,
+          "triggered_count": 97,
+          "trigger_rate": 0.30407523510971785,
+          "mean_delta_lift": 0.00329176471673405,
+          "triggered_mean_delta": 0.010825494274620227,
+          "mean_cost": 0.0007500250783699059,
+          "net_value": -0.02312838764825223
+        },
+        {
+          "lambda_cost": 35.270289527139454,
+          "cases": 319,
+          "triggered_count": 96,
+          "trigger_rate": 0.30094043887147337,
+          "mean_delta_lift": 0.00329176471673405,
+          "triggered_mean_delta": 0.010938259839980854,
+          "mean_cost": 0.000741717868338558,
+          "net_value": -0.022868839247019594
+        },
+        {
+          "lambda_cost": 35.28052322658676,
+          "cases": 319,
+          "triggered_count": 96,
+          "trigger_rate": 0.30094043887147337,
+          "mean_delta_lift": 0.00329176471673405,
+          "triggered_mean_delta": 0.010938259839980854,
+          "mean_cost": 0.000741717868338558,
+          "net_value": -0.022876429764758864
+        },
+        {
+          "lambda_cost": 35.34898351397769,
+          "cases": 319,
+          "triggered_count": 95,
+          "trigger_rate": 0.29780564263322884,
+          "mean_delta_lift": 0.00040775217754909706,
+          "triggered_mean_delta": 0.0013691888909280207,
+          "mean_cost": 0.0007330846394984326,
+          "net_value": -0.025506044658431277
+        },
+        {
+          "lambda_cost": 35.63594015973563,
+          "cases": 319,
+          "triggered_count": 93,
+          "trigger_rate": 0.29153605015673983,
+          "mean_delta_lift": -0.001682111981280579,
+          "triggered_mean_delta": -0.005769824968048437,
+          "mean_cost": 0.0007183761755485894,
+          "net_value": -0.02728212238530985
+        },
+        {
+          "lambda_cost": 35.81194008647682,
+          "cases": 319,
+          "triggered_count": 92,
+          "trigger_rate": 0.2884012539184953,
+          "mean_delta_lift": -0.001682111981280579,
+          "triggered_mean_delta": -0.005832540456831572,
+          "mean_cost": 0.0007096050156739812,
+          "net_value": -0.027094444287660634
+        },
+        {
+          "lambda_cost": 36.04797149996953,
+          "cases": 319,
+          "triggered_count": 91,
+          "trigger_rate": 0.2852664576802508,
+          "mean_delta_lift": -0.001682111981280579,
+          "triggered_mean_delta": -0.005896634308005545,
+          "mean_cost": 0.000700846394984326,
+          "net_value": -0.02694620285353195
+        },
+        {
+          "lambda_cost": 36.084582410740104,
+          "cases": 319,
+          "triggered_count": 90,
+          "trigger_rate": 0.28213166144200624,
+          "mean_delta_lift": 5.855223928005896e-06,
+          "triggered_mean_delta": 2.0753515922598676e-05,
+          "mean_cost": 0.0006915924764890282,
+          "net_value": -0.024949970488588172
+        },
+        {
+          "lambda_cost": 36.17366099996884,
+          "cases": 319,
+          "triggered_count": 89,
+          "trigger_rate": 0.27899686520376177,
+          "mean_delta_lift": 0.0006775972749804018,
+          "triggered_mean_delta": 0.002428691356390429,
+          "mean_cost": 0.0006839686520376176,
+          "net_value": -0.024064052878434022
+        },
+        {
+          "lambda_cost": 36.48616078142127,
+          "cases": 319,
+          "triggered_count": 88,
+          "trigger_rate": 0.27586206896551724,
+          "mean_delta_lift": 0.0006775972749804018,
+          "triggered_mean_delta": 0.0024562901218039565,
+          "mean_cost": 0.0006764075235109718,
+          "net_value": -0.024001916381603903
+        },
+        {
+          "lambda_cost": 36.589991718346,
+          "cases": 319,
+          "triggered_count": 87,
+          "trigger_rate": 0.2727272727272727,
+          "mean_delta_lift": 0.0006775972749804018,
+          "triggered_mean_delta": 0.002484523341594807,
+          "mean_cost": 0.0006672978056426332,
+          "net_value": -0.023738823907154004
+        },
+        {
+          "lambda_cost": 36.73733759552834,
+          "cases": 319,
+          "triggered_count": 86,
+          "trigger_rate": 0.26959247648902823,
+          "mean_delta_lift": 0.0006775972749804018,
+          "triggered_mean_delta": 0.002513413147892421,
+          "mean_cost": 0.0006593040752351097,
+          "net_value": -0.02354347911503944
+        },
+        {
+          "lambda_cost": 37.35320458848715,
+          "cases": 319,
+          "triggered_count": 85,
+          "trigger_rate": 0.2664576802507837,
+          "mean_delta_lift": -0.0008898008441418552,
+          "triggered_mean_delta": -0.0033393702268382564,
+          "mean_cost": 0.0006520062695924765,
+          "net_value": -0.02524432442520594
+        },
+        {
+          "lambda_cost": 37.456042935856324,
+          "cases": 319,
+          "triggered_count": 84,
+          "trigger_rate": 0.26332288401253917,
+          "mean_delta_lift": -0.0008898008441418552,
+          "triggered_mean_delta": -0.0033791246343006166,
+          "mean_cost": 0.0006450094043887148,
+          "net_value": -0.025049300788956667
+        },
+        {
+          "lambda_cost": 37.49512583564716,
+          "cases": 319,
+          "triggered_count": 83,
+          "trigger_rate": 0.2601880877742947,
+          "mean_delta_lift": -0.0008898008441418552,
+          "triggered_mean_delta": -0.00341983697929219,
+          "mean_cost": 0.0006358996865203761,
+          "net_value": -0.02473293960907194
+        },
+        {
+          "lambda_cost": 37.73536457553901,
+          "cases": 319,
+          "triggered_count": 82,
+          "trigger_rate": 0.25705329153605017,
+          "mean_delta_lift": -0.0008898008441418552,
+          "triggered_mean_delta": -0.003461542308307949,
+          "mean_cost": 0.0006288526645768025,
+          "net_value": -0.024619785406246642
+        },
+        {
+          "lambda_cost": 37.808467234928166,
+          "cases": 319,
+          "triggered_count": 81,
+          "trigger_rate": 0.25391849529780564,
+          "mean_delta_lift": -0.0008898008441418552,
+          "triggered_mean_delta": -0.003504277398533973,
+          "mean_cost": 0.0006204514106583072,
+          "net_value": -0.024348117674881424
+        },
+        {
+          "lambda_cost": 37.948418551413894,
+          "cases": 319,
+          "triggered_count": 80,
+          "trigger_rate": 0.2507836990595611,
+          "mean_delta_lift": -0.00026284159649295257,
+          "triggered_mean_delta": -0.0010480808660156484,
+          "mean_cost": 0.0006124827586206896,
+          "net_value": -0.02350559367615549
+        },
+        {
+          "lambda_cost": 38.01654410492086,
+          "cases": 319,
+          "triggered_count": 79,
+          "trigger_rate": 0.2476489028213166,
+          "mean_delta_lift": -0.00026284159649295257,
+          "triggered_mean_delta": -0.0010613477124209096,
+          "mean_cost": 0.0006038244514106583,
+          "net_value": -0.023218160485175887
+        },
+        {
+          "lambda_cost": 38.070464613826225,
+          "cases": 319,
+          "triggered_count": 78,
+          "trigger_rate": 0.2445141065830721,
+          "mean_delta_lift": -0.00026284159649295257,
+          "triggered_mean_delta": -0.0010749547343750238,
+          "mean_cost": 0.0005933918495297806,
+          "net_value": -0.022853545006149358
+        },
+        {
+          "lambda_cost": 38.10918361451488,
+          "cases": 319,
+          "triggered_count": 77,
+          "trigger_rate": 0.2413793103448276,
+          "mean_delta_lift": -0.0003212993352014749,
+          "triggered_mean_delta": -0.0013310972458346819,
+          "mean_cost": 0.0005850219435736677,
+          "net_value": -0.022616008001370744
+        },
+        {
+          "lambda_cost": 38.181620210954904,
+          "cases": 319,
+          "triggered_count": 76,
+          "trigger_rate": 0.23824451410658307,
+          "mean_delta_lift": -0.0003212993352014749,
+          "triggered_mean_delta": -0.001348611683279875,
+          "mean_cost": 0.0005777680250783699,
+          "net_value": -0.022381418638777264
+        },
+        {
+          "lambda_cost": 38.193851619060325,
+          "cases": 319,
+          "triggered_count": 75,
+          "trigger_rate": 0.23510971786833856,
+          "mean_delta_lift": -0.0034560955734459892,
+          "triggered_mean_delta": -0.014699926505723606,
+          "mean_cost": 0.0005710344827586207,
+          "net_value": -0.02526610187729561
+        },
+        {
+          "lambda_cost": 38.8465812918812,
+          "cases": 319,
+          "triggered_count": 74,
+          "trigger_rate": 0.23197492163009403,
+          "mean_delta_lift": -0.0034560955734459892,
+          "triggered_mean_delta": -0.014898574161206357,
+          "mean_cost": 0.0005642068965517242,
+          "net_value": -0.025373604645782546
+        },
+        {
+          "lambda_cost": 39.283042968171536,
+          "cases": 319,
+          "triggered_count": 74,
+          "trigger_rate": 0.23197492163009403,
+          "mean_delta_lift": -0.0034560955734459892,
+          "triggered_mean_delta": -0.014898574161206357,
+          "mean_cost": 0.0005642068965517242,
+          "net_value": -0.02561985933362608
+        },
+        {
+          "lambda_cost": 39.28951648536601,
+          "cases": 319,
+          "triggered_count": 72,
+          "trigger_rate": 0.22570532915360503,
+          "mean_delta_lift": -0.0003212993352014749,
+          "triggered_mean_delta": -0.0014235345545732013,
+          "mean_cost": 0.0005481316614420063,
+          "net_value": -0.02185712728357824
+        },
+        {
+          "lambda_cost": 39.324292105695804,
+          "cases": 319,
+          "triggered_count": 71,
+          "trigger_rate": 0.2225705329153605,
+          "mean_delta_lift": -0.0003212993352014749,
+          "triggered_mean_delta": -0.0014435843370319789,
+          "mean_cost": 0.0005399373040752351,
+          "net_value": -0.021553951599417916
+        },
+        {
+          "lambda_cost": 39.42549898802135,
+          "cases": 319,
+          "triggered_count": 70,
+          "trigger_rate": 0.219435736677116,
+          "mean_delta_lift": -0.0003212993352014749,
+          "triggered_mean_delta": -0.0014642069704181501,
+          "mean_cost": 0.0005307084639498432,
+          "net_value": -0.021244745343590388
+        },
+        {
+          "lambda_cost": 39.54301901046988,
+          "cases": 319,
+          "triggered_count": 69,
+          "trigger_rate": 0.21630094043887146,
+          "mean_delta_lift": -0.0003212993352014749,
+          "triggered_mean_delta": -0.0014854273612937754,
+          "mean_cost": 0.0005226896551724138,
+          "net_value": -0.02099002630626018
+        },
+        {
+          "lambda_cost": 39.900844331981276,
+          "cases": 319,
+          "triggered_count": 68,
+          "trigger_rate": 0.21316614420062696,
+          "mean_delta_lift": -0.0003212993352014749,
+          "triggered_mean_delta": -0.0015072718813128015,
+          "mean_cost": 0.0005149717868338558,
+          "net_value": -0.0208691084370214
+        },
+        {
+          "lambda_cost": 40.173679392750685,
+          "cases": 319,
+          "triggered_count": 67,
+          "trigger_rate": 0.21003134796238246,
+          "mean_delta_lift": 0.0022683149485657325,
+          "triggered_mean_delta": 0.010799887590932367,
+          "mean_cost": 0.0005068150470219436,
+          "net_value": -0.01809231026191569
+        },
+        {
+          "lambda_cost": 40.49083808658997,
+          "cases": 319,
+          "triggered_count": 66,
+          "trigger_rate": 0.20689655172413793,
+          "mean_delta_lift": 0.0022683149485657325,
+          "triggered_mean_delta": 0.01096352225140104,
+          "mean_cost": 0.0004989467084639498,
+          "net_value": -0.017934455437685067
+        },
+        {
+          "lambda_cost": 40.58457349552075,
+          "cases": 319,
+          "triggered_count": 65,
+          "trigger_rate": 0.20376175548589343,
+          "mean_delta_lift": 0.0017616812130918714,
+          "triggered_mean_delta": 0.00864578933809703,
+          "mean_cost": 0.0004906332288401254,
+          "net_value": -0.01815045912211485
+        },
+        {
+          "lambda_cost": 40.743585870650506,
+          "cases": 319,
+          "triggered_count": 64,
+          "trigger_rate": 0.2006269592476489,
+          "mean_delta_lift": 0.004896477451336386,
+          "triggered_mean_delta": 0.024405879796504798,
+          "mean_cost": 0.0004815924764890282,
+          "net_value": -0.01472532696915357
+        },
+        {
+          "lambda_cost": 40.93237192559441,
+          "cases": 319,
+          "triggered_count": 63,
+          "trigger_rate": 0.1974921630094044,
+          "mean_delta_lift": 0.004896477451336386,
+          "triggered_mean_delta": 0.024793274713909637,
+          "mean_cost": 0.0004744137931034483,
+          "net_value": -0.014522404374605957
+        },
+        {
+          "lambda_cost": 41.02577308032239,
+          "cases": 319,
+          "triggered_count": 62,
+          "trigger_rate": 0.19435736677115986,
+          "mean_delta_lift": 0.004896477451336386,
+          "triggered_mean_delta": 0.02519316624155334,
+          "mean_cost": 0.00046791222570532917,
+          "net_value": -0.01429998334195904
+        },
+        {
+          "lambda_cost": 41.3918211359426,
+          "cases": 319,
+          "triggered_count": 61,
+          "trigger_rate": 0.19122257053291536,
+          "mean_delta_lift": 0.004896477451336386,
+          "triggered_mean_delta": 0.025606168966824706,
+          "mean_cost": 0.0004600564263322884,
+          "net_value": -0.01414609585985065
+        },
+        {
+          "lambda_cost": 41.49578319866673,
+          "cases": 319,
+          "triggered_count": 60,
+          "trigger_rate": 0.18808777429467086,
+          "mean_delta_lift": 0.004896477451336386,
+          "triggered_mean_delta": 0.02603293844960512,
+          "mean_cost": 0.00045256426332288403,
+          "net_value": -0.013883031102974331
+        },
+        {
+          "lambda_cost": 41.55884462763152,
+          "cases": 319,
+          "triggered_count": 59,
+          "trigger_rate": 0.18495297805642633,
+          "mean_delta_lift": 0.004896477451336386,
+          "triggered_mean_delta": 0.02647417469451368,
+          "mean_cost": 0.00044558620689655174,
+          "net_value": -0.013621570489293081
+        },
+        {
+          "lambda_cost": 42.21510287266805,
+          "cases": 319,
+          "triggered_count": 58,
+          "trigger_rate": 0.18181818181818182,
+          "mean_delta_lift": 0.004896477451336386,
+          "triggered_mean_delta": 0.02693062598235012,
+          "mean_cost": 0.00043743573667711597,
+          "net_value": -0.013569917172669397
+        },
+        {
+          "lambda_cost": 42.34629165433543,
+          "cases": 319,
+          "triggered_count": 57,
+          "trigger_rate": 0.1786833855799373,
+          "mean_delta_lift": 0.007404314441931997,
+          "triggered_mean_delta": 0.041438180824145736,
+          "mean_cost": 0.00043048275862068964,
+          "net_value": -0.010825034006782608
+        },
+        {
+          "lambda_cost": 42.589333296784375,
+          "cases": 319,
+          "triggered_count": 56,
+          "trigger_rate": 0.1755485893416928,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.0332495769102912,
+          "mean_cost": 0.00042331034482758623,
+          "net_value": -0.012191589041029053
+        },
+        {
+          "lambda_cost": 42.59879361065957,
+          "cases": 319,
+          "triggered_count": 55,
+          "trigger_rate": 0.1724137931034483,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.033854114672296494,
+          "mean_cost": 0.00041546081504702194,
+          "net_value": -0.011861213190694756
+        },
+        {
+          "lambda_cost": 42.69778579952295,
+          "cases": 319,
+          "triggered_count": 54,
+          "trigger_rate": 0.16927899686520376,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.03448104272178346,
+          "mean_cost": 0.00040944827586206895,
+          "net_value": -0.011645618455932863
+        },
+        {
+          "lambda_cost": 42.776334741183554,
+          "cases": 319,
+          "triggered_count": 53,
+          "trigger_rate": 0.16614420062695925,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.03513162843351523,
+          "mean_cost": 0.0004022382445141066,
+          "net_value": -0.011369361470231723
+        },
+        {
+          "lambda_cost": 43.56340714877743,
+          "cases": 319,
+          "triggered_count": 52,
+          "trigger_rate": 0.16300940438871472,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.03580723667262129,
+          "mean_cost": 0.00039442006269592477,
+          "net_value": -0.01134536545605915
+        },
+        {
+          "lambda_cost": 43.596461706976264,
+          "cases": 319,
+          "triggered_count": 51,
+          "trigger_rate": 0.15987460815047022,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.03650933935247661,
+          "mean_cost": 0.000386564263322884,
+          "net_value": -0.011015917780431862
+        },
+        {
+          "lambda_cost": 43.87339989616311,
+          "cases": 319,
+          "triggered_count": 50,
+          "trigger_rate": 0.15673981191222572,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.03723952613952614,
+          "mean_cost": 0.000377717868338558,
+          "net_value": -0.0107348507627341
+        },
+        {
+          "lambda_cost": 44.230291938119684,
+          "cases": 319,
+          "triggered_count": 49,
+          "trigger_rate": 0.1536050156739812,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.037999516468904225,
+          "mean_cost": 0.00037060815047021943,
+          "net_value": -0.010555190367134653
+        },
+        {
+          "lambda_cost": 44.39757823961139,
+          "cases": 319,
+          "triggered_count": 48,
+          "trigger_rate": 0.15047021943573669,
+          "mean_delta_lift": 0.00583691632280974,
+          "triggered_mean_delta": 0.0387911730620064,
+          "mean_cost": 0.00036176802507836993,
+          "net_value": -0.010224707875196883
+        },
+        {
+          "lambda_cost": 44.794725838209054,
+          "cases": 319,
+          "triggered_count": 47,
+          "trigger_rate": 0.14733542319749215,
+          "mean_delta_lift": 0.0040456041866700175,
+          "triggered_mean_delta": 0.02745846245846246,
+          "mean_cost": 0.0003542382445141066,
+          "net_value": -0.01182240085774785
+        },
+        {
+          "lambda_cost": 45.06930286381774,
+          "cases": 319,
+          "triggered_count": 46,
+          "trigger_rate": 0.14420062695924765,
+          "mean_delta_lift": 0.0040456041866700175,
+          "triggered_mean_delta": 0.028055385555385556,
+          "mean_cost": 0.0003454294670846395,
+          "net_value": -0.01152266108345476
+        },
+        {
+          "lambda_cost": 45.13608311851317,
+          "cases": 319,
+          "triggered_count": 45,
+          "trigger_rate": 0.14106583072100312,
+          "mean_delta_lift": 0.0040456041866700175,
+          "triggered_mean_delta": 0.028678838567727457,
+          "mean_cost": 0.00033575548589341695,
+          "net_value": -0.011109083332112024
+        },
+        {
+          "lambda_cost": 45.457560764705754,
+          "cases": 319,
+          "triggered_count": 44,
+          "trigger_rate": 0.13793103448275862,
+          "mean_delta_lift": 0.0040456041866700175,
+          "triggered_mean_delta": 0.029330630353357624,
+          "mean_cost": 0.00032803134796238244,
+          "net_value": -0.01086590074605832
+        },
+        {
+          "lambda_cost": 45.85358603878433,
+          "cases": 319,
+          "triggered_count": 43,
+          "trigger_rate": 0.13479623824451412,
+          "mean_delta_lift": 0.0040456041866700175,
+          "triggered_mean_delta": 0.030012738035993847,
+          "mean_cost": 0.00031929780564263324,
+          "net_value": -0.010595345216359502
+        },
+        {
+          "lambda_cost": 46.30257054713498,
+          "cases": 319,
+          "triggered_count": 42,
+          "trigger_rate": 0.13166144200626959,
+          "mean_delta_lift": 0.006004851835572839,
+          "triggered_mean_delta": 0.045608279417803224,
+          "mean_cost": 0.000310294670846395,
+          "net_value": -0.008362589051692392
+        },
+        {
+          "lambda_cost": 46.53430441707552,
+          "cases": 319,
+          "triggered_count": 41,
+          "trigger_rate": 0.12852664576802508,
+          "mean_delta_lift": 0.006004851835572839,
+          "triggered_mean_delta": 0.04672067647677404,
+          "mean_cost": 0.0003023260188087774,
+          "net_value": -0.008063679156877309
+        },
+        {
+          "lambda_cost": 46.71775560315584,
+          "cases": 319,
+          "triggered_count": 40,
+          "trigger_rate": 0.12539184952978055,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.049028294528294526,
+          "mean_cost": 0.00029408777429467087,
+          "net_value": -0.007591372235180817
+        },
+        {
+          "lambda_cost": 46.75195685443969,
+          "cases": 319,
+          "triggered_count": 39,
+          "trigger_rate": 0.12225705329153605,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.05028543028543028,
+          "mean_cost": 0.00028680250783699057,
+          "net_value": -0.007260829941946414
+        },
+        {
+          "lambda_cost": 46.835665609956784,
+          "cases": 319,
+          "triggered_count": 38,
+          "trigger_rate": 0.11912225705329153,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.05160873108241529,
+          "mean_cost": 0.00027824451410658307,
+          "net_value": -0.006884018490307157
+        },
+        {
+          "lambda_cost": 46.887183310324104,
+          "cases": 319,
+          "triggered_count": 37,
+          "trigger_rate": 0.11598746081504702,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.0530035616522103,
+          "mean_cost": 0.0002708526645768025,
+          "net_value": -0.006551770003908596
+        },
+        {
+          "lambda_cost": 47.054793124462016,
+          "cases": 319,
+          "triggered_count": 36,
+          "trigger_rate": 0.11285266457680251,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.05447588280921614,
+          "mean_cost": 0.00026144200626959245,
+          "net_value": -0.006154350988866304
+        },
+        {
+          "lambda_cost": 47.06548255972945,
+          "cases": 319,
+          "triggered_count": 35,
+          "trigger_rate": 0.109717868338558,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.05603233660376517,
+          "mean_cost": 0.00025517868338557995,
+          "net_value": -0.005862359342305065
+        },
+        {
+          "lambda_cost": 47.11291167368683,
+          "cases": 319,
+          "triggered_count": 34,
+          "trigger_rate": 0.10658307210031348,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.057680346503875914,
+          "mean_cost": 0.00024855172413793105,
+          "net_value": -0.005562246895459249
+        },
+        {
+          "lambda_cost": 47.35780467031578,
+          "cases": 319,
+          "triggered_count": 33,
+          "trigger_rate": 0.10344827586206896,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.08973126609490245,
+          "mean_cost": 0.0002404576802507837,
+          "net_value": -0.002105003084355677
+        },
+        {
+          "lambda_cost": 47.489817438524604,
+          "cases": 319,
+          "triggered_count": 32,
+          "trigger_rate": 0.10031347962382445,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.09253536816036816,
+          "mean_cost": 0.0002327962382445141,
+          "net_value": -0.0017729060861690692
+        },
+        {
+          "lambda_cost": 47.99578801815405,
+          "cases": 319,
+          "triggered_count": 31,
+          "trigger_rate": 0.09717868338557993,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.09552038003650906,
+          "mean_cost": 0.000226576802507837,
+          "net_value": -0.0015921874145591144
+        },
+        {
+          "lambda_cost": 48.8033234339508,
+          "cases": 319,
+          "triggered_count": 30,
+          "trigger_rate": 0.09404388714733543,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.0987043927043927,
+          "mean_cost": 0.00021848275862068966,
+          "net_value": -0.0013801399652691342
+        },
+        {
+          "lambda_cost": 49.27667287165519,
+          "cases": 319,
+          "triggered_count": 29,
+          "trigger_rate": 0.09090909090909091,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.10210799245282004,
+          "mean_cost": 0.00021042633228840124,
+          "net_value": -0.0010865647713195767
+        },
+        {
+          "lambda_cost": 50.04593022865724,
+          "cases": 319,
+          "triggered_count": 28,
+          "trigger_rate": 0.0877742946708464,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.10575470646899218,
+          "mean_cost": 0.00020374294670846396,
+          "net_value": -0.0009139605271146322
+        },
+        {
+          "lambda_cost": 50.16294154385642,
+          "cases": 319,
+          "triggered_count": 27,
+          "trigger_rate": 0.08463949843260188,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.10967154744932522,
+          "mean_cost": 0.00019606269592476489,
+          "net_value": -0.0005525367861666921
+        },
+        {
+          "lambda_cost": 50.66747913926239,
+          "cases": 319,
+          "triggered_count": 26,
+          "trigger_rate": 0.08150470219435736,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.07542814542814542,
+          "mean_cost": 0.0001888652037617555,
+          "net_value": -0.0034215752415376155
+        },
+        {
+          "lambda_cost": 50.795138356755494,
+          "cases": 319,
+          "triggered_count": 25,
+          "trigger_rate": 0.07836990595611286,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.07844527124527124,
+          "mean_cost": 0.00018050156739811912,
+          "net_value": -0.0030208535594050162
+        },
+        {
+          "lambda_cost": 50.818873244786026,
+          "cases": 319,
+          "triggered_count": 24,
+          "trigger_rate": 0.07523510971786834,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.08171382421382421,
+          "mean_cost": 0.00017179937304075235,
+          "net_value": -0.002582902031898032
+        },
+        {
+          "lambda_cost": 51.076591347359916,
+          "cases": 319,
+          "triggered_count": 23,
+          "trigger_rate": 0.07210031347962383,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.08526659917964265,
+          "mean_cost": 0.0001650344827586207,
+          "net_value": -0.0022816503038913137
+        },
+        {
+          "lambda_cost": 52.07163161215466,
+          "cases": 319,
+          "triggered_count": 22,
+          "trigger_rate": 0.06896551724137931,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.08914235368780822,
+          "mean_cost": 0.00015848902821316614,
+          "net_value": -0.0021050337614907035
+        },
+        {
+          "lambda_cost": 52.26768707853058,
+          "cases": 319,
+          "triggered_count": 21,
+          "trigger_rate": 0.06583072100313479,
+          "mean_delta_lift": 0.006147748530193671,
+          "triggered_mean_delta": 0.09338722767294196,
+          "mean_cost": 0.00015115987460815046,
+          "net_value": -0.0017530284946550576
+        },
+        {
+          "lambda_cost": 52.371054926838816,
+          "cases": 319,
+          "triggered_count": 20,
+          "trigger_rate": 0.06269592476489028,
+          "mean_delta_lift": 0.006269883448566834,
+          "triggered_mean_delta": 0.10000464100464099,
+          "mean_cost": 0.00014401880877742946,
+          "net_value": -0.0012725334964138208
+        },
+        {
+          "lambda_cost": 52.37179079967513,
+          "cases": 319,
+          "triggered_count": 19,
+          "trigger_rate": 0.05956112852664577,
+          "mean_delta_lift": 0.006269883448566834,
+          "triggered_mean_delta": 0.10526804316277999,
+          "mean_cost": 0.0001358307210031348,
+          "net_value": -0.0008438146559783809
+        },
+        {
+          "lambda_cost": 52.70380024386729,
+          "cases": 319,
+          "triggered_count": 18,
+          "trigger_rate": 0.05642633228840126,
+          "mean_delta_lift": 0.006269883448566834,
+          "triggered_mean_delta": 0.11111626778293443,
+          "mean_cost": 0.00012991849529780564,
+          "net_value": -0.0005773149755925269
+        },
+        {
+          "lambda_cost": 53.125944907949844,
+          "cases": 319,
+          "triggered_count": 17,
+          "trigger_rate": 0.05329153605015674,
+          "mean_delta_lift": 0.006269883448566834,
+          "triggered_mean_delta": 0.1176525188289894,
+          "mean_cost": 0.0001205141065830721,
+          "net_value": -0.00013254233839625032
+        },
+        {
+          "lambda_cost": 53.40269057093734,
+          "cases": 319,
+          "triggered_count": 16,
+          "trigger_rate": 0.050156739811912224,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.11250580125580126,
+          "mean_cost": 0.0001155423197492163,
+          "net_value": -0.0005273465484977688
+        },
+        {
+          "lambda_cost": 53.695148011570865,
+          "cases": 319,
+          "triggered_count": 15,
+          "trigger_rate": 0.047021943573667714,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.12000618800618801,
+          "mean_cost": 0.00010669592476489028,
+          "net_value": -8.612927156428178e-05
+        },
+        {
+          "lambda_cost": 54.09673648324174,
+          "cases": 319,
+          "triggered_count": 14,
+          "trigger_rate": 0.0438871473354232,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.12857805857805857,
+          "mean_cost": 0.00010139184952978057,
+          "net_value": 0.00015795603535689393
+        },
+        {
+          "lambda_cost": 54.880856222538725,
+          "cases": 319,
+          "triggered_count": 13,
+          "trigger_rate": 0.04075235109717868,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.13846867846867847,
+          "mean_cost": 9.307210031347963e-05,
+          "net_value": 0.0005350476452841545
+        },
+        {
+          "lambda_cost": 56.26691145942936,
+          "cases": 319,
+          "triggered_count": 12,
+          "trigger_rate": 0.03761755485893417,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.150007735007735,
+          "mean_cost": 8.682758620689656e-05,
+          "net_value": 0.0007574040955785129
+        },
+        {
+          "lambda_cost": 56.43713564524531,
+          "cases": 319,
+          "triggered_count": 11,
+          "trigger_rate": 0.034482758620689655,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.16364480182662,
+          "mean_cost": 7.913479623824452e-05,
+          "net_value": 0.0011767829713612774
+        },
+        {
+          "lambda_cost": 57.01846369910579,
+          "cases": 319,
+          "triggered_count": 10,
+          "trigger_rate": 0.03134796238244514,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.180009282009282,
+          "mean_cost": 7.243260188087774e-05,
+          "net_value": 0.0015129285199413222
+        },
+        {
+          "lambda_cost": 57.61164806944689,
+          "cases": 319,
+          "triggered_count": 9,
+          "trigger_rate": 0.02821316614420063,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.2000103133436467,
+          "mean_cost": 6.234482758620689e-05,
+          "net_value": 0.0020511359350710353
+        },
+        {
+          "lambda_cost": 58.98932174964573,
+          "cases": 319,
+          "triggered_count": 8,
+          "trigger_rate": 0.025078369905956112,
+          "mean_delta_lift": 0.0025081279626734173,
+          "triggered_mean_delta": 0.10001160251160252,
+          "mean_cost": 5.5504702194357364e-05,
+          "net_value": -0.0007660567736877968
+        },
+        {
+          "lambda_cost": 59.25380066187943,
+          "cases": 319,
+          "triggered_count": 7,
+          "trigger_rate": 0.0219435736677116,
+          "mean_delta_lift": 0.0023590133308001647,
+          "triggered_mean_delta": 0.1075036075036075,
+          "mean_cost": 4.7341692789968655e-05,
+          "net_value": -0.00044616189677257264
+        },
+        {
+          "lambda_cost": 61.27288743571844,
+          "cases": 319,
+          "triggered_count": 6,
+          "trigger_rate": 0.018808777429467086,
+          "mean_delta_lift": -0.0007757829074443496,
+          "triggered_mean_delta": -0.04124579124579125,
+          "mean_cost": 4.073354231974922e-05,
+          "net_value": -0.0032716446608604165
+        },
+        {
+          "lambda_cost": 61.53082934332795,
+          "cases": 319,
+          "triggered_count": 5,
+          "trigger_rate": 0.01567398119122257,
+          "mean_delta_lift": 0.0,
+          "triggered_mean_delta": 0.0,
+          "mean_cost": 3.278369905956113e-05,
+          "net_value": -0.002017208192076877
+        },
+        {
+          "lambda_cost": 64.81204595478495,
+          "cases": 319,
+          "triggered_count": 4,
+          "trigger_rate": 0.012539184952978056,
+          "mean_delta_lift": 0.0,
+          "triggered_mean_delta": 0.0,
+          "mean_cost": 2.6934169278996863e-05,
+          "net_value": -0.0017456586170643018
+        },
+        {
+          "lambda_cost": 66.32304071024693,
+          "cases": 319,
+          "triggered_count": 3,
+          "trigger_rate": 0.009404388714733543,
+          "mean_delta_lift": 0.0,
+          "triggered_mean_delta": 0.0,
+          "mean_cost": 2.0583072100313478e-05,
+          "net_value": -0.0013651319288510385
+        },
+        {
+          "lambda_cost": 67.18619809405268,
+          "cases": 319,
+          "triggered_count": 2,
+          "trigger_rate": 0.006269592476489028,
+          "mean_delta_lift": 0.0,
+          "triggered_mean_delta": 0.0,
+          "mean_cost": 1.3467084639498432e-05,
+          "net_value": -0.0009048022163387157
+        },
+        {
+          "lambda_cost": 68.00360068806509,
+          "cases": 319,
+          "triggered_count": 1,
+          "trigger_rate": 0.003134796238244514,
+          "mean_delta_lift": 0.0,
+          "triggered_mean_delta": 0.0,
+          "mean_cost": 7.034482758620689e-06,
+          "net_value": -0.00047837015656431993
+        },
+        {
+          "lambda_cost": 76.26963917259953,
+          "cases": 319,
+          "triggered_count": 0,
+          "trigger_rate": 0.0,
+          "mean_delta_lift": 0.0,
+          "triggered_mean_delta": null,
+          "mean_cost": 0.0,
+          "net_value": 0.0
+        }
+      ],
+      "pareto_frontier": [
+        {
+          "lambda_cost": 76.26963917259953,
+          "cases": 319,
+          "triggered_count": 0,
+          "trigger_rate": 0.0,
+          "mean_delta_lift": 0.0,
+          "triggered_mean_delta": null,
+          "mean_cost": 0.0,
+          "net_value": 0.0
+        },
+        {
+          "lambda_cost": 59.25380066187943,
+          "cases": 319,
+          "triggered_count": 7,
+          "trigger_rate": 0.0219435736677116,
+          "mean_delta_lift": 0.0023590133308001647,
+          "triggered_mean_delta": 0.1075036075036075,
+          "mean_cost": 4.7341692789968655e-05,
+          "net_value": -0.00044616189677257264
+        },
+        {
+          "lambda_cost": 58.98932174964573,
+          "cases": 319,
+          "triggered_count": 8,
+          "trigger_rate": 0.025078369905956112,
+          "mean_delta_lift": 0.0025081279626734173,
+          "triggered_mean_delta": 0.10001160251160252,
+          "mean_cost": 5.5504702194357364e-05,
+          "net_value": -0.0007660567736877968
+        },
+        {
+          "lambda_cost": 57.61164806944689,
+          "cases": 319,
+          "triggered_count": 9,
+          "trigger_rate": 0.02821316614420063,
+          "mean_delta_lift": 0.005642924200917931,
+          "triggered_mean_delta": 0.2000103133436467,
+          "mean_cost": 6.234482758620689e-05,
+          "net_value": 0.0020511359350710353
+        },
+        {
+          "lambda_cost": 53.125944907949844,
+          "cases": 319,
+          "triggered_count": 17,
+          "trigger_rate": 0.05329153605015674,
+          "mean_delta_lift": 0.006269883448566834,
+          "triggered_mean_delta": 0.1176525188289894,
+          "mean_cost": 0.0001205141065830721,
+          "net_value": -0.00013254233839625032
+        },
+        {
+          "lambda_cost": 50.16294154385642,
+          "cases": 319,
+          "triggered_count": 27,
+          "trigger_rate": 0.08463949843260188,
+          "mean_delta_lift": 0.009282544768438185,
+          "triggered_mean_delta": 0.10967154744932522,
+          "mean_cost": 0.00019606269592476489,
+          "net_value": -0.0005525367861666921
+        },
+        {
+          "lambda_cost": 31.481773349801344,
+          "cases": 319,
+          "triggered_count": 132,
+          "trigger_rate": 0.41379310344827586,
+          "mean_delta_lift": 0.010737210249953878,
+          "triggered_mean_delta": 0.025948258104055204,
+          "mean_cost": 0.0010275172413793103,
+          "net_value": -0.02161085465616269
+        },
+        {
+          "lambda_cost": 31.09159515774255,
+          "cases": 319,
+          "triggered_count": 134,
+          "trigger_rate": 0.4200626959247649,
+          "mean_delta_lift": 0.011219486594299187,
+          "triggered_mean_delta": 0.02670907629538389,
+          "mean_cost": 0.0010455360501567398,
+          "net_value": -0.021287896999999376
+        },
+        {
+          "lambda_cost": 31.055901151784408,
+          "cases": 319,
+          "triggered_count": 135,
+          "trigger_rate": 0.4231974921630094,
+          "mean_delta_lift": 0.014354282832543702,
+          "triggered_mean_delta": 0.033918638693195856,
+          "mean_cost": 0.0010550595611285266,
+          "net_value": -0.01841154260710886
+        },
+        {
+          "lambda_cost": 30.018762262762397,
+          "cases": 319,
+          "triggered_count": 139,
+          "trigger_rate": 0.43573667711598746,
+          "mean_delta_lift": 0.015608201327841508,
+          "triggered_mean_delta": 0.03582026060130533,
+          "mean_cost": 0.0010870407523510973,
+          "net_value": -0.017023416586920453
+        },
+        {
+          "lambda_cost": 29.70296018450274,
+          "cases": 319,
+          "triggered_count": 140,
+          "trigger_rate": 0.438871473354232,
+          "mean_delta_lift": 0.018742997566086023,
+          "triggered_mean_delta": 0.042707258739867436,
+          "mean_cost": 0.00109458934169279,
+          "net_value": -0.013769546068595984
+        },
+        {
+          "lambda_cost": 29.59843235114263,
+          "cases": 319,
+          "triggered_count": 142,
+          "trigger_rate": 0.445141065830721,
+          "mean_delta_lift": 0.020774403986207175,
+          "triggered_mean_delta": 0.046669259659155554,
+          "mean_cost": 0.0011103134796238245,
+          "net_value": -0.012089134429000375
+        },
+        {
+          "lambda_cost": 29.437329237855643,
+          "cases": 319,
+          "triggered_count": 143,
+          "trigger_rate": 0.4482758620689655,
+          "mean_delta_lift": 0.02390920022445169,
+          "triggered_mean_delta": 0.05333590819300762,
+          "mean_cost": 0.0011187272727272728,
+          "net_value": -0.00902314283018936
+        },
+        {
+          "lambda_cost": 29.259795639152664,
+          "cases": 319,
+          "triggered_count": 146,
+          "trigger_rate": 0.45768025078369906,
+          "mean_delta_lift": 0.027043996462696205,
+          "triggered_mean_delta": 0.059089279942466356,
+          "mean_cost": 0.001146539184952978,
+          "net_value": -0.006503505781308593
+        },
+        {
+          "lambda_cost": 28.749052054318838,
+          "cases": 319,
+          "triggered_count": 148,
+          "trigger_rate": 0.46394984326018807,
+          "mean_delta_lift": 0.030178792700940718,
+          "triggered_mean_delta": 0.06504753291621682,
+          "mean_cost": 0.0011623009404388715,
+          "net_value": -0.0032362575385201375
+        },
+        {
+          "lambda_cost": 28.345198620629635,
+          "cases": 319,
+          "triggered_count": 152,
+          "trigger_rate": 0.47648902821316613,
+          "mean_delta_lift": 0.03058376637765173,
+          "triggered_mean_delta": 0.0641856675952033,
+          "mean_cost": 0.0011988652037617554,
+          "net_value": -0.0033983059423368456
+        },
+        {
+          "lambda_cost": 28.218616460889937,
+          "cases": 319,
+          "triggered_count": 153,
+          "trigger_rate": 0.47962382445141066,
+          "mean_delta_lift": 0.033718562615896244,
+          "triggered_mean_delta": 0.0703021011403327,
+          "mean_cost": 0.0012059247648902821,
+          "net_value": -0.0003109658052314967
+        },
+        {
+          "lambda_cost": 26.041690137135667,
+          "cases": 319,
+          "triggered_count": 173,
+          "trigger_rate": 0.542319749216301,
+          "mean_delta_lift": 0.03479334989758008,
+          "triggered_mean_delta": 0.06415652379958407,
+          "mean_cost": 0.0013755109717868339,
+          "net_value": -0.0010272806099230086
+        },
+        {
+          "lambda_cost": 25.572812865072,
+          "cases": 319,
+          "triggered_count": 181,
+          "trigger_rate": 0.567398119122257,
+          "mean_delta_lift": 0.03792814613582459,
+          "triggered_mean_delta": 0.06684573821728201,
+          "mean_cost": 0.0014420846394984327,
+          "net_value": 0.0010499855143363604
+        },
+        {
+          "lambda_cost": 25.520158603207022,
+          "cases": 319,
+          "triggered_count": 182,
+          "trigger_rate": 0.5705329153605015,
+          "mean_delta_lift": 0.03821312761202864,
+          "triggered_mean_delta": 0.0669779544408634,
+          "mean_cost": 0.0014506865203761756,
+          "net_value": 0.0011913775284941232
+        },
+        {
+          "lambda_cost": 25.489129330476143,
+          "cases": 319,
+          "triggered_count": 183,
+          "trigger_rate": 0.5736677115987461,
+          "mean_delta_lift": 0.04134792385027315,
+          "triggered_mean_delta": 0.07207643556413736,
+          "mean_cost": 0.0014608244514106583,
+          "net_value": 0.004112780479145023
+        },
+        {
+          "lambda_cost": 25.485275611983326,
+          "cases": 319,
+          "triggered_count": 184,
+          "trigger_rate": 0.5768025078369906,
+          "mean_delta_lift": 0.04448272008851767,
+          "triggered_mean_delta": 0.07711949841433227,
+          "mean_cost": 0.0014691442006269592,
+          "net_value": 0.007041175221792685
+        },
+        {
+          "lambda_cost": 25.389649684275398,
+          "cases": 319,
+          "triggered_count": 187,
+          "trigger_rate": 0.5862068965517241,
+          "mean_delta_lift": 0.04509226380150966,
+          "triggered_mean_delta": 0.07692209707316353,
+          "mean_cost": 0.001492435736677116,
+          "net_value": 0.0071998432709841995
+        },
+        {
+          "lambda_cost": 25.112760044597106,
+          "cases": 319,
+          "triggered_count": 190,
+          "trigger_rate": 0.5956112852664577,
+          "mean_delta_lift": 0.04578888518778622,
+          "triggered_mean_delta": 0.07687712828896738,
+          "mean_cost": 0.0015161724137931034,
+          "net_value": 0.007713611173962418
+        },
+        {
+          "lambda_cost": 23.321585334412042,
+          "cases": 319,
+          "triggered_count": 206,
+          "trigger_rate": 0.64576802507837,
+          "mean_delta_lift": 0.04629045258590534,
+          "triggered_mean_delta": 0.07168278822768837,
+          "mean_cost": 0.0016488369905956113,
+          "net_value": 0.007836960007194643
+        },
+        {
+          "lambda_cost": 23.249465751528327,
+          "cases": 319,
+          "triggered_count": 209,
+          "trigger_rate": 0.6551724137931034,
+          "mean_delta_lift": 0.046975366049723466,
+          "triggered_mean_delta": 0.07169924291799898,
+          "mean_cost": 0.0016725423197492162,
+          "net_value": 0.008089650668732325
+        },
+        {
+          "lambda_cost": 21.30230041670955,
+          "cases": 319,
+          "triggered_count": 226,
+          "trigger_rate": 0.7084639498432602,
+          "mean_delta_lift": 0.05002216800759621,
+          "triggered_mean_delta": 0.07060651147974863,
+          "mean_cost": 0.0018229310344827587,
+          "net_value": 0.011189543472101366
+        },
+        {
+          "lambda_cost": 19.180531327736063,
+          "cases": 319,
+          "triggered_count": 241,
+          "trigger_rate": 0.7554858934169278,
+          "mean_delta_lift": 0.05155194128375436,
+          "triggered_mean_delta": 0.06823680194820597,
+          "mean_cost": 0.00194382131661442,
+          "net_value": 0.01426841562491031
+        },
+        {
+          "lambda_cost": 17.736783404068365,
+          "cases": 319,
+          "triggered_count": 250,
+          "trigger_rate": 0.7836990595611285,
+          "mean_delta_lift": 0.053261830140978635,
+          "triggered_mean_delta": 0.06796209525988874,
+          "mean_cost": 0.0020236771159874607,
+          "net_value": 0.017368307454939308
+        },
+        {
+          "lambda_cost": 17.127983659002254,
+          "cases": 319,
+          "triggered_count": 255,
+          "trigger_rate": 0.799373040752351,
+          "mean_delta_lift": 0.05357689033433497,
+          "triggered_mean_delta": 0.0670236392809916,
+          "mean_cost": 0.0020649937304075233,
+          "net_value": 0.018207711463972803
+        },
+        {
+          "lambda_cost": 14.786636819928392,
+          "cases": 319,
+          "triggered_count": 271,
+          "trigger_rate": 0.8495297805642633,
+          "mean_delta_lift": 0.05483080882963278,
+          "triggered_mean_delta": 0.06454253880683711,
+          "mean_cost": 0.0022030062695924764,
+          "net_value": 0.022255755209143573
+        },
+        {
+          "lambda_cost": 14.531491602350052,
+          "cases": 319,
+          "triggered_count": 273,
+          "trigger_rate": 0.8557993730407524,
+          "mean_delta_lift": 0.05796560506787729,
+          "triggered_mean_delta": 0.06773270335770276,
+          "mean_cost": 0.0022189811912225704,
+          "net_value": 0.025720498521853794
+        },
+        {
+          "lambda_cost": 13.75545920468686,
+          "cases": 319,
+          "triggered_count": 278,
+          "trigger_rate": 0.8714733542319749,
+          "mean_delta_lift": 0.05976811290486789,
+          "triggered_mean_delta": 0.06858283459227647,
+          "mean_cost": 0.0022612507836990594,
+          "net_value": 0.028663569998129284
+        },
+        {
+          "lambda_cost": 12.594953496000716,
+          "cases": 319,
+          "triggered_count": 282,
+          "trigger_rate": 0.8840125391849529,
+          "mean_delta_lift": 0.06248493631134647,
+          "triggered_mean_delta": 0.07068331447985646,
+          "mean_cost": 0.002296228840125392,
+          "net_value": 0.03356404085379149
+        },
+        {
+          "lambda_cost": 11.728740451942972,
+          "cases": 319,
+          "triggered_count": 286,
+          "trigger_rate": 0.896551724137931,
+          "mean_delta_lift": 0.06318155769762303,
+          "triggered_mean_delta": 0.07047173743196415,
+          "mean_cost": 0.0023296520376175547,
+          "net_value": 0.03585767360506664
+        },
+        {
+          "lambda_cost": 8.814807181099496,
+          "cases": 319,
+          "triggered_count": 294,
+          "trigger_rate": 0.9216300940438872,
+          "mean_delta_lift": 0.06362938573165795,
+          "triggered_mean_delta": 0.06904004778366969,
+          "mean_cost": 0.002399194357366771,
+          "net_value": 0.04248095008148795
+        },
+        {
+          "lambda_cost": 7.209902545897659,
+          "cases": 319,
+          "triggered_count": 297,
+          "trigger_rate": 0.9310344827586207,
+          "mean_delta_lift": 0.06676418196990247,
+          "triggered_mean_delta": 0.07170967693063598,
+          "mean_cost": 0.002427382445141066,
+          "net_value": 0.04926299109881262
+        },
+        {
+          "lambda_cost": 7.098229678741838,
+          "cases": 319,
+          "triggered_count": 298,
+          "trigger_rate": 0.9341692789968652,
+          "mean_delta_lift": 0.06690188063788301,
+          "triggered_mean_delta": 0.07161644269625732,
+          "mean_cost": 0.0024375454545454544,
+          "net_value": 0.049599623149146205
+        },
+        {
+          "lambda_cost": 4.612928204059963,
+          "cases": 319,
+          "triggered_count": 302,
+          "trigger_rate": 0.9467084639498433,
+          "mean_delta_lift": 0.06779753670595287,
+          "triggered_mean_delta": 0.07161395433509592,
+          "mean_cost": 0.002471871473354232,
+          "net_value": 0.05639497106970588
+        },
+        {
+          "lambda_cost": 4.51276974040426,
+          "cases": 319,
+          "triggered_count": 303,
+          "trigger_rate": 0.9498432601880877,
+          "mean_delta_lift": 0.07093233294419739,
+          "triggered_mean_delta": 0.07467793468382497,
+          "mean_cost": 0.0024792758620689657,
+          "net_value": 0.059743931855737877
+        },
+        {
+          "lambda_cost": 4.373371296992699,
+          "cases": 319,
+          "triggered_count": 305,
+          "trigger_rate": 0.9561128526645768,
+          "mean_delta_lift": 0.07197726502361222,
+          "triggered_mean_delta": 0.07528113948371246,
+          "mean_cost": 0.002494448275862069,
+          "net_value": 0.06106811653212413
+        },
+        {
+          "lambda_cost": 3.822189415176822,
+          "cases": 319,
+          "triggered_count": 306,
+          "trigger_rate": 0.9592476489028213,
+          "mean_delta_lift": 0.07302219710302707,
+          "triggered_mean_delta": 0.07612444730675044,
+          "mean_cost": 0.0025016332288401253,
+          "net_value": 0.06346048105509972
+        },
+        {
+          "lambda_cost": 1.6214129882813313,
+          "cases": 319,
+          "triggered_count": 312,
+          "trigger_rate": 0.9780564263322884,
+          "mean_delta_lift": 0.07350447344737238,
+          "triggered_mean_delta": 0.07515361227471727,
+          "mean_cost": 0.002556197492163009,
+          "net_value": 0.06935982163296711
+        },
+        {
+          "lambda_cost": 0.8104941548060964,
+          "cases": 319,
+          "triggered_count": 313,
+          "trigger_rate": 0.9811912225705329,
+          "mean_delta_lift": 0.07461087211969397,
+          "triggered_mean_delta": 0.07604111247981589,
+          "mean_cost": 0.0025665673981191224,
+          "net_value": 0.07253068424560252
+        },
+        {
+          "lambda_cost": 0.0,
+          "cases": 319,
+          "triggered_count": 314,
+          "trigger_rate": 0.9843260188087775,
+          "mean_delta_lift": 0.07617827023881622,
+          "triggered_mean_delta": 0.0773913000196891,
+          "mean_cost": 0.0025734952978056424,
+          "net_value": 0.07617827023881622
+        }
+      ]
+    },
+    "in_sample_metrics": {
+      "cases": 319,
+      "triggered_count": 176,
+      "trigger_rate": 0.5517241379310345,
+      "mean_delta_lift": 0.07002954408492773,
+      "triggered_mean_delta": 0.12692854865393152,
+      "mean_cost": 0.0014275329153605016,
+      "net_value": 0.029499960674346428
+    }
+  },
+  "development_basis": {
+    "scope": "historical_320_dev_only",
+    "sources": [
+      "frozen-200",
+      "independent-120"
+    ],
+    "confirmation_used": false,
+    "label_audit": {
+      "candidate_cases": 320,
+      "paired_cases_used": 319,
+      "excluded_missing_r1_f1": 1,
+      "excluded_missing_r3_f1": 1,
+      "selector_cost_observed_cases": 318,
+      "selector_cost_fallback_cases": 1
+    }
+  }
+}

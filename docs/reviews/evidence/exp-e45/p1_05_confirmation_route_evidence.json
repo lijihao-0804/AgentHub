@@ -1,0 +1,1696 @@
+{
+  "schema": "p1-05-confirmation-route-evidence-v1",
+  "scope": "confirmation-100-20261218",
+  "candidate_sha256": "e354bdf5484689b82bc33c1cf15eb843a7a902e935f01cbc81608b410c16e76a",
+  "source_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+  "feature_order": [
+    "top5_avg_similarity",
+    "top5_source_doc_count",
+    "top1_top5_gap",
+    "top5_top12_gap",
+    "query_entity_coverage",
+    "content_duplication_rate"
+  ],
+  "ranking_artifact_sha256": "2512eeee9e523286ec179355219ff7947be75cbe46c0b7fc778e9ca56764ac8f",
+  "router_policy_sha256": "af3ec55322e3a1aeda2e7cd7be515cc357971ea6ea7c2982c0d64329e38d79ee",
+  "policy": {
+    "operating_max_trigger_rate": 0.5,
+    "lambda_selection_cost_basis": "fixed ex-ante median observed R3 selector cost; actual per-query observed costs are used only for the ex-post Pareto curve",
+    "rule_threshold": 0.08518172086811142,
+    "rule_cost_penalty": 0.0,
+    "rule_default_cost": 0.002625,
+    "logistic_lambda_cost": 28.39134774019987,
+    "logistic_default_cost": 0.002625,
+    "logistic_decision_threshold": 0.07452728781802466
+  },
+  "aggregates": {
+    "cases": 100,
+    "R4.1": {
+      "triggered_count": 55,
+      "trigger_rate": 0.55,
+      "rule_score": {
+        "min": 0.0063567611884217945,
+        "median": 0.08800354690384625,
+        "mean": 0.0777922787386414,
+        "max": 0.1300483548250141
+      }
+    },
+    "R4.2": {
+      "triggered_count": 55,
+      "trigger_rate": 0.55,
+      "expected_delta": {
+        "min": 0.020190917910781397,
+        "median": 0.07656299266497624,
+        "mean": 0.07725095681017234,
+        "max": 0.1457877135420028
+      },
+      "decision_threshold": 0.07452728781802466
+    },
+    "agreement": {
+      "both_triggered": 43,
+      "R4.1_only": 12,
+      "R4.2_only": 12,
+      "neither": 33
+    },
+    "features": {
+      "top5_avg_similarity": {
+        "min": -7.01640625,
+        "median": -0.38984375,
+        "mean": -0.42090625000000004,
+        "max": 6.3546875
+      },
+      "top5_source_doc_count": {
+        "min": 3.0,
+        "median": 5.0,
+        "mean": 4.88,
+        "max": 5.0
+      },
+      "top1_top5_gap": {
+        "min": 1.6015625,
+        "median": 9.34765625,
+        "mean": 9.1819140625,
+        "max": 20.5
+      },
+      "top5_top12_gap": {
+        "min": 0.515625,
+        "median": 2.83203125,
+        "mean": 3.3233203125,
+        "max": 10.1796875
+      },
+      "query_entity_coverage": {
+        "min": 0.25,
+        "median": 0.75,
+        "mean": 0.7201812941960001,
+        "max": 1.0
+      },
+      "content_duplication_rate": {
+        "min": 0.003327400361684342,
+        "median": 0.018933288632666606,
+        "mean": 0.03091748412762427,
+        "max": 0.2976632039268974
+      }
+    }
+  },
+  "cases": [
+    {
+      "query_id": "2hop__115515_779396",
+      "case_id": "2hop__115515_779396",
+      "features": {
+        "top5_avg_similarity": -0.0984375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.046875,
+        "top5_top12_gap": 3.9453125,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.010716069317753334
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.06977441226318487,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__130984_55721",
+      "case_id": "2hop__130984_55721",
+      "features": {
+        "top5_avg_similarity": -0.3609375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 12.2421875,
+        "top5_top12_gap": 1.45703125,
+        "query_entity_coverage": 0.5714285714285714,
+        "content_duplication_rate": 0.02015250798954919
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.11138079348991517,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__131455_11960",
+      "case_id": "2hop__131455_11960",
+      "features": {
+        "top5_avg_similarity": 1.8125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 3.4453125,
+        "top5_top12_gap": 2.28125,
+        "query_entity_coverage": 0.8,
+        "content_duplication_rate": 0.11266836426984653
+      },
+      "rule_score": 0.05404522118105928,
+      "rule_decision": 0,
+      "expected_delta": 0.07297141182400224,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__131951_643670",
+      "case_id": "2hop__131951_643670",
+      "features": {
+        "top5_avg_similarity": -2.88359375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 12.06640625,
+        "top5_top12_gap": 1.57421875,
+        "query_entity_coverage": 0.42857142857142855,
+        "content_duplication_rate": 0.06840752464405978
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08469310348516104,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__132854_417697",
+      "case_id": "2hop__132854_417697",
+      "features": {
+        "top5_avg_similarity": 0.0765625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 8.7109375,
+        "top5_top12_gap": 5.21875,
+        "query_entity_coverage": 0.4444444444444444,
+        "content_duplication_rate": 0.02586948213945334
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.06161141644373595,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__13353_17738",
+      "case_id": "2hop__13353_17738",
+      "features": {
+        "top5_avg_similarity": 1.65625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 11.2109375,
+        "top5_top12_gap": 5.8671875,
+        "query_entity_coverage": 0.7333333333333333,
+        "content_duplication_rate": 0.014305010225706434
+      },
+      "rule_score": 0.04334171334975166,
+      "rule_decision": 0,
+      "expected_delta": 0.050807060107543545,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__141365_417697",
+      "case_id": "2hop__141365_417697",
+      "features": {
+        "top5_avg_similarity": 2.0484375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 5.140625,
+        "top5_top12_gap": 5.8671875,
+        "query_entity_coverage": 0.375,
+        "content_duplication_rate": 0.01129760727944382
+      },
+      "rule_score": 0.010465095287502904,
+      "rule_decision": 0,
+      "expected_delta": 0.070107059082084,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__141456_6455",
+      "case_id": "2hop__141456_6455",
+      "features": {
+        "top5_avg_similarity": 4.6359375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 4.953125,
+        "top5_top12_gap": 6.6875,
+        "query_entity_coverage": 0.5,
+        "content_duplication_rate": 0.023942136334725278
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.061455156670044135,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__142621_225454",
+      "case_id": "2hop__142621_225454",
+      "features": {
+        "top5_avg_similarity": -2.51875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 6.625,
+        "top5_top12_gap": 1.7421875,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.048604262852971335
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.08342237842556857,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__143650_152023",
+      "case_id": "2hop__143650_152023",
+      "features": {
+        "top5_avg_similarity": -1.6578125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 15.1015625,
+        "top5_top12_gap": 2.421875,
+        "query_entity_coverage": 0.8333333333333334,
+        "content_duplication_rate": 0.007489895421141889
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.0750360129201651,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__144303_483189",
+      "case_id": "2hop__144303_483189",
+      "features": {
+        "top5_avg_similarity": -3.95078125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 14.2109375,
+        "top5_top12_gap": 1.0625,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.01827897415202692
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.07382509513218666,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__146919_29244",
+      "case_id": "2hop__146919_29244",
+      "features": {
+        "top5_avg_similarity": 0.796875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 8.6953125,
+        "top5_top12_gap": 1.5625,
+        "query_entity_coverage": 0.8333333333333334,
+        "content_duplication_rate": 0.02847707731497844
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.10201563801323316,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__156658_155922",
+      "case_id": "2hop__156658_155922",
+      "features": {
+        "top5_avg_similarity": 0.3328125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.6171875,
+        "top5_top12_gap": 2.7421875,
+        "query_entity_coverage": 0.7142857142857143,
+        "content_duplication_rate": 0.02064645001017178
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08694229217410607,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__157339_156796",
+      "case_id": "2hop__157339_156796",
+      "features": {
+        "top5_avg_similarity": 0.7109375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.3828125,
+        "top5_top12_gap": 2.59375,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.13213792749188047
+      },
+      "rule_score": 0.10405830849017031,
+      "rule_decision": 1,
+      "expected_delta": 0.04551710657753941,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__158247_71142",
+      "case_id": "2hop__158247_71142",
+      "features": {
+        "top5_avg_similarity": 0.2234375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 5.15625,
+        "top5_top12_gap": 5.0625,
+        "query_entity_coverage": 0.42857142857142855,
+        "content_duplication_rate": 0.02604162050396996
+      },
+      "rule_score": 0.04031508691120876,
+      "rule_decision": 0,
+      "expected_delta": 0.06754997952971646,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__160151_23241",
+      "case_id": "2hop__160151_23241",
+      "features": {
+        "top5_avg_similarity": 4.73125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 4.2109375,
+        "top5_top12_gap": 10.1796875,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.026199821094127565
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.020190917910781397,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__161273_92673",
+      "case_id": "2hop__161273_92673",
+      "features": {
+        "top5_avg_similarity": 1.903125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 2.4375,
+        "top5_top12_gap": 6.4609375,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.032282438556740276
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.047531472686004855,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__16632_110014",
+      "case_id": "2hop__16632_110014",
+      "features": {
+        "top5_avg_similarity": 0.584375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.34375,
+        "top5_top12_gap": 4.28515625,
+        "query_entity_coverage": 0.5555555555555556,
+        "content_duplication_rate": 0.017113821588585033
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.07481014175482238,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__166820_52835",
+      "case_id": "2hop__166820_52835",
+      "features": {
+        "top5_avg_similarity": -0.678125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.2421875,
+        "top5_top12_gap": 2.4296875,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.007048054564101602
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.09101184409989577,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__166824_185403",
+      "case_id": "2hop__166824_185403",
+      "features": {
+        "top5_avg_similarity": -0.7328125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 12.28125,
+        "top5_top12_gap": 2.1640625,
+        "query_entity_coverage": 0.7142857142857143,
+        "content_duplication_rate": 0.012329591056708543
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.09205984467651648,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__171254_383727",
+      "case_id": "2hop__171254_383727",
+      "features": {
+        "top5_avg_similarity": -0.7796875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 11.359375,
+        "top5_top12_gap": 4.328125,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.04119865809715446
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.05256854162190722,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__175175_347233",
+      "case_id": "2hop__175175_347233",
+      "features": {
+        "top5_avg_similarity": -3.48203125,
+        "top5_source_doc_count": 4.0,
+        "top1_top5_gap": 15.46875,
+        "top5_top12_gap": 3.828125,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.023095324806592547
+      },
+      "rule_score": 0.08235989483237659,
+      "rule_decision": 0,
+      "expected_delta": 0.05364649646591289,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__176_51164",
+      "case_id": "2hop__176_51164",
+      "features": {
+        "top5_avg_similarity": -2.753125,
+        "top5_source_doc_count": 4.0,
+        "top1_top5_gap": 5.84375,
+        "top5_top12_gap": 3.65625,
+        "query_entity_coverage": 0.5714285714285714,
+        "content_duplication_rate": 0.029519200292190975
+      },
+      "rule_score": 0.055840037958549624,
+      "rule_decision": 0,
+      "expected_delta": 0.10155594861523201,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__21103_16334",
+      "case_id": "2hop__21103_16334",
+      "features": {
+        "top5_avg_similarity": 6.3546875,
+        "top5_source_doc_count": 4.0,
+        "top1_top5_gap": 2.296875,
+        "top5_top12_gap": 6.1015625,
+        "query_entity_coverage": 0.9090909090909091,
+        "content_duplication_rate": 0.03483998797595896
+      },
+      "rule_score": 0.03234680752326556,
+      "rule_decision": 0,
+      "expected_delta": 0.08334417943067737,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__21104_16335",
+      "case_id": "2hop__21104_16335",
+      "features": {
+        "top5_avg_similarity": 5.3015625,
+        "top5_source_doc_count": 4.0,
+        "top1_top5_gap": 3.2109375,
+        "top5_top12_gap": 4.3984375,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.0364129407602057
+      },
+      "rule_score": 0.03234680752326556,
+      "rule_decision": 0,
+      "expected_delta": 0.12488924514862876,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__22930_23241",
+      "case_id": "2hop__22930_23241",
+      "features": {
+        "top5_avg_similarity": -0.3203125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.8125,
+        "top5_top12_gap": 2.15234375,
+        "query_entity_coverage": 0.8333333333333334,
+        "content_duplication_rate": 0.02138783619950444
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08780822728948959,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__231805_514393",
+      "case_id": "2hop__231805_514393",
+      "features": {
+        "top5_avg_similarity": -2.90234375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 15.09765625,
+        "top5_top12_gap": 2.25390625,
+        "query_entity_coverage": 0.8,
+        "content_duplication_rate": 0.007691337258200168
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.07415641512075874,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__243084_523417",
+      "case_id": "2hop__243084_523417",
+      "features": {
+        "top5_avg_similarity": -2.728125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 16.921875,
+        "top5_top12_gap": 2.6640625,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.018362819502080432
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.06607744402095106,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__26642_66233",
+      "case_id": "2hop__26642_66233",
+      "features": {
+        "top5_avg_similarity": -0.9640625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 4.65625,
+        "top5_top12_gap": 1.0,
+        "query_entity_coverage": 0.7272727272727273,
+        "content_duplication_rate": 0.04702429044398481
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.10790019468417217,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__269076_449113",
+      "case_id": "2hop__269076_449113",
+      "features": {
+        "top5_avg_similarity": -3.646875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 6.5078125,
+        "top5_top12_gap": 0.80859375,
+        "query_entity_coverage": 0.5,
+        "content_duplication_rate": 0.010313266687680707
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.12258196405274362,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__274110_413723",
+      "case_id": "2hop__274110_413723",
+      "features": {
+        "top5_avg_similarity": -7.01640625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 6.6640625,
+        "top5_top12_gap": 1.9140625,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.0035127393336348563
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.0773334798339772,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__284789_52835",
+      "case_id": "2hop__284789_52835",
+      "features": {
+        "top5_avg_similarity": 0.553125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 12.3046875,
+        "top5_top12_gap": 3.515625,
+        "query_entity_coverage": 0.8571428571428571,
+        "content_duplication_rate": 0.007935092035695113
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.07100129828195645,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__29368_29376",
+      "case_id": "2hop__29368_29376",
+      "features": {
+        "top5_avg_similarity": 3.80625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 5.5859375,
+        "top5_top12_gap": 5.8515625,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.021739846737344005
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.06399219893226225,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__299142_347613",
+      "case_id": "2hop__299142_347613",
+      "features": {
+        "top5_avg_similarity": -4.33046875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 16.2109375,
+        "top5_top12_gap": 2.4140625,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.005863068340382904
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.05631478085255924,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__30741_85990",
+      "case_id": "2hop__30741_85990",
+      "features": {
+        "top5_avg_similarity": 2.90625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 1.953125,
+        "top5_top12_gap": 6.640625,
+        "query_entity_coverage": 0.375,
+        "content_duplication_rate": 0.015252786132584748
+      },
+      "rule_score": 0.010465095287502904,
+      "rule_decision": 0,
+      "expected_delta": 0.06355516140494458,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__31124_31093",
+      "case_id": "2hop__31124_31093",
+      "features": {
+        "top5_avg_similarity": 2.9875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 2.7578125,
+        "top5_top12_gap": 7.46875,
+        "query_entity_coverage": 0.5,
+        "content_duplication_rate": 0.0066061633153880195
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.05270290452132272,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__31124_31122",
+      "case_id": "2hop__31124_31122",
+      "features": {
+        "top5_avg_similarity": 1.4875,
+        "top5_source_doc_count": 3.0,
+        "top1_top5_gap": 7.5546875,
+        "top5_top12_gap": 3.0,
+        "query_entity_coverage": 0.6,
+        "content_duplication_rate": 0.03713040113114017
+      },
+      "rule_score": 0.08003526751590305,
+      "rule_decision": 0,
+      "expected_delta": 0.1457877135420028,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__31585_61048",
+      "case_id": "2hop__31585_61048",
+      "features": {
+        "top5_avg_similarity": 4.6828125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 2.6484375,
+        "top5_top12_gap": 6.4609375,
+        "query_entity_coverage": 0.7692307692307693,
+        "content_duplication_rate": 0.012215585429492987
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.0614252823214874,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__32254_84601",
+      "case_id": "2hop__32254_84601",
+      "features": {
+        "top5_avg_similarity": 2.384375,
+        "top5_source_doc_count": 3.0,
+        "top1_top5_gap": 4.9921875,
+        "top5_top12_gap": 4.15625,
+        "query_entity_coverage": 0.5714285714285714,
+        "content_duplication_rate": 0.047460832848854946
+      },
+      "rule_score": 0.03234680752326556,
+      "rule_decision": 0,
+      "expected_delta": 0.1324459027347143,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__335418_279684",
+      "case_id": "2hop__335418_279684",
+      "features": {
+        "top5_avg_similarity": 0.7953125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 11.8671875,
+        "top5_top12_gap": 5.34375,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.007019990491238135
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.05452602813616834,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__337223_56873",
+      "case_id": "2hop__337223_56873",
+      "features": {
+        "top5_avg_similarity": -2.83125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 3.0234375,
+        "top5_top12_gap": 2.26171875,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.042744968150343544
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.0841281716604348,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__37353_23241",
+      "case_id": "2hop__37353_23241",
+      "features": {
+        "top5_avg_similarity": -2.80625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.4140625,
+        "top5_top12_gap": 3.0625,
+        "query_entity_coverage": 0.9166666666666666,
+        "content_duplication_rate": 0.014835942411635302
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.06211213026626955,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__3739_13529",
+      "case_id": "2hop__3739_13529",
+      "features": {
+        "top5_avg_similarity": -1.21875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 7.875,
+        "top5_top12_gap": 1.890625,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.01950375776325278
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.10073435672504713,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__385392_756039",
+      "case_id": "2hop__385392_756039",
+      "features": {
+        "top5_avg_similarity": -0.846875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 11.796875,
+        "top5_top12_gap": 1.1953125,
+        "query_entity_coverage": 0.375,
+        "content_duplication_rate": 0.09962268614139456
+      },
+      "rule_score": 0.09770154730174851,
+      "rule_decision": 1,
+      "expected_delta": 0.09050070332350015,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__391857_162018",
+      "case_id": "2hop__391857_162018",
+      "features": {
+        "top5_avg_similarity": 0.853125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.3515625,
+        "top5_top12_gap": 8.4296875,
+        "query_entity_coverage": 0.8,
+        "content_duplication_rate": 0.003327400361684342
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.02826283926562259,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__394720_120259",
+      "case_id": "2hop__394720_120259",
+      "features": {
+        "top5_avg_similarity": -3.69609375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.05078125,
+        "top5_top12_gap": 0.92578125,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.09910228516600145
+      },
+      "rule_score": 0.10405830849017031,
+      "rule_decision": 1,
+      "expected_delta": 0.05967581223953934,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__398344_439882",
+      "case_id": "2hop__398344_439882",
+      "features": {
+        "top5_avg_similarity": -0.3984375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.921875,
+        "top5_top12_gap": 3.77734375,
+        "query_entity_coverage": 0.7142857142857143,
+        "content_duplication_rate": 0.022278239966900603
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.06900220549698277,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__398344_54166",
+      "case_id": "2hop__398344_54166",
+      "features": {
+        "top5_avg_similarity": -0.3046875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 8.6640625,
+        "top5_top12_gap": 4.9765625,
+        "query_entity_coverage": 0.7,
+        "content_duplication_rate": 0.01805627388207211
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.05720836681397423,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__42027_42004",
+      "case_id": "2hop__42027_42004",
+      "features": {
+        "top5_avg_similarity": -0.18125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 13.59375,
+        "top5_top12_gap": 1.66796875,
+        "query_entity_coverage": 0.7777777777777778,
+        "content_duplication_rate": 0.017715420315657763
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.09504791052605119,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__435184_67370",
+      "case_id": "2hop__435184_67370",
+      "features": {
+        "top5_avg_similarity": -2.91875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 3.21875,
+        "top5_top12_gap": 3.78125,
+        "query_entity_coverage": 0.5555555555555556,
+        "content_duplication_rate": 0.08952735276085443
+      },
+      "rule_score": 0.029849991623705857,
+      "rule_decision": 0,
+      "expected_delta": 0.05090174092625227,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__44590_510545",
+      "case_id": "2hop__44590_510545",
+      "features": {
+        "top5_avg_similarity": -1.2171875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 8.28125,
+        "top5_top12_gap": 2.1640625,
+        "query_entity_coverage": 0.3333333333333333,
+        "content_duplication_rate": 0.04391258454410916
+      },
+      "rule_score": 0.10816664258925142,
+      "rule_decision": 1,
+      "expected_delta": 0.10027021531085765,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__44652_165532",
+      "case_id": "2hop__44652_165532",
+      "features": {
+        "top5_avg_similarity": -4.4296875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.953125,
+        "top5_top12_gap": 3.15625,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.009090129296509765
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.05303375559734832,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__450608_373421",
+      "case_id": "2hop__450608_373421",
+      "features": {
+        "top5_avg_similarity": -2.0453125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 16.7421875,
+        "top5_top12_gap": 0.8515625,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.1362004023134645
+      },
+      "rule_score": 0.10405830849017031,
+      "rule_decision": 1,
+      "expected_delta": 0.04807891504415091,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__463884_807572",
+      "case_id": "2hop__463884_807572",
+      "features": {
+        "top5_avg_similarity": -5.68125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 20.5,
+        "top5_top12_gap": 0.515625,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.022716539344937052
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.06428611188999007,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__46550_85990",
+      "case_id": "2hop__46550_85990",
+      "features": {
+        "top5_avg_similarity": 2.44375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 4.875,
+        "top5_top12_gap": 3.6875,
+        "query_entity_coverage": 0.7142857142857143,
+        "content_duplication_rate": 0.03315533108236521
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.08454235366178839,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__475070_532404",
+      "case_id": "2hop__475070_532404",
+      "features": {
+        "top5_avg_similarity": -1.5109375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 13.234375,
+        "top5_top12_gap": 3.921875,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.005326278659611993
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.06268418876924095,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__485221_544917",
+      "case_id": "2hop__485221_544917",
+      "features": {
+        "top5_avg_similarity": -1.5625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 13.234375,
+        "top5_top12_gap": 3.859375,
+        "query_entity_coverage": 0.625,
+        "content_duplication_rate": 0.01563014281230878
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.06555565155895732,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__495316_660579",
+      "case_id": "2hop__495316_660579",
+      "features": {
+        "top5_avg_similarity": -1.57890625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 16.7578125,
+        "top5_top12_gap": 3.4375,
+        "query_entity_coverage": 0.8571428571428571,
+        "content_duplication_rate": 0.03815788356975917
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.05110853205144801,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__496792_392646",
+      "case_id": "2hop__496792_392646",
+      "features": {
+        "top5_avg_similarity": -3.353125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 3.9609375,
+        "top5_top12_gap": 1.9375,
+        "query_entity_coverage": 0.5,
+        "content_duplication_rate": 0.016466718780556666
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.10346727141262735,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__505860_650613",
+      "case_id": "2hop__505860_650613",
+      "features": {
+        "top5_avg_similarity": 0.159375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 8.234375,
+        "top5_top12_gap": 3.78125,
+        "query_entity_coverage": 0.5,
+        "content_duplication_rate": 0.013849883453308193
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.08535018096950267,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__516918_126537",
+      "case_id": "2hop__516918_126537",
+      "features": {
+        "top5_avg_similarity": -2.48515625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.09765625,
+        "top5_top12_gap": 3.65234375,
+        "query_entity_coverage": 0.4,
+        "content_duplication_rate": 0.004588305887096431
+      },
+      "rule_score": 0.06047818259661393,
+      "rule_decision": 0,
+      "expected_delta": 0.08094667102102249,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__517145_367341",
+      "case_id": "2hop__517145_367341",
+      "features": {
+        "top5_avg_similarity": -0.4734375,
+        "top5_source_doc_count": 3.0,
+        "top1_top5_gap": 6.2109375,
+        "top5_top12_gap": 4.30859375,
+        "query_entity_coverage": 0.8,
+        "content_duplication_rate": 0.03485437246415262
+      },
+      "rule_score": 0.055840037958549624,
+      "rule_decision": 0,
+      "expected_delta": 0.09414371742565046,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__538735_3296",
+      "case_id": "2hop__538735_3296",
+      "features": {
+        "top5_avg_similarity": -2.74375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 8.0234375,
+        "top5_top12_gap": 2.72265625,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.007478872179868858
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.0842227338471202,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__545711_52835",
+      "case_id": "2hop__545711_52835",
+      "features": {
+        "top5_avg_similarity": 0.896875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 11.375,
+        "top5_top12_gap": 2.9609375,
+        "query_entity_coverage": 0.8571428571428571,
+        "content_duplication_rate": 0.007391722678579846
+      },
+      "rule_score": 0.09103017334238915,
+      "rule_decision": 1,
+      "expected_delta": 0.08185831993018071,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__549146_223121",
+      "case_id": "2hop__549146_223121",
+      "features": {
+        "top5_avg_similarity": -1.371875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.6015625,
+        "top5_top12_gap": 0.9140625,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.009535958656597936
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.11424006134145306,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__559273_152023",
+      "case_id": "2hop__559273_152023",
+      "features": {
+        "top5_avg_similarity": 0.81875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.0859375,
+        "top5_top12_gap": 1.4921875,
+        "query_entity_coverage": 0.6,
+        "content_duplication_rate": 0.010286264751896618
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.12483449053495546,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__563476_61845",
+      "case_id": "2hop__563476_61845",
+      "features": {
+        "top5_avg_similarity": -2.959375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 1.6015625,
+        "top5_top12_gap": 2.109375,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.04788370886682631
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.08219253236522407,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__569582_304416",
+      "case_id": "2hop__569582_304416",
+      "features": {
+        "top5_avg_similarity": 1.7859375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.5234375,
+        "top5_top12_gap": 1.1484375,
+        "query_entity_coverage": 0.7142857142857143,
+        "content_duplication_rate": 0.01816377588834889
+      },
+      "rule_score": 0.09103017334238915,
+      "rule_decision": 1,
+      "expected_delta": 0.12558454270424801,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__575188_342798",
+      "case_id": "2hop__575188_342798",
+      "features": {
+        "top5_avg_similarity": 0.6046875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 9.96875,
+        "top5_top12_gap": 2.765625,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.034416628417772585
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08190179454367705,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__581084_828685",
+      "case_id": "2hop__581084_828685",
+      "features": {
+        "top5_avg_similarity": 0.31875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 13.0,
+        "top5_top12_gap": 3.5625,
+        "query_entity_coverage": 0.875,
+        "content_duplication_rate": 0.005705752580752581
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.06834472682535367,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__593688_292889",
+      "case_id": "2hop__593688_292889",
+      "features": {
+        "top5_avg_similarity": -0.4640625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 17.390625,
+        "top5_top12_gap": 1.84375,
+        "query_entity_coverage": 0.8571428571428571,
+        "content_duplication_rate": 0.01537236062894927
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08098717619744666,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__611178_131968",
+      "case_id": "2hop__611178_131968",
+      "features": {
+        "top5_avg_similarity": -0.1515625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.84375,
+        "top5_top12_gap": 3.0078125,
+        "query_entity_coverage": 0.8333333333333334,
+        "content_duplication_rate": 0.011555468149130619
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.07741610285770682,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__612719_6455",
+      "case_id": "2hop__612719_6455",
+      "features": {
+        "top5_avg_similarity": 4.3,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 6.1171875,
+        "top5_top12_gap": 5.546875,
+        "query_entity_coverage": 0.5,
+        "content_duplication_rate": 0.02155782515960543
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.07575701044005881,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__62311_62279",
+      "case_id": "2hop__62311_62279",
+      "features": {
+        "top5_avg_similarity": -2.9078125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 1.6171875,
+        "top5_top12_gap": 4.46875,
+        "query_entity_coverage": 0.5555555555555556,
+        "content_duplication_rate": 0.01039351503766032
+      },
+      "rule_score": 0.04031508691120876,
+      "rule_decision": 0,
+      "expected_delta": 0.0678514808382806,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__623931_656446",
+      "case_id": "2hop__623931_656446",
+      "features": {
+        "top5_avg_similarity": -4.028125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 11.0234375,
+        "top5_top12_gap": 1.28125,
+        "query_entity_coverage": 0.8333333333333334,
+        "content_duplication_rate": 0.01071582878519288
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08703738513669537,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__632161_643449",
+      "case_id": "2hop__632161_643449",
+      "features": {
+        "top5_avg_similarity": -1.0875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 12.53125,
+        "top5_top12_gap": 2.66796875,
+        "query_entity_coverage": 0.7777777777777778,
+        "content_duplication_rate": 0.01762663300418231
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.07703699167562206,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__68162_482364",
+      "case_id": "2hop__68162_482364",
+      "features": {
+        "top5_avg_similarity": -0.7734375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 7.703125,
+        "top5_top12_gap": 2.125,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.017182308074976213
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.10003781975975157,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__682872_516436",
+      "case_id": "2hop__682872_516436",
+      "features": {
+        "top5_avg_similarity": -1.5171875,
+        "top5_source_doc_count": 4.0,
+        "top1_top5_gap": 9.921875,
+        "top5_top12_gap": 2.296875,
+        "query_entity_coverage": 0.8,
+        "content_duplication_rate": 0.030071817976049717
+      },
+      "rule_score": 0.1300483548250141,
+      "rule_decision": 1,
+      "expected_delta": 0.10397279948715624,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__683203_72813",
+      "case_id": "2hop__683203_72813",
+      "features": {
+        "top5_avg_similarity": 2.0578125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 7.8046875,
+        "top5_top12_gap": 5.453125,
+        "query_entity_coverage": 0.6,
+        "content_duplication_rate": 0.11133193395474951
+      },
+      "rule_score": 0.0063567611884217945,
+      "rule_decision": 0,
+      "expected_delta": 0.039118233823791516,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__690412_526810",
+      "case_id": "2hop__690412_526810",
+      "features": {
+        "top5_avg_similarity": 0.021875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 15.046875,
+        "top5_top12_gap": 2.35546875,
+        "query_entity_coverage": 0.875,
+        "content_duplication_rate": 0.007540658038077086
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.0806170875009468,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__693157_131890",
+      "case_id": "2hop__693157_131890",
+      "features": {
+        "top5_avg_similarity": -0.5375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 8.2734375,
+        "top5_top12_gap": 2.03125,
+        "query_entity_coverage": 0.8,
+        "content_duplication_rate": 0.0377970967940017
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08686188837524746,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__693444_220151",
+      "case_id": "2hop__693444_220151",
+      "features": {
+        "top5_avg_similarity": -0.1421875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 7.234375,
+        "top5_top12_gap": 2.3984375,
+        "query_entity_coverage": 0.8,
+        "content_duplication_rate": 0.008723244348244348
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.09513595170073183,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__697729_576069",
+      "case_id": "2hop__697729_576069",
+      "features": {
+        "top5_avg_similarity": -2.703125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 6.296875,
+        "top5_top12_gap": 2.8984375,
+        "query_entity_coverage": 0.6,
+        "content_duplication_rate": 0.021816097809475292
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.08152999569896635,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__75169_92673",
+      "case_id": "2hop__75169_92673",
+      "features": {
+        "top5_avg_similarity": 2.1484375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 7.09375,
+        "top5_top12_gap": 5.32421875,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.015187832380460956
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.0652291261704249,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__752214_639679",
+      "case_id": "2hop__752214_639679",
+      "features": {
+        "top5_avg_similarity": -0.38125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.6484375,
+        "top5_top12_gap": 2.546875,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.006436773201432346
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.07608899365433042,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__770487_494646",
+      "case_id": "2hop__770487_494646",
+      "features": {
+        "top5_avg_similarity": -1.7265625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 13.0625,
+        "top5_top12_gap": 2.671875,
+        "query_entity_coverage": 0.375,
+        "content_duplication_rate": 0.06644911244592035
+      },
+      "rule_score": 0.10816664258925142,
+      "rule_decision": 1,
+      "expected_delta": 0.07463484204697676,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__789565_416401",
+      "case_id": "2hop__789565_416401",
+      "features": {
+        "top5_avg_similarity": 5.4359375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 7.3828125,
+        "top5_top12_gap": 5.09375,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.051759480799428055
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.06573266626198562,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__79875_72187",
+      "case_id": "2hop__79875_72187",
+      "features": {
+        "top5_avg_similarity": 2.85,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 7.0,
+        "top5_top12_gap": 4.796875,
+        "query_entity_coverage": 0.25,
+        "content_duplication_rate": 0.006539150005380915
+      },
+      "rule_score": 0.010465095287502904,
+      "rule_decision": 0,
+      "expected_delta": 0.09451224844198063,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__802991_443552",
+      "case_id": "2hop__802991_443552",
+      "features": {
+        "top5_avg_similarity": -1.8234375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 12.65625,
+        "top5_top12_gap": 3.671875,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.04897433686682115
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.04440294410670849,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__805610_392181",
+      "case_id": "2hop__805610_392181",
+      "features": {
+        "top5_avg_similarity": -0.58125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 11.484375,
+        "top5_top12_gap": 3.5546875,
+        "query_entity_coverage": 0.8571428571428571,
+        "content_duplication_rate": 0.04992842067382851
+      },
+      "rule_score": 0.06683494378503572,
+      "rule_decision": 0,
+      "expected_delta": 0.05552163931256716,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__81682_707195",
+      "case_id": "2hop__81682_707195",
+      "features": {
+        "top5_avg_similarity": -3.83046875,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.35546875,
+        "top5_top12_gap": 1.87890625,
+        "query_entity_coverage": 0.8571428571428571,
+        "content_duplication_rate": 0.00718607909969466
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.07963754140467669,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__820739_250752",
+      "case_id": "2hop__820739_250752",
+      "features": {
+        "top5_avg_similarity": 0.8015625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 3.3515625,
+        "top5_top12_gap": 2.171875,
+        "query_entity_coverage": 0.75,
+        "content_duplication_rate": 0.010005562830749243
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.11214799440813147,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__821197_368148",
+      "case_id": "2hop__821197_368148",
+      "features": {
+        "top5_avg_similarity": -4.290625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 18.9375,
+        "top5_top12_gap": 2.203125,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.01340227431603608
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.05366520168897493,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__825727_584042",
+      "case_id": "2hop__825727_584042",
+      "features": {
+        "top5_avg_similarity": -0.95625,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 14.84375,
+        "top5_top12_gap": 1.609375,
+        "query_entity_coverage": 0.7142857142857143,
+        "content_duplication_rate": 0.03048934279193487
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.08940909561694838,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__83938_5666",
+      "case_id": "2hop__83938_5666",
+      "features": {
+        "top5_avg_similarity": -3.5953125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 5.8984375,
+        "top5_top12_gap": 2.2578125,
+        "query_entity_coverage": 0.8333333333333334,
+        "content_duplication_rate": 0.01237648772827982
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.08059343453650385,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__865828_377862",
+      "case_id": "2hop__865828_377862",
+      "features": {
+        "top5_avg_similarity": -0.1578125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 13.1796875,
+        "top5_top12_gap": 2.1953125,
+        "query_entity_coverage": 0.4,
+        "content_duplication_rate": 0.2976632039268974
+      },
+      "rule_score": 0.09770154730174851,
+      "rule_decision": 1,
+      "expected_delta": 0.022921434998489046,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__89403_602275",
+      "case_id": "2hop__89403_602275",
+      "features": {
+        "top5_avg_similarity": 0.075,
+        "top5_source_doc_count": 4.0,
+        "top1_top5_gap": 7.5390625,
+        "top5_top12_gap": 6.453125,
+        "query_entity_coverage": 0.6666666666666666,
+        "content_duplication_rate": 0.03612780711654367
+      },
+      "rule_score": 0.055840037958549624,
+      "rule_decision": 0,
+      "expected_delta": 0.061234560781900454,
+      "logistic_decision": 0
+    },
+    {
+      "query_id": "2hop__9223_9237",
+      "case_id": "2hop__9223_9237",
+      "features": {
+        "top5_avg_similarity": -0.28125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 3.078125,
+        "top5_top12_gap": 2.90625,
+        "query_entity_coverage": 1.0,
+        "content_duplication_rate": 0.013849450677316303
+      },
+      "rule_score": 0.08800354690384625,
+      "rule_decision": 1,
+      "expected_delta": 0.0797657195942745,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "2hop__94507_654855",
+      "case_id": "2hop__94507_654855",
+      "features": {
+        "top5_avg_similarity": -0.0484375,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 10.109375,
+        "top5_top12_gap": 1.0625,
+        "query_entity_coverage": 0.8571428571428571,
+        "content_duplication_rate": 0.026444424137910327
+      },
+      "rule_score": 0.11452340377767321,
+      "rule_decision": 1,
+      "expected_delta": 0.10357404026048225,
+      "logistic_decision": 1
+    },
+    {
+      "query_id": "3hop2__31398_2130_2232",
+      "case_id": "3hop2__31398_2130_2232",
+      "features": {
+        "top5_avg_similarity": 1.9703125,
+        "top5_source_doc_count": 5.0,
+        "top1_top5_gap": 6.7578125,
+        "top5_top12_gap": 5.078125,
+        "query_entity_coverage": 0.6470588235294118,
+        "content_duplication_rate": 0.03712749822762727
+      },
+      "rule_score": 0.0168218564759247,
+      "rule_decision": 0,
+      "expected_delta": 0.06211672591292948,
+      "logistic_decision": 0
+    }
+  ]
+}

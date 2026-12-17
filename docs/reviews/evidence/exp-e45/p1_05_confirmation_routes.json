@@ -1,0 +1,832 @@
+{
+  "schema": "p1-05-frozen-route-decisions-v1",
+  "scope": "confirmation-100-20261218",
+  "candidate_sha256": "e354bdf5484689b82bc33c1cf15eb843a7a902e935f01cbc81608b410c16e76a",
+  "source_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+  "feature_order": [
+    "top5_avg_similarity",
+    "top5_source_doc_count",
+    "top1_top5_gap",
+    "top5_top12_gap",
+    "query_entity_coverage",
+    "content_duplication_rate"
+  ],
+  "ranking_artifact_sha256": "2512eeee9e523286ec179355219ff7947be75cbe46c0b7fc778e9ca56764ac8f",
+  "router_policy_sha256": "af3ec55322e3a1aeda2e7cd7be515cc357971ea6ea7c2982c0d64329e38d79ee",
+  "policy": {
+    "operating_max_trigger_rate": 0.5,
+    "lambda_selection_cost_basis": "fixed ex-ante median observed R3 selector cost; actual per-query observed costs are used only for the ex-post Pareto curve",
+    "rule_threshold": 0.08518172086811142,
+    "rule_cost_penalty": 0.0,
+    "rule_default_cost": 0.002625,
+    "logistic_lambda_cost": 28.39134774019987,
+    "logistic_default_cost": 0.002625,
+    "logistic_decision_threshold": 0.07452728781802466
+  },
+  "arms": {
+    "R4.1": [
+      {
+        "query_id": "2hop__115515_779396",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__130984_55721",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__131455_11960",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__131951_643670",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__132854_417697",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__13353_17738",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__141365_417697",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__141456_6455",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__142621_225454",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__143650_152023",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__144303_483189",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__146919_29244",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__156658_155922",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__157339_156796",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__158247_71142",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__160151_23241",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__161273_92673",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__16632_110014",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__166820_52835",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__166824_185403",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__171254_383727",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__175175_347233",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__176_51164",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__21103_16334",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__21104_16335",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__22930_23241",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__231805_514393",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__243084_523417",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__26642_66233",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__269076_449113",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__274110_413723",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__284789_52835",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__29368_29376",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__299142_347613",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__30741_85990",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__31124_31093",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__31124_31122",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__31585_61048",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__32254_84601",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__335418_279684",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__337223_56873",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__37353_23241",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__3739_13529",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__385392_756039",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__391857_162018",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__394720_120259",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__398344_439882",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__398344_54166",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__42027_42004",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__435184_67370",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__44590_510545",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__44652_165532",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__450608_373421",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__463884_807572",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__46550_85990",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__475070_532404",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__485221_544917",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__495316_660579",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__496792_392646",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__505860_650613",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__516918_126537",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__517145_367341",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__538735_3296",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__545711_52835",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__549146_223121",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__559273_152023",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__563476_61845",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__569582_304416",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__575188_342798",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__581084_828685",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__593688_292889",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__611178_131968",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__612719_6455",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__62311_62279",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__623931_656446",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__632161_643449",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__68162_482364",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__682872_516436",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__683203_72813",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__690412_526810",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__693157_131890",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__693444_220151",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__697729_576069",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__75169_92673",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__752214_639679",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__770487_494646",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__789565_416401",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__79875_72187",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__802991_443552",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__805610_392181",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__81682_707195",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__820739_250752",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__821197_368148",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__825727_584042",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__83938_5666",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__865828_377862",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__89403_602275",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__9223_9237",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__94507_654855",
+        "decision": 1
+      },
+      {
+        "query_id": "3hop2__31398_2130_2232",
+        "decision": 0
+      }
+    ],
+    "R4.2": [
+      {
+        "query_id": "2hop__115515_779396",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__130984_55721",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__131455_11960",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__131951_643670",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__132854_417697",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__13353_17738",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__141365_417697",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__141456_6455",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__142621_225454",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__143650_152023",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__144303_483189",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__146919_29244",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__156658_155922",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__157339_156796",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__158247_71142",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__160151_23241",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__161273_92673",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__16632_110014",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__166820_52835",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__166824_185403",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__171254_383727",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__175175_347233",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__176_51164",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__21103_16334",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__21104_16335",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__22930_23241",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__231805_514393",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__243084_523417",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__26642_66233",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__269076_449113",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__274110_413723",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__284789_52835",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__29368_29376",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__299142_347613",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__30741_85990",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__31124_31093",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__31124_31122",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__31585_61048",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__32254_84601",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__335418_279684",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__337223_56873",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__37353_23241",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__3739_13529",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__385392_756039",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__391857_162018",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__394720_120259",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__398344_439882",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__398344_54166",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__42027_42004",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__435184_67370",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__44590_510545",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__44652_165532",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__450608_373421",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__463884_807572",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__46550_85990",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__475070_532404",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__485221_544917",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__495316_660579",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__496792_392646",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__505860_650613",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__516918_126537",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__517145_367341",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__538735_3296",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__545711_52835",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__549146_223121",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__559273_152023",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__563476_61845",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__569582_304416",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__575188_342798",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__581084_828685",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__593688_292889",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__611178_131968",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__612719_6455",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__62311_62279",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__623931_656446",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__632161_643449",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__68162_482364",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__682872_516436",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__683203_72813",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__690412_526810",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__693157_131890",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__693444_220151",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__697729_576069",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__75169_92673",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__752214_639679",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__770487_494646",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__789565_416401",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__79875_72187",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__802991_443552",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__805610_392181",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__81682_707195",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__820739_250752",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__821197_368148",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__825727_584042",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__83938_5666",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__865828_377862",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__89403_602275",
+        "decision": 0
+      },
+      {
+        "query_id": "2hop__9223_9237",
+        "decision": 1
+      },
+      {
+        "query_id": "2hop__94507_654855",
+        "decision": 1
+      },
+      {
+        "query_id": "3hop2__31398_2130_2232",
+        "decision": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "status": "CONFIRMATION_RERANK_PROVENANCE_FROZEN",
+  "protocol": "exp-e45-confirmation-rerank-provenance-v1",
+  "created_at_utc": "2026-12-17T17:23:27.622483+00:00",
+  "scope_artifact": "docs/reviews/evidence/exp-e45/p1_05_confirmation_scope.json",
+  "scope_sha256": "806d9514675edcaab920d31256b1b573c89a2b43b79832c82128249c8bde9d2b",
+  "scope_protocol": "exp-e45-confirmation-isolation-v1",
+  "source_file": "musique_ans_v1.0_dev.jsonl",
+  "source_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+  "candidate_sha256": "e354bdf5484689b82bc33c1cf15eb843a7a902e935f01cbc81608b410c16e76a",
+  "candidate_sha256_basis": "canonical UTF-8 JSON of the candidates array with sorted object keys and compact separators",
+  "raw_rankings_local_path": ".scratch/e45-confirmation-rankings-20261218/p1_05_confirmation_rankings.json",
+  "raw_rankings_file_sha256": "2512eeee9e523286ec179355219ff7947be75cbe46c0b7fc778e9ca56764ac8f",
+  "r0_selection": "bge_dense_only",
+  "r1_selection": "qwen3_rerank",
+  "methods": {
+    "r0": {
+      "model": "BAAI/bge-m3",
+      "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "snapshot_modules_sha256": "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf",
+      "score_semantics": "normalized BGE-M3 dense dot product",
+      "top_k_chunks": 20,
+      "chunk_chars": 900,
+      "chunk_overlap_chars": 150,
+      "batch_size": 8,
+      "heading_prefix": false
+    },
+    "r1": {
+      "model": "Qwen/Qwen3-Reranker-0.6B",
+      "revision": "52857768aa4d06ae51b9fae1572a90ef18082be5",
+      "weights_sha256": "27cd75a405b9c1b46b59abfd88aaa209e6fed2a1972cde9b70e7659537c5e65b",
+      "score_semantics": "yes-minus-no final-token raw logit difference",
+      "instruction": "Given a web search query, retrieve relevant passages that answer the query",
+      "max_length": 8192,
+      "batch_size": 4,
+      "dtype": "float16",
+      "logits_to_keep": 1
+    }
+  },
+  "runtime": {
+    "device": "cuda",
+    "bge_embedding_and_ranking_seconds": 16.419,
+    "qwen3_reranking_seconds": 48.526,
+    "total_local_inference_seconds": 83.872,
+    "paid_api_calls": 0
+  },
+  "counts": {
+    "candidate_count": 100,
+    "ranking_depth_per_arm": 20,
+    "dense_score_entries": 2000,
+    "reranked_score_entries": 2000,
+    "selected_support_group_count": 88,
+    "selected_by_hop": {
+      "2": 99,
+      "3": 1
+    },
+    "available_eligible_by_hop": {
+      "2": 377,
+      "3": 3
+    }
+  }
+}
