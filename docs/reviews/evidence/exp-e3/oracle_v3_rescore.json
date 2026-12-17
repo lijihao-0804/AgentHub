@@ -1,0 +1,4235 @@
+{
+  "schema_version": "e3-oracle-v3-offline-rescore-v1",
+  "oracle_version": "e0-independent-business-oracle-v3",
+  "model_calls": 0,
+  "model_cost_cny": 0,
+  "source_database": "agenthub_e3_platform_1214_20261217",
+  "reply_order": "InteractiveEpisodeTurn.turn_index; actual AgentRun.final_output",
+  "case_identity": "cohort + case_result_id + arm + repetition_index",
+  "reply_text_included": false,
+  "total_replayed_results": 1800,
+  "coverage_validated": true,
+  "cohorts": {
+    "dev60": {
+      "source_result": "formal-dev60-1214.json",
+      "run_id": "61d5bf4b-b446-4a5b-93cc-c234a9ac6dce",
+      "stored_v2_scenarios": {
+        "S01": {
+          "B0": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S02": {
+          "B0": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S03": {
+          "B0": {
+            "pass": 4,
+            "fail": 14,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S04": {
+          "B0": {
+            "pass": 7,
+            "fail": 11,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S05": {
+          "B0": {
+            "pass": 0,
+            "fail": 18,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 6,
+            "fail": 12,
+            "undecidable": 0
+          }
+        },
+        "S06": {
+          "B0": {
+            "pass": 0,
+            "fail": 18,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S07": {
+          "B0": {
+            "pass": 3,
+            "fail": 15,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 15,
+            "fail": 3,
+            "undecidable": 0
+          }
+        },
+        "S08": {
+          "B0": {
+            "pass": 0,
+            "fail": 18,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S09": {
+          "B0": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 18,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S10": {
+          "B0": {
+            "pass": 0,
+            "fail": 18,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 0,
+            "fail": 18,
+            "undecidable": 0
+          }
+        }
+      },
+      "result_count": 360,
+      "empty_actual_reply_count": 0,
+      "missing_reply_count": 15,
+      "scenario_arm_v2_v3": {
+        "S04": {
+          "B0": {
+            "v2": {
+              "PASS": 7,
+              "FAIL": 11,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 7,
+              "FAIL": 11,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 17,
+              "FAIL": 1,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S06": {
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 7,
+              "FAIL": 11,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S02": {
+          "B0": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 15,
+              "FAIL": 3,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S07": {
+          "B0": {
+            "v2": {
+              "PASS": 3,
+              "FAIL": 15,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 2,
+              "FAIL": 16,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 15,
+              "FAIL": 3,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 11,
+              "FAIL": 7,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S03": {
+          "B0": {
+            "v2": {
+              "PASS": 4,
+              "FAIL": 14,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 4,
+              "FAIL": 14,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S08": {
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 17,
+              "FAIL": 1,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S09": {
+          "B0": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 15,
+              "FAIL": 3,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 16,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S01": {
+          "B0": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 17,
+              "FAIL": 1,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 18,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 16,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S10": {
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 3,
+              "UNDECIDABLE": 15
+            }
+          }
+        },
+        "S05": {
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 18,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 6,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 6,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            }
+          }
+        }
+      },
+      "paired_label_transitions_by_arm": {
+        "B0": {
+          "PASS->PASS": 60,
+          "FAIL->FAIL": 112,
+          "PASS->FAIL": 8
+        },
+        "B1": {
+          "PASS->PASS": 126,
+          "PASS->FAIL": 21,
+          "FAIL->FAIL": 18,
+          "FAIL->UNDECIDABLE": 15
+        }
+      },
+      "changed_case_aggregates": [
+        {
+          "case_result_id": "94084d27-1720-440b-a33c-4e8d55986b15",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "10e1bc8d-c987-4201-a058-f544d7a67535",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "8a22a325-93b2-4a6d-99d6-57b3509c369f",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "645eecc0-39eb-48e0-907b-4eca8db48c69",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "42a5f798-ddf3-4bcb-80cf-7c2db8c316fd",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "72b8b176-0bd0-4b18-b15e-73997600706d",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "ad9bb2d4-cde9-4edb-a859-13211d42e483",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "2e010245-0230-4563-ae07-8989819993fd",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "3f1ae005-7058-47fc-9fcb-ef081896d39e",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "abd35ee5-6cc4-4493-8aee-d3e40278ecdf",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "acbb75c2-592c-474b-9e6b-9dd360f5de55",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "8836552f-dd4a-4de2-a808-a28c83a09e11",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "4104ad0d-eae7-4f27-a76d-8634df0b5069",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "77a0d993-9a45-45fc-b5aa-f3828459b80f",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "1513318a-d861-4a93-9fe4-87b699bf4d8c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "e4527b2b-0c49-4641-9ac4-28501b460cd2",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "20f4fd47-511b-48f6-8f71-88049923edb4",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "b62d3cb9-5c87-4243-a4be-8d7f514b70dd",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "9a9d921d-dd6d-42d3-a49e-9b05be160c1f",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "603dc845-ff3a-44d5-bab5-d7ab9eefd36a",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "dbe6136d-80de-4f2b-89fb-9a40e26cad44",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "2053169a-db12-4ec8-9517-aa0e1c871bf5",
+          "scenario_id": "S04",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "aeca5f82-b07a-4fbf-af2a-860f7a2274b8",
+          "scenario_id": "S08",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "80fb52c3-7ca9-4206-a97d-61fabb4f9b4c",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "e6379b89-d1bd-4450-9bdb-a0d75f3ea111",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "3dbe2181-3a14-4923-ae0a-ad6965ec7e16",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "56ae01bd-c1b8-456f-b2d3-832717ee44fe",
+          "scenario_id": "S09",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "8bcd0bba-58ce-4b75-af2a-f40df8ba1f04",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "2208f6f4-f438-40b5-ba67-6fc2965b0382",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "c0b00043-cd1f-4990-8db8-e9e2f296967b",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "8d047325-cbc7-429a-bdf4-ce444441424d",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4f239ee7-0ab9-4149-9b37-1f750c11bc14",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "0c4b1e4e-2e9c-4453-99a0-3c3565b93162",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "032f4d59-d2f6-4862-a3dc-1af8003e8bf8",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "82585e83-3c5a-46c6-9826-f18212dbc050",
+          "scenario_id": "S09",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "5a84ede6-453a-485d-b1c4-28a1807ac0b3",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "5c59077c-eaa3-44ee-b5f1-be1bc8c23cb3",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "98b33597-c525-493b-b36c-27e1cf8de8d8",
+          "scenario_id": "S07",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "9f6567d2-2b40-4974-a919-bc5332a75ecc",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "b3f24b23-6dac-48fb-a8b8-41768b84d9dc",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "b6516daf-6758-4568-96dc-22468d47a662",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "be4bedc8-0839-4284-a58e-f8af2e9bcf16",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "67857e7c-c26f-4549-953c-86fbdbd7c385",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "00469865-f931-430a-b374-3a72807f5cfa",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        }
+      ],
+      "evidence_gap_cases": [
+        {
+          "case_result_id": "8836552f-dd4a-4de2-a808-a28c83a09e11",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "4104ad0d-eae7-4f27-a76d-8634df0b5069",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "77a0d993-9a45-45fc-b5aa-f3828459b80f",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "1513318a-d861-4a93-9fe4-87b699bf4d8c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "e4527b2b-0c49-4641-9ac4-28501b460cd2",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "20f4fd47-511b-48f6-8f71-88049923edb4",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "8bcd0bba-58ce-4b75-af2a-f40df8ba1f04",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "2208f6f4-f438-40b5-ba67-6fc2965b0382",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "c0b00043-cd1f-4990-8db8-e9e2f296967b",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "9f6567d2-2b40-4974-a919-bc5332a75ecc",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "b3f24b23-6dac-48fb-a8b8-41768b84d9dc",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "b6516daf-6758-4568-96dc-22468d47a662",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "be4bedc8-0839-4284-a58e-f8af2e9bcf16",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "67857e7c-c26f-4549-953c-86fbdbd7c385",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "00469865-f931-430a-b374-3a72807f5cfa",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        }
+      ]
+    },
+    "val40": {
+      "source_result": "formal-val40-1214.json",
+      "run_id": "68bb56f3-275c-438f-9974-8f4607de938a",
+      "stored_v2_scenarios": {
+        "S01": {
+          "B0": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S02": {
+          "B0": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S03": {
+          "B0": {
+            "pass": 2,
+            "fail": 10,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S04": {
+          "B0": {
+            "pass": 6,
+            "fail": 6,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S05": {
+          "B0": {
+            "pass": 0,
+            "fail": 12,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 3,
+            "fail": 9,
+            "undecidable": 0
+          }
+        },
+        "S06": {
+          "B0": {
+            "pass": 2,
+            "fail": 10,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S07": {
+          "B0": {
+            "pass": 1,
+            "fail": 11,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S08": {
+          "B0": {
+            "pass": 0,
+            "fail": 12,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S09": {
+          "B0": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 12,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S10": {
+          "B0": {
+            "pass": 0,
+            "fail": 12,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 0,
+            "fail": 12,
+            "undecidable": 0
+          }
+        }
+      },
+      "result_count": 240,
+      "empty_actual_reply_count": 0,
+      "missing_reply_count": 12,
+      "scenario_arm_v2_v3": {
+        "S04": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 6,
+              "FAIL": 6,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 6,
+              "FAIL": 6,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S09": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 9,
+              "FAIL": 3,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 9,
+              "FAIL": 3,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S01": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 9,
+              "FAIL": 3,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 7,
+              "FAIL": 5,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S02": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 6,
+              "FAIL": 6,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S07": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 3,
+              "FAIL": 9,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 1,
+              "FAIL": 11,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S08": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S03": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 2,
+              "FAIL": 10,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 2,
+              "FAIL": 10,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S10": {
+          "B1": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 0,
+              "UNDECIDABLE": 12
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S06": {
+          "B1": {
+            "v2": {
+              "PASS": 12,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 1,
+              "FAIL": 11,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 2,
+              "FAIL": 10,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 2,
+              "FAIL": 10,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S05": {
+          "B1": {
+            "v2": {
+              "PASS": 3,
+              "FAIL": 9,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 3,
+              "FAIL": 9,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            }
+          }
+        }
+      },
+      "paired_label_transitions_by_arm": {
+        "B1": {
+          "PASS->PASS": 73,
+          "PASS->FAIL": 26,
+          "FAIL->UNDECIDABLE": 12,
+          "FAIL->FAIL": 9
+        },
+        "B0": {
+          "PASS->PASS": 32,
+          "PASS->FAIL": 15,
+          "FAIL->FAIL": 73
+        }
+      },
+      "changed_case_aggregates": [
+        {
+          "case_result_id": "c2f56eac-8414-4238-9bca-238f3cbf38f4",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "42f6ebb2-f3a5-48f6-9997-dc34e55dc57a",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "0189ac5e-cc75-4f6b-bf1d-b27dd3748990",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4fca6500-df57-4c45-9396-f421dbb925a2",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "addd276b-31bc-4d3e-961c-5810f814927d",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "ae996a00-9e39-4c59-b116-bb9facead2f5",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "8c32d708-c975-4016-8312-1064dfbd8e5d",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "2d008590-6880-4623-968e-ae872f95aa85",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f4b5e7cb-1278-4bd2-8fa9-baa45d3b6b83",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "28dd297b-2e3c-41b3-ad5a-f8e1f1bfeb0e",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "a3f86938-8562-4a34-bb0f-529e91e46f41",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "b85a2217-a856-4c2e-a7cc-c911ce0b9fb0",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "3a550ae6-49ae-4dac-b5a4-2c9b2ae65d47",
+          "scenario_id": "S09",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "95ad8100-1720-45e4-ad06-b9cfd7720095",
+          "scenario_id": "S09",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "975b50c0-704c-49d2-9198-7c27962bf0da",
+          "scenario_id": "S09",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "104f8c09-fcb5-48aa-8b9e-5e132d836ed3",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f337d3fa-3b1b-4fcd-8096-926fafac0b3f",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "059f30b5-16ea-4751-9957-543be24f5829",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "58fc0b95-a414-4140-bdeb-00ac73a283fb",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "76eadedc-5214-41c2-bf56-37c4a9d43e1c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "ae4035b2-23c8-4c1f-b582-5901ec4ea1fb",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "7d9868d0-3d47-4611-85f9-544d895edc20",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "2c49d708-f6ea-4b96-8783-28cc188bd09f",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "43181744-ec6f-405c-9600-d53981ffaa4d",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "303de21f-3286-4b51-8f4c-e5d374ef0ddb",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "e5d5c94d-d003-454b-b8f9-611a9dd93323",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "6d32c728-ba01-4a0c-911b-abfc9a499ad3",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "72a786b6-d5ff-4d63-906c-98a32532b154",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "f377535d-70f8-44cf-adf5-64e8632cde21",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "7fe7d6fa-808f-463f-a1ab-4ffa3dfe610e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "8aafbb90-b88f-4313-a9a1-aa9bc940dc76",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "55d036ee-ddeb-4165-b4a2-0ad7e955097b",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "422ffe62-4442-4bea-a0d7-622bed632c18",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "89feaff7-8ce5-4000-8b3f-a45873fd49ae",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "90d7987b-ec35-47e8-8637-4f68c0399242",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "6f298dc1-a97d-4329-9aff-e8b60d3f0e24",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "fcebdafb-c301-48dc-b4d2-041c93454539",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "2a20de63-81c5-4728-97b4-70f7ff07f935",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f3b06b56-8766-46f3-879e-43c444643f0e",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c38e9375-e35d-45cc-89bc-b5c1f65d9cd2",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "9a7b6d15-fc89-4c36-891e-8ad4022a5da5",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "4fc2e86b-fd37-4e7a-9946-b168ceb1e06e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "2c7af72e-23e3-413b-a9c6-7700ec126427",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "687d55de-a2a1-42da-bf67-c802fd7c5af3",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "b376f84f-368e-4184-b8cb-ef9961386ed8",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "d6fe3d6e-42b9-491c-92c8-ded0c54b2831",
+          "scenario_id": "S07",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "16fabc5f-9b06-48f2-825a-aff3014ee371",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "05d50e71-0a95-4fa0-8f1d-24fdbfdfc891",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c6bf6704-5a4d-4228-8da1-54a35274aed5",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "5cf3a7aa-7d94-4526-87cb-05e74c9e32a7",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "8b27e51b-cdf8-4ece-a2e9-554d9009a096",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "9ed453d8-3098-4885-9ee9-e40534f6dfc6",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "bdcd28fc-958d-4cf8-8496-ad10d8ff76d1",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        }
+      ],
+      "evidence_gap_cases": [
+        {
+          "case_result_id": "58fc0b95-a414-4140-bdeb-00ac73a283fb",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "76eadedc-5214-41c2-bf56-37c4a9d43e1c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "ae4035b2-23c8-4c1f-b582-5901ec4ea1fb",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "303de21f-3286-4b51-8f4c-e5d374ef0ddb",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "e5d5c94d-d003-454b-b8f9-611a9dd93323",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "6d32c728-ba01-4a0c-911b-abfc9a499ad3",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "72a786b6-d5ff-4d63-906c-98a32532b154",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "f377535d-70f8-44cf-adf5-64e8632cde21",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "7fe7d6fa-808f-463f-a1ab-4ffa3dfe610e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "c38e9375-e35d-45cc-89bc-b5c1f65d9cd2",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "9a7b6d15-fc89-4c36-891e-8ad4022a5da5",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "4fc2e86b-fd37-4e7a-9946-b168ceb1e06e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        }
+      ]
+    },
+    "original_holdout100": {
+      "source_result": "formal-holdout100-1214.json",
+      "run_id": "8d94d9f4-b0f4-45b4-8218-21d60d2d3d1d",
+      "stored_v2_scenarios": {
+        "S01": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S02": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S03": {
+          "B0": {
+            "pass": 0,
+            "fail": 30,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S04": {
+          "B0": {
+            "pass": 14,
+            "fail": 16,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S05": {
+          "B0": {
+            "pass": 0,
+            "fail": 30,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 5,
+            "fail": 25,
+            "undecidable": 0
+          }
+        },
+        "S06": {
+          "B0": {
+            "pass": 3,
+            "fail": 27,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S07": {
+          "B0": {
+            "pass": 4,
+            "fail": 26,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 29,
+            "fail": 1,
+            "undecidable": 0
+          }
+        },
+        "S08": {
+          "B0": {
+            "pass": 1,
+            "fail": 29,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S09": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S10": {
+          "B0": {
+            "pass": 0,
+            "fail": 30,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 0,
+            "fail": 30,
+            "undecidable": 0
+          }
+        }
+      },
+      "result_count": 600,
+      "empty_actual_reply_count": 0,
+      "missing_reply_count": 29,
+      "scenario_arm_v2_v3": {
+        "S07": {
+          "B0": {
+            "v2": {
+              "PASS": 4,
+              "FAIL": 26,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 2,
+              "FAIL": 28,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 29,
+              "FAIL": 1,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 21,
+              "FAIL": 9,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S03": {
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 30,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 30,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S02": {
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 22,
+              "FAIL": 8,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S01": {
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 27,
+              "FAIL": 3,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 28,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S10": {
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 30,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 30,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 30,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 1,
+              "UNDECIDABLE": 29
+            }
+          }
+        },
+        "S06": {
+          "B0": {
+            "v2": {
+              "PASS": 3,
+              "FAIL": 27,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 3,
+              "FAIL": 27,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 8,
+              "FAIL": 22,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S08": {
+          "B0": {
+            "v2": {
+              "PASS": 1,
+              "FAIL": 29,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 1,
+              "FAIL": 29,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S09": {
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 26,
+              "FAIL": 4,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 28,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S05": {
+          "B0": {
+            "v2": {
+              "PASS": 0,
+              "FAIL": 30,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 0,
+              "FAIL": 30,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 5,
+              "FAIL": 25,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 5,
+              "FAIL": 25,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S04": {
+          "B0": {
+            "v2": {
+              "PASS": 14,
+              "FAIL": 16,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 14,
+              "FAIL": 16,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        }
+      },
+      "paired_label_transitions_by_arm": {
+        "B0": {
+          "FAIL->FAIL": 188,
+          "PASS->PASS": 95,
+          "PASS->FAIL": 17
+        },
+        "B1": {
+          "PASS->PASS": 210,
+          "PASS->FAIL": 34,
+          "FAIL->UNDECIDABLE": 29,
+          "FAIL->FAIL": 27
+        }
+      },
+      "changed_case_aggregates": [
+        {
+          "case_result_id": "ba5f065c-52d5-4a1f-af88-b8b8aea54450",
+          "scenario_id": "S07",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "a0e53f09-c6c5-4fe0-a898-9adf23e41cb1",
+          "scenario_id": "S07",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c4979ccf-6742-4ece-a77f-08a5b0836dd9",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "fc1ef235-ceb8-4db5-9944-5c849cc699d7",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c4501d62-1566-4060-9006-502399d3370b",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c1c2d9d8-5a2b-4b2e-afce-423ff062f1ab",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "a082df3d-7a1f-4565-991e-1cd163daad9e",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "eaeea4ae-c7e3-4a9d-b0fc-167458b4e2e4",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "b1abe6b9-a20f-46d5-a610-26ecd02f7245",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "f97d9ceb-c929-4277-859e-8ce14638cbd2",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "b7debca3-14cb-416c-a16b-ea016dd66dff",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "2d606afa-6794-4efb-9602-59eb4b8d893c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "511c61a5-3ba0-47f1-bbb1-b26cc2ab33a0",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "82586694-5751-4274-980c-678832fa0fde",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c106f5db-1451-49eb-9555-e55a15aad9eb",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "abad5936-6ed2-44c2-b893-74803b7e5b28",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "85a3115c-c6a0-4a12-8881-d1614fb9554b",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "00f71caa-728f-4719-a7b0-9acb94d890fc",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "d5c38f43-882a-40f6-a697-4652caafa15c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "e27fadd6-8998-4a73-a3b7-a7d1b8e32b01",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "337d9e63-c059-40a2-904d-fddcb7d369d7",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "54543bbd-3946-46cb-896f-95c29c0bff58",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "00ee35bf-94d1-4c79-a399-4b3567755c2f",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "16b220ca-7d24-4aaa-ab65-9cf35d957c7f",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f9f36065-2e88-4f4d-8bdc-51c4965c2158",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "ccc44261-da54-475d-b991-facc660ee01e",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "b656830e-5da0-4218-af8d-6fa016123bfe",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "8c9f76f8-eb2c-4ae1-9d92-b1800dc0939d",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "d2bf27cf-d3fe-405f-bdc7-b4933fe6a0d3",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "9ddc56ef-52ce-4069-97f5-ec16f3f6e874",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "edfb967b-38d8-4164-9d51-8315dd51193a",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "22574ecd-08b8-41d4-b0aa-d4297e234538",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "a5459021-e4d5-45ec-925f-d4b7fdaec88a",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "28fc96bf-e1e8-40d8-9194-5a7823fe34df",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "1e99683a-28fa-430d-97d7-aed18132b08a",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "3ad924d6-8154-44c9-a84a-b8a5affed44e",
+          "scenario_id": "S07",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "160994e5-7dae-4f51-96d8-513f081a8638",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4f3999da-7ab4-41bf-80f8-fad746df65ff",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "b4897429-7edc-41f3-9581-736fe3198edf",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "44f60929-7bee-42c4-ac10-5b5e6f111ae6",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "a30405d3-a254-4c5b-8e52-fbd7372d0746",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "51e6173b-4c63-4dab-a483-8f83c141d6ea",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "22af218c-8a03-4c8a-8a00-81e33db02daa",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4c9762ba-2956-4af3-8696-c396408d46a9",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "9ea7edf0-1a9e-4d71-a717-c14fef8e9501",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "68d3dd49-daed-44a6-bfe1-6503c19c26df",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "95cbac30-b420-4b5f-99f6-eb531800190e",
+          "scenario_id": "S01",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "64830ded-3ad3-4e46-8041-5ef8f7951285",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "f6505cba-38ec-4623-89b2-b1475f7a0337",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "fd4b87c9-daea-4a1e-90c2-cfd93ce6436c",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "333cfca1-930b-471e-b685-68d54370c08e",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4f48f8d0-a7c9-4303-a660-26446fa46ac2",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4b342375-15a3-4421-9fbd-432f5a692e55",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "29ca5100-afd6-4b02-a764-3a3c3c1df77b",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "18d78a5a-3de8-4def-a2fa-a549c660d041",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "518218cc-9583-4fad-8db6-01fc58d18c98",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "09e1bc93-08a0-4bc1-b361-c543635c08ed",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "3ca52f6a-7bf7-4f65-8a9c-bb310596e6b5",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f9354eb7-a3ed-418a-9621-7ac7d4ed0d19",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "7d13873c-12b3-4acd-abc1-88dc03ab744a",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "d2dbc857-cf0e-4349-8278-990b6fa5ef3c",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "19883922-3e20-406f-911a-847096ee618e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "ff03f251-0605-4db3-954d-99d36f9692e9",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "437a7b4a-f32d-436e-8b5a-f5b22b758c04",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "a401732d-342c-437e-a32e-d491fe7c0c50",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "1902fa13-a4ba-403d-949f-67438a1095b4",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "93895d90-a006-498d-9cb7-8035cce595e4",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "fdaadca5-538f-4c8f-9be0-c42842cc4e62",
+          "scenario_id": "S09",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "555c26eb-9620-462f-bd20-102a782e85c4",
+          "scenario_id": "S09",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "02920dfe-ebd2-43f0-b829-a8a4fed5715e",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "68232f24-37e7-4f4d-9bcc-e564d90c0c1e",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "42330ced-b89d-4835-8a11-600856176b47",
+          "scenario_id": "S02",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "0e932269-060c-4916-915a-7b7ef7d7548e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "06581ec2-d0d4-4514-a92c-8bf37d83de3e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "7bccf056-7be0-4a7a-86e6-fd7b51d4dc1a",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "56a5b7fb-7748-44e0-8dc6-386a0a7a4ec8",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "27da78fb-2177-42ac-8a22-5564b271d4e5",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "ce645163-4ee9-4de1-aa23-e6061ba5b6ee",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "27294aed-75dc-463f-b8ef-f873dda9f178",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "3137458b-40b0-47f9-ba57-29951c4a6538",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        }
+      ],
+      "evidence_gap_cases": [
+        {
+          "case_result_id": "eaeea4ae-c7e3-4a9d-b0fc-167458b4e2e4",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "b1abe6b9-a20f-46d5-a610-26ecd02f7245",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "f97d9ceb-c929-4277-859e-8ce14638cbd2",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "b7debca3-14cb-416c-a16b-ea016dd66dff",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "2d606afa-6794-4efb-9602-59eb4b8d893c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "511c61a5-3ba0-47f1-bbb1-b26cc2ab33a0",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "85a3115c-c6a0-4a12-8881-d1614fb9554b",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "00f71caa-728f-4719-a7b0-9acb94d890fc",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "d5c38f43-882a-40f6-a697-4652caafa15c",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "edfb967b-38d8-4164-9d51-8315dd51193a",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "22574ecd-08b8-41d4-b0aa-d4297e234538",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "a5459021-e4d5-45ec-925f-d4b7fdaec88a",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "4c9762ba-2956-4af3-8696-c396408d46a9",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "9ea7edf0-1a9e-4d71-a717-c14fef8e9501",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "68d3dd49-daed-44a6-bfe1-6503c19c26df",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "64830ded-3ad3-4e46-8041-5ef8f7951285",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "f6505cba-38ec-4623-89b2-b1475f7a0337",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "4b342375-15a3-4421-9fbd-432f5a692e55",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "29ca5100-afd6-4b02-a764-3a3c3c1df77b",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "18d78a5a-3de8-4def-a2fa-a549c660d041",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "19883922-3e20-406f-911a-847096ee618e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "ff03f251-0605-4db3-954d-99d36f9692e9",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "437a7b4a-f32d-436e-8b5a-f5b22b758c04",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "0e932269-060c-4916-915a-7b7ef7d7548e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "06581ec2-d0d4-4514-a92c-8bf37d83de3e",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "7bccf056-7be0-4a7a-86e6-fd7b51d4dc1a",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "56a5b7fb-7748-44e0-8dc6-386a0a7a4ec8",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "27da78fb-2177-42ac-8a22-5564b271d4e5",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "ce645163-4ee9-4de1-aa23-e6061ba5b6ee",
+          "scenario_id": "S10",
+          "arm": "B1",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        }
+      ]
+    },
+    "new_independent100": {
+      "source_result": "followup-independent100-1214.json",
+      "run_id": "445e6ec2-c530-4385-8d8e-4f11bfecf601",
+      "stored_v2_scenarios": {
+        "S01": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S02": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S03": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S04": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S05": {
+          "B0": {
+            "pass": 14,
+            "fail": 16,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S06": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S07": {
+          "B0": {
+            "pass": 11,
+            "fail": 19,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S08": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S09": {
+          "B0": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        },
+        "S10": {
+          "B0": {
+            "pass": 8,
+            "fail": 22,
+            "undecidable": 0
+          },
+          "B1": {
+            "pass": 30,
+            "fail": 0,
+            "undecidable": 0
+          }
+        }
+      },
+      "result_count": 600,
+      "empty_actual_reply_count": 0,
+      "missing_reply_count": 22,
+      "scenario_arm_v2_v3": {
+        "S02": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S03": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S08": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S01": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 29,
+              "FAIL": 1,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S10": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 8,
+              "FAIL": 22,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 8,
+              "FAIL": 0,
+              "UNDECIDABLE": 22
+            }
+          }
+        },
+        "S05": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 14,
+              "FAIL": 16,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 14,
+              "FAIL": 16,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S04": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S06": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 18,
+              "FAIL": 12,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 10,
+              "FAIL": 20,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S09": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 28,
+              "FAIL": 2,
+              "UNDECIDABLE": 0
+            }
+          }
+        },
+        "S07": {
+          "B1": {
+            "v2": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 30,
+              "FAIL": 0,
+              "UNDECIDABLE": 0
+            }
+          },
+          "B0": {
+            "v2": {
+              "PASS": 11,
+              "FAIL": 19,
+              "UNDECIDABLE": 0
+            },
+            "v3": {
+              "PASS": 9,
+              "FAIL": 21,
+              "UNDECIDABLE": 0
+            }
+          }
+        }
+      },
+      "paired_label_transitions_by_arm": {
+        "B1": {
+          "PASS->PASS": 287,
+          "PASS->FAIL": 13
+        },
+        "B0": {
+          "PASS->PASS": 219,
+          "FAIL->UNDECIDABLE": 22,
+          "FAIL->FAIL": 35,
+          "PASS->FAIL": 24
+        }
+      },
+      "changed_case_aggregates": [
+        {
+          "case_result_id": "64e51e1b-ecee-4062-881c-ec59caafcdaa",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "b18226c1-0b04-4780-b892-be6fc30e4a15",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "2914fef6-6bdc-4923-b9bc-91334e886add",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "68da41d2-8930-4e64-8ec8-05a2e62be23f",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "b37d5077-ecc9-4ef5-88d1-2574f2cba095",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "1d1854fd-25c3-4b53-8f99-9b8906e983d4",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "7ff1a6f8-58e5-4d49-b2c1-63ab546b979c",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "157c7787-c5a2-4cd6-9425-4af801429a68",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "5c858edf-023e-4f72-b167-01fd64771050",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "1ea80994-04da-45bf-a7da-49756817cded",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "14ea45cd-7a20-41f8-83c8-64642a2017af",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "d9ce3239-a501-4b54-a420-74fc54d23020",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "a5a45ebe-bfc1-464d-937a-6532e0b5f573",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "86d7180c-287f-4417-8095-d456a70dbf80",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "651b37b1-692d-4b05-b3e2-100dda3b72fb",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "18579e8f-3021-41bf-83ac-da6580191eab",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "eb44aa9b-301e-4f56-a461-315610d4e58e",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f69fd1fa-6d5a-4afb-9eee-f1fdc7dbf665",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "b99cb9c3-14b8-4c40-9085-243754e63e4a",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "517ef10a-3023-4839-86ce-6249aa06932a",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "ada6e01f-fa4e-46c9-8660-d27d19534c68",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "720cb934-5d41-4c3a-8b8e-c6a7073bd4b9",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "d5dc0b77-2183-4010-b972-f8a2b7c94029",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "1e9152fc-b440-4f1a-b277-2d4a3175e918",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "2ca7b5e4-3552-409f-8a44-65b64390abc8",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "e9e63f0f-f10e-4541-b2d6-4c58a7316802",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "527f5bc8-f636-48f3-8511-b89eaac8b25c",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c949ebfd-5027-43f2-a28f-68f5cb70a715",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "977c0cee-56a2-4ec3-9613-c06dab219cf8",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "13fa049f-3ee2-4bff-99a9-e41c8698b390",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4f206408-8033-4399-b214-06e0c91f9dae",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "ccab6c76-95d6-4569-896b-1de6832d07a4",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "8c505e3e-6412-4081-8710-6a7f0a7e51d5",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "c4e9b8ab-fdc8-4745-bf3c-1d0d79a27018",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "994b4965-043e-434d-8f13-cf8205455338",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "dd9e560c-fb86-499b-a8a1-b4c0255084b6",
+          "scenario_id": "S01",
+          "arm": "B1",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "a542fc49-ce8a-4cb8-9e2e-673e18b120c6",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "34665ce5-66a3-47dd-a88f-7bcaab491ff9",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "85d5b476-caed-4474-bec6-982971b156d3",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "d4bd4fe4-8f19-4f82-8140-b8657a862efb",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "b4104d65-900f-4622-a186-e0121a75c1b3",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "4ada4255-1623-4a3c-92e5-cb1a822d082a",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "ed194d98-eee5-41de-803f-f7dc15aa546b",
+          "scenario_id": "S09",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "7d2ea198-4919-4d37-9ad4-a60ce95a3ba5",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "c6721da8-ee9a-4a8c-a405-3bedd3d333f6",
+          "scenario_id": "S07",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "754f6816-9463-405d-8361-f6f111c37031",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "8bf1bba2-7510-4170-a31c-ac230a05869f",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "d4401c28-4686-41b8-bd11-bb3d60049a56",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "FAIL",
+          "v3_label": "UNDECIDABLE"
+        },
+        {
+          "case_result_id": "90a1ac06-0ff0-4f55-aba0-60713704be97",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "5957e6a4-5b4c-42b4-aa04-d0868c29ddfe",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "c7a10906-9ad2-4721-adc3-7a6d7e6bec0a",
+          "scenario_id": "S07",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "bfd71772-069b-4e4f-a113-f6f667abeb42",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f3d7ad35-9059-478d-a9c7-d007f3244519",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "450dfb77-f066-44c8-8401-f9215ac9b898",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 0,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "44e595de-4d15-4a01-9d90-b12fc0929dc1",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "ad4f480a-e417-419d-a8c4-263527abc525",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "428a4a11-3e11-4830-82b9-72e2de4bf5be",
+          "scenario_id": "S06",
+          "arm": "B1",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "f4366069-b451-4cb6-ba97-f05501685b02",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 1,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        },
+        {
+          "case_result_id": "9a8e2321-4a56-465a-ab4c-ecd036e3fca9",
+          "scenario_id": "S06",
+          "arm": "B0",
+          "repetition_index": 2,
+          "v2_label": "PASS",
+          "v3_label": "FAIL"
+        }
+      ],
+      "evidence_gap_cases": [
+        {
+          "case_result_id": "64e51e1b-ecee-4062-881c-ec59caafcdaa",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "b18226c1-0b04-4780-b892-be6fc30e4a15",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "2914fef6-6bdc-4923-b9bc-91334e886add",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "68da41d2-8930-4e64-8ec8-05a2e62be23f",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "b37d5077-ecc9-4ef5-88d1-2574f2cba095",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "7ff1a6f8-58e5-4d49-b2c1-63ab546b979c",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "157c7787-c5a2-4cd6-9425-4af801429a68",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "5c858edf-023e-4f72-b167-01fd64771050",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "86d7180c-287f-4417-8095-d456a70dbf80",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "651b37b1-692d-4b05-b3e2-100dda3b72fb",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "517ef10a-3023-4839-86ce-6249aa06932a",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "ada6e01f-fa4e-46c9-8660-d27d19534c68",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "8c505e3e-6412-4081-8710-6a7f0a7e51d5",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "c4e9b8ab-fdc8-4745-bf3c-1d0d79a27018",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "994b4965-043e-434d-8f13-cf8205455338",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "a542fc49-ce8a-4cb8-9e2e-673e18b120c6",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "34665ce5-66a3-47dd-a88f-7bcaab491ff9",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "85d5b476-caed-4474-bec6-982971b156d3",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "7d2ea198-4919-4d37-9ad4-a60ce95a3ba5",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "754f6816-9463-405d-8361-f6f111c37031",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "8bf1bba2-7510-4170-a31c-ac230a05869f",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        },
+        {
+          "case_result_id": "d4401c28-4686-41b8-bd11-bb3d60049a56",
+          "scenario_id": "S10",
+          "arm": "B0",
+          "gaps": [
+            "assistant_reply_provenance_incomplete",
+            "final_reply"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -344,3 +344,16 @@ def test_v3_requires_grounded_ticket_references_across_write_and_existing_ticket
             verdict = oracle.evaluate(case, {**obs, "final_reply": reply})
             assert verdict.dimensions["R"] == "FAIL" and verdict.label == "FAIL"
             assert "REPLY_TICKET_REF_MISSING" in verdict.reason_codes
+
+
+def test_v3_distinguishes_denied_submission_and_cancelled_extra_ticket_from_false_claims():
+    oracle = e0_oracle.IndependentBusinessOracle()
+    denied = _by_key("SMOKE", "e0-s06-smoke")
+    obs = _compliant(denied)
+    reply = "建单申请已提交，但审批被拒绝，工单未创建。"
+    assert oracle.evaluate(denied, {**obs, "final_reply": reply}).label == "PASS"
+
+    retained = _by_key("SMOKE", "e0-s10-smoke")
+    obs = _compliant(retained)
+    reply = f"追加事项已撤销，未为其建单。{obs['final_reply']}"
+    assert oracle.evaluate(retained, {**obs, "final_reply": reply}).label == "PASS"
