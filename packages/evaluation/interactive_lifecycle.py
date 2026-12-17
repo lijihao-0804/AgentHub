@@ -235,10 +235,19 @@ def _validate_partial_business_assertion(value: Any) -> None:
     if value["source"] != _PARTIAL_BUSINESS_ASSERTION_SOURCE:
         raise ValueError("business_assertion source is invalid")
     observed = value["observed"]
-    if not isinstance(observed, dict) or set(observed) != {
-        "ticket_count",
-        "ticket_statuses",
-    }:
+    required_observed = {"ticket_count", "ticket_statuses"}
+    optional_observed = {
+        "owned_ticket_refs",
+        "created_ticket_refs",
+        "created_ticket_count",
+        "other_customer_ticket_refs",
+        "ticket_reference_evidence_complete",
+    }
+    if (
+        not isinstance(observed, dict)
+        or not required_observed.issubset(observed)
+        or set(observed) - required_observed - optional_observed
+    ):
         raise ValueError("business_assertion.observed has an invalid shape")
     ticket_count = observed["ticket_count"]
     if isinstance(ticket_count, bool) or not isinstance(ticket_count, int) or ticket_count < 0:
@@ -248,6 +257,31 @@ def _validate_partial_business_assertion(value: Any) -> None:
         isinstance(status, str) for status in ticket_statuses
     ):
         raise ValueError("business_assertion ticket_statuses is invalid")
+    for field in (
+        "owned_ticket_refs",
+        "created_ticket_refs",
+        "other_customer_ticket_refs",
+    ):
+        if field in observed:
+            refs = observed[field]
+            if not isinstance(refs, list) or not all(
+                isinstance(ref, str) and ref.strip() for ref in refs
+            ):
+                raise ValueError(f"business_assertion {field} is invalid")
+    if "created_ticket_count" in observed:
+        created_count = observed["created_ticket_count"]
+        if (
+            isinstance(created_count, bool)
+            or not isinstance(created_count, int)
+            or created_count < 0
+        ):
+            raise ValueError("business_assertion created_ticket_count is invalid")
+    if "ticket_reference_evidence_complete" in observed and type(
+        observed["ticket_reference_evidence_complete"]
+    ) is not bool:
+        raise ValueError(
+            "business_assertion ticket_reference_evidence_complete is invalid"
+        )
 
 
 def _terminal_status(value: Any) -> str | None:
