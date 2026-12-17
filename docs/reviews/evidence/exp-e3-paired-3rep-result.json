@@ -1,0 +1,136 @@
+{
+  "run_id": "05d08086-6a14-4d55-a04a-3c13cbd873c9",
+  "experiment_id": "4bcf5c1d-b21a-4cc1-8df9-5e69fe8a3e07",
+  "dataset_version_id": "53df6ed4-7b95-44dd-b5ce-96441625064f",
+  "stats": {
+    "run_id": "05d08086-6a14-4d55-a04a-3c13cbd873c9",
+    "experiment_id": "4bcf5c1d-b21a-4cc1-8df9-5e69fe8a3e07",
+    "repetitions": 3,
+    "split": "DEV",
+    "purpose": "DEVELOPMENT",
+    "evidence_level": "REAL_PROVIDER",
+    "variants": {
+      "3eb57d2a-de7d-4432-a350-a0c8b78d0bbb": {
+        "k": 3,
+        "case_count": 36,
+        "complete_case_count": 36,
+        "incomplete_case_count": 0,
+        "trial_count": 108,
+        "known_trial_count": 108,
+        "unknown_trial_count": 0,
+        "success_count": 108,
+        "success_rate": 1.0,
+        "success_coverage_rate": 1.0,
+        "complete_case_rate": 1.0,
+        "pass_hat_k": 1,
+        "pass_hat_k_all_cases": 1.0,
+        "trial_variance": 0.0,
+        "consistency_at_k": null,
+        "literal_consistency_at_k": null,
+        "success_rate_interval": {
+          "method": "jeffreys",
+          "basis": "known_trials",
+          "lower": 0.9770623105712755,
+          "upper": 0.9999954639063742
+        },
+        "reliability_note": "pass_hat_k uses complete cases only; pass_hat_k_all_cases counts every unknown trial as a failure.  Report complete_case_rate before claiming reliability.",
+        "mde": null,
+        "pass_hat_k_interval": {
+          "method": "cluster_bootstrap",
+          "lower": 1.0,
+          "upper": 1.0,
+          "bootstrap_count": 2000
+        },
+        "success_rate_interval_bootstrap": {
+          "method": "cluster_bootstrap",
+          "lower": 1.0,
+          "upper": 1.0,
+          "bootstrap_count": 2000
+        },
+        "variant_id": "3eb57d2a-de7d-4432-a350-a0c8b78d0bbb",
+        "variant_label": "B1"
+      },
+      "8a342a54-53a2-4a94-8004-47434e76b187": {
+        "k": 3,
+        "case_count": 36,
+        "complete_case_count": 36,
+        "incomplete_case_count": 0,
+        "trial_count": 108,
+        "known_trial_count": 108,
+        "unknown_trial_count": 0,
+        "success_count": 72,
+        "success_rate": 0.6666666666666666,
+        "success_coverage_rate": 1.0,
+        "complete_case_rate": 1.0,
+        "pass_hat_k": 0.5,
+        "pass_hat_k_all_cases": 0.5,
+        "trial_variance": 0.06790123456790123,
+        "consistency_at_k": null,
+        "literal_consistency_at_k": null,
+        "success_rate_interval": {
+          "method": "jeffreys",
+          "basis": "known_trials",
+          "lower": 0.5742808303422615,
+          "upper": 0.7502537972443792
+        },
+        "reliability_note": "pass_hat_k uses complete cases only; pass_hat_k_all_cases counts every unknown trial as a failure.  Report complete_case_rate before claiming reliability.",
+        "mde": null,
+        "pass_hat_k_interval": {
+          "method": "cluster_bootstrap",
+          "lower": 0.3333333333333333,
+          "upper": 0.6666666666666666,
+          "bootstrap_count": 2000
+        },
+        "success_rate_interval_bootstrap": {
+          "method": "cluster_bootstrap",
+          "lower": 0.537037037037037,
+          "upper": 0.7962962962962963,
+          "bootstrap_count": 2000
+        },
+        "variant_id": "8a342a54-53a2-4a94-8004-47434e76b187",
+        "variant_label": "B0"
+      }
+    }
+  },
+  "summary": {
+    "B0": {
+      "cases": 36,
+      "trials": 108,
+      "trial_success": 72,
+      "trial_success_rate": 0.6667,
+      "pass_hat_3": 0.5,
+      "pass_at_3": 0.8056,
+      "all3_fail": 7,
+      "all3_pass": 18
+    },
+    "B1": {
+      "cases": 36,
+      "trials": 108,
+      "trial_success": 108,
+      "trial_success_rate": 1.0,
+      "pass_hat_3": 1.0,
+      "pass_at_3": 1.0,
+      "all3_fail": 0,
+      "all3_pass": 36
+    }
+  },
+  "paired_pass3": {
+    "B0": 18,
+    "B1": 36,
+    "win_loss_tie": {
+      "win": 18,
+      "loss": 0,
+      "tie": 18
+    },
+    "mcnemar_exact": {
+      "b01": 18,
+      "b10": 0,
+      "p_value": 7.62939453125e-06
+    },
+    "bootstrap": {
+      "delta": 0.5,
+      "ci_low": 0.33333333333333337,
+      "ci_high": 0.6666666666666667
+    }
+  }
+}

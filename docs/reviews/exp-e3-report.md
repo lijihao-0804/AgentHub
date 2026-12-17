@@ -135,3 +135,18 @@ Support Agent v1 + pricing snapshot）并 finalize READY，创建 run。
 - 证据：`docs/reviews/evidence/exp-e3-b1-result.json`、`exp-e3-b1-vs-b0-paired.json`
 - 说明：这是单变量 B1（prompt 执行指引）在轻量 DEV36 上的筛选结果（repetition=1），未跑
   Validation 40 / HOLDOUT，也未做 DEV-60×3 正式 E3a；不能直接宣称正式收益。
+
+
+## E3a 配对 3 次重复：B0 vs B1（DEV36 v4 数据集）
+
+- 实验 `4bcf5c1d-b21a-4cc1-8df9-5e69fe8a3e07`，run `05d08086-6a14-4d55-a04a-3c13cbd873c9`
+  SUCCEEDED；2 variants × 36 题 × 3 reps = **216 trials**，complete_case_rate 1.0
+- 结果（`docs/reviews/evidence/exp-e3-paired-3rep-result.json`）：
+  | 变体 | trial 成功 | trial 成功率 | pass^3 | pass@3 | all3_pass | all3_fail |
+  |---|---:|---:|---:|---:|---:|---:|
+  | B0（原 prompt） | 72/108 | 0.6667 | **0.500** | 0.8056 | 18/36 | 7/36 |
+  | B1（执行指引 prompt） | **108/108** | **1.000** | **1.000** | 1.000 | 36/36 | 0 |
+- 按 case 的 pass^3 配对：Win/Loss/Tie = **18/0/18**，exact McNemar **p=7.63e-06**，
+  paired bootstrap delta = 0.500（95% CI 0.3333–0.6667）
+- 与单次 B1 结果（36/36）一致；这是 DEV36 轻量集（S01–S06）上的 E3a 级配对证据，
+  仍未覆盖 S07–S10、未跑 Validation 40 / HOLDOUT 正式 E3b。
