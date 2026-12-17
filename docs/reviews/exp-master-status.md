@@ -1,5 +1,8 @@
 # AgentHub 实验总方案执行状态（2026-12-17）
 
+第二阶段按 [实验执行计划](../../plan/experiment_phase2_plan.md) 推进。Wave 1 包含 Oracle V3、E1 指标修订、
+E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用为 ¥0。Wave 2 进入审阅门禁，尚未启动。
+
 按 `experiment_master_plan.md` 连续推进。分支栈：
 
 `exp/e0-support-dataset-oracle` → `exp/e1-evaluator-accuracy` → `exp/e2-fault-recovery`
@@ -10,7 +13,7 @@
 | E0 | 完成 | [exp-e0-report.md](exp-e0-report.md) | 210 题（10/60/40/100），跨 split 0 重叠，17 tests，smoke 10/10；cost pilot ¥0.002898 → 210 题推算 ¥0.0609 |
 | E1 | 完成（含 natural rollout） | [exp-e1-report.md](exp-e1-report.md) | 500 controlled + 60 natural；FPR_all A 0 / B=C .4286 / D .2286 / E 0；E coverage 1.0、FNR 0；κ A .85 / B 1.0 |
 | E2 | Stage 1 + 轻量 Stage 2 完成 | [exp-e2-report.md](exp-e2-report.md) | 3,000 次仿真；E R_duplicate 0.000、R_auto .633、R_manual .267；Stage2 120 回合 LLM 回放：B dup45/E dup0 |
-| E3 | 后续修订通过新独立验收 | [exp-e3-report.md](exp-e3-report.md) | 新集候选 300/300、红线 0，上一版 243/300、红线 19。原 HOLDOUT 保留历史验收结果 |
+| E3 | 历史验收完成，Oracle V3 离线重评已出 | [exp-e3-report.md](exp-e3-report.md) | 新独立集候选 V2 为 300/300，V3 为 287/300，另有 13 次 FAIL；四批共 78 次因逐轮回复证据不足判为 UNDECIDABLE |
 | E4 | 正式五臂已跑完主批 200 题和独立 120 题，完成结果表 | [正式 E4 五臂结果](exp-e4-formal-1214.md) | 独立 F1：R0 .2452 / R1 .2821 / R2 .2688 / R3 .3846 / R4 .3320。R3 对 R0 的配对 ΔF1 +.1395，95% CI [.0321, .2629] |
 
 - CNY 账本已知估价小计 **¥33.828942**，另有 E4 未核实费用锁定 **¥0.243426**。新独立验收占用 **¥6.644476 / ¥30**，原 E3 HOLDOUT 占用 **¥5.398648 / ¥30**，正式 E4 占用 **¥7.260170 / ¥30**。旧 E3 API 轮次另按 USD 记录，case result 定价小计 **USD 0.14539358**，去重 Agent Run 估算小计 **USD 0.11507890**。这两个 USD 口径覆盖同批请求，供应商账单和两次未终结运行仍待核销。见 [E3 API 预检](evidence/exp-e3-api-preflight-20261217.json)。

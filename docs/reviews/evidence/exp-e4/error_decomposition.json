@@ -1,0 +1,626 @@
+{
+  "scopes": {
+    "frozen-200": {
+      "evidence_x_correctness": {
+        "R0": {
+          "complete_evidence=yes;em=yes": {
+            "n": 40,
+            "scored_n": 40,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 33,
+            "scored_n": 33,
+            "mean_f1": 0.3366724039921532
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 15,
+            "scored_n": 15,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 111,
+            "scored_n": 111,
+            "mean_f1": 0.11172358426363004
+          }
+        },
+        "R1": {
+          "complete_evidence=yes;em=yes": {
+            "n": 52,
+            "scored_n": 52,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 41,
+            "scored_n": 41,
+            "mean_f1": 0.3388682376128574
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 16,
+            "scored_n": 16,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 90,
+            "scored_n": 90,
+            "mean_f1": 0.11045387582642485
+          }
+        },
+        "R2": {
+          "complete_evidence=yes;em=yes": {
+            "n": 53,
+            "scored_n": 53,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 47,
+            "scored_n": 47,
+            "mean_f1": 0.30054613721697576
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 13,
+            "scored_n": 13,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 86,
+            "scored_n": 86,
+            "mean_f1": 0.07981308097587167
+          }
+        },
+        "R3": {
+          "complete_evidence=yes;em=yes": {
+            "n": 63,
+            "scored_n": 63,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 45,
+            "scored_n": 45,
+            "mean_f1": 0.42530688132339317
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 13,
+            "scored_n": 13,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 78,
+            "scored_n": 78,
+            "mean_f1": 0.11609397125591457
+          }
+        },
+        "R4": {
+          "complete_evidence=yes;em=yes": {
+            "n": 60,
+            "scored_n": 60,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 42,
+            "scored_n": 42,
+            "mean_f1": 0.34279023730704405
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 9,
+            "scored_n": 9,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 88,
+            "scored_n": 88,
+            "mean_f1": 0.12895347967540483
+          }
+        }
+      },
+      "bd_error_proportions": {
+        "R0": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 144,
+          "B_complete_evidence_em_wrong": {
+            "n": 33,
+            "proportion": 0.22916666666666666
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 111,
+            "proportion": 0.7708333333333334
+          }
+        },
+        "R1": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 131,
+          "B_complete_evidence_em_wrong": {
+            "n": 41,
+            "proportion": 0.31297709923664124
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 90,
+            "proportion": 0.6870229007633588
+          }
+        },
+        "R2": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 133,
+          "B_complete_evidence_em_wrong": {
+            "n": 47,
+            "proportion": 0.3533834586466165
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 86,
+            "proportion": 0.6466165413533834
+          }
+        },
+        "R3": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 123,
+          "B_complete_evidence_em_wrong": {
+            "n": 45,
+            "proportion": 0.36585365853658536
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 78,
+            "proportion": 0.6341463414634146
+          }
+        },
+        "R4": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 130,
+          "B_complete_evidence_em_wrong": {
+            "n": 42,
+            "proportion": 0.3230769230769231
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 88,
+            "proportion": 0.676923076923077
+          }
+        }
+      },
+      "r4_trigger_error": {
+        "categories": {
+          "correct_skip": 107,
+          "missed_trigger": 22,
+          "ineffective_trigger": 54,
+          "correct_trigger": 16,
+          "unscorable_need_proxy": 1
+        },
+        "negative_vs_r1_count": {
+          "all_r4": 14,
+          "triggered": 10,
+          "triggered_valid_receipt": 10
+        },
+        "triggered_valid_receipt_losses_by_evidence_state": {
+          "complete_evidence_lost": 3,
+          "complete_evidence_retained": 2,
+          "neither_complete": 5
+        },
+        "definition": "Observed trigger is R4.extra_llm; the offline need proxy is R3 F1 > R1 F1. Negative is R4 F1 < R1 F1; it is not by itself causal attribution.",
+        "receipt_vs_system": {
+          "receipt_mechanism": "formal_run._selection(receipt content, exact formal qwen3_rerank ranking); saved selector_valid is asserted equal to helper validity.",
+          "system_outcome": "Observed R4-R1 answer F1 and complete-evidence deltas among triggered cases.",
+          "aggregate": {
+            "triggered": 71,
+            "settled_receipts": 69,
+            "valid_receipts": 69,
+            "valid_selected_passages": 158,
+            "valid_selections_differ_from_r1_top5": 69,
+            "valid_receipt_triggered_cases": 69,
+            "complete_evidence_gained": 14,
+            "complete_evidence_lost": 5,
+            "system_f1_scored": 69,
+            "system_f1_win": 16,
+            "system_f1_loss": 10,
+            "system_f1_tie": 43,
+            "missing_settled_receipt": 2,
+            "mean_system_delta_f1_valid_receipts": 0.0570380987772292
+          }
+        }
+      },
+      "r2_mmr_diagnostic": {
+        "transition_counts": {
+          "retained": {
+            "n": 90,
+            "f1_scored_n": 90,
+            "f1_win": 5,
+            "f1_loss": 9,
+            "f1_tie": 76,
+            "mean_delta_f1": -0.03153399070065737
+          },
+          "neither": {
+            "n": 97,
+            "f1_scored_n": 95,
+            "f1_win": 4,
+            "f1_loss": 8,
+            "f1_tie": 83,
+            "mean_delta_f1": -0.039189310173830295
+          },
+          "gained": {
+            "n": 10,
+            "f1_scored_n": 10,
+            "f1_win": 5,
+            "f1_loss": 1,
+            "f1_tie": 4,
+            "mean_delta_f1": 0.3716190476190476
+          },
+          "lost": {
+            "n": 3,
+            "f1_scored_n": 3,
+            "f1_win": 0,
+            "f1_loss": 2,
+            "f1_tie": 1,
+            "mean_delta_f1": -0.6666666666666666
+          }
+        },
+        "paired_summary": {
+          "comparison": "R2-R1",
+          "classification": "exploratory",
+          "complete_pairs": 198,
+          "source_groups": 138,
+          "delta_f1": -0.024468955320113964,
+          "ci95": [
+            -0.06920794561341541,
+            0.01859455589679498
+          ],
+          "win_loss_tie": {
+            "win": 14,
+            "loss": 20,
+            "tie": 164
+          },
+          "by_hop": {
+            "2": {
+              "complete_pairs": 114,
+              "source_groups": 100,
+              "delta_f1": -0.015343598896230475,
+              "ci95": [
+                -0.06924265197274046,
+                0.0365225746573789
+              ],
+              "win_loss_tie": {
+                "win": 7,
+                "loss": 10,
+                "tie": 97
+              }
+            },
+            "3": {
+              "complete_pairs": 57,
+              "source_groups": 32,
+              "delta_f1": -0.020817402984585644,
+              "ci95": [
+                -0.11399505204550955,
+                0.0617077065550962
+              ],
+              "win_loss_tie": {
+                "win": 6,
+                "loss": 8,
+                "tie": 43
+              }
+            },
+            "4": {
+              "complete_pairs": 27,
+              "source_groups": 12,
+              "delta_f1": -0.0707070707070707,
+              "ci95": [
+                -0.1621800778050778,
+                0.007905138339920948
+              ],
+              "win_loss_tie": {
+                "win": 1,
+                "loss": 2,
+                "tie": 24
+              }
+            }
+          }
+        }
+      }
+    },
+    "independent-120": {
+      "evidence_x_correctness": {
+        "R0": {
+          "complete_evidence=yes;em=yes": {
+            "n": 16,
+            "scored_n": 16,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 21,
+            "scored_n": 21,
+            "mean_f1": 0.18747803686828077
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 5,
+            "scored_n": 5,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 78,
+            "scored_n": 78,
+            "mean_f1": 0.05752069966860154
+          }
+        },
+        "R1": {
+          "complete_evidence=yes;em=yes": {
+            "n": 20,
+            "scored_n": 20,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 21,
+            "scored_n": 21,
+            "mean_f1": 0.16835721941412998
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 6,
+            "scored_n": 6,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 73,
+            "scored_n": 73,
+            "mean_f1": 0.059144798841680224
+          }
+        },
+        "R2": {
+          "complete_evidence=yes;em=yes": {
+            "n": 18,
+            "scored_n": 18,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 23,
+            "scored_n": 23,
+            "mean_f1": 0.18587966293162475
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 5,
+            "scored_n": 5,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 74,
+            "scored_n": 74,
+            "mean_f1": 0.06735027316795988
+          }
+        },
+        "R3": {
+          "complete_evidence=yes;em=yes": {
+            "n": 27,
+            "scored_n": 27,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 23,
+            "scored_n": 23,
+            "mean_f1": 0.20823036707261022
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 9,
+            "scored_n": 9,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 61,
+            "scored_n": 61,
+            "mean_f1": 0.08800959343081063
+          }
+        },
+        "R4": {
+          "complete_evidence=yes;em=yes": {
+            "n": 23,
+            "scored_n": 23,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=yes;em=no": {
+            "n": 25,
+            "scored_n": 25,
+            "mean_f1": 0.16783846225730162
+          },
+          "complete_evidence=no;em=yes": {
+            "n": 8,
+            "scored_n": 8,
+            "mean_f1": 1.0
+          },
+          "complete_evidence=no;em=no": {
+            "n": 64,
+            "scored_n": 64,
+            "mean_f1": 0.07255762784141992
+          }
+        }
+      },
+      "bd_error_proportions": {
+        "R0": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 99,
+          "B_complete_evidence_em_wrong": {
+            "n": 21,
+            "proportion": 0.21212121212121213
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 78,
+            "proportion": 0.7878787878787878
+          }
+        },
+        "R1": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 94,
+          "B_complete_evidence_em_wrong": {
+            "n": 21,
+            "proportion": 0.22340425531914893
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 73,
+            "proportion": 0.776595744680851
+          }
+        },
+        "R2": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 97,
+          "B_complete_evidence_em_wrong": {
+            "n": 23,
+            "proportion": 0.23711340206185566
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 74,
+            "proportion": 0.7628865979381443
+          }
+        },
+        "R3": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 84,
+          "B_complete_evidence_em_wrong": {
+            "n": 23,
+            "proportion": 0.27380952380952384
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 61,
+            "proportion": 0.7261904761904762
+          }
+        },
+        "R4": {
+          "denominator_name": "scored EM failures (B + D)",
+          "denominator_n": 89,
+          "B_complete_evidence_em_wrong": {
+            "n": 25,
+            "proportion": 0.2808988764044944
+          },
+          "D_incomplete_evidence_em_wrong": {
+            "n": 64,
+            "proportion": 0.7191011235955056
+          }
+        }
+      },
+      "r4_trigger_error": {
+        "categories": {
+          "correct_skip": 58,
+          "missed_trigger": 12,
+          "ineffective_trigger": 36,
+          "correct_trigger": 14
+        },
+        "negative_vs_r1_count": {
+          "all_r4": 7,
+          "triggered": 4,
+          "triggered_valid_receipt": 4
+        },
+        "triggered_valid_receipt_losses_by_evidence_state": {
+          "complete_evidence_retained": 2,
+          "complete_evidence_lost": 1,
+          "neither_complete": 1
+        },
+        "definition": "Observed trigger is R4.extra_llm; the offline need proxy is R3 F1 > R1 F1. Negative is R4 F1 < R1 F1; it is not by itself causal attribution.",
+        "receipt_vs_system": {
+          "receipt_mechanism": "formal_run._selection(receipt content, exact formal qwen3_rerank ranking); saved selector_valid is asserted equal to helper validity.",
+          "system_outcome": "Observed R4-R1 answer F1 and complete-evidence deltas among triggered cases.",
+          "aggregate": {
+            "triggered": 50,
+            "settled_receipts": 50,
+            "valid_receipts": 50,
+            "valid_selected_passages": 125,
+            "valid_selections_differ_from_r1_top5": 50,
+            "valid_receipt_triggered_cases": 50,
+            "complete_evidence_gained": 9,
+            "complete_evidence_lost": 2,
+            "system_f1_scored": 50,
+            "system_f1_win": 12,
+            "system_f1_loss": 4,
+            "system_f1_tie": 34,
+            "mean_system_delta_f1_valid_receipts": 0.13817770620090455
+          }
+        }
+      },
+      "r2_mmr_diagnostic": {
+        "transition_counts": {
+          "retained": {
+            "n": 40,
+            "f1_scored_n": 40,
+            "f1_win": 1,
+            "f1_loss": 2,
+            "f1_tie": 37,
+            "mean_delta_f1": -0.019006734006734007
+          },
+          "neither": {
+            "n": 78,
+            "f1_scored_n": 78,
+            "f1_win": 5,
+            "f1_loss": 5,
+            "f1_tie": 68,
+            "mean_delta_f1": 0.0021326910126458396
+          },
+          "lost": {
+            "n": 1,
+            "f1_scored_n": 1,
+            "f1_win": 0,
+            "f1_loss": 1,
+            "f1_tie": 0,
+            "mean_delta_f1": -1.0
+          },
+          "gained": {
+            "n": 1,
+            "f1_scored_n": 1,
+            "f1_win": 0,
+            "f1_loss": 0,
+            "f1_tie": 1,
+            "mean_delta_f1": 0.0
+          }
+        },
+        "paired_summary": {
+          "comparison": "R2-R1",
+          "classification": "exploratory",
+          "complete_pairs": 120,
+          "source_groups": 62,
+          "delta_f1": -0.013282662177358205,
+          "ci95": [
+            -0.04434820833492856,
+            0.016554262886388206
+          ],
+          "win_loss_tie": {
+            "win": 6,
+            "loss": 8,
+            "tie": 106
+          },
+          "by_hop": {
+            "2": {
+              "complete_pairs": 60,
+              "source_groups": 48,
+              "delta_f1": -0.026419753086419754,
+              "ci95": [
+                -0.07282910981156594,
+                0.004857316332726168
+              ],
+              "win_loss_tie": {
+                "win": 1,
+                "loss": 2,
+                "tie": 57
+              }
+            },
+            "3": {
+              "complete_pairs": 40,
+              "source_groups": 12,
+              "delta_f1": 0.0004338170105984862,
+              "ci95": [
+                -0.004012455720055194,
+                0.007465504380707603
+              ],
+              "win_loss_tie": {
+                "win": 3,
+                "loss": 5,
+                "tie": 32
+              }
+            },
+            "4": {
+              "complete_pairs": 20,
+              "source_groups": 4,
+              "delta_f1": -0.0013043478260869503,
+              "ci95": [
+                -0.08333333333333333,
+                0.1947826086956522
+              ],
+              "win_loss_tie": {
+                "win": 2,
+                "loss": 1,
+                "tie": 17
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
