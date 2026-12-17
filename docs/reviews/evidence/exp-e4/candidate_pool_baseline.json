@@ -1,0 +1,44 @@
+{
+  "answerable": {
+    "True": 200
+  },
+  "arms": {
+    "heading_fill": {
+      "best_evidence_recall": 0.9221,
+      "complete_evidence_set": 0.8,
+      "evidence_precision": 0.2023,
+      "full_text_evidence_recall": 0.8962,
+      "selected_paragraphs": 12.135
+    },
+    "plain_small": {
+      "best_evidence_recall": 0.755,
+      "complete_evidence_set": 0.51,
+      "evidence_precision": 0.3894,
+      "full_text_evidence_recall": 0.7121,
+      "selected_paragraphs": 4.845
+    }
+  },
+  "funnel_4hop_complete": {
+    "2": {
+      "complete_evidence_set": 0.9474,
+      "n": 114
+    },
+    "3": {
+      "complete_evidence_set": 0.7288,
+      "n": 59
+    },
+    "4": {
+      "complete_evidence_set": 0.3333,
+      "n": 27
+    }
+  },
+  "groups": 139,
+  "hops": {
+    "2": 114,
+    "3": 59,
+    "4": 27
+  },
+  "pool": "benchmarks/public_rag/results/consumer-rag-20261023/confirmation-candidates-1/run.jsonl",
+  "queries": 200,
+  "status": "retrieval-candidate-pool baseline only; R0-R4 generation not run"
+}

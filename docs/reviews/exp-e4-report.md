@@ -1,0 +1,54 @@
+# E4 实验报告：RAG 端到端质量与自适应成本优化
+
+- 日期：2026-12-17
+- 分支：`exp/e4-rag-e2e`（基于 `exp/e3-support-optimization`）
+- 证据：`docs/reviews/evidence/exp-e4/`
+- 交付目录：`benchmarks/experiments/e4_rag_e2e/`
+
+## 1. 状态：仅协议脚手架 + 候选池基线；R0–R4 未运行
+
+E4 的 R0–R4 五臂端到端生成需要真实生成模型调用与 `consumer_replay` 接线，本轮
+**未运行**（¥0，无伪造数据）。已完成：协议定义（`protocol.py`）与冻结
+MuSiQue confirmation candidate pool 的免费基线诊断（`analyze_candidates.py`）。
+
+## 2. 复用的冻结候选池（200 题，139 组）
+
+`benchmarks/public_rag/results/consumer-rag-20261023/confirmation-candidates-1/run.jsonl`
+（`candidate_pool_baseline.json`）：
+
+| 项 | 值 |
+|---|---:|
+| queries / groups | 200 / 139 |
+| hop 分布 | 2-hop 114；3-hop 59；4-hop 27 |
+| plain_small best_evidence_recall / complete / precision | 0.7550 / 0.5100 / 0.3894 |
+| heading_fill best_evidence_recall / complete / precision | 0.9221 / 0.8000 / 0.2023 |
+| 4-hop complete evidence（heading_fill） | **0.3333**（2-hop .9474，3-hop .7288） |
+| 4-hop n | 27 |
+
+**4-hop 是最大损失段**：完整证据覆盖 4-hop 仅 33.3%，2-hop 94.7%。这是 E4 要定位的
+4-hop 漏斗损失（原始语料 → 候选召回 → 重排保留 → 策略选中 → 上下文送达 → 模型利用）。
+
+## 3. 预登记的 E4 协议（`protocol.py`）
+
+| 臂 | 方案 |
+|---|---|
+| R0 | BGE 基线（已有检索，补端到端生成） |
+| R1 | qwen3-rerank（已有检索，补端到端生成） |
+| R2 | qwen3-rerank + MMR 多样性选择（λ 在开发子集调优） |
+| R3 | qwen3-rerank + LLM 互补证据选择（enable_thinking=False） |
+| R4 | qwen3-rerank + 自适应互补证据选择（运行时特征触发） |
+
+R4 的 5 个运行时可见特征：`topk_mean_similarity`、`rerank_score_entropy`、
+`rerank_score_gap`、`source_document_count`、`query_entity_coverage`（见
+`protocol.ADAPTIVE_FEATURES` / `adaptive_trigger`）。
+固定生成：`deepseek-v4.1-flash-1017`, temperature=0, enable_thinking=False, 统一
+answer JSON 格式。必报 7 指标（`REQUIRED_METRICS`）：visible_evidence_recall,
+complete_evidence_coverage, answer_em, answer_f1, extra_llm_call_share,
+p95_latency_ms, cost_per_item_cny。防过拟合：另抽 100–200 题未参与调参的 MuSiQue 样本
+做独立确认（未执行）。4-hop 漏斗 6 阶段（`FUNNEL_STAGES`）。
+
+## 4. 局限
+
+- 本轮没有 Answer EM / F1 / cost / latency 的端到端数值，不构成 R0–R4 的质量或成本结论。
+- 候选池基线的 complete 覆盖率来自已有 candidate arms，不是本轮新结果。
+- 已按 AGENTS.md 将结论/局限追加到 `docs/reviews/AGENTHUB_RAG_PROGRESS.md`。

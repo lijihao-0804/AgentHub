@@ -1,0 +1,36 @@
+"""Unit tests for the E4 RAG end-to-end protocol scaffold."""
+
+from __future__ import annotations
+
+from benchmarks.experiments.e4_rag_e2e import analyze_candidates, protocol
+
+
+def test_protocol_has_five_arms_and_required_metrics():
+    assert set(protocol.ARMS) == {"R0", "R1", "R2", "R3", "R4"}
+    assert len(protocol.ADAPTIVE_FEATURES) == 5
+    assert len(protocol.REQUIRED_METRICS) == 7
+    assert len(protocol.FUNNEL_STAGES) == 6
+
+
+def test_adaptive_trigger_only_fires_on_hard_features():
+    assert protocol.adaptive_trigger(
+        {"topk_mean_similarity": 0.2, "rerank_score_entropy": 3.0,
+         "rerank_score_gap": 2.0, "source_document_count": 1,
+         "query_entity_coverage": 1.0},
+        thresholds={},
+    ) is False
+    assert protocol.adaptive_trigger(
+        {"topk_mean_similarity": 0.95, "rerank_score_entropy": 0.1,
+         "rerank_score_gap": 0.05, "source_document_count": 12,
+         "query_entity_coverage": 0.2},
+        thresholds={"min_score": 2},
+    ) is True
+
+
+def test_candidate_pool_baseline_is_200_queries_three_hop_buckets():
+    out = analyze_candidates.analyze()
+    assert out["queries"] == 200
+    assert sum(out["hops"].values()) == 200
+    assert out["hops"]["4"] == 27
+    assert out["funnel_4hop_complete"]["4"]["complete_evidence_set"] == 0.3333
+    assert out["arms"]["heading_fill"]["complete_evidence_set"] == 0.8

@@ -1,0 +1,16 @@
+{
+  "experiment": "e4-rag-e2e",
+  "status": "not_run",
+  "reason": "R0-R4 end-to-end generation arms (5 arms x MuSiQue 200) require live generation model calls and the consumer replay harness wiring; only the frozen candidate-pool baseline diagnostics were computed this round.",
+  "baseline_computed": true,
+  "arms_planned": [
+    "R0",
+    "R1",
+    "R2",
+    "R3",
+    "R4"
+  ],
+  "holdout_confirm_planned": "100-200 untouched MuSiQue samples",
+  "budget_cny": 30,
+  "spend_cny": "0"
+}
