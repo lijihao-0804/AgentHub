@@ -1,0 +1,6846 @@
+{
+  "run_id": "a96a8443-8eee-44d4-a60b-342c1d792898",
+  "cohort": "historical_diagnosis",
+  "rows": [
+    {
+      "query_id": "3hop1__102461_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.10256410256410257,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2644.18,
+      "cost_cny": "0.005078",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2015,
+          "completion_tokens": 131,
+          "finish_reason": "stop",
+          "latency_ms": 1143.02,
+          "occupied_cny": "0.005078",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__102461_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.1,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2837.13,
+      "cost_cny": "0.006236",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1295,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 472.32,
+          "occupied_cny": "0.00267",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1407,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 871.71,
+          "occupied_cny": "0.003566",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__102461_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.1,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4259.57,
+      "cost_cny": "0.007886",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 729,
+          "completion_tokens": 24,
+          "finish_reason": "stop",
+          "latency_ms": 636.77,
+          "occupied_cny": "0.00165",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1295,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 437.81,
+          "occupied_cny": "0.00267",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1407,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 1064.21,
+          "occupied_cny": "0.003566",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__104762_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.1,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3054.14,
+      "cost_cny": "0.004752",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1996,
+          "completion_tokens": 95,
+          "finish_reason": "stop",
+          "latency_ms": 889.14,
+          "occupied_cny": "0.004752",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__104762_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.10256410256410257,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3356.11,
+      "cost_cny": "0.005624",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1282,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 459.39,
+          "occupied_cny": "0.002628",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1122,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 740.55,
+          "occupied_cny": "0.002996",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__104762_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.10256410256410257,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4972.55,
+      "cost_cny": "0.007256",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 704,
+          "completion_tokens": 28,
+          "finish_reason": "stop",
+          "latency_ms": 584.29,
+          "occupied_cny": "0.001632",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1282,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 438.05,
+          "occupied_cny": "0.002628",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1122,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 803.49,
+          "occupied_cny": "0.002996",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__41865_55331_34700",
+      "group_id": "3hop1__41865_55331_34700",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3384.06,
+      "cost_cny": "0.004416",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2124,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 569.03,
+          "occupied_cny": "0.004416",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__41865_55331_34700",
+      "group_id": "3hop1__41865_55331_34700",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3809.61,
+      "cost_cny": "0.005882",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1470,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 473.75,
+          "occupied_cny": "0.00302",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1347,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 526.91,
+          "occupied_cny": "0.002862",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__41865_55331_34700",
+      "group_id": "3hop1__41865_55331_34700",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 9547.38,
+      "cost_cny": "0.007712",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 851,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 500.2,
+          "occupied_cny": "0.00183",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1470,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 483.88,
+          "occupied_cny": "0.00302",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1347,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 4276.51,
+          "occupied_cny": "0.002862",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 4030.15,
+      "cost_cny": "0.003874",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1857,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 597.81,
+          "occupied_cny": "0.003874",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4333.65,
+      "cost_cny": "0.004428",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1147,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 415.04,
+          "occupied_cny": "0.002358",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 955,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 488.76,
+          "occupied_cny": "0.00207",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 6638.11,
+      "cost_cny": "0.005656",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 574,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 443.54,
+          "occupied_cny": "0.001244",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1147,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 685.12,
+          "occupied_cny": "0.002358",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 955,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 541.86,
+          "occupied_cny": "0.002054",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1626.17,
+      "cost_cny": "0.004266",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1821,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 795.64,
+          "occupied_cny": "0.004266",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1978.82,
+      "cost_cny": "0.005374",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1048,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 450.89,
+          "occupied_cny": "0.002176",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1287,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 703.34,
+          "occupied_cny": "0.003198",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3094.76,
+      "cost_cny": "0.006682",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 550,
+          "completion_tokens": 26,
+          "finish_reason": "stop",
+          "latency_ms": 541.97,
+          "occupied_cny": "0.001308",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1048,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 457.94,
+          "occupied_cny": "0.002176",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1287,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 720.97,
+          "occupied_cny": "0.003198",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__57233_105140_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2258.44,
+      "cost_cny": "0.004316",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1850,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 669.34,
+          "occupied_cny": "0.004316",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__57233_105140_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2716.88,
+      "cost_cny": "0.005562",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1261,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 531.34,
+          "occupied_cny": "0.002602",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1172,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 599.57,
+          "occupied_cny": "0.00296",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__57233_105140_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4093.02,
+      "cost_cny": "0.006830",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 558,
+          "completion_tokens": 19,
+          "finish_reason": "stop",
+          "latency_ms": 541.76,
+          "occupied_cny": "0.001268",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1261,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 523.94,
+          "occupied_cny": "0.002602",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1172,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 804.01,
+          "occupied_cny": "0.00296",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__57233_106716_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2940.03,
+      "cost_cny": "0.00416",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1772,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 751.12,
+          "occupied_cny": "0.00416",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__57233_106716_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3416.98,
+      "cost_cny": "0.005528",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1245,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 429.84,
+          "occupied_cny": "0.00257",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1171,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 801.79,
+          "occupied_cny": "0.002958",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__57233_106716_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4712.15,
+      "cost_cny": "0.006632",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 484,
+          "completion_tokens": 17,
+          "finish_reason": "stop",
+          "latency_ms": 563.26,
+          "occupied_cny": "0.001104",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1245,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 412.95,
+          "occupied_cny": "0.00257",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1171,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 1072.76,
+          "occupied_cny": "0.002958",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152146_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.25,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3340.88,
+      "cost_cny": "0.003732",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1794,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 532.83,
+          "occupied_cny": "0.003732",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152146_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4200.83,
+      "cost_cny": "0.007218",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1225,
+          "completion_tokens": 14,
+          "finish_reason": "stop",
+          "latency_ms": 544.76,
+          "occupied_cny": "0.002562",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1892,
+          "completion_tokens": 109,
+          "finish_reason": "stop",
+          "latency_ms": 845.08,
+          "occupied_cny": "0.004656",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152146_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5144.65,
+      "cost_cny": "0.008254",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 474,
+          "completion_tokens": 11,
+          "finish_reason": "stop",
+          "latency_ms": 460.4,
+          "occupied_cny": "0.001036",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1225,
+          "completion_tokens": 14,
+          "finish_reason": "stop",
+          "latency_ms": 511.9,
+          "occupied_cny": "0.002562",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1892,
+          "completion_tokens": 109,
+          "finish_reason": "stop",
+          "latency_ms": 803.57,
+          "occupied_cny": "0.004656",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.25,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1287.54,
+      "cost_cny": "0.00406",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1774,
+          "completion_tokens": 64,
+          "finish_reason": "stop",
+          "latency_ms": 677.34,
+          "occupied_cny": "0.00406",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1701.95,
+      "cost_cny": "0.004904",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 965,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 430.14,
+          "occupied_cny": "0.00201",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1191,
+          "completion_tokens": 64,
+          "finish_reason": "stop",
+          "latency_ms": 666.52,
+          "occupied_cny": "0.002894",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2677.09,
+      "cost_cny": "0.005578",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 457,
+          "completion_tokens": 13,
+          "finish_reason": "stop",
+          "latency_ms": 472.99,
+          "occupied_cny": "0.001018",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 965,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 505.63,
+          "occupied_cny": "0.00201",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1191,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 571.5,
+          "occupied_cny": "0.00255",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__89530_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1710.96,
+      "cost_cny": "0.00393",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1893,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 470.43,
+          "occupied_cny": "0.00393",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__89530_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2319.07,
+      "cost_cny": "0.004808",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1082,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 596.72,
+          "occupied_cny": "0.002244",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1210,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 480.09,
+          "occupied_cny": "0.002564",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__89530_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3642.78,
+      "cost_cny": "0.006060",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 570,
+          "completion_tokens": 11,
+          "finish_reason": "stop",
+          "latency_ms": 495.79,
+          "occupied_cny": "0.001228",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1082,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 738.76,
+          "occupied_cny": "0.002244",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1210,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 540.82,
+          "occupied_cny": "0.002588",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__103751_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.12121212121212122,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1435.3,
+      "cost_cny": "0.004608",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1956,
+          "completion_tokens": 87,
+          "finish_reason": "stop",
+          "latency_ms": 726.32,
+          "occupied_cny": "0.004608",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__103751_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.10256410256410257,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1806.63,
+      "cost_cny": "0.005556",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1244,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 390.46,
+          "occupied_cny": "0.002552",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1126,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 711.15,
+          "occupied_cny": "0.003004",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__103751_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.10256410256410257,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3106.33,
+      "cost_cny": "0.007028",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 660,
+          "completion_tokens": 19,
+          "finish_reason": "stop",
+          "latency_ms": 529.12,
+          "occupied_cny": "0.001472",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1244,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 490.48,
+          "occupied_cny": "0.002552",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1126,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 818.77,
+          "occupied_cny": "0.003004",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__106239_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1975.69,
+      "cost_cny": "0.00397",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1901,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 528.35,
+          "occupied_cny": "0.00397",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__106239_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2603.23,
+      "cost_cny": "0.005980",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1379,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 496.75,
+          "occupied_cny": "0.002838",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1259,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 667.19,
+          "occupied_cny": "0.003142",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__106239_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3654.79,
+      "cost_cny": "0.006812",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 600,
+          "completion_tokens": 14,
+          "finish_reason": "stop",
+          "latency_ms": 476.2,
+          "occupied_cny": "0.001312",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1379,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 540.3,
+          "occupied_cny": "0.002838",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1259,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 538.48,
+          "occupied_cny": "0.002662",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__128516_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2976.2,
+      "cost_cny": "0.0044",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1904,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 866.7,
+          "occupied_cny": "0.0044",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__128516_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3191.6,
+      "cost_cny": "0.005086",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1236,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 400.94,
+          "occupied_cny": "0.002536",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1055,
+          "completion_tokens": 55,
+          "finish_reason": "stop",
+          "latency_ms": 680.01,
+          "occupied_cny": "0.00255",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__128516_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.4571428571428571,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4448.05,
+      "cost_cny": "0.006768",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 621,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 591.5,
+          "occupied_cny": "0.001402",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1236,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 454.79,
+          "occupied_cny": "0.002536",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1055,
+          "completion_tokens": 90,
+          "finish_reason": "stop",
+          "latency_ms": 763.71,
+          "occupied_cny": "0.00283",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__128865_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3611.61,
+      "cost_cny": "0.004878",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2143,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 768.58,
+          "occupied_cny": "0.004878",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__128865_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4055.68,
+      "cost_cny": "0.005296",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1270,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 477.16,
+          "occupied_cny": "0.002604",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1050,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 738.04,
+          "occupied_cny": "0.002692",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__128865_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5260.04,
+      "cost_cny": "0.007174",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 863,
+          "completion_tokens": 19,
+          "finish_reason": "stop",
+          "latency_ms": 626.89,
+          "occupied_cny": "0.001878",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1270,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 463.09,
+          "occupied_cny": "0.002604",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1050,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 675.52,
+          "occupied_cny": "0.002692",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__136852_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 0.6666666666666666,
+      "pool_complete_evidence": 0,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1363.77,
+      "cost_cny": "0.004436",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1922,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 686.17,
+          "occupied_cny": "0.004436",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__136852_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 0.6666666666666666,
+      "pool_complete_evidence": 0,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1803.73,
+      "cost_cny": "0.005550",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1361,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 478.14,
+          "occupied_cny": "0.002786",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1086,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 654.52,
+          "occupied_cny": "0.002764",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__136852_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.6363636363636365,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2939.25,
+      "cost_cny": "0.007544",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 636,
+          "completion_tokens": 19,
+          "finish_reason": "stop",
+          "latency_ms": 560.67,
+          "occupied_cny": "0.001424",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1297,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 429.11,
+          "occupied_cny": "0.002674",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1427,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 678.97,
+          "occupied_cny": "0.003446",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__147225_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.3783783783783784,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2264.88,
+      "cost_cny": "0.004382",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1891,
+          "completion_tokens": 75,
+          "finish_reason": "stop",
+          "latency_ms": 933.76,
+          "occupied_cny": "0.004382",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__147225_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.2978723404255319,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2577.34,
+      "cost_cny": "0.005350",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1257,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 386.3,
+          "occupied_cny": "0.002578",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 982,
+          "completion_tokens": 101,
+          "finish_reason": "stop",
+          "latency_ms": 870.47,
+          "occupied_cny": "0.002772",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__147225_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.34146341463414637,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4316.3,
+      "cost_cny": "0.006638",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 608,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 512.47,
+          "occupied_cny": "0.001344",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1257,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 483.89,
+          "occupied_cny": "0.002578",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 982,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 1393.65,
+          "occupied_cny": "0.002716",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__158848_66089_86107",
+      "group_id": "3hop1__158848_66089_86107",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2537.01,
+      "cost_cny": "0.004424",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2056,
+          "completion_tokens": 39,
+          "finish_reason": "stop",
+          "latency_ms": 513.18,
+          "occupied_cny": "0.004424",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__158848_66089_86107",
+      "group_id": "3hop1__158848_66089_86107",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3334.05,
+      "cost_cny": "0.006880",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1466,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 418.03,
+          "occupied_cny": "0.003028",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1770,
+          "completion_tokens": 39,
+          "finish_reason": "stop",
+          "latency_ms": 895.04,
+          "occupied_cny": "0.003852",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__158848_66089_86107",
+      "group_id": "3hop1__158848_66089_86107",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4590.0,
+      "cost_cny": "0.008534",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 771,
+          "completion_tokens": 14,
+          "finish_reason": "stop",
+          "latency_ms": 447.74,
+          "occupied_cny": "0.001654",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1466,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 633.8,
+          "occupied_cny": "0.003028",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1770,
+          "completion_tokens": 39,
+          "finish_reason": "stop",
+          "latency_ms": 558.98,
+          "occupied_cny": "0.003852",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__174833_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3268.79,
+      "cost_cny": "0.004012",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1934,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 567.38,
+          "occupied_cny": "0.004012",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__174833_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3718.93,
+      "cost_cny": "0.005614",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1390,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 462.56,
+          "occupied_cny": "0.00286",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1293,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 555.43,
+          "occupied_cny": "0.002754",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__174833_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5284.09,
+      "cost_cny": "0.006620",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 623,
+          "completion_tokens": 14,
+          "finish_reason": "stop",
+          "latency_ms": 472.27,
+          "occupied_cny": "0.001358",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1390,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 471.45,
+          "occupied_cny": "0.002844",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 973,
+          "completion_tokens": 59,
+          "finish_reason": "stop",
+          "latency_ms": 619.37,
+          "occupied_cny": "0.002418",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__23058_20608_36327",
+      "group_id": "3hop1__23058_20608_36327",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1349.73,
+      "cost_cny": "0.004744",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2140,
+          "completion_tokens": 58,
+          "finish_reason": "stop",
+          "latency_ms": 637.26,
+          "occupied_cny": "0.004744",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__23058_20608_36327",
+      "group_id": "3hop1__23058_20608_36327",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1798.13,
+      "cost_cny": "0.00515",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1298,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 434.87,
+          "occupied_cny": "0.00266",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1089,
+          "completion_tokens": 39,
+          "finish_reason": "stop",
+          "latency_ms": 654.45,
+          "occupied_cny": "0.00249",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__23058_20608_36327",
+      "group_id": "3hop1__23058_20608_36327",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2745.95,
+      "cost_cny": "0.007016",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 869,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 486.45,
+          "occupied_cny": "0.001866",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1298,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 379.63,
+          "occupied_cny": "0.00266",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1089,
+          "completion_tokens": 39,
+          "finish_reason": "stop",
+          "latency_ms": 584.71,
+          "occupied_cny": "0.00249",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__31995_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1892.4,
+      "cost_cny": "0.004128",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1992,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 481.26,
+          "occupied_cny": "0.004128",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__31995_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2583.04,
+      "cost_cny": "0.004446",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1436,
+          "completion_tokens": 6,
+          "finish_reason": "stop",
+          "latency_ms": 727.9,
+          "occupied_cny": "0.00292",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 691,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 448.59,
+          "occupied_cny": "0.001526",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__31995_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3414.76,
+      "cost_cny": "0.005966",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 712,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 436.39,
+          "occupied_cny": "0.00152",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1436,
+          "completion_tokens": 6,
+          "finish_reason": "stop",
+          "latency_ms": 424.04,
+          "occupied_cny": "0.00292",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 691,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 553.01,
+          "occupied_cny": "0.001526",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__321720_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2609.03,
+      "cost_cny": "0.003948",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1894,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 483.84,
+          "occupied_cny": "0.003948",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__321720_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3052.32,
+      "cost_cny": "0.005158",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1390,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 486.26,
+          "occupied_cny": "0.002844",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1085,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 447.67,
+          "occupied_cny": "0.002314",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__321720_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4426.81,
+      "cost_cny": "0.007526",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 592,
+          "completion_tokens": 15,
+          "finish_reason": "stop",
+          "latency_ms": 508.06,
+          "occupied_cny": "0.001304",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1390,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 457.36,
+          "occupied_cny": "0.00286",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1369,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 683.54,
+          "occupied_cny": "0.003362",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3253.39,
+      "cost_cny": "0.003886",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1863,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 504.97,
+          "occupied_cny": "0.003886",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3675.86,
+      "cost_cny": "0.004408",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1137,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 401.85,
+          "occupied_cny": "0.002338",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 951,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 527.27,
+          "occupied_cny": "0.00207",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5070.6,
+      "cost_cny": "0.005658",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 581,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 490.23,
+          "occupied_cny": "0.001258",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1137,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 470.3,
+          "occupied_cny": "0.002338",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 951,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 802.23,
+          "occupied_cny": "0.002062",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1423.02,
+      "cost_cny": "0.004254",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1815,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 745.74,
+          "occupied_cny": "0.004254",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2088.74,
+      "cost_cny": "0.005364",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1049,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 602.39,
+          "occupied_cny": "0.002178",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1281,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 812.15,
+          "occupied_cny": "0.003186",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3448.23,
+      "cost_cny": "0.006656",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 542,
+          "completion_tokens": 26,
+          "finish_reason": "stop",
+          "latency_ms": 536.97,
+          "occupied_cny": "0.001292",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1049,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 413.16,
+          "occupied_cny": "0.002178",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1281,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 730.47,
+          "occupied_cny": "0.003186",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__377943_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1836.59,
+      "cost_cny": "0.004022",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1939,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 428.69,
+          "occupied_cny": "0.004022",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__377943_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2334.56,
+      "cost_cny": "0.005332",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1516,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 446.04,
+          "occupied_cny": "0.003096",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1034,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 488.44,
+          "occupied_cny": "0.002236",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__377943_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3516.46,
+      "cost_cny": "0.006720",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 626,
+          "completion_tokens": 17,
+          "finish_reason": "stop",
+          "latency_ms": 492.88,
+          "occupied_cny": "0.001388",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1516,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 537.12,
+          "occupied_cny": "0.003096",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1034,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 450.9,
+          "occupied_cny": "0.002236",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__38426_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 0.6666666666666666,
+      "pool_complete_evidence": 0,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2809.9,
+      "cost_cny": "0.00434",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2006,
+          "completion_tokens": 41,
+          "finish_reason": "stop",
+          "latency_ms": 689.12,
+          "occupied_cny": "0.00434",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__38426_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.375,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 0.6666666666666666,
+      "pool_complete_evidence": 0,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3244.96,
+      "cost_cny": "0.005444",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1404,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 478.31,
+          "occupied_cny": "0.002872",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1054,
+          "completion_tokens": 58,
+          "finish_reason": "stop",
+          "latency_ms": 653.76,
+          "occupied_cny": "0.002572",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__38426_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.375,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4794.45,
+      "cost_cny": "0.007088",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 734,
+          "completion_tokens": 22,
+          "finish_reason": "stop",
+          "latency_ms": 558.16,
+          "occupied_cny": "0.001644",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1404,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 494.26,
+          "occupied_cny": "0.002872",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1054,
+          "completion_tokens": 58,
+          "finish_reason": "stop",
+          "latency_ms": 985.67,
+          "occupied_cny": "0.002572",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3558.76,
+      "cost_cny": "0.004282",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1837,
+          "completion_tokens": 76,
+          "finish_reason": "stop",
+          "latency_ms": 784.94,
+          "occupied_cny": "0.004282",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4009.94,
+      "cost_cny": "0.005710",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1212,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 427.55,
+          "occupied_cny": "0.002504",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1299,
+          "completion_tokens": 76,
+          "finish_reason": "stop",
+          "latency_ms": 808.13,
+          "occupied_cny": "0.003206",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4965.04,
+      "cost_cny": "0.006862",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 555,
+          "completion_tokens": 15,
+          "finish_reason": "stop",
+          "latency_ms": 512.69,
+          "occupied_cny": "0.00123",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1169,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 457.37,
+          "occupied_cny": "0.002418",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1299,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 646.89,
+          "occupied_cny": "0.003214",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__527372_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1337.75,
+      "cost_cny": "0.003888",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1716,
+          "completion_tokens": 57,
+          "finish_reason": "stop",
+          "latency_ms": 663.61,
+          "occupied_cny": "0.003888",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__527372_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1769.23,
+      "cost_cny": "0.004168",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1002,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 454.53,
+          "occupied_cny": "0.002068",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 822,
+          "completion_tokens": 57,
+          "finish_reason": "stop",
+          "latency_ms": 643.96,
+          "occupied_cny": "0.0021",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__527372_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2930.37,
+      "cost_cny": "0.005262",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 443,
+          "completion_tokens": 26,
+          "finish_reason": "stop",
+          "latency_ms": 544.5,
+          "occupied_cny": "0.001094",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1002,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 408.36,
+          "occupied_cny": "0.002068",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 822,
+          "completion_tokens": 57,
+          "finish_reason": "stop",
+          "latency_ms": 748.48,
+          "occupied_cny": "0.0021",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__573244_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1817.15,
+      "cost_cny": "0.003784",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1820,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 483.53,
+          "occupied_cny": "0.003784",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__573244_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2237.23,
+      "cost_cny": "0.004590",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1221,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 435.28,
+          "occupied_cny": "0.002506",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 958,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 470.4,
+          "occupied_cny": "0.002084",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__573244_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4962.0,
+      "cost_cny": "0.005778",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 546,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 442.56,
+          "occupied_cny": "0.001188",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1221,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 1660.94,
+          "occupied_cny": "0.002506",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 958,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 601.57,
+          "occupied_cny": "0.002084",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__586087_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2698.67,
+      "cost_cny": "0.004536",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1964,
+          "completion_tokens": 76,
+          "finish_reason": "stop",
+          "latency_ms": 705.29,
+          "occupied_cny": "0.004536",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__586087_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3096.05,
+      "cost_cny": "0.005944",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1212,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 498.04,
+          "occupied_cny": "0.002504",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1412,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 608.0,
+          "occupied_cny": "0.00344",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__586087_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4262.4,
+      "cost_cny": "0.007338",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 684,
+          "completion_tokens": 26,
+          "finish_reason": "stop",
+          "latency_ms": 545.36,
+          "occupied_cny": "0.001576",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1121,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 469.98,
+          "occupied_cny": "0.002322",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1412,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 705.94,
+          "occupied_cny": "0.00344",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3151.73,
+      "cost_cny": "0.00376",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1808,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 470.1,
+          "occupied_cny": "0.00376",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3652.5,
+      "cost_cny": "0.004538",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1215,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 470.06,
+          "occupied_cny": "0.002494",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 950,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 503.48,
+          "occupied_cny": "0.002044",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4962.57,
+      "cost_cny": "0.005694",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 530,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 429.43,
+          "occupied_cny": "0.001156",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1215,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 477.28,
+          "occupied_cny": "0.002494",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 950,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 455.35,
+          "occupied_cny": "0.002044",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__6362_14336_21111",
+      "group_id": "3hop1__6362_14336_21111",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1138.72,
+      "cost_cny": "0.004268",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2062,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 433.8,
+          "occupied_cny": "0.004268",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__6362_14336_21111",
+      "group_id": "3hop1__6362_14336_21111",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1640.67,
+      "cost_cny": "0.004324",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1341,
+          "completion_tokens": 6,
+          "finish_reason": "stop",
+          "latency_ms": 442.12,
+          "occupied_cny": "0.00273",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 717,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 499.76,
+          "occupied_cny": "0.001594",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__6362_14336_21111",
+      "group_id": "3hop1__6362_14336_21111",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2850.0,
+      "cost_cny": "0.006028",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 792,
+          "completion_tokens": 15,
+          "finish_reason": "stop",
+          "latency_ms": 467.13,
+          "occupied_cny": "0.001704",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1341,
+          "completion_tokens": 6,
+          "finish_reason": "stop",
+          "latency_ms": 484.28,
+          "occupied_cny": "0.00273",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 717,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 430.61,
+          "occupied_cny": "0.001594",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__637555_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1883.29,
+      "cost_cny": "0.003458",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1657,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 500.07,
+          "occupied_cny": "0.003458",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__637555_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2415.52,
+      "cost_cny": "0.004282",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1125,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 507.29,
+          "occupied_cny": "0.002314",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 904,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 529.02,
+          "occupied_cny": "0.001968",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__637555_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3699.93,
+      "cost_cny": "0.004998",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 376,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 441.63,
+          "occupied_cny": "0.000848",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1059,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 733.96,
+          "occupied_cny": "0.002182",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 904,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 563.46,
+          "occupied_cny": "0.001968",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__664835_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2650.0,
+      "cost_cny": "0.004004",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1930,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 569.12,
+          "occupied_cny": "0.004004",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__664835_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3448.76,
+      "cost_cny": "0.006152",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1436,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 504.46,
+          "occupied_cny": "0.002952",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1288,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 864.07,
+          "occupied_cny": "0.0032",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__664835_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4126.56,
+      "cost_cny": "0.007054",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 623,
+          "completion_tokens": 14,
+          "finish_reason": "stop",
+          "latency_ms": 491.42,
+          "occupied_cny": "0.001358",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1436,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 410.58,
+          "occupied_cny": "0.002952",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1288,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 529.04,
+          "occupied_cny": "0.002744",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__79462_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3346.59,
+      "cost_cny": "0.004688",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2104,
+          "completion_tokens": 60,
+          "finish_reason": "stop",
+          "latency_ms": 609.9,
+          "occupied_cny": "0.004688",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__79462_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3956.25,
+      "cost_cny": "0.00647",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1545,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 526.29,
+          "occupied_cny": "0.00317",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1410,
+          "completion_tokens": 60,
+          "finish_reason": "stop",
+          "latency_ms": 700.06,
+          "occupied_cny": "0.0033",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__79462_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4921.66,
+      "cost_cny": "0.008268",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 815,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 538.96,
+          "occupied_cny": "0.001798",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1545,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 443.23,
+          "occupied_cny": "0.00317",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1410,
+          "completion_tokens": 60,
+          "finish_reason": "stop",
+          "latency_ms": 688.64,
+          "occupied_cny": "0.0033",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__8148_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1236.0,
+      "cost_cny": "0.003878",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1867,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 496.56,
+          "occupied_cny": "0.003878",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__8148_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1800.73,
+      "cost_cny": "0.005016",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1192,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 454.93,
+          "occupied_cny": "0.002464",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1192,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 606.93,
+          "occupied_cny": "0.002552",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__8148_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3155.34,
+      "cost_cny": "0.006148",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 573,
+          "completion_tokens": 24,
+          "finish_reason": "stop",
+          "latency_ms": 480.0,
+          "occupied_cny": "0.001338",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1101,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 601.42,
+          "occupied_cny": "0.002282",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1192,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 581.15,
+          "occupied_cny": "0.002528",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__841091_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2192.32,
+      "cost_cny": "0.004312",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1844,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 787.79,
+          "occupied_cny": "0.004312",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__841091_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2817.17,
+      "cost_cny": "0.005582",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1159,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 723.86,
+          "occupied_cny": "0.002398",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1280,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 690.51,
+          "occupied_cny": "0.003184",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__841091_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3783.18,
+      "cost_cny": "0.006650",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 571,
+          "completion_tokens": 22,
+          "finish_reason": "stop",
+          "latency_ms": 489.0,
+          "occupied_cny": "0.001318",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1034,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 490.22,
+          "occupied_cny": "0.002148",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1280,
+          "completion_tokens": 78,
+          "finish_reason": "stop",
+          "latency_ms": 828.49,
+          "occupied_cny": "0.003184",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__847684_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2802.09,
+      "cost_cny": "0.004174",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1783,
+          "completion_tokens": 76,
+          "finish_reason": "stop",
+          "latency_ms": 696.22,
+          "occupied_cny": "0.004174",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__847684_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3433.77,
+      "cost_cny": "0.00541",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1110,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 656.95,
+          "occupied_cny": "0.0023",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1247,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 674.42,
+          "occupied_cny": "0.00311",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__847684_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4528.5,
+      "cost_cny": "0.00663",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 506,
+          "completion_tokens": 26,
+          "finish_reason": "stop",
+          "latency_ms": 498.01,
+          "occupied_cny": "0.00122",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1110,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 459.36,
+          "occupied_cny": "0.0023",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1247,
+          "completion_tokens": 77,
+          "finish_reason": "stop",
+          "latency_ms": 856.82,
+          "occupied_cny": "0.00311",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__88707_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.13333333333333333,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3559.25,
+      "cost_cny": "0.004464",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2008,
+          "completion_tokens": 56,
+          "finish_reason": "stop",
+          "latency_ms": 742.47,
+          "occupied_cny": "0.004464",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__88707_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4123.65,
+      "cost_cny": "0.006600",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1549,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 494.03,
+          "occupied_cny": "0.003178",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1467,
+          "completion_tokens": 61,
+          "finish_reason": "stop",
+          "latency_ms": 821.99,
+          "occupied_cny": "0.003422",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__88707_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5211.39,
+      "cost_cny": "0.008250",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 733,
+          "completion_tokens": 23,
+          "finish_reason": "stop",
+          "latency_ms": 575.64,
+          "occupied_cny": "0.00165",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1549,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 488.22,
+          "occupied_cny": "0.003178",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1467,
+          "completion_tokens": 61,
+          "finish_reason": "stop",
+          "latency_ms": 734.22,
+          "occupied_cny": "0.003422",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__92788_648104_13493",
+      "group_id": "2hop__13539_13493",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.08695652173913045,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.3333333333333333,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1534.02,
+      "cost_cny": "0.00508",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2152,
+          "completion_tokens": 97,
+          "finish_reason": "stop",
+          "latency_ms": 801.36,
+          "occupied_cny": "0.00508",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__92788_648104_13493",
+      "group_id": "2hop__13539_13493",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.12903225806451613,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1936.03,
+      "cost_cny": "0.006324",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1589,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 414.38,
+          "occupied_cny": "0.003242",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1149,
+          "completion_tokens": 98,
+          "finish_reason": "stop",
+          "latency_ms": 793.5,
+          "occupied_cny": "0.003082",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop1__92788_648104_13493",
+      "group_id": "2hop__13539_13493",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.12903225806451613,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3396.21,
+      "cost_cny": "0.008222",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 857,
+          "completion_tokens": 23,
+          "finish_reason": "stop",
+          "latency_ms": 878.68,
+          "occupied_cny": "0.001898",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1589,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 456.85,
+          "occupied_cny": "0.003242",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1149,
+          "completion_tokens": 98,
+          "finish_reason": "stop",
+          "latency_ms": 759.24,
+          "occupied_cny": "0.003082",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__11282_57233_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2096.94,
+      "cost_cny": "0.00411",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1823,
+          "completion_tokens": 58,
+          "finish_reason": "stop",
+          "latency_ms": 637.69,
+          "occupied_cny": "0.00411",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__11282_57233_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2648.58,
+      "cost_cny": "0.005502",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1313,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 628.26,
+          "occupied_cny": "0.002706",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1242,
+          "completion_tokens": 39,
+          "finish_reason": "stop",
+          "latency_ms": 565.47,
+          "occupied_cny": "0.002796",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__11282_57233_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3929.39,
+      "cost_cny": "0.006818",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 534,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 517.99,
+          "occupied_cny": "0.001212",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1365,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 431.59,
+          "occupied_cny": "0.00281",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1242,
+          "completion_tokens": 39,
+          "finish_reason": "stop",
+          "latency_ms": 526.46,
+          "occupied_cny": "0.002796",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__159979_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.25,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2858.36,
+      "cost_cny": "0.00464",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2080,
+          "completion_tokens": 60,
+          "finish_reason": "stop",
+          "latency_ms": 729.1,
+          "occupied_cny": "0.00464",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__159979_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.4444444444444444,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3253.83,
+      "cost_cny": "0.005086",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1174,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 481.23,
+          "occupied_cny": "0.002412",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1137,
+          "completion_tokens": 50,
+          "finish_reason": "stop",
+          "latency_ms": 646.78,
+          "occupied_cny": "0.002674",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__159979_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.2222222222222222,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4670.58,
+      "cost_cny": "0.006924",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 807,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 482.82,
+          "occupied_cny": "0.001742",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1174,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 527.17,
+          "occupied_cny": "0.002412",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1137,
+          "completion_tokens": 62,
+          "finish_reason": "stop",
+          "latency_ms": 624.27,
+          "occupied_cny": "0.00277",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__67618_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.25,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3519.03,
+      "cost_cny": "0.004484",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1926,
+          "completion_tokens": 79,
+          "finish_reason": "stop",
+          "latency_ms": 756.95,
+          "occupied_cny": "0.004484",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__67618_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.4444444444444444,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4075.38,
+      "cost_cny": "0.006264",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1299,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 539.65,
+          "occupied_cny": "0.002678",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1441,
+          "completion_tokens": 88,
+          "finish_reason": "stop",
+          "latency_ms": 773.54,
+          "occupied_cny": "0.003586",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__67618_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.4444444444444444,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5023.29,
+      "cost_cny": "0.007690",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 653,
+          "completion_tokens": 15,
+          "finish_reason": "stop",
+          "latency_ms": 524.03,
+          "occupied_cny": "0.001426",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1299,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 423.05,
+          "occupied_cny": "0.002678",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1441,
+          "completion_tokens": 88,
+          "finish_reason": "stop",
+          "latency_ms": 746.14,
+          "occupied_cny": "0.003586",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__6989_37759_74563",
+      "group_id": "3hop2__6989_37759_74563",
+      "arm": "R1",
+      "hop": 3,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.6666666666666666,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1257.24,
+      "cost_cny": "0.0044",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1968,
+          "completion_tokens": 58,
+          "finish_reason": "stop",
+          "latency_ms": 621.79,
+          "occupied_cny": "0.0044",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__6989_37759_74563",
+      "group_id": "3hop2__6989_37759_74563",
+      "arm": "R3",
+      "hop": 3,
+      "answer_f1": 0.14285714285714288,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1941.82,
+      "cost_cny": "0.005772",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1245,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 430.55,
+          "occupied_cny": "0.00257",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1225,
+          "completion_tokens": 94,
+          "finish_reason": "stop",
+          "latency_ms": 880.57,
+          "occupied_cny": "0.003202",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "3hop2__6989_37759_74563",
+      "group_id": "3hop2__6989_37759_74563",
+      "arm": "R5",
+      "hop": 3,
+      "answer_f1": 0.15384615384615385,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2961.26,
+      "cost_cny": "0.007126",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 693,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 501.48,
+          "occupied_cny": "0.001514",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1245,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 519.63,
+          "occupied_cny": "0.00257",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1225,
+          "completion_tokens": 74,
+          "finish_reason": "stop",
+          "latency_ms": 776.83,
+          "occupied_cny": "0.003042",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__105773_457883_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.25,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1754.12,
+      "cost_cny": "0.004002",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1917,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 442.94,
+          "occupied_cny": "0.004002",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__105773_457883_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2303.6,
+      "cost_cny": "0.005018",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1387,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 470.92,
+          "occupied_cny": "0.002838",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1006,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 522.28,
+          "occupied_cny": "0.00218",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__105773_457883_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3834.75,
+      "cost_cny": "0.006262",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 578,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 499.59,
+          "occupied_cny": "0.001252",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1387,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 562.23,
+          "occupied_cny": "0.002838",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1006,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 565.12,
+          "occupied_cny": "0.002172",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2662.67,
+      "cost_cny": "0.004204",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1914,
+          "completion_tokens": 47,
+          "finish_reason": "stop",
+          "latency_ms": 702.91,
+          "occupied_cny": "0.004204",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4579.72,
+      "cost_cny": "0.005810",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1202,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 476.55,
+          "occupied_cny": "0.002484",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1299,
+          "completion_tokens": 91,
+          "finish_reason": "stop",
+          "latency_ms": 2149.01,
+          "occupied_cny": "0.003326",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4358.35,
+      "cost_cny": "0.007000",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 595,
+          "completion_tokens": 22,
+          "finish_reason": "stop",
+          "latency_ms": 603.12,
+          "occupied_cny": "0.001366",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1202,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 508.45,
+          "occupied_cny": "0.002484",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1299,
+          "completion_tokens": 69,
+          "finish_reason": "stop",
+          "latency_ms": 776.35,
+          "occupied_cny": "0.00315",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3208.15,
+      "cost_cny": "0.003896",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1876,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 566.44,
+          "occupied_cny": "0.003896",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3547.95,
+      "cost_cny": "0.004558",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1175,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 445.61,
+          "occupied_cny": "0.002414",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1000,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 459.31,
+          "occupied_cny": "0.002144",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5046.58,
+      "cost_cny": "0.005832",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 557,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 842.18,
+          "occupied_cny": "0.001274",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1175,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 494.38,
+          "occupied_cny": "0.002414",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1000,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 504.92,
+          "occupied_cny": "0.002144",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152028_141441_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1128.1,
+      "cost_cny": "0.003444",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1650,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 510.31,
+          "occupied_cny": "0.003444",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152028_141441_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1547.34,
+      "cost_cny": "0.003836",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 933,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 437.64,
+          "occupied_cny": "0.00193",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 873,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 495.19,
+          "occupied_cny": "0.001906",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152028_141441_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2747.55,
+      "cost_cny": "0.004616",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 342,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 438.43,
+          "occupied_cny": "0.00078",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 933,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 553.7,
+          "occupied_cny": "0.00193",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 873,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 531.94,
+          "occupied_cny": "0.001906",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1826.76,
+      "cost_cny": "0.004052",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1946,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 543.65,
+          "occupied_cny": "0.004052",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2413.07,
+      "cost_cny": "0.006108",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1193,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 444.63,
+          "occupied_cny": "0.002466",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1473,
+          "completion_tokens": 87,
+          "finish_reason": "stop",
+          "latency_ms": 688.8,
+          "occupied_cny": "0.003642",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3706.73,
+      "cost_cny": "0.007470",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 625,
+          "completion_tokens": 14,
+          "finish_reason": "stop",
+          "latency_ms": 552.99,
+          "occupied_cny": "0.001362",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1193,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 606.84,
+          "occupied_cny": "0.002466",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1473,
+          "completion_tokens": 87,
+          "finish_reason": "stop",
+          "latency_ms": 703.36,
+          "occupied_cny": "0.003642",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.25,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2596.61,
+      "cost_cny": "0.003844",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1850,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 669.22,
+          "occupied_cny": "0.003844",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2993.48,
+      "cost_cny": "0.005744",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1183,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 429.04,
+          "occupied_cny": "0.002446",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1461,
+          "completion_tokens": 47,
+          "finish_reason": "stop",
+          "latency_ms": 638.14,
+          "occupied_cny": "0.003298",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4796.38,
+      "cost_cny": "0.006896",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 532,
+          "completion_tokens": 11,
+          "finish_reason": "stop",
+          "latency_ms": 509.64,
+          "occupied_cny": "0.001152",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1183,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 552.34,
+          "occupied_cny": "0.002446",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1461,
+          "completion_tokens": 47,
+          "finish_reason": "stop",
+          "latency_ms": 1240.64,
+          "occupied_cny": "0.003298",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3119.98,
+      "cost_cny": "0.003926",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1891,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 497.45,
+          "occupied_cny": "0.003926",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3569.04,
+      "cost_cny": "0.005406",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1155,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 451.12,
+          "occupied_cny": "0.00239",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1436,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 496.58,
+          "occupied_cny": "0.003016",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 5891.63,
+      "cost_cny": "0.007018",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 558,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 481.8,
+          "occupied_cny": "0.001244",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1155,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 1325.23,
+          "occupied_cny": "0.00239",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1436,
+          "completion_tokens": 64,
+          "finish_reason": "stop",
+          "latency_ms": 665.97,
+          "occupied_cny": "0.003384",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__3496_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.25,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1334.5,
+      "cost_cny": "0.004238",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2047,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 566.69,
+          "occupied_cny": "0.004238",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__3496_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1981.84,
+      "cost_cny": "0.006044",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1305,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 567.66,
+          "occupied_cny": "0.00269",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1401,
+          "completion_tokens": 69,
+          "finish_reason": "stop",
+          "latency_ms": 649.62,
+          "occupied_cny": "0.003354",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__3496_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2891.73,
+      "cost_cny": "0.007614",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 737,
+          "completion_tokens": 13,
+          "finish_reason": "stop",
+          "latency_ms": 436.08,
+          "occupied_cny": "0.001578",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1301,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 475.53,
+          "occupied_cny": "0.002682",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1401,
+          "completion_tokens": 69,
+          "finish_reason": "stop",
+          "latency_ms": 664.83,
+          "occupied_cny": "0.003354",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__364476_439408_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2076.71,
+      "cost_cny": "0.00427",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1875,
+          "completion_tokens": 65,
+          "finish_reason": "stop",
+          "latency_ms": 675.12,
+          "occupied_cny": "0.00427",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__364476_439408_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.14814814814814814,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2995.55,
+      "cost_cny": "0.006188",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1261,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 597.52,
+          "occupied_cny": "0.002602",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1305,
+          "completion_tokens": 122,
+          "finish_reason": "stop",
+          "latency_ms": 997.3,
+          "occupied_cny": "0.003586",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__364476_439408_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.5,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3740.87,
+      "cost_cny": "0.007056",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 570,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 529.82,
+          "occupied_cny": "0.001268",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1261,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 478.18,
+          "occupied_cny": "0.002602",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1305,
+          "completion_tokens": 72,
+          "finish_reason": "stop",
+          "latency_ms": 787.42,
+          "occupied_cny": "0.003186",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44528",
+      "group_id": "2hop__80375_90181",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.5,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2709.69,
+      "cost_cny": "0.004744",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2160,
+          "completion_tokens": 53,
+          "finish_reason": "stop",
+          "latency_ms": 637.6,
+          "occupied_cny": "0.004744",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44528",
+      "group_id": "2hop__80375_90181",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.5,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3073.0,
+      "cost_cny": "0.006196",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1365,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 445.62,
+          "occupied_cny": "0.00281",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1481,
+          "completion_tokens": 53,
+          "finish_reason": "stop",
+          "latency_ms": 556.91,
+          "occupied_cny": "0.003386",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44528",
+      "group_id": "2hop__80375_90181",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.5,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4893.15,
+      "cost_cny": "0.008354",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 849,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 577.08,
+          "occupied_cny": "0.001842",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1523,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 415.36,
+          "occupied_cny": "0.003126",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1481,
+          "completion_tokens": 53,
+          "finish_reason": "stop",
+          "latency_ms": 820.07,
+          "occupied_cny": "0.003386",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44892",
+      "group_id": "2hop__80375_90181",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.5333333333333333,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3551.08,
+      "cost_cny": "0.004412",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1986,
+          "completion_tokens": 55,
+          "finish_reason": "stop",
+          "latency_ms": 751.08,
+          "occupied_cny": "0.004412",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44892",
+      "group_id": "2hop__80375_90181",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.5333333333333333,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 4047.27,
+      "cost_cny": "0.006540",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1266,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 458.26,
+          "occupied_cny": "0.002628",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1736,
+          "completion_tokens": 55,
+          "finish_reason": "stop",
+          "latency_ms": 786.79,
+          "occupied_cny": "0.003912",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44892",
+      "group_id": "2hop__80375_90181",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.5333333333333333,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4961.01,
+      "cost_cny": "0.007990",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 665,
+          "completion_tokens": 15,
+          "finish_reason": "stop",
+          "latency_ms": 523.57,
+          "occupied_cny": "0.00145",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1266,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 438.6,
+          "occupied_cny": "0.002628",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1736,
+          "completion_tokens": 55,
+          "finish_reason": "stop",
+          "latency_ms": 589.96,
+          "occupied_cny": "0.003912",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.23529411764705882,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1530.83,
+      "cost_cny": "0.004936",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 2012,
+          "completion_tokens": 114,
+          "finish_reason": "stop",
+          "latency_ms": 917.59,
+          "occupied_cny": "0.004936",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1575.57,
+      "cost_cny": "0.004906",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1285,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 444.29,
+          "occupied_cny": "0.002634",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1056,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 520.35,
+          "occupied_cny": "0.002272",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2679.35,
+      "cost_cny": "0.006404",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 705,
+          "completion_tokens": 11,
+          "finish_reason": "stop",
+          "latency_ms": 620.71,
+          "occupied_cny": "0.001498",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1285,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 382.29,
+          "occupied_cny": "0.002634",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1056,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 533.42,
+          "occupied_cny": "0.002272",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__482815_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1731.3,
+      "cost_cny": "0.003568",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1712,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 463.15,
+          "occupied_cny": "0.003568",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__482815_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2863.48,
+      "cost_cny": "0.004826",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1094,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 418.44,
+          "occupied_cny": "0.002268",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1195,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 1182.86,
+          "occupied_cny": "0.002558",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__482815_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3311.86,
+      "cost_cny": "0.005690",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 388,
+          "completion_tokens": 11,
+          "finish_reason": "stop",
+          "latency_ms": 452.02,
+          "occupied_cny": "0.000864",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1094,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 516.32,
+          "occupied_cny": "0.002268",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1195,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 522.93,
+          "occupied_cny": "0.002558",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 0.75,
+      "pool_complete_evidence": 0,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 2341.73,
+      "cost_cny": "0.003578",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1717,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 515.98,
+          "occupied_cny": "0.003578",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 0.75,
+      "pool_complete_evidence": 0,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2831.31,
+      "cost_cny": "0.003942",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 960,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 550.64,
+          "occupied_cny": "0.001984",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 899,
+          "completion_tokens": 20,
+          "finish_reason": "stop",
+          "latency_ms": 461.05,
+          "occupied_cny": "0.001958",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.5,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 0.75,
+      "pool_complete_evidence": 0,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4810.59,
+      "cost_cny": "0.004848",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 401,
+          "completion_tokens": 15,
+          "finish_reason": "stop",
+          "latency_ms": 484.44,
+          "occupied_cny": "0.000922",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 960,
+          "completion_tokens": 8,
+          "finish_reason": "stop",
+          "latency_ms": 422.94,
+          "occupied_cny": "0.001984",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 899,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 1129.45,
+          "occupied_cny": "0.001942",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 3142.26,
+      "cost_cny": "0.004188",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1750,
+          "completion_tokens": 86,
+          "finish_reason": "stop",
+          "latency_ms": 789.67,
+          "occupied_cny": "0.004188",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 3586.37,
+      "cost_cny": "0.005156",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 959,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 488.95,
+          "occupied_cny": "0.001998",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1235,
+          "completion_tokens": 86,
+          "finish_reason": "stop",
+          "latency_ms": 743.14,
+          "occupied_cny": "0.003158",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 1.0,
+      "answer_em": 1,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 4465.46,
+      "cost_cny": "0.006146",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 431,
+          "completion_tokens": 16,
+          "finish_reason": "stop",
+          "latency_ms": 529.61,
+          "occupied_cny": "0.00099",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 959,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 477.23,
+          "occupied_cny": "0.001998",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1235,
+          "completion_tokens": 86,
+          "finish_reason": "stop",
+          "latency_ms": 656.96,
+          "occupied_cny": "0.003158",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__76111_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1182.71,
+      "cost_cny": "0.003768",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1800,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 590.54,
+          "occupied_cny": "0.003768",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__76111_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 1532.92,
+      "cost_cny": "0.005376",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1072,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 425.33,
+          "occupied_cny": "0.00224",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1496,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 518.86,
+          "occupied_cny": "0.003136",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__76111_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 1.0,
+      "complete_evidence_coverage": 1,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 2501.29,
+      "cost_cny": "0.006424",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 484,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 565.73,
+          "occupied_cny": "0.001048",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1072,
+          "completion_tokens": 12,
+          "finish_reason": "stop",
+          "latency_ms": 448.93,
+          "occupied_cny": "0.00224",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1496,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 455.05,
+          "occupied_cny": "0.003136",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__767417_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R1",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": null,
+      "rewritten": false,
+      "latency_ms": 1657.01,
+      "cost_cny": "0.003474",
+      "stages": {
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1665,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 464.84,
+          "occupied_cny": "0.003474",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__767417_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R3",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": false,
+      "latency_ms": 2157.04,
+      "cost_cny": "0.004514",
+      "stages": {
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1043,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 486.57,
+          "occupied_cny": "0.002166",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1102,
+          "completion_tokens": 18,
+          "finish_reason": "stop",
+          "latency_ms": 477.5,
+          "occupied_cny": "0.002348",
+          "attempt_count": 1
+        }
+      }
+    },
+    {
+      "query_id": "4hop1__767417_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "arm": "R5",
+      "hop": 4,
+      "answer_f1": 0.0,
+      "answer_em": 0,
+      "visible_evidence_recall": 0.75,
+      "complete_evidence_coverage": 0,
+      "pool_evidence_recall": 1.0,
+      "pool_complete_evidence": 1,
+      "selector_valid": true,
+      "rewritten": true,
+      "latency_ms": 3259.93,
+      "cost_cny": "0.005316",
+      "stages": {
+        "rewrite": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 353,
+          "completion_tokens": 9,
+          "finish_reason": "stop",
+          "latency_ms": 397.84,
+          "occupied_cny": "0.000778",
+          "attempt_count": 1
+        },
+        "selection": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1043,
+          "completion_tokens": 10,
+          "finish_reason": "stop",
+          "latency_ms": 455.93,
+          "occupied_cny": "0.002166",
+          "attempt_count": 1
+        },
+        "answer": {
+          "status": "OK",
+          "settled": true,
+          "prompt_tokens": 1102,
+          "completion_tokens": 21,
+          "finish_reason": "stop",
+          "latency_ms": 582.96,
+          "occupied_cny": "0.002372",
+          "attempt_count": 1
+        }
+      }
+    }
+  ]
+}
