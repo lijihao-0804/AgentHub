@@ -10,6 +10,30 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+# Exact symbols observed in persisted checkpoints. Keep this list narrow: the
+# JSON and msgpack formats remain LangGraph's defaults, while msgpack revival
+# is permitted only for the project/provider values already in use.
+_CHECKPOINT_MSGPACK_ALLOWLIST = (
+    ("asyncpg.pgproto.pgproto", "UUID"),
+    ("packages.agent_runtime.frozen", "FrozenAgentSpec"),
+    ("packages.model_gateway.contracts", "CostEstimate"),
+    ("packages.model_gateway.contracts", "ModelCapabilities"),
+    ("packages.model_gateway.contracts", "ModelMessage"),
+    ("packages.model_gateway.contracts", "ModelResponse"),
+    ("packages.model_gateway.contracts", "ModelToolCall"),
+    ("packages.model_gateway.contracts", "ModelUsage"),
+    ("packages.model_gateway.contracts", "ProviderEgress"),
+    ("packages.model_gateway.contracts", "ResolvedModelExecutionPlan"),
+    ("packages.model_gateway.contracts", "ResolvedModelExecutionProfile"),
+    ("packages.model_gateway.contracts", "RetryPolicy"),
+    ("packages.tools.contracts", "ToolApprovalPolicy"),
+    ("packages.tools.contracts", "ToolDefinition"),
+    ("packages.tools.contracts", "ToolEffect"),
+    ("packages.tools.contracts", "ToolRisk"),
+    ("packages.tools.contracts", "ToolSourceKind"),
+)
 
 
 def configure_windows_asyncio_policy() -> None:
@@ -72,7 +96,10 @@ class LangGraphCheckpointAdapter:
 
     @asynccontextmanager
     async def checkpointer(self) -> AsyncIterator[AsyncPostgresSaver]:
-        async with AsyncPostgresSaver.from_conn_string(checkpoint_dsn(self.database_url)) as saver:
+        serde = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_MSGPACK_ALLOWLIST)
+        async with AsyncPostgresSaver.from_conn_string(
+            checkpoint_dsn(self.database_url), serde=serde
+        ) as saver:
             yield saver
 
     @staticmethod
