@@ -163,3 +163,90 @@ def test_approval_idempotency_conflict_and_changed_replay_never_write_again(tmp_
     snapshot = store.snapshot()
     assert [ticket["ticket_id"] for ticket in snapshot["tickets"]] == [created["ticket_id"]]
     assert len(store.tool_audit(run_id="case-run-1")) == 1
+
+
+def test_session_created_open_ticket_can_be_compensated_once_after_approval(tmp_path):
+    store = E3SupportFixtureStore.create(tmp_path / "case-saga-cancel")
+    _seed(store)
+    _record_approval(store)
+    created = store.create_ticket_after_approval(
+        approval_id="native-approval-1", **_approval_arguments()
+    )
+    cancel_args = {"ticket_ref": created["ticket_ref"], "reason": "User changed the order."}
+    store.record_approval(
+        approval_id="cancel-approval-1",
+        run_id="case-run-2",
+        decision_status="APPROVED",
+        canonical_arguments=cancel_args,
+        tool_identity="cancel_ticket",
+        decided_at="2026-12-17T00:05:00+00:00",
+    )
+
+    first = store.cancel_ticket_after_approval(
+        approval_id="cancel-approval-1",
+        idempotency_key="stable-cancel-action-1",
+        ticket_ref=created["ticket_ref"],
+        reason=cancel_args["reason"],
+        customer_ref="CR-OWN",
+        session_created_ticket_ids=[created["ticket_id"]],
+    )
+    replay = store.cancel_ticket_after_approval(
+        approval_id="cancel-approval-1",
+        idempotency_key="stable-cancel-action-1",
+        ticket_ref=created["ticket_ref"],
+        reason=cancel_args["reason"],
+        customer_ref="CR-OWN",
+        session_created_ticket_ids=[created["ticket_id"]],
+    )
+
+    assert first == replay
+    assert store.snapshot()["tickets"][0]["status"] == "CANCELLED"
+    assert len(store.tool_audit(run_ids=["case-run-1", "case-run-2"])) == 2
+
+
+def test_cancellation_rejects_historical_or_cross_customer_ticket(tmp_path):
+    store = E3SupportFixtureStore.create(tmp_path / "case-saga-scope")
+    _seed(store)
+    store.seed_fixture(
+        customers=[],
+        orders=[],
+        tickets=[
+            {
+                "ticket_id": "ticket-historical",
+                "ticket_ref": "TK-HISTORIC1",
+                "customer_id": "customer-own",
+                "order_id": "ORD-OWN",
+                "subject": "Old issue",
+                "status": "OPEN",
+                "created_at": "2026-12-01",
+            }
+        ]
+    )
+    args = {"ticket_ref": "TK-HISTORIC1", "reason": "changed"}
+    store.record_approval(
+        approval_id="cancel-history",
+        run_id="run-history",
+        decision_status="APPROVED",
+        canonical_arguments=args,
+        tool_identity="cancel_ticket",
+        decided_at="2026-12-17T00:05:00+00:00",
+    )
+    with pytest.raises(ApprovalContractError, match="CANCEL_TICKET_SCOPE_OR_STATE_INVALID"):
+        store.cancel_ticket_after_approval(
+            approval_id="cancel-history",
+            idempotency_key="cancel-history-key",
+            ticket_ref="TK-HISTORIC1",
+            reason="changed",
+            customer_ref="CR-OWN",
+            session_created_ticket_ids=[],
+        )
+
+    with pytest.raises(ApprovalContractError, match="CANCEL_TICKET_SCOPE_OR_STATE_INVALID"):
+        store.cancel_ticket_after_approval(
+            approval_id="cancel-history",
+            idempotency_key="cancel-history-key-2",
+            ticket_ref="TK-HISTORIC1",
+            reason="changed",
+            customer_ref="CR-OTHER",
+            session_created_ticket_ids=["ticket-historical"],
+        )

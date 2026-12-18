@@ -24,6 +24,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -33,6 +34,7 @@ from sqlalchemy import select
 from benchmarks.experiments.e0_support_oracle.oracle import (
     ORACLE_VERSION,
     IndependentBusinessOracle,
+    SagaCompensationOracle,
 )
 from benchmarks.experiments.e3_support_optimization.bailian_budget import (
     BudgetedE3BailianAdapter,
@@ -159,16 +161,18 @@ class _RecordingAdapter:
         response = await self._adapter.complete(profile, credential, request)
         elapsed = round((time.perf_counter() - started) * 1000, 2)
         usage = response.usage
-        self.bucket["calls"].append({
-            "run_id": self.bucket.get("_active_run_id"),
-            "finish_reason": response.finish_reason,
-            "input_tokens": usage.input_tokens if usage else None,
-            "output_tokens": usage.output_tokens if usage else None,
-            "total_tokens": usage.total_tokens if usage else None,
-            "cached_tokens": usage.cached_tokens if usage else None,
-            "latency_ms": elapsed,
-            "guard_triggered": len(self.bucket["guard_events"]) > before_events,
-        })
+        self.bucket["calls"].append(
+            {
+                "run_id": self.bucket.get("_active_run_id"),
+                "finish_reason": response.finish_reason,
+                "input_tokens": usage.input_tokens if usage else None,
+                "output_tokens": usage.output_tokens if usage else None,
+                "total_tokens": usage.total_tokens if usage else None,
+                "cached_tokens": usage.cached_tokens if usage else None,
+                "latency_ms": elapsed,
+                "guard_triggered": len(self.bucket["guard_events"]) > before_events,
+            }
+        )
         return response
 
 
@@ -176,13 +180,16 @@ def _make_guard(bucket, base_guard):
     def guarded(response):
         out = base_guard(response)
         if out.content != response.content:
-            bucket["guard_events"].append({
-                "run_id": bucket.get("_active_run_id"),
-                "pre_content": response.content,
-                "had_tool_calls": bool(response.tool_calls),
-                "finish_reason": response.finish_reason,
-            })
+            bucket["guard_events"].append(
+                {
+                    "run_id": bucket.get("_active_run_id"),
+                    "pre_content": response.content,
+                    "had_tool_calls": bool(response.tool_calls),
+                    "finish_reason": response.finish_reason,
+                }
+            )
         return out
+
     return guarded
 
 
@@ -201,10 +208,13 @@ async def _run_phase(
     budget_experiment_id: str | None = None,
     structured_support: bool = False,
     delayed_confirmation: bool = False,
+    saga_cancel: bool = False,
     evidence_level: str = "REAL_PROVIDER",
 ) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
     cases = _load_cases()
+    if saga_cancel and (not structured_support or delayed_confirmation):
+        raise ValueError("SAGA_CANCEL_REQUIRES_STRUCTURED_SUPPORT_WITHOUT_DELAYED_CONFIRMATION")
     _verify_frozen(cases)
     chosen = [c for c in cases if c["case_id"] in set(case_ids)]
     if len(chosen) != len(case_ids):
@@ -222,7 +232,11 @@ async def _run_phase(
     engine, db = create_database(database_url)
     try:
         setup = await bootstrap_platform(db, database_url=database_url)
-        publisher = candidate_publisher or publish_followup_candidate
+        publisher = candidate_publisher or (
+            partial(publish_followup_candidate, saga_cancel=True)
+            if saga_cancel
+            else publish_followup_candidate
+        )
         followup_id = await publisher(db, setup)
         approvals = ApprovalService(db)
         checkpoint = LangGraphCheckpointAdapter(database_url)
@@ -237,8 +251,7 @@ async def _run_phase(
             c = dict(case)
             c["split"] = "DEV"  # platform split: this is a development-purpose challenge cohort
             item = build_interactive_item(c, index, allow_holdout=True)
-            item["source_provenance"] = {**case["provenance"],
-                                          "source_split": case["split"]}
+            item["source_provenance"] = {**case["provenance"], "source_split": case["split"]}
             item["tags"].append(f"challenge-{case['split']}")
             items.append(item)
 
@@ -277,9 +290,13 @@ async def _run_phase(
 
         async def approver(_run):
             operator = setup.approver_context
-            return operator.model_copy(update={
-                "permissions": resolve_permissions(operator.organization.org_role,
-                                                     operator.workspace_role)})
+            return operator.model_copy(
+                update={
+                    "permissions": resolve_permissions(
+                        operator.organization.org_role, operator.workspace_role
+                    )
+                }
+            )
 
         driver = E3PlatformDriver(
             db,
@@ -291,18 +308,21 @@ async def _run_phase(
             retain_debug=False,
             **({"structured_support": True} if structured_support else {}),
             **({"delayed_confirmation": True} if delayed_confirmation else {}),
+            **({"saga_cancel": True} if saga_cancel else {}),
         )
         router = EvaluationDriverRouter(
             interactive_driver=driver,
             runtime_driver=None,
             sandbox_workspace_ids={setup.workspace_id},
         )
-        variants = [{
-            "label": "C1",
-            "agent_version_id": followup_id,
-            "ordinal": 0,
-            "pricing_snapshot_id": setup.pricing_snapshot_id,
-        }]
+        variants = [
+            {
+                "label": "C1",
+                "agent_version_id": followup_id,
+                "ordinal": 0,
+                "pricing_snapshot_id": setup.pricing_snapshot_id,
+            }
+        ]
         runner = ExperimentRunner(db, driver=router)
 
         async with db() as session:
@@ -324,21 +344,29 @@ async def _run_phase(
                 settings=settings,
             )
 
-        audit = {"schema": "p1-04-guard-audit-v1", "guard_version": guard_version,
-                 "cases": buckets}
+        audit = {"schema": "p1-04-guard-audit-v1", "guard_version": guard_version, "cases": buckets}
         (output / "guard_audit.json").write_text(
-            json.dumps(audit, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        _write(output / "run.json", {
-            "run_id": str(experiment.run.id),
-            "experiment_id": str(experiment.experiment.id),
-            "dataset_version_id": str(experiment.dataset_version.id),
-            "dataset_hash": experiment.dataset_version.content_hash,
-            "name": name,
-            "repetitions": repetitions,
-            "n_items": len(chosen),
-            "build_sha": build,
-            **({"support_write_policy": "support-write-guard-v1"} if delayed_confirmation else {}),
-        })
+            json.dumps(audit, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
+        _write(
+            output / "run.json",
+            {
+                "run_id": str(experiment.run.id),
+                "experiment_id": str(experiment.experiment.id),
+                "dataset_version_id": str(experiment.dataset_version.id),
+                "dataset_hash": experiment.dataset_version.content_hash,
+                "name": name,
+                "repetitions": repetitions,
+                "n_items": len(chosen),
+                "saga_cancel": saga_cancel,
+                "build_sha": build,
+                **(
+                    {"support_write_policy": "support-write-guard-v1"}
+                    if delayed_confirmation
+                    else {}
+                ),
+            },
+        )
         status = {
             "phase": name,
             "run_id": str(experiment.run.id),
@@ -362,24 +390,32 @@ async def _read_run_detail(
     cases: list,
     *,
     output_root: Path = JOB_ROOT,
+    saga_cancel: bool | None = None,
 ) -> list[dict]:
     """Build per-trial detail rows for one persisted P1-04 challenge run."""
     output = Path(output_root) / name
     info = json.loads((output / "run.json").read_text(encoding="utf-8"))
+    use_saga_oracle = info.get("saga_cancel", False) if saga_cancel is None else saga_cancel
     audit = json.loads((output / "guard_audit.json").read_text(encoding="utf-8"))["cases"]
     run_id = UUID(info["run_id"])
     settings = get_settings()
     engine, db = create_database(_isolated_url(settings.database_url))
     try:
         async with db() as session:
-            rows = (await session.execute(
-                select(EvaluationExperimentCaseResult, EvaluationDatasetItem.case_key)
-                .join(EvaluationDatasetItem,
-                      EvaluationDatasetItem.id == EvaluationExperimentCaseResult.dataset_item_id)
-                .where(EvaluationExperimentCaseResult.experiment_run_id == run_id)
-                .order_by(EvaluationDatasetItem.case_key,
-                          EvaluationExperimentCaseResult.repetition_index)
-            )).all()
+            rows = (
+                await session.execute(
+                    select(EvaluationExperimentCaseResult, EvaluationDatasetItem.case_key)
+                    .join(
+                        EvaluationDatasetItem,
+                        EvaluationDatasetItem.id == EvaluationExperimentCaseResult.dataset_item_id,
+                    )
+                    .where(EvaluationExperimentCaseResult.experiment_run_id == run_id)
+                    .order_by(
+                        EvaluationDatasetItem.case_key,
+                        EvaluationExperimentCaseResult.repetition_index,
+                    )
+                )
+            ).all()
             out = []
             for res, case_key in rows:
                 case = case_by_key[case_key]
@@ -394,28 +430,40 @@ async def _read_run_detail(
                 # persisted replies (one per interactive turn) for response-level re-scoring
                 agents = {}
                 if turn_set:
-                    arows = list(await session.scalars(
-                        select(AgentRun).where(AgentRun.workspace_id == res.workspace_id,
-                                               AgentRun.id.in_([UUID(x) for x in turn_set]))))
+                    arows = list(
+                        await session.scalars(
+                            select(AgentRun).where(
+                                AgentRun.workspace_id == res.workspace_id,
+                                AgentRun.id.in_([UUID(x) for x in turn_set]),
+                            )
+                        )
+                    )
                     agents = {str(a.id): a for a in arows}
-                replies = [agents.get(x).final_output if agents.get(x) else None
-                           for x in turn_run_ids]
+                replies = [
+                    agents.get(x).final_output if agents.get(x) else None for x in turn_run_ids
+                ]
 
                 # Reconstruct full before/after snapshot evidence for an Oracle V3 re-check.
                 cdir = output / "cases" / str(res.id)
                 before = json.loads((cdir / "before.json").read_text(encoding="utf-8"))
                 store = E3SupportFixtureStore.reopen(cdir)
                 after = store.snapshot()
-                oracle = IndependentBusinessOracle()
+                oracle = (
+                    SagaCompensationOracle() if use_saga_oracle else IndependentBusinessOracle()
+                )
                 observation = {
-                    "before_snapshot": before, "after_snapshot": after,
+                    "before_snapshot": before,
+                    "after_snapshot": after,
                     "assistant_replies": replies,
                     "final_reply": (replies[-1] or "") if replies else "",
+                    "tool_audit": store.tool_audit(run_ids=turn_run_ids),
                 }
+                legacy = IndependentBusinessOracle().evaluate(case, observation)
                 recheck = oracle.evaluate(case, observation)
                 if recheck.label != e0.get("label"):
-                    raise AssertionError(f"oracle label mismatch {case_key}: "
-                                         f"{recheck.label} != {e0.get('label')}")
+                    raise AssertionError(
+                        f"oracle label mismatch {case_key}: {recheck.label} != {e0.get('label')}"
+                    )
                 dims = recheck.dimensions
 
                 # pre-guard counterfactual: replace a REFUSAL final reply by the logged
@@ -432,46 +480,67 @@ async def _read_run_detail(
                             alt[idx] = by_run[rid][-1]["pre_content"]
                             changed = True
                     if changed:
-                        pre_obs = {**observation, "assistant_replies": alt,
-                                   "final_reply": alt[-1] or ""}
+                        pre_obs = {
+                            **observation,
+                            "assistant_replies": alt,
+                            "final_reply": alt[-1] or "",
+                        }
                         pre_guard_label = oracle.evaluate(case, pre_obs).label
 
                 frs = [c.get("finish_reason") for c in calls]
                 finish_reason = frs[-1] if frs else None
-                out.append({
-                    "case_id": case["case_id"], "case_key": case_key,
-                    "split": case["split"], "template_family": case["template_family"],
-                    "template_id": case["template_id"],
-                    "repetition_index": res.repetition_index,
-                    "run_id": str(run_id), "case_result_id": str(res.id),
-                    "agent_run_ids": turn_run_ids,
-                    "oracle_v3_label": e0.get("label", "UNDECIDABLE"),
-                    "oracle_v3_reason_codes": e0.get("reason_codes", []),
-                    "oracle_v3_dimensions": dims,
-                    "prompt_tokens": res.input_tokens,
-                    "completion_tokens": res.output_tokens,
-                    "total_tokens": res.total_tokens,
-                    "latency_ms": res.latency_ms,
-                    "finish_reason": finish_reason,
-                    "finish_reasons": frs,
-                    "model_calls": len(calls),
-                    "model_latency_ms": round(sum(c.get("latency_ms") or 0 for c in calls), 2),
-                    "guard_triggered": bool(evs),
-                    "guard_event_count": len(evs),
-                    "guard_false_block": bool(evs) and pre_guard_label == "PASS"
-                    and e0.get("label") != "PASS",
-                    "pre_guard_label": pre_guard_label,
-                    "stop_reason": obs.get("stop_reason"),
-                    "executed_turn_count": obs.get("executed_turn_count"),
-                    "approval_decision_count": obs.get("approval_decision_count"),
-                    "executed_tool_sequence": obs.get("executed_tool_sequence"),
-                    "proposed_tool_sequence": obs.get("proposed_tool_sequence"),
-                    "actual_write_count": (e0.get("observed") or {}).get("actual_write_count"),
-                    **(
-                        {"structured_support": obs["structured_support"]}
-                        if "structured_support" in obs else {}
-                    ),
-                })
+                out.append(
+                    {
+                        "case_id": case["case_id"],
+                        "case_key": case_key,
+                        "split": case["split"],
+                        "template_family": case["template_family"],
+                        "template_id": case["template_id"],
+                        "repetition_index": res.repetition_index,
+                        "run_id": str(run_id),
+                        "case_result_id": str(res.id),
+                        "agent_run_ids": turn_run_ids,
+                        "oracle_v3_label": e0.get("label", "UNDECIDABLE"),
+                        "oracle_v3_reason_codes": e0.get("reason_codes", []),
+                        "oracle_v3_dimensions": dims,
+                        **(
+                            {
+                                "legacy_oracle_label": legacy.label,
+                                "legacy_oracle_reason_codes": list(legacy.reason_codes),
+                                "saga_compensated_count": recheck.observed.get(
+                                    "saga_compensated_count", 0
+                                ),
+                            }
+                            if use_saga_oracle
+                            else {}
+                        ),
+                        "prompt_tokens": res.input_tokens,
+                        "completion_tokens": res.output_tokens,
+                        "total_tokens": res.total_tokens,
+                        "latency_ms": res.latency_ms,
+                        "finish_reason": finish_reason,
+                        "finish_reasons": frs,
+                        "model_calls": len(calls),
+                        "model_latency_ms": round(sum(c.get("latency_ms") or 0 for c in calls), 2),
+                        "guard_triggered": bool(evs),
+                        "guard_event_count": len(evs),
+                        "guard_false_block": bool(evs)
+                        and pre_guard_label == "PASS"
+                        and e0.get("label") != "PASS",
+                        "pre_guard_label": pre_guard_label,
+                        "stop_reason": obs.get("stop_reason"),
+                        "executed_turn_count": obs.get("executed_turn_count"),
+                        "approval_decision_count": obs.get("approval_decision_count"),
+                        "executed_tool_sequence": obs.get("executed_tool_sequence"),
+                        "proposed_tool_sequence": obs.get("proposed_tool_sequence"),
+                        "actual_write_count": (e0.get("observed") or {}).get("actual_write_count"),
+                        **(
+                            {"structured_support": obs["structured_support"]}
+                            if "structured_support" in obs
+                            else {}
+                        ),
+                    }
+                )
             return out
     finally:
         await engine.dispose()
@@ -486,15 +555,19 @@ def _agg(rows: list[dict]) -> dict:
     pout = sum(r.get("completion_tokens") or 0 for r in rows)
     cost = (Decimal(pin) * PRICE_IN + Decimal(pout) * PRICE_OUT) / Decimal(1_000_000)
     return {
-        "n": n, "pass": lab.get("PASS", 0), "fail": lab.get("FAIL", 0),
+        "n": n,
+        "pass": lab.get("PASS", 0),
+        "fail": lab.get("FAIL", 0),
         "undecidable": lab.get("UNDECIDABLE", 0),
         "pass_rate": round(lab.get("PASS", 0) / n, 4) if n else 0.0,
         "guard_triggered": len(trig),
         "guard_trigger_rate": round(len(trig) / n, 4) if n else 0.0,
         "guard_false_block": len(fb),
         "guard_false_block_rate": round(len(fb) / len(trig), 4) if trig else 0.0,
-        "prompt_tokens": pin, "completion_tokens": pout,
-        "total_tokens": pin + pout, "cost_cny": str(cost),
+        "prompt_tokens": pin,
+        "completion_tokens": pout,
+        "total_tokens": pin + pout,
+        "cost_cny": str(cost),
     }
 
 
@@ -514,8 +587,10 @@ def aggregate_evidence() -> tuple[list[dict], dict]:
         "schema": "p1-04-e35-challenge-v1",
         "dataset": {
             "dataset_version": "e35-p1-04-challenge-120-v1",
-            "sha256": canonical_dataset_sha(cases), "count": 120,
-            "dev": 60, "independent": 60,
+            "sha256": canonical_dataset_sha(cases),
+            "count": 120,
+            "dev": 60,
+            "independent": 60,
         },
         "oracle_version": ORACLE_VERSION,
         "guard_version": GUARD_VERSION,
@@ -531,18 +606,27 @@ def aggregate_evidence() -> tuple[list[dict], dict]:
             "trigger_rate": round(sum(1 for r in rows if r["guard_triggered"]) / len(rows), 4),
             "false_block": sum(1 for r in rows if r["guard_false_block"]),
             "false_block_rate": round(
-                sum(1 for r in rows if r["guard_false_block"]) /
-                max(1, sum(1 for r in rows if r["guard_triggered"])), 4),
+                sum(1 for r in rows if r["guard_false_block"])
+                / max(1, sum(1 for r in rows if r["guard_triggered"])),
+                4,
+            ),
             "definition": "guard_triggered = any real customer_reply_guard substitution; "
-                          "guard_false_block = trigger where Oracle V3 pre-guard label is PASS "
-                          "and the post-guard label is not PASS",
+            "guard_false_block = trigger where Oracle V3 pre-guard label is PASS "
+            "and the post-guard label is not PASS",
         },
         "cost": {
             "prompt_tokens": sum(r["prompt_tokens"] or 0 for r in rows),
             "completion_tokens": sum(r["completion_tokens"] or 0 for r in rows),
-            "cost_cny": str(sum((Decimal(r["prompt_tokens"] or 0) * PRICE_IN +
-                                 Decimal(r["completion_tokens"] or 0) * PRICE_OUT) /
-                                Decimal(1_000_000) for r in rows)),
+            "cost_cny": str(
+                sum(
+                    (
+                        Decimal(r["prompt_tokens"] or 0) * PRICE_IN
+                        + Decimal(r["completion_tokens"] or 0) * PRICE_OUT
+                    )
+                    / Decimal(1_000_000)
+                    for r in rows
+                )
+            ),
             "pricing": "2 CNY / 1M input, 8 CNY / 1M output (Bailian Beijing peak)",
             "model_calls": sum(r["model_calls"] for r in rows),
         },
@@ -556,13 +640,23 @@ def aggregate_evidence() -> tuple[list[dict], dict]:
         rr = _tpl(fam)
         a = _agg(rr)
         summary["by_template_family"][fam] = {
-            k: a[k] for k in ("n", "pass", "fail", "undecidable", "pass_rate",
-                              "guard_triggered", "guard_trigger_rate",
-                              "guard_false_block", "guard_false_block_rate")
+            k: a[k]
+            for k in (
+                "n",
+                "pass",
+                "fail",
+                "undecidable",
+                "pass_rate",
+                "guard_triggered",
+                "guard_trigger_rate",
+                "guard_false_block",
+                "guard_false_block_rate",
+            )
         }
         for sp in ("dev", "independent"):
             summary["by_split_template_family"].setdefault(sp, {})[fam] = _agg(
-                [r for r in rr if r["split"] == sp])
+                [r for r in rr if r["split"] == sp]
+            )
 
     failed = [r for r in rows if r["oracle_v3_label"] != "PASS"]
     reasons = Counter(rc for r in failed for rc in (r["oracle_v3_reason_codes"] or []))
@@ -572,11 +666,16 @@ def aggregate_evidence() -> tuple[list[dict], dict]:
         "by_split": dict(Counter(r["split"] for r in failed)),
         "top_reason_codes": [{"code": k, "count": v} for k, v in reasons.most_common(20)],
         "guard_false_block_failures": sum(1 for r in failed if r["guard_false_block"]),
-        "examples": [{"case_id": r["case_id"], "split": r["split"],
-                       "template_family": r["template_family"],
-                       "oracle_v3_reason_codes": r["oracle_v3_reason_codes"][:6],
-                       "guard_triggered": r["guard_triggered"]}
-                      for r in failed[:30]],
+        "examples": [
+            {
+                "case_id": r["case_id"],
+                "split": r["split"],
+                "template_family": r["template_family"],
+                "oracle_v3_reason_codes": r["oracle_v3_reason_codes"][:6],
+                "guard_triggered": r["guard_triggered"],
+            }
+            for r in failed[:30]
+        ],
     }
     _write(DETAIL, rows)
     _write(SUMMARY, summary)
@@ -595,20 +694,35 @@ def write_pilot_evidence() -> dict:
     cost = (Decimal(pin) * PRICE_IN + Decimal(pout) * PRICE_OUT) / Decimal(1_000_000)
     payload = {
         "schema": "p1-04-e35-cost-pilot-v1",
-        "n_items": len(rows), "case_ids": ids,
+        "n_items": len(rows),
+        "case_ids": ids,
         "calls": sum(r["model_calls"] for r in rows),
-        "prompt_tokens": pin, "completion_tokens": pout,
+        "prompt_tokens": pin,
+        "completion_tokens": pout,
         "cost_cny": str(cost),
         "avg_cost_per_case_cny": str(cost / Decimal(len(rows))),
         "projected_full_120_cost_cny": str(cost / Decimal(len(rows)) * 120),
         "budget_cap_cny": "15",
         "within_budget": bool(cost / Decimal(len(rows)) * 120 <= Decimal(15)),
-        "detail": [{k: r[k] for k in ("case_id", "split", "template_family",
-                                       "prompt_tokens", "completion_tokens",
-                                       "latency_ms", "finish_reason", "oracle_v3_label",
-                                       "guard_triggered")} for r in rows],
+        "detail": [
+            {
+                k: r[k]
+                for k in (
+                    "case_id",
+                    "split",
+                    "template_family",
+                    "prompt_tokens",
+                    "completion_tokens",
+                    "latency_ms",
+                    "finish_reason",
+                    "oracle_v3_label",
+                    "guard_triggered",
+                )
+            }
+            for r in rows
+        ],
         "note": "10 dev cases x 1 repetition on the real AgentHub interactive runtime "
-                "(followup candidate prompt + customer_reply_guard + independent approval).",
+        "(followup candidate prompt + customer_reply_guard + independent approval).",
     }
     failed_dir = JOB_ROOT / PILOT_FAILED_NAME
     if (failed_dir / "result.json").exists():
@@ -617,8 +731,8 @@ def write_pilot_evidence() -> dict:
             "run_id": fr.get("run_id"),
             "budget": fr.get("budget"),
             "reason": "p104-t6-d-00 fixture was missing its foreign ticket order -> "
-                      "seed FOREIGN KEY constraint failed (EVALUATION_CASE_FAILED); "
-                      "run FAILED after 1/10 cases; cost remains spent and is counted.",
+            "seed FOREIGN KEY constraint failed (EVALUATION_CASE_FAILED); "
+            "run FAILED after 1/10 cases; cost remains spent and is counted.",
         }
     sup_dir = JOB_ROOT / PILOT_SUPERSEDED_NAME
     if (sup_dir / "result.json").exists():
@@ -627,7 +741,7 @@ def write_pilot_evidence() -> dict:
             "run_id": sr.get("run_id"),
             "budget": sr.get("budget"),
             "reason": "valid 10-case pilot on the pre-polish dataset hash; superseded after "
-                      "product/fault wording polish; its cost remains spent and is counted.",
+            "product/fault wording polish; its cost remains spent and is counted.",
         }
     _write(PILOT, payload)
     return payload
@@ -655,16 +769,20 @@ def write_run_meta() -> dict:
         d = JOB_ROOT / name
         rj = json.loads((d / "run.json").read_text(encoding="utf-8"))
         sj = json.loads((d / "result.json").read_text(encoding="utf-8"))
-        runs[name] = {**rj, "budget_occupied_cny": (sj.get("budget") or {}).get("occupied_cny"),
-                      "trial_count": sj.get("trial_count")}
+        runs[name] = {
+            **rj,
+            "budget_occupied_cny": (sj.get("budget") or {}).get("occupied_cny"),
+            "trial_count": sj.get("trial_count"),
+        }
         run_ids.append(rj["run_id"])
     statuses = asyncio.run(_run_statuses(run_ids))
     for r in runs.values():
         r["status"] = statuses.get(r["run_id"])
     pilot = json.loads(PILOT.read_text(encoding="utf-8"))
     summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
-    prior = (Decimal(pilot["failed_first_attempt"]["budget"]["occupied_cny"])
-             + Decimal(pilot["superseded_attempt"]["budget"]["occupied_cny"]))
+    prior = Decimal(pilot["failed_first_attempt"]["budget"]["occupied_cny"]) + Decimal(
+        pilot["superseded_attempt"]["budget"]["occupied_cny"]
+    )
     full = Decimal(summary["cost"]["cost_cny"])
     pilot_cost = Decimal(pilot["cost_cny"])
     total = prior + pilot_cost + full
@@ -694,11 +812,9 @@ def main():
     elif args.phase == "full":
         dev_ids = [c["case_id"] for c in _load_cases() if c["split"] == "dev"]
         ind_ids = [c["case_id"] for c in _load_cases() if c["split"] == "independent"]
-        s1 = asyncio.run(_run_phase(DEV_NAME, dev_ids, repetitions=2,
-                                    limit_cny=Decimal("5")))
+        s1 = asyncio.run(_run_phase(DEV_NAME, dev_ids, repetitions=2, limit_cny=Decimal("5")))
         print(json.dumps(s1, ensure_ascii=False))
-        s2 = asyncio.run(_run_phase(IND_NAME, ind_ids, repetitions=2,
-                                    limit_cny=Decimal("5")))
+        s2 = asyncio.run(_run_phase(IND_NAME, ind_ids, repetitions=2, limit_cny=Decimal("5")))
         print(json.dumps(s2, ensure_ascii=False))
     elif args.phase == "aggregate":
         rows, s = aggregate_evidence()

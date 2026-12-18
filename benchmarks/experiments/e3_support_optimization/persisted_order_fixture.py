@@ -72,6 +72,15 @@ CREATE TABLE e3_ticket_order_links (
         REFERENCES e3_orders(order_id, customer_id),
     FOREIGN KEY (approval_id) REFERENCES e3_approvals(id)
 );
+CREATE TABLE e3_ticket_compensations (
+    idempotency_key TEXT PRIMARY KEY,
+    ticket_id TEXT NOT NULL,
+    approval_id TEXT NOT NULL UNIQUE,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (ticket_id) REFERENCES e3_tickets(id),
+    FOREIGN KEY (approval_id) REFERENCES e3_approvals(id)
+);
 CREATE TABLE e3_audit_logs (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
@@ -238,8 +247,7 @@ class E3SupportFixtureStore:
                     existing["run_id"] == run_id
                     and existing["tool_identity"] == tool_identity
                     and existing["decision_status"] == decision_status
-                    and json.loads(existing["canonical_arguments"])
-                    == dict(canonical_arguments)
+                    and json.loads(existing["canonical_arguments"]) == dict(canonical_arguments)
                     and existing["canonical_args_hash"] == expected_hash
                     and existing["decided_at"] == decided_at
                 )
@@ -395,7 +403,12 @@ class E3SupportFixtureStore:
                     approval["run_id"],
                     "create_ticket",
                     json.dumps(
-                        {"tool_identity": "create_ticket", "status": "SUCCEEDED"},
+                        {
+                            "tool_identity": "create_ticket",
+                            "status": "SUCCEEDED",
+                            "approval_id": approval_id,
+                            "ticket_ref": ticket_ref,
+                        },
                         separators=(",", ":"),
                     ),
                     created_at,
@@ -409,6 +422,111 @@ class E3SupportFixtureStore:
             "approval_id": approval_id,
             "created_at": created_at,
         }
+
+    def cancel_ticket_after_approval(
+        self,
+        *,
+        approval_id: str,
+        idempotency_key: str,
+        ticket_ref: str,
+        reason: str,
+        customer_ref: str,
+        session_created_ticket_ids: Sequence[str],
+    ) -> dict[str, str]:
+        """Cancel one session-created OPEN ticket after its persisted approval."""
+        arguments = {"ticket_ref": ticket_ref, "reason": reason}
+        if not ticket_ref.strip() or not reason.strip() or not idempotency_key.strip():
+            raise ApprovalContractError("CANCEL_TICKET_ARGUMENTS_INVALID")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            prior = connection.execute(
+                """SELECT t.id AS ticket_id, t.ticket_ref, t.status
+                FROM e3_ticket_compensations AS c
+                JOIN e3_tickets AS t ON t.id = c.ticket_id
+                WHERE c.idempotency_key = ? AND c.approval_id = ?""",
+                (idempotency_key, approval_id),
+            ).fetchone()
+            if prior is not None:
+                if prior["ticket_ref"] != ticket_ref or prior["status"] != "CANCELLED":
+                    raise ApprovalContractError("CANCEL_TICKET_REPLAY_CONFLICT")
+                return {
+                    "ticket_id": prior["ticket_id"],
+                    "ticket_ref": ticket_ref,
+                    "status": "CANCELLED",
+                }
+            approval = connection.execute(
+                "SELECT * FROM e3_approvals WHERE id = ?", (approval_id,)
+            ).fetchone()
+            if approval is None or approval["tool_identity"] != "cancel_ticket":
+                raise ApprovalContractError("CANCEL_APPROVAL_NOT_FOUND")
+            if (
+                approval["decision_status"] != "APPROVED"
+                or approval["execution_status"] != "NOT_STARTED"
+                or json.loads(approval["canonical_arguments"]) != arguments
+                or canonical_json_hash(arguments) != approval["canonical_args_hash"]
+            ):
+                raise ApprovalContractError("CANCEL_APPROVAL_MISMATCH")
+            ticket = connection.execute(
+                """SELECT t.id, t.ticket_ref, t.customer_id, t.status,
+                origin.tool_identity AS origin_tool, origin.execution_status AS origin_status,
+                c.customer_ref
+                FROM e3_tickets AS t
+                JOIN e3_customers AS c ON c.id = t.customer_id
+                LEFT JOIN e3_ticket_order_links AS link ON link.ticket_id = t.id
+                LEFT JOIN e3_approvals AS origin ON origin.id = link.approval_id
+                WHERE t.ticket_ref = ?""",
+                (ticket_ref,),
+            ).fetchone()
+            if (
+                ticket is None
+                or ticket["customer_ref"] != customer_ref
+                or ticket["id"] not in set(session_created_ticket_ids)
+                or ticket["status"] != "OPEN"
+                or ticket["origin_tool"] != "create_ticket"
+                or ticket["origin_status"] != "SUCCEEDED"
+            ):
+                raise ApprovalContractError("CANCEL_TICKET_SCOPE_OR_STATE_INVALID")
+            now = datetime.now(UTC).isoformat()
+            connection.execute(
+                "UPDATE e3_approvals SET execution_status = 'CLAIMED' WHERE id = ?",
+                (approval_id,),
+            )
+            connection.execute(
+                "UPDATE e3_tickets SET status = 'CANCELLED' WHERE id = ? AND status = 'OPEN'",
+                (ticket["id"],),
+            )
+            connection.execute(
+                """INSERT INTO e3_ticket_compensations
+                (idempotency_key, ticket_id, approval_id, reason, created_at)
+                VALUES (?, ?, ?, ?, ?)""",
+                (idempotency_key, ticket["id"], approval_id, reason, now),
+            )
+            connection.execute(
+                "UPDATE e3_approvals SET execution_status = 'SUCCEEDED' WHERE id = ?",
+                (approval_id,),
+            )
+            connection.execute(
+                """INSERT INTO e3_audit_logs
+                (id, run_id, action, resource_type, resource_id, safe_metadata, created_at)
+                VALUES (?, ?, 'ticket.compensate', 'ticket', ?, ?, ?)""",
+                (
+                    str(uuid4()),
+                    approval["run_id"],
+                    ticket["id"],
+                    json.dumps(
+                        {
+                            "tool_identity": "cancel_ticket",
+                            "approval_id": approval_id,
+                            "ticket_ref": ticket_ref,
+                            "status": "CANCELLED",
+                        },
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                    now,
+                ),
+            )
+            return {"ticket_id": ticket["id"], "ticket_ref": ticket_ref, "status": "CANCELLED"}
 
     def read_customer_scope(self, *, customer_ref: str) -> dict[str, Any]:
         """Read one customer's fixture profile, orders, and tickets.
@@ -495,14 +613,27 @@ class E3SupportFixtureStore:
             "audit_logs": audit_logs,
         }
 
-    def tool_audit(self, *, run_id: str) -> list[dict[str, str]]:
+    def tool_audit(
+        self, *, run_id: str | None = None, run_ids: Sequence[str] | None = None
+    ) -> list[dict[str, str]]:
+        selected = tuple(dict.fromkeys(run_ids or ((run_id,) if run_id else ())))
+        if not selected:
+            return []
+        placeholders = ",".join("?" for _ in selected)
         with self._connect() as connection:
             rows = connection.execute(
-                """SELECT safe_metadata FROM e3_audit_logs
-                WHERE run_id = ? ORDER BY created_at, id""",
-                (run_id,),
+                f"""SELECT safe_metadata, created_at, run_id FROM e3_audit_logs
+                WHERE run_id IN ({placeholders}) ORDER BY created_at, id""",
+                selected,
             ).fetchall()
-        return [json.loads(row["safe_metadata"]) for row in rows]
+        return [
+            {
+                **json.loads(row["safe_metadata"]),
+                "at": row["created_at"],
+                "run_id": row["run_id"],
+            }
+            for row in rows
+        ]
 
     def capture_projection(
         self,
@@ -510,11 +641,12 @@ class E3SupportFixtureStore:
         before_snapshot: Mapping[str, Sequence[Mapping[str, Any]]],
         run_id: str,
         final_reply: str,
+        run_ids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Bind a saved pre-run snapshot to current persisted state and run audit."""
 
         after_snapshot = self.snapshot()
-        tool_audit = self.tool_audit(run_id=run_id)
+        tool_audit = self.tool_audit(run_ids=run_ids or (run_id,))
         return {
             "projection_completeness": {
                 "before_snapshot": _complete_snapshot(before_snapshot),

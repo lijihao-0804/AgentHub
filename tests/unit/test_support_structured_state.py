@@ -255,3 +255,45 @@ def test_guard_decision_evidence_is_safe_persisted_and_reopened(tmp_path) -> Non
         "intent_status": "CANCELLED",
         "state_version": 2,
     }
+
+
+def test_compensation_updates_only_current_session_created_ticket(tmp_path) -> None:
+    state = _state(storage_path=tmp_path / "state.json")
+    state.observe_authoritative_tickets(
+        [
+            {
+                "ticket_id": "historical",
+                "ticket_ref": "TK-HISTORY1",
+                "customer_id": "cust-1",
+                "order_id": "ORD-1001",
+                "subject": "旧工单",
+                "status": "OPEN",
+            }
+        ]
+    )
+    state.observe_action_result(
+        run_id="run-1",
+        tool_identity="create_ticket",
+        arguments={"customer_ref": "CR-1001", "order_id": "ORD-2002", "subject": "新故障"},
+        status="SUCCEEDED",
+        data={
+            "ticket_id": "created",
+            "ticket_ref": "TK-CREATED1",
+            "customer_id": "cust-1",
+            "customer_ref": "CR-1001",
+            "status": "OPEN",
+        },
+    )
+    assert state.observe_action_result(
+        run_id="run-2",
+        tool_identity="cancel_ticket",
+        arguments={"ticket_ref": "TK-CREATED1", "reason": "客户更改订单"},
+        status="SUCCEEDED",
+        data={"ticket_id": "created", "ticket_ref": "TK-CREATED1", "status": "CANCELLED"},
+    )
+    assert {ticket.ticket_ref: ticket.status for ticket in state.created_tickets} == {
+        "TK-CREATED1": "CANCELLED"
+    }
+    assert {ticket.ticket_ref: ticket.status for ticket in state.existing_tickets}[
+        "TK-HISTORY1"
+    ] == "OPEN"

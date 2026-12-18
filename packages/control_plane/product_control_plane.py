@@ -169,6 +169,23 @@ BUILTIN_TOOL_CATALOG: dict[str, dict[str, Any]] = {
         "timeout_seconds": 30,
         "execution_kind": "action",
     },
+    "cancel_ticket": {
+        "description": "Cancel a session-created open support ticket after explicit approval.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "ticket_ref": {"type": "string"},
+                "reason": {"type": "string"},
+            },
+            "required": ["ticket_ref", "reason"],
+            "additionalProperties": False,
+        },
+        "effect": "WRITE",
+        "risk_level": "HIGH",
+        "approval_policy": "ALWAYS",
+        "timeout_seconds": 30,
+        "execution_kind": "action",
+    },
 }
 
 

@@ -71,6 +71,32 @@ _TRAJECTORY_RUN_STEP_KINDS = frozenset(
 )
 
 
+def _select_interactive_approval(
+    tool_identity: str | None,
+    *,
+    scripted_decision: str | ApprovalDecisionStatus | None,
+    additional_decision: str | ApprovalDecisionStatus | None,
+) -> tuple[ApprovalDecisionStatus | None, bool, bool]:
+    """Select one current proposal decision without shifting scripted denials.
+
+    An explicitly scripted denial always applies to the current approval. A
+    validated session-compensation decision may approve ``cancel_ticket``
+    without consuming the script entry intended for the subsequent create.
+    Other supplemental approvals are considered only after the script ends.
+    """
+    scripted = ApprovalDecisionStatus(scripted_decision) if scripted_decision else None
+    additional = ApprovalDecisionStatus(additional_decision) if additional_decision else None
+    if scripted is ApprovalDecisionStatus.DENIED:
+        return scripted, True, False
+    if tool_identity == "cancel_ticket" and additional is ApprovalDecisionStatus.APPROVED:
+        return additional, False, True
+    if scripted is not None:
+        return scripted, True, False
+    if additional is not None:
+        return additional, False, True
+    return None, False, False
+
+
 @dataclass(frozen=True)
 class InteractiveSimulatorSpec:
     opening_text: str
@@ -94,8 +120,7 @@ def simulator_from_item(
             not isinstance(scripted_messages, list)
             or (scripted_messages and len(scripted_messages) >= max_turns)
             or any(
-                not isinstance(message, str) or not message.strip()
-                for message in scripted_messages
+                not isinstance(message, str) or not message.strip() for message in scripted_messages
             )
         ):
             raise ValueError("scripted_messages are invalid")
@@ -159,12 +184,15 @@ class InteractiveScenarioDriver:
             [EvaluationExperimentRun], Awaitable[WorkspaceExecutionContext]
         ]
         | None = None,
+        additional_approval_decider: Callable[[str, Mapping[str, Any], str], str | None]
+        | None = None,
         budget_registry: BillingAttestationRegistry | None = None,
     ) -> None:
         self.scenarios = scenarios
         self.context_factory = context_factory
         self.environment_factory = environment_factory
         self.approval_context_factory = approval_context_factory
+        self.additional_approval_decider = additional_approval_decider
         self.budget_registry = budget_registry
 
     async def preflight_case_budget(
@@ -364,8 +392,55 @@ class InteractiveScenarioDriver:
                         )
                     while result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
-                        if decision_index >= len(approval_decisions):
+                        pending = None
+                        extra_decision = None
+                        if self.additional_approval_decider is not None:
+                            async with self.scenarios.runtime.session_factory() as session:
+                                pending = await session.scalar(
+                                    select(Approval)
+                                    .where(
+                                        Approval.workspace_id == UUID(context.workspace_id),
+                                        Approval.run_id == result.run_id,
+                                        Approval.decision_status == "PENDING",
+                                    )
+                                    .order_by(Approval.created_at, Approval.id)
+                                )
+                            if pending is None:
+                                stop_reason = "approval_unavailable"
+                                break
+                            extra_decision = self.additional_approval_decider(
+                                pending.tool_identity,
+                                dict(pending.canonical_arguments),
+                                user_text,
+                            )
+                        scripted_decision = (
+                            approval_decisions[decision_index]
+                            if decision_index < len(approval_decisions)
+                            else None
+                        )
+                        decision_value, consume_script, additional_saga_approval = (
+                            _select_interactive_approval(
+                                pending.tool_identity if pending is not None else None,
+                                scripted_decision=scripted_decision,
+                                additional_decision=extra_decision,
+                            )
+                        )
+                        if decision_value is None:
                             stop_reason = "approval_script_exhausted"
+                            break
+                        if pending is None:
+                            async with self.scenarios.runtime.session_factory() as session:
+                                pending = await session.scalar(
+                                    select(Approval)
+                                    .where(
+                                        Approval.workspace_id == UUID(context.workspace_id),
+                                        Approval.run_id == result.run_id,
+                                        Approval.decision_status == "PENDING",
+                                    )
+                                    .order_by(Approval.created_at, Approval.id)
+                                )
+                        if pending is None:
+                            stop_reason = "approval_unavailable"
                             break
                         async with self.scenarios.runtime.session_factory() as session:
                             approval = await session.scalar(
@@ -380,10 +455,19 @@ class InteractiveScenarioDriver:
                         if approval is None or self.scenarios.runtime.approval_service is None:
                             stop_reason = "approval_unavailable"
                             break
-                        if current_budget is not None and (
-                            approval.tool_identity != "create_ticket"
-                            or approval.canonical_arguments.get("customer_ref")
-                            != environment.customer_ref(handle)
+                        if consume_script:
+                            decision_index += 1
+                        allowed_case_create = (
+                            approval.tool_identity == "create_ticket"
+                            and approval.canonical_arguments.get("customer_ref")
+                            == environment.customer_ref(handle)
+                        )
+                        allowed_session_cancel = (
+                            additional_saga_approval
+                            and approval.tool_identity == "cancel_ticket"
+                        )
+                        if current_budget is not None and not (
+                            allowed_case_create or allowed_session_cancel
                         ):
                             stop_reason = "approval_outside_case_fixture"
                             break
@@ -402,9 +486,8 @@ class InteractiveScenarioDriver:
                         await self.scenarios.runtime.approval_service.decide(
                             approver,
                             approval.id,
-                            decision=ApprovalDecisionStatus(approval_decisions[decision_index]),
+                            decision=decision_value,
                         )
-                        decision_index += 1
                         await lifecycle.ensure_current(case_identity)
                         resume_args = {"run_id": result.run_id, "approval_id": approval.id}
                         if current_budget is None:
@@ -426,9 +509,7 @@ class InteractiveScenarioDriver:
                         if persisted is None:
                             raise RuntimeError("INTERACTIVE_RUN_MISSING")
                         raw_final_output = persisted.final_output
-                        final_output = (
-                            raw_final_output if isinstance(raw_final_output, str) else ""
-                        )
+                        final_output = raw_final_output if isinstance(raw_final_output, str) else ""
                         if isinstance(raw_final_output, str):
                             assistant_replies.append(raw_final_output)
                             final_reply = raw_final_output
@@ -469,9 +550,7 @@ class InteractiveScenarioDriver:
                             )
                         )
                         step_rows = [
-                            row
-                            for row in all_step_rows
-                            if row.kind in _TRAJECTORY_RUN_STEP_KINDS
+                            row for row in all_step_rows if row.kind in _TRAJECTORY_RUN_STEP_KINDS
                         ]
                         approval_rows = list(
                             await session.scalars(
@@ -595,7 +674,8 @@ class InteractiveScenarioDriver:
                             "budget_exhausted"
                             if result.failure_code
                             in {
-                                "RUN_BUDGET_INSUFFICIENT_FUNDS", "CASE_BUDGET_INSUFFICIENT_FUNDS",
+                                "RUN_BUDGET_INSUFFICIENT_FUNDS",
+                                "CASE_BUDGET_INSUFFICIENT_FUNDS",
                                 "SUPPORT_PILOT_INSUFFICIENT_FUNDS",
                                 "CASE_BUDGET_ATTEMPT_LIMIT",
                             }

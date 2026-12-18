@@ -689,7 +689,7 @@ async def _reuse_existing(
 
 
 async def publish_followup_candidate(
-    session_factory, setup: E3PlatformSetup, *, policy_suffix: str = ""
+    session_factory, setup: E3PlatformSetup, *, policy_suffix: str = "", saga_cancel: bool = False
 ) -> UUID:
     """Publish the follow-up next to the previous B1 without editing either old arm."""
     from benchmarks.experiments.e3_support_optimization.followup_candidate import POLICY
@@ -701,7 +701,15 @@ async def publish_followup_candidate(
         source = await session.get(Agent, setup.b1_agent_id)
         if previous is None or source is None or previous.agent_id != source.id:
             raise ValueError("The previous frozen E3 candidate is unavailable.")
-        prompt = previous.resolved_spec["prompt"]["system_prompt"] + POLICY + policy_suffix
+        saga_suffix = (
+            "\n如本轮已明确更改单据意图，先对本会话刚创建且仍开放的旧工单调用 "
+            "cancel_ticket(ticket_ref, reason) 并等待审批完成，再按当前意图处理。"
+            if saga_cancel
+            else ""
+        )
+        prompt = (
+            previous.resolved_spec["prompt"]["system_prompt"] + POLICY + policy_suffix + saga_suffix
+        )
         name = f"E3 follow-up {canonical_json_hash(prompt)[:16]}"
         agent = await session.scalar(
             select(Agent).where(
@@ -758,6 +766,60 @@ async def publish_followup_candidate(
                 for tool in source_tools
                 if tool.tool_id not in existing_tools
             )
+            if saga_cancel:
+                cancel_tool = await session.scalar(
+                    select(Tool).where(
+                        Tool.workspace_id == setup.workspace_id,
+                        Tool.name == "cancel_ticket",
+                    )
+                )
+                if cancel_tool is None:
+                    cancel_tool = Tool(
+                        workspace_id=setup.workspace_id,
+                        name="cancel_ticket",
+                        description="Cancel this session's open ticket after approval.",
+                        enabled=True,
+                    )
+                    session.add(cancel_tool)
+                    await session.flush()
+                cancel_schema = {
+                    "type": "object",
+                    "properties": {"ticket_ref": {"type": "string"}, "reason": {"type": "string"}},
+                    "required": ["ticket_ref", "reason"],
+                    "additionalProperties": False,
+                }
+                revision = await session.scalar(
+                    select(ToolRevision)
+                    .where(
+                        ToolRevision.workspace_id == setup.workspace_id,
+                        ToolRevision.tool_id == cancel_tool.id,
+                    )
+                    .order_by(ToolRevision.revision_number.desc())
+                    .limit(1)
+                )
+                if revision is None or revision.spec.get("input_schema") != cancel_schema:
+                    revision = await ToolRevisionService().create_revision(
+                        session,
+                        context,
+                        tool_id=cancel_tool.id,
+                        spec={
+                            "identity": "cancel_ticket",
+                            "description": "Cancel this session's open ticket after approval.",
+                            "effect": "WRITE",
+                            "kind": "builtin",
+                            "risk_level": "HIGH",
+                            "approval_policy": "ALWAYS",
+                            "input_schema": cancel_schema,
+                        },
+                    )
+                session.add(
+                    AgentTool(
+                        workspace_id=setup.workspace_id,
+                        agent_id=agent.id,
+                        tool_id=cancel_tool.id,
+                        tool_revision_id=revision.id,
+                    )
+                )
             await session.flush()
             receipt = await publisher.publish(session, context, agent.id)
             version = await session.get(AgentVersion, receipt.id)
@@ -768,8 +830,28 @@ async def publish_followup_candidate(
                 "system_prompt": prompt,
             },
         }
-        if version.resolved_spec != expected or version.resolved_spec_hash != canonical_json_hash(
-            expected
+        resolved = version.resolved_spec
+        valid_saga_tools = True
+        if saga_cancel:
+            resolved_without_tools = {**resolved, "tools": expected.get("tools", [])}
+            bound = [
+                await session.get(ToolRevision, UUID(entry["tool_revision_id"]))
+                for entry in resolved.get("tools", [])
+            ]
+            valid_saga_tools = any(
+                row is not None
+                and row.spec.get("identity") == "cancel_ticket"
+                and row.spec.get("input_schema", {}).get("required") == ["ticket_ref", "reason"]
+                and row.spec.get("approval_policy") == "ALWAYS"
+                for row in bound
+            )
+            spec_matches = resolved_without_tools == expected
+        else:
+            spec_matches = resolved == expected
+        if (
+            not spec_matches
+            or not valid_saga_tools
+            or version.resolved_spec_hash != canonical_json_hash(resolved)
         ):
             raise RuntimeError("Follow-up differs from the previous candidate outside its prompt.")
         return version.id

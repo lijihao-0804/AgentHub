@@ -157,6 +157,18 @@ class ActionRegistry:
     def resolve(self, identity: str) -> ActionExecutor | None:
         return self._executors.get(identity)
 
+    def register_opt_in(self, identity: str, executor: ActionExecutor) -> None:
+        """Register a scoped action executor during explicit runtime composition."""
+        if (
+            not isinstance(identity, str)
+            or not identity.strip()
+            or not callable(getattr(executor, "execute", None))
+        ):
+            raise ValueError("ACTION_EXECUTOR_REGISTRATION_INVALID")
+        if identity in self._executors:
+            raise ValueError("ACTION_EXECUTOR_ALREADY_REGISTERED")
+        self._executors[identity] = executor
+
     def resolve_for(self, definition: ToolDefinition) -> ActionExecutor | None:
         """Find who runs this action, by source first and identity second.
 

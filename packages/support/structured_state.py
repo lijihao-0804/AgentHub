@@ -234,15 +234,11 @@ class IntentEvidence:
             run_id=str(value["run_id"]),
             text_sha256=str(value["text_sha256"]),
             signals=tuple(str(item) for item in value.get("signals", ())),
-            mentioned_order_ids=tuple(
-                str(item) for item in value.get("mentioned_order_ids", ())
-            ),
+            mentioned_order_ids=tuple(str(item) for item in value.get("mentioned_order_ids", ())),
             active_before=tuple(str(item) for item in value.get("active_before", ())),
             active_after=tuple(str(item) for item in value.get("active_after", ())),
             cancelled_by_turn=tuple(str(item) for item in value.get("cancelled_by_turn", ())),
-            superseded_by_turn=tuple(
-                str(item) for item in value.get("superseded_by_turn", ())
-            ),
+            superseded_by_turn=tuple(str(item) for item in value.get("superseded_by_turn", ())),
         )
 
 
@@ -391,9 +387,7 @@ def _month_day(value: str | None) -> tuple[int, int] | None:
     return None
 
 
-def _extract_order_mentions(
-    text: str, orders: Sequence[SupportOrder]
-) -> tuple[_Mention, ...]:
+def _extract_order_mentions(text: str, orders: Sequence[SupportOrder]) -> tuple[_Mention, ...]:
     by_upper = {order.order_id.upper(): order.order_id for order in orders}
     found: list[_Mention] = []
     for upper_id, order_id in by_upper.items():
@@ -403,9 +397,7 @@ def _extract_order_mentions(
         )
         found.extend(_Mention(match.start(), order_id) for match in pattern.finditer(text))
 
-    for match in re.finditer(
-        r"(?:尾号|后四位|末四位|尾数)\s*[:：]?\s*([A-Za-z0-9]{4,8})", text
-    ):
+    for match in re.finditer(r"(?:尾号|后四位|末四位|尾数)\s*[:：]?\s*([A-Za-z0-9]{4,8})", text):
         suffix = match.group(1).upper()
         matches = [
             order.order_id
@@ -423,9 +415,7 @@ def _extract_order_mentions(
         for match in re.finditer(pattern, text):
             month, day = int(match.group(1)), int(match.group(2))
             matches = [
-                order.order_id
-                for order in orders
-                if _month_day(order.ordered_at) == (month, day)
+                order.order_id for order in orders if _month_day(order.ordered_at) == (month, day)
             ]
             if len(matches) == 1:
                 found.append(_Mention(match.start(), matches[0]))
@@ -454,9 +444,7 @@ def _clauses(text: str) -> tuple[tuple[int, int, str], ...]:
     return tuple(result)
 
 
-def _negated_mentions(
-    text: str, orders: Sequence[SupportOrder]
-) -> tuple[str, ...]:
+def _negated_mentions(text: str, orders: Sequence[SupportOrder]) -> tuple[str, ...]:
     excluded: list[str] = []
     for _start, _end, clause in _clauses(text):
         marker = re.search(
@@ -568,9 +556,7 @@ def _update_intents(
         for _start, _end, clause in _clauses(text):
             if _CANCEL_RE.search(clause) is None:
                 continue
-            clause_mentions = [
-                item.order_id for item in _extract_order_mentions(clause, orders)
-            ]
+            clause_mentions = [item.order_id for item in _extract_order_mentions(clause, orders)]
             if clause_mentions:
                 for order_id in clause_mentions:
                     if order_id not in only_targets:
@@ -619,9 +605,7 @@ def _update_intents(
             continue
         if order_id in only_targets:
             continue
-        if explicit_reactivation or (
-            order_id not in cancelled and order_id not in superseded
-        ):
+        if explicit_reactivation or (order_id not in cancelled and order_id not in superseded):
             activate(order_id)
 
     if status_question:
@@ -687,7 +671,9 @@ class StructuredSupportState:
             state.write_confirmation = write_confirmation
             return state
         return cls(
-            case_id=case_id, workspace_id=workspace_id, storage_path=target,
+            case_id=case_id,
+            workspace_id=workspace_id,
+            storage_path=target,
             write_confirmation=write_confirmation,
         )
 
@@ -712,12 +698,10 @@ class StructuredSupportState:
                 state._existing_tickets[ticket.key] = ticket
         state._active_order_ids = [str(item) for item in payload.get("active_order_ids", ())]
         state._cancelled_intents = {
-            str(key): str(value)
-            for key, value in (payload.get("cancelled_intents") or {}).items()
+            str(key): str(value) for key, value in (payload.get("cancelled_intents") or {}).items()
         }
         state._superseded_intents = {
-            str(key): str(value)
-            for key, value in (payload.get("superseded_intents") or {}).items()
+            str(key): str(value) for key, value in (payload.get("superseded_intents") or {}).items()
         }
         for row in payload.get("created_tickets", ()):
             ticket = SupportTicket.from_mapping(row)
@@ -757,9 +741,7 @@ class StructuredSupportState:
             "observed_turn_ids": list(self._observed_turn_ids),
             "intent_evidence": [item.to_dict() for item in self._intent_evidence],
             "guard_decisions": [item.to_dict() for item in self._guard_decisions],
-            "write_policy_decisions": [
-                item.to_dict() for item in self._write_policy_decisions
-            ],
+            "write_policy_decisions": [item.to_dict() for item in self._write_policy_decisions],
         }
 
     @property
@@ -837,10 +819,9 @@ class StructuredSupportState:
                     customer_ref=current.customer_ref,
                     name=current.name,
                 )
-        changed = (
-            self._verified_customer != verified
-            or tuple(self._known_orders.values()) != tuple(normalized_orders)
-        )
+        changed = self._verified_customer != verified or tuple(
+            self._known_orders.values()
+        ) != tuple(normalized_orders)
         self._verified_customer = verified
         self._known_orders = {order.order_id: order for order in normalized_orders}
         if changed:
@@ -881,9 +862,7 @@ class StructuredSupportState:
             or transition.superseded_order_ids != tuple(self._superseded_intents)
         )
         self._active_order_ids = list(transition.active_order_ids)
-        self._cancelled_intents = {
-            order_id: turn_id for order_id in transition.cancelled_order_ids
-        }
+        self._cancelled_intents = {order_id: turn_id for order_id in transition.cancelled_order_ids}
         self._superseded_intents = {
             order_id: turn_id for order_id in transition.superseded_order_ids
         }
@@ -912,9 +891,7 @@ class StructuredSupportState:
     ) -> bool:
         """Load already-verified own tickets from the case's authoritative store."""
         if self._verified_customer is None:
-            raise SupportStateIdentityError(
-                "bind the verified customer before observing tickets"
-            )
+            raise SupportStateIdentityError("bind the verified customer before observing tickets")
         rows: list[Mapping[str, Any]] = []
         for ticket in tickets:
             if isinstance(ticket, SupportTicket):
@@ -1020,13 +997,35 @@ class StructuredSupportState:
         status: str,
         data: Mapping[str, Any],
     ) -> bool:
-        if (
-            self._verified_customer is None
-            or tool_identity != "create_ticket"
-            or not _is_success_status(status)
-        ):
+        if self._verified_customer is None or not _is_success_status(status):
             return False
         verified = self._verified_customer
+        if tool_identity == "cancel_ticket":
+            ticket_ref = _optional_text(arguments.get("ticket_ref"))
+            reason = _optional_text(arguments.get("reason"))
+            if ticket_ref is None or reason is None:
+                return False
+            ticket = next(
+                (item for item in self._created_tickets if item.ticket_ref == ticket_ref), None
+            )
+            if ticket is None:
+                return False
+            cancelled = SupportTicket(
+                ticket_id=ticket.ticket_id,
+                ticket_ref=ticket.ticket_ref,
+                order_id=ticket.order_id,
+                subject=ticket.subject,
+                status="CANCELLED",
+            )
+            self._created_tickets = [
+                cancelled if item.key == ticket.key else item for item in self._created_tickets
+            ]
+            self._existing_tickets[ticket.key] = cancelled
+            self._state_version += 1
+            self._persist()
+            return True
+        if tool_identity != "create_ticket":
+            return False
         if arguments.get("customer_ref") != verified.customer_ref:
             return False
         order_id = _optional_text(arguments.get("order_id"))
@@ -1142,9 +1141,7 @@ class StructuredSupportState:
                 issue_key=issue_key,
             )
         order_tickets = [
-            ticket
-            for ticket in self._all_observed_tickets()
-            if ticket.order_id == normalized_order
+            ticket for ticket in self._all_observed_tickets() if ticket.order_id == normalized_order
         ]
         same_issue = [ticket for ticket in order_tickets if ticket.issue_key == issue_key]
         reusable = [ticket for ticket in same_issue if ticket.is_reusable]
@@ -1228,9 +1225,7 @@ class StructuredSupportState:
         payload = {
             "verified_customer": self._verified_customer.model_dict(),
             "known_orders": [order.model_dict() for order in self._known_orders.values()],
-            "existing_tickets": [
-                ticket.model_dict() for ticket in self._existing_tickets.values()
-            ],
+            "existing_tickets": [ticket.model_dict() for ticket in self._existing_tickets.values()],
             "active_order_intents": [
                 {"order_id": order_id, "status": "ACTIVE"} for order_id in self._active_order_ids
             ],

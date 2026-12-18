@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import defaultdict
@@ -12,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from benchmarks.experiments.e0_support_oracle.oracle import SagaCompensationOracle
 from benchmarks.experiments.e3_support_optimization.business_snapshot_capture import (
     capture_oracle_projection,
 )
@@ -32,9 +34,13 @@ from packages.evaluation.interactive_driver import InteractiveScenarioDriver
 from packages.evaluation.models import InteractiveEpisodeTurn
 from packages.evaluation.policy.binding import create_or_get_binding
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
-from packages.support.order_ownership import OrderOwnershipGuard
+from packages.support.order_ownership import OrderOwnershipDecision, OrderOwnershipGuard
 from packages.support.structured_state import StructuredSupportState
-from packages.support.write_guard import SUPPORT_WRITE_GUARD_VERSION, SupportWriteGuard
+from packages.support.write_guard import (
+    SUPPORT_WRITE_GUARD_VERSION,
+    SupportWriteDecision,
+    SupportWriteGuard,
+)
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
 from packages.tools.errors import ToolHandlerError
 from packages.tools.registry import ToolRegistry
@@ -144,6 +150,299 @@ class _ApprovedFixtureAction:
         return ActionExecutionResult.succeeded(ticket)
 
 
+class _ApprovedFixtureCancelAction:
+    def __init__(self, db, store, workspace_id, customer_ref, support_state):
+        self.db = db
+        self.store = store
+        self.workspace_id = workspace_id
+        self.customer_ref = customer_ref
+        self.support_state = support_state
+
+    async def execute(self, context, definition, arguments, *, idempotency_key):
+        ref = arguments.get("ticket_ref")
+        ticket = next(
+            (item for item in self.support_state.created_tickets if item.ticket_ref == ref), None
+        )
+        intent_evidence = self.support_state.intent_evidence
+        current_intent = intent_evidence[-1] if intent_evidence else None
+        explicit_replacement = bool(
+            current_intent is not None
+            and "replace" in current_intent.signals
+            and ticket is not None
+            and ticket.order_id in current_intent.active_after
+        )
+        if (
+            context.workspace_id != self.workspace_id
+            or self.support_state.workspace_id != self.workspace_id
+            or ticket is None
+            or ticket.status != "OPEN"
+            or (
+                self.support_state.intent_status(ticket.order_id) not in {"CANCELLED", "SUPERSEDED"}
+                and not (
+                    explicit_replacement
+                    and self.support_state.intent_status(ticket.order_id) == "ACTIVE"
+                )
+            )
+        ):
+            return ActionExecutionResult.failed(
+                "SAGA_CANCEL_SCOPE_INVALID", "The ticket is not eligible for session compensation."
+            )
+        async with self.db() as session:
+            approval = await session.scalar(
+                select(Approval).where(
+                    Approval.workspace_id == UUID(self.workspace_id),
+                    Approval.idempotency_key == idempotency_key,
+                )
+            )
+        if (
+            approval is None
+            or approval.tool_identity != definition.identity
+            or approval.decision_status != "APPROVED"
+            or approval.execution_status != "CLAIMED"
+            or approval.canonical_arguments != arguments
+        ):
+            return ActionExecutionResult.failed(
+                "E3_APPROVAL_REQUIRED", "No matching approved compensation action."
+            )
+        try:
+            _mirror_approval(self.store, approval)
+            result = self.store.cancel_ticket_after_approval(
+                approval_id=str(approval.id),
+                idempotency_key=idempotency_key,
+                ticket_ref=ref,
+                reason=arguments.get("reason", ""),
+                customer_ref=self.customer_ref,
+                session_created_ticket_ids=[
+                    item.key for item in self.support_state.created_tickets
+                ],
+            )
+        except (ApprovalContractError, OrderOwnershipError, TypeError):
+            return ActionExecutionResult.failed(
+                "SAGA_CANCEL_INVALID", "The compensation action failed validation."
+            )
+        return ActionExecutionResult.succeeded(result)
+
+
+class _SagaActionGuard:
+    def __init__(self, state, binding_provider, create_guard):
+        self.state = state
+        self.binding_provider = binding_provider
+        self.create_guard = create_guard
+
+    async def check(self, *, context, agent_run_id, approval_id=None, definition, arguments):
+        if definition.identity != "cancel_ticket":
+            if definition.identity == "create_ticket":
+                order_id = arguments.get("order_id")
+                current_intent = (
+                    self.state.intent_evidence[-1] if self.state.intent_evidence else None
+                )
+                has_compensated_ticket = any(
+                    row.order_id == order_id and row.status == "CANCELLED"
+                    for row in self.state.created_tickets
+                )
+                binding = self.binding_provider(context)
+                customer = binding.get("customer") if binding else None
+                if (
+                    context.workspace_id == self.state.workspace_id
+                    and customer is not None
+                    and self.state.verified_customer is not None
+                    and customer.get("customer_id") == self.state.verified_customer.customer_id
+                    and arguments.get("customer_ref") == self.state.verified_customer.customer_ref
+                    and any(row.order_id == order_id for row in self.state.known_orders)
+                    and self.state.intent_status(order_id) == "ACTIVE"
+                    and current_intent is not None
+                    and "replace" in current_intent.signals
+                    and order_id in current_intent.active_after
+                    and has_compensated_ticket
+                ):
+                    return OrderOwnershipDecision.allow(
+                        verified_customer_ref=self.state.verified_customer.customer_ref,
+                        order_id=order_id,
+                        intent_status="ACTIVE",
+                    )
+            return await self.create_guard.check(
+                context=context,
+                agent_run_id=agent_run_id,
+                approval_id=approval_id,
+                definition=definition,
+                arguments=arguments,
+            )
+        ref = arguments.get("ticket_ref")
+        ticket = next((item for item in self.state.created_tickets if item.ticket_ref == ref), None)
+        binding = self.binding_provider(context)
+        customer = binding.get("customer") if binding else None
+        allowed = bool(
+            context.workspace_id == self.state.workspace_id
+            and customer
+            and self.state.verified_customer
+            and customer.get("customer_id") == self.state.verified_customer.customer_id
+            and ticket
+            and ticket.status == "OPEN"
+            and ticket.order_id
+            and self.state.intent_status(ticket.order_id) in {"ACTIVE", "CANCELLED", "SUPERSEDED"}
+            and isinstance(arguments.get("reason"), str)
+            and arguments["reason"].strip()
+            and self.state.intent_evidence
+            and ticket.order_id in (
+                *self.state.intent_evidence[-1].cancelled_by_turn,
+                *self.state.intent_evidence[-1].superseded_by_turn,
+                *self.state.intent_evidence[-1].active_after,
+            )
+        )
+        return (
+            OrderOwnershipDecision.allow(
+                verified_customer_ref=self.state.verified_customer.customer_ref,
+                order_id=ticket.order_id,
+                intent_status=self.state.intent_status(ticket.order_id),
+            )
+            if allowed
+            else OrderOwnershipDecision.deny(
+                failure_code="SAGA_CANCEL_SCOPE_INVALID",
+                safe_message=(
+                    "Only this session's open ticket for a superseded intent may be cancelled."
+                ),
+                cause="saga_scope",
+            )
+        )
+
+
+class _SagaWriteGuard:
+    def __init__(self, state):
+        self.state = state
+        self.create_guard = SupportWriteGuard(state=state, require_final_confirmation=False)
+
+    def check(self, *, context, agent_run_id, definition, arguments):
+        if definition.identity != "cancel_ticket":
+            if definition.identity == "create_ticket":
+                order_id = arguments.get("order_id")
+                current_intent = (
+                    self.state.intent_evidence[-1] if self.state.intent_evidence else None
+                )
+                has_compensated_ticket = any(
+                    row.order_id == order_id and row.status == "CANCELLED"
+                    for row in self.state.created_tickets
+                )
+                verified = self.state.verified_customer
+                if (
+                    context.workspace_id == self.state.workspace_id
+                    and verified is not None
+                    and arguments.get("customer_ref") == verified.customer_ref
+                    and any(row.order_id == order_id for row in self.state.known_orders)
+                    and self.state.intent_status(order_id) == "ACTIVE"
+                    and current_intent is not None
+                    and "replace" in current_intent.signals
+                    and order_id in current_intent.active_after
+                    and has_compensated_ticket
+                ):
+                    return SupportWriteDecision.allow(
+                        cause="session_compensation_replacement",
+                        order_id=order_id,
+                        intent_status="ACTIVE",
+                    )
+            return self.create_guard.check(
+                context=context,
+                agent_run_id=agent_run_id,
+                definition=definition,
+                arguments=arguments,
+            )
+        ticket = next(
+            (
+                item
+                for item in self.state.created_tickets
+                if item.ticket_ref == arguments.get("ticket_ref")
+            ),
+            None,
+        )
+        allowed = bool(
+            context.workspace_id == self.state.workspace_id
+            and ticket
+            and ticket.status == "OPEN"
+            and ticket.order_id
+            and self.state.intent_status(ticket.order_id) in {"ACTIVE", "CANCELLED", "SUPERSEDED"}
+            and isinstance(arguments.get("reason"), str)
+            and arguments["reason"].strip()
+            and self.state.intent_evidence
+            and ticket.order_id in (
+                *self.state.intent_evidence[-1].cancelled_by_turn,
+                *self.state.intent_evidence[-1].superseded_by_turn,
+                *self.state.intent_evidence[-1].active_after,
+            )
+        )
+        return (
+            SupportWriteDecision.allow(
+                cause="session_compensation",
+                order_id=ticket.order_id,
+                intent_status=self.state.intent_status(ticket.order_id),
+            )
+            if allowed
+            else SupportWriteDecision.deny(
+                failure_code="SAGA_CANCEL_SCOPE_INVALID",
+                safe_message=(
+                    "Only this session's open ticket for a superseded intent may be cancelled."
+                ),
+                cause="saga_scope",
+            )
+        )
+
+
+def _saga_additional_approval(identity, arguments, current_text, support_state):
+    """Approve only a write justified by this exact, current user turn."""
+    verified = support_state.verified_customer
+    evidence = support_state.intent_evidence
+    if verified is None or not evidence:
+        return None
+    current_digest = hashlib.sha256(current_text.encode("utf-8")).hexdigest()
+    current = evidence[-1]
+    if current.text_sha256 != current_digest:
+        return None
+    changed_intent = bool(
+        current.cancelled_by_turn or current.superseded_by_turn or "replace" in current.signals
+    )
+    if not changed_intent:
+        return None
+
+    if identity == "cancel_ticket":
+        ticket = next(
+            (
+                row
+                for row in support_state.created_tickets
+                if row.ticket_ref == arguments.get("ticket_ref")
+            ),
+            None,
+        )
+        if (
+            ticket is not None
+            and ticket.status == "OPEN"
+            and ticket.order_id
+            and ticket.order_id
+            in (*current.cancelled_by_turn, *current.superseded_by_turn, *current.active_after)
+            and support_state.intent_status(ticket.order_id)
+            in {"ACTIVE", "CANCELLED", "SUPERSEDED"}
+            and isinstance(arguments.get("reason"), str)
+            and arguments["reason"].strip()
+        ):
+            return "APPROVED"
+        return None
+
+    if identity == "create_ticket":
+        order_id = arguments.get("order_id")
+        replaced = any(
+            row.status == "CANCELLED"
+            and row.order_id == order_id
+            and row.key in {ticket.key for ticket in support_state.created_tickets}
+            for row in support_state.created_tickets
+        )
+        if (
+            replaced
+            and order_id in current.active_after
+            and "replace" in current.signals
+            and support_state.intent_status(order_id) == "ACTIVE"
+            and arguments.get("customer_ref") == verified.customer_ref
+        ):
+            return "APPROVED"
+    return None
+
+
 class _FixtureToolRegistry(ToolRegistry):
     """Expose E3's read-only ticket projection only in the isolated runtime."""
 
@@ -218,6 +517,7 @@ class E3PlatformDriver:
         retain_debug: bool = False,
         structured_support: bool = False,
         delayed_confirmation: bool = False,
+        saga_cancel: bool = False,
     ):
         self.db = db
         self.cases = cases
@@ -228,6 +528,9 @@ class E3PlatformDriver:
         self.retain_debug = retain_debug
         self.structured_support = structured_support
         self.delayed_confirmation = delayed_confirmation
+        self.saga_cancel = saga_cancel
+        if saga_cancel and (not structured_support or delayed_confirmation):
+            raise ValueError("SAGA_CANCEL_REQUIRES_STRUCTURED_SUPPORT_WITHOUT_DELAYED_CONFIRMATION")
         if delayed_confirmation and not structured_support:
             raise ValueError("delayed confirmation requires structured support and ownership")
 
@@ -265,7 +568,7 @@ class E3PlatformDriver:
             }
 
         def ticket_rows(rows):
-            if not self.delayed_confirmation:
+            if not (self.delayed_confirmation or self.saga_cancel):
                 return rows
             return [dict(row, issue_summary=row.get("subject")) for row in rows]
 
@@ -306,11 +609,23 @@ class E3PlatformDriver:
             support_state.bind_verified_customer(verified["customer"], verified["orders"])
             support_state.observe_authoritative_tickets(verified["tickets"])
             guard = OrderOwnershipGuard(state=support_state, binding_provider=current_binding)
+            if self.saga_cancel:
+                actions.registry.register_opt_in(
+                    "cancel_ticket",
+                    _ApprovedFixtureCancelAction(
+                        self.db, store, workspace_id, reference, support_state
+                    ),
+                )
+                guard = _SagaActionGuard(support_state, current_binding, guard)
             support_options = {
                 "support_state_provider": lambda _run: support_state,
                 "order_ownership_guard_provider": lambda _run: guard,
             }
-            if self.delayed_confirmation:
+            if self.saga_cancel:
+                support_options["support_write_guard_provider"] = lambda _run: _SagaWriteGuard(
+                    support_state
+                )
+            elif self.delayed_confirmation:
                 write_guard = SupportWriteGuard(state=support_state)
                 support_options["support_write_guard_provider"] = lambda _run: write_guard
         runtime = self.runtime_factory(tools, actions, raw, variant, before, **support_options)
@@ -318,6 +633,13 @@ class E3PlatformDriver:
             _SandboxScenario(runtime, driver_kind="runtime"),
             context_factory=self.context_factory,
             approval_context_factory=self.approval_context_factory,
+            additional_approval_decider=(
+                lambda identity, args, current_text: (
+                    _saga_additional_approval(identity, args, current_text, support_state)
+                    if self.saga_cancel
+                    else None
+                )
+            ),
             environment_factory=lambda context, _item: _FixtureEnvironment(
                 self.db,
                 store=store,
@@ -385,6 +707,7 @@ class E3PlatformDriver:
                 before_snapshot=before,
                 run_id=str(runs[-1].id) if runs else "unavailable",
                 final_reply=runs[-1].final_output or "" if runs else "",
+                run_ids=[str(row.id) for row in runs],
             )
             projection["assistant_replies"] = [row.final_output for row in runs]
             trace = capture_oracle_projection(
@@ -414,7 +737,11 @@ class E3PlatformDriver:
                 all(r.status == "SUCCEEDED" for r in runs)
                 or (runs[-1].status == "CANCELLED" and bool(approvals))
             )
-            verdict = score_formal_e0_case(raw, {"oracle_projection": projection})
+            verdict = score_formal_e0_case(
+                raw,
+                {"oracle_projection": projection},
+                oracle=SagaCompensationOracle() if self.saga_cancel else None,
+            )
             if self.retain_debug:
                 (directory / "rehearsal.json").write_text(
                     json.dumps(
@@ -434,6 +761,20 @@ class E3PlatformDriver:
                 observation["structured_support"] = {
                     "state_version": support_state.state_version,
                     "counts": state_prompt.surfaced_counts if state_prompt is not None else {},
+                    **(
+                        {
+                            "created_tickets": [
+                                {
+                                    "ticket_ref": ticket.ticket_ref,
+                                    "issue_summary": ticket.subject,
+                                    "status": ticket.status,
+                                }
+                                for ticket in support_state.created_tickets
+                            ]
+                        }
+                        if self.saga_cancel
+                        else {}
+                    ),
                     "action_failure_codes": sorted(
                         row.failure_code for row in approvals if row.failure_code
                     ),
