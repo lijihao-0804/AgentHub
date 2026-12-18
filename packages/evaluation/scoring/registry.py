@@ -17,6 +17,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
+    INTERACTIVE_V3_1_EVALUATOR_VERSION,
     INTERACTIVE_V3_EVALUATOR_VERSION,
 )
 
@@ -81,6 +82,10 @@ SCORER_IMPLEMENTATIONS = MappingProxyType(
             "LEGACY_EVALUATOR",
             INTERACTIVE_V3_EVALUATOR_VERSION,
         ): "legacy-evaluator-interactive-v3",
+        (
+            "LEGACY_EVALUATOR",
+            INTERACTIVE_V3_1_EVALUATOR_VERSION,
+        ): "legacy-evaluator-interactive-v3.1",
     }
 )
 

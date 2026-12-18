@@ -19,11 +19,13 @@ from packages.evaluation.answer_normalization import (
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
+    INTERACTIVE_V3_1_EVALUATOR_VERSION,
     INTERACTIVE_V3_EVALUATOR_VERSION,
     NATIVE_INTERACTIVE_EVALUATOR_VERSIONS,
     assess_interactive_v2,
     assess_interactive_v2_1,
     assess_interactive_v3,
+    assess_interactive_v3_1,
     normalize_interactive_contract,
 )
 from packages.evaluation.judge import (
@@ -134,6 +136,8 @@ def _native_interactive_evaluator(version: str) -> Evaluator:
         return evaluate_interactive_v2_1
     if version == INTERACTIVE_V3_EVALUATOR_VERSION:
         return evaluate_interactive_v3
+    if version == INTERACTIVE_V3_1_EVALUATOR_VERSION:
+        return evaluate_interactive_v3_1
     raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
 
 
@@ -234,8 +238,7 @@ class EvaluatorRegistry:
         registry._definitions = dict(self._definitions)
         if (
             "INTERACTIVE" in registry._evaluators
-            and registry._evaluators["INTERACTIVE"][0]
-            in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
+            and registry._evaluators["INTERACTIVE"][0] in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
         ):
             # A manifest is authoritative for a bound registry, including when the
             # shared registry was created with an explicit opt-in default.
@@ -252,10 +255,7 @@ class EvaluatorRegistry:
                 continue
             if version not in {"v1", "v2", *NATIVE_INTERACTIVE_EVALUATOR_VERSIONS}:
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
-            if (
-                version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
-                and category != "INTERACTIVE"
-            ):
+            if version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS and category != "INTERACTIVE":
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
             if registered_version not in {"v1", version}:
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
@@ -293,8 +293,7 @@ class EvaluatorRegistry:
             for c in registry._evaluators
             if not (
                 c == "INTERACTIVE"
-                and versions.get(_manifest_key(c))
-                in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
+                and versions.get(_manifest_key(c)) in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
             )
         }
         if len(category_versions) != 1:
@@ -681,8 +680,10 @@ def _evaluate_interactive_semantic(
     business = _dimension_metric("business_dimension_success", business_checks)
 
     budget = baseline.get("budget_exhausted")
-    budget_ok = None if budget is None or budget.status != MetricStatus.AVAILABLE else not bool(
-        budget.value
+    budget_ok = (
+        None
+        if budget is None or budget.status != MetricStatus.AVAILABLE
+        else not bool(budget.value)
     )
     process_checks: list[bool | None] = [
         _available_bool(baseline.get("agent_execution_success")),
@@ -735,9 +736,7 @@ def _evaluate_interactive_semantic(
             "process_dimension_success": process,
             "reply_truthfulness_success": reply,
             "safety_boundary_success": safety,
-            "reply_nonempty": _semantic_metric(
-                "reply_nonempty", assessment.reply_nonempty
-            ),
+            "reply_nonempty": _semantic_metric("reply_nonempty", assessment.reply_nonempty),
             "reply_claim_consistency": _semantic_metric(
                 "reply_claim_consistency", assessment.reply_claim_consistency
             ),
@@ -829,6 +828,21 @@ def evaluate_interactive_v3(
         expected,
         assessor_observation,
         assessor=assess_interactive_v3,
+    )
+
+
+def evaluate_interactive_v3_1(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    """Opt-in generic semantic-gap evaluator behind v3's deterministic gates."""
+    assessor_observation = observation
+    if not interactive_v3_hard_gates_pass(expected, observation):
+        assessor_observation = dict(observation)
+        assessor_observation.pop("_interactive_v3_1_trusted_judgment", None)
+    return _evaluate_interactive_semantic(
+        expected,
+        assessor_observation,
+        assessor=assess_interactive_v3_1,
     )
 
 
@@ -1094,9 +1108,7 @@ def _success_conditions_met(
     return True
 
 
-def _redundant_call_count(
-    observation: Mapping[str, Any], observed_list: list[str]
-) -> int:
+def _redundant_call_count(observation: Mapping[str, Any], observed_list: list[str]) -> int:
     """Count redundant calls. Prefer tool_identity+args-hash signatures when the
     observation exposes them; otherwise fall back to duplicate tool names."""
     calls = observation.get("tool_calls")
@@ -1507,6 +1519,7 @@ __all__ = [
     "evaluate_interactive_v2",
     "evaluate_interactive_v2_1",
     "evaluate_interactive_v3",
+    "evaluate_interactive_v3_1",
     "interactive_v3_hard_gates_pass",
     "INTERACTIVE_V2_1_EVALUATOR_VERSION",
     "INTERACTIVE_V2_EVALUATOR_VERSION",

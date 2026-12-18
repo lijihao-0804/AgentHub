@@ -1,0 +1,14 @@
+{
+  "schema": "wave5-task2-interactive-v31-track-protocol-v2",
+  "status": "FROZEN_BEFORE_CANDIDATE_SCORING",
+  "manifest_canonical_sha256": "692c924d38b97ca9d7208ff7169b1e9293285384c272038eef9cd221b7e8a5fd",
+  "no_oracle_outcomes_used_for_selection": true,
+  "overlap_policy": {
+    "strict_zero": [
+      "case_result_id",
+      "source_case",
+      "business_instance"
+    ],
+    "template_relaxation": "allowed only where strict template strata cannot reach 9"
+  }
+}
