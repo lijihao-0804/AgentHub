@@ -2,6 +2,8 @@
 
 **全周期归档入口** · [AgentHub 完整实验方案与全周期数据总报告（2026-12-18）](AGENTHUB_EXPERIMENT_COMPLETE_REPORT_20261218.md)，包含实验设计、真实数据对照、负结果、预算决算、生产合并清单及面试问答。
 
+**Wave 5 审阅入口** · [终极闭环汇总](exp-wave5-closure-summary-20261218.md)。Saga V2 DEV 92/120，4 次最终订单错配，独立集门禁未开。Hybrid V3.1 在新 180 条上 FPR 15.09%、FNR 3.39%，未达目标。E4.8 因固定上下文未持久化而阻塞，LangGraph 历史检查点严格恢复通过。
+
 **Wave 4 审阅入口** · [架构破局汇总（2026-12-18）](exp-wave4-breakthrough-summary-20261218.md)。Saga DEV 88/120，T4 恢复 9/16，仍有 9 个终态订单红线，独立集未运行；R6 历史高跳证据覆盖改善，新隔离 2-hop 相对 R1 显著提升；Hybrid V3 同批盲测 FNR 8/84→1/84，FPR 17/88 持平。本轮 1,228 笔真实调用，估价 ¥3.850166，未确认锁定 ¥0。[逐笔账本](evidence/exp-master-budget-ledger.json)
 
 第二阶段按 [实验执行计划](../../plan/experiment_phase2_plan.md) 推进。Wave 1 包含 Oracle V3、E1 指标修订、

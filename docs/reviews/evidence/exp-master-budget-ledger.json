@@ -565,5 +565,77 @@
       "occupied_cny": "3.850166"
     },
     "remaining_cny": "21.149834"
+  },
+  "wave5_20261218": {
+    "baseline": "385814b",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "total_cap_cny": "20",
+    "soft_alert_cny": "16",
+    "stop_new_dispatch_cny": "18",
+    "pricing_basis": "provider-reported prompt/completion usage at 2/8 CNY per million",
+    "tasks": {
+      "saga_v2": "DEV_COMPLETE",
+      "saga_v2_independent": "NOT_RUN",
+      "hybrid_v31": "SUCCEEDED",
+      "e48": "BLOCKED_FIXED_CONTEXT_NOT_PERSISTED",
+      "langgraph": "PG_RESTORE_PASSED"
+    },
+    "phases": [
+      {
+        "phase": "wave5-saga-v2-dev-pilot",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/saga_v2_summary.json",
+        "physical_calls": 86,
+        "prompt_tokens": 151674,
+        "completion_tokens": 5018,
+        "settled_usage_cost_cny": "0.343492",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.343492"
+      },
+      {
+        "phase": "wave5-saga-v2-dev-rest",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/saga_v2_summary.json",
+        "physical_calls": 470,
+        "prompt_tokens": 841827,
+        "completion_tokens": 29370,
+        "settled_usage_cost_cny": "1.918614",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "1.918614"
+      },
+      {
+        "phase": "hybrid-v31-pilot",
+        "status": "RECONCILED",
+        "source": "exp-e16/v31_billing.json",
+        "physical_calls": 20,
+        "prompt_tokens": 6734,
+        "completion_tokens": 966,
+        "settled_usage_cost_cny": "0.021196",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.021196"
+      },
+      {
+        "phase": "hybrid-v31-rest",
+        "status": "RECONCILED",
+        "source": "exp-e16/v31_billing.json",
+        "physical_calls": 76,
+        "prompt_tokens": 26030,
+        "completion_tokens": 3621,
+        "settled_usage_cost_cny": "0.081028",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.081028"
+      }
+    ],
+    "totals": {
+      "physical_calls": 652,
+      "prompt_tokens": 1026265,
+      "completion_tokens": 38975,
+      "settled_usage_cost_cny": "2.364330",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "2.364330"
+    },
+    "remaining_cny": "17.635670"
   }
 }

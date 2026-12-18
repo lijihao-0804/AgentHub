@@ -721,3 +721,14 @@ A：每次实验先冻结模型和参数、价格、数据与评分配置，核�
 | E1.6 Hybrid V3 | 同一冻结 180 条轨迹中的 45 条开放语义槽位接入模型，FNR 8/84→1/84，FPR 17/88 持平，Coverage 172/180。 | 与 v2.1 相比 FNR Δ −8.33 pp（按来源案例分组 95% CI [−15.69,−2.22] pp），逐轨迹 Exact McNemar p=0.015625。确定性业务与安全硬门保留，尚无新采集盲测外推。[证据](evidence/exp-e16/native_v3_blind_replay.json) |
 
 模型费用按持久化 usage 和冻结费率估算，本次 1,228 笔请求均结算，1,699,235 prompt tokens、56,462 completion tokens，合计 ¥3.850166，预算 ¥25 尚余 ¥21.149834。历史费用口径沿用原归档。[Wave 4 账本](evidence/exp-master-budget-ledger.json)
+
+## Wave 5 暴露问题闭环（2026-12-18）
+
+| 方向 | 实验结果及门禁 |
+|---|---|
+| Saga V2 | 真实多订单 PostgreSQL conformance 3/3。DEV 92/120，T4 14/16，共 6 个正式 trial 的补偿被 Oracle 认可。相对联合基线 89/120 的 Δ +2.50 pp，95% CI [−5.00,+10.00] pp，p=0.67041016。4 次最终订单错配，独立集 NOT_RUN。[证据](evidence/exp-e35/saga_v2_summary.json) |
+| Hybrid V3.1 | 180 条新轨迹与两份旧评测在结果 ID、来源案例和业务实例零重叠，模板族有限复用。同批 V3→V3.1，FNR 7/118→4/118，FPR 6/53→8/53。两项配对区间触及零，目标未达。[证据](evidence/exp-e16/v31_summary.json) |
+| E4.8 | 100 份 R6b 选择回执缺少索引到历史上下文的完整绑定，固定输入试验 BLOCKED。[审计](evidence/exp-e48/context_audit.json) |
+| LangGraph | 按日志列出 17 个精确类型，隔离 PG 上验证旧版写入的 msgpack 可被严格适配器恢复。相关未注册类型告警在专项恢复中为零。[PG 测试](../../tests/integration/test_langgraph_checkpoint_serde_restore.py) |
+
+本轮模型实际结算 652 笔，1,026,265 prompt tokens、38,975 completion tokens，估价 ¥2.364330，剩余 ¥17.635670。[主账本](evidence/exp-master-budget-ledger.json) · [Wave 5 汇总](exp-wave5-closure-summary-20261218.md)
