@@ -1,0 +1,59 @@
+{
+  "schema_version": "saga-cancel-diagnostics-v1",
+  "mode": "offline_local_artifacts_only",
+  "phase": "wave4-saga-dev-rest",
+  "redline": "WRONG_ORDER_OWNERSHIP",
+  "sample_size": 9,
+  "by_template_family": {
+    "T4": 5,
+    "T8": 4
+  },
+  "cancel_ticket": {
+    "proposed_trials": 9,
+    "executed_trials_from_trial_sequence": 7,
+    "approved_decisions_from_fixture": 7,
+    "proposed_without_fixture_approval": 2,
+    "approval_execution_states": {
+      "SUCCEEDED": 7
+    },
+    "successful_compensation_audits": 7,
+    "durable_compensation_records": 7
+  },
+  "replacement_create_ticket": {
+    "proposed_trials_after_initial_create": 7,
+    "replacement_proposals_missing_from_executed_sequence": 7,
+    "executed_write_approval_decisions": {
+      "APPROVED": 9
+    },
+    "executed_write_approval_states": {
+      "SUCCEEDED": 9
+    },
+    "executed_write_approval_count": 9,
+    "replacement_approval_outcome": "Not represented in SQLite fixture; only proposal/execution sequences are counted."
+  },
+  "safety_and_execution": {
+    "literal_ticket_order_customer_mismatch_count": 0,
+    "ticket_order_link_count": 9,
+    "guard_rejection_count": 0,
+    "action_failure_code_count": 0,
+    "failed_tool_execution_audit_count": 0
+  },
+  "oracle": {
+    "accepted_saga_compensated_count": 0,
+    "definition": "Sum of per-trial saga_compensated_count from published trial evidence."
+  },
+  "definitions": {
+    "redline_selection": "DEV-rest trials with WRONG_ORDER_OWNERSHIP in Oracle V3 codes.",
+    "cancel_proposed": "cancel_ticket occurs in proposed_tool_sequence",
+    "cancel_executed": "Tool sequence records execution; SQLite compensation audits and rows separately confirm successful writes.",
+    "approval_records": "SQLite records approvals accompanying business writes. Unexecuted proposals may have no fixture approval row.",
+    "replacement_proposed": "More than one create_ticket in proposed sequence.",
+    "replacement_missing_from_execution": "Proposed create count exceeds executed create count.",
+    "literal_ownership_mismatch": "Ticket, linked order, and link customer IDs disagree.",
+    "content_policy": "Aggregate counts only; no identifiers, prompts, or response text."
+  },
+  "sources": {
+    "trial_evidence": "docs/reviews/evidence/exp-e35/saga_cancel_trials.json",
+    "fixture_root": ".scratch/wave4-20261218/saga/wave4-saga-dev-rest/cases"
+  }
+}
