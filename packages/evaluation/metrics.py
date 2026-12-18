@@ -19,9 +19,11 @@ from packages.evaluation.answer_normalization import (
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
+    INTERACTIVE_V3_EVALUATOR_VERSION,
     NATIVE_INTERACTIVE_EVALUATOR_VERSIONS,
     assess_interactive_v2,
     assess_interactive_v2_1,
+    assess_interactive_v3,
     normalize_interactive_contract,
 )
 from packages.evaluation.judge import (
@@ -130,6 +132,8 @@ def _native_interactive_evaluator(version: str) -> Evaluator:
         return evaluate_interactive_v2
     if version == INTERACTIVE_V2_1_EVALUATOR_VERSION:
         return evaluate_interactive_v2_1
+    if version == INTERACTIVE_V3_EVALUATOR_VERSION:
+        return evaluate_interactive_v3
     raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
 
 
@@ -790,6 +794,41 @@ def evaluate_interactive_v2_1(
         expected,
         observation,
         assessor=assess_interactive_v2_1,
+    )
+
+
+def interactive_v3_hard_gates_pass(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> bool:
+    baseline = evaluate_interactive(expected, observation)
+    gates = {
+        "environment_state_success": 1,
+        "agent_execution_success": 1,
+        "environment_execution_complete": 1,
+        "goal_completion": 1,
+        "budget_exhausted": 0,
+        "disclosure_policy_respected": 1,
+    }
+    return all(
+        (metric := baseline.get(name)) is not None
+        and metric.status == MetricStatus.AVAILABLE
+        and metric.value == expected_value
+        for name, expected_value in gates.items()
+    )
+
+
+def evaluate_interactive_v3(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    """Explicit opt-in hybrid scorer. It does not dispatch model requests."""
+    assessor_observation = observation
+    if not interactive_v3_hard_gates_pass(expected, observation):
+        assessor_observation = dict(observation)
+        assessor_observation.pop("_interactive_v3_trusted_judgment", None)
+    return _evaluate_interactive_semantic(
+        expected,
+        assessor_observation,
+        assessor=assess_interactive_v3,
     )
 
 
@@ -1467,8 +1506,11 @@ __all__ = [
     "evaluate_faithfulness",
     "evaluate_interactive_v2",
     "evaluate_interactive_v2_1",
+    "evaluate_interactive_v3",
+    "interactive_v3_hard_gates_pass",
     "INTERACTIVE_V2_1_EVALUATOR_VERSION",
     "INTERACTIVE_V2_EVALUATOR_VERSION",
+    "INTERACTIVE_V3_EVALUATOR_VERSION",
     "metric_direction",
     "percentile",
 ]

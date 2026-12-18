@@ -14,6 +14,7 @@ from packages.evaluation import metrics as m
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
+    INTERACTIVE_V3_EVALUATOR_VERSION,
     NATIVE_INTERACTIVE_EVALUATOR_VERSIONS,
 )
 from packages.evaluation.scoring.registry import validate_profile_config
@@ -35,6 +36,7 @@ _CATEGORY_EVALUATORS = {
 _NATIVE_INTERACTIVE_EVALUATORS = {
     INTERACTIVE_V2_EVALUATOR_VERSION: m.evaluate_interactive_v2,
     INTERACTIVE_V2_1_EVALUATOR_VERSION: m.evaluate_interactive_v2_1,
+    INTERACTIVE_V3_EVALUATOR_VERSION: m.evaluate_interactive_v3,
 }
 
 

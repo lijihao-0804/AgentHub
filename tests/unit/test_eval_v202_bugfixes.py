@@ -137,11 +137,14 @@ async def test_execute_rescore_rejects_profile_hash_drift() -> None:
         evidence_snapshot_hash=canonical_json_hash([]),
         method_version="profile-v1",
     )
-    source_run = SimpleNamespace(id=source_run_id, profile_version_id=profile_id)
+    source_run = SimpleNamespace(
+        id=source_run_id, experiment_id=uuid4(), profile_version_id=profile_id
+    )
+    experiment = SimpleNamespace(evaluator_manifest={})
     drifted_profile = SimpleNamespace(id=profile_id, profile_hash="tampered-hash")
 
     session = AsyncMock()
-    session.scalar = AsyncMock(side_effect=[scoring_run, source_run, drifted_profile])
+    session.scalar = AsyncMock(side_effect=[scoring_run, source_run, experiment, drifted_profile])
     session.scalars = AsyncMock(return_value=[])
 
     with pytest.raises(AgentHubError) as exc_info:

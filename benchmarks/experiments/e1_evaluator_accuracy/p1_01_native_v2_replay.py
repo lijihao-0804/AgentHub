@@ -972,6 +972,7 @@ async def load_persisted_cases(
                 "expected_v2": expected_v2,
                 "observation_v1": observation_v1,
                 "observation_v2": observation_v2,
+                "user_messages": list(user_messages),
                 "contract_summary": redact_contract(contract),
                 "evidence_summary": redact_evidence(evidence),
                 "contract_limitations": contract_limitations,
