@@ -637,5 +637,74 @@
       "occupied_cny": "2.364330"
     },
     "remaining_cny": "17.635670"
+  },
+  "wave6_20261218": {
+    "baseline": "36f9ef5",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": "off except the R6b-think arm",
+    "total_cap_cny": "25",
+    "soft_alert_cny": "20",
+    "stop_new_dispatch_cny": "22",
+    "pricing_basis": "provider-reported prompt/completion usage at 2/8 CNY per million",
+    "tasks": {
+      "saga_v3": "DEV_COMPLETE",
+      "highhop_120": "SUCCEEDED_WITH_SHUTDOWN_ERROR"
+    },
+    "phases": [
+      {
+        "phase": "wave6-saga-v3-dev-pilot",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/saga_v3_summary.json",
+        "physical_calls": 82,
+        "prompt_tokens": 152377,
+        "completion_tokens": 4835,
+        "settled_usage_cost_cny": "0.343434",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.343434"
+      },
+      {
+        "phase": "wave6-saga-v3-dev-rest",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/saga_v3_summary.json",
+        "physical_calls": 472,
+        "prompt_tokens": 903803,
+        "completion_tokens": 29743,
+        "settled_usage_cost_cny": "2.04555",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "2.04555"
+      },
+      {
+        "phase": "highhop-pilot",
+        "status": "RECONCILED",
+        "source": "exp-e48/highhop_120_billing.json",
+        "physical_calls": 80,
+        "prompt_tokens": 95976,
+        "completion_tokens": 5636,
+        "settled_usage_cost_cny": "0.237040",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.237040"
+      },
+      {
+        "phase": "highhop-rest",
+        "status": "RECONCILED",
+        "source": "exp-e48/highhop_120_billing.json",
+        "physical_calls": 880,
+        "prompt_tokens": 1086910,
+        "completion_tokens": 57161,
+        "settled_usage_cost_cny": "2.631108",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "2.631108"
+      }
+    ],
+    "totals": {
+      "physical_calls": 1514,
+      "prompt_tokens": 2239066,
+      "completion_tokens": 97375,
+      "settled_usage_cost_cny": "5.257132",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "5.257132"
+    },
+    "remaining_cny": "19.742868"
   }
 }

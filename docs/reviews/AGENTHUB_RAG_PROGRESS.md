@@ -1,5 +1,7 @@
 # AgentHub RAG 进度与成果入口
 
+2026-12-18，Wave 6 在 MuSiQue-Ans train 隔离抽取 60 道 3-hop 与 60 道 4-hop，落盘选段顺序、正文哈希和生成上下文，完成 600 条五臂答题。R3→R6b 可见完整证据 16.67%→21.67%，总体 ΔF1 +3.06 pp，95% CI [−1.93,+5.99] pp。固定上下文下开放思考使 F1 下降 10.94 pp，CoT 臂 120 条缺少 evidence_chain。正式生成后发生客户端关闭错误，全部数据离线核对完成，修复后未重跑。[五臂结果](exp-e48-highhop-120-report.md) · [隔离审计](evidence/exp-e48/musique-train-scope.json)
+
 2026-12-18，Wave 5 对 E4.7 的 100 条 R6b 逐题结果及选择回执做固定输入审计。选段回执保存排名索引，缺少有序候选映射与最终生成上下文。E4.8 标记 `BLOCKED_FIXED_CONTEXT_NOT_PERSISTED`，新增费用 ¥0。[审计报告](exp-e48-multihop-reasoning-report.md) · [审计证据](evidence/exp-e48/context_audit.json)
 
 2026-12-18，Wave 4 在 E4.6 的同一 60 题高跳诊断批上验证按跳重排。R6a/R6b 可见完整证据分别为 23.33%/26.67%，R3 为 15%；R6b−R3 的 ΔF1 +1.85 pp，95% CI [−1.22,+7.04] pp。全新隔离 40 题均为 2-hop，R6b 相对 R1 的 ΔF1 +17.38 pp（95% CI [+4.68,+30.49] pp），相对 R3 +3.30 pp（95% CI [−2.84,+10.82] pp）。保留 R6a/R6b 的证据与回答质量分离结果和高跳外推限制。[R6 报告](exp-e47-per-hop-rerank-report.md) · [冻结范围](evidence/exp-e47/scope.json) · [逐项实模结果](evidence/exp-e47/summary.json)

@@ -732,3 +732,13 @@ A：每次实验先冻结模型和参数、价格、数据与评分配置，核�
 | LangGraph | 按日志列出 17 个精确类型，隔离 PG 上验证旧版写入的 msgpack 可被严格适配器恢复。相关未注册类型告警在专项恢复中为零。[PG 测试](../../tests/integration/test_langgraph_checkpoint_serde_restore.py) |
 
 本轮模型实际结算 652 笔，1,026,265 prompt tokens、38,975 completion tokens，估价 ¥2.364330，剩余 ¥17.635670。[主账本](evidence/exp-master-budget-ledger.json) · [Wave 5 汇总](exp-wave5-closure-summary-20261218.md)
+
+## Wave 6 工程缺陷修复与充分数据闭环（2026-12-18）
+
+Saga V3 的真实 PG 确定性新路径 7/7 通过，DEV 从 Saga V2 的 92/120 提升至 94/120，最终订单错配由 4 次降为 0，Guard 误拦为零。T8 为 12/14，T2 为 6/16。相对联合基线 89/120，配对 Δ +4.17 pp，95% CI [−5.83,+14.17] pp，p=0.51806641。两条 T5 安全维失败及显著性门禁未满足，独立集继续 NOT_RUN。这一结果将订单错配与取消后禁止审批的剩余缺陷分别定位。[Saga V3 汇总](evidence/exp-e35/saga_v3_summary.json)
+
+生产合并建议继续保留小范围 PR，涵盖交互 binding、LangGraph 历史检查点逐符号白名单、显式 opt-in Guard v2 与 Hybrid V3。历史研究 Guard 的原始字节继续保留，生产包内的等价实现没有 benchmarks 反向依赖。实验策略及研究证据留在研究分支。[Wave 6 审阅汇总](exp-wave6-final-summary-20261218.md)
+
+E4.8 在 120 道隔离高跳题上完成五臂测量，R1/R3/R6b 的 F1 为 32.30%/39.26%/42.32%。R6b 比 R3 多覆盖 6 个完整证据集，配对 F1 差 +3.06 pp，95% CI [−1.93,+5.99] pp。固定 R6b 选段后，开思考的 F1 为 31.38%，结构化 CoT 的 120 个输出全部缺少指定字段。来源为公开 train，隔离只针对项目历史 DEV。[E4.8 报告](exp-e48-highhop-120-report.md)
+
+Wave 6 共 1,514 笔调用，2,239,066 prompt tokens、97,375 completion tokens，估价 ¥5.257132，未确认占款 ¥0。实验相关单测 840 passed、3 skipped，真实 PostgreSQL 测试和全仓 Ruff 通过。[主账本](evidence/exp-master-budget-ledger.json)

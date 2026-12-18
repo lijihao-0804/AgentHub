@@ -2,6 +2,10 @@
 
 **全周期归档入口** · [AgentHub 完整实验方案与全周期数据总报告（2026-12-18）](AGENTHUB_EXPERIMENT_COMPLETE_REPORT_20261218.md)，包含实验设计、真实数据对照、负结果、预算决算、生产合并清单及面试问答。
 
+**Wave 6 审阅入口** · [工程缺陷修复与充分数据闭环汇总](exp-wave6-final-summary-20261218.md)。Saga V3 正式 DEV 94/120，最终订单错配 4→0，Guard 误拦为零；两条 T5 安全维失败且配对提升未达显著性，独立集 NOT_RUN。[Saga V3 报告](exp-e35-saga-v3-report.md)
+
+E4.8 完成 120 道高跳题的五臂实跑，R6b 相对 R3 的 ΔF1 为 +3.06 pp，95% CI [−1.93,+5.99] pp。开思考退化，CoT 臂未交付必需的 evidence_chain。本轮新增费用估价 ¥5.257132，未确认占款 ¥0。[E4.8 报告](exp-e48-highhop-120-report.md) · [主账本](evidence/exp-master-budget-ledger.json)
+
 **Wave 5 审阅入口** · [终极闭环汇总](exp-wave5-closure-summary-20261218.md)。Saga V2 DEV 92/120，4 次最终订单错配，独立集门禁未开。Hybrid V3.1 在新 180 条上 FPR 15.09%、FNR 3.39%，未达目标。E4.8 因固定上下文未持久化而阻塞，LangGraph 历史检查点严格恢复通过。
 
 **Wave 4 审阅入口** · [架构破局汇总（2026-12-18）](exp-wave4-breakthrough-summary-20261218.md)。Saga DEV 88/120，T4 恢复 9/16，仍有 9 个终态订单红线，独立集未运行；R6 历史高跳证据覆盖改善，新隔离 2-hop 相对 R1 显著提升；Hybrid V3 同批盲测 FNR 8/84→1/84，FPR 17/88 持平。本轮 1,228 笔真实调用，估价 ¥3.850166，未确认锁定 ¥0。[逐笔账本](evidence/exp-master-budget-ledger.json)
