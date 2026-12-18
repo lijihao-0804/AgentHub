@@ -196,7 +196,12 @@ def test_run_phase_forwards_opt_in_hooks_without_network(
 
     class _SessionContext:
         async def __aenter__(self):
-            return object()
+            return self
+
+        async def get(self, model, identity):
+            assert model is challenge.EvaluationExperimentRun
+            assert identity == UUID(int=100)
+            return SimpleNamespace(id=identity, status="SUCCEEDED")
 
         async def __aexit__(self, *_args):
             return False
