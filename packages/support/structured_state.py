@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ STATE_SCHEMA_VERSION = "support-structured-state-v1"
 MODEL_STATE_MARKER = "[SERVER_OBSERVED_SUPPORT_STATE]"
 MODEL_STATE_CLOSING_MARKER = "[/SERVER_OBSERVED_SUPPORT_STATE]"
 _TRACKED_RESULT_TOOLS = frozenset({"query_customer", "query_tickets"})
+_REUSABLE_TICKET_STATUSES = frozenset({"OPEN", "PENDING", "IN_PROGRESS"})
 
 _CANCEL_RE = re.compile(
     r"(?:算了|先不要(?:了|办|建)?|不要(?:了|办|建|弄)|不用(?:了|再|办|建|弄|处理)|"
@@ -27,11 +29,15 @@ _REPLACE_RE = re.compile(
     r"(?:改成|改为|换成|换为|换到|改到|转到|转成|改回|换回|重新(?:选|用|报|登记))"
 )
 _CORRECTION_RE = re.compile(r"(?:不对|错了|说错|弄错|打错|搞错|记错|并非|不是)")
+_CONFIRMATION_POLICY_CORRECTION_RE = re.compile(
+    r"(?:不对|错了|说错|弄错|打错|搞错|记错|并非|(?<!是)不是)"
+)
 _CONFIRM_RE = re.compile(
     r"(?:还是(?:办|办理|建|报|按|用|选|要|确认|登记)|重新(?:来|办|报|登记)|"
     r"再(?:给|帮|办|建|登记)|就按|按最开始|按一开始|按原来|办吧|办理吧|"
     r"确认(?:办理|建单)?|恢复办理|继续(?:办|办理)?|照刚才|照旧|按刚才)"
 )
+_ADDITIONAL_CONFIRM_RE = re.compile(r"(?:建|建单|登记|处理)吧|就这样|按这个(?:办|建|处理)?|就这个")
 _ONLY_RE = re.compile(
     r"(?:只要|只建|只办|只处理|只保留|只登记|只给|只针对|只留|只做|"
     r"仅要|仅建|仅办|仅处理|仅保留|仅登记|仅给|仅针对|仅做)"
@@ -59,6 +65,15 @@ def _optional_text(value: Any) -> str | None:
 def _is_success_status(value: Any) -> bool:
     raw = getattr(value, "value", value)
     return isinstance(raw, str) and raw.strip().lower() in {"success", "succeeded"}
+
+
+def _normalize_issue_key(value: Any) -> str | None:
+    text = _optional_text(value)
+    if text is None:
+        return None
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    key = re.sub(r"[\W_]+", "", normalized, flags=re.UNICODE)
+    return key or None
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +163,14 @@ class SupportTicket:
         if value is None:
             raise ValueError("ticket requires ticket_id or ticket_ref")
         return value
+
+    @property
+    def issue_key(self) -> str | None:
+        return _normalize_issue_key(self.subject)
+
+    @property
+    def is_reusable(self) -> bool:
+        return (self.status or "").strip().upper() in _REUSABLE_TICKET_STATUSES
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> SupportTicket | None:
@@ -261,6 +284,59 @@ class GuardDecisionEvidence:
             intent_status=_optional_text(value.get("intent_status")),
             state_version=int(value.get("state_version", 0)),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class WritePolicyDecisionEvidence:
+    run_id: str | None
+    tool_identity: str
+    order_id: str | None
+    allowed: bool
+    failure_code: str | None
+    cause: str | None
+    intent_status: str | None
+    existing_ticket_ref: str | None
+    policy_version: str
+    state_version: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "tool_identity": self.tool_identity,
+            "order_id": self.order_id,
+            "allowed": self.allowed,
+            "failure_code": self.failure_code,
+            "cause": self.cause,
+            "intent_status": self.intent_status,
+            "existing_ticket_ref": self.existing_ticket_ref,
+            "policy_version": self.policy_version,
+            "state_version": self.state_version,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> WritePolicyDecisionEvidence:
+        return cls(
+            run_id=_optional_text(value.get("run_id")),
+            tool_identity=str(value.get("tool_identity") or ""),
+            order_id=_optional_text(value.get("order_id")),
+            allowed=value.get("allowed") is True,
+            failure_code=_optional_text(value.get("failure_code")),
+            cause=_optional_text(value.get("cause")),
+            intent_status=_optional_text(value.get("intent_status")),
+            existing_ticket_ref=_optional_text(value.get("existing_ticket_ref")),
+            policy_version=str(value.get("policy_version") or ""),
+            state_version=int(value.get("state_version", 0)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class TicketIssueDecision:
+    decision: str
+    reason: str
+    order_id: str | None = None
+    issue_key: str | None = None
+    ticket_ref: str | None = None
+    ticket_status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,6 +481,7 @@ def _update_intents(
     active_order_ids: Sequence[str],
     cancelled_order_ids: Sequence[str],
     superseded_order_ids: Sequence[str],
+    write_confirmation: bool = False,
 ) -> _IntentTransition:
     status_question = bool(_QUESTION_END_RE.search(text.strip())) and bool(
         _STATUS_QUESTION_RE.search(text)
@@ -420,8 +497,13 @@ def _update_intents(
 
     cancel_present = (not status_question) and bool(_CANCEL_RE.search(text))
     replace_present = (not status_question) and bool(_REPLACE_RE.search(text))
-    correction_present = (not status_question) and bool(_CORRECTION_RE.search(text))
-    confirm_present = (not status_question) and bool(_CONFIRM_RE.search(text))
+    correction_pattern = (
+        _CONFIRMATION_POLICY_CORRECTION_RE if write_confirmation else _CORRECTION_RE
+    )
+    correction_present = (not status_question) and bool(correction_pattern.search(text))
+    confirm_present = (not status_question) and bool(
+        _CONFIRM_RE.search(text) or (write_confirmation and _ADDITIONAL_CONFIRM_RE.search(text))
+    )
     additive_present = bool(_ADDITIVE_RE.search(text))
     only_match = None if status_question else _ONLY_RE.search(text)
 
@@ -451,8 +533,10 @@ def _update_intents(
         signals.append("confirm")
     if only_targets:
         signals.append("only")
-    if additive_present:
+    if additive_present and write_confirmation:
         signals.append("additive")
+    if status_question:
+        signals.append("status_question")
 
     cancelled_this_turn: list[str] = []
     superseded_this_turn: list[str] = []
@@ -563,10 +647,12 @@ class StructuredSupportState:
         case_id: str,
         workspace_id: str,
         storage_path: str | Path | None = None,
+        write_confirmation: bool = False,
     ) -> None:
         self.case_id = case_id
         self.workspace_id = str(workspace_id)
         self._storage_path = Path(storage_path) if storage_path is not None else None
+        self.write_confirmation = write_confirmation
         self._verified_customer: VerifiedCustomer | None = None
         self._known_orders: dict[str, SupportOrder] = {}
         self._existing_tickets: dict[str, SupportTicket] = {}
@@ -577,6 +663,7 @@ class StructuredSupportState:
         self._observed_turn_ids: list[str] = []
         self._intent_evidence: list[IntentEvidence] = []
         self._guard_decisions: list[GuardDecisionEvidence] = []
+        self._write_policy_decisions: list[WritePolicyDecisionEvidence] = []
         self._state_version = 0
 
     @classmethod
@@ -586,6 +673,7 @@ class StructuredSupportState:
         *,
         case_id: str,
         workspace_id: str,
+        write_confirmation: bool = False,
     ) -> StructuredSupportState:
         target = Path(path)
         if target.is_dir():
@@ -596,8 +684,12 @@ class StructuredSupportState:
             if state.case_id != case_id or state.workspace_id != str(workspace_id):
                 raise SupportStateIdentityError("state file belongs to another case or workspace")
             state._storage_path = target
+            state.write_confirmation = write_confirmation
             return state
-        return cls(case_id=case_id, workspace_id=workspace_id, storage_path=target)
+        return cls(
+            case_id=case_id, workspace_id=workspace_id, storage_path=target,
+            write_confirmation=write_confirmation,
+        )
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> StructuredSupportState:
@@ -640,6 +732,10 @@ class StructuredSupportState:
         state._guard_decisions = [
             GuardDecisionEvidence.from_dict(row) for row in payload.get("guard_decisions", ())
         ]
+        state._write_policy_decisions = [
+            WritePolicyDecisionEvidence.from_dict(row)
+            for row in payload.get("write_policy_decisions", ())
+        ]
         state._state_version = int(payload.get("state_version", 0))
         return state
 
@@ -661,6 +757,9 @@ class StructuredSupportState:
             "observed_turn_ids": list(self._observed_turn_ids),
             "intent_evidence": [item.to_dict() for item in self._intent_evidence],
             "guard_decisions": [item.to_dict() for item in self._guard_decisions],
+            "write_policy_decisions": [
+                item.to_dict() for item in self._write_policy_decisions
+            ],
         }
 
     @property
@@ -694,6 +793,14 @@ class StructuredSupportState:
     @property
     def guard_decisions(self) -> tuple[GuardDecisionEvidence, ...]:
         return tuple(self._guard_decisions)
+
+    @property
+    def intent_evidence(self) -> tuple[IntentEvidence, ...]:
+        return tuple(self._intent_evidence)
+
+    @property
+    def write_policy_decisions(self) -> tuple[WritePolicyDecisionEvidence, ...]:
+        return tuple(self._write_policy_decisions)
 
     @property
     def state_version(self) -> int:
@@ -766,6 +873,7 @@ class StructuredSupportState:
             active_order_ids=self._active_order_ids,
             cancelled_order_ids=tuple(self._cancelled_intents),
             superseded_order_ids=tuple(self._superseded_intents),
+            write_confirmation=self.write_confirmation,
         )
         changed = (
             transition.active_order_ids != tuple(self._active_order_ids)
@@ -977,6 +1085,133 @@ class StructuredSupportState:
         self._persist()
         return evidence
 
+    def _all_observed_tickets(self) -> tuple[SupportTicket, ...]:
+        tickets: list[SupportTicket] = []
+        seen: set[str] = set()
+        for ticket in (*self._existing_tickets.values(), *self._created_tickets):
+            if ticket.key in seen:
+                continue
+            seen.add(ticket.key)
+            tickets.append(ticket)
+        return tuple(tickets)
+
+    def ticket_issue_dimensions(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "ticket_ref": ticket.ticket_ref or ticket.ticket_id,
+                "order_id": ticket.order_id,
+                "subject": ticket.subject,
+                "issue_key": ticket.issue_key,
+                "status": ticket.status,
+                "reuse_eligible": ticket.is_reusable and ticket.issue_key is not None,
+            }
+            for ticket in self._all_observed_tickets()
+        ]
+
+    @staticmethod
+    def ticket_issue_policy() -> dict[str, str]:
+        return {
+            "match_key": "normalized_subject_without_punctuation_or_whitespace",
+            "same_order_same_issue_open": "REUSE_EXISTING",
+            "same_order_same_issue_closed": "ALLOW_NEW",
+            "same_order_different_issue": "ALLOW_NEW",
+            "different_order_same_issue": "ALLOW_NEW",
+        }
+
+    def evaluate_ticket_issue(
+        self,
+        *,
+        order_id: str | None,
+        subject: str | None,
+    ) -> TicketIssueDecision:
+        normalized_order = _optional_text(order_id)
+        issue_key = _normalize_issue_key(subject)
+        if normalized_order is None:
+            return TicketIssueDecision("NEEDS_CLARIFICATION", "ORDER_ID_REQUIRED")
+        if issue_key is None:
+            return TicketIssueDecision(
+                "NEEDS_CLARIFICATION",
+                "ISSUE_REQUIRED",
+                order_id=normalized_order,
+            )
+        if self._known_orders and normalized_order not in self._known_orders:
+            return TicketIssueDecision(
+                "UNKNOWN_ORDER",
+                "ORDER_NOT_IN_VERIFIED_SCOPE",
+                order_id=normalized_order,
+                issue_key=issue_key,
+            )
+        order_tickets = [
+            ticket
+            for ticket in self._all_observed_tickets()
+            if ticket.order_id == normalized_order
+        ]
+        same_issue = [ticket for ticket in order_tickets if ticket.issue_key == issue_key]
+        reusable = [ticket for ticket in same_issue if ticket.is_reusable]
+        if reusable:
+            ticket = reusable[0]
+            return TicketIssueDecision(
+                "REUSE_EXISTING",
+                "OPEN_TICKET_SAME_ISSUE",
+                order_id=normalized_order,
+                issue_key=issue_key,
+                ticket_ref=ticket.ticket_ref or ticket.ticket_id,
+                ticket_status=ticket.status,
+            )
+        if same_issue:
+            ticket = same_issue[0]
+            return TicketIssueDecision(
+                "CREATE_NEW",
+                "PRIOR_TICKET_CLOSED",
+                order_id=normalized_order,
+                issue_key=issue_key,
+                ticket_ref=ticket.ticket_ref or ticket.ticket_id,
+                ticket_status=ticket.status,
+            )
+        if order_tickets:
+            return TicketIssueDecision(
+                "CREATE_NEW",
+                "DISTINCT_ISSUE_ON_SAME_ORDER",
+                order_id=normalized_order,
+                issue_key=issue_key,
+            )
+        return TicketIssueDecision(
+            "CREATE_NEW",
+            "NO_EXISTING_TICKET_ON_ORDER",
+            order_id=normalized_order,
+            issue_key=issue_key,
+        )
+
+    def record_write_policy_decision(
+        self,
+        *,
+        run_id: str | UUID | None,
+        tool_identity: str,
+        order_id: str | None,
+        allowed: bool,
+        failure_code: str | None = None,
+        cause: str | None = None,
+        intent_status: str | None = None,
+        existing_ticket_ref: str | None = None,
+        policy_version: str = "support-write-guard-v1",
+    ) -> WritePolicyDecisionEvidence:
+        self._state_version += 1
+        evidence = WritePolicyDecisionEvidence(
+            run_id=str(run_id) if run_id is not None else None,
+            tool_identity=tool_identity,
+            order_id=_optional_text(order_id),
+            allowed=allowed,
+            failure_code=_optional_text(failure_code),
+            cause=_optional_text(cause),
+            intent_status=_optional_text(intent_status),
+            existing_ticket_ref=_optional_text(existing_ticket_ref),
+            policy_version=policy_version,
+            state_version=self._state_version,
+        )
+        self._write_policy_decisions.append(evidence)
+        self._persist()
+        return evidence
+
     def intent_status(self, order_id: str) -> str:
         if order_id in self._cancelled_intents:
             return "CANCELLED"
@@ -989,6 +1224,7 @@ class StructuredSupportState:
     def render_system_message(self) -> SupportStatePrompt | None:
         if self._verified_customer is None:
             return None
+        issue_dimensions = self.ticket_issue_dimensions() if self.write_confirmation else []
         payload = {
             "verified_customer": self._verified_customer.model_dict(),
             "known_orders": [order.model_dict() for order in self._known_orders.values()],
@@ -1007,6 +1243,14 @@ class StructuredSupportState:
                 for order_id in self._superseded_intents
             ],
             "created_tickets": [ticket.model_dict() for ticket in self._created_tickets],
+            **(
+                {
+                    "ticket_issue_dimensions": issue_dimensions,
+                    "ticket_issue_policy": self.ticket_issue_policy(),
+                }
+                if issue_dimensions
+                else {}
+            ),
         }
         content = (
             f"{MODEL_STATE_MARKER}\n"
@@ -1054,5 +1298,7 @@ __all__ = [
     "SupportStateIdentityError",
     "SupportStatePrompt",
     "SupportTicket",
+    "TicketIssueDecision",
     "VerifiedCustomer",
+    "WritePolicyDecisionEvidence",
 ]

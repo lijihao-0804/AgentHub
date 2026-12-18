@@ -102,6 +102,7 @@ from packages.wiki.models import WikiCompilation
 if TYPE_CHECKING:
     from packages.support.order_ownership import OrderOwnershipGuard
     from packages.support.structured_state import StructuredSupportState
+    from packages.support.write_guard import SupportWriteGuard
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +127,7 @@ class AgentRunService:
         order_ownership_guard_provider: (
             Callable[[AgentRun], OrderOwnershipGuard | None] | None
         ) = None,
+        support_write_guard_provider: Callable[[AgentRun], SupportWriteGuard | None] | None = None,
         memory_selector: MemorySelector | None = None,
         memory_writer: MemoryWriteQueue | None = None,
         artifact_recorder: RunArtifactRecorder | None = None,
@@ -154,6 +156,7 @@ class AgentRunService:
         # Explicit opt-in collaborators; existing runs keep their behavior.
         self.support_state_provider = support_state_provider
         self.order_ownership_guard_provider = order_ownership_guard_provider
+        self.support_write_guard_provider = support_write_guard_provider
         # Both halves of long-term memory are optional collaborators. A
         # deployment that wires neither behaves exactly as it did before the
         # feature existed, which is also what every unit test relies on.

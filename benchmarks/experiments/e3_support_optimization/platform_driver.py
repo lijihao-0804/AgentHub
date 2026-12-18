@@ -34,6 +34,7 @@ from packages.evaluation.policy.binding import create_or_get_binding
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.support.order_ownership import OrderOwnershipGuard
 from packages.support.structured_state import StructuredSupportState
+from packages.support.write_guard import SUPPORT_WRITE_GUARD_VERSION, SupportWriteGuard
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
 from packages.tools.errors import ToolHandlerError
 from packages.tools.registry import ToolRegistry
@@ -216,6 +217,7 @@ class E3PlatformDriver:
         approval_context_factory,
         retain_debug: bool = False,
         structured_support: bool = False,
+        delayed_confirmation: bool = False,
     ):
         self.db = db
         self.cases = cases
@@ -225,6 +227,9 @@ class E3PlatformDriver:
         self.approval_context_factory = approval_context_factory
         self.retain_debug = retain_debug
         self.structured_support = structured_support
+        self.delayed_confirmation = delayed_confirmation
+        if delayed_confirmation and not structured_support:
+            raise ValueError("delayed confirmation requires structured support and ownership")
 
     async def prepare(self, *, run, variant, item, case_identity):
         raw = self.cases[item.case_key]
@@ -256,11 +261,16 @@ class E3PlatformDriver:
             return {
                 "customer_ref": reference,
                 "orders": state["orders"],
-                "tickets": state["tickets"],
+                "tickets": ticket_rows(state["tickets"]),
             }
 
+        def ticket_rows(rows):
+            if not self.delayed_confirmation:
+                return rows
+            return [dict(row, issue_summary=row.get("subject")) for row in rows]
+
         async def query_tickets(context, _definition, arguments, _db):
-            return {"tickets": customer_scope(context, arguments)["tickets"]}
+            return {"tickets": ticket_rows(customer_scope(context, arguments)["tickets"])}
 
         tools = ToolRuntime(
             session_factory=self.db,
@@ -282,6 +292,7 @@ class E3PlatformDriver:
                 directory / "structured-support-state.json",
                 case_id=str(case_identity.case_id),
                 workspace_id=workspace_id,
+                write_confirmation=self.delayed_confirmation,
             )
 
             def current_binding(guard_context):
@@ -299,6 +310,9 @@ class E3PlatformDriver:
                 "support_state_provider": lambda _run: support_state,
                 "order_ownership_guard_provider": lambda _run: guard,
             }
+            if self.delayed_confirmation:
+                write_guard = SupportWriteGuard(state=support_state)
+                support_options["support_write_guard_provider"] = lambda _run: write_guard
         runtime = self.runtime_factory(tools, actions, raw, variant, before, **support_options)
         driver = InteractiveScenarioDriver(
             _SandboxScenario(runtime, driver_kind="runtime"),
@@ -432,6 +446,18 @@ class E3PlatformDriver:
                         for item in support_state.to_dict().get("guard_decisions", [])
                     ],
                 }
+                if self.delayed_confirmation:
+                    observation["structured_support"].update(
+                        write_policy_version=SUPPORT_WRITE_GUARD_VERSION,
+                        write_policy_decisions=[
+                            {
+                                "allowed": item.allowed,
+                                "failure_code": item.failure_code,
+                                "cause": item.cause,
+                            }
+                            for item in support_state.write_policy_decisions
+                        ],
+                    )
             return replace(result, observation=observation)
 
         return PreparedCaseExecution(

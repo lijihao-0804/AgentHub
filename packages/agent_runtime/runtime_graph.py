@@ -2407,6 +2407,19 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 continue
             decision = ToolPolicy.decide(definition)
             if decision is ToolPolicyDecision.REQUIRE_APPROVAL:
+                provider = getattr(self.service, "support_write_guard_provider", None)
+                guard = provider(self.run) if provider is not None else None
+                if guard is not None and definition.effect is ToolEffect.WRITE:
+                    check = guard.check(
+                        context=self.context, agent_run_id=self.run.id, definition=definition,
+                        arguments=call["arguments"],
+                    )
+                    if not check.allowed:
+                        pre_observations[call_id] = ToolResult.failure(
+                            check.failure_code or "SUPPORT_WRITE_BLOCKED",
+                            check.safe_message or "The write requires confirmation.",
+                        )
+                        continue
                 if self.service.approval_service is None or self.service.checkpoint_adapter is None:
                     await self.step(
                         "POLICY",

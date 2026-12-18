@@ -200,6 +200,8 @@ async def _run_phase(
     budget_path: Path | None = None,
     budget_experiment_id: str | None = None,
     structured_support: bool = False,
+    delayed_confirmation: bool = False,
+    evidence_level: str = "REAL_PROVIDER",
 ) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
     cases = _load_cases()
@@ -288,6 +290,7 @@ async def _run_phase(
             approval_context_factory=approver,
             retain_debug=False,
             **({"structured_support": True} if structured_support else {}),
+            **({"delayed_confirmation": True} if delayed_confirmation else {}),
         )
         router = EvaluationDriverRouter(
             interactive_driver=driver,
@@ -316,7 +319,7 @@ async def _run_phase(
                 experiment_name=f"P1-04 challenge {name}",
                 repetitions=repetitions,
                 execution_policy_version_id=setup.policy_version_id,
-                evidence_level="REAL_PROVIDER",
+                evidence_level=evidence_level,
                 owner="p1-04-challenge",
                 settings=settings,
             )
@@ -334,6 +337,7 @@ async def _run_phase(
             "repetitions": repetitions,
             "n_items": len(chosen),
             "build_sha": build,
+            **({"support_write_policy": "support-write-guard-v1"} if delayed_confirmation else {}),
         })
         status = {
             "phase": name,
