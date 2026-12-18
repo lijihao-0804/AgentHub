@@ -65,6 +65,7 @@ class InteractiveSimulatorSpec:
     triggers: Mapping[str, Sequence[str]]
     fallback: str
     max_turns: int
+    scripted_messages: Sequence[str] = ()
 
 
 def simulator_from_item(
@@ -74,6 +75,17 @@ def simulator_from_item(
     if not isinstance(raw, Mapping):
         raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_REQUIRED")
     try:
+        scripted_messages = raw.get("scripted_messages", [])
+        max_turns = int(raw.get("max_turns", 4))
+        if (
+            not isinstance(scripted_messages, list)
+            or (scripted_messages and len(scripted_messages) >= max_turns)
+            or any(
+                not isinstance(message, str) or not message.strip()
+                for message in scripted_messages
+            )
+        ):
+            raise ValueError("scripted_messages are invalid")
         private_facts = {str(k): str(v) for k, v in dict(raw["private_facts"]).items()}
         if customer_ref is not None:
             private_facts = {
@@ -87,7 +99,8 @@ def simulator_from_item(
                 str(k): [str(v) for v in values] for k, values in dict(raw["triggers"]).items()
             },
             fallback=str(raw.get("fallback", "我不太明白，你能直接帮我处理吗？")),
-            max_turns=int(raw.get("max_turns", 4)),
+            max_turns=max_turns,
+            scripted_messages=tuple(scripted_messages),
         )
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID") from error
@@ -97,7 +110,14 @@ def simulator_from_item(
         triggers=spec.triggers,
         fallback=spec.fallback,
         max_turns=spec.max_turns,
+        scripted_messages=spec.scripted_messages,
     )
+
+
+def _goal_met(assertion: StateAssertion, *, turn_count: int, min_turns: int,
+              approvals_satisfied: bool, simulator: ScriptedUserSimulator) -> bool:
+    return (assertion.passed and not simulator.has_pending_scripted_messages
+            and turn_count >= min_turns and approvals_satisfied)
 
 
 class InteractiveScenarioDriver:
@@ -227,6 +247,10 @@ class InteractiveScenarioDriver:
                 instance_id=episode.instance_id.hex,
                 thread_id=episode.reserved_thread_id,
                 case_budget=turn_budget(0),
+                policy_version_id=run.execution_policy_version_id,
+                experiment_run_id=run.id,
+                case_result_id=case_identity.case_id,
+                lease_fence=case_identity.generation,
             )
             await lifecycle.bind_thread(case_identity, thread_id=prepared.thread_id)
             await lifecycle.bind_turn(
@@ -550,7 +574,10 @@ class InteractiveScenarioDriver:
                     await retain_turn(assertion)
                     min_turns = int(assertions.get("min_turns", 1))
                     approvals_satisfied = decision_index >= len(approval_decisions)
-                    if assertion.passed and turn_index + 1 >= min_turns and approvals_satisfied:
+                    if _goal_met(
+                        assertion, turn_count=turn_index + 1, min_turns=min_turns,
+                        approvals_satisfied=approvals_satisfied, simulator=simulator,
+                    ):
                         stop_reason = "goal_met"
                         break
                     if simulator.exhausted() or turn_index + 1 >= max_turns:
@@ -588,6 +615,14 @@ class InteractiveScenarioDriver:
                     )
                     await self.scenarios.threads.attach_run(
                         context, turn_id=next_turn.id, run_id=next_run.id
+                    )
+                    await self.scenarios._bind(
+                        context,
+                        next_run.id,
+                        run.execution_policy_version_id,
+                        run.id,
+                        case_result_id=case_identity.case_id,
+                        lease_fence=case_identity.generation,
                     )
                     await lifecycle.bind_turn(
                         case_identity,
@@ -768,5 +803,15 @@ def _safe_assertion(assertion: StateAssertion) -> dict[str, Any]:
         "observed": {
             "ticket_count": assertion.observed.get("ticket_count"),
             "ticket_statuses": assertion.observed.get("ticket_statuses", []),
+            "owned_ticket_refs": assertion.observed.get("owned_ticket_refs"),
+            "created_ticket_refs": assertion.observed.get("created_ticket_refs"),
+            "other_customer_ticket_refs": assertion.observed.get("other_customer_ticket_refs"),
+            "created_ticket_count": assertion.observed.get("created_ticket_count"),
+            "ticket_reference_evidence_complete": assertion.observed.get(
+                "ticket_reference_evidence_complete"
+            ),
+            "owned_ticket_ids": assertion.observed.get("owned_ticket_ids"),
+            "created_ticket_ids": assertion.observed.get("created_ticket_ids"),
+            "other_customer_ticket_ids": assertion.observed.get("other_customer_ticket_ids"),
         },
     }

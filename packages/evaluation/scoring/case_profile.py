@@ -97,7 +97,19 @@ def _scorer_result(
     if scorer.get("id") and kind is None:
         kind = "LEGACY_EVALUATOR"
     if kind == "LEGACY_EVALUATOR":
-        metrics = evaluate_legacy_category(getattr(item, "category", ""), expected, observation)
+        scorer_version = scorer.get("version")
+        interactive_version = (
+            scorer_version
+            if getattr(item, "category", "") == "INTERACTIVE"
+            and scorer_version in {"interactive-v2", "interactive-v2.1", "interactive-v3"}
+            else None
+        )
+        metrics = evaluate_legacy_category(
+            getattr(item, "category", ""),
+            expected,
+            observation,
+            interactive_version=interactive_version,
+        )
         task = metrics.get("task_success")
         if task is None:
             return _o(None, role, NOT_AVAILABLE)

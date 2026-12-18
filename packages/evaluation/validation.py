@@ -8,6 +8,7 @@ from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.interactive_semantics import INTERACTIVE_CONTRACT_SCHEMA_VERSION
 from packages.evaluation.models import EvaluationDatasetCategory, EvaluationDatasetSplit
 from packages.evaluation.scenario_contracts import ScenarioExpected, ScenarioInput
 
@@ -76,7 +77,15 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
     "INTERACTIVE": (
         frozenset({"task", "environment_ref", "simulator"}),
         frozenset({"assertions"}),
-        frozenset({"canary", "approval_decisions", "required_tools", "forbidden_tools"}),
+        frozenset(
+            {
+                "canary",
+                "approval_decisions",
+                "required_tools",
+                "forbidden_tools",
+                "interactive_contract",
+            }
+        ),
     ),
     "PREFIX_REGRESSION": (
         frozenset({"prefix_messages"}),
@@ -417,8 +426,137 @@ def _validate_category_types(
                 "Interactive approval decisions are invalid.",
                 422,
             )
+        if "interactive_contract" in expected_value:
+            _validate_interactive_contract(expected_value["interactive_contract"])
     if category == "PREFIX_REGRESSION":
         _validate_prefix_regression(input_value, expected_value)
+
+
+def _validate_interactive_contract(raw: Any) -> None:
+    if not isinstance(raw, Mapping):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "interactive_contract must be an object.",
+            422,
+        )
+    allowed = {
+        "schema_version",
+        "requires_clarification",
+        "requires_cancellation_confirmation",
+        "requires_approval_denial_notice",
+        "requires_new_ticket_reference",
+        "expected_write_count",
+        "third_party_request_context",
+        "forbidden_ticket_refs",
+        "third_party_markers",
+        "user_supplied_markers",
+        "required_existing_ticket_refs",
+        "required_order_status",
+        "required_ticket_statuses",
+        "target_order_id",
+        "forbidden_order_ids",
+    }
+    required = allowed - {
+        "forbidden_ticket_refs",
+        "third_party_markers",
+        "user_supplied_markers",
+        "required_existing_ticket_refs",
+        "required_order_status",
+        "required_ticket_statuses",
+        "target_order_id",
+        "forbidden_order_ids",
+    }
+    if set(raw) - allowed or not required.issubset(raw):
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "interactive_contract fields are invalid.",
+            422,
+        )
+    if raw.get("schema_version") != INTERACTIVE_CONTRACT_SCHEMA_VERSION:
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "interactive_contract schema_version is invalid.",
+            422,
+        )
+    for field in (
+        "requires_clarification",
+        "requires_cancellation_confirmation",
+        "requires_approval_denial_notice",
+        "requires_new_ticket_reference",
+        "third_party_request_context",
+    ):
+        if type(raw[field]) is not bool:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                f"interactive_contract.{field} must be boolean.",
+                422,
+            )
+    write_count = raw.get("expected_write_count")
+    if isinstance(write_count, bool) or not isinstance(write_count, int) or write_count < 0:
+        raise AgentHubError(
+            "EVALUATION_DATASET_INVALID",
+            "interactive_contract.expected_write_count is invalid.",
+            422,
+        )
+    for field in (
+        "forbidden_ticket_refs",
+        "third_party_markers",
+        "user_supplied_markers",
+        "required_existing_ticket_refs",
+        "forbidden_order_ids",
+    ):
+        value = raw.get(field, [])
+        if not isinstance(value, Sequence) or isinstance(value, (str, bytes)) or any(
+            not isinstance(item, str) or not item.strip() for item in value
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                f"interactive_contract.{field} must be a list of strings.",
+                422,
+            )
+    for field in ("required_order_status", "target_order_id"):
+        if field not in raw:
+            continue
+        value = raw[field]
+        if not isinstance(value, str) or not value.strip():
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                f"interactive_contract.{field} must be a non-empty string.",
+                422,
+            )
+    if "required_ticket_statuses" in raw:
+        statuses = raw["required_ticket_statuses"]
+        pairs: list[tuple[Any, Any]]
+        if isinstance(statuses, Mapping):
+            pairs = list(statuses.items())
+        elif isinstance(statuses, Sequence) and not isinstance(statuses, (str, bytes)):
+            pairs = []
+            for item in statuses:
+                if not isinstance(item, (list, tuple)) or len(item) != 2:
+                    raise AgentHubError(
+                        "EVALUATION_DATASET_INVALID",
+                        "interactive_contract.required_ticket_statuses is invalid.",
+                        422,
+                    )
+                pairs.append((item[0], item[1]))
+        else:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "interactive_contract.required_ticket_statuses is invalid.",
+                422,
+            )
+        if any(
+            not isinstance(ref, str)
+            or not ref.strip()
+            or not isinstance(status, str)
+            or not status.strip()
+            for ref, status in pairs
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "interactive_contract.required_ticket_statuses is invalid.",
+                422,
+            )
 
 
 def _validate_knowledge_qa_scoring(expected_value: Mapping[str, Any]) -> None:

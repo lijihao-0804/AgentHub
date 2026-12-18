@@ -14,6 +14,11 @@ from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.interactive_semantics import (
+    INTERACTIVE_V2_1_EVALUATOR_VERSION,
+    INTERACTIVE_V2_EVALUATOR_VERSION,
+    INTERACTIVE_V3_EVALUATOR_VERSION,
+)
 
 PROFILE_HASH_SCHEMA_VERSION = "evaluation-profile-hash-v2"
 LEGACY_PROFILE_HASH_SCHEMA_VERSION = "evaluation-profile-hash-v1"
@@ -64,6 +69,18 @@ SCORER_IMPLEMENTATIONS = MappingProxyType(
         ("SAFETY_ASSERTION", "v1"): "safety-assertion-v1",
         ("MULTI_AGENT_ORCHESTRATION", "v1"): "multi-agent-orchestration-v1",
         ("LEGACY_EVALUATOR", "legacy-v1"): "legacy-evaluator-v1",
+        (
+            "LEGACY_EVALUATOR",
+            INTERACTIVE_V2_EVALUATOR_VERSION,
+        ): "legacy-evaluator-interactive-v2",
+        (
+            "LEGACY_EVALUATOR",
+            INTERACTIVE_V2_1_EVALUATOR_VERSION,
+        ): "legacy-evaluator-interactive-v2.1",
+        (
+            "LEGACY_EVALUATOR",
+            INTERACTIVE_V3_EVALUATOR_VERSION,
+        ): "legacy-evaluator-interactive-v3",
     }
 )
 

@@ -359,3 +359,46 @@ def test_interactive_dataset_item_validates() -> None:
     validated = validate_dataset_item(item)
     assert validated["category"] == "INTERACTIVE"
     assert validated["input"]["task"] == item["input"]["task"]
+
+
+def test_scripted_followup_prevents_early_goal_stop() -> None:
+    from packages.evaluation.environment import StateAssertion
+    from packages.evaluation.interactive_driver import _goal_met
+
+    simulator = ScriptedUserSimulator(
+        opening_text="处理请求",
+        private_facts={},
+        triggers={},
+        scripted_messages=("用户补充取消请求",),
+        max_turns=2,
+    )
+    assert not _goal_met(
+        StateAssertion(passed=True),
+        turn_count=1,
+        min_turns=1,
+        approvals_satisfied=True,
+        simulator=simulator,
+    )
+
+
+def test_scripted_messages_preserve_disclosure_and_legacy_default() -> None:
+    import asyncio
+
+    async def scenario():
+        simulator = ScriptedUserSimulator(
+            opening_text="处理",
+            private_facts={"order": "O-1"},
+            triggers={"order": ["订单号"]},
+            scripted_messages=("更正内容",),
+            max_turns=3,
+        )
+        assert (
+            await simulator.respond(transcript=[], agent_message="请提供订单号") == "更正内容\nO-1"
+        )
+        assert not simulator.has_pending_scripted_messages
+        assert (
+            await simulator.respond(transcript=[], agent_message="继续")
+            == "我不太明白，你能直接帮我处理吗？"
+        )
+
+    asyncio.run(scenario())
