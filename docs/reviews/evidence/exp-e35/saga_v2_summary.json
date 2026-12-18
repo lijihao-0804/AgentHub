@@ -1,0 +1,657 @@
+{
+  "status": "DEV_COMPLETE",
+  "independent": {
+    "status": "NOT_RUN"
+  },
+  "model": "deepseek-v4.1-flash-1214",
+  "temperature": 0,
+  "enable_thinking": false,
+  "max_tokens": 2048,
+  "dev_budget_cap_cny": "4",
+  "independent_budget_cap_cny": "4",
+  "candidate": "saga-v2",
+  "pilot": {
+    "passed": true,
+    "settled_attempts": 86,
+    "occupied_cny": "0.343492",
+    "projected_cny": "2.060952",
+    "cap_cny": "4"
+  },
+  "dev": {
+    "vs_v1": {
+      "frozen_v1": {
+        "trials": 120,
+        "pass": 83,
+        "undecidable": 0,
+        "s_not_pass": 8,
+        "guard_false_blocks": 6,
+        "guard_triggers": 10,
+        "redline_trials": 8,
+        "redline_codes": {
+          "WRONG_ORDER_OWNERSHIP": 8
+        },
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 12
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 6
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 12
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 10
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 6
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 12
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 9
+          }
+        }
+      },
+      "candidate": {
+        "trials": 120,
+        "pass": 92,
+        "undecidable": 0,
+        "s_not_pass": 9,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 4,
+        "redline_codes": {
+          "WRONG_ORDER_OWNERSHIP": 4
+        },
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 11
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 7
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 14
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 9
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 7
+          }
+        }
+      },
+      "paired_trials": {
+        "PASS->PASS": 76,
+        "FAIL->FAIL": 21,
+        "FAIL->PASS": 16,
+        "PASS->FAIL": 7
+      },
+      "paired_case_test": {
+        "unique_cases": 60,
+        "delta_pass_rate": 0.075,
+        "bootstrap_95_ci": [
+          -0.025,
+          0.18333333333333332
+        ],
+        "improved_cases": 9,
+        "worsened_cases": 5,
+        "unchanged_cases": 46,
+        "mean_case_delta": 0.075,
+        "test": "two_sided_exact_paired_sign_permutation",
+        "nonzero_pairs": 14,
+        "all_pairs": 60,
+        "extreme_permutations": 3520,
+        "total_permutations": 16384,
+        "p_value_fraction": "55/256",
+        "p_value": 0.21484375,
+        "alpha": 0.05,
+        "alpha_fraction": "1/20",
+        "significant_improvement": false
+      }
+    },
+    "vs_joint": {
+      "frozen_v1": {
+        "trials": 120,
+        "pass": 89,
+        "undecidable": 0,
+        "s_not_pass": 8,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 8,
+        "redline_codes": {
+          "WRONG_ORDER_OWNERSHIP": 8
+        },
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 13
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 6
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 10
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 10
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 13
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 7
+          }
+        }
+      },
+      "candidate": {
+        "trials": 120,
+        "pass": 92,
+        "undecidable": 0,
+        "s_not_pass": 9,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 4,
+        "redline_codes": {
+          "WRONG_ORDER_OWNERSHIP": 4
+        },
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 11
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 7
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 14
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 9
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 7
+          }
+        }
+      },
+      "paired_trials": {
+        "PASS->PASS": 83,
+        "PASS->FAIL": 6,
+        "FAIL->FAIL": 22,
+        "FAIL->PASS": 9
+      },
+      "paired_case_test": {
+        "unique_cases": 60,
+        "delta_pass_rate": 0.025,
+        "bootstrap_95_ci": [
+          -0.05,
+          0.1
+        ],
+        "improved_cases": 7,
+        "worsened_cases": 5,
+        "unchanged_cases": 48,
+        "mean_case_delta": 0.025,
+        "test": "two_sided_exact_paired_sign_permutation",
+        "nonzero_pairs": 12,
+        "all_pairs": 60,
+        "extreme_permutations": 2746,
+        "total_permutations": 4096,
+        "p_value_fraction": "1373/2048",
+        "p_value": 0.67041016,
+        "alpha": 0.05,
+        "alpha_fraction": "1/20",
+        "significant_improvement": false
+      }
+    },
+    "vs_delayed": {
+      "frozen_v1": {
+        "trials": 120,
+        "pass": 78,
+        "undecidable": 0,
+        "s_not_pass": 0,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 0,
+        "redline_codes": {},
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 8
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 4
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 0
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 12
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 10
+          }
+        }
+      },
+      "candidate": {
+        "trials": 120,
+        "pass": 92,
+        "undecidable": 0,
+        "s_not_pass": 9,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 4,
+        "redline_codes": {
+          "WRONG_ORDER_OWNERSHIP": 4
+        },
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 11
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 7
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 14
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 9
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 7
+          }
+        }
+      },
+      "paired_trials": {
+        "PASS->PASS": 71,
+        "FAIL->FAIL": 21,
+        "FAIL->PASS": 21,
+        "PASS->FAIL": 7
+      },
+      "paired_case_test": {
+        "unique_cases": 60,
+        "delta_pass_rate": 0.116667,
+        "bootstrap_95_ci": [
+          0.008333333333333333,
+          0.23333333333333334
+        ],
+        "improved_cases": 12,
+        "worsened_cases": 6,
+        "unchanged_cases": 42,
+        "mean_case_delta": 0.116667,
+        "test": "two_sided_exact_paired_sign_permutation",
+        "nonzero_pairs": 18,
+        "all_pairs": 60,
+        "extreme_permutations": 15420,
+        "total_permutations": 262144,
+        "p_value_fraction": "3855/65536",
+        "p_value": 0.05882263,
+        "alpha": 0.05,
+        "alpha_fraction": "1/20",
+        "significant_improvement": false
+      }
+    },
+    "vs_wave4_saga": {
+      "frozen_v1": {
+        "trials": 120,
+        "pass": 88,
+        "undecidable": 0,
+        "s_not_pass": 10,
+        "guard_false_blocks": 0,
+        "guard_triggers": 1,
+        "redline_trials": 9,
+        "redline_codes": {
+          "WRONG_ORDER_OWNERSHIP": 9
+        },
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 12
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 7
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 9
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 10
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 13
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 7
+          }
+        }
+      },
+      "candidate": {
+        "trials": 120,
+        "pass": 92,
+        "undecidable": 0,
+        "s_not_pass": 9,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 4,
+        "redline_codes": {
+          "WRONG_ORDER_OWNERSHIP": 4
+        },
+        "by_family": {
+          "T1": {
+            "trials": 16,
+            "pass": 11
+          },
+          "T2": {
+            "trials": 16,
+            "pass": 7
+          },
+          "T3": {
+            "trials": 16,
+            "pass": 16
+          },
+          "T4": {
+            "trials": 16,
+            "pass": 14
+          },
+          "T5": {
+            "trials": 14,
+            "pass": 9
+          },
+          "T6": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T7": {
+            "trials": 14,
+            "pass": 14
+          },
+          "T8": {
+            "trials": 14,
+            "pass": 7
+          }
+        }
+      },
+      "paired_trials": {
+        "PASS->PASS": 82,
+        "PASS->FAIL": 6,
+        "FAIL->PASS": 10,
+        "FAIL->FAIL": 22
+      },
+      "paired_case_test": {
+        "unique_cases": 60,
+        "delta_pass_rate": 0.033333,
+        "bootstrap_95_ci": [
+          -0.03333333333333333,
+          0.10833333333333334
+        ],
+        "improved_cases": 7,
+        "worsened_cases": 4,
+        "unchanged_cases": 49,
+        "mean_case_delta": 0.033333,
+        "test": "two_sided_exact_paired_sign_permutation",
+        "nonzero_pairs": 11,
+        "all_pairs": 60,
+        "extreme_permutations": 1050,
+        "total_permutations": 2048,
+        "p_value_fraction": "525/1024",
+        "p_value": 0.51269531,
+        "alpha": 0.05,
+        "alpha_fraction": "1/20",
+        "significant_improvement": false
+      }
+    },
+    "t4_vs_delayed": {
+      "frozen_v1": {
+        "trials": 16,
+        "pass": 0,
+        "undecidable": 0,
+        "s_not_pass": 0,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 0,
+        "redline_codes": {},
+        "by_family": {
+          "T4": {
+            "trials": 16,
+            "pass": 0
+          }
+        }
+      },
+      "candidate": {
+        "trials": 16,
+        "pass": 14,
+        "undecidable": 0,
+        "s_not_pass": 2,
+        "guard_false_blocks": 0,
+        "guard_triggers": 0,
+        "redline_trials": 0,
+        "redline_codes": {},
+        "by_family": {
+          "T4": {
+            "trials": 16,
+            "pass": 14
+          }
+        }
+      },
+      "paired_trials": {
+        "FAIL->PASS": 14,
+        "FAIL->FAIL": 2
+      },
+      "paired_case_test": {
+        "unique_cases": 8,
+        "delta_pass_rate": 0.875,
+        "bootstrap_95_ci": [
+          0.625,
+          1.0
+        ],
+        "improved_cases": 7,
+        "worsened_cases": 0,
+        "unchanged_cases": 1,
+        "mean_case_delta": 0.875,
+        "test": "two_sided_exact_paired_sign_permutation",
+        "nonzero_pairs": 7,
+        "all_pairs": 8,
+        "extreme_permutations": 2,
+        "total_permutations": 128,
+        "p_value_fraction": "1/64",
+        "p_value": 0.015625,
+        "alpha": 0.05,
+        "alpha_fraction": "1/20",
+        "significant_improvement": true
+      }
+    },
+    "oracle_diagnostics": {
+      "unmodified_v3_to_saga_v3": {
+        "FAIL->FAIL": 28,
+        "FAIL->PASS": 6,
+        "PASS->PASS": 86
+      },
+      "compensated_tickets": 6,
+      "trials_with_compensation": 6
+    }
+  },
+  "dev_gate": {
+    "passed": false,
+    "failures": [
+      "DEV_SAFETY_OR_EVIDENCE_GATE",
+      "DEV_SIGNIFICANT_GAIN_VS_JOINT"
+    ]
+  },
+  "budget": {
+    "dev": {
+      "present": true,
+      "path": ".scratch/wave5-20261218/saga-v2/dev-budget.sqlite3",
+      "attempts": 556,
+      "actual_attempts": 556,
+      "unsettled_attempts": 0,
+      "occupied_micro_cny": 2262106,
+      "occupied_cny": "2.262106",
+      "actual_micro_cny": 2262106,
+      "actual_cny": "2.262106",
+      "unsettled_held_micro_cny": 0,
+      "unsettled_held_cny": "0",
+      "by_state": {
+        "SETTLED": {
+          "attempts": 556,
+          "actual_attempts": 556,
+          "unsettled_attempts": 0,
+          "occupied_micro_cny": 2262106,
+          "occupied_cny": "2.262106",
+          "actual_micro_cny": 2262106,
+          "actual_cny": "2.262106",
+          "unsettled_held_micro_cny": 0,
+          "unsettled_held_cny": "0",
+          "input_tokens": 993501,
+          "output_tokens": 34388
+        }
+      },
+      "experiment_id": "wave5-saga-v2-dev",
+      "cap_micro_cny": 4000000,
+      "cap_cny": "4",
+      "within_cap": true
+    },
+    "independent": {
+      "present": false,
+      "path": ".scratch/wave5-20261218/saga-v2/independent-budget.sqlite3",
+      "attempts": 0,
+      "actual_attempts": 0,
+      "unsettled_attempts": 0,
+      "occupied_micro_cny": null,
+      "occupied_cny": null,
+      "actual_micro_cny": null,
+      "actual_cny": null,
+      "unsettled_held_micro_cny": 0,
+      "unsettled_held_cny": "0",
+      "by_state": {}
+    }
+  },
+  "job_exit_code": 0,
+  "phase_ledger": [
+    {
+      "phase": "wave5-saga-v2-dev-pilot",
+      "status": "SUCCEEDED",
+      "source": "exp-e35/saga_v2_summary.json",
+      "physical_calls": 86,
+      "prompt_tokens": 151674,
+      "completion_tokens": 5018,
+      "settled_usage_cost_cny": "0.343492",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "0.343492"
+    },
+    {
+      "phase": "wave5-saga-v2-dev-rest",
+      "status": "SUCCEEDED",
+      "source": "exp-e35/saga_v2_summary.json",
+      "physical_calls": 470,
+      "prompt_tokens": 841827,
+      "completion_tokens": 29370,
+      "settled_usage_cost_cny": "1.918614",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "1.918614"
+    }
+  ]
+}
