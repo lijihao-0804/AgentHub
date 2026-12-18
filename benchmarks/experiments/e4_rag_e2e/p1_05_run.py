@@ -1200,6 +1200,7 @@ class P1Meter(Meter):
                 "served_model": payload.get("model"),
                 "finish_reason": choice.get("finish_reason"),
                 "content": content,
+                "reasoning_content": choice["message"].get("reasoning_content"),
                 "safe_to_resume": safe,
                 "latency_ms": latency_ms,
             }

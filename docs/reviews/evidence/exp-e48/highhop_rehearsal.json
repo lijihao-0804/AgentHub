@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "scope_cases": 2,
+  "score_rows": 10,
+  "contexts": 6,
+  "mock_http_requests": 16,
+  "real_provider_calls": 0,
+  "pilot_cost_gate": {
+    "pilot_questions": 2,
+    "pilot_spend_cny": "0.003072",
+    "remaining_questions": 0,
+    "remaining_projected_cny_with_5pct_reserve": "0E-8",
+    "projected_final_cny": "0.00307200",
+    "cap_cny": "12",
+    "status": "PASS"
+  }
+}

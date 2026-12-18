@@ -771,6 +771,7 @@ async def run_durable(
     client: httpx.AsyncClient | None = None,
     engine: Any | None = None,
     allow_live_dispatch: bool = False,
+    context_capture_path: Path | None = None,
 ) -> dict[str, Any]:
     manifest, scope, summary = load_frozen_run(output_dir)
     if client is None and not allow_live_dispatch:
@@ -834,6 +835,7 @@ async def run_durable(
                     gold,
                     generation,
                     selection,
+                    context_capture_path,
                 )
         else:
             result = await _run_phases(
@@ -852,6 +854,7 @@ async def run_durable(
                 gold,
                 generation,
                 selection,
+                context_capture_path,
             )
         return result
     except BaseException as exc:
@@ -881,8 +884,13 @@ async def _run_phases(
     gold: dict[str, dict[str, Any]],
     generation: dict[str, Any],
     selection: dict[str, Any],
+    context_capture_path: Path | None = None,
 ) -> dict[str, Any]:
     run_id = manifest["run_id"]
+    captured_contexts: dict[tuple[str, str], dict[str, Any]] = {}
+    if context_capture_path is not None and context_capture_path.exists():
+        for row in _read_jsonl(context_capture_path):
+            captured_contexts[(row["query_id"], row["arm"])] = row
 
     async def run_questions(cohort: str, question_ids: list[str]) -> None:
         expected_arms = _expected_cohort_arms(cohort)
@@ -890,6 +898,14 @@ async def _run_phases(
         for query_id in question_ids:
             if query_id in completed:
                 continue
+            def capture_context(row: dict[str, Any]) -> None:
+                captured_contexts[(row["query_id"], row["arm"])] = row
+                if context_capture_path is not None:
+                    _atomic_jsonl(
+                        context_capture_path,
+                        [captured_contexts[key] for key in sorted(captured_contexts)],
+                    )
+
             rows = await r6.execute_new_case(
                 engine=engine,
                 gpu_lock=gpu_lock,
@@ -905,6 +921,7 @@ async def _run_phases(
                 generation=generation,
                 selection=selection,
                 arms=expected_arms,
+                context_capture=capture_context if context_capture_path is not None else None,
             )
             for row in rows:
                 row["run_id"] = run_id
@@ -1131,6 +1148,7 @@ def main() -> None:
     run.add_argument("--run-dir", type=Path, default=r6.OUTPUT)
     run.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     run.add_argument("--dispatch-live", action="store_true")
+    run.add_argument("--context-capture", type=Path)
 
     rehearse = subparsers.add_parser(
         "rehearse", help="offline local GPU and mock-provider rehearsal"
@@ -1154,7 +1172,8 @@ def main() -> None:
         if not args.dispatch_live:
             parser.error("run requires --dispatch-live from the main experiment coordinator")
         result = asyncio.run(
-            run_durable(args.run_dir, data_dir=args.data_dir, allow_live_dispatch=True)
+            run_durable(args.run_dir, data_dir=args.data_dir, allow_live_dispatch=True,
+                        context_capture_path=args.context_capture)
         )
     else:
         result = asyncio.run(local_mock_rehearsal(args.output_dir))

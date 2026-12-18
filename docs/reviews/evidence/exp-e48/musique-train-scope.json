@@ -1,0 +1,685 @@
+{
+  "status": "READY",
+  "dataset": "MuSiQue-Ans",
+  "source": {
+    "repository": "https://github.com/StonyBrookNLP/musique",
+    "official_archive": "https://drive.google.com/file/d/1tGdADlNjWFaHLeZZGShh2IRcpO6Lv24h/view",
+    "cached_source_route": "pinned public mirror; train checksum recorded; DEV checksum matches previously frozen official-source checksum",
+    "mirror_revision": "763b65f844118a148e92bb88e7de5cb191b4c5dc",
+    "mirror_train_url": "https://huggingface.co/datasets/dgslibisey/MuSiQue/resolve/763b65f844118a148e92bb88e7de5cb191b4c5dc/musique_ans_v1.0_train.jsonl",
+    "train_file": "musique_ans_v1.0_train.jsonl",
+    "train_sha256": "83a75b1e11e4e9bb8f8308e72ac40ca617ae4431b3a0d955b61cab259248490a",
+    "dev_file": "musique_ans_v1.0_dev.jsonl",
+    "dev_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+    "train_record_count": 19938,
+    "dev_record_count": 2417
+  },
+  "isolation": {
+    "dev_question_id_or_normalized_text_overlap": 0,
+    "train_cases_excluded_for_dev_id_or_question_text": 0,
+    "train_cases_excluded_for_dev_support_component": 0,
+    "train_cases_excluded_for_shared_single_hop_decomposition_id": 0,
+    "support_component_method": "exact normalized supporting title+text equality; union-find over every train+DEV case; transitive closure",
+    "single_hop_id_method": "question_decomposition[].id intersection with the complete DEV split",
+    "overlap_tested_against": "complete official train and DEV splits",
+    "independent_selected_overlap_checks": {
+      "unique_selected_ids": 120,
+      "selected_id_duplicates": 0,
+      "unique_normalized_question_texts": 120,
+      "selected_question_text_duplicates": 0,
+      "selected_connected_components": 75,
+      "selected_cross_hop_component_overlaps": 0,
+      "selected_single_hop_decomposition_id_intersections": 0,
+      "selected_cross_case_single_hop_id_intersections": 40,
+      "selected_support_components_touching_dev": 0,
+      "all_selected_id_or_text_overlaps_with_dev": 0
+    }
+  },
+  "selection": {
+    "seed": "agenthub-wave6-task2-musique-train-v1",
+    "method": "SHA256(seed + ':' + question_id), per hop; distinct connected components preferred",
+    "targets_by_hop": {
+      "3": 60,
+      "4": 60
+    },
+    "eligible_by_hop": {
+      "3": 4387,
+      "4": 1175
+    },
+    "eligible_distinct_components_by_hop": {
+      "3": 148,
+      "4": 15
+    },
+    "eligible_component_overlap_between_hops": 14,
+    "eligible_distinct_components_union": 149,
+    "maximum_distinct_components_under_60_plus_60_targets": 75,
+    "minimum_80_component_target_attainable": false,
+    "selected_by_hop": {
+      "3": 60,
+      "4": 60
+    },
+    "shortfall_by_hop": {
+      "3": 0,
+      "4": 0
+    },
+    "selected_distinct_support_components": 75,
+    "requested_distinct_component_target": 80,
+    "distinct_component_target_shortfall": 5,
+    "minimum_distinct_components": 80,
+    "selection_strategy": "maximize distinct components under exact hop quotas: reserve distinct 4-hop components, then disjoint distinct 3-hop components; fill residual cases only afterward"
+  },
+  "runner_interface": {
+    "case_key": "id maps to query_id",
+    "required_scope_fields": [
+      "id",
+      "hops",
+      "group_id"
+    ],
+    "input_note": "join IDs to the cached official train JSONL; this scope intentionally contains no question, answer, or passage text"
+  },
+  "selected_ids_sorted_unique_sha256": "2f922c51f7c9f9f26934394ca856dd3b646adf0a1ec231bc8ce2c144b22e4816",
+  "selected_ids_digest_basis": "SHA-256 of UTF-8 compact JSON array of lexically sorted unique selected question IDs",
+  "selected_cases": [
+    {
+      "id": "3hop1__58522_787757_251803",
+      "hops": 3,
+      "group_id": "sc_55b0e5b44de3702fd304b76d13bb2798b3d65907449bf290c473bc0c98aab25c"
+    },
+    {
+      "id": "3hop2__130734_786280_834843",
+      "hops": 3,
+      "group_id": "sc_93edd3610072b0d1d3d35c628682c5e08a125dddf87c6a945cc0d688866a6f99"
+    },
+    {
+      "id": "3hop1__151370_301867_127418",
+      "hops": 3,
+      "group_id": "sc_f5825086d8876b45c2d15925a53c9cd49d999adc51247fa5b80a6292994e2436"
+    },
+    {
+      "id": "3hop1__48727_58005_75534",
+      "hops": 3,
+      "group_id": "sc_a81dae0d34a52e3c93a4df2c1f8ee32ba012cac901510646deac0ad8cf3e9dcd"
+    },
+    {
+      "id": "3hop1__153119_3427_54326",
+      "hops": 3,
+      "group_id": "sc_9d31d7c2b7d85e366a2c0441a8c495c651ca54824ba03df2470e8cfcc275900c"
+    },
+    {
+      "id": "3hop1__277773_167270_47054",
+      "hops": 3,
+      "group_id": "sc_2eceb1396c711c0f49bf63ff2981a1b00baa13c208e0baf48b99fcd4bad47793"
+    },
+    {
+      "id": "3hop1__482318_729377_238895",
+      "hops": 3,
+      "group_id": "sc_47c268cdedde3d3d5d676703535fa425ac163de0c3d9dded2b9c72fcc213e3f1"
+    },
+    {
+      "id": "3hop1__667272_165379_161879",
+      "hops": 3,
+      "group_id": "sc_750d108db78d37fe7d9eca88fc1413f30410eae45bff349c15c57a2a5e8ef5fa"
+    },
+    {
+      "id": "3hop1__790278_593059_76293",
+      "hops": 3,
+      "group_id": "sc_d861aa73e847d08c8f84733de6a447be6ca06dfe13fea08257650e6576b8a4bf"
+    },
+    {
+      "id": "3hop1__131377_548096_527472",
+      "hops": 3,
+      "group_id": "sc_c803c6dd46e2d777ebaa5bfae553b74f3edf93cc2f0215c4e8af8d5da0cce9c0"
+    },
+    {
+      "id": "3hop1__157634_42467_91253",
+      "hops": 3,
+      "group_id": "sc_8b31fb6235dec1160e6e4516dbd79bbb86a1223bda1d7af50c8e9a13080f4b9d"
+    },
+    {
+      "id": "3hop1__45979_811837_203329",
+      "hops": 3,
+      "group_id": "sc_954b04f4f8dda33fe6a98f3e1ed5dfbfe3c37121c469b6cc204af044b7c48730"
+    },
+    {
+      "id": "3hop1__143641_837522_780634",
+      "hops": 3,
+      "group_id": "sc_c83c6b0a6a5cef3dce01c273e2d13d00efc1df0311b95017a94f268cc256d9be"
+    },
+    {
+      "id": "3hop1__408554_266275_54407",
+      "hops": 3,
+      "group_id": "sc_1569a4c92449d313c11767ef61187f113a41d8fdf45c71ebe462ea8dc0270b71"
+    },
+    {
+      "id": "3hop1__131745_517267_451901",
+      "hops": 3,
+      "group_id": "sc_d7c17aa12120879964ea7efee99188690d177fc0ac8613934d8e28a5812217a4"
+    },
+    {
+      "id": "3hop1__564493_745783_71511",
+      "hops": 3,
+      "group_id": "sc_c5287f830b360471680d600a5d4cebaaee8b2bb9a4c3eeefd4893b9679c513da"
+    },
+    {
+      "id": "3hop1__58562_52205_55099",
+      "hops": 3,
+      "group_id": "sc_fe5dde4692fb83efb5835a4e982dd752c109a24d6759da68d6d6136a2605026e"
+    },
+    {
+      "id": "3hop1__224878_755188_480696",
+      "hops": 3,
+      "group_id": "sc_92aa0b13e74556f397800e3043623f067b6b755470f57e1e4949b5cb5c6475bb"
+    },
+    {
+      "id": "3hop1__93198_841757_126073",
+      "hops": 3,
+      "group_id": "sc_ce0c7aae701a68e60c892e236896f16e8096665e1005177b40c29cbe5f1613e0"
+    },
+    {
+      "id": "3hop1__324253_365852_307099",
+      "hops": 3,
+      "group_id": "sc_31f4a069f3046c17b6bacd69f58cb77072da4d96d3cf155607d2349082f5bad3"
+    },
+    {
+      "id": "3hop1__266837_65665_490716",
+      "hops": 3,
+      "group_id": "sc_436130fe114cc366e79626296ddaa28ef56b412ca81d9e8c3e371ad6dab72918"
+    },
+    {
+      "id": "3hop1__797401_479775_779156",
+      "hops": 3,
+      "group_id": "sc_e1eba37213e7c5de7ee7764540dace7f1b83d582010127f3963803c525d8199e"
+    },
+    {
+      "id": "3hop1__786035_559792_25082",
+      "hops": 3,
+      "group_id": "sc_567eb2b79772cce09db4db163d4dd1c0d5e0b27e2124cb084bdf160ea0c9918f"
+    },
+    {
+      "id": "3hop1__436970_676131_159432",
+      "hops": 3,
+      "group_id": "sc_945d0f73a776897e0c9cc82b9a4530fbda1a2bdb65d8fa1428f6c6a173d046fa"
+    },
+    {
+      "id": "3hop1__689896_499795_305851",
+      "hops": 3,
+      "group_id": "sc_32caac88ba15862732641f70f58485cb77dee36d18c148eaa9a843c1181daef9"
+    },
+    {
+      "id": "3hop1__426376_782071_738598",
+      "hops": 3,
+      "group_id": "sc_f6174d0fc47fdc563097c8611dbf12fa51cf729d74d8087462ff298eed487552"
+    },
+    {
+      "id": "3hop1__401096_861630_87032",
+      "hops": 3,
+      "group_id": "sc_7f8727892bc649da90bc5a07a9bebb60c9c698d9849fb174c6ddc52626d7599c"
+    },
+    {
+      "id": "3hop1__685390_196807_760519",
+      "hops": 3,
+      "group_id": "sc_d4fd427ca35f1c0bdb76f1bed141aae87d935d5077a3465a4e8dcfd215bcbc19"
+    },
+    {
+      "id": "3hop1__426734_643936_36283",
+      "hops": 3,
+      "group_id": "sc_056521d8d781bea2fe15d21b1809487c295446abad42ba9a67b3f06e687a331e"
+    },
+    {
+      "id": "3hop1__458602_681261_369731",
+      "hops": 3,
+      "group_id": "sc_f5bccf571f6ce4ee3b54279fc6de4b9209ec63833b48a2580d884c160c24f90e"
+    },
+    {
+      "id": "3hop1__357890_183029_405676",
+      "hops": 3,
+      "group_id": "sc_e49c03d1c898f23de80d7921515d92bb2d2ac57d0e062f81f925c08d954c2bea"
+    },
+    {
+      "id": "3hop1__769546_338803_65035",
+      "hops": 3,
+      "group_id": "sc_db3218f6fd123532d5d018ca1e7cf2f67e7e9204b78389d39ffa7f514c520141"
+    },
+    {
+      "id": "3hop1__783625_247738_44224",
+      "hops": 3,
+      "group_id": "sc_32974dd8240d2346170ef35cbc0f36c69c6d8637ca74df6d851660e79714aeb5"
+    },
+    {
+      "id": "3hop1__150746_803683_87372",
+      "hops": 3,
+      "group_id": "sc_80e71c8e2493b4d165d028345b3f7750575612a4e0147fe388f16e74ca602fa1"
+    },
+    {
+      "id": "3hop1__384316_488956_88978",
+      "hops": 3,
+      "group_id": "sc_1ffc785f7ccfeba2c65480858239e3eebac1bad2727fb2bbbd9a725910255fea"
+    },
+    {
+      "id": "3hop1__43205_229859_5303",
+      "hops": 3,
+      "group_id": "sc_23201616c2f61c71765f7d81bebd20e6dc2e0d9d558df049a53b6ff2e5a49688"
+    },
+    {
+      "id": "3hop1__230823_104557_492752",
+      "hops": 3,
+      "group_id": "sc_2b9de74c010633d0641432bb9e8e7fb1ad4c1ba40e9f9231e3a9212c13bc351b"
+    },
+    {
+      "id": "3hop1__729782_543225_219468",
+      "hops": 3,
+      "group_id": "sc_52b0bde7ad7a0a77e38994edbe2e1f91d08098ebe534538bfda59cab6bec0b28"
+    },
+    {
+      "id": "3hop1__538252_413112_579740",
+      "hops": 3,
+      "group_id": "sc_b7afa249722de81df988e18eab274d818ebbb9f6296043274f4ea9a2858948e3"
+    },
+    {
+      "id": "3hop1__519595_770122_725834",
+      "hops": 3,
+      "group_id": "sc_a69e83f91142ca0df07a63b2bac37c13e323543fd2a7bb6b206d4618d41d126e"
+    },
+    {
+      "id": "3hop1__623372_803028_485952",
+      "hops": 3,
+      "group_id": "sc_53213577292607f8506bffebeb03131646a38bd63e5bfc35a37654b7685ab587"
+    },
+    {
+      "id": "3hop1__620666_727434_355930",
+      "hops": 3,
+      "group_id": "sc_62efcf45bceeaf3d5159df3e67bd318802985026f24a36d18c0680cc23ffcf21"
+    },
+    {
+      "id": "3hop1__536182_295863_534758",
+      "hops": 3,
+      "group_id": "sc_2c84eadc3ca49acf67041fd4a5de576ea7247134144c0f573d7b0f7f353cd8a1"
+    },
+    {
+      "id": "3hop1__180569_294594_20644",
+      "hops": 3,
+      "group_id": "sc_87371db94ebaeb60265c8aecc37933483ac642b3a2908d654bcd1bce5f3efda9"
+    },
+    {
+      "id": "3hop1__10253_72872_59284",
+      "hops": 3,
+      "group_id": "sc_df1de2bb810b7201311a7b22a538ee609bb6a1f6e334ace5c0ae2fceca0a4694"
+    },
+    {
+      "id": "3hop1__129440_832324_795274",
+      "hops": 3,
+      "group_id": "sc_8e5815cc74f15c44698edd104f0ba5be84be9525b24872e7eebdea936cf9d037"
+    },
+    {
+      "id": "3hop1__458856_630864_161698",
+      "hops": 3,
+      "group_id": "sc_9cfc3217d9d67758ee775bf9af2e6a44d74c70efd39ca69886b1c65aa3dd1476"
+    },
+    {
+      "id": "3hop1__684257_859552_846191",
+      "hops": 3,
+      "group_id": "sc_00dfe405fb2eca4fa89c70700d4d47631d18a9e04d402bca4bd68f09f53a0249"
+    },
+    {
+      "id": "3hop1__125670_490579_579944",
+      "hops": 3,
+      "group_id": "sc_29ed353a997412c7c263a273098fcaaf904f30f99aab7cca40d1bd9b50dd802f"
+    },
+    {
+      "id": "3hop2__79453_304183_66325",
+      "hops": 3,
+      "group_id": "sc_41df29361154dbd6dd6a55ffd211599f7a21af7c28c85979409d306ae1ec3478"
+    },
+    {
+      "id": "3hop1__593918_674732_500442",
+      "hops": 3,
+      "group_id": "sc_14ce9fb0b42b39b6dd6c23787d8b72ea2eb5260327a5cf2e49bf38cf14665f75"
+    },
+    {
+      "id": "3hop1__323902_217516_76921",
+      "hops": 3,
+      "group_id": "sc_e28ce92e7c222d6dcbf709560b3fab06142892f560a62d50c7a7648fc14f0353"
+    },
+    {
+      "id": "3hop1__640773_446396_77138",
+      "hops": 3,
+      "group_id": "sc_7ea3f1899ce1feedfc0c29c23753b088bab90d74ac757488ecffc7d0293c80e2"
+    },
+    {
+      "id": "3hop1__680032_848839_275064",
+      "hops": 3,
+      "group_id": "sc_014e696e9af26b295b68dddc37f1a98232e1f46bf9f972180ca6dca6bda28bf0"
+    },
+    {
+      "id": "3hop1__376819_226789_844905",
+      "hops": 3,
+      "group_id": "sc_db76cffc7d44cfe7dd1c6ba2486c60fdad661ea732c53c555ebd796ead74834d"
+    },
+    {
+      "id": "3hop1__54686_640578_784866",
+      "hops": 3,
+      "group_id": "sc_a52eea6725af49a2d5e90e4026f2dec45917f83cb25a909e939e18965317603d"
+    },
+    {
+      "id": "3hop1__812063_89345_618532",
+      "hops": 3,
+      "group_id": "sc_99b407f453ca4639b40ec892ee46de2b2d43e7cbd44ef7465740e9f91f4a3db0"
+    },
+    {
+      "id": "3hop1__537710_837052_487197",
+      "hops": 3,
+      "group_id": "sc_2fd4b6ab6142ad98e71fb2f289f9cf058c2f1e323d1df31d150d15a4c3f47ad6"
+    },
+    {
+      "id": "3hop1__22148_22239_462036",
+      "hops": 3,
+      "group_id": "sc_01cc09b300ce2b4d1016d9886d1f715325d851b10fc83c47cd85dc4d81e9ce30"
+    },
+    {
+      "id": "3hop1__189331_481978_18264",
+      "hops": 3,
+      "group_id": "sc_3b6d9954115c2a30181411a5b73539f988ac87cfdf0e220dd181c463d1133be8"
+    },
+    {
+      "id": "4hop1__122303_539917_832557_22737",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__579907_415728_50519_11098",
+      "hops": 4,
+      "group_id": "sc_fa3b606f7c943058b67a8714e91eb4807da9243f14dc953addbd92d9c1c1cbaf"
+    },
+    {
+      "id": "4hop1__145444_84360_334118_85185",
+      "hops": 4,
+      "group_id": "sc_e62cc68714972831e9f6fdd74c9b9a1f24ccc73a56c3785e382ba8c2d2fd4a41"
+    },
+    {
+      "id": "4hop3__16401_4520_37620_55609",
+      "hops": 4,
+      "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2"
+    },
+    {
+      "id": "4hop3__778278_796114_13235_242202",
+      "hops": 4,
+      "group_id": "sc_f9d24c60a41ca3b88169a8469cf366ff8b9d5a5ee62ed002dd74e3a95a1aed4a"
+    },
+    {
+      "id": "4hop1__15973_74386_444296_179769",
+      "hops": 4,
+      "group_id": "sc_e68b229c6644424f52c69513a35dbdc9b210605fa2e9b5ce9494e0f480eb6400"
+    },
+    {
+      "id": "4hop3__631983_460679_228500_170163",
+      "hops": 4,
+      "group_id": "sc_88ce83c1118668ad3f76a2ff77843a42994211ea60225789d28fac04278576ac"
+    },
+    {
+      "id": "4hop3__703974_789671_744084_24137",
+      "hops": 4,
+      "group_id": "sc_8c407e3abf561585130d05ddc52a6e2b7d8988522dee98cfca8a0cf98d2c77ee"
+    },
+    {
+      "id": "4hop3__313385_280480_160165_606586",
+      "hops": 4,
+      "group_id": "sc_8f15881db5162a78f57d9f9355aa0e15e3a8f045b42cc37f730571f1e062df05"
+    },
+    {
+      "id": "4hop1__133590_631695_74047_756423",
+      "hops": 4,
+      "group_id": "sc_a63925d42ceb79cbdfb064f4963a5e4b79f5a1b3d0fdfd2eaa5eb0283796df03"
+    },
+    {
+      "id": "4hop1__169344_7258_65293_48285",
+      "hops": 4,
+      "group_id": "sc_5ab794db630cef19c54f2df5bbdfc9761ce3050f880b1517f5f6c0f99167d087"
+    },
+    {
+      "id": "4hop1__32903_103178_799_917",
+      "hops": 4,
+      "group_id": "sc_1609d1a742188a4876bfbbba762cd6c6b101802278d91ef32a8b8710cce49655"
+    },
+    {
+      "id": "4hop3__262651_365698_306302_65370",
+      "hops": 4,
+      "group_id": "sc_7b13ef49aa2ca214b8bff7ecd5b31ed5d46bbaed74709582007bc4012bc3d084"
+    },
+    {
+      "id": "4hop1__603090_818753_783943_21625",
+      "hops": 4,
+      "group_id": "sc_b49b3ecd457548f7deded4e0d6bd3640e81ad242ee94afd06e9ed2ed4e7d0487"
+    },
+    {
+      "id": "4hop3__695568_769559_129926_718885",
+      "hops": 4,
+      "group_id": "sc_d2b75783314d18d399464f03f2601bd11af9a63af6bac3549f76384f6c2a3c6f"
+    },
+    {
+      "id": "4hop3__197577_608613_54405_4107",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__493923_300471_162189_73761",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__144905_362455_28338_160498",
+      "hops": 4,
+      "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2"
+    },
+    {
+      "id": "4hop1__27348_8995_56750_44492",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__642304_829000_51791_58575",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__493923_300471_411476_62462",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__383601_620110_61746_261712",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__28235_74795_84660_42360",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__131084_31258_43153_32993",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__50525_83359_48661_15069",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__405751_4520_65397_74538",
+      "hops": 4,
+      "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2"
+    },
+    {
+      "id": "4hop3__853503_419859_22784_86234",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__389932_344284_86983_516763",
+      "hops": 4,
+      "group_id": "sc_e68b229c6644424f52c69513a35dbdc9b210605fa2e9b5ce9494e0f480eb6400"
+    },
+    {
+      "id": "4hop1__88111_52584_71250_135051",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__632232_164954_6975_63427",
+      "hops": 4,
+      "group_id": "sc_f9d24c60a41ca3b88169a8469cf366ff8b9d5a5ee62ed002dd74e3a95a1aed4a"
+    },
+    {
+      "id": "4hop1__16401_4520_65397_79413",
+      "hops": 4,
+      "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2"
+    },
+    {
+      "id": "4hop1__129142_31258_43153_32993",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop2__72459_31688_31714_59389",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop2__160763_5537_91861_124556",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__130174_31258_43153_32993",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__524030_829000_51791_796745",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__404363_705261_41881_22384",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__450185_102686_92027_671797",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop2__144457_24422_1952_78767",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__102630_38788_25582_21116",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop2__101276_5537_91861_124556",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__60101_31258_43153_32993",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__3152_3356_11988_24628",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__411538_805015_475503_32631",
+      "hops": 4,
+      "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2"
+    },
+    {
+      "id": "4hop1__8899_543515_92027_671797",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__31642_754527_524798_20507",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__145289_362455_28338_160498",
+      "hops": 4,
+      "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2"
+    },
+    {
+      "id": "4hop2__61674_46089_1952_78767",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__724536_75897_26851_19700",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__129710_74386_444296_179769",
+      "hops": 4,
+      "group_id": "sc_e68b229c6644424f52c69513a35dbdc9b210605fa2e9b5ce9494e0f480eb6400"
+    },
+    {
+      "id": "4hop1__709382_146811_31223_68437",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__159915_46321_1955_64754",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__8294_15324_26424_581618",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop2__724536_444580_75897_36009",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop2__72459_31688_31714_41245",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__297997_164954_6975_6832",
+      "hops": 4,
+      "group_id": "sc_f9d24c60a41ca3b88169a8469cf366ff8b9d5a5ee62ed002dd74e3a95a1aed4a"
+    },
+    {
+      "id": "4hop1__205937_144938_83779_44678",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop3__493923_300471_189844_62462",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__771620_317689_1286_19193",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    },
+    {
+      "id": "4hop1__81865_106790_158589_81091",
+      "hops": 4,
+      "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293"
+    }
+  ],
+  "content_free": true
+}

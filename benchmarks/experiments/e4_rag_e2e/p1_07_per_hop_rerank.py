@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import math
 import random
@@ -189,6 +190,8 @@ async def execute_new_case(
     generation: dict[str, Any],
     selection: dict[str, Any],
     arms: Sequence[str] = FRESH_ARMS,
+    context_capture: Any | None = None,
+    capture_only: bool = False,
 ) -> list[dict[str, Any]]:
     case_started = perf_counter()
     chunks = retrieval.retrieval.make_chunks(units)
@@ -202,6 +205,7 @@ async def execute_new_case(
     r6_rankings: list[list[dict[str, Any]]] | None = None
     r6_fallback: bool | None = None
     r6_shared_preparation_ms = 0.0
+    decomposition_messages: list[dict[str, str]] | None = None
 
     for arm in arms:
         arm_started = perf_counter()
@@ -225,10 +229,11 @@ async def execute_new_case(
         elif arm in R6_ARMS:
             r6_prepare_started = perf_counter()
             decompose_key = logical_call_key(run_id, cohort, query_id, "R6", "decompose")
+            decomposition_messages = split_messages(question, initial)
             decompose = await meter.call(
                 client,
                 decompose_key,
-                split_messages(question, initial),
+                decomposition_messages,
                 {**generation, "max_tokens": 256},
             )
             stages["decompose"] = _stage(decompose)
@@ -254,11 +259,11 @@ async def execute_new_case(
                 "subquestion_count": len(r6_decomposition),
             }
 
+        selector_messages: list[dict[str, str]] | None = None
         if arm in ("R3", "R5", "R6b"):
             selector_key = logical_call_key(run_id, cohort, query_id, arm, "selection")
-            selector = await meter.call(
-                client, selector_key, formal._selector_messages(question, ranked), selection
-            )
+            selector_messages = formal._selector_messages(question, ranked)
+            selector = await meter.call(client, selector_key, selector_messages, selection)
             stages["selection"] = _stage(selector)
             chosen, valid = formal._selection(_settled_content(selector), ranked)
             stages["selector_valid"] = {"valid": valid}
@@ -266,6 +271,82 @@ async def execute_new_case(
             chosen, valid = ranked[:5], None
         ordered = [dict(item, rerank_score=float(-index)) for index, item in enumerate(chosen)]
         prepared = await formal._prepare_arm(query=question, ranked=ordered, units=units)
+        if context_capture is not None:
+            context_capture(
+                {
+                    "query_id": query_id,
+                    "group_id": group_id,
+                    "hop": int(gold["hops"]),
+                    "arm": arm,
+                    "question": question,
+                    "answers": list(gold["answers"]),
+                    "gold_documents": list(gold["documents"]),
+                    "ordered_passages": [
+                        {"chunk_id": chunk_id, "body": by_chunk[chunk_id]["text"]}
+                        for chunk_id in prepared["admitted_chunk_ids"]
+                    ],
+                    "selected_passages": [
+                        {
+                            "chunk_id": chunk_id,
+                            "body_sha256": hashlib.sha256(
+                                by_chunk[chunk_id]["text"].encode("utf-8")
+                            ).hexdigest(),
+                        }
+                        for chunk_id in prepared["admitted_chunk_ids"]
+                    ],
+                    "visible_document_ids": list(
+                        dict.fromkeys(
+                            by_chunk[chunk_id]["document_id"]
+                            for chunk_id in prepared["admitted_chunk_ids"]
+                        )
+                    ),
+                    "common_candidate_pool": [
+                        {"chunk_id": item["chunk_id"], "body": by_chunk[item["chunk_id"]]["text"]}
+                        for item in initial
+                    ],
+                    "ordered_rerank_candidates": [
+                        {
+                            "chunk_id": item["chunk_id"],
+                            "body": by_chunk[item["chunk_id"]]["text"],
+                            "rerank_score": float(item.get("rerank_score", 0.0)),
+                        }
+                        for item in ranked
+                    ],
+                    "selector_messages": selector_messages,
+                    "decomposition_messages": decomposition_messages if arm in R6_ARMS else None,
+                    "messages": prepared["messages"],
+                    "messages_sha256": hashlib.sha256(
+                        json.dumps(
+                            prepared["messages"],
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode()
+                    ).hexdigest(),
+                    "ordered_passages_sha256": hashlib.sha256(
+                        json.dumps(
+                            [
+                                {"chunk_id": chunk_id, "body": by_chunk[chunk_id]["text"]}
+                                for chunk_id in prepared["admitted_chunk_ids"]
+                            ],
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode()
+                    ).hexdigest(),
+                    "final_prompt_context_hash": hashlib.sha256(
+                        json.dumps(
+                            prepared["messages"],
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode()
+                    ).hexdigest(),
+                    "context_preparation_ms": retrieval_ms + (perf_counter() - arm_started) * 1000,
+                }
+            )
+        if capture_only:
+            continue
         answer = await meter.call(
             client,
             logical_call_key(run_id, cohort, query_id, arm, "answer"),
