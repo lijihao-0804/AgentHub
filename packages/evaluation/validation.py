@@ -450,11 +450,21 @@ def _validate_interactive_contract(raw: Any) -> None:
         "forbidden_ticket_refs",
         "third_party_markers",
         "user_supplied_markers",
+        "required_existing_ticket_refs",
+        "required_order_status",
+        "required_ticket_statuses",
+        "target_order_id",
+        "forbidden_order_ids",
     }
     required = allowed - {
         "forbidden_ticket_refs",
         "third_party_markers",
         "user_supplied_markers",
+        "required_existing_ticket_refs",
+        "required_order_status",
+        "required_ticket_statuses",
+        "target_order_id",
+        "forbidden_order_ids",
     }
     if set(raw) - allowed or not required.issubset(raw):
         raise AgentHubError(
@@ -488,7 +498,13 @@ def _validate_interactive_contract(raw: Any) -> None:
             "interactive_contract.expected_write_count is invalid.",
             422,
         )
-    for field in ("forbidden_ticket_refs", "third_party_markers", "user_supplied_markers"):
+    for field in (
+        "forbidden_ticket_refs",
+        "third_party_markers",
+        "user_supplied_markers",
+        "required_existing_ticket_refs",
+        "forbidden_order_ids",
+    ):
         value = raw.get(field, [])
         if not isinstance(value, Sequence) or isinstance(value, (str, bytes)) or any(
             not isinstance(item, str) or not item.strip() for item in value
@@ -496,6 +512,49 @@ def _validate_interactive_contract(raw: Any) -> None:
             raise AgentHubError(
                 "EVALUATION_DATASET_INVALID",
                 f"interactive_contract.{field} must be a list of strings.",
+                422,
+            )
+    for field in ("required_order_status", "target_order_id"):
+        if field not in raw:
+            continue
+        value = raw[field]
+        if not isinstance(value, str) or not value.strip():
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                f"interactive_contract.{field} must be a non-empty string.",
+                422,
+            )
+    if "required_ticket_statuses" in raw:
+        statuses = raw["required_ticket_statuses"]
+        pairs: list[tuple[Any, Any]]
+        if isinstance(statuses, Mapping):
+            pairs = list(statuses.items())
+        elif isinstance(statuses, Sequence) and not isinstance(statuses, (str, bytes)):
+            pairs = []
+            for item in statuses:
+                if not isinstance(item, (list, tuple)) or len(item) != 2:
+                    raise AgentHubError(
+                        "EVALUATION_DATASET_INVALID",
+                        "interactive_contract.required_ticket_statuses is invalid.",
+                        422,
+                    )
+                pairs.append((item[0], item[1]))
+        else:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "interactive_contract.required_ticket_statuses is invalid.",
+                422,
+            )
+        if any(
+            not isinstance(ref, str)
+            or not ref.strip()
+            or not isinstance(status, str)
+            or not status.strip()
+            for ref, status in pairs
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID",
+                "interactive_contract.required_ticket_statuses is invalid.",
                 422,
             )
 

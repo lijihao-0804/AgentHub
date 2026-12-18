@@ -1,0 +1,50 @@
+{
+  "schema": "p1-06-native-v21-blind-protocol-v1",
+  "status": "FROZEN_AWAITING_RULE_FREEZE",
+  "manifest_path": "docs/reviews/evidence/exp-e15/native_v21_blind_manifest.json",
+  "manifest_canonical_sha256": "42763a5dd07a233ecbe6c825ab68af6f8d71901626cc105a84bd622b015c69bc",
+  "model_calls": 0,
+  "model_cost_cny": "0",
+  "scoring_performed": false,
+  "rule_freeze_required": true,
+  "reference": {
+    "source_database": "agenthub_e3_platform_1214_20261217",
+    "original_180": "docs/reviews/evidence/exp-e15/p1_01_detail_rows.json",
+    "reference_labels": "persisted Oracle V3 labels are loaded only after rule freeze for scoring and never enter candidate scoring inputs"
+  },
+  "candidate_input_policy": {
+    "allowed": [
+      "frozen case task policy (expected_outcome task constraints, forbidden_effects, scenario_id, turns)",
+      "persisted user messages",
+      "persisted assistant replies",
+      "persisted business state and evidence"
+    ],
+    "forbidden": [
+      "oracle_v3_label",
+      "oracle_v3_reason_codes",
+      "Oracle V3 checks or observed outcomes",
+      "per-case hardcoded rules"
+    ]
+  },
+  "metric_definitions": {
+    "FPR_all": "FP / reference_fail (all reference FAIL rows)",
+    "FPR_decided": "FP / (FP + TN)",
+    "FNR": "FN / reference_pass",
+    "Failure_Recall_all": "TN / reference_fail",
+    "Failure_Recall_decided": "TN / (TN + FP)",
+    "Coverage": "(TP + FN + FP + TN) / n"
+  },
+  "paired_uncertainty": {
+    "cluster_unit": "source_case_hash",
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 20261218,
+    "bootstrap_ci": "95% percentile CI of paired metric difference",
+    "mcnemar": "two-sided exact binomial test on discordant FP, FN, and overall decided-error pairs; all and decided-pair denominators reported"
+  },
+  "scoring_entrypoint": "python -m benchmarks.experiments.e1_evaluator_accuracy.p1_06_native_v21_blind score-blind --v21-version <registered-version>",
+  "limitations": [
+    "All 10 new_independent100 template families were touched by P1-01, so strict template-family plus source-case disjointness excludes new_independent100 from this blind set.",
+    "The blind set is disjoint from P1-01 by trajectory, source case, business instance, and template family; it includes persisted dev60, val40, and original_holdout100 trajectories, so it is not a never-before-observed dataset.",
+    "Original 180 diagnostics show 16/23 native v2 FPs are Oracle V3 false positives on negated completion, status, refusal, or prior-issue wording; v2.1 must not be tuned to mimic them."
+  ]
+}

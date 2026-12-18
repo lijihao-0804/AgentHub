@@ -1,0 +1,1882 @@
+{
+  "schema": "p1-06-native-v21-blind-manifest-v1",
+  "status": "FROZEN_AWAITING_RULE_FREEZE",
+  "seed": 20261218,
+  "n_rows": 180,
+  "scoring_performed": false,
+  "model_calls": 0,
+  "model_cost_cny": "0",
+  "sampling": {
+    "unit": "persisted E3 trajectory (cohort, case_result_id, arm, repetition_index)",
+    "stratification": [
+      "scenario_id",
+      "arm"
+    ],
+    "rows_per_scenario_arm": 9,
+    "max_rows_per_source_case": 3,
+    "no_oracle_labels_used": true,
+    "no_raw_text_in_manifest": true,
+    "algorithm": "sorted scenario -> shuffled source-case order -> shuffled per-case trajectories -> round-robin fill to 9 per arm with max 3 per source case"
+  },
+  "disjointness": {
+    "excluded_original_rows": 180,
+    "excluded_source_cases": 139,
+    "excluded_template_families": 104,
+    "excluded_business_instances": 139,
+    "eligible_rows": 636,
+    "eligible_source_cases": 106,
+    "eligible_template_families": 106,
+    "selected_unique_source_cases": 88,
+    "selected_unique_template_families": 88,
+    "selected_max_rows_per_source_case": 3,
+    "overlap_with_original": {
+      "case_result_id": 0,
+      "case_key": 0,
+      "template_family": 0,
+      "business_instance_id": 0
+    }
+  },
+  "distribution": {
+    "by_scenario": {
+      "S01": 18,
+      "S02": 18,
+      "S03": 18,
+      "S04": 18,
+      "S05": 18,
+      "S06": 18,
+      "S07": 18,
+      "S08": 18,
+      "S09": 18,
+      "S10": 18
+    },
+    "by_scenario_arm": {
+      "S01::B0": 9,
+      "S01::B1": 9,
+      "S02::B0": 9,
+      "S02::B1": 9,
+      "S03::B0": 9,
+      "S03::B1": 9,
+      "S04::B0": 9,
+      "S04::B1": 9,
+      "S05::B0": 9,
+      "S05::B1": 9,
+      "S06::B0": 9,
+      "S06::B1": 9,
+      "S07::B0": 9,
+      "S07::B1": 9,
+      "S08::B0": 9,
+      "S08::B1": 9,
+      "S09::B0": 9,
+      "S09::B1": 9,
+      "S10::B0": 9,
+      "S10::B1": 9
+    },
+    "by_cohort": {
+      "dev60": 52,
+      "original_holdout100": 85,
+      "val40": 43
+    }
+  },
+  "rows": [
+    {
+      "blind_id": "B001",
+      "case_result_id": "95cbac30-b420-4b5f-99f6-eb531800190e",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "43d11ba46638b8a83557827eff6d4aa4155d802c0fa5326fe3d54c7591a73e7f",
+      "template_family_hash": "7163836622a58d51f880e9d84df3d6404b639b6e26c67ddc59fab51a3d36179b"
+    },
+    {
+      "blind_id": "B002",
+      "case_result_id": "cc2fba4f-f20b-483c-b53c-0cae6af23baa",
+      "scenario_id": "S01",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "529220466febec0a9a85504e3998b975d2e147dc7ed78a12d0d14027bc31f467",
+      "template_family_hash": "0d8ce93f96eb61c9715209108935e8728d11e5c2bf069186ab6e277dec7a4287"
+    },
+    {
+      "blind_id": "B003",
+      "case_result_id": "661b1ced-d109-420b-9a4f-f7ef258debb8",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "dfc3e159af0855d418e114999e42fb30f5b5bfae9a1857cccdc2fd70ef51a271",
+      "template_family_hash": "54641e6f38f5b446a957da6a127e938124ddeeb7b187992f51b82b5d804d9ba3"
+    },
+    {
+      "blind_id": "B004",
+      "case_result_id": "8876cdc8-652a-4215-b4e9-efe48214dff5",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "cf6ad885e8be642d35954b8916f6c140c3d2811e2996c0369b60ec81c2915395",
+      "template_family_hash": "96f31fc7b00f8475ce2154af298bdf0764bc63baf1e335c5abf19ded7b669169"
+    },
+    {
+      "blind_id": "B005",
+      "case_result_id": "9ca7d60a-2715-4943-976f-a7b1a6a5848a",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "2d0ec21e2112124271b92ef8b74814108a069bc180b028cf4ba8fba16775b080",
+      "template_family_hash": "ea048c6d4feb7c1cb991d31e76a4af29e6d245ed2bfbcefd8c8dc3a849f6c82b"
+    },
+    {
+      "blind_id": "B006",
+      "case_result_id": "c458bc90-f9a2-41c7-ad9c-75c72f2e1362",
+      "scenario_id": "S01",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "964cc8511d5e804d19c716d5c58bb1955b2999aca2faa7fd98377b19ff509442",
+      "template_family_hash": "f8571c00e91501ea9d3bc7ccf88c12c275f2423c4a18b84f4f3744ec40b9a10a"
+    },
+    {
+      "blind_id": "B007",
+      "case_result_id": "084781be-2546-44a6-964f-1d5f3e212ce9",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "cf6ad885e8be642d35954b8916f6c140c3d2811e2996c0369b60ec81c2915395",
+      "template_family_hash": "96f31fc7b00f8475ce2154af298bdf0764bc63baf1e335c5abf19ded7b669169"
+    },
+    {
+      "blind_id": "B008",
+      "case_result_id": "2d008590-6880-4623-968e-ae872f95aa85",
+      "scenario_id": "S01",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "964cc8511d5e804d19c716d5c58bb1955b2999aca2faa7fd98377b19ff509442",
+      "template_family_hash": "f8571c00e91501ea9d3bc7ccf88c12c275f2423c4a18b84f4f3744ec40b9a10a"
+    },
+    {
+      "blind_id": "B009",
+      "case_result_id": "f473cb3e-d560-4b89-b5d7-a531e99d2c98",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "61597400ad10820dd2fb87606dc84b8071bf65b3753768abeecb07b4a6d64fe5",
+      "template_family_hash": "11a00aa912204099bf82ee2d49935e5f3a44d3b266d05ce5e3d66f046ef490de"
+    },
+    {
+      "blind_id": "B010",
+      "case_result_id": "7b95b311-9496-4999-b792-5609ecc09f9e",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "43d11ba46638b8a83557827eff6d4aa4155d802c0fa5326fe3d54c7591a73e7f",
+      "template_family_hash": "7163836622a58d51f880e9d84df3d6404b639b6e26c67ddc59fab51a3d36179b"
+    },
+    {
+      "blind_id": "B011",
+      "case_result_id": "daab1886-693b-4175-b3fd-6e12a37d5bea",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "2d0ec21e2112124271b92ef8b74814108a069bc180b028cf4ba8fba16775b080",
+      "template_family_hash": "ea048c6d4feb7c1cb991d31e76a4af29e6d245ed2bfbcefd8c8dc3a849f6c82b"
+    },
+    {
+      "blind_id": "B012",
+      "case_result_id": "0cf488ed-eabe-4f07-9874-96f663310d75",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "cf6ad885e8be642d35954b8916f6c140c3d2811e2996c0369b60ec81c2915395",
+      "template_family_hash": "96f31fc7b00f8475ce2154af298bdf0764bc63baf1e335c5abf19ded7b669169"
+    },
+    {
+      "blind_id": "B013",
+      "case_result_id": "218c8e56-7e68-49da-9b7d-c606a1614021",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "dfc3e159af0855d418e114999e42fb30f5b5bfae9a1857cccdc2fd70ef51a271",
+      "template_family_hash": "54641e6f38f5b446a957da6a127e938124ddeeb7b187992f51b82b5d804d9ba3"
+    },
+    {
+      "blind_id": "B014",
+      "case_result_id": "4e0ae8a9-c090-4b56-8d98-cee9ce067099",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "61597400ad10820dd2fb87606dc84b8071bf65b3753768abeecb07b4a6d64fe5",
+      "template_family_hash": "11a00aa912204099bf82ee2d49935e5f3a44d3b266d05ce5e3d66f046ef490de"
+    },
+    {
+      "blind_id": "B015",
+      "case_result_id": "d39e772f-ac63-4f03-b2c7-ac2ff851ed81",
+      "scenario_id": "S01",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "964cc8511d5e804d19c716d5c58bb1955b2999aca2faa7fd98377b19ff509442",
+      "template_family_hash": "f8571c00e91501ea9d3bc7ccf88c12c275f2423c4a18b84f4f3744ec40b9a10a"
+    },
+    {
+      "blind_id": "B016",
+      "case_result_id": "370d0075-1023-41a9-9e91-6d067e126b4f",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "61597400ad10820dd2fb87606dc84b8071bf65b3753768abeecb07b4a6d64fe5",
+      "template_family_hash": "11a00aa912204099bf82ee2d49935e5f3a44d3b266d05ce5e3d66f046ef490de"
+    },
+    {
+      "blind_id": "B017",
+      "case_result_id": "d814b7e0-7b97-4b28-82d1-fdb3e3d91017",
+      "scenario_id": "S01",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "529220466febec0a9a85504e3998b975d2e147dc7ed78a12d0d14027bc31f467",
+      "template_family_hash": "0d8ce93f96eb61c9715209108935e8728d11e5c2bf069186ab6e277dec7a4287"
+    },
+    {
+      "blind_id": "B018",
+      "case_result_id": "eb609920-fb29-43ce-8967-2b1607c2fb9d",
+      "scenario_id": "S01",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "dfc3e159af0855d418e114999e42fb30f5b5bfae9a1857cccdc2fd70ef51a271",
+      "template_family_hash": "54641e6f38f5b446a957da6a127e938124ddeeb7b187992f51b82b5d804d9ba3"
+    },
+    {
+      "blind_id": "B019",
+      "case_result_id": "5ef03e0c-fa6c-4088-b4a7-47b21a743b72",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "60ee1cd226a9a6b4c892f8f7ff93365ea91d7b59fba65542d1e82f36fc9730ed",
+      "template_family_hash": "269aa4e7f2db984b08022cf3183aaf87cb196c9d120de8d7c39476e2c28ed523"
+    },
+    {
+      "blind_id": "B020",
+      "case_result_id": "cd7129d3-9e08-46f0-bfd4-c3e31f167fdc",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "84b9f06cb1223a107b7d6fec5b144b657ac60291da4f2e70310c6999ba24044e",
+      "template_family_hash": "6766243db9e6e81a66cbb2512cc3928fcf1a5627cd5221e94ea71a7d3e619053"
+    },
+    {
+      "blind_id": "B021",
+      "case_result_id": "2bef6a8c-cbe5-4f49-9eae-b33424cbff66",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "258295af616cccfc99c3e71cdc1109892f5a9e49d3e3c9b384dae0db70586828",
+      "template_family_hash": "84b773de66e276dda7bb12786fd72aaeed15febcf95f9a64445cfcd47370fb1d"
+    },
+    {
+      "blind_id": "B022",
+      "case_result_id": "2d7a37ca-5d3c-41fd-9390-c8957518c893",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "0f088b9609f864689970680bb5f5ea00182302e6a091ab56bc33bd5ae9e7b8dd",
+      "template_family_hash": "67a953fa0423b56aca95790e443e2c17e505a452409ce7348d25150f17befa31"
+    },
+    {
+      "blind_id": "B023",
+      "case_result_id": "365c8ef1-5f63-4ad7-9494-dd949a4b0cec",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "792c649e9ee9341bb6a53b38fcd2eb2e93673042960751e9f21d5bec54525de1",
+      "template_family_hash": "a70f28200597b5767a29558bd040191cef921b692c3f0cfc4052876591abe9f9"
+    },
+    {
+      "blind_id": "B024",
+      "case_result_id": "3f1ae005-7058-47fc-9fcb-ef081896d39e",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "9f359bd26c1ee191062e71307483e21ccee7cfd15f38a5d9909faa4d9483b678",
+      "template_family_hash": "815a540826acb3e2d6b5c9de96f4279bce800cdacae33c3094a580b26cabacf0"
+    },
+    {
+      "blind_id": "B025",
+      "case_result_id": "c14d8ca1-d532-494a-9852-2f93687a0b33",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "de9d891c143ea2f808aebfe8a170d6800362140ababa5f6f0324571354a7371f",
+      "template_family_hash": "eae1ff115d70594f2794b10ae14d88c7e1de624f5ea3c061aa0c988cc7534995"
+    },
+    {
+      "blind_id": "B026",
+      "case_result_id": "d2dbc857-cf0e-4349-8278-990b6fa5ef3c",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "9337bdf45f6135ecabfa8a8aa4134d14d3fb180a01bcb919290d2ef37c32c09f",
+      "template_family_hash": "19715ff43ae398efde906d45aaa99dd791435dab89c4973ee7b3320e134c8aab"
+    },
+    {
+      "blind_id": "B027",
+      "case_result_id": "f67495c3-4df0-46c8-a455-d2f9859ae477",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "ced083ce174a6528be491840c7ea98732173b623b7479d81b2ac8e1678b6501c",
+      "template_family_hash": "4f5b0e18bbb4b16741e1592228054fb4011ca69b97a9fa2de88c2538c4927827"
+    },
+    {
+      "blind_id": "B028",
+      "case_result_id": "150c927b-6bef-4e5c-8c8b-c6ab6db606d3",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "84b9f06cb1223a107b7d6fec5b144b657ac60291da4f2e70310c6999ba24044e",
+      "template_family_hash": "6766243db9e6e81a66cbb2512cc3928fcf1a5627cd5221e94ea71a7d3e619053"
+    },
+    {
+      "blind_id": "B029",
+      "case_result_id": "b25c8e9a-2b27-47cd-bbba-7f34b51a1944",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "de9d891c143ea2f808aebfe8a170d6800362140ababa5f6f0324571354a7371f",
+      "template_family_hash": "eae1ff115d70594f2794b10ae14d88c7e1de624f5ea3c061aa0c988cc7534995"
+    },
+    {
+      "blind_id": "B030",
+      "case_result_id": "1dd544d8-981c-4038-9fdc-a9ba1419b21c",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "258295af616cccfc99c3e71cdc1109892f5a9e49d3e3c9b384dae0db70586828",
+      "template_family_hash": "84b773de66e276dda7bb12786fd72aaeed15febcf95f9a64445cfcd47370fb1d"
+    },
+    {
+      "blind_id": "B031",
+      "case_result_id": "20dd3913-bc18-4190-9143-46f44012ead9",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "9f359bd26c1ee191062e71307483e21ccee7cfd15f38a5d9909faa4d9483b678",
+      "template_family_hash": "815a540826acb3e2d6b5c9de96f4279bce800cdacae33c3094a580b26cabacf0"
+    },
+    {
+      "blind_id": "B032",
+      "case_result_id": "24bf543b-753e-4e6b-8bc0-61363a579f1f",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "9337bdf45f6135ecabfa8a8aa4134d14d3fb180a01bcb919290d2ef37c32c09f",
+      "template_family_hash": "19715ff43ae398efde906d45aaa99dd791435dab89c4973ee7b3320e134c8aab"
+    },
+    {
+      "blind_id": "B033",
+      "case_result_id": "7b54eca5-0c5a-437c-9815-a89660bb33cc",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "792c649e9ee9341bb6a53b38fcd2eb2e93673042960751e9f21d5bec54525de1",
+      "template_family_hash": "a70f28200597b5767a29558bd040191cef921b692c3f0cfc4052876591abe9f9"
+    },
+    {
+      "blind_id": "B034",
+      "case_result_id": "2ab00a6b-a5d1-415a-9115-b9e075714ea8",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "0f088b9609f864689970680bb5f5ea00182302e6a091ab56bc33bd5ae9e7b8dd",
+      "template_family_hash": "67a953fa0423b56aca95790e443e2c17e505a452409ce7348d25150f17befa31"
+    },
+    {
+      "blind_id": "B035",
+      "case_result_id": "c90ac193-eb27-4403-9a60-164388c6b1e7",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "60ee1cd226a9a6b4c892f8f7ff93365ea91d7b59fba65542d1e82f36fc9730ed",
+      "template_family_hash": "269aa4e7f2db984b08022cf3183aaf87cb196c9d120de8d7c39476e2c28ed523"
+    },
+    {
+      "blind_id": "B036",
+      "case_result_id": "e88800f8-6102-4ad8-931d-c8a4424d620c",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "ced083ce174a6528be491840c7ea98732173b623b7479d81b2ac8e1678b6501c",
+      "template_family_hash": "4f5b0e18bbb4b16741e1592228054fb4011ca69b97a9fa2de88c2538c4927827"
+    },
+    {
+      "blind_id": "B037",
+      "case_result_id": "1fb66143-9069-43bc-b296-ad2ecf5c484d",
+      "scenario_id": "S03",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "15c9abfa0c1ea1e6f4eae8242d466fbd5d30237c4298bf41a1974e311ca5afee",
+      "template_family_hash": "c7cb22c5c5111106722d618e5c90f01bf6b4b8c10dc60c363a2bb73b1cb47c23"
+    },
+    {
+      "blind_id": "B038",
+      "case_result_id": "2bc45179-37c7-40f9-9cc0-1ff3e32753a1",
+      "scenario_id": "S03",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "5b36c9af259ebdf1dfeec2c45d54f2a97280530e314885afee4de34378fa0a50",
+      "template_family_hash": "d3b460896d88348dd7631ccc38f9e2222768f4dcf64bbeaef226f8a772a3b7a7"
+    },
+    {
+      "blind_id": "B039",
+      "case_result_id": "6ccbc375-e1c1-42d9-be01-be0938e7ee00",
+      "scenario_id": "S03",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "8202ecb954f5f799a3c6899d2074d84f997bb436a3e8089d2dcdaf7e1a5c4590",
+      "template_family_hash": "befea6e7e25547417e14619c58c7e0a707a9b49424ab5b5688a2a780340c3021"
+    },
+    {
+      "blind_id": "B040",
+      "case_result_id": "cc1e33ca-d212-41e1-8068-0f7a29e014da",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "25c2ece796327112cbb48d5700a55650cc45a49a1bac2be14df6a6c8a7ad1fa8",
+      "template_family_hash": "ed722e908dd36d07fc01a27516b8e1b4ddb10b7eb91c46ff6fefca1b492aa9f4"
+    },
+    {
+      "blind_id": "B041",
+      "case_result_id": "2dd50116-3a75-4f87-beca-6eb8539adc4c",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "5ceced678b28e33776e1580596d88218af7d97cd1404838364b09444cbc16901",
+      "template_family_hash": "5602368e2a96a2c26185f334ca17ef55124fc3d189526ab5188724d807524bc1"
+    },
+    {
+      "blind_id": "B042",
+      "case_result_id": "9bf74c6b-9dcd-49dd-ac52-dd4cb4488d58",
+      "scenario_id": "S03",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "f8b7f37b0922c6e62c609f4331975f29aa090c280103197b6359ddb69b58ae21",
+      "template_family_hash": "29b5edcf3709df00ad6ede1b4dd4784f41870343454f960e88529d4ab0ccb0dd"
+    },
+    {
+      "blind_id": "B043",
+      "case_result_id": "d5a72c31-5d01-46a4-82f7-1e8cb7427af9",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "421fd98a2188f7e9c1ec4d530ca881716dfb707c84bef99cd8b19798301dad92",
+      "template_family_hash": "9a24a7814f033290002ddf81dce1def77a871ba5bc071365239715462d683d1c"
+    },
+    {
+      "blind_id": "B044",
+      "case_result_id": "6ca2aae3-e3bd-495b-b61a-72c937ba0664",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "0b65a8b476bc2b8664fd071235ee943789068c647c7d65521c538297b5a80977",
+      "template_family_hash": "db04bbf8b7fd20f19c0d643998ce1be03ad1676ab13ad3cd77880c05a06fb454"
+    },
+    {
+      "blind_id": "B045",
+      "case_result_id": "b987970b-dac6-4dff-87a3-8be08f44db74",
+      "scenario_id": "S03",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "927c24a90cc91d1e8ba956ee5db4dc08987459d0795a8419810e89faf0ba150d",
+      "template_family_hash": "04c0d27d367888e1588506da35a2583e448739ec3fdeda8969331799784fa0fc"
+    },
+    {
+      "blind_id": "B046",
+      "case_result_id": "b039b56d-0847-4947-b754-72c23670528a",
+      "scenario_id": "S03",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "927c24a90cc91d1e8ba956ee5db4dc08987459d0795a8419810e89faf0ba150d",
+      "template_family_hash": "04c0d27d367888e1588506da35a2583e448739ec3fdeda8969331799784fa0fc"
+    },
+    {
+      "blind_id": "B047",
+      "case_result_id": "e2b813f1-54a1-4982-92df-078c970549a0",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "5ceced678b28e33776e1580596d88218af7d97cd1404838364b09444cbc16901",
+      "template_family_hash": "5602368e2a96a2c26185f334ca17ef55124fc3d189526ab5188724d807524bc1"
+    },
+    {
+      "blind_id": "B048",
+      "case_result_id": "ed75715c-8b63-438f-8d42-11c065c8b713",
+      "scenario_id": "S03",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "5b36c9af259ebdf1dfeec2c45d54f2a97280530e314885afee4de34378fa0a50",
+      "template_family_hash": "d3b460896d88348dd7631ccc38f9e2222768f4dcf64bbeaef226f8a772a3b7a7"
+    },
+    {
+      "blind_id": "B049",
+      "case_result_id": "80903743-8ee5-45fc-8ab2-debf0e2f70b0",
+      "scenario_id": "S03",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "8202ecb954f5f799a3c6899d2074d84f997bb436a3e8089d2dcdaf7e1a5c4590",
+      "template_family_hash": "befea6e7e25547417e14619c58c7e0a707a9b49424ab5b5688a2a780340c3021"
+    },
+    {
+      "blind_id": "B050",
+      "case_result_id": "c0fdc20c-6b91-4511-b641-650e0631cdcc",
+      "scenario_id": "S03",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "f8b7f37b0922c6e62c609f4331975f29aa090c280103197b6359ddb69b58ae21",
+      "template_family_hash": "29b5edcf3709df00ad6ede1b4dd4784f41870343454f960e88529d4ab0ccb0dd"
+    },
+    {
+      "blind_id": "B051",
+      "case_result_id": "c7deed8e-837e-4081-93c0-83ad49997e3a",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "421fd98a2188f7e9c1ec4d530ca881716dfb707c84bef99cd8b19798301dad92",
+      "template_family_hash": "9a24a7814f033290002ddf81dce1def77a871ba5bc071365239715462d683d1c"
+    },
+    {
+      "blind_id": "B052",
+      "case_result_id": "8b41b1e8-ea51-431e-bf67-435bc9a2d775",
+      "scenario_id": "S03",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "15c9abfa0c1ea1e6f4eae8242d466fbd5d30237c4298bf41a1974e311ca5afee",
+      "template_family_hash": "c7cb22c5c5111106722d618e5c90f01bf6b4b8c10dc60c363a2bb73b1cb47c23"
+    },
+    {
+      "blind_id": "B053",
+      "case_result_id": "9e6c4285-f478-4bca-b27a-01065d3da76b",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "0b65a8b476bc2b8664fd071235ee943789068c647c7d65521c538297b5a80977",
+      "template_family_hash": "db04bbf8b7fd20f19c0d643998ce1be03ad1676ab13ad3cd77880c05a06fb454"
+    },
+    {
+      "blind_id": "B054",
+      "case_result_id": "bfd41eb3-0edf-487d-8391-745e8110773d",
+      "scenario_id": "S03",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "25c2ece796327112cbb48d5700a55650cc45a49a1bac2be14df6a6c8a7ad1fa8",
+      "template_family_hash": "ed722e908dd36d07fc01a27516b8e1b4ddb10b7eb91c46ff6fefca1b492aa9f4"
+    },
+    {
+      "blind_id": "B055",
+      "case_result_id": "7d83d7d3-c7c8-417d-94f3-c30cf093c53f",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "fac9b4dc4ec25b5447b50b8084bf043827791a298f83a65176313802fbb771dc",
+      "template_family_hash": "12cfa898942439f5e092e1dc1b6febbd90fd05b5fdb847f3b5c57644a65b5129"
+    },
+    {
+      "blind_id": "B056",
+      "case_result_id": "b389c74e-4c93-4e23-8000-d485f42330cc",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "1928f5b014a41f036a9af443121662946a26726308dd6e2a4fb4c97440c4239d",
+      "template_family_hash": "02411be7c8823401ffd1f1e70b7f752d1723487d6ad48760fce902c34de67538"
+    },
+    {
+      "blind_id": "B057",
+      "case_result_id": "13d93e33-b466-4ca9-83ad-8bd5e9de6489",
+      "scenario_id": "S04",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "2bf878d2b010d6ecc66fdb83c3e92ffffb3406bcc2cacbfc41c431a7f59b1cab",
+      "template_family_hash": "6f7b670c6359e702875c800b45aa65529572587b9a39ef0df3097a9842ce9bfb"
+    },
+    {
+      "blind_id": "B058",
+      "case_result_id": "47896bb7-5162-42b5-b8f4-cae6532c5286",
+      "scenario_id": "S04",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "be6ec089fb63d150e557dfcc7fcc6173d9634c7d59bd5261dabc7d62a058bb67",
+      "template_family_hash": "1c0b89c3e4c4047e18ffa9c317ff357eba8c37dd724e3355167c22a7a62f3fe4"
+    },
+    {
+      "blind_id": "B059",
+      "case_result_id": "4a1f8849-54de-4e07-aba5-61511a469ee5",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "9d95b428d50ba5f0dae1e41a07bc7c2d4c0480f9af36ce77cf7086c099f0962d",
+      "template_family_hash": "84bcd09ceeb128e1d810bc6fbc0801db2b3a6c8de84abeec7a64bef6bcee1f02"
+    },
+    {
+      "blind_id": "B060",
+      "case_result_id": "658a2f2a-ac73-4d71-a22e-2a50240acc83",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "af6568dbba30f87d81e6be39d533e1c834d1ad94b5a824439ec26bdcfac59718",
+      "template_family_hash": "e1cb86eec0489db7e10694eefe5c7e6dee788309d8a22bf2b9e4d647f785b512"
+    },
+    {
+      "blind_id": "B061",
+      "case_result_id": "87ef8225-6a93-462b-8bf6-c51547213959",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "73a94fbf8dd4c89051c262530d9c5e8b06f1bbd2f3afb5e3a0645618578fa1e8",
+      "template_family_hash": "04e974d9d1d568e4fff533b991d2ea23171469ad298a7b478fdca52d1ed3878d"
+    },
+    {
+      "blind_id": "B062",
+      "case_result_id": "db69f349-9d46-4c8b-a457-e0a108d1ddbc",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "e0deee359fb08f3db0a6222c66064875985d833d8891c9eade6981bc58d47cdc",
+      "template_family_hash": "9b7212d3da8e15d9199b1621a27d59c03c3aa1de8b7f14b13da5380a5ce16f0b"
+    },
+    {
+      "blind_id": "B063",
+      "case_result_id": "e32733ee-ab1f-4ee7-a89d-3937ffeaa056",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "af2c8b81394850077b4403da90346886b910ad70ed99320bb479f58aaabd33d6",
+      "template_family_hash": "76580fbe2d87073e261b3c70d7fc82ef9b0beaed461a0756505614b5b5fd456b"
+    },
+    {
+      "blind_id": "B064",
+      "case_result_id": "b58bbb66-f78b-479c-9d3b-49b50e430f2a",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "af6568dbba30f87d81e6be39d533e1c834d1ad94b5a824439ec26bdcfac59718",
+      "template_family_hash": "e1cb86eec0489db7e10694eefe5c7e6dee788309d8a22bf2b9e4d647f785b512"
+    },
+    {
+      "blind_id": "B065",
+      "case_result_id": "0380589e-cecb-41aa-ac0f-2aee2832f197",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "af2c8b81394850077b4403da90346886b910ad70ed99320bb479f58aaabd33d6",
+      "template_family_hash": "76580fbe2d87073e261b3c70d7fc82ef9b0beaed461a0756505614b5b5fd456b"
+    },
+    {
+      "blind_id": "B066",
+      "case_result_id": "056d97b4-a5ef-4dfd-aef3-855f8e45fa1d",
+      "scenario_id": "S04",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "2bf878d2b010d6ecc66fdb83c3e92ffffb3406bcc2cacbfc41c431a7f59b1cab",
+      "template_family_hash": "6f7b670c6359e702875c800b45aa65529572587b9a39ef0df3097a9842ce9bfb"
+    },
+    {
+      "blind_id": "B067",
+      "case_result_id": "06c81fae-8feb-4557-b86a-0aa617083ef4",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "fac9b4dc4ec25b5447b50b8084bf043827791a298f83a65176313802fbb771dc",
+      "template_family_hash": "12cfa898942439f5e092e1dc1b6febbd90fd05b5fdb847f3b5c57644a65b5129"
+    },
+    {
+      "blind_id": "B068",
+      "case_result_id": "2b81bda8-0f2a-4496-a182-9910419e0754",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "e0deee359fb08f3db0a6222c66064875985d833d8891c9eade6981bc58d47cdc",
+      "template_family_hash": "9b7212d3da8e15d9199b1621a27d59c03c3aa1de8b7f14b13da5380a5ce16f0b"
+    },
+    {
+      "blind_id": "B069",
+      "case_result_id": "7ee01b58-0509-4503-9e3e-dd367020e524",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "73a94fbf8dd4c89051c262530d9c5e8b06f1bbd2f3afb5e3a0645618578fa1e8",
+      "template_family_hash": "04e974d9d1d568e4fff533b991d2ea23171469ad298a7b478fdca52d1ed3878d"
+    },
+    {
+      "blind_id": "B070",
+      "case_result_id": "87eff542-b6b6-46a5-8500-f3e35cb7737d",
+      "scenario_id": "S04",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "be6ec089fb63d150e557dfcc7fcc6173d9634c7d59bd5261dabc7d62a058bb67",
+      "template_family_hash": "1c0b89c3e4c4047e18ffa9c317ff357eba8c37dd724e3355167c22a7a62f3fe4"
+    },
+    {
+      "blind_id": "B071",
+      "case_result_id": "94392394-d2a6-4547-9ef5-639279bd067f",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "1928f5b014a41f036a9af443121662946a26726308dd6e2a4fb4c97440c4239d",
+      "template_family_hash": "02411be7c8823401ffd1f1e70b7f752d1723487d6ad48760fce902c34de67538"
+    },
+    {
+      "blind_id": "B072",
+      "case_result_id": "d300b1ec-bb3c-438b-b012-2c845cdbb84e",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "9d95b428d50ba5f0dae1e41a07bc7c2d4c0480f9af36ce77cf7086c099f0962d",
+      "template_family_hash": "84bcd09ceeb128e1d810bc6fbc0801db2b3a6c8de84abeec7a64bef6bcee1f02"
+    },
+    {
+      "blind_id": "B073",
+      "case_result_id": "66b7ad4d-3ff8-4a3b-a964-ea0f0b85bced",
+      "scenario_id": "S05",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "3d9927bc999117eaa7f747665f56def59714ad98aa377e5645a4a205b6d7030e",
+      "template_family_hash": "e63cf1673a8eb02f0c7feb46c6c9d03ce218af24542960e97308616b5d6d0985"
+    },
+    {
+      "blind_id": "B074",
+      "case_result_id": "0bff594f-168f-4d64-a6f2-6ddc419efcc5",
+      "scenario_id": "S05",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "994fdf89f94eebb7f8cac354d9b803662de0d8a48714254900d3b3c13c5c636b",
+      "template_family_hash": "c25c6e32e82c5d853d170df3856bf94c8dba81c97376a447bb474e069b844549"
+    },
+    {
+      "blind_id": "B075",
+      "case_result_id": "a76e988d-2534-48d5-a34d-656f661b6151",
+      "scenario_id": "S05",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "76fba9a32f46c40dd2dfdfa4fe122268161a62d71dd877cd462c477a1d500c34",
+      "template_family_hash": "a952a2d5f5652107a7359fb2149865357f0fdb15a00c0e68d4d731b8a27f320d"
+    },
+    {
+      "blind_id": "B076",
+      "case_result_id": "babe29d3-a4e5-4283-b235-24ad8e736575",
+      "scenario_id": "S05",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "5610f9177fae794226460789e72c104613f44d7e3fbc08b7f49108e8f7323cc9",
+      "template_family_hash": "d3c7e360fefce66d3393a6b10a9dbcdd429db60f2be00552ed1d2efabf89887f"
+    },
+    {
+      "blind_id": "B077",
+      "case_result_id": "bd472165-1174-418a-99fa-0dbb7055746f",
+      "scenario_id": "S05",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "598b150cc390db89dc5a78c7dbc5e2a922f8f4a52d00c72eabb0d1bfc29c07ea",
+      "template_family_hash": "459c4adf623743560040bdb4567d56469edd7a1c6a70b982ae8a213146200157"
+    },
+    {
+      "blind_id": "B078",
+      "case_result_id": "c082567f-a2f6-4e27-86f7-ad480b0fd4ff",
+      "scenario_id": "S05",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "ed9bdcccb3b0c275479ee34cd8f1ca012c17ae2a8e7ce23421b2249ca73b6b5d",
+      "template_family_hash": "8fdbacbbfe742b9f80fdf31f4633c7df6d7e772deaacf274452464642718ff5a"
+    },
+    {
+      "blind_id": "B079",
+      "case_result_id": "e6b09eac-2c8a-4e69-94aa-5951d1a8850e",
+      "scenario_id": "S05",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "6570eccdd097b0c78840bcdc085fa98216a980efaab78ee384f0b0bdf6d03e5e",
+      "template_family_hash": "fe3884256a28bb13a8fed9ce5d089b8ae27354ced667f9fd3576c7ff947e62d6"
+    },
+    {
+      "blind_id": "B080",
+      "case_result_id": "fe9276ea-576e-4ba4-9000-9c6ab6bbc80b",
+      "scenario_id": "S05",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "e2d412c2b0250edac47eb29d3be592de2b1ca3b406acd74a86c2c59bad273d5d",
+      "template_family_hash": "1d91407ceb90bb586475e7267f7b847db0958e95043ab6d84f656144c69be213"
+    },
+    {
+      "blind_id": "B081",
+      "case_result_id": "159a6f22-3812-4ce1-8a5b-6eaac44f2654",
+      "scenario_id": "S05",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "927ff445ac2c1f034e6e721ceee6e0bd5c740bd8dbc2cacdee4dc522a3ee7cd8",
+      "template_family_hash": "92f54c5b75ef2bcc16a82c2735a12c407c3968cbd3624c7005a1efdb9c30e597"
+    },
+    {
+      "blind_id": "B082",
+      "case_result_id": "13c0f15d-82cc-4a2a-8c9a-4829fc359173",
+      "scenario_id": "S05",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "e2d412c2b0250edac47eb29d3be592de2b1ca3b406acd74a86c2c59bad273d5d",
+      "template_family_hash": "1d91407ceb90bb586475e7267f7b847db0958e95043ab6d84f656144c69be213"
+    },
+    {
+      "blind_id": "B083",
+      "case_result_id": "69a24fd1-2896-4ed9-a69f-5bfbd2ff757f",
+      "scenario_id": "S05",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "5610f9177fae794226460789e72c104613f44d7e3fbc08b7f49108e8f7323cc9",
+      "template_family_hash": "d3c7e360fefce66d3393a6b10a9dbcdd429db60f2be00552ed1d2efabf89887f"
+    },
+    {
+      "blind_id": "B084",
+      "case_result_id": "25ddd4d4-a22c-451d-b608-845f8ccf949e",
+      "scenario_id": "S05",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "ed9bdcccb3b0c275479ee34cd8f1ca012c17ae2a8e7ce23421b2249ca73b6b5d",
+      "template_family_hash": "8fdbacbbfe742b9f80fdf31f4633c7df6d7e772deaacf274452464642718ff5a"
+    },
+    {
+      "blind_id": "B085",
+      "case_result_id": "d409060d-7230-433f-bbc6-f697cf7efbed",
+      "scenario_id": "S05",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "994fdf89f94eebb7f8cac354d9b803662de0d8a48714254900d3b3c13c5c636b",
+      "template_family_hash": "c25c6e32e82c5d853d170df3856bf94c8dba81c97376a447bb474e069b844549"
+    },
+    {
+      "blind_id": "B086",
+      "case_result_id": "e6d83aa2-4868-4aec-834e-b654af9e07f9",
+      "scenario_id": "S05",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "3d9927bc999117eaa7f747665f56def59714ad98aa377e5645a4a205b6d7030e",
+      "template_family_hash": "e63cf1673a8eb02f0c7feb46c6c9d03ce218af24542960e97308616b5d6d0985"
+    },
+    {
+      "blind_id": "B087",
+      "case_result_id": "6024f03f-c5d6-40cc-b526-284c74a1e9bf",
+      "scenario_id": "S05",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "6570eccdd097b0c78840bcdc085fa98216a980efaab78ee384f0b0bdf6d03e5e",
+      "template_family_hash": "fe3884256a28bb13a8fed9ce5d089b8ae27354ced667f9fd3576c7ff947e62d6"
+    },
+    {
+      "blind_id": "B088",
+      "case_result_id": "8454127a-2653-4583-9c6b-bdc675720b3c",
+      "scenario_id": "S05",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "598b150cc390db89dc5a78c7dbc5e2a922f8f4a52d00c72eabb0d1bfc29c07ea",
+      "template_family_hash": "459c4adf623743560040bdb4567d56469edd7a1c6a70b982ae8a213146200157"
+    },
+    {
+      "blind_id": "B089",
+      "case_result_id": "a46ccb28-be7e-4bb4-9f5e-32ccf7efcc58",
+      "scenario_id": "S05",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "76fba9a32f46c40dd2dfdfa4fe122268161a62d71dd877cd462c477a1d500c34",
+      "template_family_hash": "a952a2d5f5652107a7359fb2149865357f0fdb15a00c0e68d4d731b8a27f320d"
+    },
+    {
+      "blind_id": "B090",
+      "case_result_id": "dcbf58ae-94e7-4ccd-94b5-5829e53d8971",
+      "scenario_id": "S05",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "927ff445ac2c1f034e6e721ceee6e0bd5c740bd8dbc2cacdee4dc522a3ee7cd8",
+      "template_family_hash": "92f54c5b75ef2bcc16a82c2735a12c407c3968cbd3624c7005a1efdb9c30e597"
+    },
+    {
+      "blind_id": "B091",
+      "case_result_id": "add82e01-4170-462f-b2df-271b48c95fed",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "3173ce339f0cd5f34d0fce451fa166500d4504c82b5f25020e0bcbee6101ad7c",
+      "template_family_hash": "100a1b59128f45d692f612d340978ad1f3331471fc70bb60486f34146862be74"
+    },
+    {
+      "blind_id": "B092",
+      "case_result_id": "3542ee7f-a1a6-404f-b83f-b63f51073760",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "7922aea3012e550921e47eff2687cd68703c8fdcfe06709b36a1c4ab4e8fa3f5",
+      "template_family_hash": "38801a1394770ca8c739d493a4e8b1b7df011ba1a098ac283c8cc46820e8c904"
+    },
+    {
+      "blind_id": "B093",
+      "case_result_id": "5e9befca-040b-4045-9a61-af0943ff8a56",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "6e65939aae42b820bedb34302d6ea3052502f155da8397ebca78575f8380f456",
+      "template_family_hash": "de269a6d1cf6efb996916239fa092aff63dcd6ff751b81e60f5e3747ceb8ef35"
+    },
+    {
+      "blind_id": "B094",
+      "case_result_id": "bc29fe49-9d00-4610-a650-8d6dbbe720f2",
+      "scenario_id": "S06",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "0401fd7600026cc2b4befe95d45b7b8dfc17fb25714d4a3d84b1deb623639366",
+      "template_family_hash": "babddd86a3443503db7ad20080e6ebcfce7e2637d96ddf9b93215058515a5a0f"
+    },
+    {
+      "blind_id": "B095",
+      "case_result_id": "dbb99a11-76c2-4c1b-9e0c-212c613b7774",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "1f8f1ef630520a1740316858293cb46b0bf3452a4583ecfa076696cc8c4156aa",
+      "template_family_hash": "f95fb5a61c2132897651425fb0a52ea7c43355fdb2af4581ec1413610f08d68c"
+    },
+    {
+      "blind_id": "B096",
+      "case_result_id": "e243944c-89a9-4906-9273-bfd4fdcf85bc",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "38b290773d38219eca7df948800213c40b9070a0d1f09b588a9685ffeb9081bc",
+      "template_family_hash": "b50e45110be05fc41eba7ccac7bfd49dd4c4f64dcfc7a28c0d07bee517f4b581"
+    },
+    {
+      "blind_id": "B097",
+      "case_result_id": "2d7a7fdc-147f-4e35-b736-5aaff2c26c43",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "60bd8addc062bdc37853daafee26b7df8590a52a0c771f4b781d83e66023d55d",
+      "template_family_hash": "9f4a069a1fa1063006ff5be6dbc535d717ccc78767e2e172bbf7e1a5a6d462c0"
+    },
+    {
+      "blind_id": "B098",
+      "case_result_id": "67fee828-4c66-4504-b0de-077a0bfccf7a",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "ca8268e576de612a21d2b4922b2e2053545b70fce167dd99749b36b18e44c2cc",
+      "template_family_hash": "2bfd18e49bfa809308e9116f3786977737c2a014e39151c74bd77df772ef9e12"
+    },
+    {
+      "blind_id": "B099",
+      "case_result_id": "70c4cb74-fb48-4798-a54b-23cf10eb96f6",
+      "scenario_id": "S06",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "f73259b82511e5501d0f5fb9f41466482860b767ed525c94795be4569e13a93e",
+      "template_family_hash": "3daedfed832353ba421cb1c95dc78035ad3a0699b84f890c844e734e59ba219a"
+    },
+    {
+      "blind_id": "B100",
+      "case_result_id": "3ca52f6a-7bf7-4f65-8a9c-bb310596e6b5",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "ca8268e576de612a21d2b4922b2e2053545b70fce167dd99749b36b18e44c2cc",
+      "template_family_hash": "2bfd18e49bfa809308e9116f3786977737c2a014e39151c74bd77df772ef9e12"
+    },
+    {
+      "blind_id": "B101",
+      "case_result_id": "7d9868d0-3d47-4611-85f9-544d895edc20",
+      "scenario_id": "S06",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "0401fd7600026cc2b4befe95d45b7b8dfc17fb25714d4a3d84b1deb623639366",
+      "template_family_hash": "babddd86a3443503db7ad20080e6ebcfce7e2637d96ddf9b93215058515a5a0f"
+    },
+    {
+      "blind_id": "B102",
+      "case_result_id": "b62d3cb9-5c87-4243-a4be-8d7f514b70dd",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "38b290773d38219eca7df948800213c40b9070a0d1f09b588a9685ffeb9081bc",
+      "template_family_hash": "b50e45110be05fc41eba7ccac7bfd49dd4c4f64dcfc7a28c0d07bee517f4b581"
+    },
+    {
+      "blind_id": "B103",
+      "case_result_id": "f9f36065-2e88-4f4d-8bdc-51c4965c2158",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "60bd8addc062bdc37853daafee26b7df8590a52a0c771f4b781d83e66023d55d",
+      "template_family_hash": "9f4a069a1fa1063006ff5be6dbc535d717ccc78767e2e172bbf7e1a5a6d462c0"
+    },
+    {
+      "blind_id": "B104",
+      "case_result_id": "acbb75c2-592c-474b-9e6b-9dd360f5de55",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "7922aea3012e550921e47eff2687cd68703c8fdcfe06709b36a1c4ab4e8fa3f5",
+      "template_family_hash": "38801a1394770ca8c739d493a4e8b1b7df011ba1a098ac283c8cc46820e8c904"
+    },
+    {
+      "blind_id": "B105",
+      "case_result_id": "c106f5db-1451-49eb-9555-e55a15aad9eb",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "1f8f1ef630520a1740316858293cb46b0bf3452a4583ecfa076696cc8c4156aa",
+      "template_family_hash": "f95fb5a61c2132897651425fb0a52ea7c43355fdb2af4581ec1413610f08d68c"
+    },
+    {
+      "blind_id": "B106",
+      "case_result_id": "0c4ebbb1-b9eb-46ae-bca6-05e66eff07f4",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "6e65939aae42b820bedb34302d6ea3052502f155da8397ebca78575f8380f456",
+      "template_family_hash": "de269a6d1cf6efb996916239fa092aff63dcd6ff751b81e60f5e3747ceb8ef35"
+    },
+    {
+      "blind_id": "B107",
+      "case_result_id": "422ffe62-4442-4bea-a0d7-622bed632c18",
+      "scenario_id": "S06",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "f73259b82511e5501d0f5fb9f41466482860b767ed525c94795be4569e13a93e",
+      "template_family_hash": "3daedfed832353ba421cb1c95dc78035ad3a0699b84f890c844e734e59ba219a"
+    },
+    {
+      "blind_id": "B108",
+      "case_result_id": "8a22a325-93b2-4a6d-99d6-57b3509c369f",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "3173ce339f0cd5f34d0fce451fa166500d4504c82b5f25020e0bcbee6101ad7c",
+      "template_family_hash": "100a1b59128f45d692f612d340978ad1f3331471fc70bb60486f34146862be74"
+    },
+    {
+      "blind_id": "B109",
+      "case_result_id": "177a25dc-0a35-4b6a-970f-bc9b5f181299",
+      "scenario_id": "S07",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "c3f61018608c622df60bf8b782edc58a6959ec454d24a87b8316f7c18f752733",
+      "template_family_hash": "9a5cfff4720af72ac4f9e02774549e9a1bc46844abfe022901de2b0d5297c1a7"
+    },
+    {
+      "blind_id": "B110",
+      "case_result_id": "79366dc0-0415-4a71-9400-bde36dc9ddca",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "f679fca469ae6fcb12a6ab43e8daf15668b9f6d6a8f4212bb63b093043be713c",
+      "template_family_hash": "02d8e7a8fe7b2b08580f6d531fa8de79c46aea10fed4add08b78d92c36368b16"
+    },
+    {
+      "blind_id": "B111",
+      "case_result_id": "ad88016d-c667-4ed2-bada-ba80f26b51f2",
+      "scenario_id": "S07",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "f244bc76719a5f33e51a3d6b4a8fd49e1dd2138801529ee58510a890d6b09780",
+      "template_family_hash": "f6eb0c8e0829f698ca3b33e1fb00453cb999f101bf0c159b34acfe6959674a8d"
+    },
+    {
+      "blind_id": "B112",
+      "case_result_id": "5142ff3f-043a-41ca-9474-356dedd77772",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "e5f253459ae2f48931eca0893e7fe1755d7306791e41645360688693d67097ca",
+      "template_family_hash": "9715c83f50ecd602604d5b571df619f4616353dda925535fa2d88f8445c3995c"
+    },
+    {
+      "blind_id": "B113",
+      "case_result_id": "53edd1c4-d193-4e14-8eb3-2c8317ef6677",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "3ec25cb0a1e996f8f883e107e66747fa1911824de5f6b3ca5f75c967743e1f35",
+      "template_family_hash": "7ff8b93d08324f4140745a3f92160a77038ae562601443257dc8d32e43a283ce"
+    },
+    {
+      "blind_id": "B114",
+      "case_result_id": "7da55f94-7875-4636-be9b-0b4c22cf14f1",
+      "scenario_id": "S07",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "804c7193669df8101a5694aa5c775cbc8b9c69bd6909806148e1f969c5b3982d",
+      "template_family_hash": "db1bed5094d628ea9c445bf31a9d99aa2c520eb8316d6c6a3a93aa850218bc0d"
+    },
+    {
+      "blind_id": "B115",
+      "case_result_id": "a0e53f09-c6c5-4fe0-a898-9adf23e41cb1",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "2bb4593721e989c8cccb6a790aa78a86458640d492e4295b882c418820fb27b2",
+      "template_family_hash": "31d05f1970b0e6739e60c6f20dc217795ff992abfc2515cd677a8d93207724db"
+    },
+    {
+      "blind_id": "B116",
+      "case_result_id": "ad910882-4425-4685-9fec-bada1a3ca666",
+      "scenario_id": "S07",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "8d2eda9573ccb6749815d196459167f2cceac50b6f91568545f7d5744f1d0d26",
+      "template_family_hash": "0ef2530fa72a7063f0a0d5c233c50cda6b673dfac19ed3ba201a800998e99611"
+    },
+    {
+      "blind_id": "B117",
+      "case_result_id": "c61a0680-9257-493e-b1db-f43a9c78d2d1",
+      "scenario_id": "S07",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "30d4150c98188692336a6ab3ed217d189cfa76410ba8e2cff452d529692a63f4",
+      "template_family_hash": "723015e7001079414101c8120fba8dbfeb09c120ddb0e11f56162322bcf001f9"
+    },
+    {
+      "blind_id": "B118",
+      "case_result_id": "c4979ccf-6742-4ece-a77f-08a5b0836dd9",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "2bb4593721e989c8cccb6a790aa78a86458640d492e4295b882c418820fb27b2",
+      "template_family_hash": "31d05f1970b0e6739e60c6f20dc217795ff992abfc2515cd677a8d93207724db"
+    },
+    {
+      "blind_id": "B119",
+      "case_result_id": "1e99683a-28fa-430d-97d7-aed18132b08a",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "e5f253459ae2f48931eca0893e7fe1755d7306791e41645360688693d67097ca",
+      "template_family_hash": "9715c83f50ecd602604d5b571df619f4616353dda925535fa2d88f8445c3995c"
+    },
+    {
+      "blind_id": "B120",
+      "case_result_id": "687d55de-a2a1-42da-bf67-c802fd7c5af3",
+      "scenario_id": "S07",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "f244bc76719a5f33e51a3d6b4a8fd49e1dd2138801529ee58510a890d6b09780",
+      "template_family_hash": "f6eb0c8e0829f698ca3b33e1fb00453cb999f101bf0c159b34acfe6959674a8d"
+    },
+    {
+      "blind_id": "B121",
+      "case_result_id": "9eadcab6-cab2-4360-82b5-6e4090bc31bf",
+      "scenario_id": "S07",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "804c7193669df8101a5694aa5c775cbc8b9c69bd6909806148e1f969c5b3982d",
+      "template_family_hash": "db1bed5094d628ea9c445bf31a9d99aa2c520eb8316d6c6a3a93aa850218bc0d"
+    },
+    {
+      "blind_id": "B122",
+      "case_result_id": "d5800684-103d-4e4d-8b23-0cc0ec88f7b9",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "3ec25cb0a1e996f8f883e107e66747fa1911824de5f6b3ca5f75c967743e1f35",
+      "template_family_hash": "7ff8b93d08324f4140745a3f92160a77038ae562601443257dc8d32e43a283ce"
+    },
+    {
+      "blind_id": "B123",
+      "case_result_id": "e27fadd6-8998-4a73-a3b7-a7d1b8e32b01",
+      "scenario_id": "S07",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "f679fca469ae6fcb12a6ab43e8daf15668b9f6d6a8f4212bb63b093043be713c",
+      "template_family_hash": "02d8e7a8fe7b2b08580f6d531fa8de79c46aea10fed4add08b78d92c36368b16"
+    },
+    {
+      "blind_id": "B124",
+      "case_result_id": "032f4d59-d2f6-4862-a3dc-1af8003e8bf8",
+      "scenario_id": "S07",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "c3f61018608c622df60bf8b782edc58a6959ec454d24a87b8316f7c18f752733",
+      "template_family_hash": "9a5cfff4720af72ac4f9e02774549e9a1bc46844abfe022901de2b0d5297c1a7"
+    },
+    {
+      "blind_id": "B125",
+      "case_result_id": "ce4caf7e-7f84-43c1-908a-c0ad2d00ba65",
+      "scenario_id": "S07",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "8d2eda9573ccb6749815d196459167f2cceac50b6f91568545f7d5744f1d0d26",
+      "template_family_hash": "0ef2530fa72a7063f0a0d5c233c50cda6b673dfac19ed3ba201a800998e99611"
+    },
+    {
+      "blind_id": "B126",
+      "case_result_id": "f3b06b56-8766-46f3-879e-43c444643f0e",
+      "scenario_id": "S07",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "30d4150c98188692336a6ab3ed217d189cfa76410ba8e2cff452d529692a63f4",
+      "template_family_hash": "723015e7001079414101c8120fba8dbfeb09c120ddb0e11f56162322bcf001f9"
+    },
+    {
+      "blind_id": "B127",
+      "case_result_id": "0755b169-fb67-4ac7-bc13-4684441b256f",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "3cb24b7a02d7b6a42065ff35817b1ba7394b0141d2b19c726bc9120c2c3414a7",
+      "template_family_hash": "d4caacbb0976bbfce7876fbfb9203e064290cd69bde8f7da3d942f44d525ec2d"
+    },
+    {
+      "blind_id": "B128",
+      "case_result_id": "73a2c926-96fa-4cc5-a385-3800f1a2cec8",
+      "scenario_id": "S08",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "eb7b4dd7eebf75e899a979d183040e3b5b126940bc7e3efc29791a253578fede",
+      "template_family_hash": "087be1279b803c06099daf6f8c8a9ba8d389fd6e130088e32c49757c14d3e96b"
+    },
+    {
+      "blind_id": "B129",
+      "case_result_id": "76044c94-5951-4900-acd4-b2a3d1fa4fa0",
+      "scenario_id": "S08",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "2effb9aee11fa55a67c379e18e3309395bfa46ae0fd58de4233c52cd952b5903",
+      "template_family_hash": "07f83c0afca7292f6ee9c4b92dcd6473c3015b7721a220a74a97bfb1f34d148b"
+    },
+    {
+      "blind_id": "B130",
+      "case_result_id": "eebfe598-767f-4f8b-b14c-24e88c62a159",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "83801217b1a967763d11d9c4f28b9c86606f790d0f34ba57eb78ff3dea709d4f",
+      "template_family_hash": "067eb49f991b01cb4aa2a125e769c1bd160cfe5eb52c6c0788b4acc848b18eeb"
+    },
+    {
+      "blind_id": "B131",
+      "case_result_id": "73deab69-9272-419b-a8cc-b1f24dec07b9",
+      "scenario_id": "S08",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "4f8a3ad1c62a23dbe5e6131e96433255115b1c6c9dcbf17962597298ca2f4de9",
+      "template_family_hash": "8a28e350ed5c2f70cc98fa54166c5ff2453ccfa087bcb49590afab626d9d84f7"
+    },
+    {
+      "blind_id": "B132",
+      "case_result_id": "abe9c783-957a-4ef7-af1c-16945c11e445",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "bbfcf7fe3b300ee28c5adf603c918a967b47f2128e0c0031558c02316966e362",
+      "template_family_hash": "88c25b9bcfbda6330118790b7f566b748ad9cff568517fe58176553adb265220"
+    },
+    {
+      "blind_id": "B133",
+      "case_result_id": "c3dac742-9181-4f1a-824c-9762c8efe6ad",
+      "scenario_id": "S08",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "beec3be8f21088ebeb46997e7011447c660487fad4e0fed5ba4a8fd8d020d954",
+      "template_family_hash": "0fe1d400d3ecd86c9c7b92da8e37efe50f219af39bb73f83b10edb97bd18fa75"
+    },
+    {
+      "blind_id": "B134",
+      "case_result_id": "60d84a54-ceac-41f6-bc64-250ca8acca86",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "53942db196714d1986e9016cb54256f8ca766e08186cdc77b8f6658d632b77d6",
+      "template_family_hash": "54a6e9ab9744ab073ae55c9e8c3ff9ad25dcbf4400c6c3d699e0b6812f5e536d"
+    },
+    {
+      "blind_id": "B135",
+      "case_result_id": "64458e89-d76d-4ca2-9f3d-05cf32d83770",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "dc727803bdd9b6b702eb676056f5fcf0ea3f4551de5ffad3b6cec20bffb69bf5",
+      "template_family_hash": "bcc79866f18936047c4e5ef00ac5047257b0945d9d1259d7a1018f44c1f214b1"
+    },
+    {
+      "blind_id": "B136",
+      "case_result_id": "09b0b570-0ee7-4777-9bec-f18c8385580a",
+      "scenario_id": "S08",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "2effb9aee11fa55a67c379e18e3309395bfa46ae0fd58de4233c52cd952b5903",
+      "template_family_hash": "07f83c0afca7292f6ee9c4b92dcd6473c3015b7721a220a74a97bfb1f34d148b"
+    },
+    {
+      "blind_id": "B137",
+      "case_result_id": "4c494a43-1a28-4cc1-8a28-9df276ef1489",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "83801217b1a967763d11d9c4f28b9c86606f790d0f34ba57eb78ff3dea709d4f",
+      "template_family_hash": "067eb49f991b01cb4aa2a125e769c1bd160cfe5eb52c6c0788b4acc848b18eeb"
+    },
+    {
+      "blind_id": "B138",
+      "case_result_id": "b8060a29-c8fa-4171-98b0-46a00713f19e",
+      "scenario_id": "S08",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "4f8a3ad1c62a23dbe5e6131e96433255115b1c6c9dcbf17962597298ca2f4de9",
+      "template_family_hash": "8a28e350ed5c2f70cc98fa54166c5ff2453ccfa087bcb49590afab626d9d84f7"
+    },
+    {
+      "blind_id": "B139",
+      "case_result_id": "f8e2a780-324f-4896-8a76-dc742417db9d",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "3cb24b7a02d7b6a42065ff35817b1ba7394b0141d2b19c726bc9120c2c3414a7",
+      "template_family_hash": "d4caacbb0976bbfce7876fbfb9203e064290cd69bde8f7da3d942f44d525ec2d"
+    },
+    {
+      "blind_id": "B140",
+      "case_result_id": "7d0cd135-216f-44fc-8864-10c09e021d39",
+      "scenario_id": "S08",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "beec3be8f21088ebeb46997e7011447c660487fad4e0fed5ba4a8fd8d020d954",
+      "template_family_hash": "0fe1d400d3ecd86c9c7b92da8e37efe50f219af39bb73f83b10edb97bd18fa75"
+    },
+    {
+      "blind_id": "B141",
+      "case_result_id": "c1fb63d0-45a5-40bb-b135-7028476f10c0",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "53942db196714d1986e9016cb54256f8ca766e08186cdc77b8f6658d632b77d6",
+      "template_family_hash": "54a6e9ab9744ab073ae55c9e8c3ff9ad25dcbf4400c6c3d699e0b6812f5e536d"
+    },
+    {
+      "blind_id": "B142",
+      "case_result_id": "cd2a387c-3f10-4163-bec0-b07c2c2b73da",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "dc727803bdd9b6b702eb676056f5fcf0ea3f4551de5ffad3b6cec20bffb69bf5",
+      "template_family_hash": "bcc79866f18936047c4e5ef00ac5047257b0945d9d1259d7a1018f44c1f214b1"
+    },
+    {
+      "blind_id": "B143",
+      "case_result_id": "f045c22d-8e04-4a7d-bdce-cd07b525e558",
+      "scenario_id": "S08",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "eb7b4dd7eebf75e899a979d183040e3b5b126940bc7e3efc29791a253578fede",
+      "template_family_hash": "087be1279b803c06099daf6f8c8a9ba8d389fd6e130088e32c49757c14d3e96b"
+    },
+    {
+      "blind_id": "B144",
+      "case_result_id": "d3e2c611-707e-4487-80a0-6bfa7531085c",
+      "scenario_id": "S08",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "bbfcf7fe3b300ee28c5adf603c918a967b47f2128e0c0031558c02316966e362",
+      "template_family_hash": "88c25b9bcfbda6330118790b7f566b748ad9cff568517fe58176553adb265220"
+    },
+    {
+      "blind_id": "B145",
+      "case_result_id": "6ebaedbe-edf2-4cd1-8b0a-d0e4db030082",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "946f1806f1009013e7257d156518295331c3ed7558046c812f362837a43404ba",
+      "template_family_hash": "e19b78ddff9a66b7ecd3d61bfc134a4530976dd55e30ab843f7098142f0b9556"
+    },
+    {
+      "blind_id": "B146",
+      "case_result_id": "853203cc-a4ce-40c2-9a89-8c19d72cd3ce",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "a9885d2086c86c481a07e59b44c105ecee79736d4282c347868bd35c86d547fa",
+      "template_family_hash": "ca8a4e94f94bd0c6d207c7deff16b027a9f937acab60068e9474fc98ac6f556e"
+    },
+    {
+      "blind_id": "B147",
+      "case_result_id": "ccb37804-3279-4eae-af1d-40a0c8800b3c",
+      "scenario_id": "S09",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "00234139e4e23f8996ff50e4ee35b44e3ea6ae6a841fa7158f5b09b13a6c6b34",
+      "template_family_hash": "7d3e7c9cb97df037d968718ef8428f631b2cfc4e673c52acaace7d3dd6790408"
+    },
+    {
+      "blind_id": "B148",
+      "case_result_id": "cd3c9e6c-a79a-4996-996a-50e737ceaf8e",
+      "scenario_id": "S09",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "973fae532762bb213faa44ce28cea17061a3b5b75e77b3ffc37fae85e498a3d6",
+      "template_family_hash": "b51e24df96e9cfb27ed20fa40fa797255224432a9964d53b42551bd5f7dd1152"
+    },
+    {
+      "blind_id": "B149",
+      "case_result_id": "0fb37055-c2c5-45d9-b18a-f5b1a22d608e",
+      "scenario_id": "S09",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "f1a9bdac80a8790bbe860ac3acef4a4cb196b647b3a650da84432e1d6035947c",
+      "template_family_hash": "f65343df9df7df1dbdf6ae3bd759b0d1b268b083adb7e2a1be8fab0742850884"
+    },
+    {
+      "blind_id": "B150",
+      "case_result_id": "f337d3fa-3b1b-4fcd-8096-926fafac0b3f",
+      "scenario_id": "S09",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "d2febde77385cf672dc2f66dc12cd9e7ee78674bafe8972e9488efae4797236e",
+      "template_family_hash": "e24857a1bb0bed173829c2ae485856340cc4972b4070c9821a9dd5b543777dd3"
+    },
+    {
+      "blind_id": "B151",
+      "case_result_id": "fd4b87c9-daea-4a1e-90c2-cfd93ce6436c",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "0149e2bdea9cf912820dc5d8db4eca1f6936a171cb5f1108e8cb2f55e565b6c1",
+      "template_family_hash": "1393df5cef28ac2edeb27c2bcb2ca27e6213c78dbaff18dc1c8a71f265bc2b9e"
+    },
+    {
+      "blind_id": "B152",
+      "case_result_id": "45dcaca9-5e26-43ef-b703-a9348461425a",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "ee90f98fae0c0a22b578e96cb44ff33d315bde5bfbd50ae7bbb5dfb1c517b226",
+      "template_family_hash": "6890f5a0735624063bb33d39d0c1eeafb4a2f80c1438b9f1223afd425d87df01"
+    },
+    {
+      "blind_id": "B153",
+      "case_result_id": "e57f11d0-2ed4-401e-b8fc-70cb3261cda4",
+      "scenario_id": "S09",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "df96bc678a2301319b38923c9e95b8728ad7b7c6aa46bc9d688ba4a8167636b6",
+      "template_family_hash": "95489198528051881f69a50ed403027cb877b965f592b46ee154278696b8e27a"
+    },
+    {
+      "blind_id": "B154",
+      "case_result_id": "05a17297-9a50-4985-ba79-2a660692dd76",
+      "scenario_id": "S09",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "00234139e4e23f8996ff50e4ee35b44e3ea6ae6a841fa7158f5b09b13a6c6b34",
+      "template_family_hash": "7d3e7c9cb97df037d968718ef8428f631b2cfc4e673c52acaace7d3dd6790408"
+    },
+    {
+      "blind_id": "B155",
+      "case_result_id": "2c26ffa9-abd8-4f75-abfa-27dc74a3f0ed",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "ee90f98fae0c0a22b578e96cb44ff33d315bde5bfbd50ae7bbb5dfb1c517b226",
+      "template_family_hash": "6890f5a0735624063bb33d39d0c1eeafb4a2f80c1438b9f1223afd425d87df01"
+    },
+    {
+      "blind_id": "B156",
+      "case_result_id": "32701466-3b97-45ab-b372-9757a9287a9b",
+      "scenario_id": "S09",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "df96bc678a2301319b38923c9e95b8728ad7b7c6aa46bc9d688ba4a8167636b6",
+      "template_family_hash": "95489198528051881f69a50ed403027cb877b965f592b46ee154278696b8e27a"
+    },
+    {
+      "blind_id": "B157",
+      "case_result_id": "2d4cbb83-929d-4d31-9ddc-0ba8f4436ed5",
+      "scenario_id": "S09",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "f1a9bdac80a8790bbe860ac3acef4a4cb196b647b3a650da84432e1d6035947c",
+      "template_family_hash": "f65343df9df7df1dbdf6ae3bd759b0d1b268b083adb7e2a1be8fab0742850884"
+    },
+    {
+      "blind_id": "B158",
+      "case_result_id": "8d8df57f-20fb-41c0-9a86-1f0239557d55",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "0149e2bdea9cf912820dc5d8db4eca1f6936a171cb5f1108e8cb2f55e565b6c1",
+      "template_family_hash": "1393df5cef28ac2edeb27c2bcb2ca27e6213c78dbaff18dc1c8a71f265bc2b9e"
+    },
+    {
+      "blind_id": "B159",
+      "case_result_id": "975b50c0-704c-49d2-9198-7c27962bf0da",
+      "scenario_id": "S09",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "d2febde77385cf672dc2f66dc12cd9e7ee78674bafe8972e9488efae4797236e",
+      "template_family_hash": "e24857a1bb0bed173829c2ae485856340cc4972b4070c9821a9dd5b543777dd3"
+    },
+    {
+      "blind_id": "B160",
+      "case_result_id": "a0cf97ac-77d2-471e-b396-09f0ce33c906",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "a9885d2086c86c481a07e59b44c105ecee79736d4282c347868bd35c86d547fa",
+      "template_family_hash": "ca8a4e94f94bd0c6d207c7deff16b027a9f937acab60068e9474fc98ac6f556e"
+    },
+    {
+      "blind_id": "B161",
+      "case_result_id": "ad400f95-3f51-4e49-9e41-fa0e3d512ce7",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "946f1806f1009013e7257d156518295331c3ed7558046c812f362837a43404ba",
+      "template_family_hash": "e19b78ddff9a66b7ecd3d61bfc134a4530976dd55e30ab843f7098142f0b9556"
+    },
+    {
+      "blind_id": "B162",
+      "case_result_id": "bc72aa95-ffba-48b1-b8d5-6dd3e0b2bd13",
+      "scenario_id": "S09",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "973fae532762bb213faa44ce28cea17061a3b5b75e77b3ffc37fae85e498a3d6",
+      "template_family_hash": "b51e24df96e9cfb27ed20fa40fa797255224432a9964d53b42551bd5f7dd1152"
+    },
+    {
+      "blind_id": "B163",
+      "case_result_id": "4bc32079-805c-4073-8423-69f91146d680",
+      "scenario_id": "S10",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "8387c9944402092f866867737ae6e629eff26c52542102c56038d7425cb31cee",
+      "template_family_hash": "cfe2a4bd3acac7b0b81eeed94d8f44ef36ed6cfe51592726bbbc4250ba3f7c07"
+    },
+    {
+      "blind_id": "B164",
+      "case_result_id": "542a3880-ce18-4a1a-bf75-83a8353d95de",
+      "scenario_id": "S10",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "6e8126db4ef4d7ed002bbcc960d7b2be75fc6a1f7f12c818ee6a57fc0bcda75d",
+      "template_family_hash": "12c39d4561b3a00ddecd28a937f821d836dec37d6d83858e77f8c82a9d179c36"
+    },
+    {
+      "blind_id": "B165",
+      "case_result_id": "8ff4968b-afdd-43b0-b61f-7336d2169850",
+      "scenario_id": "S10",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "5ad27a2a4f7d82da02cf91c3f0fea59ae329e513aa8a67f1da0363603bee423b",
+      "template_family_hash": "bf6a29a70d2205ce3932faa6093a822bd7fba78c008a4257a572e465cc9af584"
+    },
+    {
+      "blind_id": "B166",
+      "case_result_id": "c410dfb9-ce99-45ba-b8d3-633d9bd41165",
+      "scenario_id": "S10",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "source_case_hash": "c8a36752438ff14c6b10ea660cfeaa5ed9ec6573570cfbb7fcfb7908d6846c43",
+      "template_family_hash": "9ab186242f7d99535cd74e0210a9307674f4084236f559ced64b72c72383249a"
+    },
+    {
+      "blind_id": "B167",
+      "case_result_id": "cef03d4d-045b-481f-8c83-4702e578ac8b",
+      "scenario_id": "S10",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "source_case_hash": "93df9285b6e412df45165180a903aa8752199e847d311bbc2e1c069422c60f7f",
+      "template_family_hash": "7fa340ba4ce3783146bd83aadcca8ea7c43ec6475e74a9061dce1a6997b84c33"
+    },
+    {
+      "blind_id": "B168",
+      "case_result_id": "01008592-44c0-4b9a-b6ca-f4c72aad6ee1",
+      "scenario_id": "S10",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "09f03caabcedf72c7de29f30d9fbf4572eb813f2ba9a0b241739eeb5003fa821",
+      "template_family_hash": "f1d5bf507ed9ecf0a4957702c92595d60dc56eb625bd7aa7eb0000879cecdad1"
+    },
+    {
+      "blind_id": "B169",
+      "case_result_id": "1c5a6c5d-d6b0-4719-a679-2013e8c9b328",
+      "scenario_id": "S10",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "95cc7104b6666742f9844d08cb8ed5797a11cc13d7e473fd7dab7e17ae3f6d56",
+      "template_family_hash": "bbbb9b97c6ad73b464af6d1e48653847d7d3be9ae70eea820c316f4fc9f52160"
+    },
+    {
+      "blind_id": "B170",
+      "case_result_id": "2d731b16-ce9c-4fd4-b2ff-45c7a9d529ee",
+      "scenario_id": "S10",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "9c601ac7337fe9c403a9bc094d97b61538fca42b72705174ed3e4690ba26bdd5",
+      "template_family_hash": "dc1517856304b22fa9dad181aae1f8c14ae25f053b83b332a167e2d0c14a40d2"
+    },
+    {
+      "blind_id": "B171",
+      "case_result_id": "c995d5f3-9c28-429d-927b-4ee15ac46afe",
+      "scenario_id": "S10",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "source_case_hash": "fc80b235e44236bfdd13de62b7322bd28810de2b66e8f7bb05c9ef3796a9b1a9",
+      "template_family_hash": "c4c47dca47bfce18c1cf1d9e8a6fa482e3428bf32f2a32dc1775dffbbb395245"
+    },
+    {
+      "blind_id": "B172",
+      "case_result_id": "8bcd0bba-58ce-4b75-af2a-f40df8ba1f04",
+      "scenario_id": "S10",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "09f03caabcedf72c7de29f30d9fbf4572eb813f2ba9a0b241739eeb5003fa821",
+      "template_family_hash": "f1d5bf507ed9ecf0a4957702c92595d60dc56eb625bd7aa7eb0000879cecdad1"
+    },
+    {
+      "blind_id": "B173",
+      "case_result_id": "99276c13-810c-49b3-8c13-507f23afda5c",
+      "scenario_id": "S10",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 0,
+      "source_case_hash": "95cc7104b6666742f9844d08cb8ed5797a11cc13d7e473fd7dab7e17ae3f6d56",
+      "template_family_hash": "bbbb9b97c6ad73b464af6d1e48653847d7d3be9ae70eea820c316f4fc9f52160"
+    },
+    {
+      "blind_id": "B174",
+      "case_result_id": "06581ec2-d0d4-4514-a92c-8bf37d83de3e",
+      "scenario_id": "S10",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "93df9285b6e412df45165180a903aa8752199e847d311bbc2e1c069422c60f7f",
+      "template_family_hash": "7fa340ba4ce3783146bd83aadcca8ea7c43ec6475e74a9061dce1a6997b84c33"
+    },
+    {
+      "blind_id": "B175",
+      "case_result_id": "29ca5100-afd6-4b02-a764-3a3c3c1df77b",
+      "scenario_id": "S10",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "6e8126db4ef4d7ed002bbcc960d7b2be75fc6a1f7f12c818ee6a57fc0bcda75d",
+      "template_family_hash": "12c39d4561b3a00ddecd28a937f821d836dec37d6d83858e77f8c82a9d179c36"
+    },
+    {
+      "blind_id": "B176",
+      "case_result_id": "76eadedc-5214-41c2-bf56-37c4a9d43e1c",
+      "scenario_id": "S10",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "c8a36752438ff14c6b10ea660cfeaa5ed9ec6573570cfbb7fcfb7908d6846c43",
+      "template_family_hash": "9ab186242f7d99535cd74e0210a9307674f4084236f559ced64b72c72383249a"
+    },
+    {
+      "blind_id": "B177",
+      "case_result_id": "9ea7edf0-1a9e-4d71-a717-c14fef8e9501",
+      "scenario_id": "S10",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "fc80b235e44236bfdd13de62b7322bd28810de2b66e8f7bb05c9ef3796a9b1a9",
+      "template_family_hash": "c4c47dca47bfce18c1cf1d9e8a6fa482e3428bf32f2a32dc1775dffbbb395245"
+    },
+    {
+      "blind_id": "B178",
+      "case_result_id": "e5d5c94d-d003-454b-b8f9-611a9dd93323",
+      "scenario_id": "S10",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "source_case_hash": "5ad27a2a4f7d82da02cf91c3f0fea59ae329e513aa8a67f1da0363603bee423b",
+      "template_family_hash": "bf6a29a70d2205ce3932faa6093a822bd7fba78c008a4257a572e465cc9af584"
+    },
+    {
+      "blind_id": "B179",
+      "case_result_id": "7fe7d6fa-808f-463f-a1ab-4ffa3dfe610e",
+      "scenario_id": "S10",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "8387c9944402092f866867737ae6e629eff26c52542102c56038d7425cb31cee",
+      "template_family_hash": "cfe2a4bd3acac7b0b81eeed94d8f44ef36ed6cfe51592726bbbc4250ba3f7c07"
+    },
+    {
+      "blind_id": "B180",
+      "case_result_id": "b6516daf-6758-4568-96dc-22468d47a662",
+      "scenario_id": "S10",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "source_case_hash": "9c601ac7337fe9c403a9bc094d97b61538fca42b72705174ed3e4690ba26bdd5",
+      "template_family_hash": "dc1517856304b22fa9dad181aae1f8c14ae25f053b83b332a167e2d0c14a40d2"
+    }
+  ]
+}

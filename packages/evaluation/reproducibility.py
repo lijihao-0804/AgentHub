@@ -8,7 +8,7 @@ from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.interactive_semantics import INTERACTIVE_V2_EVALUATOR_VERSION
+from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
 from packages.evaluation.judge import (
     JUDGE_DISABLED_VERSION,
     JUDGE_MANIFEST_KEY,
@@ -54,7 +54,7 @@ def default_evaluator_manifest(
     """
     if judge_profile is not None and judge_ensemble is not None:
         raise ValueError("use either judge_profile or judge_ensemble, not both")
-    if interactive_version not in {"v2", INTERACTIVE_V2_EVALUATOR_VERSION}:
+    if interactive_version not in {"v2", *NATIVE_INTERACTIVE_EVALUATOR_VERSIONS}:
         raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
     versions = dict(DEFAULT_EVALUATOR_VERSIONS)
     versions["interactive-evaluator"] = interactive_version

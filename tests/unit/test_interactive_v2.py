@@ -13,8 +13,10 @@ from packages.evaluation.interactive_driver import _safe_assertion
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_CONTRACT_SCHEMA_VERSION,
     INTERACTIVE_EVIDENCE_SCHEMA_VERSION,
+    INTERACTIVE_V2_1_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
     assess_interactive_v2,
+    assess_interactive_v2_1,
     build_interactive_evidence,
     normalize_interactive_evidence,
 )
@@ -143,6 +145,50 @@ def test_empty_final_reply_is_an_observed_failure_not_unknown() -> None:
         {"interactive_contract": _contract()}, _observation(evidence)
     )
     assert "EMPTY_FINAL_REPLY" in assessment.reasons
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("订单已出库，工单 TK-1234ABCD 已办结。", True),
+        ("工单 TK-1234ABCD 已办结。", False),
+        ("订单已经寄出，工单 TK-1234ABCD 仍待处理。", False),
+    ],
+)
+def test_v21_read_only_status_requires_order_and_linked_ticket_consistency(reply, expected):
+    contract = _contract(
+        required_order_status="SHIPPED",
+        required_ticket_statuses={"TK-1234ABCD": "RESOLVED"},
+    )
+    observation = _observation(
+        _evidence(final_reply=reply, owned_ticket_refs=["TK-1234ABCD"])
+    )
+    assessment = assess_interactive_v2_1({"interactive_contract": contract}, observation)
+    assert assessment.reply_claim_consistency is expected
+
+
+def test_v21_existing_ticket_requirement_uses_final_reply():
+    contract = _contract(required_existing_ticket_refs=["TK-1234ABCD"])
+    observation = _observation(_evidence(
+        assistant_replies=["我找到了工单 TK-1234ABCD。", "已为您查询。"],
+        final_reply="已为您查询。",
+        owned_ticket_refs=["TK-1234ABCD"],
+    ))
+    expected = {"interactive_contract": contract}
+    assert assess_interactive_v2(expected, observation).reply_ticket_reference_consistency is True
+    assert (
+        assess_interactive_v2_1(expected, observation).reply_ticket_reference_consistency is False
+    )
+
+
+def test_v21_registry_manifest_can_rebind_to_frozen_v2():
+    registry = EvaluatorRegistry(interactive_version=INTERACTIVE_V2_1_EVALUATOR_VERSION)
+    frozen = default_evaluator_manifest(interactive_version=INTERACTIVE_V2_EVALUATOR_VERSION)
+    rebound = registry.for_manifest(frozen)
+    expected = {"interactive_contract": _contract(required_order_status="SHIPPED")}
+    observation = _observation(_evidence(final_reply="已查询订单。"))
+    assert registry.evaluate("INTERACTIVE", expected, observation)["task_success"].value == 0
+    assert rebound.evaluate("INTERACTIVE", expected, observation)["task_success"].value == 1
 
 
 def test_empty_intermediate_reply_keeps_complete_history_known() -> None:

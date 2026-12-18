@@ -17,8 +17,11 @@ from packages.evaluation.answer_normalization import (
     normalized_answer_hash,
 )
 from packages.evaluation.interactive_semantics import (
+    INTERACTIVE_V2_1_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
+    NATIVE_INTERACTIVE_EVALUATOR_VERSIONS,
     assess_interactive_v2,
+    assess_interactive_v2_1,
     normalize_interactive_contract,
 )
 from packages.evaluation.judge import (
@@ -119,6 +122,15 @@ class PairedMetric:
 
 
 Evaluator = Callable[[Mapping[str, Any], Mapping[str, Any]], dict[str, MetricValue]]
+SUPPORTED_INTERACTIVE_VERSIONS = frozenset({"v1", *NATIVE_INTERACTIVE_EVALUATOR_VERSIONS})
+
+
+def _native_interactive_evaluator(version: str) -> Evaluator:
+    if version == INTERACTIVE_V2_EVALUATOR_VERSION:
+        return evaluate_interactive_v2
+    if version == INTERACTIVE_V2_1_EVALUATOR_VERSION:
+        return evaluate_interactive_v2_1
+    raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
 
 
 class EvaluatorRegistry:
@@ -130,7 +142,7 @@ class EvaluatorRegistry:
         judge_version: str = JUDGE_DISABLED_VERSION,
         interactive_version: str = "v1",
     ) -> None:
-        if interactive_version not in {"v1", INTERACTIVE_V2_EVALUATOR_VERSION}:
+        if interactive_version not in SUPPORTED_INTERACTIVE_VERSIONS:
             raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
         self._evaluators: dict[str, tuple[str, Evaluator]] = {}
         self._definitions: dict[str, MetricDefinition] = dict(METRIC_DEFINITIONS)
@@ -168,9 +180,10 @@ class EvaluatorRegistry:
         self.register("APPROVAL", "v1", evaluate_approval)
         self.register("MULTI_STEP", "v1", evaluate_multi_step)
         self.register("FAILURE", "v1", evaluate_failure)
-        if interactive_version == INTERACTIVE_V2_EVALUATOR_VERSION:
-            self.register("INTERACTIVE", interactive_version, evaluate_interactive_v2)
-            for name in evaluate_interactive_v2({}, {}):
+        if interactive_version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS:
+            evaluator = _native_interactive_evaluator(interactive_version)
+            self.register("INTERACTIVE", interactive_version, evaluator)
+            for name in evaluator({}, {}):
                 definition = self._definitions[name]
                 self.register_metric_definition(
                     name,
@@ -217,7 +230,8 @@ class EvaluatorRegistry:
         registry._definitions = dict(self._definitions)
         if (
             "INTERACTIVE" in registry._evaluators
-            and registry._evaluators["INTERACTIVE"][1] is evaluate_interactive_v2
+            and registry._evaluators["INTERACTIVE"][0]
+            in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
         ):
             # A manifest is authoritative for a bound registry, including when the
             # shared registry was created with an explicit opt-in default.
@@ -232,14 +246,21 @@ class EvaluatorRegistry:
                 # cases, so leave the evaluator out rather than invalidating history.
                 registry._evaluators.pop(category, None)
                 continue
-            if version not in {"v1", "v2", INTERACTIVE_V2_EVALUATOR_VERSION}:
+            if version not in {"v1", "v2", *NATIVE_INTERACTIVE_EVALUATOR_VERSIONS}:
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
-            if version == INTERACTIVE_V2_EVALUATOR_VERSION and category != "INTERACTIVE":
+            if (
+                version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
+                and category != "INTERACTIVE"
+            ):
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
             if registered_version not in {"v1", version}:
                 raise ValueError("EXPERIMENT_EVALUATOR_VERSION_MISMATCH")
-            if version == INTERACTIVE_V2_EVALUATOR_VERSION:
-                registry.register(category, version, evaluate_interactive_v2)
+            if version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS:
+                registry.register(
+                    category,
+                    version,
+                    _native_interactive_evaluator(version),
+                )
             elif version == "v2" and registered_version == "v1":
 
                 def guarded(expected, observation, category=category, evaluator=evaluator):
@@ -249,8 +270,8 @@ class EvaluatorRegistry:
 
                 registry.register(category, version, guarded)
             definition_evaluator = (
-                evaluate_interactive_v2
-                if version == INTERACTIVE_V2_EVALUATOR_VERSION
+                _native_interactive_evaluator(version)
+                if version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
                 else evaluator
             )
             for name in definition_evaluator({}, {}):
@@ -268,7 +289,8 @@ class EvaluatorRegistry:
             for c in registry._evaluators
             if not (
                 c == "INTERACTIVE"
-                and versions.get(_manifest_key(c)) == INTERACTIVE_V2_EVALUATOR_VERSION
+                and versions.get(_manifest_key(c))
+                in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
             )
         }
         if len(category_versions) != 1:
@@ -637,12 +659,14 @@ def _dimension_metric(name: str, checks: Sequence[bool | None]) -> MetricValue:
     return _binary_metric(name, True)
 
 
-def evaluate_interactive_v2(
-    expected: Mapping[str, Any], observation: Mapping[str, Any]
+def _evaluate_interactive_semantic(
+    expected: Mapping[str, Any],
+    observation: Mapping[str, Any],
+    *,
+    assessor: Callable[[Mapping[str, Any], Mapping[str, Any]], Any],
 ) -> dict[str, MetricValue]:
-    """Opt-in four-dimensional evaluator over normalized persisted evidence."""
     baseline = evaluate_interactive(expected, observation)
-    assessment = assess_interactive_v2(expected, observation)
+    assessment = assessor(expected, observation)
     contract_present = normalize_interactive_contract(expected) is not None
 
     business_checks: list[bool | None] = [
@@ -745,6 +769,28 @@ def evaluate_interactive_v2(
         }
     )
     return metrics
+
+
+def evaluate_interactive_v2(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    """Opt-in four-dimensional evaluator over normalized persisted evidence."""
+    return _evaluate_interactive_semantic(
+        expected,
+        observation,
+        assessor=assess_interactive_v2,
+    )
+
+
+def evaluate_interactive_v2_1(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    """Versioned opt-in evaluator retaining v2 history and adding generic semantics."""
+    return _evaluate_interactive_semantic(
+        expected,
+        observation,
+        assessor=assess_interactive_v2_1,
+    )
 
 
 def evaluate_prefix_regression(
@@ -1420,6 +1466,8 @@ __all__ = [
     "evaluate_case",
     "evaluate_faithfulness",
     "evaluate_interactive_v2",
+    "evaluate_interactive_v2_1",
+    "INTERACTIVE_V2_1_EVALUATOR_VERSION",
     "INTERACTIVE_V2_EVALUATOR_VERSION",
     "metric_direction",
     "percentile",

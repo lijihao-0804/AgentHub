@@ -29,7 +29,7 @@ from packages.evaluation.interactive_protocol import (
     INTERACTIVE_PROTOCOL_KEY,
     require_interactive_protocol,
 )
-from packages.evaluation.interactive_semantics import INTERACTIVE_V2_EVALUATOR_VERSION
+from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
 from packages.evaluation.judge import JUDGE_DISABLED_VERSION, JUDGE_MANIFEST_KEY
 from packages.evaluation.reproducibility import (
     DEFAULT_EVALUATOR_VERSIONS,
@@ -525,7 +525,7 @@ def _manifest_rejection(
                     if key != "interactive-evaluator"
                 )
                 and versions.get("interactive-evaluator")
-                == INTERACTIVE_V2_EVALUATOR_VERSION
+                in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
             )
         )
     ):

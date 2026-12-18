@@ -127,7 +127,7 @@ class ScoringRunService:
 
         from packages.evaluation.evidence.models import EvaluationEvidenceRecord
         from packages.evaluation.interactive_semantics import (
-            INTERACTIVE_V2_EVALUATOR_VERSION,
+            NATIVE_INTERACTIVE_EVALUATOR_VERSIONS,
         )
         from packages.evaluation.models import (
             EvaluationDatasetItem,
@@ -178,9 +178,9 @@ class ScoringRunService:
             if (
                 isinstance(versions, Mapping)
                 and versions.get("interactive-evaluator")
-                == INTERACTIVE_V2_EVALUATOR_VERSION
+                in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
             ):
-                legacy_interactive_version = INTERACTIVE_V2_EVALUATOR_VERSION
+                legacy_interactive_version = str(versions["interactive-evaluator"])
 
         profile_version = None
         profile_identity = None
