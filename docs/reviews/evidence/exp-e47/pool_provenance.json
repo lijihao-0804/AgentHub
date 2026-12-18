@@ -1,0 +1,920 @@
+{
+  "schema": "e47-historical-pool-provenance-v1",
+  "status": "VERIFIED",
+  "baseline_run_id": "a96a8443-8eee-44d4-a60b-342c1d792898",
+  "baseline_build_sha": "14227565a4c7548fb18c68ef690bcd30b58fa102",
+  "baseline_summary_sha256": "d2f700a57c31e33dd30d7d8fbbadeb9cf28973e8695769a38f6eb7e3a2bb8e3a",
+  "baseline_scores_sha256": "ae6e5a46c6da6474d2c6d7aaa2a259dd2fe7b3502b2ec9b7daf4fbc481760d9c",
+  "baseline_private_ledger_sha256": "d87c622f21f4deb5feb46d056cfa13de82011194ed36a0d856ad40dee16cc278",
+  "scope_sha256": "77d38708e2ed1d6b0e34e8d20aa40ed07b5891e7ac74cc69322c5bccdd436172",
+  "source_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+  "bge_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+  "qwen_weights_sha256": "27cd75a405b9c1b46b59abfd88aaa209e6fed2a1972cde9b70e7659537c5e65b",
+  "query_count": 60,
+  "checks_passed": 420,
+  "checks_total": 420,
+  "failure_count": 0,
+  "failures": [],
+  "queries": [
+    {
+      "query_id": "3hop1__102461_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "common_pool_chunk_id_sha256": "8976d6e9fd21a50a3d38b84b6d504e0b97ce5754bbf726400ea9b2d916f07def",
+      "r5_reconstructed_pool_chunk_id_sha256": "1949a0ff01cd0475c76b4bfc5afe28351a225673ebb1ef1fd237d28d1b335fd6",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__103751_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "common_pool_chunk_id_sha256": "189549bcbb443b9a17281c1073ef0fea27d19f018ec29927e84d22b0512d6973",
+      "r5_reconstructed_pool_chunk_id_sha256": "189549bcbb443b9a17281c1073ef0fea27d19f018ec29927e84d22b0512d6973",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__104762_24918_24991",
+      "group_id": "2hop__31995_8583",
+      "common_pool_chunk_id_sha256": "bb3cd325af22a266b9b93eb4775ef533cf6eff6dba033f8397e55bdf37fbad78",
+      "r5_reconstructed_pool_chunk_id_sha256": "57eeb95ebc6fa203af73f0c1aed6b3b2cc0267cd1a8984ea6321411da3608421",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__106239_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "common_pool_chunk_id_sha256": "d947a4c525510fbbbe32d47f6d49a3e936a1e6a973c9e6c595e8d84f75d8179d",
+      "r5_reconstructed_pool_chunk_id_sha256": "1f239cf29bd75cc92a2f386d440c75145bc9770e81047a5bef2a457bc33ee2ff",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__128516_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "common_pool_chunk_id_sha256": "f8d3de3b074aa41809f54cdd1124bdabbe8f8f5f1f49f51951f2bd83450d9038",
+      "r5_reconstructed_pool_chunk_id_sha256": "f8d3de3b074aa41809f54cdd1124bdabbe8f8f5f1f49f51951f2bd83450d9038",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__128865_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "common_pool_chunk_id_sha256": "2d50f15e51f214e0429fa19fa3960d661122f83beef97d85c74fcbb0962fe5d9",
+      "r5_reconstructed_pool_chunk_id_sha256": "ced84b623b7aca81bd1558c6884fc2ccc44e986a72726c4ca3550ec09a4130d9",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__136852_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "common_pool_chunk_id_sha256": "3ae4064b6727926e7f6cee88d84ab09ab6aea56de879cad125d65a8a2a643549",
+      "r5_reconstructed_pool_chunk_id_sha256": "82d7e3724e70ac22c62c73b3b45e0aeaf0fce6b8c1ddabf2192e1084c56461d2",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__147225_30587_83479",
+      "group_id": "3hop1__128516_30587_83479",
+      "common_pool_chunk_id_sha256": "1d33ee9cd613ee53cadb4051850cb0829cb5362a3474d7ca3af6d6ca775e6c35",
+      "r5_reconstructed_pool_chunk_id_sha256": "f4525acea1fca577cca5d40746d488f4a7826b6bfdee516d5d23c64df5626b91",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__158848_66089_86107",
+      "group_id": "3hop1__158848_66089_86107",
+      "common_pool_chunk_id_sha256": "79e71adbef374dd14f79b4b3bea2b68b47f868bd6af771d71632beed3343df8e",
+      "r5_reconstructed_pool_chunk_id_sha256": "2d72de913a5a2643bf38e116d1f4ea8ee006a83168e23851013d48eb17df0c21",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__174833_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "common_pool_chunk_id_sha256": "1a257df8fc5743c0c87c3d6374307a8865ca8c9e968f011102285cab878a29ac",
+      "r5_reconstructed_pool_chunk_id_sha256": "1a257df8fc5743c0c87c3d6374307a8865ca8c9e968f011102285cab878a29ac",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__23058_20608_36327",
+      "group_id": "3hop1__23058_20608_36327",
+      "common_pool_chunk_id_sha256": "cbeb86f93e8eaf88259f565e6f9a4bddd4ef86647b28e1e3185df468902f276b",
+      "r5_reconstructed_pool_chunk_id_sha256": "300e7fab442b126f412af24d67e5dff17d9af226cc55267c43b818adf21e5c85",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__31995_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "common_pool_chunk_id_sha256": "4dc1bdec65870a6f6a78781b42d80f87fc32fa4d68b9976446c4d6b8f7a0b6de",
+      "r5_reconstructed_pool_chunk_id_sha256": "fc42502f0bbe1653ba1f5b6ddccea2ba64c21a63acd6cd1973c3ab10d6bd046a",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__321720_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "common_pool_chunk_id_sha256": "e4907a351c1be54cd9a233e9185208142e04e4b6b3bbc2a72ebb527a284c0fd3",
+      "r5_reconstructed_pool_chunk_id_sha256": "f269429b84b5f0b6a79d41b14f300f1def621ece832fbd1f0d92b8d353f2c3da",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "6011a33b874f15ede705e0ffdf5f566954ba2a5d741caa89b19838651d4e7ea1",
+      "r5_reconstructed_pool_chunk_id_sha256": "ad6baa1ab2217b1e327fab370ce528329417177932863e3d1db1367cda4d3c72",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__358853_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "0680398ede9652542a0a33b3a4e155884252dfecece884cbc5f4c31c8d001f16",
+      "r5_reconstructed_pool_chunk_id_sha256": "71f413ad3773d5538e41709fe7f5b73155478e50afa93f4237d2fb666f6c7375",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__377943_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "common_pool_chunk_id_sha256": "dfb2610391af5a91aa8dd82d1bc7249e072675300de1f3b3f7d623aedd5a8e4d",
+      "r5_reconstructed_pool_chunk_id_sha256": "7fb2aac5d56c187fda5f371b084f3870662d834e24d465c69513b3436668b57e",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__38426_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "common_pool_chunk_id_sha256": "c9b62c9c678b569ed8ad2a9dfa5609f5059d53a6c0ebce73992d4a66ad68e167",
+      "r5_reconstructed_pool_chunk_id_sha256": "0d92fd61480d1e94e470ab12a7d424ac77ae0c846051d21c4215a526b3b5d2c8",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__41865_55331_34700",
+      "group_id": "3hop1__41865_55331_34700",
+      "common_pool_chunk_id_sha256": "51661b8047b133d980c3eebf9fec03fe7e80fe43a29e30e6a3f5ba41e135e3a5",
+      "r5_reconstructed_pool_chunk_id_sha256": "1f34ed11b51db71affd0c90d4025cb91963358050758cf54a0edee05d59c2a50",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "f0e84ac635f316ebaeb396bd0fb63752ddde83703cdf87aac5c7f4067aa418f2",
+      "r5_reconstructed_pool_chunk_id_sha256": "53eb36d039fc79d571f905dc3651a66e607ab14160864387b2dbf94695f9b173",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__491648_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "1e3381a0382f107026f0839ebb86463f91b18b9f493dd370aa9b6970fbf67cdb",
+      "r5_reconstructed_pool_chunk_id_sha256": "60bc1a30cfe3bc7d97e15668400c5ce584bc14711393b66501359c048e35478a",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__527372_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "eeb0cf8d8641a37ffc437ea4852dd63eb1c1452fe74a8987f5dd1e2b8f2999f8",
+      "r5_reconstructed_pool_chunk_id_sha256": "454949082cf37f1e2efc326df692396d154498bb4c6c99fc62b59a6c7a2505bf",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__573244_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "4ec847222c7fdadd96aa7577b2d99cf6e95e5a958e4b87d5f4d5df0e9d032126",
+      "r5_reconstructed_pool_chunk_id_sha256": "875ff02f0285518a48b2dab18affcf3bf002abbf85c1168a530b3aecded9d83c",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__586087_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "8be577d038a5162b62908b27fe6aa378b3aa4e338b4e7401ddffab24e8e0ed42",
+      "r5_reconstructed_pool_chunk_id_sha256": "ae798c6d384d56dbb482acd58b1993b2fad6fd4b0bd6d9b991f31f92b5e048d1",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "0b3acfa6a10f1b90f5a53c9af54813ced8bd14f692f7aadb9c8cef3af9db2fea",
+      "r5_reconstructed_pool_chunk_id_sha256": "d4335fac9a987fc818e7d1d33fb9020e7a24fd8e321f94f37d62e31862da48cf",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__604991_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "05a3f29f4e30acd9920c5a2fc7fb78cce9e07d4aaf67c0227aa8b10c30fbd070",
+      "r5_reconstructed_pool_chunk_id_sha256": "a9584b423ef22e9b17e006d04e20d66a282fb442ad090667f03e22c6efdff7e2",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__6362_14336_21111",
+      "group_id": "3hop1__6362_14336_21111",
+      "common_pool_chunk_id_sha256": "8d73f0c34dfff9a8f7403e071d72d3687c2979ed0607ea3fdc7c0133af21fad0",
+      "r5_reconstructed_pool_chunk_id_sha256": "c0e8908d344559828063119fb740e918d8ab3440de99b7bf9bf55393395cd4f5",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__637555_339990_15538",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "0b1d89669b6b049aa6a4a76932e1717d81c85ebd38ca7780eddeb41862c29c81",
+      "r5_reconstructed_pool_chunk_id_sha256": "ab04e841de3809aaf79f391c091f2718d71f13f8ef5999dd8eb382ab70197636",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__664835_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "common_pool_chunk_id_sha256": "e6311644dea22f8be7260ea27fb86dd9fb1d3619def410a36f8e66ef439dc419",
+      "r5_reconstructed_pool_chunk_id_sha256": "c2adc059dbf9ae164dc1da337089404eb36f41c1879519bc1416d1b40a18f4fe",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__79462_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "common_pool_chunk_id_sha256": "43ad1b6f828adc1cefc0846e1a9eac968ec40684637d74f2625c1611580b44f2",
+      "r5_reconstructed_pool_chunk_id_sha256": "43ad1b6f828adc1cefc0846e1a9eac968ec40684637d74f2625c1611580b44f2",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__8148_24918_24939",
+      "group_id": "2hop__31995_8583",
+      "common_pool_chunk_id_sha256": "e727a7d973370d2e290a3e3cb0fda0da193a2a182117a0897d323df5027be5f8",
+      "r5_reconstructed_pool_chunk_id_sha256": "a9842957784f6af9ac30dffe43788c2b2f4ff45f92a1a4f518baa3b6d9026047",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__841091_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "6795e89530c1f6551dfcb7d087e5602e998a4c23d25959d793131b82dd308745",
+      "r5_reconstructed_pool_chunk_id_sha256": "d286c358b90921a43cdd4b1e8fc249a3dfc2e08fb5dc688874145162ec438b01",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__847684_339990_54675",
+      "group_id": "3hop1__358853_339990_15538",
+      "common_pool_chunk_id_sha256": "5bce868026015b25daacc9cf41dd730da4c3c3fe5ffaa24c3bee0c7f7173f70f",
+      "r5_reconstructed_pool_chunk_id_sha256": "6448c85620b1dc9711c4a032a4c87d89f4d201bf01a82b7e3827585f87284f4c",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__88707_91850_685675",
+      "group_id": "3hop1__38426_91850_685675",
+      "common_pool_chunk_id_sha256": "91a326261edad7141378db6f2e1526cfb89025b6d285e42b17aef62686a3eef9",
+      "r5_reconstructed_pool_chunk_id_sha256": "2643c6c433657b77f0d48ef1af329883a877bccf7554f4a2829ca2ed4685f0c7",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop1__92788_648104_13493",
+      "group_id": "2hop__13539_13493",
+      "common_pool_chunk_id_sha256": "c4e69751f613272cfded47441b44ffde8456b6d843e0ee815a4e2efee59ace30",
+      "r5_reconstructed_pool_chunk_id_sha256": "c4e69751f613272cfded47441b44ffde8456b6d843e0ee815a4e2efee59ace30",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop2__11282_57233_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "common_pool_chunk_id_sha256": "8952f6b1f18017aecf392941a340a64fadd18f158ebdb67558b6578ab04aa027",
+      "r5_reconstructed_pool_chunk_id_sha256": "9f22c0f65556ca51e0ac8ef81b766e83fbcb2598581bd461452d11e01ef0c367",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop2__159979_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "common_pool_chunk_id_sha256": "368b3fafe5b99f5908f68d1ac07287ca87c49ff880bca111e775a1fad2e51dd5",
+      "r5_reconstructed_pool_chunk_id_sha256": "541ea536878911c71864b4743f9c617d266ae849cc5ff46e3b3e88f4f65f4ef9",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop2__57233_105140_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "common_pool_chunk_id_sha256": "a2dec4fe829cc9092b16f7ad06dfc75cb792c153a7fd0cbeec6b7ad75fdc2938",
+      "r5_reconstructed_pool_chunk_id_sha256": "c83d28fb79a2207dc54303e1a6319159038886f0c1c027cb92c91c43e64e2471",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop2__57233_106716_56883",
+      "group_id": "3hop2__11282_57233_56883",
+      "common_pool_chunk_id_sha256": "3fe24961d7adfd60484b93d4bafe973eb5f1140e5e03327071869232a8bc5e4d",
+      "r5_reconstructed_pool_chunk_id_sha256": "3fe24961d7adfd60484b93d4bafe973eb5f1140e5e03327071869232a8bc5e4d",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop2__67618_30587_44003",
+      "group_id": "3hop1__128516_30587_83479",
+      "common_pool_chunk_id_sha256": "e453d1f5f6e340a10aab702ee7d672263d0c960775462dae483928ab8fd63798",
+      "r5_reconstructed_pool_chunk_id_sha256": "67b4a35bed5f70406fe6c6686ad23f37739a51153d39e09cddc98aae7a393d2a",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "3hop2__6989_37759_74563",
+      "group_id": "3hop2__6989_37759_74563",
+      "common_pool_chunk_id_sha256": "a4aa808913cde75854cf88f51ea942fda1121655a7baa0b561c9ca97aad3e163",
+      "r5_reconstructed_pool_chunk_id_sha256": "fe48b84c3d4c0da9256f703f2c12aab1b06b26171f4e7ded2fbda015938075ff",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__105773_457883_650651_7262",
+      "group_id": "3hop1__106239_650651_7262",
+      "common_pool_chunk_id_sha256": "132d2ae01f547d885f2a5562f69e06af178009706d24200e76e816eadebc26bf",
+      "r5_reconstructed_pool_chunk_id_sha256": "132d2ae01f547d885f2a5562f69e06af178009706d24200e76e816eadebc26bf",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "73e6869eefce9491474369a1ac089d1a52d0ee98f96a0e775d206eac55f319a1",
+      "r5_reconstructed_pool_chunk_id_sha256": "73e6869eefce9491474369a1ac089d1a52d0ee98f96a0e775d206eac55f319a1",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__151650_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "1377a7dc7a9e9b47c2394f3345aa873135e139669f5ec1e8747698492b20ccf9",
+      "r5_reconstructed_pool_chunk_id_sha256": "a52421d86409f40b1cab63bda88316fdea7217a858bce9606cd4157d1d10afd0",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__152028_141441_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "9fdcae2cbdca0c67e14b14cad1326f5ef39cb886d430e47447cb1641505ff46d",
+      "r5_reconstructed_pool_chunk_id_sha256": "24c99b2e9fc92814173cb4e71a70ae391911849ac18e4d52c695c0aa98a5ea40",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__152146_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "b7c4f8e66b87e9b11ecdd15ee187b84f2831a4e2b2eca0d5353c94aef88b596e",
+      "r5_reconstructed_pool_chunk_id_sha256": "e647162dbf51604b0f474e6a620df624acc628fdc1c2df58b94457a3e1550962",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "dc0f7e965c1e432dbce86963b807e156c7bb777be35b941a30b2d097ec5a198e",
+      "r5_reconstructed_pool_chunk_id_sha256": "69e548bc2266e67a9b679104bfeecb96eba3523c938cadacb3d747f413a30c3a",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "4b338b8c7afe79fdf7d3d5b9efd234881083b92eb3d8d6375c3cde833f93f811",
+      "r5_reconstructed_pool_chunk_id_sha256": "0f0bca51dbe41c5654bab99e5d1c8af64a4149966a8892cec70b60bca131f6e7",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__152562_5274_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "7650f7c9fbb52f395fbd73bf4491a332378d5a13d17ba31d7ad90738c89ffbb0",
+      "r5_reconstructed_pool_chunk_id_sha256": "ca0a1ee50bafeab65d0ac300b8283baddd02d09c45c682b6777ee2745b3a28ab",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__3496_5274_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "04095a416c2fe3c1934bf1836ea6225a84042b4e148ac649640197b56eaca8b1",
+      "r5_reconstructed_pool_chunk_id_sha256": "1eb31717efcc9d9458027a8716969b83d5d015df366ed04cec3e0fdf733d6fe4",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__364476_439408_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "common_pool_chunk_id_sha256": "7c6e3421910fa7edf75b59b9d531526a5786fd404302e8d4b0cbbc35b3ca5625",
+      "r5_reconstructed_pool_chunk_id_sha256": "5cc287e589b8e00dfe8e28fba6f85539a7fcd8c42a52887c3105925646d750ba",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44528",
+      "group_id": "2hop__80375_90181",
+      "common_pool_chunk_id_sha256": "80e02e3347c6376f84327d8381b48426549b7bc57f8a8f4f4d89879f23c450a9",
+      "r5_reconstructed_pool_chunk_id_sha256": "81402d48fb3b2993cbda576f97f6fd7d7d741ed34f09cdd71dc311ebb6582da8",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_44892",
+      "group_id": "2hop__80375_90181",
+      "common_pool_chunk_id_sha256": "076d8710989afbfdef41985bcefd14ca81c56d0a50b3c35532633e32266b53ea",
+      "r5_reconstructed_pool_chunk_id_sha256": "690fcac8e5d54d6a1de56b618c00fb8a59571a410146724965aaa99d0d331031",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__39871_314549_131976_90181",
+      "group_id": "2hop__80375_90181",
+      "common_pool_chunk_id_sha256": "a9770d9827a998f95f4209d1aeaa974a5805a114c10788747a47744ba94b2c0c",
+      "r5_reconstructed_pool_chunk_id_sha256": "4ff30038a642b55e29c5a615990dacd63b637ac89cd2d39b237a03f162fd795e",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__482815_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "common_pool_chunk_id_sha256": "80daeedc7eeb7f7af6cad27d9a9dd1f324f46313a71ce2607126dd6ea7a8f94b",
+      "r5_reconstructed_pool_chunk_id_sha256": "307ea609b75eae7d181f696fdd8fab190d982e49b57202fdf4b9493da361dcd8",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33632",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "632099898bc8f8126eb0bde2f60ebcfeb50d0a406357c4e41343cae709595278",
+      "r5_reconstructed_pool_chunk_id_sha256": "f87d84a6fb4a908b61835dccb6f7e914be4df09257de79ef28f896aff8e2f927",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33633",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "308fff888835b5d81f58f01680133b490ba84382600ebf3d311a57a90268009b",
+      "r5_reconstructed_pool_chunk_id_sha256": "308fff888835b5d81f58f01680133b490ba84382600ebf3d311a57a90268009b",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__567737_141375_458768_33677",
+      "group_id": "4hop1__151650_5274_458768_33632",
+      "common_pool_chunk_id_sha256": "515ff6c0912f2ac526b37fe04709489ac6c7f82859bd3c310753e0605e53c3e5",
+      "r5_reconstructed_pool_chunk_id_sha256": "515ff6c0912f2ac526b37fe04709489ac6c7f82859bd3c310753e0605e53c3e5",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__76111_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "common_pool_chunk_id_sha256": "d7aaba245ab03dbbb02faf75979c551e49414ffe24f1df73847db07ef3992d37",
+      "r5_reconstructed_pool_chunk_id_sha256": "d7aaba245ab03dbbb02faf75979c551e49414ffe24f1df73847db07ef3992d37",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__767417_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "common_pool_chunk_id_sha256": "b273f4ca4e11940f941d34cfc5d932b1128821bce371edfecdc9733e41675292",
+      "r5_reconstructed_pool_chunk_id_sha256": "c74c443cb4a528586fc721b5a8d5f4878ac2e4c244b2c7a9468013007993cc6a",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    },
+    {
+      "query_id": "4hop1__89530_624859_355213_203322",
+      "group_id": "4hop1__43565_624859_355213_203322",
+      "common_pool_chunk_id_sha256": "950843dec8f6114d2ef3670088ee5521c7cddf0ca47906d4d486f79b25a142df",
+      "r5_reconstructed_pool_chunk_id_sha256": "8d3f588c0e94b861b387dcb1038f2cdd01d3b4d596dcecae5874901b5652b8a8",
+      "checks": {
+        "R1_common_pool_recall": true,
+        "R1_common_pool_complete": true,
+        "R3_common_pool_recall": true,
+        "R3_common_pool_complete": true,
+        "R5_reconstructed_pool_recall": true,
+        "R5_reconstructed_pool_complete": true,
+        "R5_rewrite_receipt_status": true
+      }
+    }
+  ]
+}

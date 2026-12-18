@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
+import random
 from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
@@ -457,98 +459,205 @@ def _merge_comparisons(
     return list(by_key.values())
 
 
+def _cluster_p95_ci(
+    records: Sequence[dict[str, Any]], key: str, *, samples: int, seed: int
+) -> list[float] | None:
+    grouped: dict[str, list[float]] = {}
+    for row in records:
+        value = row.get(key)
+        if value is not None:
+            grouped.setdefault(str(row["group_id"]), []).append(float(value))
+    if not grouped:
+        return None
+    groups = [grouped[name] for name in sorted(grouped)]
+    rng = random.Random(seed)
+    draws = []
+    for _ in range(samples):
+        values = [value for _ in groups for value in rng.choice(groups)]
+        draws.append(prior._nearest_rank(values, 0.95))
+    draws.sort()
+    return [draws[math.ceil(0.025 * samples) - 1], draws[math.ceil(0.975 * samples) - 1]]
+
+
+def _metric_values(
+    rows: Sequence[dict[str, Any]],
+    *,
+    field: str,
+    fallbacks: Sequence[tuple[str, str]] = (),
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    values: list[dict[str, Any]] = []
+    sources: dict[str, int] = {}
+    for row in rows:
+        value = row.get(field)
+        source = "current_trial"
+        if value is None:
+            value = None
+            for fallback, fallback_source in fallbacks:
+                candidate = row.get(fallback)
+                if candidate is not None:
+                    value = candidate
+                    source = fallback_source
+                    break
+        if value is None:
+            sources["missing"] = sources.get("missing", 0) + 1
+            continue
+        sources[source] = sources.get(source, 0) + 1
+        values.append({"group_id": row["group_id"], "value": float(value)})
+    return values, sources
+
+
+def _metric_summary(
+    rows: Sequence[dict[str, Any]],
+    *,
+    field: str,
+    seed: int,
+    fallbacks: Sequence[tuple[str, str]] = (),
+) -> dict[str, Any]:
+    values, sources = _metric_values(rows, field=field, fallbacks=fallbacks)
+    return {
+        "mean": mean([row["value"] for row in values]) if values else None,
+        "cluster_bootstrap_95_ci": prior._cluster_mean_ci(
+            values, "value", samples=BOOTSTRAP_SAMPLES, seed=seed
+        )
+        if values
+        else None,
+        "observed": len(values),
+        "missing": len(rows) - len(values),
+        "source_counts": sources,
+    }
+
+
 def _summarize_group(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     summaries: dict[str, Any] = {"arms": {}, "paired_f1": {}}
     arm_names = tuple(dict.fromkeys(row["arm"] for row in rows))
     for arm in arm_names:
         selected = [row for row in rows if row["arm"] == arm]
         f1 = [float(row["answer_f1"]) for row in selected if row.get("answer_f1") is not None]
+        em = [float(row["answer_em"]) for row in selected if row.get("answer_em") is not None]
+        f1_stat = _metric_summary(selected, field="answer_f1", seed=BOOTSTRAP_SEED + len(arm) + 1)
+        em_stat = _metric_summary(selected, field="answer_em", seed=BOOTSTRAP_SEED + len(arm) + 2)
+        visible_stat = _metric_summary(
+            selected, field="visible_evidence_recall", seed=BOOTSTRAP_SEED + len(arm) + 3
+        )
+        model_complete_stat = _metric_summary(
+            selected,
+            field="model_visible_complete_evidence_coverage",
+            fallbacks=(("complete_evidence_coverage", "saved_model_visible_metric"),),
+            seed=BOOTSTRAP_SEED + len(arm) + 4,
+        )
+        raw_pool_recall_stat = _metric_summary(
+            selected,
+            field="raw_common_candidate_pool_evidence_recall",
+            fallbacks=(
+                ("common_candidate_pool_evidence_recall", "saved_common_pool_metric"),
+                ("pool_evidence_recall", "verified_e46_baseline_pool_metric"),
+            ),
+            seed=BOOTSTRAP_SEED + len(arm) + 5,
+        )
+        raw_pool_complete_stat = _metric_summary(
+            selected,
+            field="raw_common_candidate_pool_complete_evidence",
+            fallbacks=(
+                ("common_candidate_pool_complete_evidence", "saved_common_pool_metric"),
+                ("pool_complete_evidence", "verified_e46_baseline_pool_metric"),
+            ),
+            seed=BOOTSTRAP_SEED + len(arm) + 6,
+        )
+        shortlist_recall_stat = _metric_summary(
+            selected,
+            field="fused_shortlist_evidence_recall",
+            seed=BOOTSTRAP_SEED + len(arm) + 7,
+        )
+        shortlist_complete_stat = _metric_summary(
+            selected,
+            field="fused_shortlist_complete_evidence",
+            seed=BOOTSTRAP_SEED + len(arm) + 8,
+        )
+        cost_stat = _metric_summary(
+            [
+                row | {"_cost_value": row.get("cost_cny", row.get("allocated_cost_cny"))}
+                for row in selected
+            ],
+            field="_cost_value",
+            seed=BOOTSTRAP_SEED + len(arm) + 9,
+        )
+        exact_costs = [
+            Decimal(str(row.get("cost_cny", row.get("allocated_cost_cny"))))
+            for row in selected
+            if row.get("cost_cny", row.get("allocated_cost_cny")) is not None
+        ]
+        standalone_latency_rows = [
+            row | {"_standalone_latency": row.get("standalone_latency_ms", row.get("latency_ms"))}
+            for row in selected
+        ]
+        standalone_latency_stat = _metric_summary(
+            standalone_latency_rows,
+            field="_standalone_latency",
+            seed=BOOTSTRAP_SEED + len(arm) + 10,
+        )
+        whole_case_stat = _metric_summary(
+            selected, field="whole_case_wall_ms", seed=BOOTSTRAP_SEED + len(arm) + 11
+        )
+        shared_cost_stat = _metric_summary(
+            selected,
+            field="shared_decomposition_cost_cny",
+            seed=BOOTSTRAP_SEED + len(arm) + 12,
+        )
         summaries["arms"][arm] = {
             "trials": len(selected),
             "scored_answers": len(f1),
-            "mean_f1": sum(f1) / len(selected) if selected else None,
-            "mean_em": sum(
-                float(row["answer_em"]) for row in selected if row.get("answer_em") is not None
-            )
-            / len(selected)
-            if selected
+            "scored_em": len(em),
+            "mean_f1": f1_stat["mean"],
+            "mean_f1_ci_95": f1_stat["cluster_bootstrap_95_ci"],
+            "mean_em": em_stat["mean"],
+            "mean_em_ci_95": em_stat["cluster_bootstrap_95_ci"],
+            "visible_evidence_recall": visible_stat["mean"],
+            "visible_evidence_recall_ci_95": visible_stat["cluster_bootstrap_95_ci"],
+            "model_visible_complete_evidence_coverage": model_complete_stat["mean"],
+            "model_visible_complete_evidence_coverage_ci_95": model_complete_stat[
+                "cluster_bootstrap_95_ci"
+            ],
+            "raw_common_candidate_pool_evidence_recall": raw_pool_recall_stat["mean"],
+            "raw_common_candidate_pool_evidence_recall_ci_95": raw_pool_recall_stat[
+                "cluster_bootstrap_95_ci"
+            ],
+            "raw_common_candidate_pool_complete_evidence": raw_pool_complete_stat["mean"],
+            "raw_common_candidate_pool_complete_evidence_ci_95": raw_pool_complete_stat[
+                "cluster_bootstrap_95_ci"
+            ],
+            "raw_common_candidate_pool_metric_sources": raw_pool_recall_stat["source_counts"],
+            "raw_common_candidate_pool_metric_missing": raw_pool_recall_stat["missing"],
+            "fused_shortlist_evidence_recall": shortlist_recall_stat["mean"],
+            "fused_shortlist_evidence_recall_ci_95": shortlist_recall_stat[
+                "cluster_bootstrap_95_ci"
+            ],
+            "fused_shortlist_complete_evidence": shortlist_complete_stat["mean"],
+            "fused_shortlist_complete_evidence_ci_95": shortlist_complete_stat[
+                "cluster_bootstrap_95_ci"
+            ],
+            "common_candidate_pool_evidence_recall": raw_pool_recall_stat["mean"],
+            "common_candidate_pool_complete_evidence": raw_pool_complete_stat["mean"],
+            "allocated_mean_cost_cny": str(sum(exact_costs, Decimal(0)) / Decimal(len(exact_costs)))
+            if exact_costs
             else None,
-            "visible_evidence_recall": mean([row["visible_evidence_recall"] for row in selected])
-            if selected
-            else None,
-            "model_visible_complete_evidence_coverage": mean(
-                [
-                    float(
-                        row.get(
-                            "model_visible_complete_evidence_coverage",
-                            row.get("complete_evidence_coverage", False),
-                        )
-                    )
-                    for row in selected
-                ]
-            )
-            if selected
-            else None,
-            "complete_evidence_coverage": mean(
-                [row["complete_evidence_coverage"] for row in selected]
-            )
-            if selected
-            else None,
-            "raw_common_candidate_pool_evidence_recall": mean(
-                [
-                    row.get(
-                        "raw_common_candidate_pool_evidence_recall",
-                        row.get("common_candidate_pool_evidence_recall", 0.0),
-                    )
-                    for row in selected
-                ]
-            )
-            if selected
-            else None,
-            "raw_common_candidate_pool_complete_evidence": mean(
-                [
-                    float(
-                        row.get(
-                            "raw_common_candidate_pool_complete_evidence",
-                            row.get("common_candidate_pool_complete_evidence", False),
-                        )
-                    )
-                    for row in selected
-                ]
-            )
-            if selected
-            else None,
-            "common_candidate_pool_evidence_recall": mean(
-                [
-                    row.get(
-                        "common_candidate_pool_evidence_recall",
-                        row.get("pool_evidence_recall", 0.0),
-                    )
-                    for row in selected
-                ]
-            )
-            if selected
-            else None,
-            "common_candidate_pool_complete_evidence": mean(
-                [
-                    float(
-                        row.get(
-                            "common_candidate_pool_complete_evidence",
-                            row.get("pool_complete_evidence", False),
-                        )
-                    )
-                    for row in selected
-                ]
-            )
-            if selected
-            else None,
+            "allocated_mean_cost_ci_95_cny": cost_stat["cluster_bootstrap_95_ci"],
+            "shared_decomposition_cost_mean_cny": shared_cost_stat["mean"],
+            "shared_decomposition_cost_ci_95_cny": shared_cost_stat["cluster_bootstrap_95_ci"],
+            "mean_whole_case_wall_ms": whole_case_stat["mean"],
+            "mean_whole_case_wall_ci_95_ms": whole_case_stat["cluster_bootstrap_95_ci"],
             "p95_standalone_latency_ms": prior._nearest_rank(
-                [float(row["latency_ms"]) for row in selected if row.get("latency_ms") is not None],
+                [
+                    row["_standalone_latency"]
+                    for row in standalone_latency_rows
+                    if row.get("_standalone_latency") is not None
+                ],
                 0.95,
             ),
-            "p95_latency_ms": prior._nearest_rank(
-                [float(row["latency_ms"]) for row in selected if row.get("latency_ms") is not None],
-                0.95,
+            "p95_standalone_latency_ci_95_ms": _cluster_p95_ci(
+                standalone_latency_rows,
+                "_standalone_latency",
+                samples=BOOTSTRAP_SAMPLES,
+                seed=BOOTSTRAP_SEED + len(arm) + 13,
             ),
             "p95_whole_case_wall_ms": prior._nearest_rank(
                 [
@@ -558,16 +667,49 @@ def _summarize_group(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
                 ],
                 0.95,
             ),
-            "allocated_mean_cost_cny": str(
-                mean(
-                    [
-                        Decimal(str(row.get("cost_cny", row.get("allocated_cost_cny", "0"))))
-                        for row in selected
-                    ]
-                )
-            )
-            if selected
-            else None,
+            "p95_whole_case_wall_ci_95_ms": _cluster_p95_ci(
+                selected,
+                "whole_case_wall_ms",
+                samples=BOOTSTRAP_SAMPLES,
+                seed=BOOTSTRAP_SEED + len(arm) + 14,
+            ),
+            "metric_count_metadata": {
+                "f1_missing": f1_stat["missing"],
+                "em_missing": em_stat["missing"],
+                "visible_evidence_missing": visible_stat["missing"],
+                "fused_shortlist_missing": shortlist_recall_stat["missing"],
+                "standalone_latency_missing": standalone_latency_stat["missing"],
+            },
+            "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": sum(
+                    row.get("standalone_latency_ms") is not None for row in selected
+                ),
+                "saved_prior_arm_latency_fallback": sum(
+                    row.get("standalone_latency_ms") is None and row.get("latency_ms") is not None
+                    for row in selected
+                ),
+                "missing": standalone_latency_stat["missing"],
+            },
+            "shared_cost_allocation_policy": (
+                "shared decompose usage is allocated half to each R6 arm; "
+                "physical billing counts the receipt once"
+            ),
+            "p95_latency_ms": prior._nearest_rank(
+                [
+                    float(row.get("standalone_latency_ms", row.get("latency_ms")))
+                    for row in selected
+                    if row.get("standalone_latency_ms", row.get("latency_ms")) is not None
+                ],
+                0.95,
+            ),
+            "cost_source_counts": {
+                "prior_e46_baseline": sum(row.get("cost_cny") is not None for row in selected),
+                "current_r6_allocated": sum(
+                    row.get("cost_cny") is None and row.get("allocated_cost_cny") is not None
+                    for row in selected
+                ),
+                "missing": cost_stat["missing"],
+            },
         }
     index = {(row["query_id"], row["arm"]): row for row in rows}
     for candidate in ("R6a", "R6b"):

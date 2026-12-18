@@ -1,0 +1,3518 @@
+{
+  "schema": "e47-r6-corrected-offline-summary-v1",
+  "status": "SUCCEEDED",
+  "run_id": "wave4-r6-20261218",
+  "job_exit_code": 0,
+  "job_exit_code_source": ".scratch/wave4-20261218/r6-job/status.json",
+  "runner_summary_provenance": {
+    "path": ".scratch/wave4-task2/r6-run/summary.json",
+    "sha256": "a67e9facded7195ac26af33205d952bc6d16d204bbc2545405c26c1651d3b78d",
+    "status": "SUCCEEDED"
+  },
+  "original_runner_results_preserved": {
+    "historical_diagnosis": {
+      "overall": {
+        "arms": {
+          "R1": {
+            "trials": 60,
+            "scored_answers": 60,
+            "mean_f1": 0.21000271362163944,
+            "mean_em": 0.13333333333333333,
+            "visible_evidence_recall": 0.6402777777777777,
+            "model_visible_complete_evidence_coverage": 0.13333333333333333,
+            "complete_evidence_coverage": 0.13333333333333333,
+            "raw_common_candidate_pool_evidence_recall": 0.0,
+            "raw_common_candidate_pool_complete_evidence": 0.0,
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "p95_standalone_latency_ms": 3558.76,
+            "p95_latency_ms": 3558.76,
+            "p95_whole_case_wall_ms": null,
+            "allocated_mean_cost_cny": "0.004196166666666666666666666667"
+          },
+          "R3": {
+            "trials": 60,
+            "scored_answers": 60,
+            "mean_f1": 0.25382252043227793,
+            "mean_em": 0.16666666666666666,
+            "visible_evidence_recall": 0.6958333333333333,
+            "model_visible_complete_evidence_coverage": 0.15,
+            "complete_evidence_coverage": 0.15,
+            "raw_common_candidate_pool_evidence_recall": 0.0,
+            "raw_common_candidate_pool_complete_evidence": 0.0,
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "p95_standalone_latency_ms": 4123.65,
+            "p95_latency_ms": 4123.65,
+            "p95_whole_case_wall_ms": null,
+            "allocated_mean_cost_cny": "0.005401333333333333333333333333"
+          },
+          "R5": {
+            "trials": 60,
+            "scored_answers": 60,
+            "mean_f1": 0.2705723360257192,
+            "mean_em": 0.18333333333333332,
+            "visible_evidence_recall": 0.6902777777777778,
+            "model_visible_complete_evidence_coverage": 0.15,
+            "complete_evidence_coverage": 0.15,
+            "raw_common_candidate_pool_evidence_recall": 0.0,
+            "raw_common_candidate_pool_complete_evidence": 0.0,
+            "common_candidate_pool_evidence_recall": 0.9958333333333333,
+            "common_candidate_pool_complete_evidence": 0.9833333333333333,
+            "p95_standalone_latency_ms": 5284.09,
+            "p95_latency_ms": 5284.09,
+            "p95_whole_case_wall_ms": null,
+            "allocated_mean_cost_cny": "0.0067495"
+          },
+          "R6a": {
+            "trials": 60,
+            "scored_answers": 60,
+            "mean_f1": 0.2138590781128328,
+            "mean_em": 0.13333333333333333,
+            "visible_evidence_recall": 0.7013888888888888,
+            "model_visible_complete_evidence_coverage": 0.23333333333333334,
+            "complete_evidence_coverage": 0.23333333333333334,
+            "raw_common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "raw_common_candidate_pool_complete_evidence": 0.95,
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "p95_standalone_latency_ms": 4190.38,
+            "p95_latency_ms": 4190.38,
+            "p95_whole_case_wall_ms": 5452.7,
+            "allocated_mean_cost_cny": "0.005033833333333333333333333333"
+          },
+          "R6b": {
+            "trials": 60,
+            "scored_answers": 60,
+            "mean_f1": 0.27229828578875337,
+            "mean_em": 0.18333333333333332,
+            "visible_evidence_recall": 0.7319444444444444,
+            "model_visible_complete_evidence_coverage": 0.26666666666666666,
+            "complete_evidence_coverage": 0.26666666666666666,
+            "raw_common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "raw_common_candidate_pool_complete_evidence": 0.95,
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "p95_standalone_latency_ms": 4676.13,
+            "p95_latency_ms": 4676.13,
+            "p95_whole_case_wall_ms": 5452.7,
+            "allocated_mean_cost_cny": "0.006265033333333333333333333333"
+          }
+        },
+        "paired_f1": {
+          "R6a-R1": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.003856364491193351,
+            "cluster_bootstrap_95_ci": [
+              -0.07788710461124256,
+              0.07547169811320754
+            ],
+            "mean_incremental_cost_cny": "0.0008376666666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.005033833333333333333333333333"
+          },
+          "R6a-R3": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": -0.039963442319445125,
+            "cluster_bootstrap_95_ci": [
+              -0.09701613057538476,
+              0.00203827315171853
+            ],
+            "mean_incremental_cost_cny": "-0.0003675",
+            "mean_all_in_cost_per_question_cny": "0.005033833333333333333333333333"
+          },
+          "R6a-R5": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": -0.05671325791288638,
+            "cluster_bootstrap_95_ci": [
+              -0.14294090267794535,
+              -0.0005025293258116783
+            ],
+            "mean_incremental_cost_cny": "-0.001715666666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.005033833333333333333333333333"
+          },
+          "R6b-R1": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.0622955721671139,
+            "cluster_bootstrap_95_ci": [
+              -0.01978909226470793,
+              0.18074840735660058
+            ],
+            "mean_incremental_cost_cny": "0.002068866666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.006265033333333333333333333333"
+          },
+          "R6b-R3": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.018475765356475427,
+            "cluster_bootstrap_95_ci": [
+              -0.0121940055514374,
+              0.07041884090485376
+            ],
+            "mean_incremental_cost_cny": "0.0008637",
+            "mean_all_in_cost_per_question_cny": "0.006265033333333333333333333333"
+          },
+          "R6b-R5": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.0017259497630341637,
+            "cluster_bootstrap_95_ci": [
+              -0.036869616338215366,
+              0.05026220385342296
+            ],
+            "mean_incremental_cost_cny": "-0.0004844666666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.006265033333333333333333333333"
+          }
+        }
+      },
+      "by_hop": {
+        "3": {
+          "arms": {
+            "R1": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.2082883841579494,
+              "mean_em": 0.125,
+              "visible_evidence_recall": 0.6916666666666667,
+              "model_visible_complete_evidence_coverage": 0.2,
+              "complete_evidence_coverage": 0.2,
+              "raw_common_candidate_pool_evidence_recall": 0.0,
+              "raw_common_candidate_pool_complete_evidence": 0.0,
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 3559.25,
+              "p95_latency_ms": 3559.25,
+              "p95_whole_case_wall_ms": null,
+              "allocated_mean_cost_cny": "0.0042876"
+            },
+            "R3": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.20119674361137987,
+              "mean_em": 0.1,
+              "visible_evidence_recall": 0.7,
+              "model_visible_complete_evidence_coverage": 0.175,
+              "complete_evidence_coverage": 0.175,
+              "raw_common_candidate_pool_evidence_recall": 0.0,
+              "raw_common_candidate_pool_complete_evidence": 0.0,
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 4075.38,
+              "p95_latency_ms": 4075.38,
+              "p95_whole_case_wall_ms": null,
+              "allocated_mean_cost_cny": "0.00542455"
+            },
+            "R5": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.19252517070524547,
+              "mean_em": 0.1,
+              "visible_evidence_recall": 0.6916666666666667,
+              "model_visible_complete_evidence_coverage": 0.175,
+              "complete_evidence_coverage": 0.175,
+              "raw_common_candidate_pool_evidence_recall": 0.0,
+              "raw_common_candidate_pool_complete_evidence": 0.0,
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "p95_standalone_latency_ms": 5284.09,
+              "p95_latency_ms": 5284.09,
+              "p95_whole_case_wall_ms": null,
+              "allocated_mean_cost_cny": "0.00685355"
+            },
+            "R6a": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.18907293089473942,
+              "mean_em": 0.1,
+              "visible_evidence_recall": 0.7333333333333333,
+              "model_visible_complete_evidence_coverage": 0.325,
+              "complete_evidence_coverage": 0.325,
+              "raw_common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 3997.94,
+              "p95_latency_ms": 3997.94,
+              "p95_whole_case_wall_ms": 5448.45,
+              "allocated_mean_cost_cny": "0.0051217"
+            },
+            "R6b": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.20136409534979668,
+              "mean_em": 0.1,
+              "visible_evidence_recall": 0.7166666666666667,
+              "model_visible_complete_evidence_coverage": 0.225,
+              "complete_evidence_coverage": 0.225,
+              "raw_common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 4652.93,
+              "p95_latency_ms": 4652.93,
+              "p95_whole_case_wall_ms": 5448.45,
+              "allocated_mean_cost_cny": "0.00623315"
+            }
+          },
+          "paired_f1": {
+            "R6a-R1": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.019215453263209975,
+              "cluster_bootstrap_95_ci": [
+                -0.06948692142161732,
+                -0.00012759577657979614
+              ],
+              "mean_incremental_cost_cny": "0.0008341",
+              "mean_all_in_cost_per_question_cny": "0.0051217"
+            },
+            "R6a-R3": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.012123812716640448,
+              "cluster_bootstrap_95_ci": [
+                -0.03449200242513314,
+                0.001803955015849134
+              ],
+              "mean_incremental_cost_cny": "-0.00030285",
+              "mean_all_in_cost_per_question_cny": "0.0051217"
+            },
+            "R6a-R5": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.0034522398105060427,
+              "cluster_bootstrap_95_ci": [
+                -0.0173619339450077,
+                0.002945772836437262
+              ],
+              "mean_incremental_cost_cny": "-0.00173185",
+              "mean_all_in_cost_per_question_cny": "0.0051217"
+            },
+            "R6b-R1": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.006924288808152686,
+              "cluster_bootstrap_95_ci": [
+                -0.03454647374684139,
+                0.012940605007232476
+              ],
+              "mean_incremental_cost_cny": "0.00194555",
+              "mean_all_in_cost_per_question_cny": "0.00623315"
+            },
+            "R6b-R3": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": 0.00016735173841684082,
+              "cluster_bootstrap_95_ci": [
+                -0.023630444521758588,
+                0.030252100840336135
+              ],
+              "mean_incremental_cost_cny": "0.0008086",
+              "mean_all_in_cost_per_question_cny": "0.00623315"
+            },
+            "R6b-R5": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": 0.008838924644551245,
+              "cluster_bootstrap_95_ci": [
+                -0.000669445497031703,
+                0.03377397112691231
+              ],
+              "mean_incremental_cost_cny": "-0.0006204",
+              "mean_all_in_cost_per_question_cny": "0.00623315"
+            }
+          }
+        },
+        "4": {
+          "arms": {
+            "R1": {
+              "trials": 20,
+              "scored_answers": 20,
+              "mean_f1": 0.21343137254901962,
+              "mean_em": 0.15,
+              "visible_evidence_recall": 0.5375,
+              "model_visible_complete_evidence_coverage": 0.0,
+              "complete_evidence_coverage": 0,
+              "raw_common_candidate_pool_evidence_recall": 0.0,
+              "raw_common_candidate_pool_complete_evidence": 0.0,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 3340.88,
+              "p95_latency_ms": 3340.88,
+              "p95_whole_case_wall_ms": null,
+              "allocated_mean_cost_cny": "0.0040133"
+            },
+            "R3": {
+              "trials": 20,
+              "scored_answers": 20,
+              "mean_f1": 0.35907407407407405,
+              "mean_em": 0.3,
+              "visible_evidence_recall": 0.6875,
+              "model_visible_complete_evidence_coverage": 0.1,
+              "complete_evidence_coverage": 0.1,
+              "raw_common_candidate_pool_evidence_recall": 0.0,
+              "raw_common_candidate_pool_complete_evidence": 0.0,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 4200.83,
+              "p95_latency_ms": 4200.83,
+              "p95_whole_case_wall_ms": null,
+              "allocated_mean_cost_cny": "0.0053549"
+            },
+            "R5": {
+              "trials": 20,
+              "scored_answers": 20,
+              "mean_f1": 0.42666666666666664,
+              "mean_em": 0.35,
+              "visible_evidence_recall": 0.6875,
+              "model_visible_complete_evidence_coverage": 0.1,
+              "complete_evidence_coverage": 0.1,
+              "raw_common_candidate_pool_evidence_recall": 0.0,
+              "raw_common_candidate_pool_complete_evidence": 0.0,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 5144.65,
+              "p95_latency_ms": 5144.65,
+              "p95_whole_case_wall_ms": null,
+              "allocated_mean_cost_cny": "0.0065414"
+            },
+            "R6a": {
+              "trials": 20,
+              "scored_answers": 20,
+              "mean_f1": 0.2634313725490196,
+              "mean_em": 0.2,
+              "visible_evidence_recall": 0.6375,
+              "model_visible_complete_evidence_coverage": 0.05,
+              "complete_evidence_coverage": 0.05,
+              "raw_common_candidate_pool_evidence_recall": 0.9875,
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 4191.25,
+              "p95_latency_ms": 4191.25,
+              "p95_whole_case_wall_ms": 5452.7,
+              "allocated_mean_cost_cny": "0.0048581"
+            },
+            "R6b": {
+              "trials": 20,
+              "scored_answers": 20,
+              "mean_f1": 0.4141666666666667,
+              "mean_em": 0.35,
+              "visible_evidence_recall": 0.7625,
+              "model_visible_complete_evidence_coverage": 0.35,
+              "complete_evidence_coverage": 0.35,
+              "raw_common_candidate_pool_evidence_recall": 0.9875,
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "p95_standalone_latency_ms": 4676.13,
+              "p95_latency_ms": 4676.13,
+              "p95_whole_case_wall_ms": 5452.7,
+              "allocated_mean_cost_cny": "0.0063288"
+            }
+          },
+          "paired_f1": {
+            "R6a-R1": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": 0.05,
+              "cluster_bootstrap_95_ci": [
+                -0.2,
+                0.16666666666666666
+              ],
+              "mean_incremental_cost_cny": "0.0008448",
+              "mean_all_in_cost_per_question_cny": "0.0048581"
+            },
+            "R6a-R3": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": -0.09564270152505447,
+              "cluster_bootstrap_95_ci": [
+                -0.16666666666666666,
+                0.017429193899782137
+              ],
+              "mean_incremental_cost_cny": "-0.0004968",
+              "mean_all_in_cost_per_question_cny": "0.0048581"
+            },
+            "R6a-R5": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": -0.16323529411764706,
+              "cluster_bootstrap_95_ci": [
+                -0.25039745627980925,
+                0.0
+              ],
+              "mean_incremental_cost_cny": "-0.0016833",
+              "mean_all_in_cost_per_question_cny": "0.0048581"
+            },
+            "R6b-R1": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": 0.20073529411764707,
+              "cluster_bootstrap_95_ci": [
+                0.0,
+                0.3333333333333333
+              ],
+              "mean_incremental_cost_cny": "0.0023155",
+              "mean_all_in_cost_per_question_cny": "0.0063288"
+            },
+            "R6b-R3": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": 0.055092592592592596,
+              "cluster_bootstrap_95_ci": [
+                0.0,
+                0.22037037037037038
+              ],
+              "mean_incremental_cost_cny": "0.0009739",
+              "mean_all_in_cost_per_question_cny": "0.0063288"
+            },
+            "R6b-R5": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": -0.0125,
+              "cluster_bootstrap_95_ci": [
+                -0.08333333333333333,
+                0.15
+              ],
+              "mean_incremental_cost_cny": "-0.0002126",
+              "mean_all_in_cost_per_question_cny": "0.0063288"
+            }
+          }
+        }
+      }
+    },
+    "fresh_confirmation": {
+      "overall": {
+        "arms": {
+          "R1": {
+            "trials": 40,
+            "scored_answers": 40,
+            "mean_f1": 0.3591791979949875,
+            "mean_em": 0.225,
+            "visible_evidence_recall": 0.7125,
+            "model_visible_complete_evidence_coverage": 0.45,
+            "complete_evidence_coverage": 0.45,
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "p95_standalone_latency_ms": 1560.01,
+            "p95_latency_ms": 1560.01,
+            "p95_whole_case_wall_ms": 9609.65,
+            "allocated_mean_cost_cny": "0.0038876"
+          },
+          "R3": {
+            "trials": 40,
+            "scored_answers": 40,
+            "mean_f1": 0.5000109977741556,
+            "mean_em": 0.325,
+            "visible_evidence_recall": 0.8125,
+            "model_visible_complete_evidence_coverage": 0.65,
+            "complete_evidence_coverage": 0.65,
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "p95_standalone_latency_ms": 2063.22,
+            "p95_latency_ms": 2063.22,
+            "p95_whole_case_wall_ms": 9609.65,
+            "allocated_mean_cost_cny": "0.0044736"
+          },
+          "R5": {
+            "trials": 40,
+            "scored_answers": 40,
+            "mean_f1": 0.5074346851978431,
+            "mean_em": 0.325,
+            "visible_evidence_recall": 0.8125,
+            "model_visible_complete_evidence_coverage": 0.65,
+            "complete_evidence_coverage": 0.65,
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "p95_standalone_latency_ms": 3601.02,
+            "p95_latency_ms": 3601.02,
+            "p95_whole_case_wall_ms": 9609.65,
+            "allocated_mean_cost_cny": "0.00570475"
+          },
+          "R6a": {
+            "trials": 40,
+            "scored_answers": 40,
+            "mean_f1": 0.49237733027206715,
+            "mean_em": 0.35,
+            "visible_evidence_recall": 0.9125,
+            "model_visible_complete_evidence_coverage": 0.825,
+            "complete_evidence_coverage": 0.825,
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "p95_standalone_latency_ms": 3916.67,
+            "p95_latency_ms": 3916.67,
+            "p95_whole_case_wall_ms": 9609.65,
+            "allocated_mean_cost_cny": "0.00458025"
+          },
+          "R6b": {
+            "trials": 40,
+            "scored_answers": 40,
+            "mean_f1": 0.5329995443153338,
+            "mean_em": 0.375,
+            "visible_evidence_recall": 0.8625,
+            "model_visible_complete_evidence_coverage": 0.725,
+            "complete_evidence_coverage": 0.725,
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "p95_standalone_latency_ms": 4422.74,
+            "p95_latency_ms": 4422.74,
+            "p95_whole_case_wall_ms": 9609.65,
+            "allocated_mean_cost_cny": "0.0051493"
+          }
+        },
+        "paired_f1": {
+          "R6a-R1": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.13319813227707963,
+            "cluster_bootstrap_95_ci": [
+              0.015381241565452102,
+              0.2541824111560954
+            ],
+            "mean_incremental_cost_cny": "0.00069265",
+            "mean_all_in_cost_per_question_cny": "0.00458025"
+          },
+          "R6a-R3": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": -0.007633667502088557,
+            "cluster_bootstrap_95_ci": [
+              -0.12420634920634921,
+              0.11134085213032581
+            ],
+            "mean_incremental_cost_cny": "0.00010665",
+            "mean_all_in_cost_per_question_cny": "0.00458025"
+          },
+          "R6a-R5": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": -0.015057354925775982,
+            "cluster_bootstrap_95_ci": [
+              -0.1244871794871795,
+              0.0954689608636977
+            ],
+            "mean_incremental_cost_cny": "-0.0011245",
+            "mean_all_in_cost_per_question_cny": "0.00458025"
+          },
+          "R6b-R1": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.17382034632034632,
+            "cluster_bootstrap_95_ci": [
+              0.046839826839826834,
+              0.3049242424242424
+            ],
+            "mean_incremental_cost_cny": "0.0012617",
+            "mean_all_in_cost_per_question_cny": "0.0051493"
+          },
+          "R6b-R3": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.03298854654117812,
+            "cluster_bootstrap_95_ci": [
+              -0.02835191124664809,
+              0.10817651646599016
+            ],
+            "mean_incremental_cost_cny": "0.0006757",
+            "mean_all_in_cost_per_question_cny": "0.0051493"
+          },
+          "R6b-R5": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.02556485911749069,
+            "cluster_bootstrap_95_ci": [
+              -0.024405901116427438,
+              0.08958532695374802
+            ],
+            "mean_incremental_cost_cny": "-0.00055545",
+            "mean_all_in_cost_per_question_cny": "0.0051493"
+          }
+        }
+      },
+      "by_hop": {
+        "2": {
+          "arms": {
+            "R1": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.3591791979949875,
+              "mean_em": 0.225,
+              "visible_evidence_recall": 0.7125,
+              "model_visible_complete_evidence_coverage": 0.45,
+              "complete_evidence_coverage": 0.45,
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "p95_standalone_latency_ms": 1560.01,
+              "p95_latency_ms": 1560.01,
+              "p95_whole_case_wall_ms": 9609.65,
+              "allocated_mean_cost_cny": "0.0038876"
+            },
+            "R3": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.5000109977741556,
+              "mean_em": 0.325,
+              "visible_evidence_recall": 0.8125,
+              "model_visible_complete_evidence_coverage": 0.65,
+              "complete_evidence_coverage": 0.65,
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "p95_standalone_latency_ms": 2063.22,
+              "p95_latency_ms": 2063.22,
+              "p95_whole_case_wall_ms": 9609.65,
+              "allocated_mean_cost_cny": "0.0044736"
+            },
+            "R5": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.5074346851978431,
+              "mean_em": 0.325,
+              "visible_evidence_recall": 0.8125,
+              "model_visible_complete_evidence_coverage": 0.65,
+              "complete_evidence_coverage": 0.65,
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "p95_standalone_latency_ms": 3601.02,
+              "p95_latency_ms": 3601.02,
+              "p95_whole_case_wall_ms": 9609.65,
+              "allocated_mean_cost_cny": "0.00570475"
+            },
+            "R6a": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.49237733027206715,
+              "mean_em": 0.35,
+              "visible_evidence_recall": 0.9125,
+              "model_visible_complete_evidence_coverage": 0.825,
+              "complete_evidence_coverage": 0.825,
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "p95_standalone_latency_ms": 3916.67,
+              "p95_latency_ms": 3916.67,
+              "p95_whole_case_wall_ms": 9609.65,
+              "allocated_mean_cost_cny": "0.00458025"
+            },
+            "R6b": {
+              "trials": 40,
+              "scored_answers": 40,
+              "mean_f1": 0.5329995443153338,
+              "mean_em": 0.375,
+              "visible_evidence_recall": 0.8625,
+              "model_visible_complete_evidence_coverage": 0.725,
+              "complete_evidence_coverage": 0.725,
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "p95_standalone_latency_ms": 4422.74,
+              "p95_latency_ms": 4422.74,
+              "p95_whole_case_wall_ms": 9609.65,
+              "allocated_mean_cost_cny": "0.0051493"
+            }
+          },
+          "paired_f1": {
+            "R6a-R1": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.13319813227707963,
+              "cluster_bootstrap_95_ci": [
+                0.015381241565452102,
+                0.2541824111560954
+              ],
+              "mean_incremental_cost_cny": "0.00069265",
+              "mean_all_in_cost_per_question_cny": "0.00458025"
+            },
+            "R6a-R3": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": -0.007633667502088557,
+              "cluster_bootstrap_95_ci": [
+                -0.12420634920634921,
+                0.11134085213032581
+              ],
+              "mean_incremental_cost_cny": "0.00010665",
+              "mean_all_in_cost_per_question_cny": "0.00458025"
+            },
+            "R6a-R5": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": -0.015057354925775982,
+              "cluster_bootstrap_95_ci": [
+                -0.1244871794871795,
+                0.0954689608636977
+              ],
+              "mean_incremental_cost_cny": "-0.0011245",
+              "mean_all_in_cost_per_question_cny": "0.00458025"
+            },
+            "R6b-R1": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.17382034632034632,
+              "cluster_bootstrap_95_ci": [
+                0.046839826839826834,
+                0.3049242424242424
+              ],
+              "mean_incremental_cost_cny": "0.0012617",
+              "mean_all_in_cost_per_question_cny": "0.0051493"
+            },
+            "R6b-R3": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.03298854654117812,
+              "cluster_bootstrap_95_ci": [
+                -0.02835191124664809,
+                0.10817651646599016
+              ],
+              "mean_incremental_cost_cny": "0.0006757",
+              "mean_all_in_cost_per_question_cny": "0.0051493"
+            },
+            "R6b-R5": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.02556485911749069,
+              "cluster_bootstrap_95_ci": [
+                -0.024405901116427438,
+                0.08958532695374802
+              ],
+              "mean_incremental_cost_cny": "-0.00055545",
+              "mean_all_in_cost_per_question_cny": "0.0051493"
+            }
+          }
+        }
+      }
+    }
+  },
+  "recomputed_results": {
+    "historical_diagnosis": {
+      "overall": {
+        "arms": {
+          "R1": {
+            "trials": 60,
+            "scored_answers": 60,
+            "scored_em": 60,
+            "mean_f1": 0.21000271362163947,
+            "mean_f1_ci_95": [
+              0.08221239544768956,
+              0.3941371344790378
+            ],
+            "mean_em": 0.13333333333333333,
+            "mean_em_ci_95": [
+              0.03636363636363636,
+              0.2857142857142857
+            ],
+            "visible_evidence_recall": 0.6402777777777777,
+            "visible_evidence_recall_ci_95": [
+              0.5535714285714286,
+              0.7298850574712643
+            ],
+            "model_visible_complete_evidence_coverage": 0.13333333333333333,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.0196078431372549,
+              0.3220338983050847
+            ],
+            "raw_common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              0.9666666666666668,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 0.95,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              0.896551724137931,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "verified_e46_baseline_pool_metric": 60
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": null,
+            "fused_shortlist_evidence_recall_ci_95": null,
+            "fused_shortlist_complete_evidence": null,
+            "fused_shortlist_complete_evidence_ci_95": null,
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "allocated_mean_cost_cny": "0.004196166666666666666666666667",
+            "allocated_mean_cost_ci_95_cny": [
+              0.004048542857142856,
+              0.004425333333333332
+            ],
+            "shared_decomposition_cost_mean_cny": null,
+            "shared_decomposition_cost_ci_95_cny": null,
+            "mean_whole_case_wall_ms": null,
+            "mean_whole_case_wall_ci_95_ms": null,
+            "p95_standalone_latency_ms": 3558.76,
+            "p95_standalone_latency_ci_95_ms": [
+              3340.88,
+              3611.61
+            ],
+            "p95_whole_case_wall_ms": null,
+            "p95_whole_case_wall_ci_95_ms": null,
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 60,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 0,
+              "saved_prior_arm_latency_fallback": 60,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 3558.76,
+            "cost_source_counts": {
+              "prior_e46_baseline": 60,
+              "current_r6_allocated": 0,
+              "missing": 0
+            }
+          },
+          "R3": {
+            "trials": 60,
+            "scored_answers": 60,
+            "scored_em": 60,
+            "mean_f1": 0.25382252043227793,
+            "mean_f1_ci_95": [
+              0.07819580285239028,
+              0.44398705165727875
+            ],
+            "mean_em": 0.16666666666666666,
+            "mean_em_ci_95": [
+              0.0,
+              0.36046511627906974
+            ],
+            "visible_evidence_recall": 0.6958333333333333,
+            "visible_evidence_recall_ci_95": [
+              0.6598039215686274,
+              0.7483660130718954
+            ],
+            "model_visible_complete_evidence_coverage": 0.15,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.0641025641025641,
+              0.2916666666666667
+            ],
+            "raw_common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              0.9666666666666668,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 0.95,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              0.896551724137931,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "verified_e46_baseline_pool_metric": 60
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": null,
+            "fused_shortlist_evidence_recall_ci_95": null,
+            "fused_shortlist_complete_evidence": null,
+            "fused_shortlist_complete_evidence_ci_95": null,
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "allocated_mean_cost_cny": "0.005401333333333333333333333333",
+            "allocated_mean_cost_ci_95_cny": [
+              0.005208953846153846,
+              0.005666782608695652
+            ],
+            "shared_decomposition_cost_mean_cny": null,
+            "shared_decomposition_cost_ci_95_cny": null,
+            "mean_whole_case_wall_ms": null,
+            "mean_whole_case_wall_ci_95_ms": null,
+            "p95_standalone_latency_ms": 4123.65,
+            "p95_standalone_latency_ci_95_ms": [
+              4009.94,
+              4333.65
+            ],
+            "p95_whole_case_wall_ms": null,
+            "p95_whole_case_wall_ci_95_ms": null,
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 60,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 0,
+              "saved_prior_arm_latency_fallback": 60,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 4123.65,
+            "cost_source_counts": {
+              "prior_e46_baseline": 60,
+              "current_r6_allocated": 0,
+              "missing": 0
+            }
+          },
+          "R5": {
+            "trials": 60,
+            "scored_answers": 60,
+            "scored_em": 60,
+            "mean_f1": 0.2705723360257192,
+            "mean_f1_ci_95": [
+              0.08131023140400484,
+              0.47671962220546016
+            ],
+            "mean_em": 0.18333333333333332,
+            "mean_em_ci_95": [
+              0.0,
+              0.4
+            ],
+            "visible_evidence_recall": 0.6902777777777778,
+            "visible_evidence_recall_ci_95": [
+              0.6493055555555557,
+              0.7462962962962963
+            ],
+            "model_visible_complete_evidence_coverage": 0.15,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.0641025641025641,
+              0.2916666666666667
+            ],
+            "raw_common_candidate_pool_evidence_recall": 0.9958333333333333,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              0.9888059701492538,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 0.9833333333333333,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              0.9550561797752809,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "verified_e46_baseline_pool_metric": 60
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": null,
+            "fused_shortlist_evidence_recall_ci_95": null,
+            "fused_shortlist_complete_evidence": null,
+            "fused_shortlist_complete_evidence_ci_95": null,
+            "common_candidate_pool_evidence_recall": 0.9958333333333333,
+            "common_candidate_pool_complete_evidence": 0.9833333333333333,
+            "allocated_mean_cost_cny": "0.0067495",
+            "allocated_mean_cost_ci_95_cny": [
+              0.006470531645569619,
+              0.0071695
+            ],
+            "shared_decomposition_cost_mean_cny": null,
+            "shared_decomposition_cost_ci_95_cny": null,
+            "mean_whole_case_wall_ms": null,
+            "mean_whole_case_wall_ci_95_ms": null,
+            "p95_standalone_latency_ms": 5284.09,
+            "p95_standalone_latency_ci_95_ms": [
+              5144.65,
+              9547.38
+            ],
+            "p95_whole_case_wall_ms": null,
+            "p95_whole_case_wall_ci_95_ms": null,
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 60,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 0,
+              "saved_prior_arm_latency_fallback": 60,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 5284.09,
+            "cost_source_counts": {
+              "prior_e46_baseline": 60,
+              "current_r6_allocated": 0,
+              "missing": 0
+            }
+          },
+          "R6a": {
+            "trials": 60,
+            "scored_answers": 60,
+            "scored_em": 60,
+            "mean_f1": 0.2138590781128328,
+            "mean_f1_ci_95": [
+              0.07389717303510407,
+              0.37802848669993644
+            ],
+            "mean_em": 0.13333333333333333,
+            "mean_em_ci_95": [
+              0.0,
+              0.29545454545454547
+            ],
+            "visible_evidence_recall": 0.7013888888888888,
+            "visible_evidence_recall_ci_95": [
+              0.6197916666666666,
+              0.7727272727272726
+            ],
+            "model_visible_complete_evidence_coverage": 0.23333333333333334,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.08163265306122448,
+              0.4117647058823529
+            ],
+            "raw_common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              0.9669540229885056,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 0.95,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              0.8979591836734694,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "current_trial": 60
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": 0.7013888888888888,
+            "fused_shortlist_evidence_recall_ci_95": [
+              0.6190476190476192,
+              0.7708333333333334
+            ],
+            "fused_shortlist_complete_evidence": 0.23333333333333334,
+            "fused_shortlist_complete_evidence_ci_95": [
+              0.07894736842105263,
+              0.4166666666666667
+            ],
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "allocated_mean_cost_cny": "0.005033833333333333333333333333",
+            "allocated_mean_cost_ci_95_cny": [
+              0.004842913043478261,
+              0.005291351851851852
+            ],
+            "shared_decomposition_cost_mean_cny": 0.0015144,
+            "shared_decomposition_cost_ci_95_cny": [
+              0.0014115862068965516,
+              0.0016494545454545455
+            ],
+            "mean_whole_case_wall_ms": 4760.288666666666,
+            "mean_whole_case_wall_ci_95_ms": [
+              4572.4800000000005,
+              4950.3335
+            ],
+            "p95_standalone_latency_ms": 4190.38,
+            "p95_standalone_latency_ci_95_ms": [
+              3983.21,
+              5232.68
+            ],
+            "p95_whole_case_wall_ms": 5452.7,
+            "p95_whole_case_wall_ci_95_ms": [
+              5326.75,
+              6433.07
+            ],
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 0,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 60,
+              "saved_prior_arm_latency_fallback": 0,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 4190.38,
+            "cost_source_counts": {
+              "prior_e46_baseline": 0,
+              "current_r6_allocated": 60,
+              "missing": 0
+            }
+          },
+          "R6b": {
+            "trials": 60,
+            "scored_answers": 60,
+            "scored_em": 60,
+            "mean_f1": 0.27229828578875337,
+            "mean_f1_ci_95": [
+              0.09675784409997291,
+              0.4642239007039766
+            ],
+            "mean_em": 0.18333333333333332,
+            "mean_em_ci_95": [
+              0.02,
+              0.38181818181818183
+            ],
+            "visible_evidence_recall": 0.7319444444444444,
+            "visible_evidence_recall_ci_95": [
+              0.6613475177304964,
+              0.8293650793650794
+            ],
+            "model_visible_complete_evidence_coverage": 0.26666666666666666,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.07692307692307693,
+              0.5357142857142857
+            ],
+            "raw_common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              0.9669540229885056,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 0.95,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              0.8979591836734694,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "current_trial": 60
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": 0.9013888888888889,
+            "fused_shortlist_evidence_recall_ci_95": [
+              0.8560606060606061,
+              0.9479166666666667
+            ],
+            "fused_shortlist_complete_evidence": 0.6833333333333333,
+            "fused_shortlist_complete_evidence_ci_95": [
+              0.5555555555555556,
+              0.8285714285714286
+            ],
+            "common_candidate_pool_evidence_recall": 0.9847222222222223,
+            "common_candidate_pool_complete_evidence": 0.95,
+            "allocated_mean_cost_cny": "0.006265033333333333333333333333",
+            "allocated_mean_cost_ci_95_cny": [
+              0.005993360655737705,
+              0.006580517857142857
+            ],
+            "shared_decomposition_cost_mean_cny": 0.0015144,
+            "shared_decomposition_cost_ci_95_cny": [
+              0.0014115862068965516,
+              0.0016494545454545455
+            ],
+            "mean_whole_case_wall_ms": 4760.288666666666,
+            "mean_whole_case_wall_ci_95_ms": [
+              4572.4800000000005,
+              4950.3335
+            ],
+            "p95_standalone_latency_ms": 4676.13,
+            "p95_standalone_latency_ci_95_ms": [
+              4600.43,
+              5343.3
+            ],
+            "p95_whole_case_wall_ms": 5452.7,
+            "p95_whole_case_wall_ci_95_ms": [
+              5326.75,
+              6433.07
+            ],
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 0,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 60,
+              "saved_prior_arm_latency_fallback": 0,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 4676.13,
+            "cost_source_counts": {
+              "prior_e46_baseline": 0,
+              "current_r6_allocated": 60,
+              "missing": 0
+            }
+          }
+        },
+        "paired_f1": {
+          "R6a-R1": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.003856364491193351,
+            "cluster_bootstrap_95_ci": [
+              -0.07788710461124256,
+              0.07547169811320754
+            ],
+            "mean_incremental_cost_cny": "0.0008376666666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.005033833333333333333333333333"
+          },
+          "R6a-R3": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": -0.039963442319445125,
+            "cluster_bootstrap_95_ci": [
+              -0.09701613057538476,
+              0.00203827315171853
+            ],
+            "mean_incremental_cost_cny": "-0.0003675",
+            "mean_all_in_cost_per_question_cny": "0.005033833333333333333333333333"
+          },
+          "R6a-R5": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": -0.05671325791288638,
+            "cluster_bootstrap_95_ci": [
+              -0.14294090267794535,
+              -0.0005025293258116783
+            ],
+            "mean_incremental_cost_cny": "-0.001715666666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.005033833333333333333333333333"
+          },
+          "R6b-R1": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.0622955721671139,
+            "cluster_bootstrap_95_ci": [
+              -0.01978909226470793,
+              0.18074840735660058
+            ],
+            "mean_incremental_cost_cny": "0.002068866666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.006265033333333333333333333333"
+          },
+          "R6b-R3": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.018475765356475427,
+            "cluster_bootstrap_95_ci": [
+              -0.0121940055514374,
+              0.07041884090485376
+            ],
+            "mean_incremental_cost_cny": "0.0008637",
+            "mean_all_in_cost_per_question_cny": "0.006265033333333333333333333333"
+          },
+          "R6b-R5": {
+            "pairs": 60,
+            "source_groups": 15,
+            "delta": 0.0017259497630341637,
+            "cluster_bootstrap_95_ci": [
+              -0.036869616338215366,
+              0.05026220385342296
+            ],
+            "mean_incremental_cost_cny": "-0.0004844666666666666666666666667",
+            "mean_all_in_cost_per_question_cny": "0.006265033333333333333333333333"
+          }
+        }
+      },
+      "by_hop": {
+        "3": {
+          "arms": {
+            "R1": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.2082883841579494,
+              "mean_f1_ci_95": [
+                0.045507507919850136,
+                0.4617343486908704
+              ],
+              "mean_em": 0.125,
+              "mean_em_ci_95": [
+                0.0,
+                0.375
+              ],
+              "visible_evidence_recall": 0.6916666666666667,
+              "visible_evidence_recall_ci_95": [
+                0.6140350877192983,
+                0.7654320987654322
+              ],
+              "model_visible_complete_evidence_coverage": 0.2,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.0392156862745098,
+                0.45714285714285713
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.956989247311828,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.868421052631579,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "verified_e46_baseline_pool_metric": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": null,
+              "fused_shortlist_evidence_recall_ci_95": null,
+              "fused_shortlist_complete_evidence": null,
+              "fused_shortlist_complete_evidence_ci_95": null,
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.0042876",
+              "allocated_mean_cost_ci_95_cny": [
+                0.004132037735849057,
+                0.004518434782608696
+              ],
+              "shared_decomposition_cost_mean_cny": null,
+              "shared_decomposition_cost_ci_95_cny": null,
+              "mean_whole_case_wall_ms": null,
+              "mean_whole_case_wall_ci_95_ms": null,
+              "p95_standalone_latency_ms": 3559.25,
+              "p95_standalone_latency_ci_95_ms": [
+                3346.59,
+                4030.15
+              ],
+              "p95_whole_case_wall_ms": null,
+              "p95_whole_case_wall_ci_95_ms": null,
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 40,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 0,
+                "saved_prior_arm_latency_fallback": 40,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 3559.25,
+              "cost_source_counts": {
+                "prior_e46_baseline": 40,
+                "current_r6_allocated": 0,
+                "missing": 0
+              }
+            },
+            "R3": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.20119674361137985,
+              "mean_f1_ci_95": [
+                0.03735203758922924,
+                0.460385687336042
+              ],
+              "mean_em": 0.1,
+              "mean_em_ci_95": [
+                0.0,
+                0.3333333333333333
+              ],
+              "visible_evidence_recall": 0.7,
+              "visible_evidence_recall_ci_95": [
+                0.6504065040650406,
+                0.7654320987654321
+              ],
+              "model_visible_complete_evidence_coverage": 0.175,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.05263157894736842,
+                0.38461538461538464
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.956989247311828,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.868421052631579,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "verified_e46_baseline_pool_metric": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": null,
+              "fused_shortlist_evidence_recall_ci_95": null,
+              "fused_shortlist_complete_evidence": null,
+              "fused_shortlist_complete_evidence_ci_95": null,
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.00542455",
+              "allocated_mean_cost_ci_95_cny": [
+                0.00518,
+                0.005797099999999999
+              ],
+              "shared_decomposition_cost_mean_cny": null,
+              "shared_decomposition_cost_ci_95_cny": null,
+              "mean_whole_case_wall_ms": null,
+              "mean_whole_case_wall_ci_95_ms": null,
+              "p95_standalone_latency_ms": 4075.38,
+              "p95_standalone_latency_ci_95_ms": [
+                3809.61,
+                4333.65
+              ],
+              "p95_whole_case_wall_ms": null,
+              "p95_whole_case_wall_ci_95_ms": null,
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 40,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 0,
+                "saved_prior_arm_latency_fallback": 40,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 4075.38,
+              "cost_source_counts": {
+                "prior_e46_baseline": 40,
+                "current_r6_allocated": 0,
+                "missing": 0
+              }
+            },
+            "R5": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.19252517070524544,
+              "mean_f1_ci_95": [
+                0.03767905481615159,
+                0.4434769411772896
+              ],
+              "mean_em": 0.1,
+              "mean_em_ci_95": [
+                0.0,
+                0.3333333333333333
+              ],
+              "visible_evidence_recall": 0.6916666666666667,
+              "visible_evidence_recall_ci_95": [
+                0.6372549019607843,
+                0.7599999999999999
+              ],
+              "model_visible_complete_evidence_coverage": 0.175,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.05263157894736842,
+                0.38461538461538464
+              ],
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "verified_e46_baseline_pool_metric": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": null,
+              "fused_shortlist_evidence_recall_ci_95": null,
+              "fused_shortlist_complete_evidence": null,
+              "fused_shortlist_complete_evidence_ci_95": null,
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "allocated_mean_cost_cny": "0.00685355",
+              "allocated_mean_cost_ci_95_cny": [
+                0.006478620689655172,
+                0.007386545454545455
+              ],
+              "shared_decomposition_cost_mean_cny": null,
+              "shared_decomposition_cost_ci_95_cny": null,
+              "mean_whole_case_wall_ms": null,
+              "mean_whole_case_wall_ci_95_ms": null,
+              "p95_standalone_latency_ms": 5284.09,
+              "p95_standalone_latency_ci_95_ms": [
+                5211.39,
+                9547.38
+              ],
+              "p95_whole_case_wall_ms": null,
+              "p95_whole_case_wall_ci_95_ms": null,
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 40,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 0,
+                "saved_prior_arm_latency_fallback": 40,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 5284.09,
+              "cost_source_counts": {
+                "prior_e46_baseline": 40,
+                "current_r6_allocated": 0,
+                "missing": 0
+              }
+            },
+            "R6a": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.18907293089473942,
+              "mean_f1_ci_95": [
+                0.03493387004025302,
+                0.4380900182096991
+              ],
+              "mean_em": 0.1,
+              "mean_em_ci_95": [
+                0.0,
+                0.3333333333333333
+              ],
+              "visible_evidence_recall": 0.7333333333333333,
+              "visible_evidence_recall_ci_95": [
+                0.6153846153846154,
+                0.8190476190476191
+              ],
+              "model_visible_complete_evidence_coverage": 0.325,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.11538461538461539,
+                0.5428571428571428
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.9561403508771931,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.8695652173913043,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 0.7333333333333333,
+              "fused_shortlist_evidence_recall_ci_95": [
+                0.6126126126126127,
+                0.8174603174603176
+              ],
+              "fused_shortlist_complete_evidence": 0.325,
+              "fused_shortlist_complete_evidence_ci_95": [
+                0.1111111111111111,
+                0.5428571428571428
+              ],
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.0051217",
+              "allocated_mean_cost_ci_95_cny": [
+                0.004880140350877193,
+                0.00543525925925926
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0015414,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0014028571428571428,
+                0.0017323999999999998
+              ],
+              "mean_whole_case_wall_ms": 4784.84325,
+              "mean_whole_case_wall_ci_95_ms": [
+                4560.929411764706,
+                5058.4670000000015
+              ],
+              "p95_standalone_latency_ms": 3997.94,
+              "p95_standalone_latency_ci_95_ms": [
+                3787.41,
+                5232.68
+              ],
+              "p95_whole_case_wall_ms": 5448.45,
+              "p95_whole_case_wall_ci_95_ms": [
+                5041.13,
+                6433.07
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 40,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 3997.94,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 40,
+                "missing": 0
+              }
+            },
+            "R6b": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.2013640953497967,
+              "mean_f1_ci_95": [
+                0.04714182299571294,
+                0.4561099211764559
+              ],
+              "mean_em": 0.1,
+              "mean_em_ci_95": [
+                0.0,
+                0.3333333333333333
+              ],
+              "visible_evidence_recall": 0.7166666666666667,
+              "visible_evidence_recall_ci_95": [
+                0.6236559139784946,
+                0.8444444444444444
+              ],
+              "model_visible_complete_evidence_coverage": 0.225,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.0,
+                0.5757575757575758
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.9561403508771931,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.8695652173913043,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 0.8833333333333333,
+              "fused_shortlist_evidence_recall_ci_95": [
+                0.8333333333333334,
+                0.9523809523809523
+              ],
+              "fused_shortlist_complete_evidence": 0.65,
+              "fused_shortlist_complete_evidence_ci_95": [
+                0.5,
+                0.8604651162790697
+              ],
+              "common_candidate_pool_evidence_recall": 0.9833333333333333,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.00623315",
+              "allocated_mean_cost_ci_95_cny": [
+                0.0059036122448979595,
+                0.006635199999999999
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0015414,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0014028571428571428,
+                0.0017323999999999998
+              ],
+              "mean_whole_case_wall_ms": 4784.84325,
+              "mean_whole_case_wall_ci_95_ms": [
+                4560.929411764706,
+                5058.4670000000015
+              ],
+              "p95_standalone_latency_ms": 4652.93,
+              "p95_standalone_latency_ci_95_ms": [
+                4245.54,
+                5343.3
+              ],
+              "p95_whole_case_wall_ms": 5448.45,
+              "p95_whole_case_wall_ci_95_ms": [
+                5041.13,
+                6433.07
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 40,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 4652.93,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 40,
+                "missing": 0
+              }
+            }
+          },
+          "paired_f1": {
+            "R6a-R1": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.019215453263209975,
+              "cluster_bootstrap_95_ci": [
+                -0.06948692142161732,
+                -0.00012759577657979614
+              ],
+              "mean_incremental_cost_cny": "0.0008341",
+              "mean_all_in_cost_per_question_cny": "0.0051217"
+            },
+            "R6a-R3": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.012123812716640448,
+              "cluster_bootstrap_95_ci": [
+                -0.03449200242513314,
+                0.001803955015849134
+              ],
+              "mean_incremental_cost_cny": "-0.00030285",
+              "mean_all_in_cost_per_question_cny": "0.0051217"
+            },
+            "R6a-R5": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.0034522398105060427,
+              "cluster_bootstrap_95_ci": [
+                -0.0173619339450077,
+                0.002945772836437262
+              ],
+              "mean_incremental_cost_cny": "-0.00173185",
+              "mean_all_in_cost_per_question_cny": "0.0051217"
+            },
+            "R6b-R1": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": -0.006924288808152686,
+              "cluster_bootstrap_95_ci": [
+                -0.03454647374684139,
+                0.012940605007232476
+              ],
+              "mean_incremental_cost_cny": "0.00194555",
+              "mean_all_in_cost_per_question_cny": "0.00623315"
+            },
+            "R6b-R3": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": 0.00016735173841684082,
+              "cluster_bootstrap_95_ci": [
+                -0.023630444521758588,
+                0.030252100840336135
+              ],
+              "mean_incremental_cost_cny": "0.0008086",
+              "mean_all_in_cost_per_question_cny": "0.00623315"
+            },
+            "R6b-R5": {
+              "pairs": 40,
+              "source_groups": 12,
+              "delta": 0.008838924644551245,
+              "cluster_bootstrap_95_ci": [
+                -0.000669445497031703,
+                0.03377397112691231
+              ],
+              "mean_incremental_cost_cny": "-0.0006204",
+              "mean_all_in_cost_per_question_cny": "0.00623315"
+            }
+          }
+        },
+        "4": {
+          "arms": {
+            "R1": {
+              "trials": 20,
+              "scored_answers": 20,
+              "scored_em": 20,
+              "mean_f1": 0.21343137254901962,
+              "mean_f1_ci_95": [
+                0.0,
+                0.45372549019607844
+              ],
+              "mean_em": 0.15,
+              "mean_em_ci_95": [
+                0.0,
+                0.21739130434782608
+              ],
+              "visible_evidence_recall": 0.5375,
+              "visible_evidence_recall_ci_95": [
+                0.4375,
+                0.7115384615384616
+              ],
+              "model_visible_complete_evidence_coverage": 0.0,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.0,
+                0.0
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9875,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.9791666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.9166666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "verified_e46_baseline_pool_metric": 20
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": null,
+              "fused_shortlist_evidence_recall_ci_95": null,
+              "fused_shortlist_complete_evidence": null,
+              "fused_shortlist_complete_evidence_ci_95": null,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.0040133",
+              "allocated_mean_cost_ci_95_cny": [
+                0.0037484,
+                0.004472800000000001
+              ],
+              "shared_decomposition_cost_mean_cny": null,
+              "shared_decomposition_cost_ci_95_cny": null,
+              "mean_whole_case_wall_ms": null,
+              "mean_whole_case_wall_ci_95_ms": null,
+              "p95_standalone_latency_ms": 3340.88,
+              "p95_standalone_latency_ci_95_ms": [
+                1754.12,
+                3551.08
+              ],
+              "p95_whole_case_wall_ms": null,
+              "p95_whole_case_wall_ci_95_ms": null,
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 20,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 0,
+                "saved_prior_arm_latency_fallback": 20,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 3340.88,
+              "cost_source_counts": {
+                "prior_e46_baseline": 20,
+                "current_r6_allocated": 0,
+                "missing": 0
+              }
+            },
+            "R3": {
+              "trials": 20,
+              "scored_answers": 20,
+              "scored_em": 20,
+              "mean_f1": 0.3590740740740741,
+              "mean_f1_ci_95": [
+                0.0,
+                0.5184184184184185
+              ],
+              "mean_em": 0.3,
+              "mean_em_ci_95": [
+                0.0,
+                0.5
+              ],
+              "visible_evidence_recall": 0.6875,
+              "visible_evidence_recall_ci_95": [
+                0.625,
+                0.78125
+              ],
+              "model_visible_complete_evidence_coverage": 0.1,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.0,
+                0.2
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9875,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.9791666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.9166666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "verified_e46_baseline_pool_metric": 20
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": null,
+              "fused_shortlist_evidence_recall_ci_95": null,
+              "fused_shortlist_complete_evidence": null,
+              "fused_shortlist_complete_evidence_ci_95": null,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.0053549",
+              "allocated_mean_cost_ci_95_cny": [
+                0.0049084,
+                0.005769600000000001
+              ],
+              "shared_decomposition_cost_mean_cny": null,
+              "shared_decomposition_cost_ci_95_cny": null,
+              "mean_whole_case_wall_ms": null,
+              "mean_whole_case_wall_ci_95_ms": null,
+              "p95_standalone_latency_ms": 4200.83,
+              "p95_standalone_latency_ci_95_ms": [
+                2863.48,
+                4579.72
+              ],
+              "p95_whole_case_wall_ms": null,
+              "p95_whole_case_wall_ci_95_ms": null,
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 20,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 0,
+                "saved_prior_arm_latency_fallback": 20,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 4200.83,
+              "cost_source_counts": {
+                "prior_e46_baseline": 20,
+                "current_r6_allocated": 0,
+                "missing": 0
+              }
+            },
+            "R5": {
+              "trials": 20,
+              "scored_answers": 20,
+              "scored_em": 20,
+              "mean_f1": 0.42666666666666664,
+              "mean_f1_ci_95": [
+                0.0,
+                0.609009009009009
+              ],
+              "mean_em": 0.35,
+              "mean_em_ci_95": [
+                0.0,
+                0.5833333333333334
+              ],
+              "visible_evidence_recall": 0.6875,
+              "visible_evidence_recall_ci_95": [
+                0.625,
+                0.78125
+              ],
+              "model_visible_complete_evidence_coverage": 0.1,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.0,
+                0.2
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9875,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.9791666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.9166666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "verified_e46_baseline_pool_metric": 20
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": null,
+              "fused_shortlist_evidence_recall_ci_95": null,
+              "fused_shortlist_complete_evidence": null,
+              "fused_shortlist_complete_evidence_ci_95": null,
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.0065414",
+              "allocated_mean_cost_ci_95_cny": [
+                0.0059504,
+                0.0072132
+              ],
+              "shared_decomposition_cost_mean_cny": null,
+              "shared_decomposition_cost_ci_95_cny": null,
+              "mean_whole_case_wall_ms": null,
+              "mean_whole_case_wall_ci_95_ms": null,
+              "p95_standalone_latency_ms": 5144.65,
+              "p95_standalone_latency_ci_95_ms": [
+                3834.75,
+                5891.63
+              ],
+              "p95_whole_case_wall_ms": null,
+              "p95_whole_case_wall_ci_95_ms": null,
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 20,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 0,
+                "saved_prior_arm_latency_fallback": 20,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 5144.65,
+              "cost_source_counts": {
+                "prior_e46_baseline": 20,
+                "current_r6_allocated": 0,
+                "missing": 0
+              }
+            },
+            "R6a": {
+              "trials": 20,
+              "scored_answers": 20,
+              "scored_em": 20,
+              "mean_f1": 0.2634313725490196,
+              "mean_f1_ci_95": [
+                0.0,
+                0.35294117647058826
+              ],
+              "mean_em": 0.2,
+              "mean_em_ci_95": [
+                0.0,
+                0.3333333333333333
+              ],
+              "visible_evidence_recall": 0.6375,
+              "visible_evidence_recall_ci_95": [
+                0.5625,
+                0.6875
+              ],
+              "model_visible_complete_evidence_coverage": 0.05,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.0,
+                0.08333333333333333
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9875,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.9791666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.9166666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 20
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 0.6375,
+              "fused_shortlist_evidence_recall_ci_95": [
+                0.5625,
+                0.6875
+              ],
+              "fused_shortlist_complete_evidence": 0.05,
+              "fused_shortlist_complete_evidence_ci_95": [
+                0.0,
+                0.08333333333333333
+              ],
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.0048581",
+              "allocated_mean_cost_ci_95_cny": [
+                0.004576625,
+                0.005278400000000001
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0014604,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0012984,
+                0.0016024
+              ],
+              "mean_whole_case_wall_ms": 4711.1795,
+              "mean_whole_case_wall_ci_95_ms": [
+                4392.88125,
+                4923.378333333333
+              ],
+              "p95_standalone_latency_ms": 4191.25,
+              "p95_standalone_latency_ci_95_ms": [
+                3931.92,
+                4216.51
+              ],
+              "p95_whole_case_wall_ms": 5452.7,
+              "p95_whole_case_wall_ci_95_ms": [
+                4943.89,
+                5466.12
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 20,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 4191.25,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 20,
+                "missing": 0
+              }
+            },
+            "R6b": {
+              "trials": 20,
+              "scored_answers": 20,
+              "scored_em": 20,
+              "mean_f1": 0.4141666666666667,
+              "mean_f1_ci_95": [
+                0.0,
+                0.5522222222222222
+              ],
+              "mean_em": 0.35,
+              "mean_em_ci_95": [
+                0.0,
+                0.5135135135135135
+              ],
+              "visible_evidence_recall": 0.7625,
+              "visible_evidence_recall_ci_95": [
+                0.6875,
+                0.95
+              ],
+              "model_visible_complete_evidence_coverage": 0.35,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.0,
+                0.8
+              ],
+              "raw_common_candidate_pool_evidence_recall": 0.9875,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                0.9791666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 0.95,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                0.9166666666666666,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 20
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 0.9375,
+              "fused_shortlist_evidence_recall_ci_95": [
+                0.9,
+                1.0
+              ],
+              "fused_shortlist_complete_evidence": 0.75,
+              "fused_shortlist_complete_evidence_ci_95": [
+                0.6,
+                1.0
+              ],
+              "common_candidate_pool_evidence_recall": 0.9875,
+              "common_candidate_pool_complete_evidence": 0.95,
+              "allocated_mean_cost_cny": "0.0063288",
+              "allocated_mean_cost_ci_95_cny": [
+                0.005983199999999999,
+                0.006855600000000001
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0014604,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0012984,
+                0.0016024
+              ],
+              "mean_whole_case_wall_ms": 4711.1795,
+              "mean_whole_case_wall_ci_95_ms": [
+                4392.88125,
+                4923.378333333333
+              ],
+              "p95_standalone_latency_ms": 4676.13,
+              "p95_standalone_latency_ci_95_ms": [
+                4370.77,
+                4890.5
+              ],
+              "p95_whole_case_wall_ms": 5452.7,
+              "p95_whole_case_wall_ci_95_ms": [
+                4943.89,
+                5466.12
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 20,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 4676.13,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 20,
+                "missing": 0
+              }
+            }
+          },
+          "paired_f1": {
+            "R6a-R1": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": 0.05,
+              "cluster_bootstrap_95_ci": [
+                -0.2,
+                0.16666666666666666
+              ],
+              "mean_incremental_cost_cny": "0.0008448",
+              "mean_all_in_cost_per_question_cny": "0.0048581"
+            },
+            "R6a-R3": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": -0.09564270152505447,
+              "cluster_bootstrap_95_ci": [
+                -0.16666666666666666,
+                0.017429193899782137
+              ],
+              "mean_incremental_cost_cny": "-0.0004968",
+              "mean_all_in_cost_per_question_cny": "0.0048581"
+            },
+            "R6a-R5": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": -0.16323529411764706,
+              "cluster_bootstrap_95_ci": [
+                -0.25039745627980925,
+                0.0
+              ],
+              "mean_incremental_cost_cny": "-0.0016833",
+              "mean_all_in_cost_per_question_cny": "0.0048581"
+            },
+            "R6b-R1": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": 0.20073529411764707,
+              "cluster_bootstrap_95_ci": [
+                0.0,
+                0.3333333333333333
+              ],
+              "mean_incremental_cost_cny": "0.0023155",
+              "mean_all_in_cost_per_question_cny": "0.0063288"
+            },
+            "R6b-R3": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": 0.055092592592592596,
+              "cluster_bootstrap_95_ci": [
+                0.0,
+                0.22037037037037038
+              ],
+              "mean_incremental_cost_cny": "0.0009739",
+              "mean_all_in_cost_per_question_cny": "0.0063288"
+            },
+            "R6b-R5": {
+              "pairs": 20,
+              "source_groups": 4,
+              "delta": -0.0125,
+              "cluster_bootstrap_95_ci": [
+                -0.08333333333333333,
+                0.15
+              ],
+              "mean_incremental_cost_cny": "-0.0002126",
+              "mean_all_in_cost_per_question_cny": "0.0063288"
+            }
+          }
+        }
+      }
+    },
+    "fresh_confirmation": {
+      "overall": {
+        "arms": {
+          "R1": {
+            "trials": 40,
+            "scored_answers": 40,
+            "scored_em": 40,
+            "mean_f1": 0.3591791979949875,
+            "mean_f1_ci_95": [
+              0.23026315789473686,
+              0.4908333333333334
+            ],
+            "mean_em": 0.225,
+            "mean_em_ci_95": [
+              0.1,
+              0.35
+            ],
+            "visible_evidence_recall": 0.7125,
+            "visible_evidence_recall_ci_95": [
+              0.625,
+              0.8
+            ],
+            "model_visible_complete_evidence_coverage": 0.45,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.3,
+              0.6
+            ],
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "current_trial": 40
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": 1.0,
+            "fused_shortlist_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "fused_shortlist_complete_evidence": 1.0,
+            "fused_shortlist_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "allocated_mean_cost_cny": "0.0038876",
+            "allocated_mean_cost_ci_95_cny": [
+              0.0037744000000000007,
+              0.004006450000000001
+            ],
+            "shared_decomposition_cost_mean_cny": 0.0,
+            "shared_decomposition_cost_ci_95_cny": [
+              0.0,
+              0.0
+            ],
+            "mean_whole_case_wall_ms": 8444.6135,
+            "mean_whole_case_wall_ci_95_ms": [
+              8201.655499999999,
+              8702.8935
+            ],
+            "p95_standalone_latency_ms": 1560.01,
+            "p95_standalone_latency_ci_95_ms": [
+              1451.45,
+              1613.36
+            ],
+            "p95_whole_case_wall_ms": 9609.65,
+            "p95_whole_case_wall_ci_95_ms": [
+              9071.32,
+              11344.09
+            ],
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 0,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 40,
+              "saved_prior_arm_latency_fallback": 0,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 1560.01,
+            "cost_source_counts": {
+              "prior_e46_baseline": 0,
+              "current_r6_allocated": 40,
+              "missing": 0
+            }
+          },
+          "R3": {
+            "trials": 40,
+            "scored_answers": 40,
+            "scored_em": 40,
+            "mean_f1": 0.5000109977741557,
+            "mean_f1_ci_95": [
+              0.3735567940831099,
+              0.6268589743589744
+            ],
+            "mean_em": 0.325,
+            "mean_em_ci_95": [
+              0.175,
+              0.475
+            ],
+            "visible_evidence_recall": 0.8125,
+            "visible_evidence_recall_ci_95": [
+              0.725,
+              0.8875
+            ],
+            "model_visible_complete_evidence_coverage": 0.65,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.5,
+              0.8
+            ],
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "current_trial": 40
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": 1.0,
+            "fused_shortlist_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "fused_shortlist_complete_evidence": 1.0,
+            "fused_shortlist_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "allocated_mean_cost_cny": "0.0044736",
+            "allocated_mean_cost_ci_95_cny": [
+              0.00423375,
+              0.004726900000000002
+            ],
+            "shared_decomposition_cost_mean_cny": 0.0,
+            "shared_decomposition_cost_ci_95_cny": [
+              0.0,
+              0.0
+            ],
+            "mean_whole_case_wall_ms": 8444.6135,
+            "mean_whole_case_wall_ci_95_ms": [
+              8201.655499999999,
+              8702.8935
+            ],
+            "p95_standalone_latency_ms": 2063.22,
+            "p95_standalone_latency_ci_95_ms": [
+              1987.82,
+              2225.15
+            ],
+            "p95_whole_case_wall_ms": 9609.65,
+            "p95_whole_case_wall_ci_95_ms": [
+              9071.32,
+              11344.09
+            ],
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 0,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 40,
+              "saved_prior_arm_latency_fallback": 0,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 2063.22,
+            "cost_source_counts": {
+              "prior_e46_baseline": 0,
+              "current_r6_allocated": 40,
+              "missing": 0
+            }
+          },
+          "R5": {
+            "trials": 40,
+            "scored_answers": 40,
+            "scored_em": 40,
+            "mean_f1": 0.5074346851978431,
+            "mean_f1_ci_95": [
+              0.3762254120148857,
+              0.6359303561935141
+            ],
+            "mean_em": 0.325,
+            "mean_em_ci_95": [
+              0.175,
+              0.475
+            ],
+            "visible_evidence_recall": 0.8125,
+            "visible_evidence_recall_ci_95": [
+              0.725,
+              0.8875
+            ],
+            "model_visible_complete_evidence_coverage": 0.65,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.5,
+              0.8
+            ],
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "current_trial": 40
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": 1.0,
+            "fused_shortlist_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "fused_shortlist_complete_evidence": 1.0,
+            "fused_shortlist_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "allocated_mean_cost_cny": "0.00570475",
+            "allocated_mean_cost_ci_95_cny": [
+              0.0053906,
+              0.006034649999999998
+            ],
+            "shared_decomposition_cost_mean_cny": 0.0,
+            "shared_decomposition_cost_ci_95_cny": [
+              0.0,
+              0.0
+            ],
+            "mean_whole_case_wall_ms": 8444.6135,
+            "mean_whole_case_wall_ci_95_ms": [
+              8201.655499999999,
+              8702.8935
+            ],
+            "p95_standalone_latency_ms": 3601.02,
+            "p95_standalone_latency_ci_95_ms": [
+              3431.06,
+              5612.42
+            ],
+            "p95_whole_case_wall_ms": 9609.65,
+            "p95_whole_case_wall_ci_95_ms": [
+              9071.32,
+              11344.09
+            ],
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 0,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 40,
+              "saved_prior_arm_latency_fallback": 0,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 3601.02,
+            "cost_source_counts": {
+              "prior_e46_baseline": 0,
+              "current_r6_allocated": 40,
+              "missing": 0
+            }
+          },
+          "R6a": {
+            "trials": 40,
+            "scored_answers": 40,
+            "scored_em": 40,
+            "mean_f1": 0.4923773302720671,
+            "mean_f1_ci_95": [
+              0.35183259722733407,
+              0.6336376927166402
+            ],
+            "mean_em": 0.35,
+            "mean_em_ci_95": [
+              0.2,
+              0.5
+            ],
+            "visible_evidence_recall": 0.9125,
+            "visible_evidence_recall_ci_95": [
+              0.85,
+              0.9625
+            ],
+            "model_visible_complete_evidence_coverage": 0.825,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.7,
+              0.925
+            ],
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "current_trial": 40
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": 0.9125,
+            "fused_shortlist_evidence_recall_ci_95": [
+              0.85,
+              0.9625
+            ],
+            "fused_shortlist_complete_evidence": 0.825,
+            "fused_shortlist_complete_evidence_ci_95": [
+              0.7,
+              0.925
+            ],
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "allocated_mean_cost_cny": "0.00458025",
+            "allocated_mean_cost_ci_95_cny": [
+              0.00443835,
+              0.0047335499999999996
+            ],
+            "shared_decomposition_cost_mean_cny": 0.0013437,
+            "shared_decomposition_cost_ci_95_cny": [
+              0.0012464500000000003,
+              0.0014449000000000003
+            ],
+            "mean_whole_case_wall_ms": 8444.6135,
+            "mean_whole_case_wall_ci_95_ms": [
+              8205.040749999996,
+              8704.040749999996
+            ],
+            "p95_standalone_latency_ms": 3916.67,
+            "p95_standalone_latency_ci_95_ms": [
+              3598.04,
+              4046.0
+            ],
+            "p95_whole_case_wall_ms": 9609.65,
+            "p95_whole_case_wall_ci_95_ms": [
+              9071.32,
+              11344.09
+            ],
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 0,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 40,
+              "saved_prior_arm_latency_fallback": 0,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 3916.67,
+            "cost_source_counts": {
+              "prior_e46_baseline": 0,
+              "current_r6_allocated": 40,
+              "missing": 0
+            }
+          },
+          "R6b": {
+            "trials": 40,
+            "scored_answers": 40,
+            "scored_em": 40,
+            "mean_f1": 0.5329995443153338,
+            "mean_f1_ci_95": [
+              0.39737354750512643,
+              0.666396103896104
+            ],
+            "mean_em": 0.375,
+            "mean_em_ci_95": [
+              0.225,
+              0.525
+            ],
+            "visible_evidence_recall": 0.8625,
+            "visible_evidence_recall_ci_95": [
+              0.7875,
+              0.925
+            ],
+            "model_visible_complete_evidence_coverage": 0.725,
+            "model_visible_complete_evidence_coverage_ci_95": [
+              0.575,
+              0.85
+            ],
+            "raw_common_candidate_pool_evidence_recall": 1.0,
+            "raw_common_candidate_pool_evidence_recall_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_complete_evidence": 1.0,
+            "raw_common_candidate_pool_complete_evidence_ci_95": [
+              1.0,
+              1.0
+            ],
+            "raw_common_candidate_pool_metric_sources": {
+              "current_trial": 40
+            },
+            "raw_common_candidate_pool_metric_missing": 0,
+            "fused_shortlist_evidence_recall": 0.975,
+            "fused_shortlist_evidence_recall_ci_95": [
+              0.9375,
+              1.0
+            ],
+            "fused_shortlist_complete_evidence": 0.95,
+            "fused_shortlist_complete_evidence_ci_95": [
+              0.875,
+              1.0
+            ],
+            "common_candidate_pool_evidence_recall": 1.0,
+            "common_candidate_pool_complete_evidence": 1.0,
+            "allocated_mean_cost_cny": "0.0051493",
+            "allocated_mean_cost_ci_95_cny": [
+              0.00493485,
+              0.005375275
+            ],
+            "shared_decomposition_cost_mean_cny": 0.0013437,
+            "shared_decomposition_cost_ci_95_cny": [
+              0.0012464500000000003,
+              0.0014449000000000003
+            ],
+            "mean_whole_case_wall_ms": 8444.6135,
+            "mean_whole_case_wall_ci_95_ms": [
+              8205.040749999996,
+              8704.040749999996
+            ],
+            "p95_standalone_latency_ms": 4422.74,
+            "p95_standalone_latency_ci_95_ms": [
+              4255.89,
+              4903.52
+            ],
+            "p95_whole_case_wall_ms": 9609.65,
+            "p95_whole_case_wall_ci_95_ms": [
+              9071.32,
+              11344.09
+            ],
+            "metric_count_metadata": {
+              "f1_missing": 0,
+              "em_missing": 0,
+              "visible_evidence_missing": 0,
+              "fused_shortlist_missing": 0,
+              "standalone_latency_missing": 0
+            },
+            "standalone_latency_metric_sources": {
+              "saved_r6_standalone_latency": 40,
+              "saved_prior_arm_latency_fallback": 0,
+              "missing": 0
+            },
+            "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+            "p95_latency_ms": 4422.74,
+            "cost_source_counts": {
+              "prior_e46_baseline": 0,
+              "current_r6_allocated": 40,
+              "missing": 0
+            }
+          }
+        },
+        "paired_f1": {
+          "R6a-R1": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.13319813227707963,
+            "cluster_bootstrap_95_ci": [
+              0.015381241565452102,
+              0.2541824111560954
+            ],
+            "mean_incremental_cost_cny": "0.00069265",
+            "mean_all_in_cost_per_question_cny": "0.00458025"
+          },
+          "R6a-R3": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": -0.007633667502088557,
+            "cluster_bootstrap_95_ci": [
+              -0.12420634920634921,
+              0.11134085213032581
+            ],
+            "mean_incremental_cost_cny": "0.00010665",
+            "mean_all_in_cost_per_question_cny": "0.00458025"
+          },
+          "R6a-R5": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": -0.015057354925775982,
+            "cluster_bootstrap_95_ci": [
+              -0.1244871794871795,
+              0.0954689608636977
+            ],
+            "mean_incremental_cost_cny": "-0.0011245",
+            "mean_all_in_cost_per_question_cny": "0.00458025"
+          },
+          "R6b-R1": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.17382034632034632,
+            "cluster_bootstrap_95_ci": [
+              0.046839826839826834,
+              0.3049242424242424
+            ],
+            "mean_incremental_cost_cny": "0.0012617",
+            "mean_all_in_cost_per_question_cny": "0.0051493"
+          },
+          "R6b-R3": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.03298854654117812,
+            "cluster_bootstrap_95_ci": [
+              -0.02835191124664809,
+              0.10817651646599016
+            ],
+            "mean_incremental_cost_cny": "0.0006757",
+            "mean_all_in_cost_per_question_cny": "0.0051493"
+          },
+          "R6b-R5": {
+            "pairs": 40,
+            "source_groups": 40,
+            "delta": 0.02556485911749069,
+            "cluster_bootstrap_95_ci": [
+              -0.024405901116427438,
+              0.08958532695374802
+            ],
+            "mean_incremental_cost_cny": "-0.00055545",
+            "mean_all_in_cost_per_question_cny": "0.0051493"
+          }
+        }
+      },
+      "by_hop": {
+        "2": {
+          "arms": {
+            "R1": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.3591791979949875,
+              "mean_f1_ci_95": [
+                0.23026315789473686,
+                0.4908333333333334
+              ],
+              "mean_em": 0.225,
+              "mean_em_ci_95": [
+                0.1,
+                0.35
+              ],
+              "visible_evidence_recall": 0.7125,
+              "visible_evidence_recall_ci_95": [
+                0.625,
+                0.8
+              ],
+              "model_visible_complete_evidence_coverage": 0.45,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.3,
+                0.6
+              ],
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 1.0,
+              "fused_shortlist_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "fused_shortlist_complete_evidence": 1.0,
+              "fused_shortlist_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "allocated_mean_cost_cny": "0.0038876",
+              "allocated_mean_cost_ci_95_cny": [
+                0.0037744000000000007,
+                0.004006450000000001
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0,
+                0.0
+              ],
+              "mean_whole_case_wall_ms": 8444.6135,
+              "mean_whole_case_wall_ci_95_ms": [
+                8201.655499999999,
+                8702.8935
+              ],
+              "p95_standalone_latency_ms": 1560.01,
+              "p95_standalone_latency_ci_95_ms": [
+                1451.45,
+                1613.36
+              ],
+              "p95_whole_case_wall_ms": 9609.65,
+              "p95_whole_case_wall_ci_95_ms": [
+                9071.32,
+                11344.09
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 40,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 1560.01,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 40,
+                "missing": 0
+              }
+            },
+            "R3": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.5000109977741557,
+              "mean_f1_ci_95": [
+                0.3735567940831099,
+                0.6268589743589744
+              ],
+              "mean_em": 0.325,
+              "mean_em_ci_95": [
+                0.175,
+                0.475
+              ],
+              "visible_evidence_recall": 0.8125,
+              "visible_evidence_recall_ci_95": [
+                0.725,
+                0.8875
+              ],
+              "model_visible_complete_evidence_coverage": 0.65,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.5,
+                0.8
+              ],
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 1.0,
+              "fused_shortlist_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "fused_shortlist_complete_evidence": 1.0,
+              "fused_shortlist_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "allocated_mean_cost_cny": "0.0044736",
+              "allocated_mean_cost_ci_95_cny": [
+                0.00423375,
+                0.004726900000000002
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0,
+                0.0
+              ],
+              "mean_whole_case_wall_ms": 8444.6135,
+              "mean_whole_case_wall_ci_95_ms": [
+                8201.655499999999,
+                8702.8935
+              ],
+              "p95_standalone_latency_ms": 2063.22,
+              "p95_standalone_latency_ci_95_ms": [
+                1987.82,
+                2225.15
+              ],
+              "p95_whole_case_wall_ms": 9609.65,
+              "p95_whole_case_wall_ci_95_ms": [
+                9071.32,
+                11344.09
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 40,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 2063.22,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 40,
+                "missing": 0
+              }
+            },
+            "R5": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.5074346851978431,
+              "mean_f1_ci_95": [
+                0.3762254120148857,
+                0.6359303561935141
+              ],
+              "mean_em": 0.325,
+              "mean_em_ci_95": [
+                0.175,
+                0.475
+              ],
+              "visible_evidence_recall": 0.8125,
+              "visible_evidence_recall_ci_95": [
+                0.725,
+                0.8875
+              ],
+              "model_visible_complete_evidence_coverage": 0.65,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.5,
+                0.8
+              ],
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 1.0,
+              "fused_shortlist_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "fused_shortlist_complete_evidence": 1.0,
+              "fused_shortlist_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "allocated_mean_cost_cny": "0.00570475",
+              "allocated_mean_cost_ci_95_cny": [
+                0.0053906,
+                0.006034649999999998
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0,
+                0.0
+              ],
+              "mean_whole_case_wall_ms": 8444.6135,
+              "mean_whole_case_wall_ci_95_ms": [
+                8201.655499999999,
+                8702.8935
+              ],
+              "p95_standalone_latency_ms": 3601.02,
+              "p95_standalone_latency_ci_95_ms": [
+                3431.06,
+                5612.42
+              ],
+              "p95_whole_case_wall_ms": 9609.65,
+              "p95_whole_case_wall_ci_95_ms": [
+                9071.32,
+                11344.09
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 40,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 3601.02,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 40,
+                "missing": 0
+              }
+            },
+            "R6a": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.4923773302720671,
+              "mean_f1_ci_95": [
+                0.35183259722733407,
+                0.6336376927166402
+              ],
+              "mean_em": 0.35,
+              "mean_em_ci_95": [
+                0.2,
+                0.5
+              ],
+              "visible_evidence_recall": 0.9125,
+              "visible_evidence_recall_ci_95": [
+                0.85,
+                0.9625
+              ],
+              "model_visible_complete_evidence_coverage": 0.825,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.7,
+                0.925
+              ],
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 0.9125,
+              "fused_shortlist_evidence_recall_ci_95": [
+                0.85,
+                0.9625
+              ],
+              "fused_shortlist_complete_evidence": 0.825,
+              "fused_shortlist_complete_evidence_ci_95": [
+                0.7,
+                0.925
+              ],
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "allocated_mean_cost_cny": "0.00458025",
+              "allocated_mean_cost_ci_95_cny": [
+                0.00443835,
+                0.0047335499999999996
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0013437,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0012464500000000003,
+                0.0014449000000000003
+              ],
+              "mean_whole_case_wall_ms": 8444.6135,
+              "mean_whole_case_wall_ci_95_ms": [
+                8205.040749999996,
+                8704.040749999996
+              ],
+              "p95_standalone_latency_ms": 3916.67,
+              "p95_standalone_latency_ci_95_ms": [
+                3598.04,
+                4046.0
+              ],
+              "p95_whole_case_wall_ms": 9609.65,
+              "p95_whole_case_wall_ci_95_ms": [
+                9071.32,
+                11344.09
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 40,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 3916.67,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 40,
+                "missing": 0
+              }
+            },
+            "R6b": {
+              "trials": 40,
+              "scored_answers": 40,
+              "scored_em": 40,
+              "mean_f1": 0.5329995443153338,
+              "mean_f1_ci_95": [
+                0.39737354750512643,
+                0.666396103896104
+              ],
+              "mean_em": 0.375,
+              "mean_em_ci_95": [
+                0.225,
+                0.525
+              ],
+              "visible_evidence_recall": 0.8625,
+              "visible_evidence_recall_ci_95": [
+                0.7875,
+                0.925
+              ],
+              "model_visible_complete_evidence_coverage": 0.725,
+              "model_visible_complete_evidence_coverage_ci_95": [
+                0.575,
+                0.85
+              ],
+              "raw_common_candidate_pool_evidence_recall": 1.0,
+              "raw_common_candidate_pool_evidence_recall_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_complete_evidence": 1.0,
+              "raw_common_candidate_pool_complete_evidence_ci_95": [
+                1.0,
+                1.0
+              ],
+              "raw_common_candidate_pool_metric_sources": {
+                "current_trial": 40
+              },
+              "raw_common_candidate_pool_metric_missing": 0,
+              "fused_shortlist_evidence_recall": 0.975,
+              "fused_shortlist_evidence_recall_ci_95": [
+                0.9375,
+                1.0
+              ],
+              "fused_shortlist_complete_evidence": 0.95,
+              "fused_shortlist_complete_evidence_ci_95": [
+                0.875,
+                1.0
+              ],
+              "common_candidate_pool_evidence_recall": 1.0,
+              "common_candidate_pool_complete_evidence": 1.0,
+              "allocated_mean_cost_cny": "0.0051493",
+              "allocated_mean_cost_ci_95_cny": [
+                0.00493485,
+                0.005375275
+              ],
+              "shared_decomposition_cost_mean_cny": 0.0013437,
+              "shared_decomposition_cost_ci_95_cny": [
+                0.0012464500000000003,
+                0.0014449000000000003
+              ],
+              "mean_whole_case_wall_ms": 8444.6135,
+              "mean_whole_case_wall_ci_95_ms": [
+                8205.040749999996,
+                8704.040749999996
+              ],
+              "p95_standalone_latency_ms": 4422.74,
+              "p95_standalone_latency_ci_95_ms": [
+                4255.89,
+                4903.52
+              ],
+              "p95_whole_case_wall_ms": 9609.65,
+              "p95_whole_case_wall_ci_95_ms": [
+                9071.32,
+                11344.09
+              ],
+              "metric_count_metadata": {
+                "f1_missing": 0,
+                "em_missing": 0,
+                "visible_evidence_missing": 0,
+                "fused_shortlist_missing": 0,
+                "standalone_latency_missing": 0
+              },
+              "standalone_latency_metric_sources": {
+                "saved_r6_standalone_latency": 40,
+                "saved_prior_arm_latency_fallback": 0,
+                "missing": 0
+              },
+              "shared_cost_allocation_policy": "shared decompose usage is allocated half to each R6 arm; physical billing counts the receipt once",
+              "p95_latency_ms": 4422.74,
+              "cost_source_counts": {
+                "prior_e46_baseline": 0,
+                "current_r6_allocated": 40,
+                "missing": 0
+              }
+            }
+          },
+          "paired_f1": {
+            "R6a-R1": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.13319813227707963,
+              "cluster_bootstrap_95_ci": [
+                0.015381241565452102,
+                0.2541824111560954
+              ],
+              "mean_incremental_cost_cny": "0.00069265",
+              "mean_all_in_cost_per_question_cny": "0.00458025"
+            },
+            "R6a-R3": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": -0.007633667502088557,
+              "cluster_bootstrap_95_ci": [
+                -0.12420634920634921,
+                0.11134085213032581
+              ],
+              "mean_incremental_cost_cny": "0.00010665",
+              "mean_all_in_cost_per_question_cny": "0.00458025"
+            },
+            "R6a-R5": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": -0.015057354925775982,
+              "cluster_bootstrap_95_ci": [
+                -0.1244871794871795,
+                0.0954689608636977
+              ],
+              "mean_incremental_cost_cny": "-0.0011245",
+              "mean_all_in_cost_per_question_cny": "0.00458025"
+            },
+            "R6b-R1": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.17382034632034632,
+              "cluster_bootstrap_95_ci": [
+                0.046839826839826834,
+                0.3049242424242424
+              ],
+              "mean_incremental_cost_cny": "0.0012617",
+              "mean_all_in_cost_per_question_cny": "0.0051493"
+            },
+            "R6b-R3": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.03298854654117812,
+              "cluster_bootstrap_95_ci": [
+                -0.02835191124664809,
+                0.10817651646599016
+              ],
+              "mean_incremental_cost_cny": "0.0006757",
+              "mean_all_in_cost_per_question_cny": "0.0051493"
+            },
+            "R6b-R5": {
+              "pairs": 40,
+              "source_groups": 40,
+              "delta": 0.02556485911749069,
+              "cluster_bootstrap_95_ci": [
+                -0.024405901116427438,
+                0.08958532695374802
+              ],
+              "mean_incremental_cost_cny": "-0.00055545",
+              "mean_all_in_cost_per_question_cny": "0.0051493"
+            }
+          }
+        }
+      }
+    }
+  },
+  "run_budget_provenance": {
+    "physical_attempts_reserved": 640,
+    "physical_attempts_settled": 640,
+    "physical_attempts_locked": 0,
+    "pending_attempts": 0,
+    "prompt_tokens": 730132,
+    "completion_tokens": 21186,
+    "settled_usage_cost_cny": "1.629752",
+    "locked_cost_cny": "0",
+    "pending_reserve_cny": "0",
+    "occupied_cny": "1.629752",
+    "by_cohort": {
+      "fresh_confirmation": {
+        "physical_attempts_reserved": 400,
+        "physical_attempts_settled": 400,
+        "physical_attempts_locked": 0,
+        "pending_attempts": 0,
+        "prompt_tokens": 431442,
+        "completion_tokens": 11117,
+        "settled_usage_cost_cny": "0.951820",
+        "locked_cost_cny": "0",
+        "pending_reserve_cny": "0",
+        "occupied_cny": "0.951820"
+      },
+      "historical_diagnosis": {
+        "physical_attempts_reserved": 240,
+        "physical_attempts_settled": 240,
+        "physical_attempts_locked": 0,
+        "pending_attempts": 0,
+        "prompt_tokens": 298690,
+        "completion_tokens": 10069,
+        "settled_usage_cost_cny": "0.677932",
+        "locked_cost_cny": "0",
+        "pending_reserve_cny": "0",
+        "occupied_cny": "0.677932"
+      }
+    }
+  },
+  "billing_export": "owned by main closeout exporter; phase_ledger will be appended separately",
+  "recomputation_sources": {
+    "historical_trials": ".scratch/wave4-task2/r6-run/trials-historical_diagnosis.jsonl",
+    "fresh_trials": ".scratch/wave4-task2/r6-run/trials-fresh_confirmation.jsonl",
+    "frozen_prior_baseline": "docs/reviews/evidence/exp-e46/historical_diagnosis_scores.json",
+    "pool_provenance": ".scratch/wave4-task2/r6-baseline-pool-provenance-v2.json",
+    "bootstrap": {
+      "method": "support_overlap_group_cluster_bootstrap_percentile",
+      "samples": 10000,
+      "seed": 20261219
+    }
+  },
+  "limitations": [
+    "Fresh independent confirmation contains only 2-hop questions.",
+    "Legacy E4.6 trials have no saved fused-shortlist coverage; those metrics remain null.",
+    "Formal source rows and manifest are preserved; no raw prompts, completions, or provider ledger are exported here."
+  ],
+  "phase_ledger": [
+    {
+      "phase": "r6-historical_diagnosis-pilot",
+      "status": "RECONCILED",
+      "source": "exp-e47/billing.json",
+      "physical_calls": 40,
+      "prompt_tokens": 49817,
+      "completion_tokens": 1719,
+      "settled_usage_cost_cny": "0.113386",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "0.113386"
+    },
+    {
+      "phase": "r6-fresh_confirmation-pilot",
+      "status": "RECONCILED",
+      "source": "exp-e47/billing.json",
+      "physical_calls": 100,
+      "prompt_tokens": 111117,
+      "completion_tokens": 2896,
+      "settled_usage_cost_cny": "0.245402",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "0.245402"
+    },
+    {
+      "phase": "r6-historical_diagnosis-rest",
+      "status": "RECONCILED",
+      "source": "exp-e47/billing.json",
+      "physical_calls": 200,
+      "prompt_tokens": 248873,
+      "completion_tokens": 8350,
+      "settled_usage_cost_cny": "0.564546",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "0.564546"
+    },
+    {
+      "phase": "r6-fresh_confirmation-rest",
+      "status": "RECONCILED",
+      "source": "exp-e47/billing.json",
+      "physical_calls": 300,
+      "prompt_tokens": 320325,
+      "completion_tokens": 8221,
+      "settled_usage_cost_cny": "0.706418",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "0.706418"
+    }
+  ]
+}
