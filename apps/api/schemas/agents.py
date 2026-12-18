@@ -81,7 +81,10 @@ class RetrievalConfigRequest(BaseModel):
     ) = None
     query_rewrite: Literal["paper_comparison_v1", "paper_comparison_v2"] | None = None
     rerank_method: Literal["sentence_evidence_v1"] | None = None
-    evidence_set_selector: Literal["onyx_v1", "complementary_v1"] | None = None
+    evidence_set_selector: Literal[
+        "onyx_v1", "complementary_v1", "adaptive_complementary", "per_hop_rerank"
+    ] | None = None
+    per_hop_complementary: bool | None = None
 
 
 class ContextBudgetRequest(BaseModel):

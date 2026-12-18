@@ -159,6 +159,7 @@ _RETRIEVAL_KEYS = (
     | {
         "evidence_projection",
         "evidence_set_selector",
+        "per_hop_complementary",
         "rerank_method",
         "query_rewrite",
         "paper_answer_policy",
@@ -1190,7 +1191,7 @@ def _validate_retrieval_config(
         raise AgentHubError("INVALID_AGENT_CONFIG", "The reranking method is invalid.", 422)
     selector = result.get("evidence_set_selector")
     if selector is not None and (
-        selector not in ("onyx_v1", "complementary_v1")
+        selector not in ("onyx_v1", "complementary_v1", "adaptive_complementary", "per_hop_rerank")
         or result.get("context_budget_bytes") is None
         or projection is not None
         or result["final_top_k"] > 10
@@ -1199,6 +1200,18 @@ def _validate_retrieval_config(
         raise AgentHubError("INVALID_AGENT_CONFIG", "The retrieval config is invalid.", 422)
     if selector is None:
         result.pop("evidence_set_selector", None)
+    if selector in ("adaptive_complementary", "per_hop_rerank") and (
+        result["retrieval_strategy"] != RetrievalStrategy.HYBRID_RERANK.value
+        or (selector == "adaptive_complementary" and result["candidate_top_k"] < 12)
+    ):
+        raise AgentHubError(
+            "INVALID_AGENT_CONFIG", "The multi-hop retrieval config is invalid.", 422
+        )
+    use_selector = result.get("per_hop_complementary")
+    if use_selector is None:
+        result.pop("per_hop_complementary", None)
+    elif selector != "per_hop_rerank" or type(use_selector) is not bool:
+        raise AgentHubError("INVALID_AGENT_CONFIG", "The per-hop selector option is invalid.", 422)
     if result["final_top_k"] > result["candidate_top_k"]:
         raise AgentHubError("INVALID_AGENT_CONFIG", "The retrieval config is invalid.", 422)
     if result.get("rerank_top_k") is not None and (

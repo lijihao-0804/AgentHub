@@ -19,8 +19,10 @@ from packages.memory.contracts import MemoryWriteQueue
 from packages.memory.store import SqlAlchemyMemoryStore
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.observability import ProductionTraceSink
+from packages.support.reply_scope_runtime import ReplyScopeProvider
+from packages.support.ticket_cancellation import CancelledIntentProvider, TicketCancellationService
 from packages.threads.context import SqlAlchemyThreadContextProvider
-from packages.tools.actions import ActionRuntime
+from packages.tools.actions import ActionRuntime, CancelTicketActionExecutor
 from packages.tools.audit import SqlAlchemyToolAuditSink
 from packages.tools.registry import ToolRegistry
 from packages.tools.runtime import ToolRuntime
@@ -31,6 +33,8 @@ def build_agent_run_service(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     memory_writer: MemoryWriteQueue,
+    reply_scope_provider: ReplyScopeProvider | None = None,
+    cancelled_intent_provider: CancelledIntentProvider | None = None,
 ) -> AgentRunService:
     trace_sink = ProductionTraceSink()
     retrieval_components = production_retrieval_components(settings)
@@ -62,8 +66,17 @@ def build_agent_run_service(
             session_factory, ttl_seconds=settings.approval_ttl_seconds
         ),
         action_runtime=ActionRuntime(
-            session_factory=session_factory, mcp_executor=McpActionExecutor(mcp_executor)
+            session_factory=session_factory,
+            mcp_executor=McpActionExecutor(mcp_executor),
+            cancel_ticket_executor=(
+                CancelTicketActionExecutor(
+                    session_factory, TicketCancellationService(session_factory)
+                )
+                if cancelled_intent_provider is not None else None
+            ),
         ),
+        reply_scope_provider=reply_scope_provider,
+        cancelled_intent_provider=cancelled_intent_provider,
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
         thread_context_provider=SqlAlchemyThreadContextProvider(session_factory),
         memory_selector=SqlAlchemyMemoryStore(

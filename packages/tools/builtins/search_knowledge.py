@@ -30,6 +30,11 @@ from packages.knowledge.evidence_records import (
 )
 from packages.knowledge.evidence_set_retriever import EvidenceSetKnowledgeRetriever
 from packages.knowledge.models import KnowledgeSnapshot
+from packages.knowledge.multihop_strategies import (
+    MODEL_EVIDENCE_SELECTORS,
+    MULTIHOP_SELECTORS,
+    context_receipt,
+)
 from packages.knowledge.onyx_retriever import OnyxSelectionKnowledgeRetriever
 from packages.tools.contracts import ToolDefinition, ToolExecutionContext, ToolSessionFactory
 from packages.tools.errors import ToolHandlerError
@@ -244,10 +249,13 @@ async def search_knowledge(
         # to an error the agent would read as "nothing found".
         retriever = OnyxSelectionKnowledgeRetriever(retriever, section_selector)
 
-    complementary = definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
+    strategy = definition.retrieval_config.get("evidence_set_selector")
+    complementary = strategy in MODEL_EVIDENCE_SELECTORS
     if complementary:
         retriever = EvidenceSetKnowledgeRetriever.for_product(
-            retriever, context.selector_binding, context.workspace_context
+            retriever, context.selector_binding, context.workspace_context,
+            strategy=strategy,
+            per_hop_complementary=definition.retrieval_config.get("per_hop_complementary", True),
         )
     needs_refill = title_filter is not None or bool(seen_chunk_ids)
     fetch_limit = (
@@ -298,8 +306,8 @@ async def search_knowledge(
                 knowledge_base_id=query.knowledge_base_id,
             )
             evidence.append((item, reference))
-    evidence.sort(
-        key=lambda item: (
+    if strategy != "per_hop_rerank":
+        evidence.sort(key=lambda item: (
             -(
                 item[0].rerank_score
                 if item[0].rerank_score is not None
@@ -308,8 +316,7 @@ async def search_knowledge(
             -item[0].retrieval_score,
             item[0].document_revision_id,
             item[0].chunk_id,
-        )
-    )
+        ))
     already_seen_count = 0
     if seen_chunk_ids:
         unseen_evidence = []
@@ -348,6 +355,8 @@ async def search_knowledge(
         "evidence_refs": references[:limit],
         "results": records[:limit],
         **({"evidence_selection": selection_status} if complementary else {}),
+        **({"evidence_context": context_receipt(records[:limit])}
+           if strategy in MULTIHOP_SELECTORS else {}),
     }
     if already_seen_count > 0:
         payload["already_seen_count"] = already_seen_count

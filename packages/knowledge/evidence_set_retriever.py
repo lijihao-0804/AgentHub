@@ -10,6 +10,11 @@ import asyncio
 import time
 from dataclasses import asdict, replace
 
+from packages.agent_runtime.context_budget import (
+    ContextBudgetConfig,
+    ContextBudgetPolicy,
+    ContextCategory,
+)
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import (
     auxiliary_model_attempt,
@@ -21,6 +26,7 @@ from packages.knowledge.context_selection import select_budgeted_records
 from packages.knowledge.contracts import (
     MAX_EVIDENCE_ITEMS,
     MAX_SELECTION_CANDIDATES,
+    KnowledgeProviderError,
     KnowledgeRetriever,
     RetrievalQuery,
     RetrievalResult,
@@ -28,7 +34,13 @@ from packages.knowledge.contracts import (
     RetrievalTraceStage,
 )
 from packages.knowledge.evidence_set import EvidenceSetSelector
+from packages.knowledge.multihop_strategies import (
+    parse_subquestions,
+    round_robin_rerank,
+    should_select,
+)
 from packages.model_gateway.contracts import (
+    ModelMessage,
     ModelRequest,
     ModelResponse,
     ResolvedModelExecutionPlan,
@@ -38,8 +50,9 @@ from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCo
 
 
 class _AccountedSelectorGateway:
-    def __init__(self, gateway: ResolvedModelGenerator):
+    def __init__(self, gateway: ResolvedModelGenerator, source: str = "complementary_selector"):
         self.gateway = gateway
+        self.source = source
 
     async def generate_resolved(
         self,
@@ -49,7 +62,7 @@ class _AccountedSelectorGateway:
     ) -> ModelResponse:
         # ContextBudgetPolicy has admitted the entire selector message set here.
         with auxiliary_model_attempt(
-            source="complementary_selector",
+            source=self.source,
             provider=plan.primary.provider,
             model=plan.primary.model,
         ) as attempt:
@@ -87,9 +100,13 @@ class EvidenceSetKnowledgeRetriever:
         selector: EvidenceSetSelector | None,
         *,
         product_fallback: bool = False,
+        strategy: str = "complementary_v1",
+        per_hop_complementary: bool = True,
     ) -> None:
         self.retriever, self.selector = retriever, selector
         self.product_fallback = product_fallback
+        self.strategy = strategy
+        self.per_hop_complementary = per_hop_complementary
 
     @classmethod
     def for_product(
@@ -97,6 +114,9 @@ class EvidenceSetKnowledgeRetriever:
         retriever: KnowledgeRetriever,
         binding: tuple[ResolvedModelGenerator, ResolvedModelExecutionPlan] | None,
         context: WorkspaceExecutionContext,
+        *,
+        strategy: str = "complementary_v1",
+        per_hop_complementary: bool = True,
     ) -> EvidenceSetKnowledgeRetriever:
         selector = None
         if binding is not None:
@@ -109,7 +129,43 @@ class EvidenceSetKnowledgeRetriever:
                     replace(plan.primary, max_tokens=min(256, plan.primary.max_tokens))
                 ),
             )
-        return cls(retriever, selector, product_fallback=True)
+        return cls(
+            retriever,
+            selector,
+            product_fallback=True,
+            strategy=strategy,
+            per_hop_complementary=per_hop_complementary,
+        )
+
+    async def _rank_hops(self, context, query, evidence):
+        reranker = getattr(self.retriever, "reranker", None)
+        if reranker is None:
+            reranker = getattr(getattr(self.retriever, "components", None), "reranker", None)
+        if self.selector is None or reranker is None or not unpriced_auxiliary_calls_allowed():
+            raise ValueError("per-hop dependencies or model budget unavailable")
+        messages = (
+            ModelMessage(
+                "system",
+                "Split into 2–4 distinct single-hop questions. "
+                "Return only a JSON array of strings.",
+            ),
+            ModelMessage("user", query.text),
+        )
+        plan = self.selector.plan
+        admitted = ContextBudgetPolicy(
+            profiles=(plan.primary,),
+            config=ContextBudgetConfig(reserved_output_tokens=plan.primary.max_tokens),
+        ).admit(
+            messages, categories=(ContextCategory.SYSTEM_PROMPT, ContextCategory.CURRENT_USER_TASK)
+        )
+        if admitted.messages != messages:
+            raise ValueError("decomposition question was not fully admitted")
+        gateway = _AccountedSelectorGateway(self.selector.gateway.gateway, "per_hop_decomposition")
+        response = await gateway.generate_resolved(context, plan, ModelRequest(messages=messages))
+        if response.model != plan.primary.model or response.tool_calls:
+            raise ValueError("decomposition model identity or output modality mismatch")
+        questions = parse_subquestions(response.content)
+        return await asyncio.to_thread(round_robin_rerank, reranker, questions, evidence, limit=12)
 
     async def retrieve_with_trace(
         self, context: WorkspaceExecutionContext, query: RetrievalQuery
@@ -134,7 +190,30 @@ class EvidenceSetKnowledgeRetriever:
         started = time.perf_counter()
         reason = None
         plan = None
-        if self.product_fallback and self.selector is None:
+        ranked = pool.evidence
+        try:
+            if self.strategy == "adaptive_complementary":
+                if not should_select(query.text, ranked):
+                    reason = "adaptive_threshold_not_met"
+            elif self.strategy == "per_hop_rerank" and ranked:
+                remaining = remaining_call_seconds()
+                async with asyncio.timeout(None if remaining is None else max(0, remaining - 0.1)):
+                    ranked = await self._rank_hops(context, query, ranked)
+                if not self.per_hop_complementary:
+                    reason = "selection_disabled"
+        except (
+            TimeoutError,
+            ValueError,
+            ModelGatewayError,
+            AgentHubError,
+            KnowledgeProviderError,
+        ) as exc:
+            if not _recoverable(exc):
+                raise
+            reason = "strategy_fallback:" + str(getattr(exc, "code", type(exc).__name__))
+        if reason is not None:
+            pass
+        elif self.product_fallback and self.selector is None:
             reason = "unconfigured"
         elif self.product_fallback and not unpriced_auxiliary_calls_allowed():
             reason = "cost_budget_unpriced_selector"
@@ -147,21 +226,14 @@ class EvidenceSetKnowledgeRetriever:
                     raise TimeoutError
                 async with asyncio.timeout(None if remaining is None else remaining - 0.1):
                     plan = await self.selector.select(
-                        context, query.text, pool.evidence, max_items=query.final_top_k
+                        context, query.text, ranked, max_items=query.final_top_k
                     )
             except (TimeoutError, ValueError, ModelGatewayError, AgentHubError) as exc:
                 if not self.product_fallback:
                     raise
-                if isinstance(exc, AgentHubError) and exc.code != "AGENT_CONTEXT_BUDGET_EXCEEDED":
-                    raise
-                if isinstance(exc, ModelGatewayError) and exc.code in {
-                    ModelGatewayErrorCode.AGENT_VERSION_MODEL_BINDING_INVALID,
-                    ModelGatewayErrorCode.MODEL_TARGET_FORBIDDEN,
-                    ModelGatewayErrorCode.MODEL_AUTH_FAILED,
-                }:
+                if not _recoverable(exc):
                     raise
                 reason = str(getattr(exc, "code", type(exc).__name__))
-        ranked = pool.evidence
         if plan is not None:
             originals = {item.chunk_id: item for item in pool.evidence}
             if (
@@ -171,7 +243,7 @@ class EvidenceSetKnowledgeRetriever:
             ):
                 raise ValueError("selected evidence differs from authorized original candidates")
             chosen_ids = {item.chunk_id for item in plan.rank_order}
-            ranked = tuple(item for item in pool.evidence if item.chunk_id in chosen_ids)
+            ranked = tuple(item for item in ranked if item.chunk_id in chosen_ids)
         records = select_budgeted_records(
             [asdict(item) for item in ranked],
             max_bytes=query.context_budget_bytes,
@@ -202,7 +274,7 @@ class EvidenceSetKnowledgeRetriever:
                         "selected_count": len(plan.rank_order) if plan is not None else 0,
                         **(
                             {
-                                "selector": "complementary_v1",
+                                "selector": self.strategy,
                                 "status": "fallback" if reason else "selected",
                             }
                             if self.product_fallback
@@ -210,8 +282,20 @@ class EvidenceSetKnowledgeRetriever:
                         ),
                         **({"reason": reason} if reason else {}),
                         "admitted_count": len(evidence),
-                        "order": "original_relevance",
+                        "order": "per_hop_fusion"
+                        if self.strategy == "per_hop_rerank" and ranked != pool.evidence
+                        else "original_relevance",
                     },
                 ),
             ),
         )
+
+
+def _recoverable(exc):
+    if isinstance(exc, AgentHubError):
+        return exc.code == "AGENT_CONTEXT_BUDGET_EXCEEDED"
+    return not isinstance(exc, ModelGatewayError) or exc.code not in {
+        ModelGatewayErrorCode.AGENT_VERSION_MODEL_BINDING_INVALID,
+        ModelGatewayErrorCode.MODEL_TARGET_FORBIDDEN,
+        ModelGatewayErrorCode.MODEL_AUTH_FAILED,
+    }

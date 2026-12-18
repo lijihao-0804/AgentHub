@@ -171,6 +171,26 @@ BUILTIN_TOOL_CATALOG: dict[str, dict[str, Any]] = {
     },
 }
 
+_OPT_IN_BUILTINS = {
+    "cancel_ticket": {
+        "description": "Cancel a verified OPEN support ticket from the current thread.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "ticket_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+            },
+            "required": ["ticket_ref", "reason"],
+            "additionalProperties": False,
+        },
+        "effect": "WRITE",
+        "risk_level": "HIGH",
+        "approval_policy": "ALWAYS",
+        "timeout_seconds": 30,
+        "execution_kind": "action",
+    },
+}
+
 
 class BuiltinToolCatalog:
     """Read-only server catalog for the executable builtin identities."""
@@ -233,7 +253,7 @@ def _validated_provider_base_url(value: str | None) -> str | None:
 
 
 def _catalog_entry(identity: str) -> dict[str, Any]:
-    entry = BUILTIN_TOOL_CATALOG.get(identity)
+    entry = BUILTIN_TOOL_CATALOG.get(identity) or _OPT_IN_BUILTINS.get(identity)
     if entry is None:
         raise AgentHubError("TOOL_CATALOG_NOT_FOUND", "The builtin tool is not available.", 422)
     return {"identity": identity, **deepcopy(entry)}
@@ -261,11 +281,21 @@ def _safe_spec(revision: ToolRevision) -> dict[str, Any]:
         spec = validate_executable_tool_spec(raw_spec)
     except (AgentHubError, TypeError, ValueError) as exc:
         raise AgentHubError("TOOL_REVISION_INVALID", "The tool revision is invalid.", 422) from exc
-    if spec["kind"] == "builtin" and spec.get("identity") not in BUILTIN_TOOL_CATALOG:
+    if (
+        spec["kind"] == "builtin"
+        and spec.get("identity") not in BUILTIN_TOOL_CATALOG
+        and spec.get("identity") not in _OPT_IN_BUILTINS
+    ):
         # A builtin spec names a body this server ships. A remote one names a
         # contract frozen from a server, so the builtin catalog has nothing to
         # say about whether it is valid.
         raise AgentHubError("TOOL_REVISION_INVALID", "The tool revision is invalid.", 422)
+    if spec["kind"] == "builtin" and spec.get("identity") in _OPT_IN_BUILTINS:
+        expected = _OPT_IN_BUILTINS[spec["identity"]]
+        if any(
+            spec.get(key) != expected[key] for key in ("effect", "approval_policy", "input_schema")
+        ):
+            raise AgentHubError("TOOL_REVISION_INVALID", "The tool revision is invalid.", 422)
     return spec
 
 

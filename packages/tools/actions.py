@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolDefinition, ToolSourceKind
@@ -139,6 +140,98 @@ class CreateTicketActionExecutor:
             return _ticket_result(ticket)
 
 
+class CancelTicketActionExecutor:
+    """Opt-in cancellation executor registered explicitly in ActionRegistry."""
+
+    def __init__(self, session_factory, cancellation_service) -> None:
+        self.session_factory = session_factory
+        self.cancellation_service = cancellation_service
+
+    async def execute(self, context, definition, arguments, *, idempotency_key):
+        from packages.agent_runtime.models import AgentRun
+        from packages.approvals.contracts import ApprovalDecisionStatus, ApprovalExecutionStatus
+        from packages.approvals.models import Approval
+        from packages.support.ticket_cancellation import active_cancellation_permit
+        from packages.threads.models import AgentThread
+
+        permit = active_cancellation_permit()
+        if permit is None:
+            return ActionExecutionResult.failed(
+                "CANCEL_INTENT_NOT_VERIFIED", "Ticket cancellation is unavailable."
+            )
+        if permit.arguments_hash != canonical_json_hash(arguments):
+            return ActionExecutionResult.failed(
+                "CANCEL_APPROVAL_ARGUMENTS_MISMATCH", "The approved cancellation changed."
+            )
+        if (permit.case_id != permit.intent.case_id or
+                permit.run_id != permit.intent.run_id or
+                permit.intent.workspace_id != str(context.workspace_id) or
+                permit.intent.organization_id != str(context.organization.organization_id)):
+            return ActionExecutionResult.failed(
+                "CANCEL_INTENT_SCOPE_INVALID", "The cancellation scope is unavailable."
+            )
+        async with self.session_factory() as session:
+            row = (await session.execute(
+                select(Approval, AgentRun, AgentThread)
+                .join(AgentRun, (AgentRun.workspace_id == Approval.workspace_id) &
+                      (AgentRun.id == Approval.run_id))
+                .join(AgentThread, (AgentThread.workspace_id == AgentRun.workspace_id) &
+                      (AgentThread.id == AgentRun.thread_id))
+                .where(
+                    Approval.workspace_id == UUID(context.workspace_id),
+                    Approval.idempotency_key == idempotency_key,
+                    Approval.run_id == UUID(permit.run_id),
+                    Approval.tool_identity == "cancel_ticket",
+                    Approval.decision_status == ApprovalDecisionStatus.APPROVED,
+                    Approval.execution_status == ApprovalExecutionStatus.CLAIMED,
+                    AgentRun.thread_id == UUID(permit.intent.thread_id),
+                )
+            )).one_or_none()
+        if row is None:
+            return ActionExecutionResult.failed(
+                "CANCEL_APPROVAL_SCOPE_INVALID", "The cancellation approval is unavailable."
+            )
+        approval, run, _thread = row
+        try:
+            result = await self.cancellation_service.cancel(
+                context=context, run=run, current_approval_id=approval.id,
+                intent=permit.intent, arguments=arguments, idempotency_key=idempotency_key,
+                definition=definition,
+            )
+        except ValueError as exc:
+            return ActionExecutionResult.failed(
+                str(exc), "Ticket cancellation could not be verified."
+            )
+        return ActionExecutionResult.succeeded(result)
+
+    async def reconcile(self, context, *, idempotency_key):
+        from packages.support.ticket_cancellation import active_cancellation_permit
+
+        permit = active_cancellation_permit()
+        if permit is None:
+            return ActionExecutionResult.unknown_outcome("ACTION_OUTCOME_UNKNOWN")
+        try:
+            async with self.session_factory() as session:
+                tickets = await session.scalars(select(Ticket).where(
+                    Ticket.workspace_id == UUID(context.workspace_id),
+                    Ticket.customer_id == permit.intent.customer_id,
+                    Ticket.ticket_ref == permit.intent.ticket_ref,
+                    Ticket.metadata_json["cancellation"]["idempotency_key"].as_string()
+                    == idempotency_key,
+                ))
+                ticket = tickets.first()
+            if ticket is None:
+                return ActionExecutionResult.unknown_outcome("ACTION_OUTCOME_UNKNOWN")
+            receipt = (ticket.metadata_json or {}).get("cancellation", {})
+            if receipt.get("arguments_hash") != permit.arguments_hash:
+                return ActionExecutionResult.failed(
+                    "CANCEL_IDEMPOTENCY_CONFLICT", "The cancellation receipt does not match."
+                )
+            return ActionExecutionResult.succeeded(dict(receipt["result"]))
+        except Exception:
+            return ActionExecutionResult.unknown_outcome("ACTION_OUTCOME_UNKNOWN")
+
+
 class ActionRegistry:
     def __init__(
         self,
@@ -146,12 +239,17 @@ class ActionRegistry:
         session_factory: async_sessionmaker[AsyncSession],
         overrides: dict[str, ActionExecutor] | None = None,
         mcp_executor: ActionExecutor | None = None,
+        cancel_ticket_executor: ActionExecutor | None = None,
     ) -> None:
         self._executors: dict[str, ActionExecutor] = {
             "create_ticket": CreateTicketActionExecutor(session_factory)
         }
+        if overrides and "cancel_ticket" in overrides:
+            raise ValueError("cancel_ticket must use the explicit cancel_ticket_executor argument")
         if overrides:
             self._executors.update(overrides)
+        if cancel_ticket_executor is not None:
+            self._executors["cancel_ticket"] = cancel_ticket_executor
         self._mcp_executor = mcp_executor
 
     def resolve(self, identity: str) -> ActionExecutor | None:
@@ -180,10 +278,14 @@ class ActionRuntime:
         session_factory: async_sessionmaker[AsyncSession],
         registry: ActionRegistry | None = None,
         mcp_executor: ActionExecutor | None = None,
+        cancel_ticket_executor: ActionExecutor | None = None,
     ) -> None:
         self.session_factory = session_factory
+        if registry is not None and cancel_ticket_executor is not None:
+            raise ValueError("supply a registry or cancel_ticket_executor, not both")
         self.registry = registry or ActionRegistry(
-            session_factory=session_factory, mcp_executor=mcp_executor
+            session_factory=session_factory, mcp_executor=mcp_executor,
+            cancel_ticket_executor=cancel_ticket_executor,
         )
 
     async def execute(
@@ -408,6 +510,7 @@ def _ticket_result(ticket: Ticket) -> ActionExecutionResult:
 
 
 __all__ = [
+    "CancelTicketActionExecutor",
     "ActionExecutionResult",
     "ActionExecutionStatus",
     "ActionExecutor",

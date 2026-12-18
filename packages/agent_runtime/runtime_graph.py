@@ -165,6 +165,11 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.support_pilot_dev import ordinary_support_attempt
 from packages.knowledge.evidence_plan import assemble_evidence_plan
 from packages.knowledge.models import DocumentChunk, KnowledgeSnapshotItem
+from packages.knowledge.multihop_strategies import (
+    MODEL_EVIDENCE_SELECTORS,
+    MULTIHOP_SELECTORS,
+    context_receipt,
+)
 from packages.knowledge.paper_comparison import paper_comparison_query
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.memory.contracts import (
@@ -1588,6 +1593,33 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 available_input_tokens=usage.context_limit,
             )
             delivery_messages = tuple(attach_tail_status_bar(delivery.messages, snapshot))
+        search_tool = state.get("tool_definitions", {}).get("search_knowledge")
+        if (
+            search_tool is not None
+            and search_tool.source_kind is ToolSourceKind.BUILTIN
+            and search_tool.retrieval_config.get("evidence_set_selector") in MULTIHOP_SELECTORS
+        ):
+            records = []
+            for message in delivery_messages:
+                if message.role != "tool" or message.name != "search_knowledge":
+                    continue
+                try:
+                    payload = json.loads(message.content)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(payload, dict) and isinstance(payload.get("results"), list):
+                    records.extend(
+                        row for row in payload["results"]
+                        if isinstance(row, dict) and isinstance(row.get("chunk_id"), str)
+                        and isinstance(row.get("snippet"), str)
+                    )
+            if records:
+                await self.step(
+                    "EVIDENCE_SELECTION",
+                    "SUCCEEDED",
+                    {"stage": "model_context_admitted", "model_round": next_round,
+                     **context_receipt(records)},
+                )
         request = ModelRequest(
             messages=delivery_messages,
             tools=delivery.tool_definitions,
@@ -2393,6 +2425,62 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 )
                 continue
             decision = ToolPolicy.decide(definition)
+            if (
+                definition.source_kind is ToolSourceKind.BUILTIN
+                and definition.identity in {"create_ticket", "cancel_ticket"}
+            ):
+                if (definition.identity == "cancel_ticket"
+                        and decision is not ToolPolicyDecision.REQUIRE_APPROVAL):
+                    pre_observations[call_id] = ToolResult.failure(
+                        "CANCEL_APPROVAL_REQUIRED", "Ticket cancellation requires approval."
+                    )
+                    continue
+                provider = getattr(self.service, "cancelled_intent_provider", None)
+                if definition.identity == "cancel_ticket" and provider is None:
+                    pre_observations[call_id] = ToolResult.failure(
+                        "CANCEL_INTENT_NOT_VERIFIED", "Ticket cancellation is unavailable."
+                    )
+                    continue
+                if provider is not None:
+                    try:
+                        from packages.support.ticket_cancellation import (
+                            VerifiedCancelledIntent,
+                            resolve_create_authorization,
+                        )
+
+                        thread = None
+                        if self.run.thread_id is not None:
+                            async with self.service.session_factory() as session:
+                                thread = await session.scalar(select(AgentThread).where(
+                                    AgentThread.workspace_id == UUID(self.context.workspace_id),
+                                    AgentThread.id == self.run.thread_id,
+                                ))
+                        authorization = await resolve_create_authorization(
+                            provider, context=self.context, run=self.run, thread=thread,
+                            case_id=getattr(self.service, "reply_scope_case_id", None),
+                            arguments=call["arguments"],
+                        )
+                        if definition.identity == "cancel_ticket":
+                            registry = getattr(self.service.action_runtime, "registry", None)
+                            if (
+                                not isinstance(authorization, VerifiedCancelledIntent)
+                                or call["arguments"].get("ticket_ref") != authorization.ticket_ref
+                                or registry is None
+                                or registry.resolve("cancel_ticket") is None
+                            ):
+                                raise ValueError("CANCEL_INTENT_OR_EXECUTOR_MISSING")
+                        elif isinstance(authorization, VerifiedCancelledIntent):
+                            pre_observations[call_id] = ToolResult.failure(
+                                "CANCELLED_INTENT_REUSE_REQUIRED",
+                                "A cancelled request cannot be recreated in this turn.",
+                            )
+                            continue
+                    except Exception:
+                        logger.warning("ticket_intent_preapproval_blocked")
+                        pre_observations[call_id] = ToolResult.failure(
+                            "CANCEL_INTENT_NOT_VERIFIED", "The ticket intent could not be verified."
+                        )
+                        continue
             if decision is ToolPolicyDecision.REQUIRE_APPROVAL:
                 if self.service.approval_service is None or self.service.checkpoint_adapter is None:
                     await self.step(
@@ -2758,17 +2846,90 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 else:
                     # Writes: ActionRuntime enforces the evaluation PEP (single permit)
                     # itself, so it is the sole dispatch gate for the action path.
-                    result = await self.service.action_runtime.execute(
-                        self.context,
-                        definition,
-                        dict(claimed.canonical_arguments),
-                        idempotency_key=claimed.idempotency_key,
-                        evaluation_agent_run_id=(
-                            self.run.id
-                            if getattr(self.context, "execution_origin", "API") == "EVALUATION"
-                            else None
-                        ),
-                    )
+                    if (
+                        definition.source_kind is ToolSourceKind.BUILTIN
+                        and definition.identity == "cancel_ticket"
+                    ):
+                        token = None
+                        dispatch_started = False
+                        try:
+                            from packages.support.ticket_cancellation import (
+                                CancellationCallPermit,
+                                reset_cancellation_permit,
+                                resolve_intent,
+                                set_cancellation_permit,
+                            )
+
+                            if self.service.cancelled_intent_provider is None:
+                                raise ValueError("CANCEL_RUNTIME_NOT_CONFIGURED")
+                            thread = None
+                            if self.run.thread_id is not None:
+                                async with self.service.session_factory() as session:
+                                    thread = await session.scalar(select(AgentThread).where(
+                                        AgentThread.workspace_id == UUID(self.context.workspace_id),
+                                        AgentThread.id == self.run.thread_id,
+                                    ))
+                            intent = await resolve_intent(
+                                self.service.cancelled_intent_provider, context=self.context,
+                                run=self.run, thread=thread,
+                                case_id=getattr(self.service, "reply_scope_case_id", None),
+                            )
+                            if (
+                                intent is None
+                                or intent.ticket_ref
+                                != claimed.canonical_arguments.get("ticket_ref")
+                            ):
+                                raise ValueError("CANCEL_INTENT_TARGET_MISMATCH")
+                            token = set_cancellation_permit(
+                                CancellationCallPermit(
+                                    intent=intent,
+                                    run_id=str(self.run.id),
+                                    case_id=(
+                                        str(self.service.reply_scope_case_id)
+                                        if self.service.reply_scope_case_id is not None
+                                        else None
+                                    ),
+                                    arguments_hash=canonical_json_hash(
+                                        dict(claimed.canonical_arguments)
+                                    ),
+                                )
+                            )
+                            dispatch_started = True
+                            result = await self.service.action_runtime.execute(
+                                self.context, definition, dict(claimed.canonical_arguments),
+                                idempotency_key=claimed.idempotency_key,
+                                evaluation_agent_run_id=(
+                                    self.run.id
+                                    if getattr(self.context, "execution_origin", "API")
+                                    == "EVALUATION"
+                                    else None
+                                ),
+                            )
+                        except Exception:
+                            logger.warning("ticket_cancellation_failed_closed")
+                            result = (
+                                ActionExecutionResult.unknown_outcome()
+                                if dispatch_started
+                                else ActionExecutionResult.failed(
+                                    "TICKET_CANCELLATION_REJECTED",
+                                    "Ticket cancellation could not be completed safely.",
+                                )
+                            )
+                        finally:
+                            if token is not None:
+                                reset_cancellation_permit(token)
+                    else:
+                        result = await self.service.action_runtime.execute(
+                            self.context,
+                            definition,
+                            dict(claimed.canonical_arguments),
+                            idempotency_key=claimed.idempotency_key,
+                            evaluation_agent_run_id=(
+                                self.run.id
+                                if getattr(self.context, "execution_origin", "API") == "EVALUATION"
+                                else None
+                            ),
+                        )
                 if result.status is ActionExecutionStatus.UNKNOWN_OUTCOME:
                     completed = await self.service.approval_service.complete_execution(
                         self.context,
@@ -2951,7 +3112,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         if (
             call["name"] == "search_knowledge"
             and definition is not None
-            and definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
+            and definition.retrieval_config.get("evidence_set_selector") in MODEL_EVIDENCE_SELECTORS
             and definition.source_kind is ToolSourceKind.BUILTIN
         ):
             selection["selector_binding"] = (
@@ -3092,7 +3253,8 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             if (
                 call["name"] == "search_knowledge"
                 and definition is not None
-                and definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
+                and definition.retrieval_config.get("evidence_set_selector")
+                in MODEL_EVIDENCE_SELECTORS
                 and definition.source_kind.value == "BUILTIN"
                 and isinstance(result.data, Mapping)
             ):
@@ -3109,6 +3271,13 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                             if key in receipt
                         },
                     )
+                if definition.retrieval_config.get("evidence_set_selector") in MULTIHOP_SELECTORS:
+                    receipt = result.data.get("evidence_context")
+                    if isinstance(receipt, dict):
+                        await self.step(
+                            "EVIDENCE_SELECTION", "SUCCEEDED",
+                            {"stage": "retrieval_context_selected", **receipt},
+                        )
         await self._record_auxiliary_attempts(auxiliary.records)
         await self.step(
             "TOOL_EXECUTE",
