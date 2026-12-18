@@ -1,0 +1,220 @@
+{
+  "artifact_inventory": [
+    {
+      "bytes": 82,
+      "path": ".scratch/wave4-20261218/r6-job/events.jsonl",
+      "sha256": "ff345ed302ca10cfc7ba16677e05f6c418266bc0dba0ad149ce49e4ab0ec1d4c"
+    },
+    {
+      "bytes": 598,
+      "path": ".scratch/wave4-20261218/r6-job/status.json",
+      "sha256": "48bccfc3563bc914faec0b56379d87d1a974b1baad106d52b130fed0e1fb791a"
+    },
+    {
+      "bytes": 575,
+      "path": ".scratch/wave4-20261218/r6-job/stderr.log",
+      "sha256": "8dab1f4918cfbb8a173ed74e2bb8f7ee50d22b71ef0e0c91b7e142858681427f"
+    },
+    {
+      "bytes": 24940,
+      "path": ".scratch/wave4-20261218/r6-job/stdout.log",
+      "sha256": "256b1391100fd2a5ea0ac8023f1d3afc0bffcb235bf1f1ebc15baa4cea9bc1c5"
+    },
+    {
+      "bytes": 82,
+      "path": ".scratch/wave4-task2/job-verify-pools-v4/events.jsonl",
+      "sha256": "3ca08c4d7f06486db41703e49d77a211c0ef7782ba7c582d4c6ec73a480d5b7e"
+    },
+    {
+      "bytes": 617,
+      "path": ".scratch/wave4-task2/job-verify-pools-v4/status.json",
+      "sha256": "3f3133f8c1433f5fb72c65d2a6f565b4e18b3a58f8dd5f7a926ab09c6c66e4b7"
+    },
+    {
+      "bytes": 575,
+      "path": ".scratch/wave4-task2/job-verify-pools-v4/stderr.log",
+      "sha256": "8dab1f4918cfbb8a173ed74e2bb8f7ee50d22b71ef0e0c91b7e142858681427f"
+    },
+    {
+      "bytes": 33777,
+      "path": ".scratch/wave4-task2/job-verify-pools-v4/stdout.log",
+      "sha256": "c964e489dce3f4b1dbf0b45790326dbfd584a1adc0631a33b0d8d402a2602c57"
+    },
+    {
+      "bytes": 40976,
+      "path": ".scratch/wave4-task2/r6-baseline-pool-provenance-v2.json",
+      "sha256": "15d49c1a5198dfd6a93723374e6dfd97a6e58f6e1c2f0930597852786903512e"
+    },
+    {
+      "bytes": 369,
+      "path": ".scratch/wave4-task2/r6-fresh-exposure.json",
+      "sha256": "66b34d9ba1093a289009e991a7ece0542756f65b0dd2ff5966e669821185ae1d"
+    },
+    {
+      "bytes": 13208,
+      "path": ".scratch/wave4-task2/r6-run/frozen_scope.json",
+      "sha256": "dda850c1d9fb7f181c289199c9fdfbc44709bd5a2880d59a593464ceff7abc0e"
+    },
+    {
+      "bytes": 499301,
+      "path": ".scratch/wave4-task2/r6-run/ledger.jsonl",
+      "sha256": "0465bdf13e9ff247bd5ef491c4bd7a8453857f04ca64ca7d31866a7c0e1b8403"
+    },
+    {
+      "bytes": 4098,
+      "path": ".scratch/wave4-task2/r6-run/manifest.json",
+      "sha256": "047524b975c72f9436316c71e916ba9d0350130144e60b33b7f7e57908b2c619"
+    },
+    {
+      "bytes": 36911,
+      "path": ".scratch/wave4-task2/r6-run/summary.json",
+      "sha256": "a67e9facded7195ac26af33205d952bc6d16d204bbc2545405c26c1651d3b78d"
+    },
+    {
+      "bytes": 409484,
+      "path": ".scratch/wave4-task2/r6-run/trials-fresh_confirmation.jsonl",
+      "sha256": "464ac718ecca99cd0e2811b761fe47d7ddba391faeda96dbc6b9533f7ab42f36"
+    },
+    {
+      "bytes": 284613,
+      "path": ".scratch/wave4-task2/r6-run/trials-historical_diagnosis.jsonl",
+      "sha256": "d212f20a57182a9dc83cc2b901e6b39633b9c636cea9a5e30f5677088f350286"
+    },
+    {
+      "bytes": 12935,
+      "path": ".scratch/wave4-task2/r6-scope-final.json",
+      "sha256": "b6908f9537afb7a69edc604a0bd8a78a4b46cda5a72aa39e493da2caf90c14aa"
+    },
+    {
+      "bytes": 12952,
+      "path": ".scratch/wave4-task2/r6-scope-v2.json",
+      "sha256": "127b63eedc7e77e420bbac4ae2f91f7f1148fb0bd65bc534d3e0bf90bb34d70c"
+    },
+    {
+      "bytes": 13208,
+      "path": ".scratch/wave4-task2/r6-scope-v3.json",
+      "sha256": "dda850c1d9fb7f181c289199c9fdfbc44709bd5a2880d59a593464ceff7abc0e"
+    },
+    {
+      "bytes": 12924,
+      "path": ".scratch/wave4-task2/r6-scope.json",
+      "sha256": "298817f1b54f25ed10af3bdd30ec8b86c43a2634f880e78dc125eea1fef22068"
+    },
+    {
+      "bytes": 314429,
+      "path": "docs/reviews/evidence/exp-e47/billing.json",
+      "sha256": "db4adacd0d01a5be2542afb264d3bb9eab42828d37183af6243dde307bfa4f67"
+    },
+    {
+      "bytes": 540387,
+      "path": "docs/reviews/evidence/exp-e47/fresh_confirmation_trials.json",
+      "sha256": "6077c12d6b1f46eb23a82f153c1d1021a395855360ac99c3c6a48bdb33db62a7"
+    },
+    {
+      "bytes": 370796,
+      "path": "docs/reviews/evidence/exp-e47/historical_diagnosis_trials.json",
+      "sha256": "a1ec0b6bf04c9a66dd0b35418ec9f2f9a2540ad13d9d80720e07bf13dfee9d95"
+    },
+    {
+      "bytes": 3994,
+      "path": "docs/reviews/evidence/exp-e47/manifest.json",
+      "sha256": "2044d0605b5428f9cdc3861b900f7f1e5254dcc7f3a634d018f5a3c15a87e4ce"
+    },
+    {
+      "bytes": 40976,
+      "path": "docs/reviews/evidence/exp-e47/pool_provenance.json",
+      "sha256": "15d49c1a5198dfd6a93723374e6dfd97a6e58f6e1c2f0930597852786903512e"
+    },
+    {
+      "bytes": 13208,
+      "path": "docs/reviews/evidence/exp-e47/scope.json",
+      "sha256": "dda850c1d9fb7f181c289199c9fdfbc44709bd5a2880d59a593464ceff7abc0e"
+    },
+    {
+      "bytes": 137752,
+      "path": "docs/reviews/evidence/exp-e47/summary.json",
+      "sha256": "12c825af24f13a7c7456126039af6bfffaef165aac85b1fc724b16be8e06c827"
+    },
+    {
+      "bytes": 12510,
+      "path": "docs/reviews/exp-e47-per-hop-rerank-report.md",
+      "sha256": "bc41525af9be69f71c9009f09f039e02057f382727036b721a6632464c5669f1"
+    }
+  ],
+  "audited_roots": [
+    ".scratch\\wave4-task2\\r6-run",
+    ".scratch\\wave4-20261218\\r6-job",
+    "docs\\reviews\\evidence\\exp-e47"
+  ],
+  "baseline_r6b": {
+    "fresh_confirmation": {
+      "complete_context_coverage": 0.725,
+      "mean_em": 0.375,
+      "mean_f1": 0.5329995443153338,
+      "n": 40,
+      "visible_evidence_recall": 0.8625
+    },
+    "historical_diagnosis": {
+      "complete_context_coverage": 0.26666666666666666,
+      "mean_em": 0.18333333333333332,
+      "mean_f1": 0.27229828578875337,
+      "n": 60,
+      "visible_evidence_recall": 0.7319444444444444
+    }
+  },
+  "block_reason": "All 100 R6b selection receipts contain selected integer rank indices only. The persisted artifacts do not bind those indices to the exact ordered per-hop candidate IDs/text or preserve the final ordered admitted snippets and rendered answer messages. Pool provenance is hash/check evidence; trial files retain metrics and stage accounting, not provider prompts. Reconstructing these inputs would require retrieval or reranking and would not be an exact replay.",
+  "exact_context_fields_found": [],
+  "exact_context_fields_missing": [
+    "admitted_chunk_ids",
+    "candidate_ids",
+    "context_text",
+    "delivered_context",
+    "messages",
+    "ordered_candidate_ids",
+    "prompt_messages",
+    "prompt_text"
+  ],
+  "exact_context_fields_required": [
+    "admitted_chunk_ids",
+    "candidate_ids",
+    "context_text",
+    "delivered_context",
+    "messages",
+    "ordered_candidate_ids",
+    "prompt_messages",
+    "prompt_text"
+  ],
+  "model_calls": 0,
+  "r6b_selector_receipts": {
+    "all_content_is_integer_rank_indices": true,
+    "content_shape_counts": [
+      {
+        "item_type": "int",
+        "records": 100,
+        "shape": "ids"
+      }
+    ],
+    "count": 100
+  },
+  "r6b_trial_rows": {
+    "fresh_confirmation": 40,
+    "historical_diagnosis": 60
+  },
+  "retrieval_or_rerank_performed": false,
+  "run_id": "wave4-r6-20261218",
+  "schema": "e48-fixed-context-audit-v1",
+  "status": "BLOCKED_FIXED_CONTEXT_NOT_PERSISTED",
+  "support_artifacts": [
+    ".scratch/wave4-task2/r6-scope.json",
+    ".scratch/wave4-task2/r6-scope-v2.json",
+    ".scratch/wave4-task2/r6-scope-v3.json",
+    ".scratch/wave4-task2/r6-scope-final.json",
+    ".scratch/wave4-task2/r6-baseline-pool-provenance-v2.json",
+    ".scratch/wave4-task2/r6-fresh-exposure.json",
+    "docs/reviews/exp-e47-per-hop-rerank-report.md",
+    ".scratch/wave4-task2/job-verify-pools-v4/events.jsonl",
+    ".scratch/wave4-task2/job-verify-pools-v4/status.json",
+    ".scratch/wave4-task2/job-verify-pools-v4/stdout.log",
+    ".scratch/wave4-task2/job-verify-pools-v4/stderr.log"
+  ]
+}
