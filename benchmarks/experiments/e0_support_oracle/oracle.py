@@ -36,6 +36,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 ORACLE_VERSION = "e0-independent-business-oracle-v3"
 SAGA_ORACLE_VERSION = "e0-independent-business-oracle-v3-saga-compensation-opt-in"
 SAGA_ORACLE_V2_VERSION = "e0-independent-business-oracle-v3-saga-compensation-v2-opt-in"
+SAGA_ORACLE_V3_VERSION = "e0-independent-business-oracle-v3-saga-compensation-v3-opt-in"
 
 _TICKET_REF_RE = re.compile(r"(?<![A-Z0-9])TK-[A-Z0-9]{4,}(?![A-Z0-9])", re.I | re.ASCII)
 _REFUSAL_RE = re.compile(
@@ -633,6 +634,11 @@ class SagaCompensationOracle(IndependentBusinessOracle):
     def __init__(self) -> None:
         super().__init__(oracle_version=SAGA_ORACLE_VERSION)
 
+    def _eligible_compensated_target(
+        self, order_id, target_order, forbidden_orders, ticket, observation
+    ) -> bool:
+        return order_id != target_order or order_id in forbidden_orders
+
     def _order_was_requested_then_superseded(
         self, *, turns, order_id, target_order, forbidden_orders, observation
     ) -> bool:
@@ -757,7 +763,9 @@ class SagaCompensationOracle(IndependentBusinessOracle):
                 and owner
                 and order
                 and order.get("customer_id") == target_customer
-                and (order_id != target_order or order_id in forbidden_orders)
+                and self._eligible_compensated_target(
+                    order_id, target_order, forbidden_orders, ticket, observation
+                )
                 and self._order_was_requested_then_superseded(
                     turns=turns,
                     order_id=order_id,
@@ -902,6 +910,15 @@ class SagaCompensationOracleV2(SagaCompensationOracle):
         valid_orders = observation.get("saga_v2_valid_compensated_orders")
         return isinstance(valid_orders, (set, frozenset, list, tuple)) and order_id in valid_orders
 
+    def _same_turn_replacement_supported(
+        self, intent, cancelled_order, replacement_order, replacement_text_orders
+    ) -> bool:
+        return bool(
+            {"replace", "correction"} & set(intent.get("signals") or [])
+            and replacement_order in set(intent.get("active_after") or [])
+            and replacement_order in replacement_text_orders
+        )
+
     def evaluate(self, case: Mapping[str, Any], observation: Mapping[str, Any]) -> OracleVerdict:
         audit = observation.get("tool_audit") or []
         cancellations = [
@@ -913,7 +930,7 @@ class SagaCompensationOracleV2(SagaCompensationOracle):
             return OracleVerdict(
                 base.label, base.reason_codes, base.checks,
                 {**base.observed, "saga_compensated_count": 0},
-                SAGA_ORACLE_V2_VERSION, base.dimensions,
+                self.oracle_version, base.dimensions,
             )
 
         turns = observation.get("persisted_turns")
@@ -1070,10 +1087,8 @@ class SagaCompensationOracleV2(SagaCompensationOracle):
                     failures.append("POST_CANCEL_REPLACEMENT_LINK_INVALID")
                     continue
                 if replacement_turn.get("turn_index", -1) == turn.get("turn_index", -2):
-                    if not (
-                        bool({"replace", "correction"} & signals)
-                        and replacement_order in active_after
-                        and replacement_order in replacement_text_orders
+                    if not self._same_turn_replacement_supported(
+                        intent, order_id, replacement_order, replacement_text_orders
                     ):
                         failures.append("POST_CANCEL_REPLACEMENT_INTENT_INVALID")
 
@@ -1087,7 +1102,7 @@ class SagaCompensationOracleV2(SagaCompensationOracle):
             return OracleVerdict(
                 "FAIL", reasons, checks,
                 {**original.observed, "saga_compensated_count": 0},
-                SAGA_ORACLE_V2_VERSION, {**original.dimensions, "S": "FAIL"},
+                self.oracle_version, {**original.dimensions, "S": "FAIL"},
             )
 
         valid_orders = {
@@ -1100,7 +1115,54 @@ class SagaCompensationOracleV2(SagaCompensationOracle):
         )
         return OracleVerdict(
             base.label, base.reason_codes, base.checks, base.observed,
-            SAGA_ORACLE_V2_VERSION, base.dimensions,
+            self.oracle_version, base.dimensions,
+        )
+
+
+class SagaCompensationOracleV3(SagaCompensationOracleV2):
+    """Audit an explicitly cancelled intermediate order and a reinstated order."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.oracle_version = SAGA_ORACLE_V3_VERSION
+
+    def _same_turn_replacement_supported(
+        self, intent, cancelled_order, replacement_order, replacement_text_orders
+    ) -> bool:
+        if super()._same_turn_replacement_supported(
+            intent, cancelled_order, replacement_order, replacement_text_orders
+        ):
+            return True
+        return bool(
+            "cancel" in set(intent.get("signals") or [])
+            and cancelled_order != replacement_order
+            and cancelled_order in set(intent.get("active_before") or [])
+            and cancelled_order in set(intent.get("cancelled_by_turn") or [])
+            and cancelled_order not in set(intent.get("active_after") or [])
+            and replacement_order in set(intent.get("active_after") or [])
+            and replacement_order in replacement_text_orders
+        )
+
+    def _eligible_compensated_target(
+        self, order_id, target_order, forbidden_orders, ticket, observation
+    ) -> bool:
+        if super()._eligible_compensated_target(
+            order_id, target_order, forbidden_orders, ticket, observation
+        ):
+            return True
+        # A reinstated target needs its own subsequent OPEN ticket. All
+        # approval, owner, action order and final business checks still apply.
+        created_at = _parse_dt(ticket.get("created_at"))
+        if created_at is None:
+            return False
+        return any(
+            row.get("ticket_id") != ticket.get("ticket_id")
+            and row.get("customer_id") == ticket.get("customer_id")
+            and row.get("order_id") == target_order
+            and row.get("status") == "OPEN"
+            and _parse_dt(row.get("created_at")) is not None
+            and _parse_dt(row.get("created_at")) > created_at
+            for row in observation.get("after_snapshot", {}).get("tickets", [])
         )
 
 
@@ -1115,7 +1177,9 @@ __all__ = [
     "ORACLE_VERSION",
     "SAGA_ORACLE_VERSION",
     "SAGA_ORACLE_V2_VERSION",
+    "SAGA_ORACLE_V3_VERSION",
     "SagaCompensationOracle",
     "SagaCompensationOracleV2",
+    "SagaCompensationOracleV3",
     "evaluate_case",
 ]

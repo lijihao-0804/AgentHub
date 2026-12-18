@@ -16,6 +16,7 @@ from sqlalchemy import select
 from benchmarks.experiments.e0_support_oracle.oracle import (
     SagaCompensationOracle,
     SagaCompensationOracleV2,
+    SagaCompensationOracleV3,
 )
 from benchmarks.experiments.e3_support_optimization.business_snapshot_capture import (
     capture_oracle_projection,
@@ -38,7 +39,7 @@ from packages.evaluation.models import InteractiveEpisodeTurn
 from packages.evaluation.policy.binding import create_or_get_binding
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.support.order_ownership import OrderOwnershipDecision, OrderOwnershipGuard
-from packages.support.structured_state import StructuredSupportState
+from packages.support.structured_state import StructuredSupportState, SupportTicket
 from packages.support.write_guard import (
     SUPPORT_WRITE_GUARD_VERSION,
     SupportWriteDecision,
@@ -528,6 +529,83 @@ def _saga_v2_additional_approval(identity, arguments, current_text, support_stat
     return "APPROVED" if compensated_superseded_order else None
 
 
+def _saga_v3_additional_approval(identity, arguments, current_text, support_state):
+    """V3 profile: approve only an active, verified replacement after compensation.
+
+    The target order may differ from the compensated order. Both must be tied to
+    the current turn's persisted intent evidence, and the write must match the
+    verified customer and an active order.
+    """
+    verified = support_state.verified_customer
+    evidence = support_state.intent_evidence
+    if verified is None or not evidence:
+        return None
+    current = evidence[-1]
+    if current.text_sha256 != hashlib.sha256(current_text.encode("utf-8")).hexdigest():
+        return None
+    if identity == "cancel_ticket":
+        return _saga_v2_additional_approval(
+            identity, arguments, current_text, support_state
+        )
+    if identity != "create_ticket":
+        return None
+    order_id = arguments.get("order_id")
+    if (
+        arguments.get("customer_ref") != verified.customer_ref
+        or order_id not in current.active_after
+        or support_state.intent_status(order_id) != "ACTIVE"
+        or order_id not in current.mentioned_order_ids
+    ):
+        return None
+    owned_active_orders = {
+        order.order_id
+        for order in support_state.known_orders
+        if order.customer_id == verified.customer_id
+        and order.order_id in current.active_after
+    }
+    if order_id not in owned_active_orders:
+        return None
+    candidate_issue = SupportTicket.from_mapping(
+        {"ticket_ref": "candidate", "subject": arguments.get("subject")}
+    ).issue_key
+    duplicate_issue = any(
+        ticket.status in {"OPEN", "PENDING", "IN_PROGRESS"}
+        and ticket.order_id == order_id
+        and ticket.issue_key == candidate_issue
+        for ticket in (*support_state.created_tickets, *support_state.existing_tickets)
+    )
+    if duplicate_issue:
+        return None
+    compensation_links = [
+        evidence
+        for evidence in support_state.to_dict().get("compensation_evidence", ())
+        if evidence.get("status") == "SUCCEEDED"
+    ]
+    current_sequence = len(evidence) - 1
+    changed_orders = set(current.cancelled_by_turn) | set(current.superseded_by_turn)
+    acknowledged_orders = set(current.mentioned_order_ids)
+    linked_compensation = any(
+        evidence.get("order_id")
+        and evidence.get("order_id") in (changed_orders | acknowledged_orders)
+        and int(evidence.get("intent_sequence", "-2")) in {
+            current_sequence,
+            current_sequence - 1,
+        }
+        and (
+            int(evidence.get("intent_sequence", "-2")) == current_sequence
+            or evidence.get("order_id") in acknowledged_orders
+        )
+        and any(
+            ticket.key == evidence.get("ticket_key") and ticket.status == "CANCELLED"
+            for ticket in support_state.created_tickets
+        )
+        for evidence in compensation_links
+    )
+    if not linked_compensation:
+        return None
+    return "APPROVED"
+
+
 class _FixtureToolRegistry(ToolRegistry):
     """Expose E3's read-only ticket projection only in the isolated runtime."""
 
@@ -604,6 +682,7 @@ class E3PlatformDriver:
         delayed_confirmation: bool = False,
         saga_cancel: bool = False,
         saga_v2: bool = False,
+        saga_v3: bool = False,
     ):
         self.db = db
         self.cases = cases
@@ -616,8 +695,11 @@ class E3PlatformDriver:
         self.delayed_confirmation = delayed_confirmation
         self.saga_cancel = saga_cancel
         self.saga_v2 = saga_v2
+        self.saga_v3 = saga_v3
         if saga_v2 and (not saga_cancel or not structured_support):
             raise ValueError("SAGA_V2_REQUIRES_SAGA_CANCEL_AND_STRUCTURED_SUPPORT")
+        if saga_v3 and (not saga_cancel or not structured_support):
+            raise ValueError("SAGA_V3_REQUIRES_SAGA_CANCEL_AND_STRUCTURED_SUPPORT")
         if saga_cancel and (not structured_support or delayed_confirmation):
             raise ValueError("SAGA_CANCEL_REQUIRES_STRUCTURED_SUPPORT_WITHOUT_DELAYED_CONFIRMATION")
         if delayed_confirmation and not structured_support:
@@ -685,6 +767,7 @@ class E3PlatformDriver:
                 case_id=str(case_identity.case_id),
                 workspace_id=workspace_id,
                 write_confirmation=self.delayed_confirmation,
+                expose_issue_dimensions=self.saga_v3,
             )
 
             def current_binding(guard_context):
@@ -703,11 +786,12 @@ class E3PlatformDriver:
                     "cancel_ticket",
                     _ApprovedFixtureCancelAction(
                         self.db, store, workspace_id, reference, support_state,
-                        saga_v2=self.saga_v2,
+                        saga_v2=self.saga_v2 or self.saga_v3,
                     ),
                 )
                 guard = _SagaActionGuard(
-                    support_state, current_binding, guard, saga_v2=self.saga_v2
+                    support_state, current_binding, guard,
+                    saga_v2=self.saga_v2 or self.saga_v3
                 )
             support_options = {
                 "support_state_provider": lambda _run: support_state,
@@ -715,7 +799,7 @@ class E3PlatformDriver:
             }
             if self.saga_cancel:
                 support_options["support_write_guard_provider"] = lambda _run: _SagaWriteGuard(
-                    support_state, saga_v2=self.saga_v2
+                    support_state, saga_v2=self.saga_v2 or self.saga_v3
                 )
             elif self.delayed_confirmation:
                 write_guard = SupportWriteGuard(state=support_state)
@@ -727,7 +811,9 @@ class E3PlatformDriver:
             approval_context_factory=self.approval_context_factory,
             additional_approval_decider=(
                 lambda identity, args, current_text: (
-                    _saga_v2_additional_approval(identity, args, current_text, support_state)
+                    _saga_v3_additional_approval(identity, args, current_text, support_state)
+                    if self.saga_v3
+                    else _saga_v2_additional_approval(identity, args, current_text, support_state)
                     if self.saga_v2
                     else _saga_additional_approval(identity, args, current_text, support_state)
                     if self.saga_cancel
@@ -822,7 +908,7 @@ class E3PlatformDriver:
                 run_steps_complete=complete,
                 final_reply=None,
             )
-            if not self.saga_v2:
+            if not (self.saga_v2 or self.saga_v3):
                 projection["tool_audit"] = trace["tool_audit"]
             projection["projection_completeness"]["tool_audit"] = trace["projection_completeness"][
                 "tool_audit"
@@ -862,7 +948,9 @@ class E3PlatformDriver:
                 raw,
                 {"oracle_projection": projection},
                 oracle=(
-                    SagaCompensationOracleV2()
+                    SagaCompensationOracleV3()
+                    if self.saga_v3
+                    else SagaCompensationOracleV2()
                     if self.saga_v2
                     else SagaCompensationOracle() if self.saga_cancel else None
                 ),

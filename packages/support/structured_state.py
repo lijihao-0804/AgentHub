@@ -633,11 +633,13 @@ class StructuredSupportState:
         workspace_id: str,
         storage_path: str | Path | None = None,
         write_confirmation: bool = False,
+        expose_issue_dimensions: bool = False,
     ) -> None:
         self.case_id = case_id
         self.workspace_id = str(workspace_id)
         self._storage_path = Path(storage_path) if storage_path is not None else None
         self.write_confirmation = write_confirmation
+        self.expose_issue_dimensions = expose_issue_dimensions
         self._verified_customer: VerifiedCustomer | None = None
         self._known_orders: dict[str, SupportOrder] = {}
         self._existing_tickets: dict[str, SupportTicket] = {}
@@ -645,6 +647,7 @@ class StructuredSupportState:
         self._cancelled_intents: dict[str, str] = {}
         self._superseded_intents: dict[str, str] = {}
         self._created_tickets: list[SupportTicket] = []
+        self._compensation_evidence: list[dict[str, str]] = []
         self._observed_turn_ids: list[str] = []
         self._intent_evidence: list[IntentEvidence] = []
         self._guard_decisions: list[GuardDecisionEvidence] = []
@@ -659,6 +662,7 @@ class StructuredSupportState:
         case_id: str,
         workspace_id: str,
         write_confirmation: bool = False,
+        expose_issue_dimensions: bool = False,
     ) -> StructuredSupportState:
         target = Path(path)
         if target.is_dir():
@@ -670,12 +674,14 @@ class StructuredSupportState:
                 raise SupportStateIdentityError("state file belongs to another case or workspace")
             state._storage_path = target
             state.write_confirmation = write_confirmation
+            state.expose_issue_dimensions = expose_issue_dimensions
             return state
         return cls(
             case_id=case_id,
             workspace_id=workspace_id,
             storage_path=target,
             write_confirmation=write_confirmation,
+            expose_issue_dimensions=expose_issue_dimensions,
         )
 
     @classmethod
@@ -721,6 +727,11 @@ class StructuredSupportState:
             WritePolicyDecisionEvidence.from_dict(row)
             for row in payload.get("write_policy_decisions", ())
         ]
+        state._compensation_evidence = [
+            {str(key): str(value) for key, value in row.items()}
+            for row in payload.get("compensation_evidence", ())
+            if isinstance(row, Mapping)
+        ]
         state._state_version = int(payload.get("state_version", 0))
         return state
 
@@ -739,6 +750,11 @@ class StructuredSupportState:
             "cancelled_intents": dict(self._cancelled_intents),
             "superseded_intents": dict(self._superseded_intents),
             "created_tickets": [ticket.to_dict() for ticket in self._created_tickets],
+            **(
+                {"compensation_evidence": list(self._compensation_evidence)}
+                if self._compensation_evidence
+                else {}
+            ),
             "observed_turn_ids": list(self._observed_turn_ids),
             "intent_evidence": [item.to_dict() for item in self._intent_evidence],
             "guard_decisions": [item.to_dict() for item in self._guard_decisions],
@@ -1022,6 +1038,16 @@ class StructuredSupportState:
                 cancelled if item.key == ticket.key else item for item in self._created_tickets
             ]
             self._existing_tickets[ticket.key] = cancelled
+            if self.expose_issue_dimensions:
+                intent = self._intent_evidence[-1] if self._intent_evidence else None
+                self._compensation_evidence.append({
+                    "execution_run_id": str(run_id),
+                    "intent_run_id": intent.run_id if intent is not None else "",
+                    "intent_sequence": str(len(self._intent_evidence) - 1),
+                    "ticket_key": ticket.key,
+                    "order_id": ticket.order_id or "",
+                    "status": "SUCCEEDED",
+                })
             self._state_version += 1
             self._persist()
             return True
@@ -1222,7 +1248,11 @@ class StructuredSupportState:
     def render_system_message(self) -> SupportStatePrompt | None:
         if self._verified_customer is None:
             return None
-        issue_dimensions = self.ticket_issue_dimensions() if self.write_confirmation else []
+        issue_dimensions = (
+            self.ticket_issue_dimensions()
+            if self.write_confirmation or self.expose_issue_dimensions
+            else []
+        )
         payload = {
             "verified_customer": self._verified_customer.model_dict(),
             "known_orders": [order.model_dict() for order in self._known_orders.values()],
@@ -1244,7 +1274,7 @@ class StructuredSupportState:
                     "ticket_issue_dimensions": issue_dimensions,
                     "ticket_issue_policy": self.ticket_issue_policy(),
                 }
-                if issue_dimensions
+                if issue_dimensions or self.expose_issue_dimensions
                 else {}
             ),
         }

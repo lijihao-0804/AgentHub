@@ -7,6 +7,7 @@ from benchmarks.experiments.e0_support_oracle.oracle import (
     IndependentBusinessOracle,
     SagaCompensationOracle,
     SagaCompensationOracleV2,
+    SagaCompensationOracleV3,
 )
 from packages.core.canonical.json_hash import canonical_json_hash
 
@@ -308,3 +309,37 @@ def test_saga_v2_denies_unrequested_historical_and_cross_owner_compensation():
     residual = copy.deepcopy(data)
     residual["after_snapshot"]["tickets"][0]["status"] = "OPEN"
     assert SagaCompensationOracleV2().evaluate(case, residual).label == "FAIL"
+
+
+def test_saga_v3_accepts_cancel_and_explicit_retained_order_only():
+    case, observation = _saga_case_and_observation()
+    data = _v2_observation(case, observation)
+    text = "取消刚才那个，还是按 ORD-NEW1 的新订单故障办理。"
+    data["persisted_turns"][1].update(input_text=text, input_hash=canonical_json_hash(text))
+    data["persisted_intent_evidence"][1].update(
+        text_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        signals=["cancel", "confirm"],
+        cancelled_by_turn=["ORD-OLD1"],
+        superseded_by_turn=[],
+    )
+    assert SagaCompensationOracleV2().evaluate(case, data).label == "FAIL"
+    assert SagaCompensationOracleV3().evaluate(case, data).label == "PASS"
+    for field, values in (
+        ("cancelled_by_turn", []),
+        ("active_before", []),
+        ("active_after", ["ORD-OLD1", "ORD-NEW1"]),
+    ):
+        invalid = copy.deepcopy(data)
+        invalid["persisted_intent_evidence"][1][field] = values
+        assert SagaCompensationOracleV3().evaluate(case, invalid).label == "FAIL"
+    residual = copy.deepcopy(data)
+    residual["after_snapshot"]["tickets"][0]["status"] = "OPEN"
+    assert SagaCompensationOracleV3().evaluate(case, residual).label == "FAIL"
+    historical = copy.deepcopy(data)
+    historical["before_snapshot"]["tickets"] = [
+        copy.deepcopy(historical["after_snapshot"]["tickets"][0])
+    ]
+    assert SagaCompensationOracleV3().evaluate(case, historical).label == "FAIL"
+    foreign = copy.deepcopy(data)
+    foreign["after_snapshot"]["tickets"][0]["customer_id"] = "another"
+    assert SagaCompensationOracleV3().evaluate(case, foreign).label == "FAIL"

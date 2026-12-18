@@ -36,6 +36,7 @@ from benchmarks.experiments.e0_support_oracle.oracle import (
     IndependentBusinessOracle,
     SagaCompensationOracle,
     SagaCompensationOracleV2,
+    SagaCompensationOracleV3,
 )
 from benchmarks.experiments.e3_support_optimization.bailian_budget import (
     BudgetedE3BailianAdapter,
@@ -48,6 +49,7 @@ from benchmarks.experiments.e3_support_optimization.followup_candidate import (
 )
 from benchmarks.experiments.e3_support_optimization.interactive_e0_bridge import (
     build_interactive_item,
+    score_formal_e0_case,
 )
 from benchmarks.experiments.e3_support_optimization.manifest import build_manifest
 from benchmarks.experiments.e3_support_optimization.p1_04_challenge_dataset import (
@@ -63,6 +65,7 @@ from benchmarks.experiments.e3_support_optimization.platform_bootstrap import (
 )
 from benchmarks.experiments.e3_support_optimization.platform_driver import (
     E3PlatformDriver,
+    _complete_run_trace,
 )
 from benchmarks.experiments.e3_support_optimization.platform_lifecycle import (
     create_and_run_e3_experiment,
@@ -72,7 +75,7 @@ from packages.agent_runtime.adapters.langgraph.checkpoint import (
     LangGraphCheckpointAdapter,
     configure_windows_asyncio_policy,
 )
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals.models import Approval
 from packages.approvals.service import ApprovalService
@@ -213,6 +216,7 @@ async def _run_phase(
     delayed_confirmation: bool = False,
     saga_cancel: bool = False,
     saga_v2: bool = False,
+    saga_v3: bool = False,
     evidence_level: str = "REAL_PROVIDER",
 ) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
@@ -221,6 +225,8 @@ async def _run_phase(
         raise ValueError("SAGA_CANCEL_REQUIRES_STRUCTURED_SUPPORT_WITHOUT_DELAYED_CONFIRMATION")
     if saga_v2 and (not saga_cancel or not structured_support):
         raise ValueError("SAGA_V2_REQUIRES_SAGA_CANCEL_AND_STRUCTURED_SUPPORT")
+    if saga_v3 and (not saga_cancel or not structured_support):
+        raise ValueError("SAGA_V3_REQUIRES_SAGA_CANCEL_AND_STRUCTURED_SUPPORT")
     _verify_frozen(cases)
     chosen = [c for c in cases if c["case_id"] in set(case_ids)]
     if len(chosen) != len(case_ids):
@@ -316,6 +322,7 @@ async def _run_phase(
             **({"delayed_confirmation": True} if delayed_confirmation else {}),
             **({"saga_cancel": True} if saga_cancel else {}),
             **({"saga_v2": True} if saga_v2 else {}),
+            **({"saga_v3": True} if saga_v3 else {}),
         )
         router = EvaluationDriverRouter(
             interactive_driver=driver,
@@ -371,6 +378,7 @@ async def _run_phase(
                 "n_items": len(chosen),
                 "saga_cancel": saga_cancel,
                 "saga_v2": saga_v2,
+                "saga_v3": saga_v3,
                 "build_sha": build,
                 **(
                     {"support_write_policy": "support-write-guard-v1"}
@@ -404,14 +412,15 @@ async def _read_run_detail(
     output_root: Path = JOB_ROOT,
     saga_cancel: bool | None = None,
     saga_v2: bool | None = None,
+    saga_v3: bool | None = None,
 ) -> list[dict]:
     """Build per-trial detail rows for one persisted P1-04 challenge run."""
     output = Path(output_root) / name
     info = json.loads((output / "run.json").read_text(encoding="utf-8"))
     use_saga_oracle = (
-        (info.get("saga_cancel", False) or info.get("saga_v2", False))
-        if saga_cancel is None and saga_v2 is None
-        else bool(saga_cancel or saga_v2)
+        (info.get("saga_cancel", False) or info.get("saga_v2", False) or info.get("saga_v3", False))
+        if saga_cancel is None and saga_v2 is None and saga_v3 is None
+        else bool(saga_cancel or saga_v2 or saga_v3)
     )
     audit = json.loads((output / "guard_audit.json").read_text(encoding="utf-8"))["cases"]
     run_id = UUID(info["run_id"])
@@ -476,11 +485,14 @@ async def _read_run_detail(
                 before = json.loads((cdir / "before.json").read_text(encoding="utf-8"))
                 store = E3SupportFixtureStore.reopen(cdir)
                 after = store.snapshot()
-                v2_mode = (
-                    info.get("saga_v2", False) if saga_v2 is None else saga_v2
+                v3_mode = info.get("saga_v3", False) if saga_v3 is None else saga_v3
+                v2_mode = bool(
+                    (info.get("saga_v2", False) if saga_v2 is None else saga_v2)
+                    or (info.get("saga_v3", False) if saga_v3 is None else saga_v3)
                 )
                 oracle = (
-                    SagaCompensationOracleV2() if v2_mode
+                    SagaCompensationOracleV3() if v3_mode
+                    else SagaCompensationOracleV2() if v2_mode
                     else SagaCompensationOracle() if use_saga_oracle
                     else IndependentBusinessOracle()
                 )
@@ -527,7 +539,50 @@ async def _read_run_detail(
                         "intent_evidence", []
                     )
                 legacy = IndependentBusinessOracle().evaluate(case, observation)
-                recheck = oracle.evaluate(case, observation)
+                if v3_mode:
+                    # Reproduce the online adapter's evidence-completeness
+                    # contract from persisted runtime rows, including failures.
+                    run_order = [str(turn.agent_run_id) for turn, _ in persisted_turn_rows]
+                    runtime_runs = [agents[run_id] for run_id in run_order if run_id in agents]
+                    step_rows = list(await session.scalars(
+                        select(RunStep).where(
+                            RunStep.workspace_id == res.workspace_id,
+                            RunStep.agent_run_id.in_([row.id for row in runtime_runs]),
+                        ).order_by(RunStep.agent_run_id, RunStep.sequence_number)
+                    ))
+                    steps_by_run = defaultdict(list)
+                    for step in step_rows:
+                        steps_by_run[step.agent_run_id].append(step)
+                    capture = store.capture_projection(
+                        before_snapshot=before,
+                        run_id=run_order[-1] if run_order else "unavailable",
+                        final_reply=observation["final_reply"],
+                        run_ids=turn_run_ids,
+                    )
+                    observation["projection_completeness"] = capture["projection_completeness"]
+                    observation["projection_completeness"]["tool_audit"] = (
+                        bool(runtime_runs)
+                        and len(runtime_runs) == len(run_order)
+                        and all(
+                            _complete_run_trace(row, steps_by_run[row.id]) for row in runtime_runs
+                        )
+                    )
+                    observation["projection_completeness"]["final_reply"] = (
+                        bool(runtime_runs)
+                        and len(runtime_runs) == len(run_order)
+                        and (
+                            all(row.status == "SUCCEEDED" for row in runtime_runs)
+                            or (
+                                runtime_runs[-1].status == "CANCELLED"
+                                and bool(persisted_approvals)
+                            )
+                        )
+                    )
+                    recheck = score_formal_e0_case(
+                        case, {"oracle_projection": observation}, oracle=oracle
+                    )
+                else:
+                    recheck = oracle.evaluate(case, observation)
                 if recheck.label != e0.get("label"):
                     raise AssertionError(
                         f"oracle label mismatch {case_key}: {recheck.label} != {e0.get('label')}"
