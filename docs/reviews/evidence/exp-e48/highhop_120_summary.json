@@ -1,0 +1,3594 @@
+{
+  "schema": "e48-highhop-integrated-v1",
+  "scope_sha256": "97813363ee4e676f2d7eb15010779dfef859cd3fd0c0b7137c36a58534aabb82",
+  "train_sha256": "83a75b1e11e4e9bb8f8308e72ac40ca617ae4431b3a0d955b61cab259248490a",
+  "build_commit": "66d5d5f3f4564d13b4a62bc9e2ce71d7702495a2",
+  "model": "deepseek-v4.1-flash-1214",
+  "temperature": 0,
+  "variants": {
+    "R1_base": {
+      "arm": "R1",
+      "enable_thinking": false,
+      "max_tokens": 1024
+    },
+    "R3_base": {
+      "arm": "R3",
+      "enable_thinking": false,
+      "max_tokens": 1024
+    },
+    "R6b_base": {
+      "arm": "R6b",
+      "enable_thinking": false,
+      "max_tokens": 1024
+    },
+    "R6b_cot": {
+      "arm": "R6b",
+      "enable_thinking": false,
+      "max_tokens": 1024,
+      "cot_instruction": true
+    },
+    "R6b_think": {
+      "arm": "R6b",
+      "enable_thinking": true,
+      "max_tokens": 1536
+    }
+  },
+  "pilot_query_ids": [
+    "3hop1__58522_787757_251803",
+    "3hop2__130734_786280_834843",
+    "3hop1__151370_301867_127418",
+    "3hop1__48727_58005_75534",
+    "3hop1__153119_3427_54326",
+    "4hop1__122303_539917_832557_22737",
+    "4hop1__579907_415728_50519_11098",
+    "4hop1__145444_84360_334118_85185",
+    "4hop3__16401_4520_37620_55609",
+    "4hop3__778278_796114_13235_242202"
+  ],
+  "remaining_query_count": 110,
+  "cap_cny": "12",
+  "status": "SUCCEEDED_WITH_SHUTDOWN_ERROR",
+  "pilot_cost_gate": {
+    "pilot_questions": 10,
+    "pilot_spend_cny": "0.237040",
+    "remaining_questions": 110,
+    "remaining_projected_cny_with_5pct_reserve": "2.73781200",
+    "projected_final_cny": "2.97485200",
+    "cap_cny": "12",
+    "status": "PASS"
+  },
+  "five_arm_rows": 600,
+  "context_records": 360,
+  "master_usage": {
+    "physical_attempts_reserved": 960,
+    "physical_attempts_settled": 960,
+    "physical_attempts_locked": 0,
+    "pending_attempts": 0,
+    "prompt_tokens": 1182886,
+    "completion_tokens": 62797,
+    "settled_usage_cost_cny": "2.868148",
+    "locked_cost_cny": "0",
+    "pending_reserve_cny": "0",
+    "occupied_cny": "2.868148",
+    "by_cohort": {
+      "highhop_train": {
+        "physical_attempts_reserved": 960,
+        "physical_attempts_settled": 960,
+        "physical_attempts_locked": 0,
+        "pending_attempts": 0,
+        "prompt_tokens": 1182886,
+        "completion_tokens": 62797,
+        "settled_usage_cost_cny": "2.868148",
+        "locked_cost_cny": "0",
+        "pending_reserve_cny": "0",
+        "occupied_cny": "2.868148"
+      }
+    }
+  },
+  "e47_cost_allocation": {
+    "physical_master_total_cny": "2.868148",
+    "shared_decomposition_physical_cny_counted_once": "0.182738",
+    "physical_stage_cny": {
+      "R3/selection": "0.316086",
+      "R6/decompose": "0.182738",
+      "R6b/selection": "0.315606",
+      "R1/R1_base": "0.498342",
+      "R3/R3_base": "0.326500",
+      "R6b/R6b_base": "0.339228",
+      "R6b/R6b_cot": "0.348996",
+      "R6b/R6b_think": "0.540652"
+    },
+    "allocation_rule": "The R6b context is shared by base, cot and think and counted once in the master."
+  },
+  "generation_summary": {
+    "schema": "e48-highhop-summary-v1",
+    "scope_sha256": "97813363ee4e676f2d7eb15010779dfef859cd3fd0c0b7137c36a58534aabb82",
+    "train_sha256": "83a75b1e11e4e9bb8f8308e72ac40ca617ae4431b3a0d955b61cab259248490a",
+    "model": "deepseek-v4.1-flash-1214",
+    "planned_cases": 120,
+    "pilot_questions": [],
+    "scored_rows": 600,
+    "metrics_by_hop": {
+      "3": {
+        "n_cases": 60,
+        "R1_base_answer_em": 0.2,
+        "R1_base_answer_em_n": 60,
+        "R1_base_answer_f1": 0.2663019079685746,
+        "R1_base_answer_f1_n": 60,
+        "R3_base_answer_em": 0.25,
+        "R3_base_answer_em_n": 60,
+        "R3_base_answer_f1": 0.3424867724867725,
+        "R3_base_answer_f1_n": 60,
+        "R6b_base_answer_em": 0.25,
+        "R6b_base_answer_em_n": 60,
+        "R6b_base_answer_f1": 0.34426237161531276,
+        "R6b_base_answer_f1_n": 60,
+        "R6b_cot_answer_em": 0.0,
+        "R6b_cot_answer_em_n": 60,
+        "R6b_cot_answer_f1": 0.0,
+        "R6b_cot_answer_f1_n": 60,
+        "R6b_think_answer_em": 0.21666666666666667,
+        "R6b_think_answer_em_n": 60,
+        "R6b_think_answer_f1": 0.2699362674362674,
+        "R6b_think_answer_f1_n": 60,
+        "R6b_cot_paired_delta_answer_em": -0.25,
+        "R6b_cot_paired_n": 60,
+        "R6b_cot_paired_delta_answer_f1": -0.34426237161531276,
+        "R6b_think_paired_delta_answer_em": -0.03333333333333333,
+        "R6b_think_paired_n": 60,
+        "R6b_think_paired_delta_answer_f1": -0.07432610417904535
+      },
+      "4": {
+        "n_cases": 60,
+        "R1_base_answer_em": 0.3,
+        "R1_base_answer_em_n": 60,
+        "R1_base_answer_f1": 0.37969131161236425,
+        "R1_base_answer_f1_n": 60,
+        "R3_base_answer_em": 0.35,
+        "R3_base_answer_em_n": 60,
+        "R3_base_answer_f1": 0.44274845524845524,
+        "R3_base_answer_f1_n": 60,
+        "R6b_base_answer_em": 0.38333333333333336,
+        "R6b_base_answer_em_n": 60,
+        "R6b_base_answer_f1": 0.5021572062734854,
+        "R6b_base_answer_f1_n": 60,
+        "R6b_cot_answer_em": 0.0,
+        "R6b_cot_answer_em_n": 60,
+        "R6b_cot_answer_f1": 0.0,
+        "R6b_cot_answer_f1_n": 60,
+        "R6b_think_answer_em": 0.26666666666666666,
+        "R6b_think_answer_em_n": 60,
+        "R6b_think_answer_f1": 0.3577448009656248,
+        "R6b_think_answer_f1_n": 60,
+        "R6b_cot_paired_delta_answer_em": -0.38333333333333336,
+        "R6b_cot_paired_n": 60,
+        "R6b_cot_paired_delta_answer_f1": -0.5021572062734854,
+        "R6b_think_paired_delta_answer_em": -0.11666666666666667,
+        "R6b_think_paired_n": 60,
+        "R6b_think_paired_delta_answer_f1": -0.1444124053078606
+      }
+    },
+    "generation_usage_and_cost": {
+      "physical_attempts_reserved": 960,
+      "physical_attempts_settled": 960,
+      "physical_attempts_locked": 0,
+      "pending_attempts": 0,
+      "prompt_tokens": 1182886,
+      "completion_tokens": 62797,
+      "settled_usage_cost_cny": "2.868148",
+      "locked_cost_cny": "0",
+      "pending_reserve_cny": "0",
+      "occupied_cny": "2.868148",
+      "by_cohort": {
+        "highhop_train": {
+          "physical_attempts_reserved": 960,
+          "physical_attempts_settled": 960,
+          "physical_attempts_locked": 0,
+          "pending_attempts": 0,
+          "prompt_tokens": 1182886,
+          "completion_tokens": 62797,
+          "settled_usage_cost_cny": "2.868148",
+          "locked_cost_cny": "0",
+          "pending_reserve_cny": "0",
+          "occupied_cny": "2.868148"
+        }
+      }
+    },
+    "generation_cost_counted_once_in_master": true,
+    "e47_cost_allocation": {
+      "physical_master_total_cny": "2.868148",
+      "shared_decomposition_physical_cny_counted_once": "0.182738",
+      "physical_stage_cny": {
+        "R3/selection": "0.316086",
+        "R6/decompose": "0.182738",
+        "R6b/selection": "0.315606",
+        "R1/R1_base": "0.498342",
+        "R3/R3_base": "0.326500",
+        "R6b/R6b_base": "0.339228",
+        "R6b/R6b_cot": "0.348996",
+        "R6b/R6b_think": "0.540652"
+      },
+      "allocation_rule": "The R6b context is shared by base, cot and think and counted once in the master."
+    },
+    "projection": {
+      "scope_questions": 110,
+      "pilot_questions": 10,
+      "physical_calls_max_including_retries": 3520,
+      "max_prompt_tokens_per_call_assumption": 7000,
+      "max_output_tokens_by_stage": {
+        "R3_selection": 1024,
+        "R6_decomposition": 256,
+        "R6b_selection": 1024,
+        "R1_base": 1024,
+        "R3_base": 1024,
+        "R6b_base": 1024,
+        "R6b_cot": 1024,
+        "R6b_think": 1536
+      },
+      "retry_attempts": 3,
+      "pricing_cny_per_million": {
+        "input": "2",
+        "output": "8"
+      },
+      "projected_worst_case_cny": "77.214720",
+      "projected_one_attempt_cny": "19.303680",
+      "cap_cny": "12",
+      "within_cap": false,
+      "projection_note": "Illustrative envelope assumes four attempts per stage. Actual pilot projection is separately reported; P1Meter enforces the ¥12 cap before every physical attempt."
+    },
+    "status": "SUCCEEDED"
+  },
+  "job_exit_code": 1,
+  "shutdown_error": "HTTP client close occurred on a closed event loop",
+  "completion_audit": {
+    "exact_score_keys": 600,
+    "exact_logical_request_keys": 960,
+    "validated_contexts": 360,
+    "no_redispatch": true
+  },
+  "cot_output_schema": {
+    "settled_outputs": 120,
+    "missing_evidence_chain": 120
+  },
+  "analysis": {
+    "schema": "highhop-content-free-analysis-v1",
+    "scope_cases": 120,
+    "result_rows": 600,
+    "arms": [
+      "R1",
+      "R3",
+      "R6b",
+      "R6b-cot",
+      "R6b-think"
+    ],
+    "tables": {
+      "all": {
+        "scope_n": 120,
+        "arms": {
+          "R1": {
+            "scope_n": 120,
+            "result_n": 120,
+            "complete_evidence_coverage": {
+              "mean": 0.125,
+              "complete_n": 15,
+              "observed_n": 120,
+              "scope_n": 120
+            },
+            "scorables_n": 120,
+            "answer_em": {
+              "mean": 0.25,
+              "n": 120,
+              "scope_n": 120
+            },
+            "answer_f1": {
+              "mean": 0.32299660979046946,
+              "n": 120,
+              "scope_n": 120
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 120,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 1597.5109900044258,
+              "n": 120,
+              "scope_n": 120
+            },
+            "cost_cny": {
+              "observed_total": "0.498342",
+              "observed_n": 120,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.00415285"
+            }
+          },
+          "R3": {
+            "scope_n": 120,
+            "result_n": 120,
+            "complete_evidence_coverage": {
+              "mean": 0.16666666666666666,
+              "complete_n": 20,
+              "observed_n": 120,
+              "scope_n": 120
+            },
+            "scorables_n": 120,
+            "answer_em": {
+              "mean": 0.3,
+              "n": 120,
+              "scope_n": 120
+            },
+            "answer_f1": {
+              "mean": 0.3926176138676139,
+              "n": 120,
+              "scope_n": 120
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 120,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 2210.8367349946548,
+              "n": 120,
+              "scope_n": 120
+            },
+            "cost_cny": {
+              "observed_total": "0.642586",
+              "observed_n": 120,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.005354883333333333333333333333"
+            }
+          },
+          "R6b": {
+            "scope_n": 120,
+            "result_n": 120,
+            "complete_evidence_coverage": {
+              "mean": 0.21666666666666667,
+              "complete_n": 26,
+              "observed_n": 120,
+              "scope_n": 120
+            },
+            "scorables_n": 120,
+            "answer_em": {
+              "mean": 0.31666666666666665,
+              "n": 120,
+              "scope_n": 120
+            },
+            "answer_f1": {
+              "mean": 0.42320978894439903,
+              "n": 120,
+              "scope_n": 120
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 120,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 5205.806024990715,
+              "n": 120,
+              "scope_n": 120
+            },
+            "cost_cny": {
+              "observed_total": "0.837572",
+              "observed_n": 120,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.006979766666666666666666666667"
+            }
+          },
+          "R6b-cot": {
+            "scope_n": 120,
+            "result_n": 120,
+            "complete_evidence_coverage": {
+              "mean": 0.21666666666666667,
+              "complete_n": 26,
+              "observed_n": 120,
+              "scope_n": 120
+            },
+            "scorables_n": 120,
+            "answer_em": {
+              "mean": 0.0,
+              "n": 120,
+              "scope_n": 120
+            },
+            "answer_f1": {
+              "mean": 0.0,
+              "n": 120,
+              "scope_n": 120
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 120,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 5298.043449994638,
+              "n": 120,
+              "scope_n": 120
+            },
+            "cost_cny": {
+              "observed_total": "0.847340",
+              "observed_n": 120,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.007061166666666666666666666667"
+            }
+          },
+          "R6b-think": {
+            "scope_n": 120,
+            "result_n": 120,
+            "complete_evidence_coverage": {
+              "mean": 0.21666666666666667,
+              "complete_n": 26,
+              "observed_n": 120,
+              "scope_n": 120
+            },
+            "scorables_n": 120,
+            "answer_em": {
+              "mean": 0.24166666666666667,
+              "n": 120,
+              "scope_n": 120
+            },
+            "answer_f1": {
+              "mean": 0.3138405342009461,
+              "n": 120,
+              "scope_n": 120
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 120,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 8095.877245008854,
+              "n": 120,
+              "scope_n": 120
+            },
+            "cost_cny": {
+              "observed_total": "1.038996",
+              "observed_n": 120,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.0086583"
+            }
+          }
+        },
+        "comparisons": [
+          {
+            "comparison": "R6b-R3",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": 0.016666666666666666,
+                "ci95": [
+                  -0.017707087618592007,
+                  0.047619047619047616
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": 0.0305921750767852,
+                "ci95": [
+                  -0.019295031705737153,
+                  0.059920432211121276
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-cot-R6b",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": -0.31666666666666665,
+                "ci95": [
+                  -0.4482758620689655,
+                  -0.23346303501945526
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": -0.42320978894439903,
+                "ci95": [
+                  -0.5367569434213756,
+                  -0.34542474888811636
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-think-R6b",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": -0.075,
+                "ci95": [
+                  -0.13414634146341464,
+                  -0.011627906976744186
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": -0.10936925474345298,
+                "ci95": [
+                  -0.16521451081169433,
+                  -0.03496800138015706
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-think-R1",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": -0.008333333333333333,
+                "ci95": [
+                  -0.06976744186046512,
+                  0.06329113924050633
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 120,
+                "groups_n": 75,
+                "delta": -0.009156075589523341,
+                "ci95": [
+                  -0.07443718550442749,
+                  0.06645077685868968
+                ],
+                "inference_valid": true
+              }
+            }
+          }
+        ]
+      },
+      "3": {
+        "scope_n": 60,
+        "arms": {
+          "R1": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.2,
+              "complete_n": 12,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.2,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.2663019079685746,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 1542.732919987679,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.237500",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.003958333333333333333333333333"
+            }
+          },
+          "R3": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.25,
+              "complete_n": 15,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.25,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.3424867724867725,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 2174.287754994278,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.294536",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.004908933333333333333333333333"
+            }
+          },
+          "R6b": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.2833333333333333,
+              "complete_n": 17,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.25,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.34426237161531276,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 4834.292525006531,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.382090",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.006368166666666666666666666667"
+            }
+          },
+          "R6b-cot": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.2833333333333333,
+              "complete_n": 17,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.0,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.0,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 4934.057480012448,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.385810",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.006430166666666666666666666667"
+            }
+          },
+          "R6b-think": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.2833333333333333,
+              "complete_n": 17,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.21666666666666667,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.2699362674362674,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 8107.634430008819,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.477674",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.007961233333333333333333333333"
+            }
+          }
+        },
+        "comparisons": [
+          {
+            "comparison": "R6b-R3",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": 0.0,
+                "ci95": [
+                  -0.05,
+                  0.05
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": 0.0017755991285403048,
+                "ci95": [
+                  -0.048226307189542475,
+                  0.05170125272331152
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-cot-R6b",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": -0.25,
+                "ci95": [
+                  -0.36666666666666664,
+                  -0.15
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": -0.34426237161531276,
+                "ci95": [
+                  -0.4522580532212884,
+                  -0.2386200980392158
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-think-R6b",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": -0.03333333333333333,
+                "ci95": [
+                  -0.11666666666666667,
+                  0.05
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": -0.07432610417904535,
+                "ci95": [
+                  -0.17503213507625268,
+                  0.02370391414141403
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-think-R1",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": 0.016666666666666666,
+                "ci95": [
+                  -0.06666666666666667,
+                  0.1
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 60,
+                "delta": 0.0036343594676927983,
+                "ci95": [
+                  -0.0944758297258297,
+                  0.10402261704345031
+                ],
+                "inference_valid": true
+              }
+            }
+          }
+        ]
+      },
+      "4": {
+        "scope_n": 60,
+        "arms": {
+          "R1": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.05,
+              "complete_n": 3,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.3,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.37969131161236425,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 1656.4623799961614,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.260842",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.004347366666666666666666666667"
+            }
+          },
+          "R3": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.08333333333333333,
+              "complete_n": 5,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.35,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.44274845524845524,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 2213.361205000375,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.348050",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.005800833333333333333333333333"
+            }
+          },
+          "R6b": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.15,
+              "complete_n": 9,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.38333333333333336,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.5021572062734854,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 5223.571210005659,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.455482",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.007591366666666666666666666667"
+            }
+          },
+          "R6b-cot": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.15,
+              "complete_n": 9,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.0,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.0,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 5365.428710005659,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.461530",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.007692166666666666666666666667"
+            }
+          },
+          "R6b-think": {
+            "scope_n": 60,
+            "result_n": 60,
+            "complete_evidence_coverage": {
+              "mean": 0.15,
+              "complete_n": 9,
+              "observed_n": 60,
+              "scope_n": 60
+            },
+            "scorables_n": 60,
+            "answer_em": {
+              "mean": 0.26666666666666666,
+              "n": 60,
+              "scope_n": 60
+            },
+            "answer_f1": {
+              "mean": 0.3577448009656248,
+              "n": 60,
+              "scope_n": 60
+            },
+            "truncation": {
+              "truncated_n": 0,
+              "finish_reason_n": 60,
+              "rate": 0.0,
+              "density_per_100_scope_cases": 0.0
+            },
+            "latency_ms": {
+              "p95": 7992.493400008108,
+              "n": 60,
+              "scope_n": 60
+            },
+            "cost_cny": {
+              "observed_total": "0.561322",
+              "observed_n": 60,
+              "missing_n": 0,
+              "mean_per_observed_query": "0.009355366666666666666666666667"
+            }
+          }
+        },
+        "comparisons": [
+          {
+            "comparison": "R6b-R3",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": 0.03333333333333333,
+                "ci95": [
+                  0.0,
+                  0.10526315789473684
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": 0.0594087510250301,
+                "ci95": [
+                  0.0,
+                  0.07685763724793813
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-cot-R6b",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": -0.38333333333333336,
+                "ci95": [
+                  -0.7777777777777778,
+                  -0.25842696629213485
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": -0.5021572062734854,
+                "ci95": [
+                  -0.8438228438228438,
+                  -0.38778200801822854
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-think-R6b",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": -0.11666666666666667,
+                "ci95": [
+                  -0.2692307692307692,
+                  -0.06896551724137931
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": -0.1444124053078606,
+                "ci95": [
+                  -0.22757993821763706,
+                  -0.08664325310925833
+                ],
+                "inference_valid": true
+              }
+            }
+          },
+          {
+            "comparison": "R6b-think-R1",
+            "metrics": {
+              "answer_em": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": -0.03333333333333333,
+                "ci95": [
+                  -0.21052631578947367,
+                  0.09090909090909091
+                ],
+                "inference_valid": true
+              },
+              "answer_f1": {
+                "paired_n": 60,
+                "groups_n": 15,
+                "delta": -0.021946510646739484,
+                "ci95": [
+                  -0.1707284878863826,
+                  0.1174225703776787
+                ],
+                "inference_valid": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    "bootstrap": {
+      "method": "query-weighted percentile bootstrap over group_id clusters",
+      "samples": 5000,
+      "seed": 20261218,
+      "delta_direction": "left arm minus right arm"
+    },
+    "content_free": true,
+    "per_question_standalone_arm_cost_sum": [
+      {
+        "query_id": "3hop1__10253_72872_59284",
+        "group_id": "sc_df1de2bb810b7201311a7b22a538ee609bb6a1f6e334ace5c0ae2fceca0a4694",
+        "hop": 3,
+        "occupied_cny": "0.038310",
+        "observed_cost_cny": "0.038310",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004294",
+          "R3": "0.005982",
+          "R6b": "0.007532",
+          "R6b-cot": "0.007638",
+          "R6b-think": "0.012864"
+        }
+      },
+      {
+        "query_id": "3hop1__125670_490579_579944",
+        "group_id": "sc_29ed353a997412c7c263a273098fcaaf904f30f99aab7cca40d1bd9b50dd802f",
+        "hop": 3,
+        "occupied_cny": "0.031452",
+        "observed_cost_cny": "0.031452",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00383",
+          "R3": "0.005356",
+          "R6b": "0.006612",
+          "R6b-cot": "0.006854",
+          "R6b-think": "0.008800"
+        }
+      },
+      {
+        "query_id": "3hop1__129440_832324_795274",
+        "group_id": "sc_8e5815cc74f15c44698edd104f0ba5be84be9525b24872e7eebdea936cf9d037",
+        "hop": 3,
+        "occupied_cny": "0.027984",
+        "observed_cost_cny": "0.027984",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004046",
+          "R3": "0.004268",
+          "R6b": "0.006216",
+          "R6b-cot": "0.006298",
+          "R6b-think": "0.007156"
+        }
+      },
+      {
+        "query_id": "3hop1__131377_548096_527472",
+        "group_id": "sc_c803c6dd46e2d777ebaa5bfae553b74f3edf93cc2f0215c4e8af8d5da0cce9c0",
+        "hop": 3,
+        "occupied_cny": "0.029156",
+        "observed_cost_cny": "0.029156",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004012",
+          "R3": "0.004958",
+          "R6b": "0.006548",
+          "R6b-cot": "0.006630",
+          "R6b-think": "0.007008"
+        }
+      },
+      {
+        "query_id": "3hop1__131745_517267_451901",
+        "group_id": "sc_d7c17aa12120879964ea7efee99188690d177fc0ac8613934d8e28a5812217a4",
+        "hop": 3,
+        "occupied_cny": "0.032108",
+        "observed_cost_cny": "0.032108",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004228",
+          "R3": "0.004772",
+          "R6b": "0.007298",
+          "R6b-cot": "0.007380",
+          "R6b-think": "0.008430"
+        }
+      },
+      {
+        "query_id": "3hop1__143641_837522_780634",
+        "group_id": "sc_c83c6b0a6a5cef3dce01c273e2d13d00efc1df0311b95017a94f268cc256d9be",
+        "hop": 3,
+        "occupied_cny": "0.026394",
+        "observed_cost_cny": "0.026394",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004104",
+          "R3": "0.004906",
+          "R6b": "0.005766",
+          "R6b-cot": "0.005728",
+          "R6b-think": "0.005890"
+        }
+      },
+      {
+        "query_id": "3hop1__150746_803683_87372",
+        "group_id": "sc_80e71c8e2493b4d165d028345b3f7750575612a4e0147fe388f16e74ca602fa1",
+        "hop": 3,
+        "occupied_cny": "0.029632",
+        "observed_cost_cny": "0.029632",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004232",
+          "R3": "0.005246",
+          "R6b": "0.006476",
+          "R6b-cot": "0.006974",
+          "R6b-think": "0.006704"
+        }
+      },
+      {
+        "query_id": "3hop1__151370_301867_127418",
+        "group_id": "sc_f5825086d8876b45c2d15925a53c9cd49d999adc51247fa5b80a6292994e2436",
+        "hop": 3,
+        "occupied_cny": "0.029866",
+        "observed_cost_cny": "0.029866",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004034",
+          "R3": "0.004906",
+          "R6b": "0.006384",
+          "R6b-cot": "0.006298",
+          "R6b-think": "0.008244"
+        }
+      },
+      {
+        "query_id": "3hop1__153119_3427_54326",
+        "group_id": "sc_9d31d7c2b7d85e366a2c0441a8c495c651ca54824ba03df2470e8cfcc275900c",
+        "hop": 3,
+        "occupied_cny": "0.027650",
+        "observed_cost_cny": "0.027650",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003856",
+          "R3": "0.004540",
+          "R6b": "0.006000",
+          "R6b-cot": "0.006082",
+          "R6b-think": "0.007172"
+        }
+      },
+      {
+        "query_id": "3hop1__157634_42467_91253",
+        "group_id": "sc_8b31fb6235dec1160e6e4516dbd79bbb86a1223bda1d7af50c8e9a13080f4b9d",
+        "hop": 3,
+        "occupied_cny": "0.031564",
+        "observed_cost_cny": "0.031564",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00427",
+          "R3": "0.005178",
+          "R6b": "0.007010",
+          "R6b-cot": "0.007092",
+          "R6b-think": "0.008014"
+        }
+      },
+      {
+        "query_id": "3hop1__180569_294594_20644",
+        "group_id": "sc_87371db94ebaeb60265c8aecc37933483ac642b3a2908d654bcd1bce5f3efda9",
+        "hop": 3,
+        "occupied_cny": "0.029226",
+        "observed_cost_cny": "0.029226",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00401",
+          "R3": "0.004536",
+          "R6b": "0.006662",
+          "R6b-cot": "0.006432",
+          "R6b-think": "0.007586"
+        }
+      },
+      {
+        "query_id": "3hop1__189331_481978_18264",
+        "group_id": "sc_3b6d9954115c2a30181411a5b73539f988ac87cfdf0e220dd181c463d1133be8",
+        "hop": 3,
+        "occupied_cny": "0.033256",
+        "observed_cost_cny": "0.033256",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004408",
+          "R3": "0.005202",
+          "R6b": "0.006952",
+          "R6b-cot": "0.007034",
+          "R6b-think": "0.009660"
+        }
+      },
+      {
+        "query_id": "3hop1__22148_22239_462036",
+        "group_id": "sc_01cc09b300ce2b4d1016d9886d1f715325d851b10fc83c47cd85dc4d81e9ce30",
+        "hop": 3,
+        "occupied_cny": "0.031096",
+        "observed_cost_cny": "0.031096",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004088",
+          "R3": "0.005192",
+          "R6b": "0.006798",
+          "R6b-cot": "0.006880",
+          "R6b-think": "0.008138"
+        }
+      },
+      {
+        "query_id": "3hop1__224878_755188_480696",
+        "group_id": "sc_92aa0b13e74556f397800e3043623f067b6b755470f57e1e4949b5cb5c6475bb",
+        "hop": 3,
+        "occupied_cny": "0.028044",
+        "observed_cost_cny": "0.028044",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004116",
+          "R3": "0.004748",
+          "R6b": "0.006234",
+          "R6b-cot": "0.006316",
+          "R6b-think": "0.006630"
+        }
+      },
+      {
+        "query_id": "3hop1__230823_104557_492752",
+        "group_id": "sc_2b9de74c010633d0641432bb9e8e7fb1ad4c1ba40e9f9231e3a9212c13bc351b",
+        "hop": 3,
+        "occupied_cny": "0.025150",
+        "observed_cost_cny": "0.025150",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003666",
+          "R3": "0.004510",
+          "R6b": "0.005280",
+          "R6b-cot": "0.005458",
+          "R6b-think": "0.006236"
+        }
+      },
+      {
+        "query_id": "3hop1__266837_65665_490716",
+        "group_id": "sc_436130fe114cc366e79626296ddaa28ef56b412ca81d9e8c3e371ad6dab72918",
+        "hop": 3,
+        "occupied_cny": "0.026622",
+        "observed_cost_cny": "0.026622",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00341",
+          "R3": "0.004982",
+          "R6b": "0.005520",
+          "R6b-cot": "0.005578",
+          "R6b-think": "0.007132"
+        }
+      },
+      {
+        "query_id": "3hop1__277773_167270_47054",
+        "group_id": "sc_2eceb1396c711c0f49bf63ff2981a1b00baa13c208e0baf48b99fcd4bad47793",
+        "hop": 3,
+        "occupied_cny": "0.024850",
+        "observed_cost_cny": "0.024850",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003622",
+          "R3": "0.004288",
+          "R6b": "0.005418",
+          "R6b-cot": "0.005500",
+          "R6b-think": "0.006022"
+        }
+      },
+      {
+        "query_id": "3hop1__323902_217516_76921",
+        "group_id": "sc_e28ce92e7c222d6dcbf709560b3fab06142892f560a62d50c7a7648fc14f0353",
+        "hop": 3,
+        "occupied_cny": "0.028940",
+        "observed_cost_cny": "0.028940",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003944",
+          "R3": "0.004966",
+          "R6b": "0.006264",
+          "R6b-cot": "0.006138",
+          "R6b-think": "0.007628"
+        }
+      },
+      {
+        "query_id": "3hop1__324253_365852_307099",
+        "group_id": "sc_31f4a069f3046c17b6bacd69f58cb77072da4d96d3cf155607d2349082f5bad3",
+        "hop": 3,
+        "occupied_cny": "0.028204",
+        "observed_cost_cny": "0.028204",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003632",
+          "R3": "0.004230",
+          "R6b": "0.004648",
+          "R6b-cot": "0.004706",
+          "R6b-think": "0.010988"
+        }
+      },
+      {
+        "query_id": "3hop1__357890_183029_405676",
+        "group_id": "sc_e49c03d1c898f23de80d7921515d92bb2d2ac57d0e062f81f925c08d954c2bea",
+        "hop": 3,
+        "occupied_cny": "0.026222",
+        "observed_cost_cny": "0.026222",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003324",
+          "R3": "0.004694",
+          "R6b": "0.005706",
+          "R6b-cot": "0.005788",
+          "R6b-think": "0.006710"
+        }
+      },
+      {
+        "query_id": "3hop1__376819_226789_844905",
+        "group_id": "sc_db76cffc7d44cfe7dd1c6ba2486c60fdad661ea732c53c555ebd796ead74834d",
+        "hop": 3,
+        "occupied_cny": "0.025040",
+        "observed_cost_cny": "0.025040",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003826",
+          "R3": "0.004060",
+          "R6b": "0.005444",
+          "R6b-cot": "0.005526",
+          "R6b-think": "0.006184"
+        }
+      },
+      {
+        "query_id": "3hop1__384316_488956_88978",
+        "group_id": "sc_1ffc785f7ccfeba2c65480858239e3eebac1bad2727fb2bbbd9a725910255fea",
+        "hop": 3,
+        "occupied_cny": "0.026472",
+        "observed_cost_cny": "0.026472",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003588",
+          "R3": "0.004416",
+          "R6b": "0.005738",
+          "R6b-cot": "0.005820",
+          "R6b-think": "0.006910"
+        }
+      },
+      {
+        "query_id": "3hop1__401096_861630_87032",
+        "group_id": "sc_7f8727892bc649da90bc5a07a9bebb60c9c698d9849fb174c6ddc52626d7599c",
+        "hop": 3,
+        "occupied_cny": "0.027518",
+        "observed_cost_cny": "0.027518",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00431",
+          "R3": "0.004204",
+          "R6b": "0.006098",
+          "R6b-cot": "0.006164",
+          "R6b-think": "0.006742"
+        }
+      },
+      {
+        "query_id": "3hop1__408554_266275_54407",
+        "group_id": "sc_1569a4c92449d313c11767ef61187f113a41d8fdf45c71ebe462ea8dc0270b71",
+        "hop": 3,
+        "occupied_cny": "0.032034",
+        "observed_cost_cny": "0.032034",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00457",
+          "R3": "0.005574",
+          "R6b": "0.007188",
+          "R6b-cot": "0.007270",
+          "R6b-think": "0.007432"
+        }
+      },
+      {
+        "query_id": "3hop1__426376_782071_738598",
+        "group_id": "sc_f6174d0fc47fdc563097c8611dbf12fa51cf729d74d8087462ff298eed487552",
+        "hop": 3,
+        "occupied_cny": "0.024116",
+        "observed_cost_cny": "0.024116",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003938",
+          "R3": "0.003986",
+          "R6b": "0.005286",
+          "R6b-cot": "0.005368",
+          "R6b-think": "0.005538"
+        }
+      },
+      {
+        "query_id": "3hop1__426734_643936_36283",
+        "group_id": "sc_056521d8d781bea2fe15d21b1809487c295446abad42ba9a67b3f06e687a331e",
+        "hop": 3,
+        "occupied_cny": "0.036178",
+        "observed_cost_cny": "0.036178",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00465",
+          "R3": "0.005792",
+          "R6b": "0.007230",
+          "R6b-cot": "0.007312",
+          "R6b-think": "0.011194"
+        }
+      },
+      {
+        "query_id": "3hop1__43205_229859_5303",
+        "group_id": "sc_23201616c2f61c71765f7d81bebd20e6dc2e0d9d558df049a53b6ff2e5a49688",
+        "hop": 3,
+        "occupied_cny": "0.030358",
+        "observed_cost_cny": "0.030358",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004106",
+          "R3": "0.004864",
+          "R6b": "0.006594",
+          "R6b-cot": "0.006524",
+          "R6b-think": "0.008270"
+        }
+      },
+      {
+        "query_id": "3hop1__436970_676131_159432",
+        "group_id": "sc_945d0f73a776897e0c9cc82b9a4530fbda1a2bdb65d8fa1428f6c6a173d046fa",
+        "hop": 3,
+        "occupied_cny": "0.038560",
+        "observed_cost_cny": "0.038560",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004066",
+          "R3": "0.00585",
+          "R6b": "0.007298",
+          "R6b-cot": "0.007684",
+          "R6b-think": "0.013662"
+        }
+      },
+      {
+        "query_id": "3hop1__458602_681261_369731",
+        "group_id": "sc_f5bccf571f6ce4ee3b54279fc6de4b9209ec63833b48a2580d884c160c24f90e",
+        "hop": 3,
+        "occupied_cny": "0.024846",
+        "observed_cost_cny": "0.024846",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003524",
+          "R3": "0.004198",
+          "R6b": "0.005290",
+          "R6b-cot": "0.005036",
+          "R6b-think": "0.006798"
+        }
+      },
+      {
+        "query_id": "3hop1__458856_630864_161698",
+        "group_id": "sc_9cfc3217d9d67758ee775bf9af2e6a44d74c70efd39ca69886b1c65aa3dd1476",
+        "hop": 3,
+        "occupied_cny": "0.029122",
+        "observed_cost_cny": "0.029122",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003466",
+          "R3": "0.004084",
+          "R6b": "0.00673",
+          "R6b-cot": "0.006628",
+          "R6b-think": "0.008214"
+        }
+      },
+      {
+        "query_id": "3hop1__45979_811837_203329",
+        "group_id": "sc_954b04f4f8dda33fe6a98f3e1ed5dfbfe3c37121c469b6cc204af044b7c48730",
+        "hop": 3,
+        "occupied_cny": "0.027530",
+        "observed_cost_cny": "0.027530",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003826",
+          "R3": "0.005186",
+          "R6b": "0.005840",
+          "R6b-cot": "0.005762",
+          "R6b-think": "0.006916"
+        }
+      },
+      {
+        "query_id": "3hop1__482318_729377_238895",
+        "group_id": "sc_47c268cdedde3d3d5d676703535fa425ac163de0c3d9dded2b9c72fcc213e3f1",
+        "hop": 3,
+        "occupied_cny": "0.028196",
+        "observed_cost_cny": "0.028196",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00388",
+          "R3": "0.004670",
+          "R6b": "0.006208",
+          "R6b-cot": "0.006266",
+          "R6b-think": "0.007172"
+        }
+      },
+      {
+        "query_id": "3hop1__48727_58005_75534",
+        "group_id": "sc_a81dae0d34a52e3c93a4df2c1f8ee32ba012cac901510646deac0ad8cf3e9dcd",
+        "hop": 3,
+        "occupied_cny": "0.033438",
+        "observed_cost_cny": "0.033438",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004",
+          "R3": "0.005172",
+          "R6b": "0.007940",
+          "R6b-cot": "0.008022",
+          "R6b-think": "0.008304"
+        }
+      },
+      {
+        "query_id": "3hop1__519595_770122_725834",
+        "group_id": "sc_a69e83f91142ca0df07a63b2bac37c13e323543fd2a7bb6b206d4618d41d126e",
+        "hop": 3,
+        "occupied_cny": "0.032198",
+        "observed_cost_cny": "0.032198",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004454",
+          "R3": "0.005662",
+          "R6b": "0.007268",
+          "R6b-cot": "0.007350",
+          "R6b-think": "0.007464"
+        }
+      },
+      {
+        "query_id": "3hop1__536182_295863_534758",
+        "group_id": "sc_2c84eadc3ca49acf67041fd4a5de576ea7247134144c0f573d7b0f7f353cd8a1",
+        "hop": 3,
+        "occupied_cny": "0.026756",
+        "observed_cost_cny": "0.026756",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003608",
+          "R3": "0.003934",
+          "R6b": "0.005880",
+          "R6b-cot": "0.005962",
+          "R6b-think": "0.007372"
+        }
+      },
+      {
+        "query_id": "3hop1__537710_837052_487197",
+        "group_id": "sc_2fd4b6ab6142ad98e71fb2f289f9cf058c2f1e323d1df31d150d15a4c3f47ad6",
+        "hop": 3,
+        "occupied_cny": "0.025064",
+        "observed_cost_cny": "0.025064",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003608",
+          "R3": "0.004754",
+          "R6b": "0.005256",
+          "R6b-cot": "0.005314",
+          "R6b-think": "0.006132"
+        }
+      },
+      {
+        "query_id": "3hop1__538252_413112_579740",
+        "group_id": "sc_b7afa249722de81df988e18eab274d818ebbb9f6296043274f4ea9a2858948e3",
+        "hop": 3,
+        "occupied_cny": "0.030578",
+        "observed_cost_cny": "0.030578",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003624",
+          "R3": "0.005564",
+          "R6b": "0.006696",
+          "R6b-cot": "0.006754",
+          "R6b-think": "0.007940"
+        }
+      },
+      {
+        "query_id": "3hop1__54686_640578_784866",
+        "group_id": "sc_a52eea6725af49a2d5e90e4026f2dec45917f83cb25a909e939e18965317603d",
+        "hop": 3,
+        "occupied_cny": "0.034308",
+        "observed_cost_cny": "0.034308",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004118",
+          "R3": "0.005316",
+          "R6b": "0.006908",
+          "R6b-cot": "0.006790",
+          "R6b-think": "0.011176"
+        }
+      },
+      {
+        "query_id": "3hop1__564493_745783_71511",
+        "group_id": "sc_c5287f830b360471680d600a5d4cebaaee8b2bb9a4c3eeefd4893b9679c513da",
+        "hop": 3,
+        "occupied_cny": "0.035916",
+        "observed_cost_cny": "0.035916",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004582",
+          "R3": "0.004996",
+          "R6b": "0.007724",
+          "R6b-cot": "0.008118",
+          "R6b-think": "0.010496"
+        }
+      },
+      {
+        "query_id": "3hop1__58522_787757_251803",
+        "group_id": "sc_55b0e5b44de3702fd304b76d13bb2798b3d65907449bf290c473bc0c98aab25c",
+        "hop": 3,
+        "occupied_cny": "0.031024",
+        "observed_cost_cny": "0.031024",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004096",
+          "R3": "0.005466",
+          "R6b": "0.006032",
+          "R6b-cot": "0.006090",
+          "R6b-think": "0.009340"
+        }
+      },
+      {
+        "query_id": "3hop1__58562_52205_55099",
+        "group_id": "sc_fe5dde4692fb83efb5835a4e982dd752c109a24d6759da68d6d6136a2605026e",
+        "hop": 3,
+        "occupied_cny": "0.033144",
+        "observed_cost_cny": "0.033144",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00418",
+          "R3": "0.005814",
+          "R6b": "0.007128",
+          "R6b-cot": "0.007210",
+          "R6b-think": "0.008812"
+        }
+      },
+      {
+        "query_id": "3hop1__593918_674732_500442",
+        "group_id": "sc_14ce9fb0b42b39b6dd6c23787d8b72ea2eb5260327a5cf2e49bf38cf14665f75",
+        "hop": 3,
+        "occupied_cny": "0.030930",
+        "observed_cost_cny": "0.030930",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004264",
+          "R3": "0.005004",
+          "R6b": "0.006544",
+          "R6b-cot": "0.006778",
+          "R6b-think": "0.00834"
+        }
+      },
+      {
+        "query_id": "3hop1__620666_727434_355930",
+        "group_id": "sc_62efcf45bceeaf3d5159df3e67bd318802985026f24a36d18c0680cc23ffcf21",
+        "hop": 3,
+        "occupied_cny": "0.024576",
+        "observed_cost_cny": "0.024576",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003456",
+          "R3": "0.004180",
+          "R6b": "0.005130",
+          "R6b-cot": "0.005188",
+          "R6b-think": "0.006622"
+        }
+      },
+      {
+        "query_id": "3hop1__623372_803028_485952",
+        "group_id": "sc_53213577292607f8506bffebeb03131646a38bd63e5bfc35a37654b7685ab587",
+        "hop": 3,
+        "occupied_cny": "0.025302",
+        "observed_cost_cny": "0.025302",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003796",
+          "R3": "0.004278",
+          "R6b": "0.005522",
+          "R6b-cot": "0.005604",
+          "R6b-think": "0.006102"
+        }
+      },
+      {
+        "query_id": "3hop1__640773_446396_77138",
+        "group_id": "sc_7ea3f1899ce1feedfc0c29c23753b088bab90d74ac757488ecffc7d0293c80e2",
+        "hop": 3,
+        "occupied_cny": "0.027016",
+        "observed_cost_cny": "0.027016",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003898",
+          "R3": "0.004682",
+          "R6b": "0.005842",
+          "R6b-cot": "0.005924",
+          "R6b-think": "0.006670"
+        }
+      },
+      {
+        "query_id": "3hop1__667272_165379_161879",
+        "group_id": "sc_750d108db78d37fe7d9eca88fc1413f30410eae45bff349c15c57a2a5e8ef5fa",
+        "hop": 3,
+        "occupied_cny": "0.030184",
+        "observed_cost_cny": "0.030184",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003906",
+          "R3": "0.004976",
+          "R6b": "0.006656",
+          "R6b-cot": "0.006402",
+          "R6b-think": "0.008244"
+        }
+      },
+      {
+        "query_id": "3hop1__680032_848839_275064",
+        "group_id": "sc_014e696e9af26b295b68dddc37f1a98232e1f46bf9f972180ca6dca6bda28bf0",
+        "hop": 3,
+        "occupied_cny": "0.028654",
+        "observed_cost_cny": "0.028654",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003728",
+          "R3": "0.004788",
+          "R6b": "0.006252",
+          "R6b-cot": "0.006334",
+          "R6b-think": "0.007552"
+        }
+      },
+      {
+        "query_id": "3hop1__684257_859552_846191",
+        "group_id": "sc_00dfe405fb2eca4fa89c70700d4d47631d18a9e04d402bca4bd68f09f53a0249",
+        "hop": 3,
+        "occupied_cny": "0.027206",
+        "observed_cost_cny": "0.027206",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003724",
+          "R3": "0.004460",
+          "R6b": "0.005920",
+          "R6b-cot": "0.006002",
+          "R6b-think": "0.007100"
+        }
+      },
+      {
+        "query_id": "3hop1__685390_196807_760519",
+        "group_id": "sc_d4fd427ca35f1c0bdb76f1bed141aae87d935d5077a3465a4e8dcfd215bcbc19",
+        "hop": 3,
+        "occupied_cny": "0.035642",
+        "observed_cost_cny": "0.035642",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004176",
+          "R3": "0.006094",
+          "R6b": "0.007762",
+          "R6b-cot": "0.007844",
+          "R6b-think": "0.009766"
+        }
+      },
+      {
+        "query_id": "3hop1__689896_499795_305851",
+        "group_id": "sc_32caac88ba15862732641f70f58485cb77dee36d18c148eaa9a843c1181daef9",
+        "hop": 3,
+        "occupied_cny": "0.026878",
+        "observed_cost_cny": "0.026878",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003566",
+          "R3": "0.004658",
+          "R6b": "0.005376",
+          "R6b-cot": "0.005458",
+          "R6b-think": "0.007820"
+        }
+      },
+      {
+        "query_id": "3hop1__729782_543225_219468",
+        "group_id": "sc_52b0bde7ad7a0a77e38994edbe2e1f91d08098ebe534538bfda59cab6bec0b28",
+        "hop": 3,
+        "occupied_cny": "0.026448",
+        "observed_cost_cny": "0.026448",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003668",
+          "R3": "0.004100",
+          "R6b": "0.005558",
+          "R6b-cot": "0.005616",
+          "R6b-think": "0.007506"
+        }
+      },
+      {
+        "query_id": "3hop1__769546_338803_65035",
+        "group_id": "sc_db3218f6fd123532d5d018ca1e7cf2f67e7e9204b78389d39ffa7f514c520141",
+        "hop": 3,
+        "occupied_cny": "0.030240",
+        "observed_cost_cny": "0.030240",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004312",
+          "R3": "0.004894",
+          "R6b": "0.006620",
+          "R6b-cot": "0.006678",
+          "R6b-think": "0.007736"
+        }
+      },
+      {
+        "query_id": "3hop1__783625_247738_44224",
+        "group_id": "sc_32974dd8240d2346170ef35cbc0f36c69c6d8637ca74df6d851660e79714aeb5",
+        "hop": 3,
+        "occupied_cny": "0.029556",
+        "observed_cost_cny": "0.029556",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003984",
+          "R3": "0.005234",
+          "R6b": "0.006348",
+          "R6b-cot": "0.006430",
+          "R6b-think": "0.007560"
+        }
+      },
+      {
+        "query_id": "3hop1__786035_559792_25082",
+        "group_id": "sc_567eb2b79772cce09db4db163d4dd1c0d5e0b27e2124cb084bdf160ea0c9918f",
+        "hop": 3,
+        "occupied_cny": "0.029666",
+        "observed_cost_cny": "0.029666",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003976",
+          "R3": "0.005062",
+          "R6b": "0.006538",
+          "R6b-cot": "0.006612",
+          "R6b-think": "0.007478"
+        }
+      },
+      {
+        "query_id": "3hop1__790278_593059_76293",
+        "group_id": "sc_d861aa73e847d08c8f84733de6a447be6ca06dfe13fea08257650e6576b8a4bf",
+        "hop": 3,
+        "occupied_cny": "0.030614",
+        "observed_cost_cny": "0.030614",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003928",
+          "R3": "0.005404",
+          "R6b": "0.006988",
+          "R6b-cot": "0.006750",
+          "R6b-think": "0.007544"
+        }
+      },
+      {
+        "query_id": "3hop1__797401_479775_779156",
+        "group_id": "sc_e1eba37213e7c5de7ee7764540dace7f1b83d582010127f3963803c525d8199e",
+        "hop": 3,
+        "occupied_cny": "0.031538",
+        "observed_cost_cny": "0.031538",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004424",
+          "R3": "0.005508",
+          "R6b": "0.007056",
+          "R6b-cot": "0.007138",
+          "R6b-think": "0.007412"
+        }
+      },
+      {
+        "query_id": "3hop1__812063_89345_618532",
+        "group_id": "sc_99b407f453ca4639b40ec892ee46de2b2d43e7cbd44ef7465740e9f91f4a3db0",
+        "hop": 3,
+        "occupied_cny": "0.032866",
+        "observed_cost_cny": "0.032866",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00435",
+          "R3": "0.00578",
+          "R6b": "0.007022",
+          "R6b-cot": "0.007216",
+          "R6b-think": "0.008498"
+        }
+      },
+      {
+        "query_id": "3hop1__93198_841757_126073",
+        "group_id": "sc_ce0c7aae701a68e60c892e236896f16e8096665e1005177b40c29cbe5f1613e0",
+        "hop": 3,
+        "occupied_cny": "0.029700",
+        "observed_cost_cny": "0.029700",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003748",
+          "R3": "0.004482",
+          "R6b": "0.006968",
+          "R6b-cot": "0.007202",
+          "R6b-think": "0.007300"
+        }
+      },
+      {
+        "query_id": "3hop2__130734_786280_834843",
+        "group_id": "sc_93edd3610072b0d1d3d35c628682c5e08a125dddf87c6a945cc0d688866a6f99",
+        "hop": 3,
+        "occupied_cny": "0.025934",
+        "observed_cost_cny": "0.025934",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003452",
+          "R3": "0.004442",
+          "R6b": "0.005630",
+          "R6b-cot": "0.005712",
+          "R6b-think": "0.006698"
+        }
+      },
+      {
+        "query_id": "3hop2__79453_304183_66325",
+        "group_id": "sc_41df29361154dbd6dd6a55ffd211599f7a21af7c28c85979409d306ae1ec3478",
+        "hop": 3,
+        "occupied_cny": "0.036538",
+        "observed_cost_cny": "0.036538",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003998",
+          "R3": "0.005488",
+          "R6b": "0.007258",
+          "R6b-cot": "0.007148",
+          "R6b-think": "0.012646"
+        }
+      },
+      {
+        "query_id": "4hop1__122303_539917_832557_22737",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.034116",
+        "observed_cost_cny": "0.034116",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004138",
+          "R3": "0.006264",
+          "R6b": "0.007804",
+          "R6b-cot": "0.007918",
+          "R6b-think": "0.007992"
+        }
+      },
+      {
+        "query_id": "4hop1__129142_31258_43153_32993",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.037330",
+        "observed_cost_cny": "0.037330",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004622",
+          "R3": "0.006328",
+          "R6b": "0.007818",
+          "R6b-cot": "0.008076",
+          "R6b-think": "0.010486"
+        }
+      },
+      {
+        "query_id": "4hop1__129710_74386_444296_179769",
+        "group_id": "sc_e68b229c6644424f52c69513a35dbdc9b210605fa2e9b5ce9494e0f480eb6400",
+        "hop": 4,
+        "occupied_cny": "0.034282",
+        "observed_cost_cny": "0.034282",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004248",
+          "R3": "0.005722",
+          "R6b": "0.007846",
+          "R6b-cot": "0.007928",
+          "R6b-think": "0.008538"
+        }
+      },
+      {
+        "query_id": "4hop1__130174_31258_43153_32993",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.037758",
+        "observed_cost_cny": "0.037758",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004708",
+          "R3": "0.005920",
+          "R6b": "0.008604",
+          "R6b-cot": "0.008686",
+          "R6b-think": "0.009840"
+        }
+      },
+      {
+        "query_id": "4hop1__131084_31258_43153_32993",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.034846",
+        "observed_cost_cny": "0.034846",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004492",
+          "R3": "0.00589",
+          "R6b": "0.007230",
+          "R6b-cot": "0.007312",
+          "R6b-think": "0.009922"
+        }
+      },
+      {
+        "query_id": "4hop1__133590_631695_74047_756423",
+        "group_id": "sc_a63925d42ceb79cbdfb064f4963a5e4b79f5a1b3d0fdfd2eaa5eb0283796df03",
+        "hop": 4,
+        "occupied_cny": "0.032718",
+        "observed_cost_cny": "0.032718",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004186",
+          "R3": "0.005734",
+          "R6b": "0.007192",
+          "R6b-cot": "0.007274",
+          "R6b-think": "0.008332"
+        }
+      },
+      {
+        "query_id": "4hop1__145444_84360_334118_85185",
+        "group_id": "sc_e62cc68714972831e9f6fdd74c9b9a1f24ccc73a56c3785e382ba8c2d2fd4a41",
+        "hop": 4,
+        "occupied_cny": "0.039012",
+        "observed_cost_cny": "0.039012",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004486",
+          "R3": "0.006776",
+          "R6b": "0.007008",
+          "R6b-cot": "0.006714",
+          "R6b-think": "0.014028"
+        }
+      },
+      {
+        "query_id": "4hop1__15973_74386_444296_179769",
+        "group_id": "sc_e68b229c6644424f52c69513a35dbdc9b210605fa2e9b5ce9494e0f480eb6400",
+        "hop": 4,
+        "occupied_cny": "0.032092",
+        "observed_cost_cny": "0.032092",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004102",
+          "R3": "0.005666",
+          "R6b": "0.007162",
+          "R6b-cot": "0.007244",
+          "R6b-think": "0.007918"
+        }
+      },
+      {
+        "query_id": "4hop1__159915_46321_1955_64754",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.034468",
+        "observed_cost_cny": "0.034468",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00421",
+          "R3": "0.006554",
+          "R6b": "0.007398",
+          "R6b-cot": "0.007664",
+          "R6b-think": "0.008642"
+        }
+      },
+      {
+        "query_id": "4hop1__16401_4520_65397_79413",
+        "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2",
+        "hop": 4,
+        "occupied_cny": "0.034828",
+        "observed_cost_cny": "0.034828",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004286",
+          "R3": "0.006048",
+          "R6b": "0.007608",
+          "R6b-cot": "0.007866",
+          "R6b-think": "0.009020"
+        }
+      },
+      {
+        "query_id": "4hop1__169344_7258_65293_48285",
+        "group_id": "sc_5ab794db630cef19c54f2df5bbdfc9761ce3050f880b1517f5f6c0f99167d087",
+        "hop": 4,
+        "occupied_cny": "0.036122",
+        "observed_cost_cny": "0.036122",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004486",
+          "R3": "0.005938",
+          "R6b": "0.008660",
+          "R6b-cot": "0.007966",
+          "R6b-think": "0.009072"
+        }
+      },
+      {
+        "query_id": "4hop1__205937_144938_83779_44678",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.033492",
+        "observed_cost_cny": "0.033492",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004336",
+          "R3": "0.005220",
+          "R6b": "0.007822",
+          "R6b-cot": "0.007904",
+          "R6b-think": "0.008210"
+        }
+      },
+      {
+        "query_id": "4hop1__27348_8995_56750_44492",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.032500",
+        "observed_cost_cny": "0.032500",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004364",
+          "R3": "0.005096",
+          "R6b": "0.006910",
+          "R6b-cot": "0.007000",
+          "R6b-think": "0.009130"
+        }
+      },
+      {
+        "query_id": "4hop1__28235_74795_84660_42360",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.031764",
+        "observed_cost_cny": "0.031764",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003768",
+          "R3": "0.005484",
+          "R6b": "0.006822",
+          "R6b-cot": "0.006880",
+          "R6b-think": "0.008810"
+        }
+      },
+      {
+        "query_id": "4hop1__297997_164954_6975_6832",
+        "group_id": "sc_f9d24c60a41ca3b88169a8469cf366ff8b9d5a5ee62ed002dd74e3a95a1aed4a",
+        "hop": 4,
+        "occupied_cny": "0.032860",
+        "observed_cost_cny": "0.032860",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004442",
+          "R3": "0.005530",
+          "R6b": "0.007302",
+          "R6b-cot": "0.007560",
+          "R6b-think": "0.008026"
+        }
+      },
+      {
+        "query_id": "4hop1__32903_103178_799_917",
+        "group_id": "sc_1609d1a742188a4876bfbbba762cd6c6b101802278d91ef32a8b8710cce49655",
+        "hop": 4,
+        "occupied_cny": "0.036558",
+        "observed_cost_cny": "0.036558",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00424",
+          "R3": "0.006110",
+          "R6b": "0.007726",
+          "R6b-cot": "0.007840",
+          "R6b-think": "0.010642"
+        }
+      },
+      {
+        "query_id": "4hop1__389932_344284_86983_516763",
+        "group_id": "sc_e68b229c6644424f52c69513a35dbdc9b210605fa2e9b5ce9494e0f480eb6400",
+        "hop": 4,
+        "occupied_cny": "0.033358",
+        "observed_cost_cny": "0.033358",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004318",
+          "R3": "0.006208",
+          "R6b": "0.007382",
+          "R6b-cot": "0.007464",
+          "R6b-think": "0.007986"
+        }
+      },
+      {
+        "query_id": "4hop1__404363_705261_41881_22384",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.035196",
+        "observed_cost_cny": "0.035196",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.0043",
+          "R3": "0.006044",
+          "R6b": "0.007762",
+          "R6b-cot": "0.007892",
+          "R6b-think": "0.009198"
+        }
+      },
+      {
+        "query_id": "4hop1__405751_4520_65397_74538",
+        "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2",
+        "hop": 4,
+        "occupied_cny": "0.036308",
+        "observed_cost_cny": "0.036308",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004086",
+          "R3": "0.006910",
+          "R6b": "0.007814",
+          "R6b-cot": "0.008248",
+          "R6b-think": "0.009250"
+        }
+      },
+      {
+        "query_id": "4hop1__411538_805015_475503_32631",
+        "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2",
+        "hop": 4,
+        "occupied_cny": "0.031984",
+        "observed_cost_cny": "0.031984",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004166",
+          "R3": "0.005338",
+          "R6b": "0.006838",
+          "R6b-cot": "0.006920",
+          "R6b-think": "0.008722"
+        }
+      },
+      {
+        "query_id": "4hop1__450185_102686_92027_671797",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.036568",
+        "observed_cost_cny": "0.036568",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004478",
+          "R3": "0.005788",
+          "R6b": "0.008440",
+          "R6b-cot": "0.008522",
+          "R6b-think": "0.009340"
+        }
+      },
+      {
+        "query_id": "4hop1__50525_83359_48661_15069",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.038784",
+        "observed_cost_cny": "0.038784",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004538",
+          "R3": "0.006296",
+          "R6b": "0.009056",
+          "R6b-cot": "0.009138",
+          "R6b-think": "0.009756"
+        }
+      },
+      {
+        "query_id": "4hop1__524030_829000_51791_796745",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.034962",
+        "observed_cost_cny": "0.034962",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004106",
+          "R3": "0.006142",
+          "R6b": "0.007556",
+          "R6b-cot": "0.007638",
+          "R6b-think": "0.009520"
+        }
+      },
+      {
+        "query_id": "4hop1__579907_415728_50519_11098",
+        "group_id": "sc_fa3b606f7c943058b67a8714e91eb4807da9243f14dc953addbd92d9c1c1cbaf",
+        "hop": 4,
+        "occupied_cny": "0.031838",
+        "observed_cost_cny": "0.031838",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004712",
+          "R3": "0.005036",
+          "R6b": "0.006812",
+          "R6b-cot": "0.006894",
+          "R6b-think": "0.008384"
+        }
+      },
+      {
+        "query_id": "4hop1__60101_31258_43153_32993",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.035482",
+        "observed_cost_cny": "0.035482",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00481",
+          "R3": "0.006308",
+          "R6b": "0.007130",
+          "R6b-cot": "0.007212",
+          "R6b-think": "0.010022"
+        }
+      },
+      {
+        "query_id": "4hop1__603090_818753_783943_21625",
+        "group_id": "sc_b49b3ecd457548f7deded4e0d6bd3640e81ad242ee94afd06e9ed2ed4e7d0487",
+        "hop": 4,
+        "occupied_cny": "0.031956",
+        "observed_cost_cny": "0.031956",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004242",
+          "R3": "0.004814",
+          "R6b": "0.007314",
+          "R6b-cot": "0.007396",
+          "R6b-think": "0.00819"
+        }
+      },
+      {
+        "query_id": "4hop1__632232_164954_6975_63427",
+        "group_id": "sc_f9d24c60a41ca3b88169a8469cf366ff8b9d5a5ee62ed002dd74e3a95a1aed4a",
+        "hop": 4,
+        "occupied_cny": "0.030994",
+        "observed_cost_cny": "0.030994",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00402",
+          "R3": "0.004826",
+          "R6b": "0.006986",
+          "R6b-cot": "0.007060",
+          "R6b-think": "0.008102"
+        }
+      },
+      {
+        "query_id": "4hop1__642304_829000_51791_58575",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.031766",
+        "observed_cost_cny": "0.031766",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004096",
+          "R3": "0.005448",
+          "R6b": "0.006992",
+          "R6b-cot": "0.007074",
+          "R6b-think": "0.008156"
+        }
+      },
+      {
+        "query_id": "4hop1__709382_146811_31223_68437",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.035872",
+        "observed_cost_cny": "0.035872",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004554",
+          "R3": "0.006054",
+          "R6b": "0.008102",
+          "R6b-cot": "0.008360",
+          "R6b-think": "0.008802"
+        }
+      },
+      {
+        "query_id": "4hop1__771620_317689_1286_19193",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.033860",
+        "observed_cost_cny": "0.033860",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003814",
+          "R3": "0.004766",
+          "R6b": "0.006814",
+          "R6b-cot": "0.006880",
+          "R6b-think": "0.011586"
+        }
+      },
+      {
+        "query_id": "4hop1__81865_106790_158589_81091",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.036060",
+        "observed_cost_cny": "0.036060",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004258",
+          "R3": "0.005422",
+          "R6b": "0.008410",
+          "R6b-cot": "0.008668",
+          "R6b-think": "0.009302"
+        }
+      },
+      {
+        "query_id": "4hop1__8294_15324_26424_581618",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.031224",
+        "observed_cost_cny": "0.031224",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004294",
+          "R3": "0.005218",
+          "R6b": "0.006686",
+          "R6b-cot": "0.006840",
+          "R6b-think": "0.008186"
+        }
+      },
+      {
+        "query_id": "4hop1__88111_52584_71250_135051",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.037822",
+        "observed_cost_cny": "0.037822",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004394",
+          "R3": "0.005854",
+          "R6b": "0.008784",
+          "R6b-cot": "0.008866",
+          "R6b-think": "0.009924"
+        }
+      },
+      {
+        "query_id": "4hop1__8899_543515_92027_671797",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.034534",
+        "observed_cost_cny": "0.034534",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004858",
+          "R3": "0.006636",
+          "R6b": "0.006942",
+          "R6b-cot": "0.007024",
+          "R6b-think": "0.009074"
+        }
+      },
+      {
+        "query_id": "4hop2__101276_5537_91861_124556",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.035228",
+        "observed_cost_cny": "0.035228",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004448",
+          "R3": "0.005388",
+          "R6b": "0.007246",
+          "R6b-cot": "0.007328",
+          "R6b-think": "0.010818"
+        }
+      },
+      {
+        "query_id": "4hop2__144457_24422_1952_78767",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.039284",
+        "observed_cost_cny": "0.039284",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003958",
+          "R3": "0.007006",
+          "R6b": "0.007862",
+          "R6b-cot": "0.008296",
+          "R6b-think": "0.012162"
+        }
+      },
+      {
+        "query_id": "4hop2__160763_5537_91861_124556",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.038284",
+        "observed_cost_cny": "0.038284",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004638",
+          "R3": "0.006018",
+          "R6b": "0.008442",
+          "R6b-cot": "0.008524",
+          "R6b-think": "0.010662"
+        }
+      },
+      {
+        "query_id": "4hop2__61674_46089_1952_78767",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.032404",
+        "observed_cost_cny": "0.032404",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004534",
+          "R3": "0.005304",
+          "R6b": "0.007064",
+          "R6b-cot": "0.007146",
+          "R6b-think": "0.008356"
+        }
+      },
+      {
+        "query_id": "4hop2__724536_444580_75897_36009",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.033004",
+        "observed_cost_cny": "0.033004",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004236",
+          "R3": "0.005684",
+          "R6b": "0.006722",
+          "R6b-cot": "0.006788",
+          "R6b-think": "0.009574"
+        }
+      },
+      {
+        "query_id": "4hop2__72459_31688_31714_41245",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.037172",
+        "observed_cost_cny": "0.037172",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004568",
+          "R3": "0.005814",
+          "R6b": "0.007392",
+          "R6b-cot": "0.007338",
+          "R6b-think": "0.012060"
+        }
+      },
+      {
+        "query_id": "4hop2__72459_31688_31714_59389",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.034044",
+        "observed_cost_cny": "0.034044",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004688",
+          "R3": "0.004988",
+          "R6b": "0.007222",
+          "R6b-cot": "0.007080",
+          "R6b-think": "0.010066"
+        }
+      },
+      {
+        "query_id": "4hop3__102630_38788_25582_21116",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.037964",
+        "observed_cost_cny": "0.037964",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003904",
+          "R3": "0.006820",
+          "R6b": "0.008646",
+          "R6b-cot": "0.008728",
+          "R6b-think": "0.009866"
+        }
+      },
+      {
+        "query_id": "4hop3__144905_362455_28338_160498",
+        "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2",
+        "hop": 4,
+        "occupied_cny": "0.037354",
+        "observed_cost_cny": "0.037354",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004852",
+          "R3": "0.006076",
+          "R6b": "0.008044",
+          "R6b-cot": "0.008126",
+          "R6b-think": "0.010256"
+        }
+      },
+      {
+        "query_id": "4hop3__145289_362455_28338_160498",
+        "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2",
+        "hop": 4,
+        "occupied_cny": "0.034304",
+        "observed_cost_cny": "0.034304",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004616",
+          "R3": "0.005288",
+          "R6b": "0.007414",
+          "R6b-cot": "0.007600",
+          "R6b-think": "0.009386"
+        }
+      },
+      {
+        "query_id": "4hop3__16401_4520_37620_55609",
+        "group_id": "sc_961149581dc7b4142eabc5278bf63e3d109410b005f14cf6b7f7992c53c4fab2",
+        "hop": 4,
+        "occupied_cny": "0.036624",
+        "observed_cost_cny": "0.036624",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004588",
+          "R3": "0.005544",
+          "R6b": "0.008226",
+          "R6b-cot": "0.008308",
+          "R6b-think": "0.009958"
+        }
+      },
+      {
+        "query_id": "4hop3__197577_608613_54405_4107",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.030258",
+        "observed_cost_cny": "0.030258",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004496",
+          "R3": "0.005128",
+          "R6b": "0.006580",
+          "R6b-cot": "0.006662",
+          "R6b-think": "0.007392"
+        }
+      },
+      {
+        "query_id": "4hop3__262651_365698_306302_65370",
+        "group_id": "sc_7b13ef49aa2ca214b8bff7ecd5b31ed5d46bbaed74709582007bc4012bc3d084",
+        "hop": 4,
+        "occupied_cny": "0.034714",
+        "observed_cost_cny": "0.034714",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004548",
+          "R3": "0.006210",
+          "R6b": "0.007570",
+          "R6b-cot": "0.007652",
+          "R6b-think": "0.008734"
+        }
+      },
+      {
+        "query_id": "4hop3__313385_280480_160165_606586",
+        "group_id": "sc_8f15881db5162a78f57d9f9355aa0e15e3a8f045b42cc37f730571f1e062df05",
+        "hop": 4,
+        "occupied_cny": "0.029064",
+        "observed_cost_cny": "0.029064",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004198",
+          "R3": "0.005288",
+          "R6b": "0.006364",
+          "R6b-cot": "0.006446",
+          "R6b-think": "0.006768"
+        }
+      },
+      {
+        "query_id": "4hop3__3152_3356_11988_24628",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.036690",
+        "observed_cost_cny": "0.036690",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004088",
+          "R3": "0.005718",
+          "R6b": "0.008098",
+          "R6b-cot": "0.008156",
+          "R6b-think": "0.010630"
+        }
+      },
+      {
+        "query_id": "4hop3__31642_754527_524798_20507",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.035592",
+        "observed_cost_cny": "0.035592",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004856",
+          "R3": "0.005244",
+          "R6b": "0.007802",
+          "R6b-cot": "0.007884",
+          "R6b-think": "0.009806"
+        }
+      },
+      {
+        "query_id": "4hop3__383601_620110_61746_261712",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.029348",
+        "observed_cost_cny": "0.029348",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00388",
+          "R3": "0.005284",
+          "R6b": "0.006734",
+          "R6b-cot": "0.006832",
+          "R6b-think": "0.006618"
+        }
+      },
+      {
+        "query_id": "4hop3__493923_300471_162189_73761",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.035476",
+        "observed_cost_cny": "0.035476",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004544",
+          "R3": "0.005836",
+          "R6b": "0.007390",
+          "R6b-cot": "0.007688",
+          "R6b-think": "0.010018"
+        }
+      },
+      {
+        "query_id": "4hop3__493923_300471_189844_62462",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.044870",
+        "observed_cost_cny": "0.044870",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004744",
+          "R3": "0.008070",
+          "R6b": "0.010014",
+          "R6b-cot": "0.010096",
+          "R6b-think": "0.011946"
+        }
+      },
+      {
+        "query_id": "4hop3__493923_300471_411476_62462",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.043514",
+        "observed_cost_cny": "0.043514",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004794",
+          "R3": "0.007192",
+          "R6b": "0.010006",
+          "R6b-cot": "0.010424",
+          "R6b-think": "0.011098"
+        }
+      },
+      {
+        "query_id": "4hop3__631983_460679_228500_170163",
+        "group_id": "sc_88ce83c1118668ad3f76a2ff77843a42994211ea60225789d28fac04278576ac",
+        "hop": 4,
+        "occupied_cny": "0.030140",
+        "observed_cost_cny": "0.030140",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003688",
+          "R3": "0.004906",
+          "R6b": "0.005924",
+          "R6b-cot": "0.006182",
+          "R6b-think": "0.009440"
+        }
+      },
+      {
+        "query_id": "4hop3__695568_769559_129926_718885",
+        "group_id": "sc_d2b75783314d18d399464f03f2601bd11af9a63af6bac3549f76384f6c2a3c6f",
+        "hop": 4,
+        "occupied_cny": "0.032456",
+        "observed_cost_cny": "0.032456",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004272",
+          "R3": "0.006160",
+          "R6b": "0.007278",
+          "R6b-cot": "0.007360",
+          "R6b-think": "0.007386"
+        }
+      },
+      {
+        "query_id": "4hop3__703974_789671_744084_24137",
+        "group_id": "sc_8c407e3abf561585130d05ddc52a6e2b7d8988522dee98cfca8a0cf98d2c77ee",
+        "hop": 4,
+        "occupied_cny": "0.035320",
+        "observed_cost_cny": "0.035320",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.003724",
+          "R3": "0.00667",
+          "R6b": "0.008104",
+          "R6b-cot": "0.008186",
+          "R6b-think": "0.008636"
+        }
+      },
+      {
+        "query_id": "4hop3__724536_75897_26851_19700",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.033018",
+        "observed_cost_cny": "0.033018",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00411",
+          "R3": "0.004924",
+          "R6b": "0.006838",
+          "R6b-cot": "0.006920",
+          "R6b-think": "0.010226"
+        }
+      },
+      {
+        "query_id": "4hop3__778278_796114_13235_242202",
+        "group_id": "sc_f9d24c60a41ca3b88169a8469cf366ff8b9d5a5ee62ed002dd74e3a95a1aed4a",
+        "hop": 4,
+        "occupied_cny": "0.029562",
+        "observed_cost_cny": "0.029562",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.00404",
+          "R3": "0.004920",
+          "R6b": "0.006508",
+          "R6b-cot": "0.006958",
+          "R6b-think": "0.007136"
+        }
+      },
+      {
+        "query_id": "4hop3__853503_419859_22784_86234",
+        "group_id": "sc_3c4c48bb6fc9e348ffc00bbd3f98339f9e55790b29ebb73bd9f523f08b95f293",
+        "hop": 4,
+        "occupied_cny": "0.038224",
+        "observed_cost_cny": "0.038224",
+        "cost_complete": true,
+        "cost_observed_arms_n": 5,
+        "arm_costs_cny": {
+          "R1": "0.004672",
+          "R3": "0.005182",
+          "R6b": "0.009260",
+          "R6b-cot": "0.008894",
+          "R6b-think": "0.010216"
+        }
+      }
+    ],
+    "per_question_physical_occupied_cny": [
+      {
+        "query_id": "3hop1__10253_72872_59284",
+        "occupied_cny": "0.028362"
+      },
+      {
+        "query_id": "3hop1__125670_490579_579944",
+        "occupied_cny": "0.024208"
+      },
+      {
+        "query_id": "3hop1__129440_832324_795274",
+        "occupied_cny": "0.020252"
+      },
+      {
+        "query_id": "3hop1__131377_548096_527472",
+        "occupied_cny": "0.021732"
+      },
+      {
+        "query_id": "3hop1__131745_517267_451901",
+        "occupied_cny": "0.023876"
+      },
+      {
+        "query_id": "3hop1__143641_837522_780634",
+        "occupied_cny": "0.019478"
+      },
+      {
+        "query_id": "3hop1__150746_803683_87372",
+        "occupied_cny": "0.022212"
+      },
+      {
+        "query_id": "3hop1__151370_301867_127418",
+        "occupied_cny": "0.021794"
+      },
+      {
+        "query_id": "3hop1__153119_3427_54326",
+        "occupied_cny": "0.019590"
+      },
+      {
+        "query_id": "3hop1__157634_42467_91253",
+        "occupied_cny": "0.022348"
+      },
+      {
+        "query_id": "3hop1__180569_294594_20644",
+        "occupied_cny": "0.020202"
+      },
+      {
+        "query_id": "3hop1__189331_481978_18264",
+        "occupied_cny": "0.024088"
+      },
+      {
+        "query_id": "3hop1__22148_22239_462036",
+        "occupied_cny": "0.022004"
+      },
+      {
+        "query_id": "3hop1__224878_755188_480696",
+        "occupied_cny": "0.020240"
+      },
+      {
+        "query_id": "3hop1__230823_104557_492752",
+        "occupied_cny": "0.019022"
+      },
+      {
+        "query_id": "3hop1__266837_65665_490716",
+        "occupied_cny": "0.019694"
+      },
+      {
+        "query_id": "3hop1__277773_167270_47054",
+        "occupied_cny": "0.017742"
+      },
+      {
+        "query_id": "3hop1__323902_217516_76921",
+        "occupied_cny": "0.021340"
+      },
+      {
+        "query_id": "3hop1__324253_365852_307099",
+        "occupied_cny": "0.021844"
+      },
+      {
+        "query_id": "3hop1__357890_183029_405676",
+        "occupied_cny": "0.020422"
+      },
+      {
+        "query_id": "3hop1__376819_226789_844905",
+        "occupied_cny": "0.017168"
+      },
+      {
+        "query_id": "3hop1__384316_488956_88978",
+        "occupied_cny": "0.019348"
+      },
+      {
+        "query_id": "3hop1__401096_861630_87032",
+        "occupied_cny": "0.019902"
+      },
+      {
+        "query_id": "3hop1__408554_266275_54407",
+        "occupied_cny": "0.022366"
+      },
+      {
+        "query_id": "3hop1__426376_782071_738598",
+        "occupied_cny": "0.016676"
+      },
+      {
+        "query_id": "3hop1__426734_643936_36283",
+        "occupied_cny": "0.028290"
+      },
+      {
+        "query_id": "3hop1__43205_229859_5303",
+        "occupied_cny": "0.021450"
+      },
+      {
+        "query_id": "3hop1__436970_676131_159432",
+        "occupied_cny": "0.030940"
+      },
+      {
+        "query_id": "3hop1__458602_681261_369731",
+        "occupied_cny": "0.018790"
+      },
+      {
+        "query_id": "3hop1__458856_630864_161698",
+        "occupied_cny": "0.022422"
+      },
+      {
+        "query_id": "3hop1__45979_811837_203329",
+        "occupied_cny": "0.020190"
+      },
+      {
+        "query_id": "3hop1__482318_729377_238895",
+        "occupied_cny": "0.019844"
+      },
+      {
+        "query_id": "3hop1__48727_58005_75534",
+        "occupied_cny": "0.024306"
+      },
+      {
+        "query_id": "3hop1__519595_770122_725834",
+        "occupied_cny": "0.024058"
+      },
+      {
+        "query_id": "3hop1__536182_295863_534758",
+        "occupied_cny": "0.020160"
+      },
+      {
+        "query_id": "3hop1__537710_837052_487197",
+        "occupied_cny": "0.018328"
+      },
+      {
+        "query_id": "3hop1__538252_413112_579740",
+        "occupied_cny": "0.023234"
+      },
+      {
+        "query_id": "3hop1__54686_640578_784866",
+        "occupied_cny": "0.025268"
+      },
+      {
+        "query_id": "3hop1__564493_745783_71511",
+        "occupied_cny": "0.026680"
+      },
+      {
+        "query_id": "3hop1__58522_787757_251803",
+        "occupied_cny": "0.023036"
+      },
+      {
+        "query_id": "3hop1__58562_52205_55099",
+        "occupied_cny": "0.024924"
+      },
+      {
+        "query_id": "3hop1__593918_674732_500442",
+        "occupied_cny": "0.022450"
+      },
+      {
+        "query_id": "3hop1__620666_727434_355930",
+        "occupied_cny": "0.018248"
+      },
+      {
+        "query_id": "3hop1__623372_803028_485952",
+        "occupied_cny": "0.017742"
+      },
+      {
+        "query_id": "3hop1__640773_446396_77138",
+        "occupied_cny": "0.019920"
+      },
+      {
+        "query_id": "3hop1__667272_165379_161879",
+        "occupied_cny": "0.021884"
+      },
+      {
+        "query_id": "3hop1__680032_848839_275064",
+        "occupied_cny": "0.020338"
+      },
+      {
+        "query_id": "3hop1__684257_859552_846191",
+        "occupied_cny": "0.019074"
+      },
+      {
+        "query_id": "3hop1__685390_196807_760519",
+        "occupied_cny": "0.026074"
+      },
+      {
+        "query_id": "3hop1__689896_499795_305851",
+        "occupied_cny": "0.019846"
+      },
+      {
+        "query_id": "3hop1__729782_543225_219468",
+        "occupied_cny": "0.019480"
+      },
+      {
+        "query_id": "3hop1__769546_338803_65035",
+        "occupied_cny": "0.021656"
+      },
+      {
+        "query_id": "3hop1__783625_247738_44224",
+        "occupied_cny": "0.022228"
+      },
+      {
+        "query_id": "3hop1__786035_559792_25082",
+        "occupied_cny": "0.021490"
+      },
+      {
+        "query_id": "3hop1__790278_593059_76293",
+        "occupied_cny": "0.021370"
+      },
+      {
+        "query_id": "3hop1__797401_479775_779156",
+        "occupied_cny": "0.023882"
+      },
+      {
+        "query_id": "3hop1__812063_89345_618532",
+        "occupied_cny": "0.024834"
+      },
+      {
+        "query_id": "3hop1__93198_841757_126073",
+        "occupied_cny": "0.022032"
+      },
+      {
+        "query_id": "3hop2__130734_786280_834843",
+        "occupied_cny": "0.020346"
+      },
+      {
+        "query_id": "3hop2__79453_304183_66325",
+        "occupied_cny": "0.028094"
+      },
+      {
+        "query_id": "4hop1__122303_539917_832557_22737",
+        "occupied_cny": "0.025444"
+      },
+      {
+        "query_id": "4hop1__129142_31258_43153_32993",
+        "occupied_cny": "0.028522"
+      },
+      {
+        "query_id": "4hop1__129710_74386_444296_179769",
+        "occupied_cny": "0.026254"
+      },
+      {
+        "query_id": "4hop1__130174_31258_43153_32993",
+        "occupied_cny": "0.028758"
+      },
+      {
+        "query_id": "4hop1__131084_31258_43153_32993",
+        "occupied_cny": "0.027286"
+      },
+      {
+        "query_id": "4hop1__133590_631695_74047_756423",
+        "occupied_cny": "0.024758"
+      },
+      {
+        "query_id": "4hop1__145444_84360_334118_85185",
+        "occupied_cny": "0.030172"
+      },
+      {
+        "query_id": "4hop1__15973_74386_444296_179769",
+        "occupied_cny": "0.024008"
+      },
+      {
+        "query_id": "4hop1__159915_46321_1955_64754",
+        "occupied_cny": "0.025964"
+      },
+      {
+        "query_id": "4hop1__16401_4520_65397_79413",
+        "occupied_cny": "0.026244"
+      },
+      {
+        "query_id": "4hop1__169344_7258_65293_48285",
+        "occupied_cny": "0.026218"
+      },
+      {
+        "query_id": "4hop1__205937_144938_83779_44678",
+        "occupied_cny": "0.025048"
+      },
+      {
+        "query_id": "4hop1__27348_8995_56750_44492",
+        "occupied_cny": "0.023300"
+      },
+      {
+        "query_id": "4hop1__28235_74795_84660_42360",
+        "occupied_cny": "0.023768"
+      },
+      {
+        "query_id": "4hop1__297997_164954_6975_6832",
+        "occupied_cny": "0.024568"
+      },
+      {
+        "query_id": "4hop1__32903_103178_799_917",
+        "occupied_cny": "0.027558"
+      },
+      {
+        "query_id": "4hop1__389932_344284_86983_516763",
+        "occupied_cny": "0.024086"
+      },
+      {
+        "query_id": "4hop1__404363_705261_41881_22384",
+        "occupied_cny": "0.025772"
+      },
+      {
+        "query_id": "4hop1__405751_4520_65397_74538",
+        "occupied_cny": "0.027876"
+      },
+      {
+        "query_id": "4hop1__411538_805015_475503_32631",
+        "occupied_cny": "0.024672"
+      },
+      {
+        "query_id": "4hop1__450185_102686_92027_671797",
+        "occupied_cny": "0.026212"
+      },
+      {
+        "query_id": "4hop1__50525_83359_48661_15069",
+        "occupied_cny": "0.029184"
+      },
+      {
+        "query_id": "4hop1__524030_829000_51791_796745",
+        "occupied_cny": "0.026494"
+      },
+      {
+        "query_id": "4hop1__579907_415728_50519_11098",
+        "occupied_cny": "0.023002"
+      },
+      {
+        "query_id": "4hop1__60101_31258_43153_32993",
+        "occupied_cny": "0.026546"
+      },
+      {
+        "query_id": "4hop1__603090_818753_783943_21625",
+        "occupied_cny": "0.023756"
+      },
+      {
+        "query_id": "4hop1__632232_164954_6975_63427",
+        "occupied_cny": "0.023206"
+      },
+      {
+        "query_id": "4hop1__642304_829000_51791_58575",
+        "occupied_cny": "0.023122"
+      },
+      {
+        "query_id": "4hop1__709382_146811_31223_68437",
+        "occupied_cny": "0.027920"
+      },
+      {
+        "query_id": "4hop1__771620_317689_1286_19193",
+        "occupied_cny": "0.025852"
+      },
+      {
+        "query_id": "4hop1__81865_106790_158589_81091",
+        "occupied_cny": "0.026036"
+      },
+      {
+        "query_id": "4hop1__8294_15324_26424_581618",
+        "occupied_cny": "0.022752"
+      },
+      {
+        "query_id": "4hop1__88111_52584_71250_135051",
+        "occupied_cny": "0.027538"
+      },
+      {
+        "query_id": "4hop1__8899_543515_92027_671797",
+        "occupied_cny": "0.025282"
+      },
+      {
+        "query_id": "4hop2__101276_5537_91861_124556",
+        "occupied_cny": "0.025100"
+      },
+      {
+        "query_id": "4hop2__144457_24422_1952_78767",
+        "occupied_cny": "0.030948"
+      },
+      {
+        "query_id": "4hop2__160763_5537_91861_124556",
+        "occupied_cny": "0.027916"
+      },
+      {
+        "query_id": "4hop2__61674_46089_1952_78767",
+        "occupied_cny": "0.023588"
+      },
+      {
+        "query_id": "4hop2__724536_444580_75897_36009",
+        "occupied_cny": "0.023820"
+      },
+      {
+        "query_id": "4hop2__72459_31688_31714_41245",
+        "occupied_cny": "0.027644"
+      },
+      {
+        "query_id": "4hop2__72459_31688_31714_59389",
+        "occupied_cny": "0.024520"
+      },
+      {
+        "query_id": "4hop3__102630_38788_25582_21116",
+        "occupied_cny": "0.029108"
+      },
+      {
+        "query_id": "4hop3__144905_362455_28338_160498",
+        "occupied_cny": "0.027886"
+      },
+      {
+        "query_id": "4hop3__145289_362455_28338_160498",
+        "occupied_cny": "0.025848"
+      },
+      {
+        "query_id": "4hop3__16401_4520_37620_55609",
+        "occupied_cny": "0.027008"
+      },
+      {
+        "query_id": "4hop3__197577_608613_54405_4107",
+        "occupied_cny": "0.023214"
+      },
+      {
+        "query_id": "4hop3__262651_365698_306302_65370",
+        "occupied_cny": "0.026046"
+      },
+      {
+        "query_id": "4hop3__313385_280480_160165_606586",
+        "occupied_cny": "0.022156"
+      },
+      {
+        "query_id": "4hop3__3152_3356_11988_24628",
+        "occupied_cny": "0.027614"
+      },
+      {
+        "query_id": "4hop3__31642_754527_524798_20507",
+        "occupied_cny": "0.025924"
+      },
+      {
+        "query_id": "4hop3__383601_620110_61746_261712",
+        "occupied_cny": "0.022604"
+      },
+      {
+        "query_id": "4hop3__493923_300471_162189_73761",
+        "occupied_cny": "0.025944"
+      },
+      {
+        "query_id": "4hop3__493923_300471_189844_62462",
+        "occupied_cny": "0.032246"
+      },
+      {
+        "query_id": "4hop3__493923_300471_411476_62462",
+        "occupied_cny": "0.030798"
+      },
+      {
+        "query_id": "4hop3__631983_460679_228500_170163",
+        "occupied_cny": "0.023704"
+      },
+      {
+        "query_id": "4hop3__695568_769559_129926_718885",
+        "occupied_cny": "0.025464"
+      },
+      {
+        "query_id": "4hop3__703974_789671_744084_24137",
+        "occupied_cny": "0.027572"
+      },
+      {
+        "query_id": "4hop3__724536_75897_26851_19700",
+        "occupied_cny": "0.024838"
+      },
+      {
+        "query_id": "4hop3__778278_796114_13235_242202",
+        "occupied_cny": "0.022342"
+      },
+      {
+        "query_id": "4hop3__853503_419859_22784_86234",
+        "occupied_cny": "0.028300"
+      }
+    ],
+    "cost_accounting": "Per arm includes standalone preparation plus generation. Shared R6b preparation is counted only once in the physical master ledger."
+  },
+  "phase_ledger": [
+    {
+      "phase": "highhop-pilot",
+      "status": "RECONCILED",
+      "source": "exp-e48/highhop_120_billing.json",
+      "physical_calls": 80,
+      "prompt_tokens": 95976,
+      "completion_tokens": 5636,
+      "settled_usage_cost_cny": "0.237040",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "0.237040"
+    },
+    {
+      "phase": "highhop-rest",
+      "status": "RECONCILED",
+      "source": "exp-e48/highhop_120_billing.json",
+      "physical_calls": 880,
+      "prompt_tokens": 1086910,
+      "completion_tokens": 57161,
+      "settled_usage_cost_cny": "2.631108",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "2.631108"
+    }
+  ]
+}

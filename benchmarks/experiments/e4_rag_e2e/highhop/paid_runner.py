@@ -803,25 +803,23 @@ def main() -> None:
         base = env["AGENTHUB_RAG_BASE_URL"]
         if not _is_verified_aliyun_beijing_openai_endpoint(base):
             raise ValueError("paid run requires the verified Bailian Beijing endpoint")
-        client = httpx.AsyncClient(
-            base_url=base.rstrip("/") + "/",
-            trust_env=False,
-            timeout=120,
-            transport=httpx.AsyncHTTPTransport(retries=0),
-            headers={"Authorization": "Bearer " + env["AGENTHUB_RAG_API_KEY"]},
-        )
-        try:
-            result = asyncio.run(
-                run_integrated(
+        async def execute():
+            async with httpx.AsyncClient(
+                base_url=base.rstrip("/") + "/",
+                trust_env=False,
+                timeout=120,
+                transport=httpx.AsyncHTTPTransport(retries=0),
+                headers={"Authorization": "Bearer " + env["AGENTHUB_RAG_API_KEY"]},
+            ) as client:
+                return await run_integrated(
                     scope=scope,
                     records=records,
                     work_dir=args.work_dir,
                     client=client,
                     dispatch_live=True,
                 )
-            )
-        finally:
-            asyncio.run(client.aclose())
+
+        result = asyncio.run(execute())
         print(json.dumps(result, ensure_ascii=False))
         return
     if args.command == "preflight":
