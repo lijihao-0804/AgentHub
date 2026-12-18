@@ -3,13 +3,16 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 from packages.agent_runtime.adapters.langgraph.checkpoint import (
+    _CHECKPOINT_MSGPACK_ALLOWLIST,
     LangGraphCheckpointAdapter,
     checkpoint_config,
     checkpoint_dsn,
     checkpoint_thread_id,
 )
+from packages.model_gateway.contracts import ModelCapabilities, ModelRequest
 
 
 def test_checkpoint_identity_is_tenant_and_run_scoped() -> None:
@@ -39,3 +42,21 @@ def test_checkpoint_safe_projection_rejects_runtime_objects() -> None:
     }
     with pytest.raises(TypeError):
         adapter.safe_state({"session": object()})
+
+
+def test_checkpoint_msgpack_allowlist_revives_observed_type_without_warning(caplog) -> None:
+    serde = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_MSGPACK_ALLOWLIST)
+    value = ModelCapabilities(tool_calling=True, streaming=True)
+
+    restored = serde.loads_typed(serde.dumps_typed(value))
+
+    assert restored == value
+    assert not [record for record in caplog.records if "unregistered type" in record.message]
+
+
+def test_checkpoint_msgpack_allowlist_does_not_allow_other_project_types() -> None:
+    serde = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_MSGPACK_ALLOWLIST)
+
+    restored = serde.loads_typed(serde.dumps_typed(ModelRequest(messages=())))
+
+    assert not isinstance(restored, ModelRequest)
