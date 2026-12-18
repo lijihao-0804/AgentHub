@@ -123,7 +123,9 @@ def test_the_prompts_describe_the_history_the_runtime_actually_supplies(
 
 
 def test_research_keeps_catalog_tools_and_scopes_passage_answers_to_bound_evidence() -> None:
-    assert RESEARCH_TEMPLATE.tool_hints == ("search_papers", "get_paper", "search_knowledge")
+    assert RESEARCH_TEMPLATE.tool_hints == (
+        "search_papers", "get_paper", "search_knowledge", "delegate_research_subtasks"
+    )
     prompt = RESEARCH_TEMPLATE.system_prompt
     assert "search_knowledge on the bound papers in this turn" in prompt
     assert "ID returned with each supporting passage" in prompt

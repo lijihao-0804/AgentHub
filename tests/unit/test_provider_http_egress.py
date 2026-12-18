@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import ssl
@@ -20,6 +21,7 @@ from packages.model_gateway.adapters.litellm.adapter import LiteLLMProviderAdapt
 from packages.model_gateway.adapters.litellm.provider_http import (
     GuardedProviderTransport,
     _PinnedProviderBackend,
+    guarded_sdk_client,
 )
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
@@ -40,6 +42,31 @@ from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCo
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 
 _SYNTHETIC_SECRET = "synthetic-provider-key"
+
+
+@pytest.mark.asyncio
+async def test_provider_client_closes_in_request_loop_on_error() -> None:
+    close_loops = []
+
+    class Transport(httpx.MockTransport):
+        async def aclose(self):
+            close_loops.append(asyncio.get_running_loop())
+            await super().aclose()
+
+    with pytest.raises(RuntimeError, match="mock caller failure"):
+        async with guarded_sdk_client(
+            "openai",
+            None,
+            _SYNTHETIC_SECRET,
+            2,
+            policy=ProviderEgressPolicy(),
+            transport_factory=lambda _endpoint, _policy: Transport(
+                lambda _request: httpx.Response(200, json={"ok": True})
+            ),
+        ) as guarded:
+            assert not guarded.client.is_closed()
+            raise RuntimeError("mock caller failure")
+    assert close_loops == [asyncio.get_running_loop()]
 
 
 @pytest.fixture(autouse=True)

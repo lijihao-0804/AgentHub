@@ -82,7 +82,12 @@ def test_portfolio_provider_reaches_both_run_entry_points(
 ) -> None:
     monkeypatch.setattr(portfolio_runtime, "configure", lambda: None)
     monkeypatch.setattr(portfolio_runtime, "STATE", tmp_path)
-    monkeypatch.setattr(agent_run_composition, "production_retrieval_components", lambda _: None)
+    components = RetrievalComponents(
+        dense=object(), sparse=object(), reranker=object(), index=object()
+    )
+    monkeypatch.setattr(
+        agent_run_composition, "production_retrieval_components", lambda _: components
+    )
 
     with patch.object(agent_run_composition, "AgentRunService"):
         portfolio_runtime.install_provider()
