@@ -375,5 +375,81 @@
         ]
       }
     ]
+  },
+  "overnight_3_20261218": {
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "hard_cap_cny": "25",
+    "soft_alert_cny": "20",
+    "stop_new_dispatch_cny": "22",
+    "phases": [
+      {
+        "phase": "native_v21_offline_replay",
+        "status": "COMPLETE",
+        "source": "exp-e15/native_v21_blind_replay.json",
+        "physical_calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "settled_usage_cost_cny": "0",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0"
+      },
+      {
+        "phase": "polish-support-pilot-dev10x2",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/compensating_action_summary.json",
+        "physical_calls": 78,
+        "prompt_tokens": 131563,
+        "completion_tokens": 4796,
+        "settled_usage_cost_cny": "0.301494",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.301494",
+        "run_id": "955ee0cf-37d1-4543-a5b8-725aee07a9f6"
+      },
+      {
+        "phase": "polish-support-dev50x2",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/compensating_action_summary.json",
+        "physical_calls": 458,
+        "prompt_tokens": 772172,
+        "completion_tokens": 28118,
+        "settled_usage_cost_cny": "1.769288",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "1.769288",
+        "run_id": "856324f1-df62-4e26-ad45-3dd723db7d15"
+      },
+      {
+        "phase": "historical_diagnosis",
+        "status": "SUCCEEDED",
+        "source": "exp-e46/summary.json",
+        "physical_calls": 360,
+        "prompt_tokens": 444618,
+        "completion_tokens": 11448,
+        "settled_usage_cost_cny": "0.980820",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.980820"
+      },
+      {
+        "phase": "fresh_confirmation",
+        "status": "SUCCEEDED",
+        "source": "exp-e46/summary.json",
+        "physical_calls": 240,
+        "prompt_tokens": 263687,
+        "completion_tokens": 6188,
+        "settled_usage_cost_cny": "0.576878",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.576878"
+      }
+    ],
+    "totals": {
+      "physical_calls": 1136,
+      "prompt_tokens": 1612040,
+      "completion_tokens": 50550,
+      "settled_usage_cost_cny": "3.628480",
+      "locked_unconfirmed_cost_cny": "0.000000",
+      "occupied_cny": "3.628480"
+    },
+    "remaining_cny": "21.371520"
   }
 }
