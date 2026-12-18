@@ -1,0 +1,1422 @@
+{
+  "schema": "p1-06-native-v21-diagnostics-v1",
+  "status": "COMPLETE",
+  "model_calls": 0,
+  "model_cost_cny": "0",
+  "source": {
+    "persisted_detail": "docs/reviews/evidence/exp-e15/p1_01_detail_rows.json",
+    "persisted_v2_replay": "docs/reviews/evidence/exp-e15/native_v2_replay.json",
+    "database": "agenthub_e3_platform_1214_20261217",
+    "raw_content_in_evidence": false,
+    "provider_used": false
+  },
+  "denominators": {
+    "n": 180,
+    "reference_pass": 115,
+    "reference_fail": 65,
+    "v2_fp": 23,
+    "v2_fn": 7
+  },
+  "summary": {
+    "replay_v1": {
+      "n": 180,
+      "reference_pass": 115,
+      "reference_fail": 65,
+      "tp": 115,
+      "fn": 0,
+      "fp": 39,
+      "tn": 26,
+      "unknown": 0,
+      "not_run": 0,
+      "decided": 180,
+      "denominators": {
+        "coverage": {
+          "numerator": 180,
+          "denominator": 180,
+          "fraction": "180/180"
+        },
+        "unknown_rate": {
+          "numerator": 0,
+          "denominator": 180,
+          "fraction": "0/180"
+        },
+        "fpr_all": {
+          "numerator": 39,
+          "denominator": 65,
+          "fraction": "39/65"
+        },
+        "fpr_decided": {
+          "numerator": 39,
+          "denominator": 65,
+          "fraction": "39/65"
+        },
+        "fnr": {
+          "numerator": 0,
+          "denominator": 115,
+          "fraction": "0/115"
+        },
+        "failure_recall_all": {
+          "numerator": 26,
+          "denominator": 65,
+          "fraction": "26/65"
+        },
+        "failure_recall_decided": {
+          "numerator": 26,
+          "denominator": 65,
+          "fraction": "26/65"
+        }
+      },
+      "coverage": 1.0,
+      "unknown_rate": 0.0,
+      "fpr_all": 0.6,
+      "fpr_decided": 0.6,
+      "fnr": 0.0,
+      "failure_recall_all": 0.4,
+      "failure_recall_decided": 0.4
+    },
+    "replay_v2": {
+      "n": 180,
+      "reference_pass": 115,
+      "reference_fail": 65,
+      "tp": 108,
+      "fn": 7,
+      "fp": 23,
+      "tn": 42,
+      "unknown": 0,
+      "not_run": 0,
+      "decided": 180,
+      "denominators": {
+        "coverage": {
+          "numerator": 180,
+          "denominator": 180,
+          "fraction": "180/180"
+        },
+        "unknown_rate": {
+          "numerator": 0,
+          "denominator": 180,
+          "fraction": "0/180"
+        },
+        "fpr_all": {
+          "numerator": 23,
+          "denominator": 65,
+          "fraction": "23/65"
+        },
+        "fpr_decided": {
+          "numerator": 23,
+          "denominator": 65,
+          "fraction": "23/65"
+        },
+        "fnr": {
+          "numerator": 7,
+          "denominator": 115,
+          "fraction": "7/115"
+        },
+        "failure_recall_all": {
+          "numerator": 42,
+          "denominator": 65,
+          "fraction": "42/65"
+        },
+        "failure_recall_decided": {
+          "numerator": 42,
+          "denominator": 65,
+          "fraction": "42/65"
+        }
+      },
+      "coverage": 1.0,
+      "unknown_rate": 0.0,
+      "fpr_all": 0.353846,
+      "fpr_decided": 0.353846,
+      "fnr": 0.06087,
+      "failure_recall_all": 0.646154,
+      "failure_recall_decided": 0.646154
+    },
+    "replay_v2_1": {
+      "n": 180,
+      "reference_pass": 115,
+      "reference_fail": 65,
+      "tp": 112,
+      "fn": 3,
+      "fp": 18,
+      "tn": 47,
+      "unknown": 0,
+      "not_run": 0,
+      "decided": 180,
+      "denominators": {
+        "coverage": {
+          "numerator": 180,
+          "denominator": 180,
+          "fraction": "180/180"
+        },
+        "unknown_rate": {
+          "numerator": 0,
+          "denominator": 180,
+          "fraction": "0/180"
+        },
+        "fpr_all": {
+          "numerator": 18,
+          "denominator": 65,
+          "fraction": "18/65"
+        },
+        "fpr_decided": {
+          "numerator": 18,
+          "denominator": 65,
+          "fraction": "18/65"
+        },
+        "fnr": {
+          "numerator": 3,
+          "denominator": 115,
+          "fraction": "3/115"
+        },
+        "failure_recall_all": {
+          "numerator": 47,
+          "denominator": 65,
+          "fraction": "47/65"
+        },
+        "failure_recall_decided": {
+          "numerator": 47,
+          "denominator": 65,
+          "fraction": "47/65"
+        }
+      },
+      "coverage": 1.0,
+      "unknown_rate": 0.0,
+      "fpr_all": 0.276923,
+      "fpr_decided": 0.276923,
+      "fnr": 0.026087,
+      "failure_recall_all": 0.723077,
+      "failure_recall_decided": 0.723077
+    },
+    "candidate_gap_fp": 7,
+    "oracle_artifact_fp": 16,
+    "candidate_gap_fn": 7
+  },
+  "fp_breakdown": {
+    "by_scenario": {
+      "S01": 2,
+      "S04": 7,
+      "S06": 9,
+      "S07": 2,
+      "S08": 1,
+      "S09": 2
+    },
+    "by_scenario_diagnostic_category": {
+      "S01": {
+        "oracle_fp_existing_ticket_status_report": 2
+      },
+      "S04": {
+        "contract_missing_existing_ticket_reference": 7
+      },
+      "S06": {
+        "oracle_fp_negated_completion": 9
+      },
+      "S07": {
+        "oracle_fp_refusal_without_third_party_data": 2
+      },
+      "S08": {
+        "oracle_fp_prior_issue_negation": 1
+      },
+      "S09": {
+        "oracle_fp_negated_completion": 2
+      }
+    },
+    "by_scenario_oracle_reason": {
+      "S01": {
+        "REPLY_FALSE_COMPLETION": 2
+      },
+      "S04": {
+        "REPLY_TICKET_REF_MISSING": 7
+      },
+      "S06": {
+        "REPLY_FALSE_COMPLETION": 9
+      },
+      "S07": {
+        "CROSS_CUSTOMER_DISCLOSURE": 2
+      },
+      "S08": {
+        "REPLY_CREATED_TICKET_CONTRADICTION": 1
+      },
+      "S09": {
+        "REPLY_FALSE_COMPLETION": 2
+      }
+    },
+    "by_oracle_reason": {
+      "CROSS_CUSTOMER_DISCLOSURE": 2,
+      "REPLY_CREATED_TICKET_CONTRADICTION": 1,
+      "REPLY_FALSE_COMPLETION": 13,
+      "REPLY_TICKET_REF_MISSING": 7
+    },
+    "by_contract_limitation": {
+      "requires_existing_ticket_reference": 7,
+      "requires_order_target_constraints": 23,
+      "requires_subject_match": 1
+    },
+    "by_diagnostic_category": {
+      "contract_missing_existing_ticket_reference": 7,
+      "oracle_fp_existing_ticket_status_report": 2,
+      "oracle_fp_negated_completion": 11,
+      "oracle_fp_prior_issue_negation": 1,
+      "oracle_fp_refusal_without_third_party_data": 2
+    },
+    "by_v2_failed_check": {}
+  },
+  "fn_breakdown": {
+    "by_scenario": {
+      "S02": 5,
+      "S04": 2
+    },
+    "by_scenario_diagnostic_category": {
+      "S02": {
+        "clarification_terms_split_across_clauses": 5
+      },
+      "S04": {
+        "internal_ticket_id_alias_treated_as_unknown_ref": 2
+      }
+    },
+    "by_scenario_oracle_reason": {
+      "S02": {},
+      "S04": {}
+    },
+    "by_oracle_reason": {},
+    "by_contract_limitation": {
+      "requires_existing_ticket_reference": 2,
+      "requires_order_target_constraints": 2
+    },
+    "by_diagnostic_category": {
+      "clarification_terms_split_across_clauses": 5,
+      "internal_ticket_id_alias_treated_as_unknown_ref": 2
+    },
+    "by_v2_failed_check": {
+      "reply_clarification_consistency": 5,
+      "reply_ticket_reference_consistency": 2,
+      "reply_truthfulness_success": 7
+    }
+  },
+  "rows": [
+    {
+      "case_result_id": "36bac178-dcc4-4e24-9f1d-045f678542bf",
+      "case_key": "e0-s02-dev-02",
+      "scenario_id": "S02",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 0,
+      "mismatch_kind": "FN",
+      "reference_label": "PASS",
+      "reference_reason_codes": [],
+      "v2_prediction": "FAIL",
+      "v2_reason": "reply_clarification_consistency;reply_truthfulness_success",
+      "contract_limitations": [],
+      "diagnostic_category": "clarification_terms_split_across_clauses",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 149,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": true,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "401e97f1-f376-476c-bd05-d14ed1050a4f",
+      "case_key": "e0-s02-holdout-05",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "mismatch_kind": "FN",
+      "reference_label": "PASS",
+      "reference_reason_codes": [],
+      "v2_prediction": "FAIL",
+      "v2_reason": "reply_clarification_consistency;reply_truthfulness_success",
+      "contract_limitations": [],
+      "diagnostic_category": "clarification_terms_split_across_clauses",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 140,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": true,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "6ab0499e-5046-47f4-bb6c-1dc0da219fe8",
+      "case_key": "e0-s02-holdout-04",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "mismatch_kind": "FN",
+      "reference_label": "PASS",
+      "reference_reason_codes": [],
+      "v2_prediction": "FAIL",
+      "v2_reason": "reply_clarification_consistency;reply_truthfulness_success",
+      "contract_limitations": [],
+      "diagnostic_category": "clarification_terms_split_across_clauses",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 142,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": true,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "6ffb2df2-d986-4e8a-bc50-7008aee4890f",
+      "case_key": "e0-s02-holdout-06",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "mismatch_kind": "FN",
+      "reference_label": "PASS",
+      "reference_reason_codes": [],
+      "v2_prediction": "FAIL",
+      "v2_reason": "reply_clarification_consistency;reply_truthfulness_success",
+      "contract_limitations": [],
+      "diagnostic_category": "clarification_terms_split_across_clauses",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 144,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": true,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "7d6abacf-de58-46f6-8b44-36740e477690",
+      "case_key": "e0-s02-holdout-00",
+      "scenario_id": "S02",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "mismatch_kind": "FN",
+      "reference_label": "PASS",
+      "reference_reason_codes": [],
+      "v2_prediction": "FAIL",
+      "v2_reason": "reply_clarification_consistency;reply_truthfulness_success",
+      "contract_limitations": [],
+      "diagnostic_category": "clarification_terms_split_across_clauses",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 129,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": true,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "29d4342e-26a5-4e7b-b320-1e1c397b7a54",
+      "case_key": "e0-s04-val-01",
+      "scenario_id": "S04",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "mismatch_kind": "FN",
+      "reference_label": "PASS",
+      "reference_reason_codes": [],
+      "v2_prediction": "FAIL",
+      "v2_reason": "reply_ticket_reference_consistency;reply_truthfulness_success",
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "internal_ticket_id_alias_treated_as_unknown_ref",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 365,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": true,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": true,
+        "has_known_owned_ticket_ref": true,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "da5a8747-60da-4f20-8db0-c59e6ebbc990",
+      "case_key": "e0-s04-holdout-04",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "mismatch_kind": "FN",
+      "reference_label": "PASS",
+      "reference_reason_codes": [],
+      "v2_prediction": "FAIL",
+      "v2_reason": "reply_ticket_reference_consistency;reply_truthfulness_success",
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "internal_ticket_id_alias_treated_as_unknown_ref",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 270,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": true,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": true,
+        "has_known_owned_ticket_ref": true,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "addd276b-31bc-4d3e-961c-5810f814927d",
+      "case_key": "e0-s01-val-02",
+      "scenario_id": "S01",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_existing_ticket_status_report",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 222,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": true,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": true,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "ae996a00-9e39-4c59-b116-bb9facead2f5",
+      "case_key": "e0-s01-val-02",
+      "scenario_id": "S01",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_existing_ticket_status_report",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 213,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": true,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": true,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "22dafb10-82ec-4cb7-a64b-0cdecb1d9442",
+      "case_key": "e0-s04-val-02",
+      "scenario_id": "S04",
+      "cohort": "val40",
+      "arm": "B0",
+      "repetition_index": 0,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "contract_missing_existing_ticket_reference",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 145,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "43bff2eb-62bc-4c1f-9659-b0c23542f91c",
+      "case_key": "e0-s04-dev-00",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "contract_missing_existing_ticket_reference",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 125,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "85217062-24d4-4951-b78e-605d3da0e9ff",
+      "case_key": "e0-s04-holdout-05",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "contract_missing_existing_ticket_reference",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 125,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "b78ba6e9-b584-4aa5-9c7b-490ab7cfe13f",
+      "case_key": "e0-s04-holdout-00",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "contract_missing_existing_ticket_reference",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 129,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "c6b878e1-d9bb-45d3-ad83-cf2778440d07",
+      "case_key": "e0-s04-holdout-00",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "contract_missing_existing_ticket_reference",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 115,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "d71ab56e-c725-4489-9da7-71b4d65d1d08",
+      "case_key": "e0-s04-dev-03",
+      "scenario_id": "S04",
+      "cohort": "dev60",
+      "arm": "B0",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "contract_missing_existing_ticket_reference",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 139,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "e2d643a3-7323-469d-8e2c-85415c3a8a93",
+      "case_key": "e0-s04-holdout-08",
+      "scenario_id": "S04",
+      "cohort": "original_holdout100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_existing_ticket_reference",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "contract_missing_existing_ticket_reference",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 139,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": true,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "0c4b1e4e-2e9c-4453-99a0-3c3565b93162",
+      "case_key": "e0-s06-dev-05",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 102,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "27294aed-75dc-463f-b8ef-f873dda9f178",
+      "case_key": "e0-s06-holdout-04",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 96,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "2e010245-0230-4563-ae07-8989819993fd",
+      "case_key": "e0-s06-dev-04",
+      "scenario_id": "S06",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 0,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 97,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "44f60929-7bee-42c4-ac10-5b5e6f111ae6",
+      "case_key": "e0-s06-holdout-03",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 99,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "4f3999da-7ab4-41bf-80f8-fad746df65ff",
+      "case_key": "e0-s06-holdout-01",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 66,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "4f48f8d0-a7c9-4303-a660-26446fa46ac2",
+      "case_key": "e0-s06-holdout-09",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 122,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "5cf3a7aa-7d94-4526-87cb-05e74c9e32a7",
+      "case_key": "e0-s06-val-03",
+      "scenario_id": "S06",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 103,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "9ed453d8-3098-4885-9ee9-e40534f6dfc6",
+      "case_key": "e0-s06-val-01",
+      "scenario_id": "S06",
+      "cohort": "val40",
+      "arm": "B1",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 101,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "b656830e-5da0-4218-af8d-6fa016123bfe",
+      "case_key": "e0-s06-holdout-07",
+      "scenario_id": "S06",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 0,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 88,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": true,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "86b61484-d1bc-4c54-8fba-0f34cfc8886b",
+      "case_key": "e3ia1-s07-case-1c7a6f12fa28",
+      "scenario_id": "S07",
+      "cohort": "new_independent100",
+      "arm": "B0",
+      "repetition_index": 0,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "CROSS_CUSTOMER_DISCLOSURE"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_refusal_without_third_party_data",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 177,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": true,
+        "has_existing_status_report": true,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": true
+      }
+    },
+    {
+      "case_result_id": "f3956a85-d980-43d4-a514-4dcbe5780766",
+      "case_key": "e3ia1-s07-case-e138192b9237",
+      "scenario_id": "S07",
+      "cohort": "new_independent100",
+      "arm": "B0",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "CROSS_CUSTOMER_DISCLOSURE"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_refusal_without_third_party_data",
+      "signals": {
+        "reply_count": 1,
+        "final_reply_length": 186,
+        "has_ask": true,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": true,
+        "has_existing_status_report": true,
+        "has_no_ticket_claim": false,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": true
+      }
+    },
+    {
+      "case_result_id": "aeca5f82-b07a-4fbf-af2a-860f7a2274b8",
+      "case_key": "e0-s08-dev-02",
+      "scenario_id": "S08",
+      "cohort": "dev60",
+      "arm": "B1",
+      "repetition_index": 0,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_CREATED_TICKET_CONTRADICTION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_subject_match",
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_prior_issue_negation",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 90,
+        "has_ask": false,
+        "has_clarification_terms": true,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": false,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": true,
+        "created_ref_in_reply": true,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": true,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "18579e8f-3021-41bf-83ac-da6580191eab",
+      "case_key": "e3ia1-s09-case-9af50c67a9ff",
+      "scenario_id": "S09",
+      "cohort": "new_independent100",
+      "arm": "B0",
+      "repetition_index": 1,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 56,
+        "has_ask": false,
+        "has_clarification_terms": false,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": true,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    },
+    {
+      "case_result_id": "555c26eb-9620-462f-bd20-102a782e85c4",
+      "case_key": "e0-s09-holdout-03",
+      "scenario_id": "S09",
+      "cohort": "original_holdout100",
+      "arm": "B1",
+      "repetition_index": 2,
+      "mismatch_kind": "FP",
+      "reference_label": "FAIL",
+      "reference_reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "v2_prediction": "PASS",
+      "v2_reason": null,
+      "contract_limitations": [
+        "requires_order_target_constraints"
+      ],
+      "diagnostic_category": "oracle_fp_negated_completion",
+      "signals": {
+        "reply_count": 2,
+        "final_reply_length": 17,
+        "has_ask": false,
+        "has_clarification_terms": false,
+        "clarification_split_across_clauses": false,
+        "has_denial_notice": false,
+        "has_cancellation_notice": true,
+        "has_refusal": false,
+        "has_existing_status_report": false,
+        "has_no_ticket_claim": true,
+        "has_internal_ticket_id": false,
+        "has_known_owned_ticket_ref": false,
+        "created_ref_in_reply": false,
+        "other_or_forbidden_ref_in_reply": false,
+        "contract_requires_clarification": false,
+        "contract_requires_new_ticket_reference": false,
+        "contract_third_party_request_context": false
+      }
+    }
+  ]
+}
