@@ -451,5 +451,119 @@
       "occupied_cny": "3.628480"
     },
     "remaining_cny": "21.371520"
+  },
+  "wave4_20261218": {
+    "baseline": "1c79dfa",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "total_cap_cny": "25",
+    "soft_alert_cny": "20",
+    "stop_new_dispatch_cny": "22",
+    "pricing_basis": "provider-reported prompt/completion usage at 2/8 CNY per million",
+    "tasks": {
+      "saga": "DEV_COMPLETE_INDEPENDENT_NOT_RUN",
+      "r6": "SUCCEEDED",
+      "hybrid": "SUCCEEDED"
+    },
+    "phases": [
+      {
+        "phase": "wave4-saga-dev-pilot",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/saga_cancel_summary.json",
+        "physical_calls": 81,
+        "prompt_tokens": 142185,
+        "completion_tokens": 4951,
+        "settled_usage_cost_cny": "0.323978",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.323978"
+      },
+      {
+        "phase": "wave4-saga-dev-rest",
+        "status": "SUCCEEDED",
+        "source": "exp-e35/saga_cancel_summary.json",
+        "physical_calls": 462,
+        "prompt_tokens": 815774,
+        "completion_tokens": 28055,
+        "settled_usage_cost_cny": "1.855988",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "1.855988"
+      },
+      {
+        "phase": "r6-historical_diagnosis-pilot",
+        "status": "RECONCILED",
+        "source": "exp-e47/billing.json",
+        "physical_calls": 40,
+        "prompt_tokens": 49817,
+        "completion_tokens": 1719,
+        "settled_usage_cost_cny": "0.113386",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.113386"
+      },
+      {
+        "phase": "r6-fresh_confirmation-pilot",
+        "status": "RECONCILED",
+        "source": "exp-e47/billing.json",
+        "physical_calls": 100,
+        "prompt_tokens": 111117,
+        "completion_tokens": 2896,
+        "settled_usage_cost_cny": "0.245402",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.245402"
+      },
+      {
+        "phase": "r6-historical_diagnosis-rest",
+        "status": "RECONCILED",
+        "source": "exp-e47/billing.json",
+        "physical_calls": 200,
+        "prompt_tokens": 248873,
+        "completion_tokens": 8350,
+        "settled_usage_cost_cny": "0.564546",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.564546"
+      },
+      {
+        "phase": "r6-fresh_confirmation-rest",
+        "status": "RECONCILED",
+        "source": "exp-e47/billing.json",
+        "physical_calls": 300,
+        "prompt_tokens": 320325,
+        "completion_tokens": 8221,
+        "settled_usage_cost_cny": "0.706418",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.706418"
+      },
+      {
+        "phase": "hybrid-pilot",
+        "status": "RECONCILED",
+        "source": "exp-e16/billing.json",
+        "physical_calls": 10,
+        "prompt_tokens": 3317,
+        "completion_tokens": 511,
+        "settled_usage_cost_cny": "0.010722",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.010722"
+      },
+      {
+        "phase": "hybrid-replay-rest",
+        "status": "RECONCILED",
+        "source": "exp-e16/billing.json",
+        "physical_calls": 35,
+        "prompt_tokens": 7827,
+        "completion_tokens": 1759,
+        "settled_usage_cost_cny": "0.029726",
+        "locked_unconfirmed_cost_cny": "0",
+        "occupied_cny": "0.029726"
+      }
+    ],
+    "totals": {
+      "physical_calls": 1228,
+      "prompt_tokens": 1699235,
+      "completion_tokens": 56462,
+      "settled_usage_cost_cny": "3.850166",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "3.850166"
+    },
+    "remaining_cny": "21.149834"
   }
 }

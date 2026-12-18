@@ -709,3 +709,15 @@ A：每次实验先冻结模型和参数、价格、数据与评分配置，核�
 ### 9.3 归档及复现说明
 
 实验报告入口覆盖 [E0](exp-e0-report.md)、[E1](exp-e1-report.md)、[E1.5](exp-e15-report.md)、[E1.5 v2.1](exp-e15-native-v21-report.md)、[E2.5](exp-e25-report.md)、[E3](exp-e3-report.md)、[P1-03](exp-e35-prompt-guard-report.md)、[挑战集](exp-e35-challenge-report.md)、[Guard v2](exp-e35-guard-v2-report.md)、[延迟确认](exp-e35-compensating-action-report.md)、[E4](exp-e4-formal-1214.md)、[E4.5](exp-e45-router-report.md)、[E4.6](exp-e46-iterative-retrieval-report.md)。全部正式结果沿用基线 3a37231 已审阅的证据与版本。原始会话、供应商账单、数据库与凭证保留于隔离本地环境，本文只列脱敏聚合、可核查仓库证据与已披露的局限。
+
+## Wave 4 架构破局补遗（2026-12-18）
+
+基线 `1c79dfa` 后新增三个显式 opt-in 实验，沿用已冻结的历史对照。结果如下，完整逐阶段费用与门禁见 [Wave 4 审阅汇总](exp-wave4-breakthrough-summary-20261218.md)。
+
+| 架构方向 | 核验结果 | 结论与边界 |
+|---|---|---|
+| E3.5 Saga 撤单 | 真实 PG 确定性建→撤、建→撤→补建均通过。DEV 88/120，T4 9/16；9 个最终订单红线、0 Guard 误拦。 | 联合基线 89/120，案例簇配对 Δ −0.83 pp，CI 跨零。7 次真实撤单之后的补建审批未完成，Oracle 无认可补偿；独立 NOT_RUN。[证据](evidence/exp-e35/saga_cancel_summary.json) · [归因](evidence/exp-e35/saga_cancel_diagnostics.json) |
+| E4.7 R6 | 历史 60 个 3/4-hop 题 R3→R6b 可见完整证据 15%→26.67%，F1 25.38%→27.23%。全新 40 个 2-hop 题 R6b−R1 ΔF1 +17.38 pp，95% CI [+4.68,+30.49] pp。 | 历史和隔离两批的 R6b−R3 F1 CI 均跨零。隔离候选中没有可用的全新高跳题，故不主张高跳泛化。[证据](evidence/exp-e47/summary.json) · [隔离](evidence/exp-e47/scope.json) |
+| E1.6 Hybrid V3 | 同一冻结 180 条轨迹中的 45 条开放语义槽位接入模型，FNR 8/84→1/84，FPR 17/88 持平，Coverage 172/180。 | 与 v2.1 相比 FNR Δ −8.33 pp（按来源案例分组 95% CI [−15.69,−2.22] pp），逐轨迹 Exact McNemar p=0.015625。确定性业务与安全硬门保留，尚无新采集盲测外推。[证据](evidence/exp-e16/native_v3_blind_replay.json) |
+
+模型费用按持久化 usage 和冻结费率估算，本次 1,228 笔请求均结算，1,699,235 prompt tokens、56,462 completion tokens，合计 ¥3.850166，预算 ¥25 尚余 ¥21.149834。历史费用口径沿用原归档。[Wave 4 账本](evidence/exp-master-budget-ledger.json)
