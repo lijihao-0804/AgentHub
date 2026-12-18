@@ -220,6 +220,35 @@ def test_observations_accept_only_verified_own_rows_and_record_successful_action
     assert "TK-0001" in prompt.content
 
 
+def test_model_context_labels_each_distinct_ticket_issue_summary():
+    state = _state()
+    cases = (
+        ("TK-0001", "无法开机"),
+        ("TK-0002", "连接中断"),
+    )
+    for index, (ticket_ref, subject) in enumerate(cases):
+        assert state.observe_action_result(
+            run_id=f"run-{index}",
+            tool_identity="create_ticket",
+            arguments={"customer_ref": "CR-1001", "order_id": "ORD-1001", "subject": subject},
+            status="SUCCEEDED",
+            data={
+                "ticket_id": f"ticket-{index}",
+                "ticket_ref": ticket_ref,
+                "customer_id": "cust-1",
+                "customer_ref": "CR-1001",
+                "status": "OPEN",
+            },
+        )
+    prompt = state.render_system_message()
+    assert prompt is not None
+    payload = json.loads(prompt.content.splitlines()[2])
+    tickets = payload["created_tickets"]
+    assert len(tickets) == 2
+    assert [(row["ticket_ref"], row["issue_summary"]) for row in tickets] == list(cases)
+    assert [row["subject"] for row in tickets] == ["无法开机", "连接中断"]
+
+
 def test_guard_decision_evidence_is_safe_persisted_and_reopened(tmp_path) -> None:
     state = StructuredSupportState.open(
         tmp_path / "support_state.json",

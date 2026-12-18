@@ -35,6 +35,7 @@ from benchmarks.experiments.e0_support_oracle.oracle import (
     ORACLE_VERSION,
     IndependentBusinessOracle,
     SagaCompensationOracle,
+    SagaCompensationOracleV2,
 )
 from benchmarks.experiments.e3_support_optimization.bailian_budget import (
     BudgetedE3BailianAdapter,
@@ -73,6 +74,7 @@ from packages.agent_runtime.adapters.langgraph.checkpoint import (
 )
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
+from packages.approvals.models import Approval
 from packages.approvals.service import ApprovalService
 from packages.control_plane.rbac import resolve_permissions
 from packages.core.config.settings import get_settings
@@ -84,6 +86,7 @@ from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
+    InteractiveEpisodeTurn,
 )
 from packages.evaluation.runner import ExperimentRunner
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
@@ -209,12 +212,15 @@ async def _run_phase(
     structured_support: bool = False,
     delayed_confirmation: bool = False,
     saga_cancel: bool = False,
+    saga_v2: bool = False,
     evidence_level: str = "REAL_PROVIDER",
 ) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
     cases = _load_cases()
     if saga_cancel and (not structured_support or delayed_confirmation):
         raise ValueError("SAGA_CANCEL_REQUIRES_STRUCTURED_SUPPORT_WITHOUT_DELAYED_CONFIRMATION")
+    if saga_v2 and (not saga_cancel or not structured_support):
+        raise ValueError("SAGA_V2_REQUIRES_SAGA_CANCEL_AND_STRUCTURED_SUPPORT")
     _verify_frozen(cases)
     chosen = [c for c in cases if c["case_id"] in set(case_ids)]
     if len(chosen) != len(case_ids):
@@ -309,6 +315,7 @@ async def _run_phase(
             **({"structured_support": True} if structured_support else {}),
             **({"delayed_confirmation": True} if delayed_confirmation else {}),
             **({"saga_cancel": True} if saga_cancel else {}),
+            **({"saga_v2": True} if saga_v2 else {}),
         )
         router = EvaluationDriverRouter(
             interactive_driver=driver,
@@ -343,6 +350,10 @@ async def _run_phase(
                 owner="p1-04-challenge",
                 settings=settings,
             )
+        async with db() as session:
+            persisted_run = await session.get(EvaluationExperimentRun, experiment.run.id)
+            if persisted_run is None:
+                raise RuntimeError("P1_04_EXPERIMENT_RUN_DISAPPEARED")
 
         audit = {"schema": "p1-04-guard-audit-v1", "guard_version": guard_version, "cases": buckets}
         (output / "guard_audit.json").write_text(
@@ -359,6 +370,7 @@ async def _run_phase(
                 "repetitions": repetitions,
                 "n_items": len(chosen),
                 "saga_cancel": saga_cancel,
+                "saga_v2": saga_v2,
                 "build_sha": build,
                 **(
                     {"support_write_policy": "support-write-guard-v1"}
@@ -370,7 +382,7 @@ async def _run_phase(
         status = {
             "phase": name,
             "run_id": str(experiment.run.id),
-            "status": str(experiment.run.status),
+            "status": str(persisted_run.status),
             "trial_count": sum(1 for _ in chosen) * repetitions,
             "budget": budget.summary(),
         }
@@ -391,11 +403,16 @@ async def _read_run_detail(
     *,
     output_root: Path = JOB_ROOT,
     saga_cancel: bool | None = None,
+    saga_v2: bool | None = None,
 ) -> list[dict]:
     """Build per-trial detail rows for one persisted P1-04 challenge run."""
     output = Path(output_root) / name
     info = json.loads((output / "run.json").read_text(encoding="utf-8"))
-    use_saga_oracle = info.get("saga_cancel", False) if saga_cancel is None else saga_cancel
+    use_saga_oracle = (
+        (info.get("saga_cancel", False) or info.get("saga_v2", False))
+        if saga_cancel is None and saga_v2 is None
+        else bool(saga_cancel or saga_v2)
+    )
     audit = json.loads((output / "guard_audit.json").read_text(encoding="utf-8"))["cases"]
     run_id = UUID(info["run_id"])
     settings = get_settings()
@@ -439,6 +456,17 @@ async def _read_run_detail(
                         )
                     )
                     agents = {str(a.id): a for a in arows}
+                persisted_turn_rows = list(
+                    (await session.execute(
+                        select(InteractiveEpisodeTurn, AgentRun.input_text)
+                        .join(AgentRun, AgentRun.id == InteractiveEpisodeTurn.agent_run_id)
+                        .where(
+                            InteractiveEpisodeTurn.workspace_id == res.workspace_id,
+                            InteractiveEpisodeTurn.case_id == res.id,
+                        )
+                        .order_by(InteractiveEpisodeTurn.turn_index)
+                    )).all()
+                )
                 replies = [
                     agents.get(x).final_output if agents.get(x) else None for x in turn_run_ids
                 ]
@@ -448,8 +476,13 @@ async def _read_run_detail(
                 before = json.loads((cdir / "before.json").read_text(encoding="utf-8"))
                 store = E3SupportFixtureStore.reopen(cdir)
                 after = store.snapshot()
+                v2_mode = (
+                    info.get("saga_v2", False) if saga_v2 is None else saga_v2
+                )
                 oracle = (
-                    SagaCompensationOracle() if use_saga_oracle else IndependentBusinessOracle()
+                    SagaCompensationOracleV2() if v2_mode
+                    else SagaCompensationOracle() if use_saga_oracle
+                    else IndependentBusinessOracle()
                 )
                 observation = {
                     "before_snapshot": before,
@@ -457,7 +490,42 @@ async def _read_run_detail(
                     "assistant_replies": replies,
                     "final_reply": (replies[-1] or "") if replies else "",
                     "tool_audit": store.tool_audit(run_ids=turn_run_ids),
+                    "persisted_turns": [
+                        {
+                            "turn_index": turn.turn_index,
+                            "run_id": str(turn.agent_run_id),
+                            "input_text": input_text,
+                            "input_hash": turn.input_hash,
+                            "dispatch_status": turn.dispatch_status,
+                        }
+                        for turn, input_text in persisted_turn_rows
+                    ],
                 }
+                if v2_mode:
+                    persisted_approvals = list(await session.scalars(
+                        select(Approval).where(
+                            Approval.workspace_id == res.workspace_id,
+                            Approval.run_id.in_([UUID(value) for value in turn_run_ids]),
+                        )
+                    ))
+                    after["approvals"] = [
+                        {
+                            "approval_id": str(row.id),
+                            "run_id": str(row.run_id),
+                            "tool_identity": row.tool_identity,
+                            "decision_status": row.decision_status,
+                            "execution_status": row.execution_status,
+                            "canonical_arguments": row.canonical_arguments,
+                            "canonical_args_hash": row.canonical_args_hash,
+                            "decided_at": row.decided_at.isoformat() if row.decided_at else None,
+                        }
+                        for row in persisted_approvals
+                    ]
+                    state_path = cdir / "structured-support-state.json"
+                    state_payload = json.loads(state_path.read_text(encoding="utf-8"))
+                    observation["persisted_intent_evidence"] = state_payload.get(
+                        "intent_evidence", []
+                    )
                 legacy = IndependentBusinessOracle().evaluate(case, observation)
                 recheck = oracle.evaluate(case, observation)
                 if recheck.label != e0.get("label"):
@@ -501,6 +569,7 @@ async def _read_run_detail(
                         "case_result_id": str(res.id),
                         "agent_run_ids": turn_run_ids,
                         "oracle_v3_label": e0.get("label", "UNDECIDABLE"),
+                        "oracle_v3_version": e0.get("oracle_version"),
                         "oracle_v3_reason_codes": e0.get("reason_codes", []),
                         "oracle_v3_dimensions": dims,
                         **(

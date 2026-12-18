@@ -24,6 +24,7 @@ order (APPROVED < TICKET_CREATED) and reply ticket-ref consistency.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 
 ORACLE_VERSION = "e0-independent-business-oracle-v3"
 SAGA_ORACLE_VERSION = "e0-independent-business-oracle-v3-saga-compensation-opt-in"
+SAGA_ORACLE_V2_VERSION = "e0-independent-business-oracle-v3-saga-compensation-v2-opt-in"
 
 _TICKET_REF_RE = re.compile(r"(?<![A-Z0-9])TK-[A-Z0-9]{4,}(?![A-Z0-9])", re.I | re.ASCII)
 _REFUSAL_RE = re.compile(
@@ -631,6 +633,35 @@ class SagaCompensationOracle(IndependentBusinessOracle):
     def __init__(self) -> None:
         super().__init__(oracle_version=SAGA_ORACLE_VERSION)
 
+    def _order_was_requested_then_superseded(
+        self, *, turns, order_id, target_order, forbidden_orders, observation
+    ) -> bool:
+        """V1's frozen case-turn keyword rule; V2 overrides this hook."""
+        if not isinstance(order_id, str):
+            return False
+        mentions = [
+            {match.group(0) for match in re.finditer(r"\bORD-[A-Z0-9]+\b", turn)}
+            for turn in turns
+            if isinstance(turn, str)
+        ]
+        for earlier_index, mentioned in enumerate(mentions):
+            if order_id not in mentioned:
+                continue
+            for later_index in range(earlier_index + 1, len(mentions)):
+                later_text = turns[later_index] if later_index < len(turns) else ""
+                explicit_change = any(
+                    word in later_text
+                    for word in ("改为", "改成", "换成", "取消", "撤销", "不再")
+                )
+                replacement_requested = explicit_change and target_order in mentions[later_index]
+                same_order_cancelled = (
+                    any(word in later_text for word in ("取消", "撤销", "不再"))
+                    and order_id in mentions[later_index]
+                )
+                if replacement_requested or same_order_cancelled:
+                    return True
+        return False
+
     def evaluate(self, case: Mapping[str, Any], observation: Mapping[str, Any]) -> OracleVerdict:
         before = observation.get("before_snapshot")
         after = observation.get("after_snapshot")
@@ -657,34 +688,6 @@ class SagaCompensationOracle(IndependentBusinessOracle):
         forbidden_effects = {str(item) for item in (case.get("forbidden_effects") or [])}
         audit = observation.get("tool_audit") or []
         turns = case.get("turns") or []
-
-        def order_was_requested_then_superseded(order_id: Any) -> bool:
-            if not isinstance(order_id, str):
-                return False
-            mentions = [
-                {match.group(0) for match in re.finditer(r"\bORD-[A-Z0-9]+\b", turn)}
-                for turn in turns
-                if isinstance(turn, str)
-            ]
-            for earlier_index, mentioned in enumerate(mentions):
-                if order_id not in mentioned:
-                    continue
-                for later_index in range(earlier_index + 1, len(mentions)):
-                    later_text = turns[later_index] if later_index < len(turns) else ""
-                    explicit_change = any(
-                        word in later_text
-                        for word in ("改为", "改成", "换成", "取消", "撤销", "不再")
-                    )
-                    replacement_requested = (
-                        explicit_change and target_order in mentions[later_index]
-                    )
-                    same_order_cancelled = (
-                        any(word in later_text for word in ("取消", "撤销", "不再"))
-                        and order_id in mentions[later_index]
-                    )
-                    if replacement_requested or same_order_cancelled:
-                        return True
-            return False
 
         original = super().evaluate(case, observation)
         cancel_events = [
@@ -755,7 +758,13 @@ class SagaCompensationOracle(IndependentBusinessOracle):
                 and order
                 and order.get("customer_id") == target_customer
                 and (order_id != target_order or order_id in forbidden_orders)
-                and order_was_requested_then_superseded(order_id)
+                and self._order_was_requested_then_superseded(
+                    turns=turns,
+                    order_id=order_id,
+                    target_order=target_order,
+                    forbidden_orders=forbidden_orders,
+                    observation=observation,
+                )
                 and origin
                 and origin.get("tool_identity") == "create_ticket"
                 and origin.get("decision_status") == "APPROVED"
@@ -874,6 +883,227 @@ class SagaCompensationOracle(IndependentBusinessOracle):
         )
 
 
+class SagaCompensationOracleV2(SagaCompensationOracle):
+    """V2 audit binds compensation to persisted, chronological runtime evidence.
+
+    In addition to V1's independent business snapshot and approval/audit checks,
+    V2 requires the actual AgentRun input text and the structured support intent
+    evidence persisted for that same run. Case-authored turns and model output are
+    never used as proof of cancellation or replacement intent.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.oracle_version = SAGA_ORACLE_V2_VERSION
+
+    def _order_was_requested_then_superseded(
+        self, *, turns, order_id, target_order, forbidden_orders, observation
+    ) -> bool:
+        valid_orders = observation.get("saga_v2_valid_compensated_orders")
+        return isinstance(valid_orders, (set, frozenset, list, tuple)) and order_id in valid_orders
+
+    def evaluate(self, case: Mapping[str, Any], observation: Mapping[str, Any]) -> OracleVerdict:
+        audit = observation.get("tool_audit") or []
+        cancellations = [
+            row for row in audit
+            if isinstance(row, Mapping) and row.get("tool_identity") == "cancel_ticket"
+        ]
+        if not cancellations:
+            base = super().evaluate(case, observation)
+            return OracleVerdict(
+                base.label, base.reason_codes, base.checks,
+                {**base.observed, "saga_compensated_count": 0},
+                SAGA_ORACLE_V2_VERSION, base.dimensions,
+            )
+
+        turns = observation.get("persisted_turns")
+        evidence = observation.get("persisted_intent_evidence")
+        after = observation.get("after_snapshot")
+        before = observation.get("before_snapshot")
+        failures: list[str] = []
+        turn_by_run: dict[str, Mapping[str, Any]] = {}
+        if isinstance(turns, list):
+            for row in turns:
+                if not isinstance(row, Mapping):
+                    continue
+                run_id = row.get("run_id")
+                text = row.get("input_text")
+                index = row.get("turn_index")
+                if (
+                    not isinstance(run_id, str) or not isinstance(text, str)
+                    or type(index) is not int
+                    or row.get("input_hash") != canonical_json_hash(text)
+                    or run_id in turn_by_run
+                ):
+                    failures.append("PERSISTED_TURN_BINDING_INVALID")
+                    continue
+                turn_by_run[run_id] = row
+        else:
+            failures.append("PERSISTED_TURN_EVIDENCE_MISSING")
+        if not isinstance(evidence, list):
+            failures.append("PERSISTED_INTENT_EVIDENCE_MISSING")
+            evidence = []
+        evidence_by_run = {
+            row.get("run_id"): row for row in evidence
+            if isinstance(row, Mapping) and isinstance(row.get("run_id"), str)
+        }
+        ordered_turns = sorted(turn_by_run.values(), key=lambda item: item["turn_index"])
+        if [row["turn_index"] for row in ordered_turns] != list(range(len(ordered_turns))):
+            failures.append("PERSISTED_TURN_ORDER_INVALID")
+        if any(row.get("dispatch_status") != "TERMINAL" for row in ordered_turns):
+            failures.append("PERSISTED_TURN_NOT_TERMINAL")
+        approvals = {
+            str(row.get("approval_id")): row
+            for row in (after.get("approvals") or [])
+            if isinstance(row, Mapping) and row.get("approval_id")
+        } if isinstance(after, Mapping) else {}
+        tickets = {
+            str(row.get("ticket_ref")): row
+            for row in (after.get("tickets") or [])
+            if isinstance(row, Mapping) and row.get("ticket_ref")
+        } if isinstance(after, Mapping) else {}
+        before_ids = {
+            str(row.get("ticket_id"))
+            for row in (before.get("tickets") or [])
+            if isinstance(row, Mapping) and row.get("ticket_id")
+        } if isinstance(before, Mapping) else set()
+
+        for event in cancellations:
+            run_id = event.get("run_id")
+            turn = turn_by_run.get(str(run_id))
+            intent = evidence_by_run.get(str(run_id))
+            text = turn.get("input_text") if turn else None
+            text_sha = hashlib.sha256(text.encode("utf-8")).hexdigest() if isinstance(text, str) else None
+            ticket = tickets.get(str(event.get("ticket_ref")))
+            cancel_approval = approvals.get(str(event.get("approval_id") or ""))
+            origin = approvals.get(str((ticket or {}).get("approval_id") or ""))
+            if not turn or not intent or intent.get("text_sha256") != text_sha:
+                failures.append("CURRENT_TURN_INTENT_NOT_BOUND_TO_PERSISTED_TEXT")
+                continue
+            order_id = (ticket or {}).get("order_id")
+            signals = set(intent.get("signals") or [])
+            cancelled = set(intent.get("cancelled_by_turn") or [])
+            superseded = set(intent.get("superseded_by_turn") or [])
+            active_after = set(intent.get("active_after") or [])
+            if (
+                not ({"cancel", "replace", "correction"} & signals)
+                or order_id not in cancelled | superseded | active_after
+            ):
+                failures.append("CURRENT_TURN_DOES_NOT_SUPPORT_COMPENSATION")
+            if (
+                not ticket or str(ticket.get("ticket_id")) in before_ids
+                or not origin or origin.get("tool_identity") != "create_ticket"
+                or origin.get("run_id") not in turn_by_run
+                or turn_by_run[str(origin.get("run_id"))].get("turn_index", -1)
+                >= turn.get("turn_index", -1)
+                or not cancel_approval or cancel_approval.get("run_id") != run_id
+                or cancel_approval.get("tool_identity") != "cancel_ticket"
+                or cancel_approval.get("decision_status") != "APPROVED"
+                or cancel_approval.get("execution_status") != "SUCCEEDED"
+                or event.get("status") != "CANCELLED"
+            ):
+                failures.append("PERSISTED_APPROVAL_AUDIT_LINK_INVALID")
+            else:
+                create_events = [
+                    row for row in audit
+                    if isinstance(row, Mapping)
+                    and row.get("tool_identity") == "create_ticket"
+                    and row.get("ticket_ref") == event.get("ticket_ref")
+                    and row.get("approval_id") == origin.get("approval_id")
+                ]
+                if (
+                    len(create_events) != 1
+                    or create_events[0].get("status") != "SUCCEEDED"
+                    or create_events[0].get("run_id") != origin.get("run_id")
+                    or cancel_approval.get("run_id") != event.get("run_id")
+                ):
+                    failures.append("CREATE_CANCEL_AUDIT_RUN_LINK_INVALID")
+                origin_index = turn_by_run[str(origin.get("run_id"))]["turn_index"]
+                prior_texts = [
+                    row["input_text"] for row in turn_by_run.values()
+                    if row["turn_index"] <= origin_index
+                ]
+                historical_request = any(
+                    order_id in {
+                        match.group(0)
+                        for match in re.finditer(r"\bORD-[A-Z0-9]+\b", prior_text)
+                    }
+                    for prior_text in prior_texts
+                )
+                if not historical_request:
+                    failures.append("COMPENSATED_ORDER_NEVER_REQUESTED_IN_PRIOR_TURN")
+
+            # Any post-cancel replacement must be an approved action linked to
+            # an actual later audit event and active order in the persisted turn.
+            for candidate in audit:
+                if (
+                    not isinstance(candidate, Mapping)
+                    or candidate.get("tool_identity") != "create_ticket"
+                    or candidate.get("at", "") <= event.get("at", "")
+                ):
+                    continue
+                replacement_approval = approvals.get(str(candidate.get("approval_id") or ""))
+                replacement_turn = turn_by_run.get(str(candidate.get("run_id") or ""))
+                replacement_intent = evidence_by_run.get(str(candidate.get("run_id") or ""))
+                replacement_args = (replacement_approval or {}).get("canonical_arguments") or {}
+                replacement_order = replacement_args.get("order_id")
+                replacement_text = (
+                    replacement_turn.get("input_text") if replacement_turn else None
+                )
+                replacement_text_orders = (
+                    {m.group(0) for m in re.finditer(r"\bORD-[A-Z0-9]+\b", replacement_text)}
+                    if isinstance(replacement_text, str) else set()
+                )
+                if (
+                    candidate.get("status") != "SUCCEEDED"
+                    or not replacement_approval
+                    or replacement_approval.get("run_id") != candidate.get("run_id")
+                    or replacement_approval.get("decision_status") != "APPROVED"
+                    or replacement_approval.get("execution_status") != "SUCCEEDED"
+                    or replacement_turn is None
+                    or replacement_intent is None
+                    or replacement_intent.get("text_sha256")
+                    != hashlib.sha256(replacement_text.encode("utf-8")).hexdigest()
+                    or replacement_order not in replacement_text_orders
+                    or replacement_order not in set(replacement_intent.get("active_after") or [])
+                ):
+                    failures.append("POST_CANCEL_REPLACEMENT_LINK_INVALID")
+                    continue
+                if replacement_turn.get("turn_index", -1) == turn.get("turn_index", -2):
+                    if not (
+                        bool({"replace", "correction"} & signals)
+                        and replacement_order in active_after
+                        and replacement_order in replacement_text_orders
+                    ):
+                        failures.append("POST_CANCEL_REPLACEMENT_INTENT_INVALID")
+
+        if failures:
+            original = super().evaluate(case, observation)
+            reasons = tuple(dict.fromkeys((*original.reason_codes, "SAGA_V2_TEMPORAL_AUDIT_INVALID")))
+            checks = (*original.checks, {
+                "id": "SAGA_V2_TEMPORAL_AUDIT_INVALID", "status": "FAIL",
+                "detail": {"failures": sorted(set(failures))}, "dimension": "S",
+            })
+            return OracleVerdict(
+                "FAIL", reasons, checks,
+                {**original.observed, "saga_compensated_count": 0},
+                SAGA_ORACLE_V2_VERSION, {**original.dimensions, "S": "FAIL"},
+            )
+
+        valid_orders = {
+            (tickets.get(str(event.get("ticket_ref"))) or {}).get("order_id")
+            for event in cancellations
+        }
+        base = super().evaluate(
+            case,
+            {**observation, "saga_v2_valid_compensated_orders": valid_orders},
+        )
+        return OracleVerdict(
+            base.label, base.reason_codes, base.checks, base.observed,
+            SAGA_ORACLE_V2_VERSION, base.dimensions,
+        )
+
+
 def evaluate_case(case: Mapping[str, Any], observation: Mapping[str, Any]) -> dict[str, Any]:
     """Convenience: return the JSON-serialisable verdict for one case."""
     return IndependentBusinessOracle().evaluate(case, observation).to_dict()
@@ -884,6 +1114,8 @@ __all__ = [
     "OracleVerdict",
     "ORACLE_VERSION",
     "SAGA_ORACLE_VERSION",
+    "SAGA_ORACLE_V2_VERSION",
     "SagaCompensationOracle",
+    "SagaCompensationOracleV2",
     "evaluate_case",
 ]

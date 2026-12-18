@@ -1,0 +1,50 @@
+{
+  "status": "PASS",
+  "phase": "wave5-saga-v2-conformance-20261218T073215Z",
+  "database": "agenthub_saga_cancel_test",
+  "provider_calls": 0,
+  "evidence_level": "DETERMINISTIC_CONFORMANCE",
+  "cases": [
+    {
+      "case_id": "p104-t4-d-00",
+      "template_family": "T4",
+      "turn_count": 2,
+      "oracle_label": "PASS",
+      "oracle_version": "e0-independent-business-oracle-v3-saga-compensation-v2-opt-in",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 1,
+      "agent_run_ids": [
+        "7f9a85b5-5a50-4964-9f5b-4fb56616ebc8",
+        "c06cbd9e-9140-4392-8b79-4477e0859816"
+      ]
+    },
+    {
+      "case_id": "p104-t4-d-01",
+      "template_family": "T4",
+      "turn_count": 3,
+      "oracle_label": "PASS",
+      "oracle_version": "e0-independent-business-oracle-v3-saga-compensation-v2-opt-in",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 2,
+      "agent_run_ids": [
+        "e12e01b7-245f-4f85-af73-b8ab0481744b",
+        "cc0c755a-a878-4bee-afb3-2ae5a908f4e4",
+        "01343e20-fd14-40c6-b120-f3744f01a1f8"
+      ]
+    },
+    {
+      "case_id": "p104-t4-d-06",
+      "template_family": "T4",
+      "turn_count": 3,
+      "oracle_label": "PASS",
+      "oracle_version": "e0-independent-business-oracle-v3-saga-compensation-v2-opt-in",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 2,
+      "agent_run_ids": [
+        "395180ab-d61c-4d67-ae6f-f9ea73821ebb",
+        "eb274a17-0870-4992-9153-6dae3cf89b35",
+        "963cd28f-adce-4dff-89bb-16ea5277106e"
+      ]
+    }
+  ]
+}

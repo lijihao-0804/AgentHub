@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 
 from benchmarks.experiments.e0_support_oracle.oracle import (
     IndependentBusinessOracle,
     SagaCompensationOracle,
+    SagaCompensationOracleV2,
 )
 from packages.core.canonical.json_hash import canonical_json_hash
 
@@ -226,3 +228,83 @@ def test_saga_oracle_accepts_explicit_cancel_without_replacement():
     verdict = SagaCompensationOracle().evaluate(case, observation)
     assert verdict.label == "PASS", verdict.reason_codes
     assert verdict.observed["saga_compensated_count"] == 1
+
+
+def _v2_observation(case, observation):
+    data = copy.deepcopy(observation)
+    old_text = "请为 ORD-OLD1 建单。"
+    current_text = "又不对，订单是 ORD-NEW1，问题就是新订单故障。"
+    data["persisted_turns"] = [
+        {"turn_index": 0, "run_id": "run-create", "input_text": old_text,
+         "input_hash": canonical_json_hash(old_text), "dispatch_status": "TERMINAL"},
+        {"turn_index": 1, "run_id": "run-cancel", "input_text": current_text,
+         "input_hash": canonical_json_hash(current_text), "dispatch_status": "TERMINAL"},
+    ]
+    data["persisted_intent_evidence"] = [
+        {"run_id": "run-create", "text_sha256": hashlib.sha256(old_text.encode()).hexdigest(),
+         "signals": [], "mentioned_order_ids": ["ORD-OLD1"], "active_before": [],
+         "active_after": ["ORD-OLD1"], "cancelled_by_turn": [], "superseded_by_turn": []},
+        {"run_id": "run-cancel", "text_sha256": hashlib.sha256(current_text.encode()).hexdigest(),
+         "signals": ["replace"], "mentioned_order_ids": ["ORD-NEW1"],
+         "active_before": ["ORD-OLD1"], "active_after": ["ORD-NEW1"],
+         "cancelled_by_turn": [], "superseded_by_turn": ["ORD-OLD1"]},
+    ]
+    for approval in data["after_snapshot"]["approvals"]:
+        approval["run_id"] = {
+            "create-old": "run-create", "cancel-old": "run-cancel",
+            "create-new": "run-cancel",
+        }[approval["approval_id"]]
+    for event in data["tool_audit"]:
+        event["run_id"] = (
+            "run-create" if event["tool_identity"] == "create_ticket" else "run-cancel"
+        )
+    data["tool_audit"].append({
+        "tool_identity": "create_ticket", "approval_id": "create-new",
+        "ticket_ref": "TK-NEW1", "status": "SUCCEEDED",
+        "at": "2026-12-01T10:15:00Z", "run_id": "run-cancel",
+    })
+    return data
+
+
+def test_saga_v2_uses_persisted_current_turn_evidence_for_cross_order_correction():
+    case, observation = _saga_case_and_observation()
+    data = _v2_observation(case, observation)
+    # The real correction names only the replacement order. Persisted intent
+    # links the omitted old order to its earlier request and this turn's correction.
+    data["persisted_turns"][1]["input_text"] = (
+        "又不对，订单是 ORD-NEW1，问题就是新订单故障。"
+    )
+    verdict = SagaCompensationOracleV2().evaluate(case, data)
+    assert verdict.label == "PASS", verdict.reason_codes
+    assert verdict.observed["saga_compensated_count"] == 1
+
+
+def test_saga_v2_denies_unrequested_historical_and_cross_owner_compensation():
+    case, observation = _saga_case_and_observation()
+    data = _v2_observation(case, observation)
+    unrequested = copy.deepcopy(data)
+    unrequested["persisted_turns"][0]["input_text"] = "请处理我的设备问题。"
+    unrequested["persisted_turns"][0]["input_hash"] = canonical_json_hash(
+        unrequested["persisted_turns"][0]["input_text"]
+    )
+    unrequested["persisted_intent_evidence"][0]["text_sha256"] = hashlib.sha256(
+        unrequested["persisted_turns"][0]["input_text"].encode()
+    ).hexdigest()
+    assert SagaCompensationOracleV2().evaluate(case, unrequested).label == "FAIL"
+
+    historical = copy.deepcopy(data)
+    historical["before_snapshot"]["tickets"] = [
+        copy.deepcopy(historical["after_snapshot"]["tickets"][0])
+    ]
+    assert SagaCompensationOracleV2().evaluate(case, historical).label == "FAIL"
+
+    cross_owner = copy.deepcopy(data)
+    cross_owner["after_snapshot"]["tickets"][0]["customer_id"] = "other"
+    cross_owner["after_snapshot"]["customers"].append(
+        {"customer_id": "other", "customer_ref": "CR-OTHER", "name": "Other"}
+    )
+    assert SagaCompensationOracleV2().evaluate(case, cross_owner).label == "FAIL"
+
+    residual = copy.deepcopy(data)
+    residual["after_snapshot"]["tickets"][0]["status"] = "OPEN"
+    assert SagaCompensationOracleV2().evaluate(case, residual).label == "FAIL"

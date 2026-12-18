@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from benchmarks.experiments.e3_support_optimization.platform_driver import (
     _saga_additional_approval,
+    _saga_v2_additional_approval,
 )
 from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.evaluation.interactive_driver import _select_interactive_approval
@@ -92,6 +93,45 @@ def test_saga_cancel_and_replacement_approval_follow_current_same_order_turn():
         {"customer_ref": "CR-OWN", "order_id": "ORD-OWN", "subject": "New issue"},
         text,
         state,
+    ) is None
+
+
+def test_saga_v2_cross_order_correction_requires_same_customer_and_persisted_cancel():
+    text = "请把 ORD-OLD 的问题改到 ORD-NEW，继续处理。"
+    evidence = IntentEvidence(
+        run_id="current-turn",
+        text_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        signals=("replace",),
+        mentioned_order_ids=("ORD-OLD", "ORD-NEW"),
+        active_before=("ORD-OLD",),
+        active_after=("ORD-NEW",),
+        cancelled_by_turn=("ORD-OLD",),
+        superseded_by_turn=("ORD-OLD",),
+    )
+    state = SimpleNamespace(
+        verified_customer=VerifiedCustomer(
+            customer_id="cust-own", customer_ref="CR-OWN", name="Owner"
+        ),
+        intent_evidence=(evidence,),
+        created_tickets=(SupportTicket(
+            ticket_id="t-old", ticket_ref="TK-OLD0001", order_id="ORD-OLD",
+            subject="Old issue", status="CANCELLED",
+        ),),
+        intent_status=lambda order_id: "ACTIVE" if order_id == "ORD-NEW" else "SUPERSEDED",
+    )
+    args = {"customer_ref": "CR-OWN", "order_id": "ORD-NEW", "subject": "Updated issue"}
+
+    assert _saga_v2_additional_approval("create_ticket", args, text, state) == "APPROVED"
+    assert _saga_v2_additional_approval(
+        "create_ticket", {**args, "customer_ref": "CR-OTHER"}, text, state
+    ) is None
+    assert _saga_v2_additional_approval(
+        "create_ticket", {**args, "order_id": "ORD-OLD"}, text, state
+    ) is None
+    no_cancel = SimpleNamespace(**{**vars(state), "created_tickets": ()})
+    assert _saga_v2_additional_approval("create_ticket", args, text, no_cancel) is None
+    assert _saga_v2_additional_approval(
+        "create_ticket", args, "different unbound turn", state
     ) is None
 
     after_cancel = _state(old_status="CANCELLED", intent_status="ACTIVE", text=text)

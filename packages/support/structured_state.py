@@ -201,6 +201,7 @@ class SupportTicket:
             **({"ticket_ref": label} if label is not None else {}),
             **({"order_id": self.order_id} if self.order_id is not None else {}),
             **({"subject": self.subject} if self.subject is not None else {}),
+            **({"issue_summary": self.subject} if self.subject is not None else {}),
             **({"status": self.status} if self.status is not None else {}),
         }
 
