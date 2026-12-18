@@ -54,3 +54,17 @@ def test_hybrid_requires_explicit_evaluator_version():
     assert EvaluatorRegistry(interactive_version="interactive-v3").version_for(
         "INTERACTIVE"
     ) == "interactive-v3"
+
+
+def test_production_guard_matches_frozen_research_implementation():
+    # Keep the original research source byte-pinned for historical replay.
+    # The production module must implement the same guard without importing it.
+    research = ROOT / "benchmarks/experiments/e3_support_optimization/guard_v2.py"
+    product = ROOT / "packages/support/reply_scope_guard.py"
+    definitions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    research_api, product_api = (
+        [ast.dump(node) for node in ast.parse(path.read_text(encoding="utf-8")).body
+         if isinstance(node, definitions)]
+        for path in (research, product)
+    )
+    assert research_api == product_api
