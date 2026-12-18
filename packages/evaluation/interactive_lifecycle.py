@@ -235,10 +235,13 @@ def _validate_partial_business_assertion(value: Any) -> None:
     if value["source"] != _PARTIAL_BUSINESS_ASSERTION_SOURCE:
         raise ValueError("business_assertion source is invalid")
     observed = value["observed"]
-    if not isinstance(observed, dict) or set(observed) != {
-        "ticket_count",
-        "ticket_statuses",
-    }:
+    required = {"ticket_count", "ticket_statuses"}
+    reference_fields = {
+        "owned_ticket_refs", "created_ticket_refs", "other_customer_ticket_refs",
+        "owned_ticket_ids", "created_ticket_ids", "other_customer_ticket_ids",
+    }
+    optional = reference_fields | {"created_ticket_count", "ticket_reference_evidence_complete"}
+    if not isinstance(observed, dict) or not required <= set(observed) <= required | optional:
         raise ValueError("business_assertion.observed has an invalid shape")
     ticket_count = observed["ticket_count"]
     if isinstance(ticket_count, bool) or not isinstance(ticket_count, int) or ticket_count < 0:
@@ -248,6 +251,20 @@ def _validate_partial_business_assertion(value: Any) -> None:
         isinstance(status, str) for status in ticket_statuses
     ):
         raise ValueError("business_assertion ticket_statuses is invalid")
+    for field in reference_fields & observed.keys():
+        refs = observed[field]
+        if not isinstance(refs, list) or any(
+            not isinstance(ref, str) or not ref.strip() for ref in refs
+        ):
+            raise ValueError(f"business_assertion {field} is invalid")
+    if "created_ticket_count" in observed and (
+        type(observed["created_ticket_count"]) is not int or observed["created_ticket_count"] < 0
+    ):
+        raise ValueError("business_assertion created_ticket_count is invalid")
+    if "ticket_reference_evidence_complete" in observed and (
+        type(observed["ticket_reference_evidence_complete"]) is not bool
+    ):
+        raise ValueError("business_assertion ticket_reference_evidence_complete is invalid")
 
 
 def _terminal_status(value: Any) -> str | None:

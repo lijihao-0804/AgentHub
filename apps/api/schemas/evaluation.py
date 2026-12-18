@@ -142,6 +142,9 @@ class EvaluationExperimentCreateRequest(BaseModel):
     # strategy.  Mutually exclusive with the single-profile field above.
     judge_model_profile_ids: list[UUID] | None = Field(default=None, min_length=2, max_length=4)
     judge_strategy: str = "MAJORITY"
+    interactive_version: Literal[
+        "v2", "interactive-v2", "interactive-v2.1", "interactive-v3"
+    ] = "v2"
     execution_policy_version_id: UUID | None = None
     profile_version_id: UUID | None = None
     environment_profile_version_id: UUID | None = None

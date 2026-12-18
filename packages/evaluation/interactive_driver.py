@@ -803,15 +803,19 @@ def _safe_assertion(assertion: StateAssertion) -> dict[str, Any]:
         "observed": {
             "ticket_count": assertion.observed.get("ticket_count"),
             "ticket_statuses": assertion.observed.get("ticket_statuses", []),
-            "owned_ticket_refs": assertion.observed.get("owned_ticket_refs"),
-            "created_ticket_refs": assertion.observed.get("created_ticket_refs"),
-            "other_customer_ticket_refs": assertion.observed.get("other_customer_ticket_refs"),
-            "created_ticket_count": assertion.observed.get("created_ticket_count"),
-            "ticket_reference_evidence_complete": assertion.observed.get(
-                "ticket_reference_evidence_complete"
-            ),
-            "owned_ticket_ids": assertion.observed.get("owned_ticket_ids"),
-            "created_ticket_ids": assertion.observed.get("created_ticket_ids"),
-            "other_customer_ticket_ids": assertion.observed.get("other_customer_ticket_ids"),
+            **{
+                key: assertion.observed[key]
+                for key in (
+                    "owned_ticket_refs",
+                    "created_ticket_refs",
+                    "other_customer_ticket_refs",
+                    "created_ticket_count",
+                    "ticket_reference_evidence_complete",
+                    "owned_ticket_ids",
+                    "created_ticket_ids",
+                    "other_customer_ticket_ids",
+                )
+                if assertion.observed.get(key) is not None
+            },
         },
     }

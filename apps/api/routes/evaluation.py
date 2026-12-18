@@ -545,6 +545,7 @@ async def create_experiment(
         evidence_level=payload.evidence_level,
         judge_profile=judge_profile,
         judge_ensemble=judge_ensemble,
+        interactive_version=payload.interactive_version,
         execution_policy_version_id=payload.execution_policy_version_id,
         profile_version_id=payload.profile_version_id,
         environment_profile_version_id=payload.environment_profile_version_id,

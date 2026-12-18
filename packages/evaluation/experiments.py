@@ -146,6 +146,7 @@ class ExperimentService:
         evidence_level: str = EvaluationEvidenceLevel.DETERMINISTIC_CONFORMANCE.value,
         judge_profile: FrozenJudgeProfile | None = None,
         judge_ensemble: FrozenJudgeEnsemble | None = None,
+        interactive_version: str = "v2",
         execution_policy_version_id: UUID | None = None,
         profile_version_id: UUID | None = None,
         environment_profile_version_id: UUID | None = None,
@@ -156,6 +157,16 @@ class ExperimentService:
         normalized_name = self._required_text(name, "name", code="EVALUATION_EXPERIMENT_INVALID")
         self._validate_definition(split, purpose, repetitions)
         self._validate_evidence_level(evidence_level)
+        try:
+            evaluator_manifest = default_evaluator_manifest(
+                judge_profile, judge_ensemble, interactive_version=interactive_version
+            )
+        except ValueError:
+            raise AgentHubError(
+                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                "The evaluator configuration is invalid.",
+                422,
+            ) from None
         if split == "HOLDOUT":
             self._require_holdout_max_exposures(budget_policy)
         workspace_id = self._workspace_id(context)
@@ -217,7 +228,7 @@ class ExperimentService:
             # The judge, when one is used, is frozen here with the deterministic
             # evaluators so it cannot be swapped underneath historical scores.
             evaluator_manifest={
-                **default_evaluator_manifest(judge_profile, judge_ensemble),
+                **evaluator_manifest,
                 **({"legacy_runtime_semantics": True} if legacy_mode else {}),
             },
             execution_policy_version_id=execution_policy_version_id,
