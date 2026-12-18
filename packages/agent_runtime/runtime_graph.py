@@ -202,6 +202,7 @@ from packages.model_gateway.gateway import (
 )
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
 from packages.observability.timing import mark_visible_text
+from packages.threads.models import AgentThread
 from packages.tools.actions import ActionExecutionResult, ActionExecutionStatus
 from packages.tools.contracts import (
     ToolDefinition,
@@ -1602,7 +1603,9 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         )
         self.model_round_count = next_round
         await self._emit(AgentEventType.MESSAGE_STARTED, {"model_round": next_round})
-        use_stream = self.mode == "stream"
+        reply_scope_provider = getattr(self.service, "reply_scope_provider", None)
+        # Keep all reply bytes behind the scope check, including in SSE mode.
+        use_stream = self.mode == "stream" and reply_scope_provider is None
         try:
             async with self.service.session_factory() as session:
                 gateway = self.service.model_gateway_factory(session)
@@ -1790,6 +1793,38 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         # total only the other, priced rounds.
         self.usage_records.append(usage_record or {"usage": None, "cost": None})
         state["usage_records"] = list(self.usage_records)
+        if reply_scope_provider is not None:
+            try:
+                from packages.support.reply_scope_runtime import resolve_reply_guard
+
+                thread = None
+                if self.run.thread_id is not None:
+                    async with self.service.session_factory() as session:
+                        thread = await session.scalar(
+                            select(AgentThread).where(
+                                AgentThread.workspace_id == UUID(self.context.workspace_id),
+                                AgentThread.id == self.run.thread_id,
+                            )
+                        )
+                    if thread is None:
+                        raise ValueError("REPLY_SCOPE_THREAD_NOT_FOUND")
+                guard = await resolve_reply_guard(
+                    reply_scope_provider,
+                    self.context,
+                    self.run,
+                    thread,
+                    getattr(self.service, "reply_scope_case_id", None),
+                )
+                response, _ = guard.apply(response)
+            except Exception:
+                logger.warning("reply_scope_guard_failed_closed")
+                await self.step("GUARD", "FAILED", {"error_code": "REPLY_SCOPE_GUARD_FAILED"})
+                return {
+                    **evidence_update,
+                    "failure_code": "REPLY_SCOPE_GUARD_FAILED",
+                    "model_round_count": next_round,
+                    "usage_records": list(self.usage_records),
+                }
         messages = list(state["messages"])
         table_only = self._wants_warehouse_table(state)
         if (

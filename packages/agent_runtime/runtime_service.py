@@ -94,6 +94,7 @@ from packages.model_gateway.pilot_budget_models import SupportPilotBudget, Suppo
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudget
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink
+from packages.support.reply_scope_runtime import ReplyScopeProvider
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.tools.actions import ActionRuntime
 from packages.tools.runtime import ToolRuntime
@@ -118,6 +119,7 @@ class AgentRunService:
         action_runtime: ActionRuntime | None = None,
         checkpoint_adapter: LangGraphCheckpointAdapter | None = None,
         thread_context_provider: ThreadContextProvider | None = None,
+        reply_scope_provider: ReplyScopeProvider | None = None,
         memory_selector: MemorySelector | None = None,
         memory_writer: MemoryWriteQueue | None = None,
         artifact_recorder: RunArtifactRecorder | None = None,
@@ -143,6 +145,8 @@ class AgentRunService:
         self.action_runtime = action_runtime
         self.checkpoint_adapter = checkpoint_adapter
         self.thread_context_provider = thread_context_provider
+        self.reply_scope_provider = reply_scope_provider
+        self.reply_scope_case_id: UUID | None = None
         # Both halves of long-term memory are optional collaborators. A
         # deployment that wires neither behaves exactly as it did before the
         # feature existed, which is also what every unit test relies on.
@@ -245,6 +249,7 @@ class AgentRunService:
             return self
         # Bind the current lease without changing the service shared by other cases.
         executor = copy.copy(self)
+        executor.reply_scope_case_id = case_budget.case_id
         executor.model_attempt_budget_factory = lambda run, model_round: (
             case_budget.attempt_budget(run, model_round, execution_owner)
         )
