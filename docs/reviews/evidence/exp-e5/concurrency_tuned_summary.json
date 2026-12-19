@@ -1,0 +1,917 @@
+{
+  "schema": "agenthub-e5-lite-tuned-v1",
+  "status": "COMPLETE",
+  "hardware": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+    "cores": 8,
+    "logical": 16,
+    "memory_bytes": 16964685824,
+    "docker_cpus": 16,
+    "docker_memory_bytes": 6213726208
+  },
+  "initial_container_state": [
+    {
+      "container": "agenthub-e5-lite-pg",
+      "memory_bytes": 268435456,
+      "nano_cpus": 1000000000,
+      "oom_killed": false,
+      "restart_count": 0
+    },
+    {
+      "container": "agenthub-e5-lite-redis",
+      "memory_bytes": 100663296,
+      "nano_cpus": 500000000,
+      "oom_killed": false,
+      "restart_count": 0
+    }
+  ],
+  "stages": [
+    {
+      "policy": "P2",
+      "clients": 50,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.25630600000295,
+      "requests": 15404,
+      "success": 685,
+      "success_rps": 22.639908520224946,
+      "status_counts": {
+        "200": 685,
+        "429": 13757,
+        "504": 962
+      },
+      "timeout_rate": 0.0624513113477019,
+      "rejection_rate": 0.8930797195533627,
+      "probe_count": 215,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 27.00189999814029,
+        "p95_ms": 152.67669999957434,
+        "p99_ms": 408.65109999867855
+      },
+      "queue": {
+        "p50_ms": 145.52469999762252,
+        "p95_ms": 185.36269999822252
+      },
+      "worker_total": {
+        "p50_ms": 208.91299999857438,
+        "p95_ms": 222.90659999998752
+      },
+      "worker_audits": 1647,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 39447429,
+          "peak_cpu_percent": 4.03,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 7061111,
+          "peak_cpu_percent": 4.25,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "closed",
+      "arrival_rate": null,
+      "max_pending": 0,
+      "local_rejections": 0
+    },
+    {
+      "policy": "P2-tuned",
+      "clients": 50,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.47203260000242,
+      "requests": 16214,
+      "success": 1538,
+      "success_rps": 50.47251098044171,
+      "status_counts": {
+        "200": 1538,
+        "429": 14676
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.9051437029727396,
+      "probe_count": 248,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 20.9134000033373,
+        "p95_ms": 76.1417000030633,
+        "p99_ms": 211.75070000026608
+      },
+      "queue": {
+        "p50_ms": 312.65170000187936,
+        "p95_ms": 376.1625000006461
+      },
+      "worker_total": {
+        "p50_ms": 377.9113000018697,
+        "p95_ms": 446.1415000005218
+      },
+      "worker_audits": 1538,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 39940260,
+          "peak_cpu_percent": 2.63,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6495928,
+          "peak_cpu_percent": 1.17,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "closed",
+      "arrival_rate": null,
+      "max_pending": 16,
+      "local_rejections": 14676
+    },
+    {
+      "policy": "P0",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.069734900000185,
+      "requests": 900,
+      "success": 900,
+      "success_rps": 29.930426822618728,
+      "status_counts": {
+        "200": 900
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.0,
+      "probe_count": 283,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 4.978099997970276,
+        "p95_ms": 7.61400000192225,
+        "p99_ms": 9.78650000251946
+      },
+      "queue": {
+        "p50_ms": 1.4579999988200143,
+        "p95_ms": 2.473900000040885
+      },
+      "worker_total": {
+        "p50_ms": 75.85959999778424,
+        "p95_ms": 108.34700000123121
+      },
+      "worker_audits": 900,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 39992689,
+          "peak_cpu_percent": 2.23,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6791627,
+          "peak_cpu_percent": 0.94,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 30,
+      "max_pending": 0,
+      "local_rejections": 0,
+      "arrival_scheduler": {
+        "scheduled": 900,
+        "started": 900,
+        "lag": {
+          "p50_ms": 3.527066666720202,
+          "p95_ms": 20.752200001879828,
+          "p99_ms": 28.613633334316546
+        }
+      }
+    },
+    {
+      "policy": "P1",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.047413699998287,
+      "requests": 900,
+      "success": 900,
+      "success_rps": 29.952661117054852,
+      "status_counts": {
+        "200": 900
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.0,
+      "probe_count": 283,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 5.1015999997616746,
+        "p95_ms": 7.262500002980232,
+        "p99_ms": 10.030599998572143
+      },
+      "queue": {
+        "p50_ms": 1.335999997536419,
+        "p95_ms": 2.274899998155888
+      },
+      "worker_total": {
+        "p50_ms": 74.9415999998746,
+        "p95_ms": 109.23399999956018
+      },
+      "worker_audits": 900,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 40254833,
+          "peak_cpu_percent": 2.08,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6508511,
+          "peak_cpu_percent": 1.09,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 30,
+      "max_pending": 0,
+      "local_rejections": 0,
+      "arrival_scheduler": {
+        "scheduled": 900,
+        "started": 900,
+        "lag": {
+          "p50_ms": 5.4772999974375125,
+          "p95_ms": 20.516099997621495,
+          "p99_ms": 25.775966667424655
+        }
+      }
+    },
+    {
+      "policy": "P2-tuned",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.09202880000157,
+      "requests": 900,
+      "success": 900,
+      "success_rps": 29.908252646626238,
+      "status_counts": {
+        "200": 900
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.0,
+      "probe_count": 288,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 4.88259999838192,
+        "p95_ms": 6.637499998760177,
+        "p99_ms": 8.548200003133388
+      },
+      "queue": {
+        "p50_ms": 1.3467999997374136,
+        "p95_ms": 2.0330999977886677
+      },
+      "worker_total": {
+        "p50_ms": 76.2168000001111,
+        "p95_ms": 107.39919999832637
+      },
+      "worker_audits": 900,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 40317747,
+          "peak_cpu_percent": 2.16,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6607077,
+          "peak_cpu_percent": 0.92,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 30,
+      "max_pending": 2,
+      "local_rejections": 0,
+      "arrival_scheduler": {
+        "scheduled": 900,
+        "started": 900,
+        "lag": {
+          "p50_ms": 2.976300002046628,
+          "p95_ms": 20.119966666243272,
+          "p99_ms": 27.59883333783364
+        }
+      }
+    },
+    {
+      "policy": "P0",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.1128463999994,
+      "requests": 1800,
+      "success": 1800,
+      "success_rps": 59.77515297258767,
+      "status_counts": {
+        "200": 1800
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.0,
+      "probe_count": 286,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 6.113600000389852,
+        "p95_ms": 9.699300000647781,
+        "p99_ms": 12.244200002896832
+      },
+      "queue": {
+        "p50_ms": 1.7544000002089888,
+        "p95_ms": 3.0434000000241213
+      },
+      "worker_total": {
+        "p50_ms": 73.39770000180579,
+        "p95_ms": 106.27239999666926
+      },
+      "worker_audits": 1800,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 42278584,
+          "peak_cpu_percent": 3.65,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6844056,
+          "peak_cpu_percent": 1.55,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 60,
+      "max_pending": 0,
+      "local_rejections": 0,
+      "arrival_scheduler": {
+        "scheduled": 1800,
+        "started": 1800,
+        "lag": {
+          "p50_ms": -0.8795000030659139,
+          "p95_ms": 18.314699998882134,
+          "p99_ms": 24.222333333455026
+        }
+      }
+    },
+    {
+      "policy": "P1",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 32.96177929999976,
+      "requests": 1800,
+      "success": 946,
+      "success_rps": 28.69990698590737,
+      "status_counts": {
+        "200": 946,
+        "timeout": 854
+      },
+      "timeout_rate": 0.47444444444444445,
+      "rejection_rate": 0.0,
+      "probe_count": 281,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 7.66509999812115,
+        "p95_ms": 12.522099998022895,
+        "p99_ms": 29.284699998243013
+      },
+      "queue": {
+        "p50_ms": 2770.5949999981385,
+        "p95_ms": 5235.508000001573
+      },
+      "worker_total": {
+        "p50_ms": 2841.719700001704,
+        "p95_ms": 5317.729999998846
+      },
+      "worker_audits": 1800,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 42939187,
+          "peak_cpu_percent": 2.9,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6570377,
+          "peak_cpu_percent": 1.24,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 60,
+      "max_pending": 0,
+      "local_rejections": 0,
+      "arrival_scheduler": {
+        "scheduled": 1800,
+        "started": 1800,
+        "lag": {
+          "p50_ms": -1.1924999998882413,
+          "p95_ms": 18.972799996845424,
+          "p99_ms": 26.647666665667202
+        }
+      }
+    },
+    {
+      "policy": "P2-tuned",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.373857399998087,
+      "requests": 1800,
+      "success": 1525,
+      "success_rps": 50.20764995097712,
+      "status_counts": {
+        "200": 1525,
+        "429": 275
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.1527777777777778,
+      "probe_count": 284,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 5.86470000052941,
+        "p95_ms": 8.820299997751135,
+        "p99_ms": 11.096499998529907
+      },
+      "queue": {
+        "p50_ms": 275.4084000007424,
+        "p95_ms": 321.5481999977783
+      },
+      "worker_total": {
+        "p50_ms": 348.3711000008043,
+        "p95_ms": 405.8783000000403
+      },
+      "worker_audits": 1525,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 43148902,
+          "peak_cpu_percent": 2.69,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6811550,
+          "peak_cpu_percent": 1.17,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 60,
+      "max_pending": 16,
+      "local_rejections": 275,
+      "arrival_scheduler": {
+        "scheduled": 1800,
+        "started": 1800,
+        "lag": {
+          "p50_ms": -0.5995666651870124,
+          "p95_ms": 19.374233332200674,
+          "p99_ms": 25.10936666658381
+        }
+      }
+    },
+    {
+      "policy": "P0",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.212346200001775,
+      "requests": 3000,
+      "success": 3000,
+      "success_rps": 99.29715422100597,
+      "status_counts": {
+        "200": 3000
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.0,
+      "probe_count": 284,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 8.094199998595286,
+        "p95_ms": 12.638299998798175,
+        "p99_ms": 17.35229999758303
+      },
+      "queue": {
+        "p50_ms": 2.25480000153766,
+        "p95_ms": 3.7396000006992836
+      },
+      "worker_total": {
+        "p50_ms": 73.16100000025472,
+        "p95_ms": 105.29099999985192
+      },
+      "worker_audits": 3000,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 50090476,
+          "peak_cpu_percent": 5.02,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6688866,
+          "peak_cpu_percent": 1.68,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 100,
+      "max_pending": 0,
+      "local_rejections": 0,
+      "arrival_scheduler": {
+        "scheduled": 3000,
+        "started": 3000,
+        "lag": {
+          "p50_ms": -0.46189999920898117,
+          "p95_ms": 19.254999999247957,
+          "p99_ms": 25.976200002332916
+        }
+      }
+    },
+    {
+      "policy": "P1",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 33.00844649999999,
+      "requests": 3000,
+      "success": 290,
+      "success_rps": 8.785630065928734,
+      "status_counts": {
+        "200": 290,
+        "timeout": 2710
+      },
+      "timeout_rate": 0.9033333333333333,
+      "rejection_rate": 0.0,
+      "probe_count": 275,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 11.365599999408005,
+        "p95_ms": 19.102700000075856,
+        "p99_ms": 83.18259999941802
+      },
+      "queue": {
+        "p50_ms": 15298.69079999844,
+        "p95_ms": 28107.651199999964
+      },
+      "worker_total": {
+        "p50_ms": 15362.29319999984,
+        "p95_ms": 28169.351900000038
+      },
+      "worker_audits": 3000,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 50782536,
+          "peak_cpu_percent": 2.62,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6708789,
+          "peak_cpu_percent": 1.48,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 100,
+      "max_pending": 0,
+      "local_rejections": 0,
+      "arrival_scheduler": {
+        "scheduled": 3000,
+        "started": 3000,
+        "lag": {
+          "p50_ms": -0.7828000016161241,
+          "p95_ms": 19.488300000375602,
+          "p99_ms": 32.720299997890834
+        }
+      }
+    },
+    {
+      "policy": "P2-tuned",
+      "clients": 0,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.389725400000316,
+      "requests": 3000,
+      "success": 1529,
+      "success_rps": 50.31305745197632,
+      "status_counts": {
+        "200": 1529,
+        "429": 1471
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.49033333333333334,
+      "probe_count": 287,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 7.369399998424342,
+        "p95_ms": 11.551700001291465,
+        "p99_ms": 18.875600002502324
+      },
+      "queue": {
+        "p50_ms": 284.68399999837857,
+        "p95_ms": 339.361900001677
+      },
+      "worker_total": {
+        "p50_ms": 359.1551999998046,
+        "p95_ms": 414.8983000013686
+      },
+      "worker_audits": 1529,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 51914998,
+          "peak_cpu_percent": 2.8,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 6770655,
+          "peak_cpu_percent": 1.11,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "open",
+      "arrival_rate": 100,
+      "max_pending": 16,
+      "local_rejections": 1471,
+      "arrival_scheduler": {
+        "scheduled": 3000,
+        "started": 3000,
+        "lag": {
+          "p50_ms": -0.31680000029155053,
+          "p95_ms": 16.79370000056224,
+          "p99_ms": 22.328800001560012
+        }
+      }
+    }
+  ],
+  "external_model_calls": 0,
+  "model_cost_cny": 0,
+  "historical_closed_50": [
+    {
+      "policy": "P0",
+      "clients": 50,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.210715600002004,
+      "requests": 6486,
+      "success": 6486,
+      "success_rps": 214.69203463686142,
+      "status_counts": {
+        "200": 6486
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.0,
+      "probe_count": 193,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 52.08689999926719,
+        "p95_ms": 176.41939999884926,
+        "p99_ms": 244.20739999914076
+      },
+      "queue": {
+        "p50_ms": 31.27930000118795,
+        "p95_ms": 56.595599999127444
+      },
+      "worker_total": {
+        "p50_ms": 96.07089999917662,
+        "p95_ms": 141.28100000016275
+      },
+      "worker_audits": 6486,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 69132616,
+          "peak_cpu_percent": 8.06,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 8143241,
+          "peak_cpu_percent": 2.77,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "\u5386\u53f2\u95ed\u73af",
+      "arrival_rate": null
+    },
+    {
+      "policy": "P1",
+      "clients": 50,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.997551399999793,
+      "requests": 1528,
+      "success": 1528,
+      "success_rps": 49.29421618766992,
+      "status_counts": {
+        "200": 1528
+      },
+      "timeout_rate": 0.0,
+      "rejection_rate": 0.0,
+      "probe_count": 280,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 6.178599996928824,
+        "p95_ms": 9.578400000464171,
+        "p99_ms": 33.119199997599935
+      },
+      "queue": {
+        "p50_ms": 882.6874000005773,
+        "p95_ms": 959.9264000025869
+      },
+      "worker_total": {
+        "p50_ms": 956.9221999990987,
+        "p95_ms": 1045.2047000035236
+      },
+      "worker_audits": 1528,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 69468160,
+          "peak_cpu_percent": 2.64,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 7462715,
+          "peak_cpu_percent": 1.3,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "\u5386\u53f2\u95ed\u73af",
+      "arrival_rate": null
+    },
+    {
+      "policy": "P2",
+      "clients": 50,
+      "offered_seconds": 30,
+      "elapsed_seconds": 30.2822903999986,
+      "requests": 14347,
+      "success": 595,
+      "success_rps": 19.64844772771968,
+      "status_counts": {
+        "200": 595,
+        "429": 12720,
+        "504": 1032
+      },
+      "timeout_rate": 0.07193141423294068,
+      "rejection_rate": 0.8865965010106642,
+      "probe_count": 209,
+      "probe_errors": 0,
+      "probe": {
+        "p50_ms": 35.9695000006468,
+        "p95_ms": 127.51729999945383,
+        "p99_ms": 394.3861999978253
+      },
+      "queue": {
+        "p50_ms": 149.73249999820837,
+        "p95_ms": 185.6995000016468
+      },
+      "worker_total": {
+        "p50_ms": 209.71190000273054,
+        "p95_ms": 223.3516000014788
+      },
+      "worker_audits": 1627,
+      "safety_stop": false,
+      "containers": {
+        "agenthub-e5-lite-pg": {
+          "peak_memory_bytes": 70338478,
+          "peak_cpu_percent": 2.9,
+          "container": "agenthub-e5-lite-pg",
+          "memory_bytes": 268435456,
+          "nano_cpus": 1000000000,
+          "oom_killed": false,
+          "restart_count": 0
+        },
+        "agenthub-e5-lite-redis": {
+          "peak_memory_bytes": 8191476,
+          "peak_cpu_percent": 4.21,
+          "container": "agenthub-e5-lite-redis",
+          "memory_bytes": 100663296,
+          "nano_cpus": 500000000,
+          "oom_killed": false,
+          "restart_count": 0
+        }
+      },
+      "mode": "\u5386\u53f2\u95ed\u73af",
+      "arrival_rate": null
+    }
+  ],
+  "final_cgroup_memory_events": {
+    "agenthub-e5-lite-pg": {
+      "low": 0,
+      "high": 0,
+      "max": 0,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0
+    },
+    "agenthub-e5-lite-redis": {
+      "low": 0,
+      "high": 0,
+      "max": 0,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0
+    }
+  },
+  "job": {
+    "exit_code": 0,
+    "elapsed_seconds": 371.016
+  },
+  "reconciliation": {
+    "status": "PASS",
+    "stages_rebuilt": 11,
+    "request_rows": 48718,
+    "probe_rows": 3014,
+    "pg_audit_rows": 18539
+  }
+}

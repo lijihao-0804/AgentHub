@@ -132,9 +132,9 @@ class Benchmark:
             if self.stage.policy != "P0":
                 await task
 
-    async def finish(self, consumers):
+    async def finish(self, consumers, *, drain_seconds=12):
         try:
-            async with asyncio.timeout(12):
+            async with asyncio.timeout(drain_seconds):
                 while await self.broker.llen(self.phase) or any(
                     not task.done() for task in self.active
                 ):
@@ -235,7 +235,7 @@ async def observe(client, path, deadline, stop, rows, *, probe=False):
         await asyncio.sleep(PROBE_INTERVAL_S if probe else CLIENT_PAUSE_S)
 
 
-async def execute_stage(bench, client, stage):
+async def execute_stage(bench, client, stage, *, offer=None):
     bench.stage = stage
     bench.phase = "e5:" + uuid4().hex
     bench.active = set()
@@ -247,17 +247,20 @@ async def execute_stage(bench, client, stage):
     deadline = begin + stage.seconds
     memory = asyncio.create_task(monitor(resources, stop))
     try:
+        load = (
+            [offer(client, begin, deadline, stop, runs)] if offer is not None else
+            [observe(client, "/api/v1/runs", deadline, stop, runs)
+             for _ in range(stage.clients)]
+        )
         await asyncio.gather(
-            observe(client, "/api/v1/workspace", deadline, stop, probes, probe=True),
-            *(observe(client, "/api/v1/runs", deadline, stop, runs)
-              for _ in range(stage.clients)),
+            observe(client, "/api/v1/workspace", deadline, stop, probes, probe=True), *load,
         )
         end = perf_counter()
         safety_stop = stop.is_set()
     finally:
         stop.set()
         await memory
-        await bench.finish(consumers)
+        await bench.finish(consumers, drain_seconds=65 if offer is not None else 12)
     audit = [dict(row) for row in await bench.pool.fetch(
         "SELECT * FROM e5_runs WHERE phase=$1 ORDER BY accepted,id", bench.phase,
     )]
