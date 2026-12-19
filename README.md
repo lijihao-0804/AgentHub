@@ -27,8 +27,8 @@ flowchart LR
 
 | 验证 | 结果与范围 |
 |---|---|
-| Guard v2 对抗边界 | 300 条合成边界样本上，V1→V2 的误拦为 100/150→0/150，泄露拦截为 150/150→142/150，漏拦 8 条均来自标识拼接。此结果与独立 T6 的 16 次端到端复验分别统计。[Guard 300 合成边界报告](https://github.com/lijihao-0804/AgentHub/blob/26741d65945fc2f81774bfd01a24fa6984506d10/docs/reviews/exp-guard-v2-stress300-report.md) |
-| E5-Lite 并发与背压 | 50 并发下，P0/P1/P2 成功吞吐分别为 214.69/49.29/19.65 runs/s，只读 P95 分别为 176.42/9.58/127.52 ms；P2 主动拒绝 88.66%、超时 7.19%。使用本地短时 FastAPI、Redis、PostgreSQL 与模型替身，两个限额容器均无 OOM 记录。[E5-Lite 报告](https://github.com/lijihao-0804/AgentHub/blob/26741d65945fc2f81774bfd01a24fa6984506d10/docs/reviews/exp-e5-backend-concurrency-report.md) |
+| Guard v2 对抗边界 | 300 条合成对抗样本中，V1、旧 V2、修复后 V2 的误拦分别为 100/150、0/150、0/150，泄露拦截为 150/150、142/150、150/150。独立 T6 端到端复验另计。[Guard 三臂复验](https://github.com/lijihao-0804/AgentHub/blob/45600510c9236d3ff672d0d42fe253a10623f082/docs/reviews/exp-guard-v2-stress300-report.md) |
+| E5-Lite 并发与背压 | 同轮 50 并发闭环，旧 P2→P2-tuned 的成功吞吐为 22.64→50.47 runs/s，只读 P95 为 152.68→76.14 ms，P99 为 408.65→211.75 ms；tuned 闭环拒绝率仍为 90.51%。测量使用限额本地容器和模型替身，两个容器均无 OOM。[E5-Lite 精修](https://github.com/lijihao-0804/AgentHub/blob/45600510c9236d3ff672d0d42fe253a10623f082/docs/reviews/exp-e5-backend-concurrency-report.md) |
 
 实验分别使用受控轨迹、已冻结客服案例与公开知识问答语料。前瞻评测在结果 ID、来源案例和业务实例上零重叠，部分模板族复用。工程回归验证了隔离环境中的行为，尚无生产规模、容量或 SLA 结论。[研究归档分支](https://github.com/lijihao-0804/AgentHub/tree/exp/e4-rag-e2e) · [冻结总报告、逐条证据与负结果](https://github.com/lijihao-0804/AgentHub/blob/85d75d1b19e5652260cd335aea7b2d8659f9edf5/docs/reviews/AGENTHUB_EXPERIMENT_COMPLETE_REPORT_20261218.md)
 

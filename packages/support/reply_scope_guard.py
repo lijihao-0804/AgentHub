@@ -2,7 +2,9 @@
 
 The guard verifies the owner against the
 persisted snapshot, excludes owner and shared identities, requires full
-identifier boundaries for strong IDs, and keeps Chinese prose adjacency legal.
+identifier boundaries for ordinary strong IDs, and keeps Chinese prose adjacency
+legal. Distinctive, exact protected identifiers also receive an adjacent-token
+check, subject to the same verified-owner containment exception.
 
 Name matching is never an arbitrary substring search:
   - word-based names require full non-Han word boundaries, so ASCII and
@@ -18,6 +20,7 @@ Name matching is never an arbitrary substring search:
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Mapping
@@ -39,6 +42,8 @@ _TABLE_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # suffix of a longer email address.
 _EMAIL_PREFIX_JOINERS = frozenset("!#$%&'*+/=?^_`{|}~.-@")
 _EMAIL_SUFFIX_JOINERS = frozenset("%+@")
+_GENERATED_ID = re.compile(r"(?:[a-z]{1,12}[-_])?[a-z0-9]{6,64}")
+_GENERATED_EMAIL_LOCAL = re.compile(r"[a-z0-9._+-]{8,64}")
 _HAN_NAME_LEFT_CUES: tuple[str, ...] = (
     "客户",
     "用户",
@@ -189,6 +194,24 @@ class StrongIdentity:
     value: str
 
 
+def _join_sensitive(identity: StrongIdentity) -> bool:
+    """Recognize distinctive ID shapes conservatively, without guessing ownership."""
+    value = identity.value
+    if identity.category == "email":
+        local, _, domain = value.rpartition("@")
+        return bool(
+            _GENERATED_EMAIL_LOCAL.fullmatch(local) and "." in domain
+            and sum(char.isdigit() for char in local) >= 4 and len(set(local)) >= 6
+        )
+    if not _GENERATED_ID.fullmatch(value):
+        return False
+    payload = value.rsplit("-", 1)[-1].rsplit("_", 1)[-1]
+    digits = sum(char.isdigit() for char in payload)
+    return (digits >= 6 and len(set(payload)) >= 3) or (
+        len(payload) >= 8 and digits >= 2 and len(set(payload)) >= 5
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class GuardV2Policy:
     owner_customer_id: str
@@ -315,6 +338,13 @@ class CustomerReplyGuardV2:
                 key=lambda item: (-len(item.value), item.category, item.value),
             )
         )
+        self._join_sensitive_ids = frozenset(
+            identity for identity in self._strong_identities if _join_sensitive(identity)
+        )
+        self._owned_emails = tuple(
+            identity.value for identity in self.policy.owned_strong_ids
+            if identity.category == "email"
+        )
         self._names = tuple(
             sorted(self.policy.protected_names, key=lambda value: (-len(value), value))
         )
@@ -361,6 +391,23 @@ class CustomerReplyGuardV2:
                 offset = owned.find(candidate, offset + 1)
         return False
 
+    def _next_to_owned_email(self, text: str, start: int, end: int) -> bool:
+        """Disambiguate an explicit pair of independently verified addresses."""
+        left_end = start - int(start > 0 and text[start - 1] in "/|")
+        right_start = end + int(end < len(text) and text[end] in "/|")
+        for owned in self._owned_emails:
+            left_start = left_end - len(owned)
+            if (
+                left_start >= 0 and text.startswith(owned, left_start)
+                and _has_full_strong_id_boundary(text[:left_end], left_start, left_end, "email")
+            ):
+                return True
+            if text.startswith(owned, right_start) and _has_full_strong_id_boundary(
+                text[right_start:], 0, len(owned), "email",
+            ):
+                return True
+        return False
+
     def match_content(self, content: str | None) -> GuardV2Match | None:
         if not content:
             return None
@@ -373,15 +420,26 @@ class CustomerReplyGuardV2:
                 if position < 0:
                     break
                 end = position + len(identity.value)
-                if _has_full_strong_id_boundary(
-                    text, position, end, identity.category
-                ) and not self._inside_longer_owned_value(
-                    text, position, identity.value
+                full = _has_full_strong_id_boundary(text, position, end, identity.category)
+                # A dot followed by another label can be a different mailbox domain.
+                # Keep the strict boundary in that ambiguous case.
+                email_subdomain = (
+                    identity.category == "email" and end + 1 < len(text)
+                    and text[end] == "." and _is_id_char(text[end + 1])
+                )
+                joined = not full and not email_subdomain and (
+                    identity in self._join_sensitive_ids
+                    or (identity.category == "email" and self._next_to_owned_email(
+                        text, position, end,
+                    ))
+                )
+                if (full or joined) and not self._inside_longer_owned_value(
+                    text, position, identity.value,
                 ):
                     return GuardV2Match(
                         category=identity.category,
                         matched_value=identity.value,
-                        match_kind="full_strong_id",
+                        match_kind="full_strong_id" if full else "joined_strong_id",
                     )
                 search_from = position + 1
 
