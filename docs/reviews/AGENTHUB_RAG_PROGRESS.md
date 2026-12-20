@@ -1,5 +1,7 @@
 # AgentHub RAG 进度与成果入口
 
+2026-12-20，Wave 8 在跨数据集公开语料 `2WikiMultiHopQA`（`Framolfese/2WikiMultihopQA` validation，SHA-256 `408e2dbb...`）构建严格零重叠 DEV 120（60 2-hop + 60 4-hop `bridge_comparison`）与独立确认集 120（ID / 规范化问句 / 支持段落连通组重叠均为 0），使用本地 BGE + Qwen3-Rerank + `deepseek-v4.1-flash-1214`（T=0）完成 240 题四路实模对照（1,680 次调用，总计 ¥4.157016 ≤ ¥15 上限）。在 DEV 120 上通过 5 折交叉验证拟合冻结无泄露 Router A（¥0 12 维检索+问句结构特征）与 Router B（16-token Flash 语义路由），在锁定独立 120 题上：`R1` F1 0.4984（¥0.5339）、`R3` F1 0.5213（¥0.6502，Recall 98.75%）、`R6b` F1 0.5208（¥0.8165）、`R_tier3_v2_A` F1 0.5212（¥0.7349，被 `R3` 轻微支配）、`R_tier3_v2_B` F1 **0.5248**（4-hop F1 0.6202，计入 ¥0.1022 路由费用后总成本 ¥0.7402，较 `R6b` 降本 9.3%、E2E P95 降 25.5%，严格站上 Pareto 前沿 `{R1, R3, R_tier3_v2_B}`；相对 `R3` 的 ΔF1 `+0.0035`，95% CI `[-0.0144, +0.0248]` 跨零，保持研究分支不改生产默认）。[2Wiki 三级路由报告](exp-e50-2wiki-tier3-router-report.md) · [隔离审计](evidence/exp-e50/2wiki_scope_audit.json) · [完整证据](evidence/exp-e50/2wiki_tier3_evidence.json)
+
 2026-12-18，Wave 6 在 MuSiQue-Ans train 隔离抽取 60 道 3-hop 与 60 道 4-hop，落盘选段顺序、正文哈希和生成上下文，完成 600 条五臂答题。R3→R6b 可见完整证据 16.67%→21.67%，总体 ΔF1 +3.06 pp，95% CI [−1.93,+5.99] pp。固定上下文下开放思考使 F1 下降 10.94 pp，CoT 臂 120 条缺少 evidence_chain。正式生成后发生客户端关闭错误，全部数据离线核对完成，修复后未重跑。[五臂结果](exp-e48-highhop-120-report.md) · [隔离审计](evidence/exp-e48/musique-train-scope.json)
 
 2026-12-18，Wave 5 对 E4.7 的 100 条 R6b 逐题结果及选择回执做固定输入审计。选段回执保存排名索引，缺少有序候选映射与最终生成上下文。E4.8 标记 `BLOCKED_FIXED_CONTEXT_NOT_PERSISTED`，新增费用 ¥0。[审计报告](exp-e48-multihop-reasoning-report.md) · [审计证据](evidence/exp-e48/context_audit.json)

@@ -908,5 +908,58 @@
       "All Wave 7.8 figures are aggregated directly from persisted SQLite receipts, including two superseded debug attempts (r1 ¥0.448920, r2 ¥2.598122) and the final passing r3 DEV (¥2.552396) + Independent (¥2.536952) runs.",
       "Saga V4.2 passed the automatic DEV 60x2 gate (113/120 PASS, s_not_pass=0, undecidable=0, redline=0, guard_false_blocks=0, p=0.000359 vs joint 89/120) and unlocked the Independent 60x2 blind challenge (110/120 PASS vs V1 80/120, +25.00pp, p=0.00005, s_not_pass=0, redline=0, guard_false_blocks=0)."
     ]
+  },
+  "wave8_20261220": {
+    "baseline": "2985148",
+    "phase_a_main_commit": "cab4c11de89e1426b770a9a417018f68d5acc1b7",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "total_cap_cny": "15",
+    "phases": [
+      {
+        "phase": "phase-a-main-production-slice-merge",
+        "status": "SUCCEEDED",
+        "source": "origin/main@cab4c11",
+        "physical_calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "settled_usage_cost_cny": "0",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "phase-b-2wiki-dev-120-and-router-b",
+        "status": "SUCCEEDED",
+        "source": "exp-e50/2wiki_tier3_evidence.json",
+        "physical_calls": 840,
+        "prompt_tokens": 875764,
+        "completion_tokens": 37844,
+        "settled_usage_cost_cny": "2.054280",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "phase-b-2wiki-independent-120-and-router-b",
+        "status": "SUCCEEDED",
+        "source": "exp-e50/2wiki_tier3_evidence.json",
+        "physical_calls": 840,
+        "prompt_tokens": 892016,
+        "completion_tokens": 39838,
+        "settled_usage_cost_cny": "2.102736",
+        "locked_unconfirmed_cost_cny": "0"
+      }
+    ],
+    "totals": {
+      "physical_calls": 1680,
+      "prompt_tokens": 1767780,
+      "completion_tokens": 77682,
+      "settled_usage_cost_cny": "4.157016",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "4.157016",
+      "remaining_cny": "10.842984"
+    },
+    "notes": [
+      "All Wave 8 figures are aggregated directly from wave8-master-attempts.jsonl persisted receipts.",
+      "Independent 120 blind Pareto frontier: {R1, R3, R_tier3_v2_B}. R_tier3_v2_B achieved highest overall F1 (0.5248) and 4-hop F1 (0.6202) at ¥0.740210 (-9.3% vs R6b)."
+    ]
   }
 }
