@@ -133,9 +133,18 @@
       "cost_cny": "6.644476",
       "calls": 2157,
       "basis": "reported usage at the published Beijing peak rates"
+    },
+    {
+      "item": "Wave 7A Saga V4 DEV60x2",
+      "cost_cny": "2.585584",
+      "calls": 568,
+      "model": "deepseek-v4.1-flash-1214",
+      "temperature": 0,
+      "enable_thinking": false,
+      "basis": "persisted budget SQLite and per-attempt usage; independent gate NOT_RUN"
     }
   ],
-  "total_cost_cny": "33.828942",
+  "total_cost_cny": "36.414526",
   "locked_unknown_cost_cny": "0.243426",
   "locked_unknown_calls": 9,
   "caps": {
@@ -706,5 +715,8 @@
       "occupied_cny": "5.257132"
     },
     "remaining_cny": "19.742868"
-  }
+  },
+  "wave7_total_cap_cny": "40.000000",
+  "wave7_settled_cost_cny": "2.585584",
+  "wave7_remaining_cny": "37.414416"
 }

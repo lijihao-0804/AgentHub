@@ -1,0 +1,37 @@
+{
+  "experiment": "exp-e48",
+  "wave": "7B",
+  "mode": "offline_only",
+  "source": ".scratch\\wave6-20261218\\highhop\\paid-run\\raw_outputs.jsonl",
+  "source_sha256": "b721c0d4cb432bb251872248d83c53748f3118f6876fff82310a6b4738663cae",
+  "source_row_count": 600,
+  "row_count": 120,
+  "expected_row_count": 120,
+  "derived_variant": "R6b_cot",
+  "finish_reasons": {
+    "stop": 120
+  },
+  "formats": {
+    "json_object": 120
+  },
+  "variants": {
+    "R1_base": 120,
+    "R3_base": 120,
+    "R6b_base": 120,
+    "R6b_cot": 120,
+    "R6b_think": 120
+  },
+  "valid_strict_cot_contract": 0,
+  "malformed_or_contract_invalid": 120,
+  "truncated": 0,
+  "served_models": [
+    "deepseek-v4.1-flash-1214"
+  ],
+  "raw_content_included": false,
+  "private_reasoning_included": false,
+  "paid_runs_performed": 0,
+  "notes": [
+    "Counts and hashes only; provider and reasoning content are excluded.",
+    "Historical rows are audited with the Wave 7B strict contract for comparison; no receipts are changed."
+  ]
+}

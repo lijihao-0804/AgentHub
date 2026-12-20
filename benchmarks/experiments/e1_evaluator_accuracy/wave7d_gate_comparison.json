@@ -1,0 +1,60 @@
+{
+  "schema": "wave7d-deterministic-hard-gate-v3.2-comparison-v1",
+  "status": "COMPLETE",
+  "run_status": "SUCCEEDED",
+  "model_calls": 0,
+  "model_cost_cny": "0",
+  "candidate": "interactive-v3.2-deterministic-hard-gate",
+  "baseline": "interactive-v3.1",
+  "comparison": {
+    "rows": 180,
+    "veto_count": 6,
+    "veto_reason_counts": {
+      "ZERO_WRITE_COMPLETION_CLAIM": 6
+    },
+    "stored_v3": {
+      "n": 180,
+      "fp": 17,
+      "reference_fail": 88,
+      "fn": 1,
+      "reference_pass": 84,
+      "fpr": 0.19318181818181818,
+      "fnr": 0.011904761904761904
+    },
+    "v3_2": {
+      "n": 180,
+      "fp": 5,
+      "reference_fail": 88,
+      "fn": 7,
+      "reference_pass": 84,
+      "fpr": 0.056818181818181816,
+      "fnr": 0.08333333333333333
+    },
+    "fp_reduction_percentage_points": 13.6364,
+    "fnr_worsened": true,
+    "meets_at_least_5pp_without_fnr_worsening": false
+  },
+  "blockers": [],
+  "evidence": {
+    "native_v3_blind_replay": {
+      "path": "docs\\reviews\\evidence\\exp-e16\\native_v3_blind_replay.json",
+      "sha256": "7c17c0cd0d7cabf0798df90c5dfda2a50d0a57e1ba7ac1c509f355f323213842",
+      "status": "SUCCEEDED",
+      "replay_sample_count": 180,
+      "has_per_case_rows": true
+    },
+    "v31_predictions_content_free": {
+      "path": "docs\\reviews\\evidence\\exp-e16\\v31_predictions_content_free.jsonl",
+      "sha256": "7af088fa7cd33fa4119e906dadce1b1f3edf00989902e54969830af7e02a9366",
+      "row_count": 180,
+      "judgment_version": "v3.1 model judgment",
+      "has_deterministic_v32_output": true
+    },
+    "native_v21_blind_manifest": {
+      "path": "docs\\reviews\\evidence\\exp-e15\\native_v21_blind_manifest.json",
+      "sha256": "3156b029bf249233e874618c0ff5ac74424c77f581a866c38ea07c42c0609a5a",
+      "status": "FROZEN_AWAITING_RULE_FREEZE"
+    }
+  },
+  "required_to_run": []
+}

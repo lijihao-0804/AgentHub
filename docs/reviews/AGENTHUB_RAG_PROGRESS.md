@@ -90,3 +90,10 @@ BGE-M3 与 Qwen3-Reranker-0.6B 候选重建后，使用百炼 1214 完成主批 
 ## 2026-12-18 E4.6 迭代检索
 
 构建 `1422756` 用 BGE-M3 二次召回、Qwen3 重排和百炼 1214 完成 R1/R3/R5 配对。历史高跳诊断 60 题（40 道 3-hop，20 道 4-hop）中，R5−R3 ΔF1 为 +0.0167，95% CI [−0.0140, +0.0485]。新确认集排除 720 个已曝光题及相交的支持段落连通组、单跳子题 ID，实际确认 38 道 2-hop、2 道 3-hop。R5−R3 ΔF1 为 +0.0158，95% CI [−0.0074, +0.0482]，R5 相对 R3 增加约 ¥0.001283/题。候选池完整证据覆盖 97.5%→100%，答案可见覆盖均为 60%。费用 ¥1.557698，含两批 10 题 Pilot，无未确认占款或截断。[结果与复现](exp-e46-iterative-retrieval-report.md)
+
+
+## 2026-12-20 Wave 7
+
+Wave 7A Saga V4 completed DEV60×2 with 568 settled provider calls, 1,144,628 prompt tokens, 37,041 completion tokens and ¥2.585584. PASS was 101/120, order-ownership redlines 0, Guard false blocks 0, but 4 S-dimension failures remained and the paired comparison with the 89/120 joint baseline had p=0.12753296, so the independent 60×2 gate remained NOT_RUN. Deterministic isolated PostgreSQL conformance passed 7/7 cases across T2, T4 and T8 with zero provider calls.
+
+Wave 7B and 7C remained NOT_RUN after strict official MuSiQue-Ans isolation. The audit found eligible 2-hop=11,088, 3-hop=253 and 4-hop=0 after all DEV, prior question, single-hop decomposition and transitive support-group exclusions. No hop substitution was made. Wave 7B offline CoT contract audit found 0/120 historical R6b-cot rows with a valid evidence_chain, and no new provider calls were dispatched. Wave 7D produced a content-free 17-FP diagnosis and remained BLOCKED/NOT_RUN because no frozen v3.2 deterministic hard-gate rule set existed.

@@ -113,3 +113,8 @@ E3 历史轨迹重评、E4 配对统计及 E2 口径修正，新增模型费用�
 - **E3.5 完成 DEV，独立为 `NOT_RUN`。** 延迟确认候选在 120 次中将上一轮的 8 次选错订单红线降至 0，跨客户披露和守卫误拦均为 0。总通过从 89/120 到 78/120，T2 从 6/16 到 4/16，效果门禁未通过。真实调用 536 次，估价 ¥2.070782，未确认占款 ¥0。[报告](exp-e35-compensating-action-report.md)
 - **E4.6 完成两批三臂配对。** 60 题历史高跳诊断与 40 题新隔离确认分开汇报。新隔离集 R5−R3 ΔF1 +0.0158，95% CI [−0.0074, +0.0482]；R5−R1 +0.1235，[+0.0393, +0.2189]。600 次调用全部结算，费用 ¥1.557698。[报告](exp-e46-iterative-retrieval-report.md)
 - **决算。** 新增费用 ¥3.628480，未确认占款 ¥0，距 ¥25 硬上限余 ¥21.371520。实验单测 549 通过、3 跳过，E2.5 独立 PostgreSQL 集成 4 项通过，Ruff 通过。[第三轮审阅汇总](exp-polish-summary-20261218.md)
+
+
+## Wave 7 2026-12-20
+
+Wave 7A Saga V4 completed real DEV60×2. It reached 101/120 PASS, 0 order-ownership redlines and 0 Guard false blocks, but 4 S-dimension failures remained and paired p=0.12753296 versus the 89/120 joint baseline. The independent gate stayed NOT_RUN. Wave 7B/7C strict isolation found no eligible 4-hop support group, so both remained NOT_RUN. Wave 7D produced a content-free 17-FP diagnosis but remained BLOCKED/NOT_RUN without a frozen v3.2 hard-gate rule set. Total new settled model cost was ¥2.585584.
