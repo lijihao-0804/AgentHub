@@ -36,6 +36,7 @@ from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.core.errors.handlers import install_error_handlers
+from packages.core.http.admission import InProcessAdmissionController
 from packages.core.http.request_id import RequestIdMiddleware
 from packages.core.logging.json_logging import configure_logging
 from packages.knowledge.composition import (
@@ -55,7 +56,9 @@ async def lifespan(app: FastAPI):
     app.state.redis = None
 
     if not settings.testing:
-        app.state.db_engine, app.state.db_session_factory = create_database(settings.database_url)
+        app.state.db_engine, app.state.db_session_factory = create_database(
+            settings.database_url, settings=settings
+        )
         app.state.redis = redis_asyncio.from_url(settings.redis_url, decode_responses=True)
 
     warm_task: asyncio.Task[None] | None = None
@@ -93,6 +96,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db_engine = None
     app.state.db_session_factory = None
     app.state.redis = None
+    app.state.run_admission_controller = (
+        InProcessAdmissionController(
+            max_inflight=app_settings.run_admission_max_inflight,
+            max_queue_depth=app_settings.run_admission_max_queue_depth,
+            queue_timeout_ms=app_settings.run_admission_queue_timeout_ms,
+            retry_after_seconds=app_settings.run_admission_retry_after_seconds,
+        )
+        if app_settings.run_admission_enabled
+        else None
+    )
     app.add_middleware(
         RequestIdMiddleware,
         request_id_header=app_settings.request_id_header,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
+from packages.agent_runtime.event_wakeup import RedisRunEventWakeup
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
 from packages.artifacts.recorder import ToolResultArtifactRecorder
@@ -85,4 +86,5 @@ def build_agent_run_service(
         memory_writer=memory_writer,
         artifact_recorder=ToolResultArtifactRecorder(session_factory),
         stream_grace_seconds=settings.run_stream_grace_seconds,
+        event_wakeup=None if settings.testing else RedisRunEventWakeup(settings.redis_url),
     )

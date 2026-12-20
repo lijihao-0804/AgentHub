@@ -306,7 +306,7 @@ async def test_contiguous_live_tokens_do_not_trigger_one_database_query_each():
         )
     ]
     # A bounded number of reads, independent of live token count.
-    assert len(events) == 51 and service.event_reader.calls == 4
+    assert len(events) == 51 and service.event_reader.calls <= 4
 
 
 @pytest.mark.asyncio

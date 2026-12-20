@@ -26,7 +26,6 @@ approved.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
@@ -38,6 +37,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from apps.worker.celery_app import celery_app
+from apps.worker.runtime import run_in_worker_runtime
 from packages.agent_runtime.context_budget import (
     ContextBudgetConfig,
     ContextBudgetPolicy,
@@ -292,13 +292,16 @@ def extract_run_memories(_task, workspace_id: str, run_id: str, request_id: str)
         parsed_run_id = UUID(run_id)
     except ValueError:
         return
-    asyncio.run(
-        _extract_run_memories(
-            get_settings(),
+    settings = get_settings()
+    run_in_worker_runtime(
+        lambda factory: _extract_run_memories(
+            settings,
             workspace_id=parsed_workspace_id,
             run_id=parsed_run_id,
             request_id=request_id,
-        )
+            session_factory=factory,
+        ),
+        settings=settings,
     )
 
 
@@ -308,8 +311,13 @@ async def _extract_run_memories(
     workspace_id: UUID,
     run_id: UUID,
     request_id: str,
+    session_factory=None,
 ) -> None:
-    engine, factory = create_database(settings.database_url)
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(settings.database_url)
+    else:
+        factory = session_factory
     try:
         async with factory() as owner:
             async with owner.begin():
@@ -323,7 +331,8 @@ async def _extract_run_memories(
                     request_id=request_id,
                 )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 async def _extract_owned_memories(
@@ -697,19 +706,28 @@ async def _reconcile_memory_jobs(factory, *, enqueue, now=None, limit=50, worksp
     return counts
 
 
-async def _reconcile_memories(settings):
-    engine, factory = create_database(settings.database_url)
+async def _reconcile_memories(settings, *, session_factory=None):
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(settings.database_url)
+    else:
+        factory = session_factory
     try:
         return await _reconcile_memory_jobs(
             factory, enqueue=CeleryMemoryWriteQueue(celery_app).enqueue
         )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 @celery_app.task(name="agenthub.reconcile_memories", ignore_result=True)
 def reconcile_memories():
-    return asyncio.run(_reconcile_memories(get_settings()))
+    settings = get_settings()
+    return run_in_worker_runtime(
+        lambda factory: _reconcile_memories(settings, session_factory=factory),
+        settings=settings,
+    )
 
 
 __all__ = ["extract_run_memories", "reconcile_memories"]

@@ -23,9 +23,29 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.agent_runtime.sse import sse_frames
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.core.http.admission import AdmissionLease, InProcessAdmissionController
 from packages.observability.runs import safe_step_metadata
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["agent-runs"])
+
+
+async def _admit_agent_run_request(request: Request) -> AsyncIterator[AdmissionLease | None]:
+    """O(1) zero-IO admission guard evaluated BEFORE DB/auth dependencies."""
+    controller: InProcessAdmissionController | None = getattr(
+        request.app.state, "run_admission_controller", None
+    )
+    if controller is None:
+        yield None
+        return
+    lease = await controller.acquire()
+    try:
+        yield lease
+    finally:
+        if not lease.detached:
+            lease.release()
+
+
+admission_dependency = Depends(_admit_agent_run_request)
 context_dependency = Depends(get_agent_run_workspace_context)
 agent_run_queue_dependency = Depends(get_agent_run_queue)
 
@@ -52,10 +72,26 @@ def _run_response(context: WorkspaceExecutionContext, run: object) -> AgentRunRe
     return response.model_copy(update={"input_text": None, "final_output": None})
 
 
-def _sse_frames(stream: AsyncIterator[AgentEvent], request: Request) -> AsyncIterator[str]:
-    return sse_frames(
+def _sse_frames(
+    stream: AsyncIterator[AgentEvent],
+    request: Request,
+    *,
+    admission_lease: AdmissionLease | None = None,
+) -> AsyncIterator[str]:
+    frames = sse_frames(
         stream, heartbeat_seconds=request.app.state.settings.sse_heartbeat_seconds
     )
+    if admission_lease is None:
+        return frames
+
+    async def _managed_frames() -> AsyncIterator[str]:
+        try:
+            async for frame in frames:
+                yield frame
+        finally:
+            admission_lease.release()
+
+    return _managed_frames()
 
 
 def _approval_service(request: Request):
@@ -77,9 +113,10 @@ async def create_agent_run(
     agent_version_id: UUID,
     payload: AgentRunCreateRequest,
     request: Request,
+    _admission_lease: AdmissionLease | None = admission_dependency,
     context: WorkspaceExecutionContext = context_dependency,
 ) -> AgentRunResponse:
-    del workspace_id
+    del workspace_id, _admission_lease
     service = _service(request)
     run = await service.run(
         context,
@@ -98,6 +135,7 @@ async def stream_agent_run(
     agent_version_id: UUID,
     payload: AgentRunCreateRequest,
     request: Request,
+    admission_lease: AdmissionLease | None = admission_dependency,
     context: WorkspaceExecutionContext = context_dependency,
     queue: AgentRunQueue = agent_run_queue_dependency,
 ) -> StreamingResponse:
@@ -125,8 +163,10 @@ async def stream_agent_run(
             prepared_run=prepared_run,
             graceful_disconnect=True,
         )
+    if admission_lease is not None:
+        admission_lease.detach()
     return StreamingResponse(
-        _sse_frames(stream, request),
+        _sse_frames(stream, request, admission_lease=admission_lease),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

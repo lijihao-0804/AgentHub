@@ -40,6 +40,7 @@ from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.core.errors.exceptions import AgentHubError
 
 if TYPE_CHECKING:
+    from packages.agent_runtime.event_wakeup import RunEventWakeupBus
     from packages.approvals.models import Approval
 
 logger = logging.getLogger(__name__)
@@ -175,10 +176,12 @@ class RunEventRecorder:
         *,
         workspace_id: UUID,
         run_id: UUID,
+        event_wakeup: RunEventWakeupBus | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._workspace_id = workspace_id
         self._run_id = run_id
+        self._event_wakeup = event_wakeup
         self._queue: asyncio.Queue[AgentEvent | None] = asyncio.Queue(maxsize=_QUEUE_MAXSIZE)
         self._writer: asyncio.Task[None] | None = None
         self._failed = False
@@ -324,6 +327,12 @@ class RunEventRecorder:
                     if any(existing.get(event.sequence) != event.event_id for event in batch):
                         raise EventSequenceConflict("Conflicting durable run event sequence")
                 await session.commit()
+            if self._event_wakeup is not None:
+                with suppress(Exception):
+                    await self._event_wakeup.notify(
+                        self._run_id,
+                        sequence=batch[-1].sequence,
+                    )
         except Exception as error:
             self._failed = True
             # Persisting the stream is a durability feature, not a correctness
