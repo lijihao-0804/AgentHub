@@ -23,7 +23,7 @@ from benchmarks.experiments.e4_rag_e2e import wave7_scope
 from benchmarks.experiments.e4_rag_e2e.highhop import paid_runner as highhop
 from benchmarks.experiments.e4_rag_e2e.highhop.frozen_context import sha256
 from benchmarks.experiments.e4_rag_e2e.highhop.wave7b_cot import (
-    corrected_cot_prompt,
+    apply_cot_prompt_to_messages,
     parse_cot_response,
 )
 from packages.model_gateway.adapters.litellm.adapter import (
@@ -130,6 +130,8 @@ def _answer(receipt: dict[str, Any], arm: str) -> tuple[str, dict[str, Any]]:
             "valid_output_schema": parsed["valid"],
             "truncated": parsed["truncated"],
             "finish_reason": parsed["finish_reason"],
+            "failure_reason": parsed.get("failure_reason"),
+            "stripped_fence": parsed.get("stripped_fence", False),
         }
     return highhop._strict_answer(receipt)[0:2]
 
@@ -177,7 +179,7 @@ async def run(
                 "enable_thinking": arm == "R6b_think",
             }
             if arm == "R6b_cot":
-                messages[0]["content"] = corrected_cot_prompt(messages[0]["content"])
+                messages = apply_cot_prompt_to_messages(messages)
             receipt = await meter.call(client, f"wave7.6/7b-bis/{qid}/{arm}", messages, cfg)
             answer, flags = _answer(receipt, arm)
             gold = [

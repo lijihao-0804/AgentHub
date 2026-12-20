@@ -158,9 +158,19 @@ async def publish_candidate(db, setup):
     )
 
 
+def phases_for_prefix(prefix: str) -> tuple[str, str, str, str]:
+    return (
+        f"{prefix}-dev-pilot",
+        f"{prefix}-dev-rest",
+        f"{prefix}-independent-pilot",
+        f"{prefix}-independent-rest",
+    )
+
+
 async def run_phase(plan, phase_index, case_ids, cases, budget_file):
-    name = PHASES[phase_index]
+    name = plan.phases[phase_index]
     band = "dev" if phase_index < 2 else "independent"
+    prefix = name.rsplit(f"-{band}-", 1)[0]
     attempt_log = plan.output / f"{name}-attempts.jsonl"
 
     def record_attempt(event):
@@ -180,7 +190,7 @@ async def run_phase(plan, phase_index, case_ids, cases, budget_file):
         guard_version=GUARD_V2_VERSION,
         adapter_factory=adapter,
         budget_path=budget_file,
-        budget_experiment_id=f"wave7-saga-v4-{band}",
+        budget_experiment_id=f"{prefix}-{band}",
         structured_support=True,
         saga_cancel=True,
         saga_v3=True,
@@ -330,9 +340,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("preflight", "triage", "diagnosis", "run"))
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--phase-prefix", default="wave7-saga-v4")
     args = parser.parse_args()
     configure_windows_asyncio_policy()
-    plan = prior.AttemptPlan(output=args.output, phases=PHASES)
+    plan = prior.AttemptPlan(output=args.output, phases=phases_for_prefix(args.phase_prefix))
     if args.mode == "preflight":
         inner = source._preflight(plan)
     elif args.mode == "diagnosis":

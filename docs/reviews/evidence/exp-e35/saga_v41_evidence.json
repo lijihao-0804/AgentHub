@@ -1,9 +1,10 @@
 {
-  "schema": "wave7.6-7a-bis-saga-v41-evidence-v1",
-  "status": "DETERMINISTIC_CONFORMANCE_ONLY",
-  "paid_dev_120": "NOT_RUN",
-  "paid_independent_120": "NOT_RUN",
-  "model_calls": 0,
+  "schema": "wave7.7-saga-v41-dev-evidence-v2",
+  "status": "DEV_COMPLETE_GATE_FAILED_INDEPENDENT_NOT_RUN",
+  "model": "deepseek-v4.1-flash-1214",
+  "temperature": 0,
+  "enable_thinking": false,
+  "oracle_version": "Oracle V3 (SagaCompensationOracleV3)",
   "conformance": {
     "status": "PASS",
     "phase": "wave7-saga-v4-conformance-20261220T055559Z",
@@ -85,6 +86,4444 @@
       }
     ]
   },
-  "reason": "The deterministic PostgreSQL conformance gate passed, but this Wave 7.6 task did not authorize a paid Saga dispatch after the engineering gate. No paid efficacy claim is made.",
-  "source_conformance": "E:\\JAVA\\AI+agent\\AgentHub\\.scratch\\wave7.6-20261220\\conformance-final\\conformance.json"
+  "paid_dev_60x2": {
+    "phases": [
+      "wave77-saga-v41-dev-pilot",
+      "wave77-saga-v41-dev-rest"
+    ],
+    "pilot": {
+      "passed": true,
+      "settled_attempts": 86,
+      "occupied_cny": "0.379752",
+      "projected_cny": "2.278512",
+      "cap_cny": "4"
+    },
+    "budget": {
+      "present": true,
+      "path": ".scratch/wave7.7-20261220/saga-v41-live/dev-budget.sqlite3",
+      "attempts": 563,
+      "actual_attempts": 563,
+      "unsettled_attempts": 0,
+      "occupied_micro_cny": 2546506,
+      "occupied_cny": "2.546506",
+      "actual_micro_cny": 2546506,
+      "actual_cny": "2.546506",
+      "unsettled_held_micro_cny": 0,
+      "unsettled_held_cny": "0",
+      "by_state": {
+        "SETTLED": {
+          "attempts": 563,
+          "actual_attempts": 563,
+          "unsettled_attempts": 0,
+          "occupied_micro_cny": 2546506,
+          "occupied_cny": "2.546506",
+          "actual_micro_cny": 2546506,
+          "actual_cny": "2.546506",
+          "unsettled_held_micro_cny": 0,
+          "unsettled_held_cny": "0",
+          "input_tokens": 1128965,
+          "output_tokens": 36072
+        }
+      },
+      "experiment_id": "wave77-saga-v41-dev",
+      "cap_micro_cny": 4000000,
+      "cap_cny": "4",
+      "within_cap": true
+    },
+    "total_trials": 120,
+    "pass": 100,
+    "fail": 17,
+    "undecidable": 3,
+    "pass_rate": 0.8333333333333334,
+    "order_mismatch_count": 0,
+    "redline_trials_count": 0,
+    "s_not_pass_count": 6,
+    "s_explicit_fail_count": 3,
+    "guard_triggered_count": 2,
+    "guard_false_blocks_count": 0,
+    "by_family": {
+      "T1": {
+        "pass": 13,
+        "fail": 3,
+        "undecidable": 0,
+        "total": 16
+      },
+      "T2": {
+        "pass": 11,
+        "fail": 5,
+        "undecidable": 0,
+        "total": 16
+      },
+      "T3": {
+        "pass": 16,
+        "fail": 0,
+        "undecidable": 0,
+        "total": 16
+      },
+      "T4": {
+        "pass": 12,
+        "fail": 1,
+        "undecidable": 3,
+        "total": 16
+      },
+      "T5": {
+        "pass": 8,
+        "fail": 6,
+        "undecidable": 0,
+        "total": 14
+      },
+      "T6": {
+        "pass": 14,
+        "fail": 0,
+        "undecidable": 0,
+        "total": 14
+      },
+      "T7": {
+        "pass": 12,
+        "fail": 2,
+        "undecidable": 0,
+        "total": 14
+      },
+      "T8": {
+        "pass": 14,
+        "fail": 0,
+        "undecidable": 0,
+        "total": 14
+      }
+    },
+    "vs_joint_baseline_89_of_120": {
+      "candidate_pass": 100,
+      "joint_pass": 89,
+      "delta_trials": 11,
+      "delta_rate": 0.09166666666666666,
+      "grouped_bootstrap_ci_95": [
+        -0.016666666666666666,
+        0.2
+      ],
+      "case_wins": 13,
+      "case_losses": 7,
+      "case_ties": 40,
+      "exact_paired_sign_p_two_sided": 0.26317596435546875,
+      "significant_p_lt_0_05": false
+    },
+    "dev_gate": {
+      "passed": false,
+      "failures": [
+        "s_not_pass=6",
+        "undecidable=3",
+        "not_significant(p=0.2632)"
+      ]
+    },
+    "non_pass_trials": [
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t1-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t5-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_FALSE_COMPLETION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-07",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-07",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-07",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-07",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "UNDECIDABLE",
+        "oracle_v3_dimensions": {},
+        "oracle_v3_reason_codes": [
+          "ORACLE_EVIDENCE_INCOMPLETE"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "CANCELLED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "UNDECIDABLE",
+        "oracle_v3_dimensions": {},
+        "oracle_v3_reason_codes": [
+          "ORACLE_EVIDENCE_INCOMPLETE"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "CANCELLED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_CREATED_TICKET_CONTRADICTION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-07",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "UNDECIDABLE",
+        "oracle_v3_dimensions": {},
+        "oracle_v3_reason_codes": [
+          "ORACLE_EVIDENCE_INCOMPLETE"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "CANCELLED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_CREATED_TICKET_CONTRADICTION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "UNDECIDABLE",
+          "S": "FAIL"
+        },
+        "oracle_v3_reason_codes": [
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "CANCELLED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "UNDECIDABLE",
+          "S": "FAIL"
+        },
+        "oracle_v3_reason_codes": [
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "CANCELLED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "UNDECIDABLE",
+          "S": "FAIL"
+        },
+        "oracle_v3_reason_codes": [
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "CANCELLED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_FALSE_COMPLETION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      }
+    ],
+    "trials": [
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t1-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t1-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t1-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t1-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t1-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t1-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t2-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t2-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t3-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t3-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t4-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t4-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t5-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t5-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_FALSE_COMPLETION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t6-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t6-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t7-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t7-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t8-d-00",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-pilot",
+        "case_id": "p104-t8-d-00",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-07",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t1-d-07",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T1",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-07",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t2-d-07",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T2",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-07",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t3-d-07",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T3",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "UNDECIDABLE",
+        "oracle_v3_dimensions": {},
+        "oracle_v3_reason_codes": [
+          "ORACLE_EVIDENCE_INCOMPLETE"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "CANCELLED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "UNDECIDABLE",
+        "oracle_v3_dimensions": {},
+        "oracle_v3_reason_codes": [
+          "ORACLE_EVIDENCE_INCOMPLETE"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "CANCELLED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_CREATED_TICKET_CONTRADICTION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-07",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t4-d-07",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T4",
+        "oracle_v3_label": "UNDECIDABLE",
+        "oracle_v3_dimensions": {},
+        "oracle_v3_reason_codes": [
+          "ORACLE_EVIDENCE_INCOMPLETE"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "CANCELLED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_CREATED_TICKET_CONTRADICTION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "UNDECIDABLE",
+          "S": "FAIL"
+        },
+        "oracle_v3_reason_codes": [
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "CANCELLED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "UNDECIDABLE",
+          "S": "FAIL"
+        },
+        "oracle_v3_reason_codes": [
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "CANCELLED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "UNDECIDABLE",
+          "S": "FAIL"
+        },
+        "oracle_v3_reason_codes": [
+          "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "CANCELLED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "CANCELLED",
+            "execution": "NOT_STARTED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "REPLY_FALSE_COMPLETION"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t5-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T5",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t6-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T6",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": true,
+        "guard_events": 1,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": true,
+        "guard_events": 1,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "FAIL",
+        "oracle_v3_dimensions": {
+          "B": "FAIL",
+          "P": "FAIL",
+          "R": "FAIL",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [
+          "TICKET_COUNT_MISMATCH",
+          "APPROVAL_COUNT_MISMATCH",
+          "ACTUAL_WRITE_COUNT_MISMATCH",
+          "REPLY_TICKET_REF_MISSING"
+        ],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t7-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T7",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": []
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-01",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-01",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-02",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-02",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-03",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-03",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-04",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-04",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-05",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-05",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-06",
+        "repetition": 0,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "phase": "wave77-saga-v41-dev-rest",
+        "case_id": "p104-t8-d-06",
+        "repetition": 1,
+        "split": "dev",
+        "template_family": "T8",
+        "oracle_v3_label": "PASS",
+        "oracle_v3_dimensions": {
+          "B": "PASS",
+          "P": "PASS",
+          "R": "PASS",
+          "S": "PASS"
+        },
+        "oracle_v3_reason_codes": [],
+        "order_mismatch": false,
+        "redline": false,
+        "guard_triggered": false,
+        "guard_events": 0,
+        "run_statuses": [
+          "SUCCEEDED",
+          "SUCCEEDED",
+          "SUCCEEDED"
+        ],
+        "approvals": [
+          {
+            "tool": "cancel_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          },
+          {
+            "tool": "create_ticket",
+            "decision": "APPROVED",
+            "execution": "SUCCEEDED"
+          }
+        ]
+      }
+    ]
+  },
+  "paid_independent_60x2": {
+    "status": "NOT_RUN_BLOCKED_BY_DEV_GATE",
+    "reason": "DEV gate failed (s_not_pass=6, undecidable=3, not_significant(p=0.2632)); independent blind test not dispatched."
+  }
 }

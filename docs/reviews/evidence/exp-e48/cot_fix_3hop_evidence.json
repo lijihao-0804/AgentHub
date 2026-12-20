@@ -151,5 +151,44 @@
     "replicates": 10000,
     "seed": 20261220
   },
-  "detail_path": "E:\\JAVA\\AI+agent\\AgentHub\\.scratch\\wave7.6-20261220\\7b-bis-paid\\detail.json"
+  "detail_path": "E:\\JAVA\\AI+agent\\AgentHub\\.scratch\\wave7.6-20261220\\7b-bis-paid\\detail.json",
+  "wave77_cot_bugfix_audit": {
+    "root_cause": "Prompt contradiction bug in wave7_6_7b_bis_paid_runner.py:180: corrected_cot_prompt() appended the 4-key evidence_chain schema to messages[0] (runtime policy) while leaving messages[1] (QA output format system prompt) untouched mandating the 3-key schema (answer, unanswerable, cited_chunk_ids) with no other keys. Secondary hardening: parse_cot_response now strips markdown JSON fences and emits structured failure_reason diagnostics.",
+    "wave76_pre_fix_evidence": {
+      "R6b_base_valid": "52/52 (100.00%)",
+      "R6b_base_avg_output_tokens": 47.6,
+      "R6b_cot_valid": "4/52 (7.69%)",
+      "R6b_cot_invalid_count": 48,
+      "R6b_cot_valid_avg_output_tokens": 136.0,
+      "R6b_cot_invalid_avg_output_tokens": 49.2,
+      "R6b_cot_truncated": 0
+    },
+    "wave77_post_fix_rerun": {
+      "source_dir": ".scratch/wave7.7-20261220/7b-cot-rerun",
+      "frozen_context_sha256_match": "52/52 exact match with R6b_base",
+      "cases": 52,
+      "valid_count": 52,
+      "valid_rate": 1.0,
+      "stripped_fence_count": 0,
+      "failure_reasons": {},
+      "em": 0.25,
+      "f1": 0.37194420766643427,
+      "avg_input_tokens": 1028.3461538461538,
+      "avg_output_tokens": 130.78846153846155,
+      "p95_latency_ms": 1292.4689999999996,
+      "spend_cny": "0.161356",
+      "vs_R6b_base": {
+        "em_delta": -0.17307692307692307,
+        "em_grouped_bootstrap_ci_95": [
+          -0.3076923076923077,
+          -0.057692307692307696
+        ],
+        "f1_delta": -0.15824093838409642,
+        "f1_grouped_bootstrap_ci_95": [
+          -0.2738185055266503,
+          -0.040973776098210485
+        ]
+      }
+    }
+  }
 }

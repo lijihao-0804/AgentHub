@@ -784,5 +784,67 @@
       "All figures are aggregated from durable attempt ledgers. 7C answer cost includes the persisted pilot and resumed/formal physical attempts, while context capture is accounted separately.",
       "7A paid DEV and independent gates remain NOT_RUN. No model calls were made for 7A."
     ]
+  },
+  "wave7_7_20261220": {
+    "baseline": "fc29b02",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "total_cap_cny": "15",
+    "phases": [
+      {
+        "phase": "bug1-e25-f3-verification",
+        "status": "PASS",
+        "source": "tests/integration/test_e25_agenthub_runtime.py",
+        "physical_calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "settled_usage_cost_cny": "0",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "bug2-7c-bis-real-tier3-and-evidence-coverage",
+        "status": "SUCCEEDED",
+        "source": "exp-e49/tier3_router_23hop_evidence.json",
+        "physical_calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "settled_usage_cost_cny": "0",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "bug3-7b-bis-r6b-cot-fix-52-rerun",
+        "status": "SUCCEEDED",
+        "source": "exp-e48/cot_fix_3hop_evidence.json",
+        "physical_calls": 52,
+        "prompt_tokens": 53474,
+        "completion_tokens": 6801,
+        "settled_usage_cost_cny": "0.161356",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "bug4-saga-v41-dev-60x2",
+        "status": "DEV_COMPLETE_GATE_FAILED_INDEPENDENT_NOT_RUN",
+        "source": "exp-e35/saga_v41_evidence.json",
+        "physical_calls": 563,
+        "prompt_tokens": 1128965,
+        "completion_tokens": 36072,
+        "settled_usage_cost_cny": "2.546506",
+        "locked_unconfirmed_cost_cny": "0"
+      }
+    ],
+    "totals": {
+      "physical_calls": 615,
+      "prompt_tokens": 1182439,
+      "completion_tokens": 42873,
+      "settled_usage_cost_cny": "2.707862",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "2.707862",
+      "remaining_cny": "12.292138"
+    },
+    "notes": [
+      "All Wave 7.7 figures are aggregated directly from persisted JSONL/SQLite receipts.",
+      "Saga V4.1 DEV 60x2 scored 100/120 PASS (vs 89/120 joint baseline, p=0.2632) and failed the strict automatic DEV gate (s_not_pass=6, undecidable=3, p>=0.05); independent 60x2 blind challenge was NOT_RUN."
+    ]
   }
 }
