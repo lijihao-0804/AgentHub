@@ -1071,6 +1071,15 @@ class SagaCompensationOracleV2(SagaCompensationOracle):
                     {m.group(0) for m in re.finditer(r"\bORD-[A-Z0-9]+\b", replacement_text)}
                     if isinstance(replacement_text, str) else set()
                 )
+                same_turn_without_order_token = bool(
+                    replacement_turn is not None
+                    and replacement_turn.get("turn_index", -1) == turn.get("turn_index", -2)
+                    and replacement_order == order_id
+                    and replacement_intent is not None
+                    and {"replace", "correction"}
+                    & set(replacement_intent.get("signals") or [])
+                    and replacement_order in set(replacement_intent.get("active_after") or [])
+                )
                 if (
                     candidate.get("status") != "SUCCEEDED"
                     or not replacement_approval
@@ -1081,7 +1090,10 @@ class SagaCompensationOracleV2(SagaCompensationOracle):
                     or replacement_intent is None
                     or replacement_intent.get("text_sha256")
                     != hashlib.sha256(replacement_text.encode("utf-8")).hexdigest()
-                    or replacement_order not in replacement_text_orders
+                    or (
+                        replacement_order not in replacement_text_orders
+                        and not same_turn_without_order_token
+                    )
                     or replacement_order not in set(replacement_intent.get("active_after") or [])
                 ):
                     failures.append("POST_CANCEL_REPLACEMENT_LINK_INVALID")
@@ -1133,14 +1145,26 @@ class SagaCompensationOracleV3(SagaCompensationOracleV2):
             intent, cancelled_order, replacement_order, replacement_text_orders
         ):
             return True
+        if replacement_order not in replacement_text_orders and not (
+            cancelled_order == replacement_order
+            and {"replace", "correction"} & set(intent.get("signals") or [])
+        ):
+            return False
         return bool(
             "cancel" in set(intent.get("signals") or [])
-            and cancelled_order != replacement_order
             and cancelled_order in set(intent.get("active_before") or [])
-            and cancelled_order in set(intent.get("cancelled_by_turn") or [])
-            and cancelled_order not in set(intent.get("active_after") or [])
+            and (
+                (
+                    cancelled_order != replacement_order
+                    and cancelled_order in set(intent.get("cancelled_by_turn") or [])
+                    and cancelled_order not in set(intent.get("active_after") or [])
+                )
+                or (
+                    cancelled_order == replacement_order
+                    and "replace" in set(intent.get("signals") or [])
+                )
+            )
             and replacement_order in set(intent.get("active_after") or [])
-            and replacement_order in replacement_text_orders
         )
 
     def _eligible_compensated_target(
@@ -1150,6 +1174,11 @@ class SagaCompensationOracleV3(SagaCompensationOracleV2):
             order_id, target_order, forbidden_orders, ticket, observation
         ):
             return True
+        # Same-order corrections replace the fault, so the compensated ticket
+        # is still on the expected order.  Accept that shape only when a later
+        # open ticket for the same owned order exists in the persisted fixture.
+        if order_id != target_order:
+            return False
         # A reinstated target needs its own subsequent OPEN ticket. All
         # approval, owner, action order and final business checks still apply.
         created_at = _parse_dt(ticket.get("created_at"))

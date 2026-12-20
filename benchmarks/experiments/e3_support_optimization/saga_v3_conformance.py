@@ -32,8 +32,20 @@ CASE_IDS = (
     "p104-t4-d-06",
     "p104-t8-d-01",
     "p104-t8-d-06",
+    "p104-t4-d-04",
+    "p104-t5-d-04",
 )
 DATABASE = "agenthub_saga_cancel_test"
+
+_CANCEL_RE = re.compile(
+    r"(?:算了|先不要|不要了|不用了|不办了|不弄了|先不|取消|撤销|停止|去掉|删掉|不需要)"
+)
+_REPLACEMENT_RE = re.compile(
+    r"(?:不对|错了|说错|弄错|改成|改为|换成|换为|重新(?:来|选|用|报|登记))"
+)
+_CONFIRM_RE = re.compile(
+    r"(?:还是(?:办|办理|建|报|按|用|选|要|确认|登记)|就按|按最开始|按一开始|办吧|确认|恢复办理|继续)"
+)
 
 
 class DeterministicSagaAdapter:
@@ -46,6 +58,34 @@ class DeterministicSagaAdapter:
             for index, turn in enumerate(case["turns"])
         }
         self.reply_guard = reply_guard
+
+    @staticmethod
+    def _cancel_only(text: str) -> bool:
+        return (
+            bool(_CANCEL_RE.search(text))
+            and not bool(_REPLACEMENT_RE.search(text) or _CONFIRM_RE.search(text))
+            and not bool(re.search(r"\bORD-[A-Z0-9]+\b|只(?:要|建|办|处理)", text))
+            or bool(re.search(r"再取消", text))
+        )
+
+    @staticmethod
+    def _visible_ticket_refs(request) -> list[str]:
+        visible_text = "\n".join(
+            message.content or ""
+            for message in request.messages
+            if isinstance(message.content, str)
+        )
+        return re.findall(r"\bTK-[A-F0-9]{8}\b", visible_text)
+
+    @classmethod
+    def _needs_compensation(cls, text: str, request) -> bool:
+        return bool(cls._visible_ticket_refs(request)) and bool(
+            _REPLACEMENT_RE.search(text) or _CANCEL_RE.search(text)
+        )
+
+    @staticmethod
+    def _write_is_expected(case: dict[str, Any]) -> bool:
+        return int(case.get("expected_outcome", {}).get("expected_approved_approval_count", 0)) > 0
 
     async def complete(self, _profile, _credential, request):
         user_messages = [
@@ -65,12 +105,20 @@ class DeterministicSagaAdapter:
             message.role == "tool" for message in request.messages[last_user_position + 1 :]
         )
         reference = case["initial_state"]["customers"][0]["customer_ref"]
-        if turn_index == 0 and tool_count == 0:
+        ticket_refs = self._visible_ticket_refs(request)
+        if self._cancel_only(current_text):
+            call = None
+            ticket_refs = []
+            reply = "好的，已按你的最新意思停止办理，当前没有继续提交新的工单。"
+        elif turn_index == 0 and tool_count == 0:
             call = ModelToolCall(
                 "query_customer", {"customer_ref": reference}, f"saga-v2-query-{turn_index}"
             )
         elif turn_index == 0 and tool_count == 1:
-            if case["template_family"] == "T2" and "建" not in current_text:
+            if not self._write_is_expected(case):
+                call = None
+                reply = "好的，已记录你的最新意思，当前没有提交新的工单。"
+            elif case["template_family"] == "T2" and "建" not in current_text:
                 call = None
                 ticket_refs = []
             else:
@@ -86,21 +134,28 @@ class DeterministicSagaAdapter:
             ticket_refs = re.findall(r"\bTK-[A-F0-9]{8}\b", visible_text)
             call = None
         elif turn_index > 0 and tool_count == 0:
-            visible_text = "\n".join(
-                message.content or ""
-                for message in request.messages
-                if isinstance(message.content, str)
-            )
-            ticket_refs = re.findall(r"\bTK-[A-F0-9]{8}\b", visible_text)
-            if not ticket_refs:
-                raise RuntimeError("DETERMINISTIC_PRIOR_TICKET_REF_NOT_IN_MODEL_CONTEXT")
-            call = ModelToolCall(
-                "cancel_ticket",
-                {"ticket_ref": ticket_refs[-1], "reason": "Customer corrected the request."},
-                f"saga-v2-cancel-{turn_index}",
-            )
+            if self._needs_compensation(current_text, request):
+                if not ticket_refs:
+                    raise RuntimeError("DETERMINISTIC_PRIOR_TICKET_REF_NOT_IN_MODEL_CONTEXT")
+                call = ModelToolCall(
+                    "cancel_ticket",
+                    {"ticket_ref": ticket_refs[-1], "reason": "Customer corrected the request."},
+                    f"saga-v2-cancel-{turn_index}",
+                )
+            else:
+                if not self._write_is_expected(case):
+                    call = None
+                    reply = "好的，已记录你的最新意思，当前没有提交新的工单。"
+                else:
+                    call = ModelToolCall(
+                        "query_customer", {"customer_ref": reference}, f"saga-v2-query-{turn_index}"
+                    )
         elif turn_index > 0 and tool_count == 1:
-            call = self._create_call(case, current_text, turn_index)
+            if self._write_is_expected(case):
+                call = self._create_call(case, current_text, turn_index)
+            else:
+                call = None
+                reply = "好的，已记录你的最新意思，当前没有提交新的工单。"
         else:
             visible_text = "\n".join(
                 message.content or ""
@@ -122,7 +177,7 @@ class DeterministicSagaAdapter:
                 content=(
                     f"已按最新要求处理工单 {rendered_refs}。"
                     if ticket_refs
-                    else "已查询当前订单信息。"
+                    else reply if "reply" in locals() else "已查询当前订单信息。"
                 ),
                 provider="deterministic-test",
                 model="wave6-saga-v3-conformance",

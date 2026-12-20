@@ -628,6 +628,58 @@ def _saga_v3_additional_approval(identity, arguments, current_text, support_stat
     return "APPROVED"
 
 
+def _saga_v41_additional_approval(identity, arguments, current_text, support_state):
+    """V4.1: continue after a persisted compensation in the same intent turn.
+
+    V3 required the compensation evidence sequence to be adjacent to the current
+    intent sequence. A resumed graph can persist the compensation one sequence
+    earlier while still carrying the same current intent, so V4.1 binds by the
+    current intent run and the audited ticket instead of the incidental sequence.
+    """
+    verified = support_state.verified_customer
+    evidence = support_state.intent_for_text(current_text)
+    if verified is None or evidence is None:
+        return None
+    # A plain withdrawal is a conversation boundary.  It must not become an
+    # implicit compensating action approval merely because an older ticket is
+    # still open.  T2's earlier policy remains unchanged; this boundary is
+    # specific to the V4 continuation policy.
+    compensation_signal = {"replace", "correction"} & set(evidence.signals)
+    explicit_reversal = "confirm" in evidence.signals and bool(evidence.cancelled_by_turn)
+    if identity == "cancel_ticket" and not (compensation_signal or explicit_reversal):
+        return None
+    decision = _saga_v3_additional_approval(identity, arguments, current_text, support_state)
+    if decision is not None or identity != "create_ticket":
+        return decision
+    current = evidence
+    order_id = arguments.get("order_id")
+    if (
+        arguments.get("customer_ref") != verified.customer_ref
+        or order_id not in current.active_after
+        or support_state.intent_status(order_id) != "ACTIVE"
+    ):
+        return None
+    candidate_issue = SupportTicket.from_mapping(
+        {"ticket_ref": "candidate", "subject": arguments.get("subject")}
+    ).issue_key
+    if any(
+        ticket.status in {"OPEN", "PENDING", "IN_PROGRESS"}
+        and ticket.order_id == order_id
+        and ticket.issue_key == candidate_issue
+        for ticket in (*support_state.created_tickets, *support_state.existing_tickets)
+    ):
+        return None
+    changed = set(current.cancelled_by_turn) | set(current.superseded_by_turn)
+    acknowledged = set(current.mentioned_order_ids)
+    return (
+        "APPROVED"
+        if support_state.has_compensation_for_intent(
+            current, order_ids=changed | acknowledged
+        )
+        else None
+    )
+
+
 class _FixtureToolRegistry(ToolRegistry):
     """Expose E3's read-only ticket projection only in the isolated runtime."""
 
@@ -837,7 +889,9 @@ class E3PlatformDriver:
             approval_context_factory=self.approval_context_factory,
             additional_approval_decider=(
                 lambda identity, args, current_text: (
-                    _saga_v3_additional_approval(identity, args, current_text, support_state)
+                    _saga_v41_additional_approval(identity, args, current_text, support_state)
+                    if self.saga_v4
+                    else _saga_v3_additional_approval(identity, args, current_text, support_state)
                     if self.saga_v3
                     else _saga_v2_additional_approval(identity, args, current_text, support_state)
                     if self.saga_v2
@@ -966,9 +1020,12 @@ class E3PlatformDriver:
                 projection["persisted_intent_evidence"] = support_state.to_dict().get(
                     "intent_evidence", []
                 )
-            projection["projection_completeness"]["final_reply"] = bool(runs) and (
-                all(r.status == "SUCCEEDED" for r in runs)
-                or (runs[-1].status == "CANCELLED" and bool(approvals))
+            # The reply boundary is proven by the persisted final output of
+            # the terminal turn. Earlier turns may have been cancelled while
+            # clearing an unapproved proposal and must not erase later reply
+            # evidence for the same interactive episode.
+            projection["projection_completeness"]["final_reply"] = bool(
+                projection.get("final_reply")
             )
             verdict = score_formal_e0_case(
                 raw,

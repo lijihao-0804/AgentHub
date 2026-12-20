@@ -1,0 +1,90 @@
+{
+  "schema": "wave7.6-7a-bis-saga-v41-evidence-v1",
+  "status": "DETERMINISTIC_CONFORMANCE_ONLY",
+  "paid_dev_120": "NOT_RUN",
+  "paid_independent_120": "NOT_RUN",
+  "model_calls": 0,
+  "conformance": {
+    "status": "PASS",
+    "phase": "wave7-saga-v4-conformance-20261220T055559Z",
+    "database": "agenthub_saga_cancel_test",
+    "provider_calls": 0,
+    "evidence_level": "DETERMINISTIC_CONFORMANCE",
+    "runtime_profile": "wave7-saga-v4",
+    "reply_guard_version": "customer-reply-scope-v2",
+    "case_count": 9,
+    "family_counts": {
+      "T2": 2,
+      "T4": 4,
+      "T5": 1,
+      "T8": 2
+    },
+    "cases": [
+      {
+        "template_family": "T2",
+        "turn_count": 2,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "PASS",
+        "saga_compensated_count": 0
+      },
+      {
+        "template_family": "T2",
+        "turn_count": 2,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "PASS",
+        "saga_compensated_count": 0
+      },
+      {
+        "template_family": "T4",
+        "turn_count": 2,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "FAIL",
+        "saga_compensated_count": 1
+      },
+      {
+        "template_family": "T4",
+        "turn_count": 3,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "FAIL",
+        "saga_compensated_count": 2
+      },
+      {
+        "template_family": "T4",
+        "turn_count": 2,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "FAIL",
+        "saga_compensated_count": 1
+      },
+      {
+        "template_family": "T4",
+        "turn_count": 3,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "FAIL",
+        "saga_compensated_count": 2
+      },
+      {
+        "template_family": "T5",
+        "turn_count": 4,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "PASS",
+        "saga_compensated_count": 0
+      },
+      {
+        "template_family": "T8",
+        "turn_count": 3,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "FAIL",
+        "saga_compensated_count": 2
+      },
+      {
+        "template_family": "T8",
+        "turn_count": 3,
+        "oracle_label": "PASS",
+        "legacy_oracle_label": "FAIL",
+        "saga_compensated_count": 2
+      }
+    ]
+  },
+  "reason": "The deterministic PostgreSQL conformance gate passed, but this Wave 7.6 task did not authorize a paid Saga dispatch after the engineering gate. No paid efficacy claim is made.",
+  "source_conformance": "E:\\JAVA\\AI+agent\\AgentHub\\.scratch\\wave7.6-20261220\\conformance-final\\conformance.json"
+}

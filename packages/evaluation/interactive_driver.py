@@ -374,6 +374,7 @@ class InteractiveScenarioDriver:
             try:
                 for turn_index in range(max_turns):
                     await lifecycle.ensure_current(case_identity)
+                    cancelled_unapproved_turn = False
                     context = await self.context_factory(run)
                     if (
                         str(context.workspace_id) != str(case_identity.workspace_id)
@@ -499,6 +500,12 @@ class InteractiveScenarioDriver:
                     if result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
                         result = await self.scenarios.runtime.cancel(context, run_id=result.run_id)
+                        # Cancelling an approval because the scripted operator
+                        # has no decision for this proposal closes only the
+                        # current action.  The simulator may still provide a
+                        # later user turn (T5 cancellation/reconfirmation is
+                        # the canonical example).
+                        cancelled_unapproved_turn = True
                     async with self.scenarios.runtime.session_factory() as session:
                         persisted = await session.scalar(
                             select(AgentRun).where(
@@ -669,7 +676,9 @@ class InteractiveScenarioDriver:
                         stop_reason = "hidden_label_leak"
                         await retain_turn()
                         break
-                    if result.status in {"FAILED", "CANCELLED", "NEEDS_ATTENTION"}:
+                    if result.status in {"FAILED", "CANCELLED", "NEEDS_ATTENTION"} and not (
+                        result.status == "CANCELLED" and cancelled_unapproved_turn
+                    ):
                         stop_reason = (
                             "budget_exhausted"
                             if result.failure_code
@@ -689,7 +698,9 @@ class InteractiveScenarioDriver:
                                 409,
                             )
                         break
-                    if result.status != "SUCCEEDED":
+                    if result.status != "SUCCEEDED" and not (
+                        result.status == "CANCELLED" and cancelled_unapproved_turn
+                    ):
                         stop_reason = "agent_not_successful"
                         await retain_turn()
                         break

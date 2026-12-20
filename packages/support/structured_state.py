@@ -797,6 +797,46 @@ class StructuredSupportState:
     def intent_evidence(self) -> tuple[IntentEvidence, ...]:
         return tuple(self._intent_evidence)
 
+    def intent_for_text(self, text: str) -> IntentEvidence | None:
+        """Return the latest persisted intent evidence for ``text``.
+
+        The text digest is the safe join key between a model run and the
+        structured state.  It lets approval policy bind to the current user
+        intent without retaining the user's raw message or relying on a case
+        identifier or a provider tool-call id.
+        """
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        return next(
+            (evidence for evidence in reversed(self._intent_evidence)
+             if evidence.text_sha256 == digest),
+            None,
+        )
+
+    def has_compensation_for_intent(
+        self,
+        intent: IntentEvidence,
+        *,
+        order_ids: Sequence[str] = (),
+    ) -> bool:
+        """Check for a successful, persisted compensation bound to an intent.
+
+        ``intent_run_id`` is the durable logical binding.  Ticket status is
+        checked against the current session-created ticket collection so a
+        stale or unrelated compensation cannot authorize a rebuild.
+        """
+        allowed_orders = {str(order_id) for order_id in order_ids}
+        ticket_by_key = {ticket.key: ticket for ticket in self._created_tickets}
+        for row in self._compensation_evidence:
+            if row.get("status") != "SUCCEEDED" or row.get("intent_run_id") != intent.run_id:
+                continue
+            order_id = row.get("order_id")
+            if allowed_orders and order_id not in allowed_orders:
+                continue
+            ticket = ticket_by_key.get(row.get("ticket_key", ""))
+            if ticket is not None and ticket.status == "CANCELLED":
+                return True
+        return False
+
     @property
     def write_policy_decisions(self) -> tuple[WritePolicyDecisionEvidence, ...]:
         return tuple(self._write_policy_decisions)

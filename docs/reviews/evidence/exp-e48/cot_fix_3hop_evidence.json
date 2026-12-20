@@ -1,0 +1,155 @@
+{
+  "schema": "wave7.6-7b-bis-offline-export-v1",
+  "run_dir": "E:\\JAVA\\AI+agent\\AgentHub\\.scratch\\wave7.6-20261220\\7b-bis-paid",
+  "source_sha256": {
+    "scores.jsonl": "b7df659cd32be5d30d31a46b9a6a88fd3bd140d84721d08059f48bbdca706fb6",
+    "attempts.jsonl": "490d23e608e15d98b5b1c7742b9add8575271b1d41e4bc73d9582109eb2dcbfc",
+    "e47-contexts.jsonl": "2c13e7fbcfa17a4307199b1c6b35b8fa8e9c988403add73803592e6c004fd99d",
+    "summary.json": "52f0acd17b64699b2f28f82131682dc43baca90c3384c5fdca7eefcf58335904",
+    "pilot_gate.json": "ec049aecef753773e29f92cf2794f616c53aff22375a9af91a6b1c953deb8546"
+  },
+  "summary": {
+    "schema": "wave7.6-7b-bis-summary-v1",
+    "status": "SUCCEEDED",
+    "cases": 52,
+    "arms": [
+      "R6b_base",
+      "R6b_cot",
+      "R6b_think"
+    ],
+    "pilot_cases": 10,
+    "scored_rows": 156,
+    "spend_cny": "0.765434",
+    "scope_sha256": "dc6709c977036c47e1eb40b21ade459a6ab2a448cb4098a638107be1dbe66829"
+  },
+  "pilot_gate": {
+    "schema": "wave7.6-7b-bis-pilot-gate-v1",
+    "pilot_cases": 10,
+    "pilot_spend_cny": "0.148422",
+    "cap_cny": "3",
+    "status": "PASS"
+  },
+  "cases": 52,
+  "arms": [
+    "R6b_base",
+    "R6b_cot",
+    "R6b_think"
+  ],
+  "metrics": {
+    "R6b_base": {
+      "answer_em": {
+        "n": 52,
+        "mean": 0.4230769230769231,
+        "ci95_group_bootstrap": [
+          0.2413793103448276,
+          0.5862068965517241
+        ]
+      },
+      "answer_f1": {
+        "n": 52,
+        "mean": 0.5301851460505307,
+        "ci95_group_bootstrap": [
+          0.39285924803166183,
+          0.7067323481116585
+        ]
+      },
+      "valid_output_schema_rate": 1.0,
+      "latency_p95_ms": 916.3249999999999,
+      "generation_cost_cny": "0.123300"
+    },
+    "R6b_cot": {
+      "answer_em": {
+        "n": 52,
+        "mean": 0.019230769230769232,
+        "ci95_group_bootstrap": [
+          0.0,
+          0.0
+        ]
+      },
+      "answer_f1": {
+        "n": 52,
+        "mean": 0.019230769230769232,
+        "ci95_group_bootstrap": [
+          0.0,
+          0.0
+        ]
+      },
+      "valid_output_schema_rate": 0.07692307692307693,
+      "latency_p95_ms": 965.7169999999999,
+      "generation_cost_cny": "0.136124"
+    },
+    "R6b_think": {
+      "answer_em": {
+        "n": 52,
+        "mean": 0.3269230769230769,
+        "ci95_group_bootstrap": [
+          0.13793103448275862,
+          0.4482758620689655
+        ]
+      },
+      "answer_f1": {
+        "n": 52,
+        "mean": 0.3798265460030166,
+        "ci95_group_bootstrap": [
+          0.18505747126436783,
+          0.5114942528735632
+        ]
+      },
+      "valid_output_schema_rate": 0.6346153846153846,
+      "latency_p95_ms": 2535.2079999999996,
+      "generation_cost_cny": "0.177908"
+    }
+  },
+  "paired_vs_R6b_base": {
+    "R6b_cot": {
+      "answer_em": {
+        "mean": -0.40384615384615385,
+        "ci95_group_bootstrap": [
+          -0.5862068965517241,
+          -0.2413793103448276
+        ]
+      },
+      "answer_f1": {
+        "mean": -0.5109543768197614,
+        "ci95_group_bootstrap": [
+          -0.7080459770114943,
+          -0.39487179487179486
+        ]
+      }
+    },
+    "R6b_think": {
+      "answer_em": {
+        "mean": -0.09615384615384616,
+        "ci95_group_bootstrap": [
+          -0.3103448275862069,
+          0.0
+        ]
+      },
+      "answer_f1": {
+        "mean": -0.15035860004751408,
+        "ci95_group_bootstrap": [
+          -0.3541745610711128,
+          -0.07761357416529832
+        ]
+      }
+    }
+  },
+  "cost": {
+    "total_cny": "0.765434",
+    "by_stage_cny": {
+      "R6b_base": "0.123300",
+      "R6b_cot": "0.136124",
+      "R6b_think": "0.177908",
+      "decompose": "0.072142",
+      "selection": "0.255960"
+    },
+    "attempt_events": 624,
+    "settled_or_locked_events": 312
+  },
+  "bootstrap": {
+    "method": "resample support groups with replacement",
+    "replicates": 10000,
+    "seed": 20261220
+  },
+  "detail_path": "E:\\JAVA\\AI+agent\\AgentHub\\.scratch\\wave7.6-20261220\\7b-bis-paid\\detail.json"
+}

@@ -320,7 +320,7 @@ async def _run_phase(
             runtime_factory=runtime,
             context_factory=caller,
             approval_context_factory=approver,
-            retain_debug=False,
+            retain_debug=evidence_level == "DETERMINISTIC_CONFORMANCE",
             **({"structured_support": True} if structured_support else {}),
             **({"delayed_confirmation": True} if delayed_confirmation else {}),
             **({"saga_cancel": True} if saga_cancel else {}),

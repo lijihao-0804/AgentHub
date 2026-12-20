@@ -159,7 +159,8 @@ def validate_capture(scope: dict[str, Any], capture_path: Path) -> dict[str, dic
     if set(captured) != required:
         missing = sorted(required - set(captured))
         raise ValueError(
-            f"capture must have all five arms for every selected query; missing {missing[:5]}"
+            "capture must have all three frozen arms for every selected query; "
+            f"missing {missing[:5]}"
         )
     # The primary generation-only contrast shares the R6b exact prompt messages.
     return {f"{qid}/{arm}": row for (qid, arm), row in captured.items()}
@@ -172,9 +173,7 @@ def spend_projection(case_count: int, *, max_prompt_tokens: int = 7000) -> dict[
     physical_calls = case_count * len(caps)
     attempts = physical_calls * 4
     input_cost = Decimal(max_prompt_tokens) * Decimal("2") / Decimal(1_000_000)
-    output_cost = sum(
-        Decimal(cap) * Decimal("8") / Decimal(1_000_000) for cap in caps.values()
-    )
+    output_cost = sum(Decimal(cap) * Decimal("8") / Decimal(1_000_000) for cap in caps.values())
     per_question = (input_cost * len(caps) + output_cost) * 4
     total = per_question * case_count
     return {
@@ -803,6 +802,7 @@ def main() -> None:
         base = env["AGENTHUB_RAG_BASE_URL"]
         if not _is_verified_aliyun_beijing_openai_endpoint(base):
             raise ValueError("paid run requires the verified Bailian Beijing endpoint")
+
         async def execute():
             async with httpx.AsyncClient(
                 base_url=base.rstrip("/") + "/",

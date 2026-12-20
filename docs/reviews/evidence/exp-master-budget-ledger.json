@@ -144,7 +144,7 @@
       "basis": "persisted budget SQLite and per-attempt usage; independent gate NOT_RUN"
     }
   ],
-  "total_cost_cny": "36.414526",
+  "total_cost_cny": "40.793278",
   "locked_unknown_cost_cny": "0.243426",
   "locked_unknown_calls": 9,
   "caps": {
@@ -718,5 +718,71 @@
   },
   "wave7_total_cap_cny": "40.000000",
   "wave7_settled_cost_cny": "2.585584",
-  "wave7_remaining_cny": "37.414416"
+  "wave7_remaining_cny": "37.414416",
+  "wave7_6_20261220": {
+    "baseline": "ff950ff",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": "off except explicitly configured arms",
+    "total_cap_cny": "20",
+    "phases": [
+      {
+        "phase": "7A-bis-deterministic-conformance",
+        "status": "PASS",
+        "source": "exp-e35/saga_v41_evidence.json",
+        "physical_calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "settled_usage_cost_cny": "0",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "7B-bis-52x3",
+        "status": "SUCCEEDED",
+        "source": "exp-e48/cot_fix_3hop_evidence.json",
+        "physical_calls": 312,
+        "prompt_tokens": 313617,
+        "completion_tokens": 17275,
+        "settled_usage_cost_cny": "0.765434",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "7C-bis-context-capture",
+        "status": "SUCCEEDED",
+        "source": "exp-e49/tier3_router_23hop_evidence.json",
+        "physical_calls": 385,
+        "prompt_tokens": 371720,
+        "completion_tokens": 6933,
+        "settled_usage_cost_cny": "0.798904",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "7C-bis-120x4-answer",
+        "status": "SUCCEEDED",
+        "source": "exp-e49/tier3_router_23hop_evidence.json",
+        "physical_calls": 1028,
+        "prompt_tokens": 1213087,
+        "completion_tokens": 48530,
+        "settled_usage_cost_cny": "2.814414",
+        "locked_unconfirmed_cost_cny": "0"
+      }
+    ],
+    "totals": {
+      "physical_calls": 1725,
+      "prompt_tokens": 1898424,
+      "completion_tokens": 72738,
+      "settled_usage_cost_cny": "4.378752",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "4.378752"
+    },
+    "tasks": {
+      "7A-bis": "DETERMINISTIC_CONFORMANCE_ONLY_PAID_NOT_RUN",
+      "7B-bis": "SUCCEEDED",
+      "7C-bis": "SUCCEEDED"
+    },
+    "notes": [
+      "All figures are aggregated from durable attempt ledgers. 7C answer cost includes the persisted pilot and resumed/formal physical attempts, while context capture is accounted separately.",
+      "7A paid DEV and independent gates remain NOT_RUN. No model calls were made for 7A."
+    ]
+  }
 }

@@ -1,0 +1,273 @@
+{
+  "protocol": "wave7.6-7B-bis-strict-official-graph-v1",
+  "status": "FROZEN_OFFLINE_NO_PROVIDER_DISPATCH",
+  "source": {
+    "train_sha256": "83a75b1e11e4e9bb8f8308e72ac40ca617ae4431b3a0d955b61cab259248490a",
+    "dev_sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b"
+  },
+  "selected_cases": [
+    {
+      "id": "3hop1__68558_258108_328235",
+      "hops": 3,
+      "group_id": "sc_aa59c3cba1a59cb51e0e0b33b5f755916ccbbb053148f37bf8d990898bab0200"
+    },
+    {
+      "id": "3hop1__730980_87737_336408",
+      "hops": 3,
+      "group_id": "sc_dfd31cde2aa0164c1ce2081ec455a83c74acfa548ebf990cc534ebbc103d979c"
+    },
+    {
+      "id": "3hop1__142730_646800_137038",
+      "hops": 3,
+      "group_id": "sc_299991dba2e5f279f9f8805ac41b250f0e534dbdc879910db85d0decfa0ab76b"
+    },
+    {
+      "id": "3hop1__357424_308690_708662",
+      "hops": 3,
+      "group_id": "sc_635cc0a81c5a86220c113b1c0229f36ae312c147a9338bae5c17e2a655d3eb41"
+    },
+    {
+      "id": "3hop1__108542_305746_691523",
+      "hops": 3,
+      "group_id": "sc_fb2b537c2a29f06b0fde70cecebf73e03d8497856110079f6c2f7d140ea99cd3"
+    },
+    {
+      "id": "3hop1__672589_121192_318073",
+      "hops": 3,
+      "group_id": "sc_0191d5d0fcacedf226193a04271156000583c08ce3d9ef5280f1208f83953669"
+    },
+    {
+      "id": "3hop1__848495_236435_246895",
+      "hops": 3,
+      "group_id": "sc_8aa36906596cb3d462b728a5a60a00137aee3016348d8c094e7903774fc6fe87"
+    },
+    {
+      "id": "3hop1__268102_236435_250802",
+      "hops": 3,
+      "group_id": "sc_8aa36906596cb3d462b728a5a60a00137aee3016348d8c094e7903774fc6fe87"
+    },
+    {
+      "id": "3hop1__19821_87737_336408",
+      "hops": 3,
+      "group_id": "sc_dfd31cde2aa0164c1ce2081ec455a83c74acfa548ebf990cc534ebbc103d979c"
+    },
+    {
+      "id": "3hop1__122445_236435_250802",
+      "hops": 3,
+      "group_id": "sc_8aa36906596cb3d462b728a5a60a00137aee3016348d8c094e7903774fc6fe87"
+    },
+    {
+      "id": "3hop1__85051_102348_83428",
+      "hops": 3,
+      "group_id": "sc_2cd4596d79faf29a13cd6ed47d7b76d6f5ab1a922299d4259152ed199a072752"
+    },
+    {
+      "id": "3hop1__252538_328280_87820",
+      "hops": 3,
+      "group_id": "sc_5dccbb63dac4c59e5805150da525e4f4ff1e479478eef96489f100b3f166278f"
+    },
+    {
+      "id": "3hop1__344761_859860_90128",
+      "hops": 3,
+      "group_id": "sc_65e9757dcdb6d0d65298658001325d13c50c22ce41d5d56ebd9d48bafbce6112"
+    },
+    {
+      "id": "3hop1__420194_668347_492654",
+      "hops": 3,
+      "group_id": "sc_10827095467e5f6020b587b0e5cffe98b60732056451adff0b7ec0b88d328939"
+    },
+    {
+      "id": "3hop1__445730_668347_492654",
+      "hops": 3,
+      "group_id": "sc_10827095467e5f6020b587b0e5cffe98b60732056451adff0b7ec0b88d328939"
+    },
+    {
+      "id": "3hop1__336426_619847_809504",
+      "hops": 3,
+      "group_id": "sc_778dccdc0b92864dc23f613433f2b7daac0a9a1cbb38b428897e58b36e66afe7"
+    },
+    {
+      "id": "3hop1__802552_523255_92189",
+      "hops": 3,
+      "group_id": "sc_abec00c78b10edc8899a063ede7d92b837c1b4d3a2a0e6420e58a790eabee661"
+    },
+    {
+      "id": "3hop1__802552_523255_89563",
+      "hops": 3,
+      "group_id": "sc_abec00c78b10edc8899a063ede7d92b837c1b4d3a2a0e6420e58a790eabee661"
+    },
+    {
+      "id": "3hop1__717021_543261_687598",
+      "hops": 3,
+      "group_id": "sc_9419f0ea55d746c7b1682b790dc3bc9576bf9a7c8eaf7bfc9d996f0d432bc1a4"
+    },
+    {
+      "id": "3hop1__128629_752460_791121",
+      "hops": 3,
+      "group_id": "sc_78c502a70cbb0b48f5b3a1de60ef1a72c43a85e7529d6e04f4f18d5500643d4d"
+    },
+    {
+      "id": "3hop1__447877_187350_79175",
+      "hops": 3,
+      "group_id": "sc_e5dc754070b8ea7f31cca41aa3e76341e0951f884197a4db00a46887e6b73f3d"
+    },
+    {
+      "id": "3hop1__233275_269981_787896",
+      "hops": 3,
+      "group_id": "sc_85d2ffe329119a51e89b4aa8fe71ab790aa5032cbf57c9a3f9b79523fd4769ac"
+    },
+    {
+      "id": "3hop1__72265_258108_328235",
+      "hops": 3,
+      "group_id": "sc_aa59c3cba1a59cb51e0e0b33b5f755916ccbbb053148f37bf8d990898bab0200"
+    },
+    {
+      "id": "3hop1__151220_121192_318073",
+      "hops": 3,
+      "group_id": "sc_0191d5d0fcacedf226193a04271156000583c08ce3d9ef5280f1208f83953669"
+    },
+    {
+      "id": "3hop1__470555_668347_492654",
+      "hops": 3,
+      "group_id": "sc_10827095467e5f6020b587b0e5cffe98b60732056451adff0b7ec0b88d328939"
+    },
+    {
+      "id": "3hop1__194721_295697_126906",
+      "hops": 3,
+      "group_id": "sc_59897265ddea45948dbf8fc1cfd1045fd05aab1688d69fb1b78a015f8e63f0f4"
+    },
+    {
+      "id": "3hop1__754569_236435_250802",
+      "hops": 3,
+      "group_id": "sc_8aa36906596cb3d462b728a5a60a00137aee3016348d8c094e7903774fc6fe87"
+    },
+    {
+      "id": "3hop1__216398_646800_137038",
+      "hops": 3,
+      "group_id": "sc_299991dba2e5f279f9f8805ac41b250f0e534dbdc879910db85d0decfa0ab76b"
+    },
+    {
+      "id": "3hop1__213909_572271_588905",
+      "hops": 3,
+      "group_id": "sc_08e90ba10ec98871ed70ccc215e5631c5bc69b722e8190c6a61d70377473235d"
+    },
+    {
+      "id": "3hop1__666035_668347_492654",
+      "hops": 3,
+      "group_id": "sc_10827095467e5f6020b587b0e5cffe98b60732056451adff0b7ec0b88d328939"
+    },
+    {
+      "id": "3hop1__47176_87737_336408",
+      "hops": 3,
+      "group_id": "sc_dfd31cde2aa0164c1ce2081ec455a83c74acfa548ebf990cc534ebbc103d979c"
+    },
+    {
+      "id": "3hop1__108877_305746_691523",
+      "hops": 3,
+      "group_id": "sc_fb2b537c2a29f06b0fde70cecebf73e03d8497856110079f6c2f7d140ea99cd3"
+    },
+    {
+      "id": "3hop1__576718_460823_750102",
+      "hops": 3,
+      "group_id": "sc_2d2a0556c49b286cc1d7ec0d59f3cd71a7bfea03c9f5572251f2e7a28898f0a8"
+    },
+    {
+      "id": "3hop1__488941_300060_81574",
+      "hops": 3,
+      "group_id": "sc_40c84863f4190e15cb10da7f26ceda9f9a4733b9756e2ddc040aeb6b7abb4cc5"
+    },
+    {
+      "id": "3hop1__564909_668347_492654",
+      "hops": 3,
+      "group_id": "sc_10827095467e5f6020b587b0e5cffe98b60732056451adff0b7ec0b88d328939"
+    },
+    {
+      "id": "3hop1__512216_646800_137038",
+      "hops": 3,
+      "group_id": "sc_299991dba2e5f279f9f8805ac41b250f0e534dbdc879910db85d0decfa0ab76b"
+    },
+    {
+      "id": "3hop1__19825_87737_336408",
+      "hops": 3,
+      "group_id": "sc_dfd31cde2aa0164c1ce2081ec455a83c74acfa548ebf990cc534ebbc103d979c"
+    },
+    {
+      "id": "3hop1__848495_236435_250802",
+      "hops": 3,
+      "group_id": "sc_8aa36906596cb3d462b728a5a60a00137aee3016348d8c094e7903774fc6fe87"
+    },
+    {
+      "id": "3hop1__128434_766044_48569",
+      "hops": 3,
+      "group_id": "sc_f108a6626d9753f42ac611b4b2478ba5af8819a6ba763ba5205774d5e3f9d9d7"
+    },
+    {
+      "id": "3hop1__299720_737531_666242",
+      "hops": 3,
+      "group_id": "sc_70d1a2b51feefea8b53879ea0204961a232d66bdf5881bc2d99e6229234ed1a2"
+    },
+    {
+      "id": "3hop1__7546_7540_588033",
+      "hops": 3,
+      "group_id": "sc_421ab6ecc0a8e07938bbe9ae30230ffa9d51b46ba6694957a29f2ce81466140b"
+    },
+    {
+      "id": "3hop1__358273_619847_809504",
+      "hops": 3,
+      "group_id": "sc_778dccdc0b92864dc23f613433f2b7daac0a9a1cbb38b428897e58b36e66afe7"
+    },
+    {
+      "id": "3hop1__393050_793614_14948",
+      "hops": 3,
+      "group_id": "sc_e310df1662933e51a760056e63eba5e89c970ef4f3fda9a57a0eaf62524e4d47"
+    },
+    {
+      "id": "3hop1__835186_300060_81574",
+      "hops": 3,
+      "group_id": "sc_40c84863f4190e15cb10da7f26ceda9f9a4733b9756e2ddc040aeb6b7abb4cc5"
+    },
+    {
+      "id": "3hop1__128640_255609_605023",
+      "hops": 3,
+      "group_id": "sc_4f61072381eb37f62743bbc7cddcec82e45fc2c9e1c8e4c9f85c7c1afe6f076a"
+    },
+    {
+      "id": "3hop1__703943_339649_41917",
+      "hops": 3,
+      "group_id": "sc_968b76c28ead1e4f34fd2fb2614fda184e5e8ea0a6c5aa96f3e10a824e298b7f"
+    },
+    {
+      "id": "3hop1__793955_501716_79175",
+      "hops": 3,
+      "group_id": "sc_e5dc754070b8ea7f31cca41aa3e76341e0951f884197a4db00a46887e6b73f3d"
+    },
+    {
+      "id": "3hop1__708245_663403_771175",
+      "hops": 3,
+      "group_id": "sc_2c6902d90388c7f545345a67b5cf13aa04e9ed6a4fb340fc0a7de6f78112229f"
+    },
+    {
+      "id": "3hop1__817382_627484_92189",
+      "hops": 3,
+      "group_id": "sc_abec00c78b10edc8899a063ede7d92b837c1b4d3a2a0e6420e58a790eabee661"
+    },
+    {
+      "id": "3hop1__661520_501716_79175",
+      "hops": 3,
+      "group_id": "sc_e5dc754070b8ea7f31cca41aa3e76341e0951f884197a4db00a46887e6b73f3d"
+    },
+    {
+      "id": "3hop1__606072_383061_565778",
+      "hops": 3,
+      "group_id": "sc_f3e2cf4e78e6fb8e4b2a1fb98871bb0967671ecdfe784b14858903f78a904e77"
+    },
+    {
+      "id": "3hop1__239347_501716_79175",
+      "hops": 3,
+      "group_id": "sc_e5dc754070b8ea7f31cca41aa3e76341e0951f884197a4db00a46887e6b73f3d"
+    }
+  ],
+  "candidate_count": 52,
+  "shortfall": 8,
+  "selected_ids_sha256": "01b19610f4c6daeef4fe32a25834e78f7655a47181968eda54539798cb60fb68"
+}
