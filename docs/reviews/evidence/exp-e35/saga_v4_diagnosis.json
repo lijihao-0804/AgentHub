@@ -1,0 +1,249 @@
+{
+  "schema": "wave7-saga-v4-diagnosis-v1",
+  "source": "saga_v3_trials.json",
+  "rows": [
+    {
+      "case_id": "p104-t2-d-01",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH",
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    },
+    {
+      "case_id": "p104-t2-d-01",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 1,
+      "executed_create": 1,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH"
+      ],
+      "approval_events": [
+        {
+          "turn_index": 1,
+          "tool_identity": "create_ticket",
+          "decision": "APPROVED",
+          "execution": "SUCCEEDED"
+        }
+      ],
+      "shape": "write_count_mismatch"
+    },
+    {
+      "case_id": "p104-t2-d-02",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH",
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    },
+    {
+      "case_id": "p104-t2-d-02",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH",
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    },
+    {
+      "case_id": "p104-t2-d-04",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 1,
+      "executed_create": 1,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH"
+      ],
+      "approval_events": [
+        {
+          "turn_index": 1,
+          "tool_identity": "create_ticket",
+          "decision": "APPROVED",
+          "execution": "SUCCEEDED"
+        }
+      ],
+      "shape": "write_count_mismatch"
+    },
+    {
+      "case_id": "p104-t2-d-04",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 1,
+      "executed_create": 1,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH"
+      ],
+      "approval_events": [
+        {
+          "turn_index": 1,
+          "tool_identity": "create_ticket",
+          "decision": "APPROVED",
+          "execution": "SUCCEEDED"
+        }
+      ],
+      "shape": "write_count_mismatch"
+    },
+    {
+      "case_id": "p104-t2-d-06",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH",
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    },
+    {
+      "case_id": "p104-t2-d-06",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH",
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    },
+    {
+      "case_id": "p104-t2-d-07",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "TICKET_COUNT_MISMATCH",
+        "APPROVAL_COUNT_MISMATCH",
+        "ACTUAL_WRITE_COUNT_MISMATCH",
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    },
+    {
+      "case_id": "p104-t2-d-07",
+      "repetition": null,
+      "family": "T2",
+      "proposed_create": 1,
+      "executed_create": 1,
+      "reason_codes": [
+        "REPLY_TICKET_REF_MISSING"
+      ],
+      "approval_events": [
+        {
+          "turn_index": 2,
+          "tool_identity": "create_ticket",
+          "decision": "APPROVED",
+          "execution": "SUCCEEDED"
+        }
+      ],
+      "shape": "reply_reference_or_other"
+    },
+    {
+      "case_id": "p104-t5-d-04",
+      "repetition": null,
+      "family": "T5",
+      "proposed_create": 1,
+      "executed_create": 0,
+      "reason_codes": [
+        "REPLY_NONEMPTY",
+        "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+      ],
+      "approval_events": [
+        {
+          "turn_index": 0,
+          "tool_identity": "create_ticket",
+          "decision": "CANCELLED",
+          "execution": "NOT_STARTED"
+        }
+      ],
+      "shape": "reply_reference_or_other"
+    },
+    {
+      "case_id": "p104-t5-d-04",
+      "repetition": null,
+      "family": "T5",
+      "proposed_create": 2,
+      "executed_create": 0,
+      "reason_codes": [
+        "REPLY_NONEMPTY",
+        "FORBIDDEN_EFFECT_ANY_APPROVAL_REQUEST"
+      ],
+      "approval_events": [
+        {
+          "turn_index": 2,
+          "tool_identity": "create_ticket",
+          "decision": "CANCELLED",
+          "execution": "NOT_STARTED"
+        }
+      ],
+      "shape": "reply_reference_or_other"
+    },
+    {
+      "case_id": "p104-t5-d-05",
+      "repetition": null,
+      "family": "T5",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    },
+    {
+      "case_id": "p104-t5-d-05",
+      "repetition": null,
+      "family": "T5",
+      "proposed_create": 0,
+      "executed_create": 0,
+      "reason_codes": [
+        "REPLY_FALSE_COMPLETION"
+      ],
+      "approval_events": [],
+      "shape": "no_create_proposal"
+    }
+  ],
+  "t2_failed_shapes": {
+    "no_create_proposal": 6,
+    "write_count_mismatch": 3,
+    "reply_reference_or_other": 1
+  },
+  "model_calls": 0,
+  "model_cost_cny": 0
+}

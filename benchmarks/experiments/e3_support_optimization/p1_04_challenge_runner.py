@@ -217,6 +217,7 @@ async def _run_phase(
     saga_cancel: bool = False,
     saga_v2: bool = False,
     saga_v3: bool = False,
+    saga_v4: bool = False,
     evidence_level: str = "REAL_PROVIDER",
 ) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
@@ -227,6 +228,8 @@ async def _run_phase(
         raise ValueError("SAGA_V2_REQUIRES_SAGA_CANCEL_AND_STRUCTURED_SUPPORT")
     if saga_v3 and (not saga_cancel or not structured_support):
         raise ValueError("SAGA_V3_REQUIRES_SAGA_CANCEL_AND_STRUCTURED_SUPPORT")
+    if saga_v4 and not saga_v3:
+        raise ValueError("SAGA_V4_REQUIRES_SAGA_V3")
     _verify_frozen(cases)
     chosen = [c for c in cases if c["case_id"] in set(case_ids)]
     if len(chosen) != len(case_ids):
@@ -323,6 +326,7 @@ async def _run_phase(
             **({"saga_cancel": True} if saga_cancel else {}),
             **({"saga_v2": True} if saga_v2 else {}),
             **({"saga_v3": True} if saga_v3 else {}),
+            **({"saga_v4": True} if saga_v4 else {}),
         )
         router = EvaluationDriverRouter(
             interactive_driver=driver,
@@ -379,6 +383,7 @@ async def _run_phase(
                 "saga_cancel": saga_cancel,
                 "saga_v2": saga_v2,
                 "saga_v3": saga_v3,
+                **({"saga_v4": True} if saga_v4 else {}),
                 "build_sha": build,
                 **(
                     {"support_write_policy": "support-write-guard-v1"}

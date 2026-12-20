@@ -171,7 +171,13 @@ class DeterministicSagaAdapter:
         )
 
 
-async def run(output_root: Path) -> dict[str, Any]:
+async def run(
+    output_root: Path,
+    *,
+    case_ids=CASE_IDS,
+    adapter_type=DeterministicSagaAdapter,
+    saga_v4=False,
+) -> dict[str, Any]:
     settings = get_settings()
     database_url = make_url(settings.database_url).set(
         host="127.0.0.1", database=DATABASE, drivername="postgresql+asyncpg"
@@ -181,8 +187,8 @@ async def run(output_root: Path) -> dict[str, Any]:
     # Keep its other guards and setup behavior, but bind it to this explicitly named test DB.
     platform_bootstrap.JOB_DATABASE = DATABASE
     cases = challenge._load_cases()
-    selected = [case for case in cases if case["case_id"] in CASE_IDS]
-    if len(selected) != len(CASE_IDS):
+    selected = [case for case in cases if case["case_id"] in case_ids]
+    if len(selected) != len(case_ids):
         raise ValueError("FROZEN_SAGA_V3_CONFORMANCE_CASES_MISSING")
     if any(
         case["template_family"] == "T8"
@@ -191,10 +197,11 @@ async def run(output_root: Path) -> dict[str, Any]:
     ):
         raise ValueError("SAGA_V3_T8_CASES_MUST_INCLUDE_MULTI_ORDER_CORRECTION")
 
-    phase = f"wave6-saga-v3-conformance-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+    profile = "wave7-saga-v4" if saga_v4 else "wave6-saga-v3"
+    phase = f"{profile}-conformance-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
     run_result = await challenge._run_phase(
         phase,
-        list(CASE_IDS),
+        list(case_ids),
         repetitions=1,
         # The deterministic adapter never sends HTTP requests. Its unclosed
         # budget reservations still exercise the real runtime's reservation path.
@@ -205,7 +212,8 @@ async def run(output_root: Path) -> dict[str, Any]:
         structured_support=True,
         saga_cancel=True,
         saga_v3=True,
-        adapter_factory=lambda _budget, *, reply_guard: DeterministicSagaAdapter(
+        saga_v4=saga_v4,
+        adapter_factory=lambda _budget, *, reply_guard: adapter_type(
             {case["case_key"]: case for case in selected}, reply_guard
         ),
         evidence_level="DETERMINISTIC_CONFORMANCE",
@@ -222,7 +230,7 @@ async def run(output_root: Path) -> dict[str, Any]:
     )
     expected_turns = {case["case_id"]: len(case["turns"]) for case in selected}
     case_by_id = {case["case_id"]: case for case in selected}
-    if len(rows) != len(CASE_IDS):
+    if len(rows) != len(case_ids):
         raise AssertionError("SAGA_V3_CONFORMANCE_DENOMINATOR_INVALID")
     for row in rows:
         case_id = row["case_id"]
@@ -287,9 +295,10 @@ def main() -> None:
         type=Path,
         default=Path(".scratch/wave6-saga-v3/conformance"),
     )
+    parser.add_argument("--saga-v4", action="store_true")
     args = parser.parse_args()
     configure_windows_asyncio_policy()
-    result = asyncio.run(run(args.output))
+    result = asyncio.run(run(args.output, saga_v4=args.saga_v4))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
