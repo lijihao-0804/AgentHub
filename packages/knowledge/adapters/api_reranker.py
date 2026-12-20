@@ -10,6 +10,8 @@ import httpx
 
 from packages.knowledge.contracts import KnowledgeProviderError, RerankCandidate
 
+DEFAULT_POOL_LIMITS = httpx.Limits(max_connections=16, max_keepalive_connections=8)
+
 
 class OpenAICompatibleReranker:
     """HTTP adapter implementing :class:`Reranker` for compatible rerank APIs."""
@@ -22,6 +24,7 @@ class OpenAICompatibleReranker:
         model_name: str,
         timeout_seconds: float = 30.0,
         client: httpx.Client | None = None,
+        limits: httpx.Limits | None = None,
     ) -> None:
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url must be a non-empty string")
@@ -33,7 +36,26 @@ class OpenAICompatibleReranker:
         self.api_key = api_key.strip()
         self.model_name = model_name.strip()
         self.timeout_seconds = float(timeout_seconds)
-        self._client = client
+        self._owns_client = client is None
+        self._client = (
+            client
+            if client is not None
+            else httpx.Client(
+                timeout=self.timeout_seconds,
+                limits=limits or DEFAULT_POOL_LIMITS,
+            )
+        )
+
+    def close(self) -> None:
+        """Close the owned HTTP connection pool (never closes an injected client)."""
+        if self._owns_client and self._client is not None:
+            self._client.close()
+
+    def __enter__(self) -> OpenAICompatibleReranker:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
     def _endpoint(self) -> str:
         if self.base_url.endswith("/reranks") or self.base_url.endswith("/text-rerank"):
@@ -61,11 +83,7 @@ class OpenAICompatibleReranker:
         payload = self._build_payload(query, documents)
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            if self._client is not None:
-                response = self._client.post(self._endpoint(), headers=headers, json=payload)
-            else:
-                with httpx.Client(timeout=self.timeout_seconds) as client:
-                    response = client.post(self._endpoint(), headers=headers, json=payload)
+            response = self._client.post(self._endpoint(), headers=headers, json=payload)
         except httpx.HTTPError as exc:
             raise KnowledgeProviderError(
                 "RERANKER_INFERENCE_FAILED",

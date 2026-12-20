@@ -22,6 +22,9 @@ def _normalize_vector(values: tuple[float, ...]) -> tuple[float, ...]:
     return tuple(value / norm for value in values)
 
 
+DEFAULT_POOL_LIMITS = httpx.Limits(max_connections=16, max_keepalive_connections=8)
+
+
 class OpenAICompatibleDenseEmbedder:
     """HTTP adapter implementing :class:`DenseEmbedder` for OpenAI-compatible gateways."""
 
@@ -36,6 +39,7 @@ class OpenAICompatibleDenseEmbedder:
         timeout_seconds: float = 30.0,
         normalize_embeddings: bool = True,
         client: httpx.Client | None = None,
+        limits: httpx.Limits | None = None,
     ) -> None:
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url must be a non-empty string")
@@ -58,7 +62,26 @@ class OpenAICompatibleDenseEmbedder:
         self.batch_size = batch_size
         self.timeout_seconds = float(timeout_seconds)
         self.normalize_embeddings = normalize_embeddings
-        self._client = client
+        self._owns_client = client is None
+        self._client = (
+            client
+            if client is not None
+            else httpx.Client(
+                timeout=self.timeout_seconds,
+                limits=limits or DEFAULT_POOL_LIMITS,
+            )
+        )
+
+    def close(self) -> None:
+        """Close the owned HTTP connection pool (never closes an injected client)."""
+        if self._owns_client and self._client is not None:
+            self._client.close()
+
+    def __enter__(self) -> OpenAICompatibleDenseEmbedder:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
     @property
     def dimension(self) -> int:
@@ -107,11 +130,7 @@ class OpenAICompatibleDenseEmbedder:
         payload = {"model": self.model_name, "input": list(batch)}
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            if self._client is not None:
-                response = self._client.post(self._endpoint(), headers=headers, json=payload)
-            else:
-                with httpx.Client(timeout=self.timeout_seconds) as client:
-                    response = client.post(self._endpoint(), headers=headers, json=payload)
+            response = self._client.post(self._endpoint(), headers=headers, json=payload)
         except httpx.HTTPError as exc:
             raise KnowledgeProviderError(
                 "EMBEDDER_INFERENCE_FAILED",

@@ -1,0 +1,71 @@
+{
+  "schema": "exp-e51-latency-optimization-v1",
+  "isolated_http_benchmark": {
+    "protocol": "real_http_1_1_keepalive_local_server",
+    "simulated_rerank_ms": 80,
+    "simulated_route_ms": 120,
+    "subquestions_per_query": 4,
+    "repetitions": 60,
+    "before_serial_short_conn": {
+      "n": 60,
+      "mean_ms": 1397.07,
+      "p50_ms": 1401.49,
+      "p95_ms": 1423.94,
+      "p99_ms": 1451.87,
+      "throughput_ops_per_sec": 0.716,
+      "tcp_connections_opened": 300,
+      "http_requests": 300
+    },
+    "after_pooled_concurrent_parallel": {
+      "n": 60,
+      "mean_ms": 122.6,
+      "p50_ms": 122.55,
+      "p95_ms": 123.33,
+      "p99_ms": 123.56,
+      "throughput_ops_per_sec": 8.156,
+      "tcp_connections_opened": 5,
+      "http_requests": 300
+    },
+    "speedup": {
+      "p50_reduction_pct": 91.26,
+      "p95_reduction_pct": 91.34,
+      "throughput_multiplier": 11.39,
+      "tcp_connection_reduction_pct": 98.33
+    },
+    "exact_output_match_rate": 1.0
+  },
+  "real_20_case_benchmark": {
+    "environment": "Local Qwen3-Reranker-0.6B (10 passages) + Real Bailian Beijing deepseek-v4.1-flash-1214 (16-token router, T=0)",
+    "cases": 20,
+    "before_serial_short_conn": {
+      "n": 20,
+      "mean_ms": 1022.73,
+      "p50_ms": 971.34,
+      "p95_ms": 1264.2,
+      "p99_ms": 1689.64,
+      "throughput_ops_per_sec": 0.978
+    },
+    "after_pooled_parallel_hide": {
+      "n": 20,
+      "mean_ms": 476.98,
+      "p50_ms": 472.6,
+      "p95_ms": 597.6,
+      "p99_ms": 608.4,
+      "throughput_ops_per_sec": 2.097
+    },
+    "speedup": {
+      "p50_reduction_pct": 51.35,
+      "p95_reduction_pct": 52.73,
+      "throughput_multiplier": 2.14
+    },
+    "exact_top5_match_rate": 1.0,
+    "exact_tier_agreement_count": 19,
+    "billing": {
+      "physical_calls": 40,
+      "prompt_tokens": 4332,
+      "completion_tokens": 80,
+      "settled_cost_cny": "0.009304",
+      "cap_cny": "1.50"
+    }
+  }
+}

@@ -961,5 +961,42 @@
       "All Wave 8 figures are aggregated directly from wave8-master-attempts.jsonl persisted receipts.",
       "Independent 120 blind Pareto frontier: {R1, R3, R_tier3_v2_B}. R_tier3_v2_B achieved highest overall F1 (0.5248) and 4-hop F1 (0.6202) at ¥0.740210 (-9.3% vs R6b)."
     ]
+  },
+  "exp_e51_latency_20261220": {
+    "baseline": "8f9c359",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "total_cap_cny": "1.50",
+    "phases": [
+      {
+        "phase": "e51-isolated-http-keepalive-60reps",
+        "status": "SUCCEEDED",
+        "source": "exp-e51/latency_benchmark.json",
+        "physical_calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "settled_usage_cost_cny": "0",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "e51-real-20case-qwen3-bailian-paired",
+        "status": "SUCCEEDED",
+        "source": "exp-e51/latency_benchmark.json",
+        "physical_calls": 40,
+        "prompt_tokens": 4332,
+        "completion_tokens": 80,
+        "settled_usage_cost_cny": "0.009304",
+        "locked_unconfirmed_cost_cny": "0"
+      }
+    ],
+    "totals": {
+      "physical_calls": 40,
+      "prompt_tokens": 4332,
+      "completion_tokens": 80,
+      "settled_usage_cost_cny": "0.009304",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "0.009304"
+    }
   }
 }
