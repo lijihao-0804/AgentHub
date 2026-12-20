@@ -1,0 +1,66 @@
+{
+  "status": "PASS",
+  "phase": "wave7-saga-v4-conformance-20261220T001653Z",
+  "database": "agenthub_saga_cancel_test",
+  "provider_calls": 0,
+  "evidence_level": "DETERMINISTIC_CONFORMANCE",
+  "runtime_profile": "saga_v3",
+  "reply_guard_version": "customer-reply-scope-v2",
+  "case_count": 7,
+  "family_counts": {
+    "T2": 2,
+    "T4": 3,
+    "T8": 2
+  },
+  "cases": [
+    {
+      "template_family": "T2",
+      "turn_count": 2,
+      "oracle_label": "PASS",
+      "legacy_oracle_label": "PASS",
+      "saga_compensated_count": 0
+    },
+    {
+      "template_family": "T2",
+      "turn_count": 2,
+      "oracle_label": "PASS",
+      "legacy_oracle_label": "PASS",
+      "saga_compensated_count": 0
+    },
+    {
+      "template_family": "T4",
+      "turn_count": 2,
+      "oracle_label": "PASS",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 1
+    },
+    {
+      "template_family": "T4",
+      "turn_count": 3,
+      "oracle_label": "PASS",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 2
+    },
+    {
+      "template_family": "T4",
+      "turn_count": 3,
+      "oracle_label": "PASS",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 2
+    },
+    {
+      "template_family": "T8",
+      "turn_count": 3,
+      "oracle_label": "PASS",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 2
+    },
+    {
+      "template_family": "T8",
+      "turn_count": 3,
+      "oracle_label": "PASS",
+      "legacy_oracle_label": "FAIL",
+      "saga_compensated_count": 2
+    }
+  ]
+}

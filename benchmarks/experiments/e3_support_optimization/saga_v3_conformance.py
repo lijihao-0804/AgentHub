@@ -272,7 +272,7 @@ async def run(
         "database": DATABASE,
         "provider_calls": 0,
         "evidence_level": "DETERMINISTIC_CONFORMANCE",
-        "runtime_profile": "saga_v3",
+        "runtime_profile": profile,
         "reply_guard_version": GUARD_V2_VERSION,
         "case_count": len(rows),
         "family_counts": family_counts,
