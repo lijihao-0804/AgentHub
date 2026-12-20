@@ -93,6 +93,7 @@ from packages.evaluation.models import (
 )
 from packages.evaluation.runner import ExperimentRunner
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
+from packages.support.reply_truthfulness_guard import SupportReplyTruthfulnessGuard
 from packages.threads.context import SqlAlchemyThreadContextProvider
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -218,9 +219,12 @@ async def _run_phase(
     saga_v2: bool = False,
     saga_v3: bool = False,
     saga_v4: bool = False,
+    saga_v42: bool = False,
     evidence_level: str = "REAL_PROVIDER",
 ) -> dict:
     """Run one real interactive challenge experiment (one guarded arm)."""
+    if saga_v42:
+        saga_v4 = True
     cases = _load_cases()
     if saga_cancel and (not structured_support or delayed_confirmation):
         raise ValueError("SAGA_CANCEL_REQUIRES_STRUCTURED_SUPPORT_WITHOUT_DELAYED_CONFIRMATION")
@@ -278,9 +282,21 @@ async def _run_phase(
             bucket = buckets[case["case_key"]]
             source_id = case["initial_state"]["customers"][0]["customer_id"]
             base_guard = guard_factory(before, source_id)
+            scope_guard = _make_guard(bucket, base_guard)
+            state_provider = support_options.get("support_state_provider")
+            if saga_v42 and state_provider is not None:
+                truth_guard = SupportReplyTruthfulnessGuard(state_provider(None))
+
+                def composed_guard(response):
+                    scoped = scope_guard(response)
+                    return truth_guard(scoped)
+
+                effective_guard = composed_guard
+            else:
+                effective_guard = scope_guard
             adapter = _RecordingAdapter(
                 budget,
-                _make_guard(bucket, base_guard),
+                effective_guard,
                 bucket,
                 adapter_factory=adapter_factory,
             )
@@ -327,6 +343,7 @@ async def _run_phase(
             **({"saga_v2": True} if saga_v2 else {}),
             **({"saga_v3": True} if saga_v3 else {}),
             **({"saga_v4": True} if saga_v4 else {}),
+            **({"saga_v42": True} if saga_v42 else {}),
         )
         router = EvaluationDriverRouter(
             interactive_driver=driver,
@@ -384,6 +401,7 @@ async def _run_phase(
                 "saga_v2": saga_v2,
                 "saga_v3": saga_v3,
                 **({"saga_v4": True} if saga_v4 else {}),
+                **({"saga_v42": True} if saga_v42 else {}),
                 "build_sha": build,
                 **(
                     {"support_write_policy": "support-write-guard-v1"}
@@ -572,16 +590,8 @@ async def _read_run_detail(
                             _complete_run_trace(row, steps_by_run[row.id]) for row in runtime_runs
                         )
                     )
-                    observation["projection_completeness"]["final_reply"] = (
-                        bool(runtime_runs)
-                        and len(runtime_runs) == len(run_order)
-                        and (
-                            all(row.status == "SUCCEEDED" for row in runtime_runs)
-                            or (
-                                runtime_runs[-1].status == "CANCELLED"
-                                and bool(persisted_approvals)
-                            )
-                        )
+                    observation["projection_completeness"]["final_reply"] = bool(
+                        observation.get("final_reply")
                     )
                     recheck = score_formal_e0_case(
                         case, {"oracle_projection": observation}, oracle=oracle

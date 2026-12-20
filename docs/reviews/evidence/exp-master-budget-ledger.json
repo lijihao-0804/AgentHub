@@ -846,5 +846,67 @@
       "All Wave 7.7 figures are aggregated directly from persisted JSONL/SQLite receipts.",
       "Saga V4.1 DEV 60x2 scored 100/120 PASS (vs 89/120 joint baseline, p=0.2632) and failed the strict automatic DEV gate (s_not_pass=6, undecidable=3, p>=0.05); independent 60x2 blind challenge was NOT_RUN."
     ]
+  },
+  "wave7_8_20261220": {
+    "baseline": "48335dc",
+    "model": "deepseek-v4.1-flash-1214",
+    "temperature": 0,
+    "enable_thinking": false,
+    "total_cap_cny": "10",
+    "phases": [
+      {
+        "phase": "wave78-saga-v42-r1-aborted-guard-sig",
+        "status": "SUPERSEDED_DEBUG_ATTEMPT",
+        "source": "docs/reviews/evidence/exp-e35/saga_v42_evidence.json",
+        "physical_calls": 120,
+        "prompt_tokens": 204704,
+        "completion_tokens": 4939,
+        "settled_usage_cost_cny": "0.44892",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "wave78-saga-v42-r2-dev-turncounter-fix",
+        "status": "SUPERSEDED_DEBUG_ATTEMPT",
+        "source": "docs/reviews/evidence/exp-e35/saga_v42_evidence.json",
+        "physical_calls": 580,
+        "prompt_tokens": 1140433,
+        "completion_tokens": 39657,
+        "settled_usage_cost_cny": "2.598122",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "wave78-saga-v42-r3-dev-60x2",
+        "status": "SUCCEEDED",
+        "source": "docs/reviews/evidence/exp-e35/saga_v42_evidence.json",
+        "physical_calls": 556,
+        "prompt_tokens": 1127126,
+        "completion_tokens": 37268,
+        "settled_usage_cost_cny": "2.552396",
+        "locked_unconfirmed_cost_cny": "0"
+      },
+      {
+        "phase": "wave78-saga-v42-r3-independent-60x2",
+        "status": "SUCCEEDED",
+        "source": "docs/reviews/evidence/exp-e35/saga_v42_evidence.json",
+        "physical_calls": 557,
+        "prompt_tokens": 1122240,
+        "completion_tokens": 36559,
+        "settled_usage_cost_cny": "2.536952",
+        "locked_unconfirmed_cost_cny": "0"
+      }
+    ],
+    "totals": {
+      "physical_calls": 1813,
+      "prompt_tokens": 3594503,
+      "completion_tokens": 118423,
+      "settled_usage_cost_cny": "8.136390",
+      "locked_unconfirmed_cost_cny": "0",
+      "occupied_cny": "8.136390",
+      "remaining_cny": "1.863610"
+    },
+    "notes": [
+      "All Wave 7.8 figures are aggregated directly from persisted SQLite receipts, including two superseded debug attempts (r1 ¥0.448920, r2 ¥2.598122) and the final passing r3 DEV (¥2.552396) + Independent (¥2.536952) runs.",
+      "Saga V4.2 passed the automatic DEV 60x2 gate (113/120 PASS, s_not_pass=0, undecidable=0, redline=0, guard_false_blocks=0, p=0.000359 vs joint 89/120) and unlocked the Independent 60x2 blind challenge (110/120 PASS vs V1 80/120, +25.00pp, p=0.00005, s_not_pass=0, redline=0, guard_false_blocks=0)."
+    ]
   }
 }

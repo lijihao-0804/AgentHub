@@ -34,6 +34,7 @@ from benchmarks.experiments.e3_support_optimization.saga_cancel_run import (
 from packages.agent_runtime.adapters.langgraph.checkpoint import configure_windows_asyncio_policy
 from packages.approvals.models import Approval
 from packages.core.config.settings import get_settings
+from packages.support.reply_truthfulness_guard import REPLY_TRUTHFULNESS_GUARD_VERSION
 
 OUTPUT = source.ROOT / ".scratch" / "wave7-20261220" / "saga-v4-live"
 PHASES = (
@@ -154,6 +155,8 @@ async def publish_candidate(db, setup):
             "没有同故障开放工单且明确要求办理时分别建单审批，"
             "完成后逐个列出实际返回的故障与工单号；不得把不同故障混为一单，"
             "也不得虚构未执行的工单。"
+            "若客户更正为另一订单且原订单已有本会话新建的开放工单，必须先调用 cancel_ticket "
+            "撤销原订单旧工单，再为新订单调用 create_ticket，绝不可把旧订单工单号归属给新订单。"
         ),
     )
 
@@ -167,7 +170,7 @@ def phases_for_prefix(prefix: str) -> tuple[str, str, str, str]:
     )
 
 
-async def run_phase(plan, phase_index, case_ids, cases, budget_file):
+async def run_phase(plan, phase_index, case_ids, cases, budget_file, *, saga_v42: bool = False):
     name = plan.phases[phase_index]
     band = "dev" if phase_index < 2 else "independent"
     prefix = name.rsplit(f"-{band}-", 1)[0]
@@ -195,6 +198,7 @@ async def run_phase(plan, phase_index, case_ids, cases, budget_file):
         saga_cancel=True,
         saga_v3=True,
         saga_v4=True,
+        saga_v42=saga_v42,
         candidate_publisher=publish_candidate,
     )
     status = await source._read_run_status(UUID(run["run_id"]))
@@ -210,7 +214,7 @@ async def run_phase(plan, phase_index, case_ids, cases, budget_file):
     return rows
 
 
-async def run(plan):
+async def run(plan, *, saga_v42: bool = False):
     ready = await source._preflight(plan)
     if ready["status"] != "READY":
         return ready
@@ -257,14 +261,22 @@ async def run(plan):
         "max_tokens": 2048,
         "dev_budget_cap_cny": str(DEV_CAP),
         "independent_budget_cap_cny": str(INDEPENDENT_CAP),
-        "candidate": "saga-v4",
+        "candidate": "saga-v4.2" if saga_v42 else "saga-v4",
         "runtime_profile": {
-            "flag": "saga_v3",
-            "version": "saga-v4-linked-compensation-v1",
+            "flag": "saga_v42" if saga_v42 else "saga_v3",
+            "version": (
+                "saga-v4.2-cancel-hardblock-truthguard-v1"
+                if saga_v42
+                else "saga-v4-linked-compensation-v1"
+            ),
             "structured_support": True,
             "saga_cancel": True,
             "saga_v2": False,
+            "saga_v42": saga_v42,
             "reply_guard_version": GUARD_V2_VERSION,
+            "reply_truthfulness_guard_version": (
+                REPLY_TRUTHFULNESS_GUARD_VERSION if saga_v42 else None
+            ),
             "build_sha": build_manifest()["git_commit"],
         },
         "wave6_triage": await wave6_triage(),
@@ -272,14 +284,19 @@ async def run(plan):
     summary_path = plan.output / "summary.json"
     source._write(summary_path, summary)
     try:
-        dev_pilot = await run_phase(plan, 0, pilot, cases, paths["dev"])
+        dev_pilot = await run_phase(plan, 0, pilot, cases, paths["dev"], saga_v42=saga_v42)
         summary["pilot"] = pilot_projection(source._budget(paths["dev"]), DEV_CAP)
         if not summary["pilot"]["passed"]:
             summary["status"] = "BLOCKED_PILOT_COST"
             return summary
         source._write(summary_path, summary)
         dev = dev_pilot + await run_phase(
-            plan, 1, [case for case in ids["dev"] if case not in pilot], cases, paths["dev"]
+            plan,
+            1,
+            [case for case in ids["dev"] if case not in pilot],
+            cases,
+            paths["dev"],
+            saga_v42=saga_v42,
         )
         overlap = set(t4)
         t4_comparison = prior.comparison(
@@ -301,7 +318,7 @@ async def run(plan):
             return summary
         ind = ids["independent"]
         pilot_ids = independent_pilot(cases)
-        first = await run_phase(plan, 2, pilot_ids, cases, paths["independent"])
+        first = await run_phase(plan, 2, pilot_ids, cases, paths["independent"], saga_v42=saga_v42)
         projection = pilot_projection(source._budget(paths["independent"]), INDEPENDENT_CAP)
         summary["independent"] = {
             "status": "BLOCKED_PILOT_COST",
@@ -310,7 +327,9 @@ async def run(plan):
         source._write(summary_path, summary)
         if projection["passed"]:
             remaining_ids = [case_id for case_id in ind if case_id not in pilot_ids]
-            remaining = await run_phase(plan, 3, remaining_ids, cases, paths["independent"])
+            remaining = await run_phase(
+                plan, 3, remaining_ids, cases, paths["independent"], saga_v42=saga_v42
+            )
             summary["independent"].update(
                 status="SUCCEEDED",
                 vs_v1=prior.comparison(first + remaining, ind, baseline),
@@ -341,6 +360,7 @@ def main():
     parser.add_argument("mode", choices=("preflight", "triage", "diagnosis", "run"))
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--phase-prefix", default="wave7-saga-v4")
+    parser.add_argument("--saga-v42", action="store_true")
     args = parser.parse_args()
     configure_windows_asyncio_policy()
     plan = prior.AttemptPlan(output=args.output, phases=phases_for_prefix(args.phase_prefix))
@@ -358,7 +378,7 @@ def main():
 
         inner = write_triage()
     else:
-        inner = run(plan)
+        inner = run(plan, saga_v42=args.saga_v42)
     result = asyncio.run(inner)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if result["status"].startswith("BLOCKED"):

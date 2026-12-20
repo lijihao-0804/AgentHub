@@ -797,6 +797,10 @@ class StructuredSupportState:
     def intent_evidence(self) -> tuple[IntentEvidence, ...]:
         return tuple(self._intent_evidence)
 
+    @property
+    def observed_user_turn_count(self) -> int:
+        return len(self._observed_turn_ids)
+
     def intent_for_text(self, text: str) -> IntentEvidence | None:
         """Return the latest persisted intent evidence for ``text``.
 

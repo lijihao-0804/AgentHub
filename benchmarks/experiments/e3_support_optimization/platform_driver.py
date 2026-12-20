@@ -326,11 +326,12 @@ class _SagaActionGuard:
 
 
 class _SagaWriteGuard:
-    def __init__(self, state, *, saga_v2=False, saga_v4=False):
+    def __init__(self, state, *, saga_v2=False, saga_v4=False, saga_v42=False):
         self.state = state
         self.create_guard = SupportWriteGuard(state=state, require_final_confirmation=False)
         self.saga_v2 = saga_v2
         self.saga_v4 = saga_v4
+        self.saga_v42 = saga_v42
 
     def check(self, *, context, agent_run_id, definition, arguments):
         if definition.identity != "cancel_ticket":
@@ -339,12 +340,21 @@ class _SagaWriteGuard:
                 current_intent = (
                     self.state.intent_evidence[-1] if self.state.intent_evidence else None
                 )
-                if self.saga_v4 and (
+                prior_cancelled_any = any(
+                    "cancel" in ev.signals for ev in self.state.intent_evidence
+                )
+                if (self.saga_v4 or self.saga_v42) and (
                     self.state.intent_status(order_id) in {"CANCELLED", "SUPERSEDED"}
                     or (
                         current_intent is not None
                         and "cancel" in current_intent.signals
                         and order_id not in current_intent.active_after
+                    )
+                    or (
+                        self.saga_v42
+                        and current_intent is not None
+                        and not current_intent.active_after
+                        and prior_cancelled_any
                     )
                 ):
                     decision = SupportWriteDecision.deny(
@@ -357,7 +367,50 @@ class _SagaWriteGuard:
                     self.state.record_write_policy_decision(
                         run_id=agent_run_id, tool_identity="create_ticket", order_id=order_id,
                         allowed=False, failure_code=decision.failure_code, cause=decision.cause,
-                        intent_status=decision.intent_status, policy_version="saga-v4",
+                        intent_status=decision.intent_status,
+                        policy_version="saga-v4.2" if self.saga_v42 else "saga-v4",
+                    )
+                    return decision
+                if self.saga_v42 and (
+                    self.state.observed_user_turn_count == 1 and not self.state.created_tickets
+                ):
+                    decision = SupportWriteDecision.deny(
+                        failure_code="WRITE_CONFIRMATION_REQUIRED",
+                        safe_message=(
+                            "Please verify the customer's identity (customer_ref) and confirm "
+                            "the order and issue before creating a ticket."
+                        ),
+                        cause="turn0_unverified_write_deferred",
+                        order_id=order_id,
+                        intent_status=self.state.intent_status(order_id),
+                    )
+                    self.state.record_write_policy_decision(
+                        run_id=agent_run_id, tool_identity="create_ticket", order_id=order_id,
+                        allowed=False, failure_code=decision.failure_code, cause=decision.cause,
+                        intent_status=decision.intent_status, policy_version="saga-v4.2",
+                    )
+                    return decision
+                if (
+                    self.saga_v42
+                    and current_intent is not None
+                    and order_id
+                    and any(order_id in ev.cancelled_by_turn for ev in self.state.intent_evidence)
+                    and order_id not in current_intent.mentioned_order_ids
+                ):
+                    decision = SupportWriteDecision.deny(
+                        failure_code="WRITE_CONFIRMATION_REQUIRED",
+                        safe_message=(
+                            "This order was previously cancelled. Ask the customer to explicitly "
+                            "confirm the order ID and issue before creating a ticket."
+                        ),
+                        cause="post_cancel_unconfirmed_reconfirm",
+                        order_id=order_id,
+                        intent_status=self.state.intent_status(order_id),
+                    )
+                    self.state.record_write_policy_decision(
+                        run_id=agent_run_id, tool_identity="create_ticket", order_id=order_id,
+                        allowed=False, failure_code=decision.failure_code, cause=decision.cause,
+                        intent_status=decision.intent_status, policy_version="saga-v4.2",
                     )
                     return decision
                 has_compensated_ticket = any(
@@ -524,7 +577,7 @@ def _saga_v2_additional_approval(identity, arguments, current_text, support_stat
             changed and ticket and ticket.status == "OPEN"
             and ticket.order_id in (
                 *current.cancelled_by_turn, *current.superseded_by_turn,
-                *current.mentioned_order_ids,
+                *current.mentioned_order_ids, *current.active_after,
             )
             and isinstance(arguments.get("reason"), str) and arguments["reason"].strip()
         ):
@@ -671,10 +724,11 @@ def _saga_v41_additional_approval(identity, arguments, current_text, support_sta
         return None
     changed = set(current.cancelled_by_turn) | set(current.superseded_by_turn)
     acknowledged = set(current.mentioned_order_ids)
+    active_same_order = set(current.active_after) if compensation_signal else set()
     return (
         "APPROVED"
         if support_state.has_compensation_for_intent(
-            current, order_ids=changed | acknowledged
+            current, order_ids=changed | acknowledged | active_same_order
         )
         else None
     )
@@ -758,6 +812,7 @@ class E3PlatformDriver:
         saga_v2: bool = False,
         saga_v3: bool = False,
         saga_v4: bool = False,
+        saga_v42: bool = False,
     ):
         self.db = db
         self.cases = cases
@@ -771,7 +826,8 @@ class E3PlatformDriver:
         self.saga_cancel = saga_cancel
         self.saga_v2 = saga_v2
         self.saga_v3 = saga_v3
-        self.saga_v4 = saga_v4
+        self.saga_v4 = saga_v4 or saga_v42
+        self.saga_v42 = saga_v42
         if saga_v4 and not saga_v3:
             raise ValueError("SAGA_V4_REQUIRES_SAGA_V3")
         if saga_v2 and (not saga_cancel or not structured_support):
@@ -877,7 +933,10 @@ class E3PlatformDriver:
             }
             if self.saga_cancel:
                 support_options["support_write_guard_provider"] = lambda _run: _SagaWriteGuard(
-                    support_state, saga_v2=self.saga_v2 or self.saga_v3, saga_v4=self.saga_v4
+                    support_state,
+                    saga_v2=self.saga_v2 or self.saga_v3,
+                    saga_v4=self.saga_v4,
+                    saga_v42=self.saga_v42,
                 )
             elif self.delayed_confirmation:
                 write_guard = SupportWriteGuard(state=support_state)
