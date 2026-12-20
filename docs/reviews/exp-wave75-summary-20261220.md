@@ -10,11 +10,11 @@ Wave 7A 的 7/7 隔离 PostgreSQL conformance 仍为 PASS。没有冻结出可�
 
 ## 7B-bis R6b-cot
 
-`NOT_RUN`。原 120 条 R6b-cot 的严格 `evidence_chain` 合规率为 0/120。已完成契约修复和模拟测试。严格隔离后剩余 4-hop 可用组为 0，7B-bis 的新 3-hop 分区尚未完成最终冻结，因此没有发起模型请求。
+`NOT_RUN`。原 120 条 R6b-cot 的严格 `evidence_chain` 合规率为 0/120。已完成契约修复和模拟测试。严格隔离后剩余 4-hop 可用组为 0，7B-bis 严格排除 7C-bis 后仅剩 52 条可用 3-hop，无法满足 60 条目标，因此未发起模型请求。
 
 ## 7C-bis Tier3
 
-`NOT_RUN`。严格隔离审计仍显示可用 2-hop 为 11,088、3-hop 为 253、4-hop 为 0。7B-bis 和 7C-bis 需要共享且互不重叠的 3-hop 题集，当前未完成最终冻结，因此未运行四臂实验。
+`NOT_RUN`。严格隔离审计仍显示可用 2-hop 为 11,088、3-hop 为 253、4-hop 为 0。7C-bis 已离线冻结 60 道 2-hop + 60 道 3-hop。7B-bis 需要与其严格组级隔离，但剩余 3-hop 只有 52 条，未满足 60 条目标，因此未运行四臂实验。
 
 ## 7D
 

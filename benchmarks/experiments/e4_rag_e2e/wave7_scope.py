@@ -22,6 +22,8 @@ PRIOR_SCOPE = ROOT / "docs" / "reviews" / "evidence" / "exp-e48" / "musique-trai
 OUTPUT = ROOT / ".scratch" / "wave7-20261220" / "wave7-scope.json"
 SEED = 20261220
 TARGETS = {"7B": {3: 30, 4: 30}, "7C": {2: 40, 3: 40, 4: 40}}
+BIS_TARGET = 60
+SEVEN_C_BIS_SCOPE = ROOT / "docs" / "reviews" / "evidence" / "exp-e49" / "tier3_scope.json"
 
 
 def _subquestion_ids(row: dict[str, Any]) -> set[str]:
@@ -230,14 +232,145 @@ def build_scope(
     }
 
 
+def build_7b_bis_scope(
+    train_path: Path = TRAIN,
+    dev_path: Path = DEV,
+    prior_path: Path = PRIOR_SCOPE,
+    seven_c_path: Path = SEVEN_C_BIS_SCOPE,
+) -> dict[str, Any]:
+    """Build the 60-case 3-hop bis scope with strict graph isolation.
+
+    This reuses the official train/DEV support graph and excludes both the
+    historical E4.8 cases and every case in the frozen 7C-bis manifest.
+    """
+    train, dev = audit.records(train_path), audit.records(dev_path)
+    by_id = {str(row["id"]): row for row in train}
+    prior_ids, prior_manifest = _load_prior(prior_path, by_id)
+    seven_c = json.loads(seven_c_path.read_text(encoding="utf-8"))
+    if "cohort" in seven_c:
+        seven_c_ids = {
+            str(qid)
+            for qids in seven_c["cohort"].get("query_ids_by_hop", {}).values()
+            for qid in qids
+        }
+    else:
+        seven_c_ids = {
+            str(qid)
+            for cohort in seven_c.get("cohorts", {}).values()
+            for qid in cohort.get("query_ids", [])
+        }
+    if not seven_c_ids or not seven_c_ids <= set(by_id):
+        raise ValueError("7C-bis manifest must contain train IDs only")
+    uf, groups = _group_records(train, dev)
+    dev_ids = {str(row["id"]) for row in dev}
+    dev_text = {audit.norm(str(row.get("question", ""))) for row in dev}
+    dev_decomp = set().union(*(_subquestion_ids(row) for row in dev))
+    prior_text = {audit.norm(str(by_id[q].get("question", ""))) for q in prior_ids}
+    prior_roots = {uf.find(f"train:{q}") for q in prior_ids}
+    prior_decomp = set().union(*(_subquestion_ids(by_id[q]) for q in prior_ids))
+    seven_c_roots = {uf.find(f"train:{q}") for q in seven_c_ids}
+    seven_c_decomp = set().union(*(_subquestion_ids(by_id[q]) for q in seven_c_ids))
+    excluded = {
+        name: 0
+        for name in (
+            "dev_id_or_normalized_question",
+            "dev_support_component",
+            "dev_decomposition_id",
+            "historical_id_or_normalized_question",
+            "historical_support_component",
+            "historical_decomposition_id",
+            "7c_bis_id_or_normalized_question",
+            "7c_bis_support_component",
+            "7c_bis_decomposition_id",
+        )
+    }
+    eligible = []
+    seven_c_text = {audit.norm(str(by_id[q].get("question", ""))) for q in seven_c_ids}
+    for row in train:
+        qid = str(row["id"])
+        text = audit.norm(str(row.get("question", "")))
+        decomp = _subquestion_ids(row)
+        checks = {
+            "dev_id_or_normalized_question": qid in dev_ids or text in dev_text,
+            "dev_support_component": uf.find(f"train:{qid}")
+            in {uf.find(f"dev:{q}") for q in dev_ids},
+            "dev_decomposition_id": bool(decomp & dev_decomp),
+            "historical_id_or_normalized_question": qid in prior_ids or text in prior_text,
+            "historical_support_component": uf.find(f"train:{qid}") in prior_roots,
+            "historical_decomposition_id": bool(decomp & prior_decomp),
+            "7c_bis_id_or_normalized_question": qid in seven_c_ids or text in seven_c_text,
+            "7c_bis_support_component": uf.find(f"train:{qid}") in seven_c_roots,
+            "7c_bis_decomposition_id": bool(decomp & seven_c_decomp),
+        }
+        for name, matched in checks.items():
+            excluded[name] += int(matched)
+        if not any(checks.values()) and audit.hops(row) == 3:
+            eligible.append(row)
+    eligible.sort(
+        key=lambda row: hashlib.sha256(f"wave7.5-7B-bis:{row['id']}".encode()).hexdigest()
+    )
+    chosen = eligible[:BIS_TARGET]
+    if len(chosen) != BIS_TARGET:
+        raise ValueError(f"7B-bis 3-hop shortfall: {len(chosen)}/{BIS_TARGET}")
+    selected_ids = [str(row["id"]) for row in chosen]
+    selected_groups = {groups[f"train:{q}"] for q in selected_ids}
+    selected_decomp = set().union(*(_subquestion_ids(by_id[q]) for q in selected_ids))
+    audit_result = {
+        "candidate_3hop_count": len(eligible),
+        "selected_count": len(selected_ids),
+        "selected_dev_group_overlap": len(selected_groups & {uf.find(f"dev:{q}") for q in dev_ids}),
+        "selected_historical_group_overlap": len(selected_groups & prior_roots),
+        "selected_7c_bis_group_overlap": len(selected_groups & seven_c_roots),
+        "selected_dev_decomposition_overlap": len(selected_decomp & dev_decomp),
+        "selected_historical_decomposition_overlap": len(selected_decomp & prior_decomp),
+        "selected_7c_bis_decomposition_overlap": len(selected_decomp & seven_c_decomp),
+        "selected_query_overlap": len(set(selected_ids) & (prior_ids | seven_c_ids)),
+        "exclusion_counts": excluded,
+    }
+    if any(value for key, value in audit_result.items() if key.endswith("overlap")):
+        raise ValueError(f"strict 7B-bis isolation failed: {audit_result}")
+    digest = hashlib.sha256(
+        json.dumps(sorted(selected_ids), separators=(",", ":")).encode()
+    ).hexdigest()
+    return {
+        "protocol": "wave7.5-7B-bis-strict-official-dev-train-isolation-v1",
+        "status": "FROZEN_OFFLINE_NO_PROVIDER_DISPATCH",
+        "content_free": True,
+        "source": {
+            "train_sha256": audit.sha256_file(train_path),
+            "dev_sha256": audit.sha256_file(dev_path),
+            "train_count": len(train),
+            "dev_count": len(dev),
+        },
+        "historical_scope_sha256": audit.sha256_file(prior_path),
+        "seven_c_bis_scope_sha256": audit.sha256_file(seven_c_path),
+        "selected_ids_sorted_unique_sha256": digest,
+        "selected_cases": [
+            {"id": q, "hops": 3, "group_id": groups[f"train:{q}"]} for q in selected_ids
+        ],
+        "isolation_audit": audit_result,
+        "runner_interface": {
+            "case_key": "id maps to query_id",
+            "required_scope_fields": ["id", "hops", "group_id"],
+            "input_note": "content-free IDs only",
+        },
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", type=Path, default=TRAIN)
     parser.add_argument("--dev", type=Path, default=DEV)
     parser.add_argument("--prior-scope", type=Path, default=PRIOR_SCOPE)
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--bis-7b", action="store_true")
+    parser.add_argument("--seven-c-bis-scope", type=Path, default=SEVEN_C_BIS_SCOPE)
     args = parser.parse_args()
-    result = build_scope(args.train, args.dev, args.prior_scope)
+    result = (
+        build_7b_bis_scope(args.train, args.dev, args.prior_scope, args.seven_c_bis_scope)
+        if args.bis_7b
+        else build_scope(args.train, args.dev, args.prior_scope)
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result["isolation_audit"], indent=2))
