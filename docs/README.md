@@ -1,33 +1,39 @@
 # AgentHub 文档导航
 
-截至 2026-11-05，当前入口同步到 main `fcafc83e2ad68c9b1578f5117365aaac2732852c`：AE6b、AE10、统一回归/文档及上下文/Memory/Wiki（PR #11）已合并，迁移 head 为 `0052_memory_recovery_index`。最终 PR #11 的 PR/push CI 已通过；合并后主线、独立 provider 安全分支与研究 draft 均在 [当前状态](current-state.md)单独记录。历史计数和 skip 按原轮次保留。
+> 当前导航同步至 `main` 主线最新状态（2026-12-20）。历史阶段报告、过程审阅与已完成待办均已按主题与月份收拢至对应归档目录，零删除、一秒可查。
 
-先看 [当前状态与证据口径](current-state.md)。它把代码与产品入口、工程验收、真实模型质量和生产部署分开说明；历史报告只代表各自日期与提交，不改写成当前总体结论。
+---
 
-| 想了解什么 | 当前入口 |
-| --- | --- |
-| 按时间查看开发历程和源码快照 | [交互式学习文档](development-history/index.html) |
-| 最新主线、实际能力、证据与边界 | [current-state](current-state.md)、[根 README](../README.md) |
-| AE6b 交互 Experiment、worker、崩溃恢复和未知写入 | [AE6b Integration Closure](milestones/AE-6b-integration-closure.md) |
-| AE10 评测结果 UI、筛选分页和 observation 隐私收口 | [AE10 最小评测结果界面](milestones/AE-10-minimal-evaluation-ui.md) |
-| 统计门禁的原始 JSON、逐项 PASS/FAIL/INCONCLUSIVE 与真实/契约分类 | [AE 能力证据矩阵](milestones/AE-capability-matrix.md) |
-| 本轮仍未完成或待核对的工作清单 | [WIP inventory 2026-11-04](reviews/WIP-inventory-20261104.md) |
-| 统一前端检查、API 隐私专项与旧断言迁移 | [T02/T03 交付及运行命令](reviews/post-ae10-delivery-20261104.md) |
-| 上下文配置、Wiki UI、Memory 恢复与显式候选策略 | [2026-11-05 开发交付](reviews/context-memory-delivery-20261105.md) |
-| Provider URL、DNS pinning、私网例外及冻结端点 | [出站合同](security/provider-egress.md)、[独立修复交付](reviews/provider-egress-delivery-20261105.md) |
-| 一次 Run 如何经过模块 | [架构](architecture.md)、[详细数据流](report/02-架构与数据流.md)、[学习路线](learning/README.md) |
-| 对外行为与数据归属 | [API contracts](api-contracts.md)、[data model](data-model.md) |
-| Dashboard、失败分析、审批与运行观测 | [M6 最终验收](milestones/M6-final-acceptance.md)、[观测指标口径](reviews/AgentHub-M-I1观测契约与指标口径-20261002.md) |
-| 为什么这样设计 | [ADR-001 架构](adr/ADR-001-modular-monolith.md)、[ADR-007 AgentVersion](adr/ADR-007-agentversion-resolved-snapshot.md)、[ADR-011 Memory 快照](adr/ADR-011-memory-must-be-snapshotted.md)、[0051 交互生命周期](adr/0051-interactive-execution-lifecycle.md) |
-| 如何展示、面试和连续追问 | [求职材料](portfolio/README.md)、[核心 Demo](report/07-现场演示脚本.md)、[面试手册](report/interview/README.md) |
-| 历史评测与失败记录 | [reviews 索引](reviews/README.md)、[benchmark 索引](benchmark/README.md)、[M-I3/M-I4 历史证据](reviews/AgentHub-面试增强M-I3-M-I4验收报告-20261003.md) |
-| 安全与部署约束 | [安全基线](security/baseline.md)、[版本交付](versioning.md)、[凭据迁移](deployment/provider-credential-migration.md) |
+## 一、核心活文档（推荐从这里开始）
 
-项目学习从 [00–11 完整课程](learning/README.md)开始。课程按架构、请求、运行时、版本、治理、恢复、知识、Memory、评测、业务闭环和 Agent 工程展开；[第 11 课](learning/11-agent-engineering.md)适合把工具提议、执行证据、恢复与评测串起来。
+| 想了解什么 | 入口文档 |
+|---|---|
+| **项目总览、实证指标与本地启动** | [根目录 README](../README.md) · [工程规范 AGENTS.md](../AGENTS.md) |
+| **全周期开发与实验演进总索引（2026-09 – 12）** | [CHANGELOG_AND_HISTORY.md](CHANGELOG_AND_HISTORY.md) |
+| **架构演进复盘与工程验证指南** | [工程演进与面试复盘指南](reviews/AGENTHUB_ENGINEERING_EVOLUTION_AND_INTERVIEW_GUIDE.md) |
+| **产品规范与评测总纲** | [产品主计划 plan/plan.md](../plan/plan.md) · [Evaluation V2 总纲](../plan/EVALUATION_V2_MASTER_TODO.md) |
+| **系统架构、API 契约与数据模型** | [architecture.md](architecture.md) · [api-contracts.md](api-contracts.md) · [data-model.md](data-model.md) · [current-state.md](current-state.md) |
+| **架构决策记录（ADR-001 ~ 020 / 0051）** | [docs/adr/](adr/) |
+| **Evaluation V2 设计与指标字典** | [docs/design/](design/) |
+| **安全基线、Provider 出站合同与部署** | [security/baseline.md](security/baseline.md) · [security/provider-egress.md](security/provider-egress.md) · [docs/deployment/](deployment/) · [versioning.md](versioning.md) |
+| **RAG 研究总进展（权威入口）** | [AGENTHUB_RAG_PROGRESS.md](reviews/AGENTHUB_RAG_PROGRESS.md) |
+| **Wiki 集成与交互式学习站点** | [docs/wiki/README.md](wiki/README.md) · [docs/learning/README.md](learning/README.md) · [交互式历程](development-history/index.html) |
 
-## 阅读口径
+---
 
-- 代码存在、单元/集成测试通过、真实模型小样本运行和完整生产部署是四种不同证据。Dashboard 已有 p50/p95 与趋势，worker/beat 已有内部周期对账，Memory 读取已过滤过期条目；文档仍需保留各自的实现和验收边界。
-- 统计门禁不在这里概化。具体规则、原始 JSON、真实运行与合成契约结果以 [能力矩阵](milestones/AE-capability-matrix.md) 为准。
-- `docs/milestones`、有日期或 SHA 的 `docs/reviews`、旧截图和试跑数字是历史材料。历史失败和费用保留；旧报告不能覆盖 AE6b/AE10 当前验收，也不能覆盖当前 worker 接线结论。
-- `plan/plan.md` 是需求与语义设计，不是全部完成声明。当前未闭环事项以 [WIP inventory](reviews/WIP-inventory-20261104.md) 和当前状态页为准。
+## 二、历史归档索引（按需查阅）
+
+| 归档类别 | 路径 | 说明 |
+|---|---|---|
+| **审阅与验收索引** | [docs/reviews/README.md](reviews/README.md) | 收拢 2026-10 早期归档、2026-11 与 2026-12 过程审阅及原始证据 |
+| **历史里程碑验收** | [docs/milestones/](milestones/) | M1–M7、AE6b、AE10 等 52 份历史里程碑验收记录 |
+| **早期阶段报告与基准** | [docs/report/](report/) · [docs/benchmark/](benchmark/) · [docs/research/](research/) | 早期架构报告、M3/M4/M7 基准与调研记录 |
+| **已完成历史计划清单** | [plan/archive/](../plan/archive/) | 2026-11 至 12 月已完成的历史阶段待办与收口清单 |
+| **12 月完整实验归档分支** | [`exp/e4-rag-e2e`](https://github.com/lijihao-0804/AgentHub/tree/exp/e4-rag-e2e) | 保留全部 Wave 1–8 实验脚本、逐条明细 JSON、预算总账与专项实验报告 |
+
+---
+
+## 三、阅读口径说明
+
+- **证据分级**：代码存在、单元/集成测试通过、隔离基准/真实模型对照实验、以及完整线上生产部署属于不同级别的证据，各报告均按各自提交与范围独立记录，不跨集拼凑。
+- **主线与研究分支分离**：`main` 仅保留经验证的零研究依赖生产代码、测试与核心文档；研究脚本、原始实验轨迹与账本保留在 `exp/e4-rag-e2e`。
