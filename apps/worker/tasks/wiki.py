@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select, update
 
 from apps.worker.celery_app import celery_app
+from apps.worker.runtime import run_in_worker_runtime
 from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
@@ -26,10 +27,15 @@ from packages.wiki.service import (
 )
 
 
-async def run_wiki_job(job_id):
+async def run_wiki_job(job_id, *, settings=None, session_factory=None):
     from packages.wiki.compiler import GatewayWikiCompiler, compiler_manifest_hash
 
-    engine, factory = create_database(get_settings().database_url)
+    app_settings = settings or get_settings()
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(app_settings.database_url)
+    else:
+        factory = session_factory
     renewal = None
     claim = None
     try:
@@ -169,16 +175,26 @@ async def run_wiki_job(job_id):
                 await renewal
             except asyncio.CancelledError:
                 pass
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 @celery_app.task(name="agenthub.compile_wiki")
 def compile_wiki(job_id):
-    return asyncio.run(run_wiki_job(job_id))
+    settings = get_settings()
+    return run_in_worker_runtime(
+        lambda factory: run_wiki_job(job_id, settings=settings, session_factory=factory),
+        settings=settings,
+    )
 
 
-async def reconcile():
-    engine, factory = create_database(get_settings().database_url)
+async def reconcile(*, settings=None, session_factory=None):
+    app_settings = settings or get_settings()
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(app_settings.database_url)
+    else:
+        factory = session_factory
     try:
         async with factory() as session:
             await session.execute(
@@ -218,9 +234,14 @@ async def reconcile():
                 break
         return len(ids)
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 @celery_app.task(name="agenthub.reconcile_wiki")
 def reconcile_wiki():
-    return asyncio.run(reconcile())
+    settings = get_settings()
+    return run_in_worker_runtime(
+        lambda factory: reconcile(settings=settings, session_factory=factory),
+        settings=settings,
+    )

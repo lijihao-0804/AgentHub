@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from apps.worker.celery_app import celery_app
+from apps.worker.runtime import run_in_worker_runtime
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.knowledge.adapters.celery_queue import CeleryIngestionQueue
@@ -358,8 +359,13 @@ async def _process_knowledge_ingestion(
     *,
     indexing_factory: IndexingComponentsFactory | None = None,
     trace_sink: TraceSink | None = None,
+    session_factory=None,
 ) -> None:
-    engine, factory = create_database(settings.database_url)
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(settings.database_url)
+    else:
+        factory = session_factory
     try:
         async with factory() as session:
             claim = await claim_ingestion_job(
@@ -537,7 +543,8 @@ async def _process_knowledge_ingestion(
                     failure_code=failure_code,
                 )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 @celery_app.task(
@@ -553,13 +560,15 @@ def process_knowledge_ingestion(_task, job_id: str) -> None:
     except ValueError:
         return
     settings = get_settings()
-    asyncio.run(
-        _process_knowledge_ingestion(
+    run_in_worker_runtime(
+        lambda factory: _process_knowledge_ingestion(
             parsed_job_id,
             settings,
             indexing_factory=_production_indexing_components,
             trace_sink=ProductionTraceSink(),
-        )
+            session_factory=factory,
+        ),
+        settings=settings,
     )
 
 
@@ -571,11 +580,19 @@ def process_knowledge_ingestion(_task, job_id: str) -> None:
     reject_on_worker_lost=True,
 )
 def reconcile_knowledge_ingestion(_task) -> None:
-    asyncio.run(_reconcile_knowledge_ingestion(get_settings()))
+    settings = get_settings()
+    run_in_worker_runtime(
+        lambda factory: _reconcile_knowledge_ingestion(settings, session_factory=factory),
+        settings=settings,
+    )
 
 
-async def _reconcile_knowledge_ingestion(settings: Settings) -> None:
-    engine, factory = create_database(settings.database_url)
+async def _reconcile_knowledge_ingestion(settings: Settings, *, session_factory=None) -> None:
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(settings.database_url)
+    else:
+        factory = session_factory
     try:
         async with factory() as session:
             await reconcile_ingestion_jobs(
@@ -584,7 +601,8 @@ async def _reconcile_knowledge_ingestion(settings: Settings) -> None:
                 settings=settings,
             )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 __all__ = [

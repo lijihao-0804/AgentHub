@@ -3,6 +3,7 @@ from __future__ import annotations
 from celery import Celery
 from celery.signals import worker_process_init, worker_process_shutdown
 
+from apps.worker.runtime import init_worker_runtime, shutdown_worker_runtime
 from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
 from packages.core.config.settings import Settings, get_settings
 from packages.knowledge.composition import (
@@ -68,6 +69,8 @@ def _warm_worker_retrieval_components(**_kwargs) -> None:
     """
 
     settings = get_settings()
+    if not settings.testing:
+        init_worker_runtime(settings)
     if not settings.knowledge_warm_models_on_start or settings.testing:
         return
     warm_retrieval_components(settings)
@@ -76,6 +79,7 @@ def _warm_worker_retrieval_components(**_kwargs) -> None:
 @worker_process_shutdown.connect
 def _close_worker_retrieval_components(**_kwargs) -> None:
     close_production_retrieval_components()
+    shutdown_worker_runtime()
 
 
 __all__ = ["celery_app", "create_celery_app"]

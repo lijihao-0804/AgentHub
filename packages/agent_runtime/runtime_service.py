@@ -33,6 +33,11 @@ from packages.agent_runtime.event_store import (
     append_run_terminal_event,
     should_persist,
 )
+from packages.agent_runtime.event_wakeup import (
+    DEFAULT_WAKEUP_FALLBACK_SECONDS,
+    RunEventWakeupBus,
+    WakeupDisconnectedError,
+)
 from packages.agent_runtime.events import AgentEvent, AgentEventEmitter, AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
 from packages.agent_runtime.execution_lease import run_execution_lease
@@ -136,6 +141,7 @@ class AgentRunService:
         thread_context_max_turns: int = DEFAULT_THREAD_CONTEXT_MAX_TURNS,
         stream_grace_seconds: float = DEFAULT_STREAM_GRACE_SECONDS,
         stream_registry: RunStreamRegistry | None = None,
+        event_wakeup: RunEventWakeupBus | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.trace_sink = trace_sink or NoopTraceSink()
@@ -188,6 +194,18 @@ class AgentRunService:
         # that a dropped connection is not the same thing as "stop the run".
         self.stream_registry = stream_registry or RunStreamRegistry()
         self.event_reader = RunEventReader(session_factory)
+        self.event_wakeup = event_wakeup
+
+    async def _notify_event_wakeup(self, run_id: UUID, *, sequence: int | None = None) -> None:
+        event_wakeup = getattr(self, "event_wakeup", None)
+        if event_wakeup is None:
+            return
+        try:
+            await event_wakeup.notify(run_id, sequence=sequence)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.debug("agent_run_event_wakeup_failed", extra={"run_id": str(run_id)})
 
     async def run(
         self,
@@ -534,7 +552,10 @@ class AgentRunService:
                 normal_return = True
                 return _run_result(persisted)
             recorder = RunEventRecorder(
-                self.session_factory, workspace_id=run.workspace_id, run_id=run.id
+                self.session_factory,
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                event_wakeup=getattr(self, "event_wakeup", None),
             )
             emitter = AgentEventEmitter(
                 run_id=str(run.id),
@@ -891,8 +912,12 @@ class AgentRunService:
             run.resume_pending = False
             run.waiting_approval_id = None
             run.completed_at = datetime.now(UTC)
-            await append_run_terminal_event(session, run, request_id=context.request_id)
+            terminal_event = await append_run_terminal_event(
+                session, run, request_id=context.request_id
+            )
             await session.commit()
+            if terminal_event is not None:
+                await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
             await session.refresh(run)
             return _run_result(run)
 
@@ -974,9 +999,14 @@ class AgentRunService:
                 if run.status == "CANCELLED":
                     run.resume_pending = False
                     run.waiting_approval_id = None
+            terminal_event = None
             if previous_status != run.status:
-                await append_run_terminal_event(session, run, request_id=context.request_id)
+                terminal_event = await append_run_terminal_event(
+                    session, run, request_id=context.request_id
+                )
             await session.commit()
+            if terminal_event is not None:
+                await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
             result = _run_result(run)
         return result
 
@@ -1018,8 +1048,12 @@ class AgentRunService:
                 run.resume_pending = False
                 run.waiting_approval_id = None
             await cancel_pending_in_session(session, context, run.id)
-            await append_run_terminal_event(session, run, request_id=context.request_id)
+            terminal_event = await append_run_terminal_event(
+                session, run, request_id=context.request_id
+            )
             await session.commit()
+            if terminal_event is not None:
+                await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
             return _run_result(run)
 
     async def _waiting_result(
@@ -1090,6 +1124,8 @@ class AgentRunService:
                 after_sequence=after_sequence,
             )
             await session.commit()
+            if event is not None:
+                await self._notify_event_wakeup(persisted.id, sequence=event.sequence)
             if event is not None and event_queue is not None:
                 await _queue_event(event_queue, event)
             return _run_result(persisted)
@@ -1126,7 +1162,10 @@ class AgentRunService:
             return existing_hub
         queue: asyncio.Queue[AgentEvent | None] = asyncio.Queue(maxsize=256)
         recorder = RunEventRecorder(
-            self.session_factory, workspace_id=UUID(context.workspace_id), run_id=run.id
+            self.session_factory,
+            workspace_id=UUID(context.workspace_id),
+            run_id=run.id,
+            event_wakeup=getattr(self, "event_wakeup", None),
         )
         emitter = AgentEventEmitter(
             run_id=str(run.id),
@@ -1234,6 +1273,7 @@ class AgentRunService:
         run_id: UUID,
         after_sequence: int = 0,
         poll_seconds: float = 0.25,
+        wakeup_fallback_seconds: float = DEFAULT_WAKEUP_FALLBACK_SECONDS,
         prepared_run: AgentRun | None = None,
     ) -> AsyncIterator[AgentEvent]:
         """Follow a run that this consumer did not start.
@@ -1256,12 +1296,14 @@ class AgentRunService:
 
         async def replay() -> AsyncIterator[AgentEvent]:
             nonlocal cursor
+            page_limit = 500
             while True:
                 events = await self.event_reader.read_after(
                     workspace_id=workspace_id,
                     run_id=run_id,
                     agent_version_id=agent_version_id,
                     after_sequence=cursor,
+                    limit=page_limit,
                 )
                 if not events:
                     return
@@ -1273,6 +1315,8 @@ class AgentRunService:
                     ):
                         continue
                     yield event
+                if len(events) < page_limit:
+                    return
 
         async for event in replay():
             yield event
@@ -1299,14 +1343,39 @@ class AgentRunService:
             async for event in replay():
                 yield event
 
-        while True:
-            if await self._run_stopped_publishing(context, run_id):
+        event_wakeup = getattr(self, "event_wakeup", None)
+        if event_wakeup is not None:
+            async with event_wakeup.subscribe(run_id) as subscription:
+                # Drain any events committed between the initial replay and
+                # subscribing to the wakeup channel so nothing is ever missed.
                 async for event in replay():
                     yield event
-                return
-            await asyncio.sleep(poll_seconds)
-            async for event in replay():
-                yield event
+                active_subscription = subscription
+                while True:
+                    if await self._run_stopped_publishing(context, run_id):
+                        async for event in replay():
+                            yield event
+                        return
+                    if active_subscription is not None:
+                        try:
+                            await active_subscription.wait(
+                                timeout_seconds=wakeup_fallback_seconds
+                            )
+                        except WakeupDisconnectedError:
+                            active_subscription = None
+                    else:
+                        await asyncio.sleep(poll_seconds)
+                    async for event in replay():
+                        yield event
+        else:
+            while True:
+                if await self._run_stopped_publishing(context, run_id):
+                    async for event in replay():
+                        yield event
+                    return
+                await asyncio.sleep(poll_seconds)
+                async for event in replay():
+                    yield event
 
     async def _run_stopped_publishing(
         self, context: WorkspaceExecutionContext, run_id: UUID
@@ -2452,6 +2521,8 @@ class AgentRunService:
                 session, run, request_id=context.request_id, after_sequence=after_sequence
             )
             await session.commit()
+            if event is not None:
+                await self._notify_event_wakeup(run.id, sequence=event.sequence)
             if event is not None and event_queue is not None:
                 await _queue_event(event_queue, event)
             await session.refresh(run)

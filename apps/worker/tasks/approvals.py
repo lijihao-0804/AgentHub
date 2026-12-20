@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from apps.worker.celery_app import celery_app
+from apps.worker.runtime import run_in_worker_runtime
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
     PostgresCheckpointProbe,
@@ -22,11 +23,19 @@ from packages.core.database import create_database
     reject_on_worker_lost=True,
 )
 def reconcile_approval_runs(_task) -> None:
-    asyncio.run(_reconcile_approval_runs(get_settings()))
+    settings = get_settings()
+    run_in_worker_runtime(
+        lambda factory: _reconcile_approval_runs(settings, session_factory=factory),
+        settings=settings,
+    )
 
 
-async def _reconcile_approval_runs(settings: Settings) -> None:
-    engine, factory = create_database(settings.database_url)
+async def _reconcile_approval_runs(settings: Settings, *, session_factory=None) -> None:
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(settings.database_url)
+    else:
+        factory = session_factory
     try:
         adapter = LangGraphCheckpointAdapter(settings.database_url)
 
@@ -47,7 +56,8 @@ async def _reconcile_approval_runs(settings: Settings) -> None:
             stale_after_seconds=settings.approval_reconciliation_stale_seconds,
         )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 __all__ = ["reconcile_approval_runs"]

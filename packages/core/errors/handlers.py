@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,18 +14,31 @@ from packages.core.errors.models import ErrorBody, ErrorEnvelope
 logger = logging.getLogger(__name__)
 
 
-def error_response(request: Request, code: str, message: str, status_code: int) -> JSONResponse:
+def error_response(
+    request: Request,
+    code: str,
+    message: str,
+    status_code: int,
+    *,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
     request_id = getattr(request.state, "request_id", "unknown")
     payload = ErrorEnvelope(
         error=ErrorBody(code=code, message=message, request_id=request_id)
     ).model_dump()
-    return JSONResponse(status_code=status_code, content=payload)
+    return JSONResponse(status_code=status_code, content=payload, headers=headers)
 
 
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AgentHubError)
     async def handle_agenthub_error(request: Request, exc: AgentHubError) -> JSONResponse:
-        return error_response(request, exc.code, exc.message, exc.status_code)
+        return error_response(
+            request,
+            exc.code,
+            exc.message,
+            exc.status_code,
+            headers=exc.headers,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import secrets
 from uuid import UUID, uuid4
@@ -10,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 
 from apps.worker.celery_app import celery_app
+from apps.worker.runtime import run_in_worker_runtime
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
@@ -79,23 +79,36 @@ def execute_experiment_run(_task, run_id: str) -> None:
         parsed_run_id = UUID(run_id)
     except ValueError:
         return
-    asyncio.run(_execute_experiment_run(parsed_run_id))
-
-
-async def _execute_experiment_run(run_id: UUID) -> None:
     settings = get_settings()
-    engine, factory = create_database(settings.database_url)
+    run_in_worker_runtime(
+        lambda factory: _execute_experiment_run(
+            parsed_run_id, settings=settings, session_factory=factory
+        ),
+        settings=settings,
+    )
+
+
+async def _execute_experiment_run(
+    run_id: UUID, *, settings=None, session_factory=None
+) -> None:
+    app_settings = settings or get_settings()
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(app_settings.database_url)
+    else:
+        factory = session_factory
     try:
-        judge = await _build_judge(settings, factory, run_id)
-        driver = await _build_driver(settings, factory, judge=judge)
+        judge = await _build_judge(app_settings, factory, run_id)
+        driver = await _build_driver(app_settings, factory, judge=judge)
         trace_sink = ProductionTraceSink()
         await ExperimentRunner(factory, driver=driver, trace_sink=trace_sink).execute(
             run_id=run_id,
             owner=secrets.token_urlsafe(24),
-            settings=settings,
+            settings=app_settings,
         )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 def _production_model_gateway(session, *, settings, trace_sink):
@@ -352,20 +365,29 @@ async def _build_driver(
     reject_on_worker_lost=True,
 )
 def reconcile_evaluation_runs(_task) -> None:
-    asyncio.run(_reconcile_evaluation_runs())
-
-
-async def _reconcile_evaluation_runs() -> None:
     settings = get_settings()
-    engine, factory = create_database(settings.database_url)
+    run_in_worker_runtime(
+        lambda factory: _reconcile_evaluation_runs(settings=settings, session_factory=factory),
+        settings=settings,
+    )
+
+
+async def _reconcile_evaluation_runs(*, settings=None, session_factory=None) -> None:
+    app_settings = settings or get_settings()
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(app_settings.database_url)
+    else:
+        factory = session_factory
     try:
         await reconcile_experiment_runs(
             factory,
             queue=CeleryExperimentRunQueue(celery_app),
-            settings=settings,
+            settings=app_settings,
         )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 __all__ = ["execute_experiment_run", "reconcile_evaluation_runs"]

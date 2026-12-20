@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     credential_master_key: str | None = None
     credential_allow_legacy_plaintext: bool = False
     database_url: str = "postgresql+asyncpg://agenthub:agenthub@localhost:5432/agenthub"
+    db_pool_size: int = Field(default=10, ge=1, le=200)
+    db_max_overflow: int = Field(default=20, ge=0, le=500)
+    db_pool_timeout: float = Field(default=3.0, gt=0, le=120.0)
+    db_pool_recycle: int = Field(default=1800, ge=30, le=86_400)
+    db_command_timeout: float = Field(default=30.0, gt=0, le=600.0)
     redis_url: str = "redis://localhost:6379/0"
     qdrant_url: str = "http://localhost:6333"
     # Optional administrator-owned local artifact. Never a user-supplied URL,
@@ -159,6 +164,13 @@ class Settings(BaseSettings):
     # Off by default: Playground runs are single-shot debugging and must keep
     # their current in-process latency and behaviour exactly.
     run_execution_in_worker: bool = False
+    # Opt-in in-process O(1) zero-IO admission backpressure for run creation/streaming.
+    # Off by default to preserve existing test and local development behaviour.
+    run_admission_enabled: bool = False
+    run_admission_max_inflight: int = Field(default=32, ge=1, le=10_000)
+    run_admission_max_queue_depth: int = Field(default=64, ge=0, le=100_000)
+    run_admission_queue_timeout_ms: int = Field(default=500, ge=1, le=60_000)
+    run_admission_retry_after_seconds: int = Field(default=1, ge=1, le=300)
     auth_jwt_secret: str = Field(default=DEFAULT_AUTH_JWT_SECRET, min_length=32)
     auth_access_token_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     auth_refresh_token_ttl_seconds: int = Field(default=2_592_000, ge=300, le=31_536_000)

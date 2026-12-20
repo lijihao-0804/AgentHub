@@ -25,7 +25,6 @@ Two deliberate decisions:
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -33,6 +32,7 @@ from sqlalchemy import select
 
 from apps.agent_run_composition import build_agent_run_service
 from apps.worker.celery_app import celery_app
+from apps.worker.runtime import run_in_worker_runtime
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals.models import Approval
@@ -57,13 +57,16 @@ def execute_agent_run(_task, workspace_id: str, run_id: str, request_id: str) ->
         parsed_run_id = UUID(run_id)
     except ValueError:
         return
-    asyncio.run(
-        _execute_agent_run(
-            get_settings(),
+    settings = get_settings()
+    run_in_worker_runtime(
+        lambda factory: _execute_agent_run(
+            settings,
             workspace_id=parsed_workspace_id,
             run_id=parsed_run_id,
             request_id=request_id,
-        )
+            session_factory=factory,
+        ),
+        settings=settings,
     )
 
 
@@ -71,7 +74,16 @@ def execute_agent_run(_task, workspace_id: str, run_id: str, request_id: str) ->
     name="agenthub.resume_agent_run", ignore_result=True, acks_late=True, reject_on_worker_lost=True
 )
 def resume_agent_run(run_id: str, approval_id: str) -> None:
-    asyncio.run(_resume_agent_run(get_settings(), UUID(run_id), UUID(approval_id)))
+    settings = get_settings()
+    run_in_worker_runtime(
+        lambda factory: _resume_agent_run(
+            settings,
+            UUID(run_id),
+            UUID(approval_id),
+            session_factory=factory,
+        ),
+        settings=settings,
+    )
 
 
 async def _authorized_run_context(session, *, principal, workspace_id):
@@ -101,8 +113,12 @@ async def _mark_run_access_revoked(session, run) -> None:
     await session.commit()
 
 
-async def _resume_agent_run(settings, run_id, approval_id):
-    engine, factory = create_database(settings.database_url)
+async def _resume_agent_run(settings, run_id, approval_id, *, session_factory=None):
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(settings.database_url)
+    else:
+        factory = session_factory
     try:
         async with factory() as session:
             run = await session.scalar(
@@ -127,7 +143,8 @@ async def _resume_agent_run(settings, run_id, approval_id):
             context, run_id=run_id, approval_id=approval_id
         )
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 async def _execute_agent_run(
@@ -136,8 +153,13 @@ async def _execute_agent_run(
     workspace_id: UUID,
     run_id: UUID,
     request_id: str,
+    session_factory=None,
 ) -> None:
-    engine, factory = create_database(settings.database_url)
+    engine = None
+    if session_factory is None:
+        engine, factory = create_database(settings.database_url)
+    else:
+        factory = session_factory
     try:
         async with factory() as session:
             run = await session.scalar(
@@ -199,7 +221,8 @@ async def _execute_agent_run(
         )
         await hub.wait_closed()
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
 
 
 def _build_service(settings: Settings, factory) -> AgentRunService:
