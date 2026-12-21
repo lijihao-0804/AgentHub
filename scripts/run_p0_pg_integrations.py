@@ -26,6 +26,32 @@ SUITES = [
 ]
 
 
+HARDENING_SUITES = [
+    f"tests/integration/test_{name}.py"
+    for name in (
+        "m6b_observability",
+        "plat07_hourly",
+        "rt06_approval_round",
+        "run_maintenance",
+        "research_checkpoint",
+        "research_attempt_limits_pg",
+        "approval_resume_and_binding_safety",
+        "approval_usage_resume",
+        "m5a_approval_runtime",
+        "hidden_memory_worker",
+        "long_term_memory_hardening",
+        "memory_extraction_outcomes_r1",
+        "memory_extraction_recovery",
+        "ae6b_interactive_driver",
+        "eval_online_v26",
+        "eval_rescore_execution_p3",
+        "eval_profile_service_v23",
+        "eval_experiment_runtime_binding_ic01",
+        "eval_http_api_e2e_final20",
+    )
+]
+
+
 @contextmanager
 def disposable_pg():
     host = (
@@ -83,6 +109,7 @@ def main():
             AGENTHUB_TESTING="true",
             AGENTHUB_ENVIRONMENT="test",
             AGENTHUB_EVAL07_DOCKER="1",
+            PLAT07_DISPOSABLE_ROLE_TEST="1",
         )
         from packages.core.config.settings import Settings, get_settings
         from scripts.bootstrap_checkpoint import bootstrap
@@ -91,11 +118,17 @@ def main():
         get_settings.cache_clear()
         if get_settings().database_url != url:
             raise RuntimeError("Refusing to migrate a different database")
-        command.upgrade(Config("alembic.ini"), "head")
+        config = Config("alembic.ini")
+        command.upgrade(config, "head")
+        if "--hardening" in sys.argv[1:]:
+            # Exercise both directions only against the freshly created test instance.
+            command.downgrade(config, "0084_eval_gate_partial_identity")
+            command.upgrade(config, "head")
         bootstrap(url)
         # EVAL-07 owns its own independent Docker fixture and migration.
+        extra = HARDENING_SUITES if "--hardening" in sys.argv[1:] else ()
         return pytest.main(
-            ["-o", "addopts=", "-ra", "--tb=short", "-p", "no:cacheprovider", *SUITES]
+            ["-o", "addopts=", "-ra", "--tb=short", "-p", "no:cacheprovider", *SUITES, *extra]
         )
 
 
