@@ -90,9 +90,12 @@ def signed_headers(
         and g.endpoint_url == endpoint_url
         and g.audience == policy.audience
         and g.key_version == policy.key_version
-        and set(policy.fields) <= set(g.fields)
     ]
-    if len(matches) != 1 or (context and UUID(str(context.workspace_id)) != workspace_id):
+    if (
+        len(matches) != 1
+        or not set(policy.fields) <= set(matches[0].fields)
+        or (context and UUID(str(context.workspace_id)) != workspace_id)
+    ):
         raise ValueError("No unique context grant")
     claims = {
         "workspace_id": str(workspace_id),
@@ -111,11 +114,16 @@ def signed_headers(
                 claims[name] = value
     payload = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()
     key = matches[0].secret.get_secret_value()
-    if not key.strip():
+    if len(key.strip()) < 32:
         raise ValueError("Empty signing key")
     headers = {CONTEXT_HEADERS[k]: v for k, v in claims.items()}
     headers[SIGNATURE] = hmac.new(key.encode(), payload, hashlib.sha256).hexdigest()
     return headers
+
+
+def valid_oauth_token(token: str) -> bool:
+    """Accept a raw bearer token, never a prefixed header or serialized grant."""
+    return bool(re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token))
 
 
 def auth_header_name(auth_type: McpAuthType, name: str | None) -> str:

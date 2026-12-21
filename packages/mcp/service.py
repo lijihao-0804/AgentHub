@@ -22,7 +22,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.mcp.auth import McpContextPolicy, auth_header_name
+from packages.mcp.auth import McpContextPolicy, auth_header_name, signed_headers, valid_oauth_token
 from packages.mcp.client import (
     McpClientAdapter,
     McpConnectionTarget,
@@ -333,12 +333,15 @@ class McpConnectionService:
                 raise AgentHubError(
                     "MCP_TARGET_FORBIDDEN", "Managed MCP service unavailable.", 422
                 ) from None
+        endpoint = endpoint_url if pin else _validated_endpoint(endpoint_url)
+        if resolved_auth is McpAuthType.OAUTH2 and not endpoint.lower().startswith("https://"):
+            raise AgentHubError("MCP_AUTH_INVALID", "OAuth2 requires HTTPS.", 422)
         ciphertext = self._secret_for(resolved_auth, secret)
 
         connection = McpConnection(
             workspace_id=workspace_id,
             name=_validated_name(name),
-            endpoint_url=endpoint_url if pin else _validated_endpoint(endpoint_url),
+            endpoint_url=endpoint,
             auth_type=resolved_auth.value,
             auth_header=auth_header,
             context_policy=policy.model_dump(mode="json"),
@@ -444,7 +447,7 @@ class McpConnectionService:
                 "This connection does not use credentials.",
                 409,
             )
-        connection.secret_ciphertext = self._encrypt(secret)
+        connection.secret_ciphertext = self._secret_for(_auth_type(connection.auth_type), secret)
         connection.secret_version = (connection.secret_version or 0) + 1
         try:
             await session.commit()
@@ -465,7 +468,7 @@ class McpConnectionService:
         """Handshake with the remote and report its health. Runs no tool."""
 
         workspace_id = _require(context, TOOL_EDIT)
-        target, secret = await self._outbound(session, workspace_id, connection_id)
+        target, secret = await self._outbound(session, workspace_id, connection_id, context)
         outcome = await self.adapter.test_connection(target, secret)
         return {
             "connection_id": connection_id,
@@ -488,7 +491,7 @@ class McpConnectionService:
         """
 
         workspace_id = _require(context, TOOL_EDIT)
-        target, secret = await self._outbound(session, workspace_id, connection_id)
+        target, secret = await self._outbound(session, workspace_id, connection_id, context)
         try:
             outcome = await self.adapter.discover_tools(target, secret)
         except McpRemoteError as exc:
@@ -552,7 +555,7 @@ class McpConnectionService:
                 422,
             )
 
-        target, secret = await self._outbound(session, workspace_id, connection_id)
+        target, secret = await self._outbound(session, workspace_id, connection_id, context)
         try:
             outcome = await self.adapter.discover_tools(target, secret)
         except McpRemoteError as exc:
@@ -797,13 +800,18 @@ class McpConnectionService:
                 McpConnection.workspace_id == workspace_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if connection is None:
             _not_found()
         return connection
 
     async def _outbound(
-        self, session: AsyncSession, workspace_id: UUID, connection_id: UUID
+        self,
+        session: AsyncSession,
+        workspace_id: UUID,
+        connection_id: UUID,
+        context: WorkspaceExecutionContext | None = None,
     ) -> tuple[McpConnectionTarget, str | None]:
         """Resolve a connection into what one outbound call needs, and no more."""
 
@@ -813,6 +821,7 @@ class McpConnectionService:
                 McpConnection.endpoint_url,
                 McpConnection.auth_type,
                 McpConnection.auth_header,
+                McpConnection.context_policy,
                 McpConnection.enabled,
                 McpConnection.secret_ciphertext,
             ).where(
@@ -827,12 +836,27 @@ class McpConnectionService:
             # Disabled means disabled: no packet leaves for this endpoint.
             raise AgentHubError("MCP_CONNECTION_DISABLED", "The MCP connection is disabled.", 409)
         auth_type = _auth_type(record.auth_type)
+        signed = None
+        try:
+            raw = getattr(record, "context_policy", None)
+            if raw is not None:
+                signed = signed_headers(
+                    McpContextPolicy.model_validate(raw),
+                    workspace_id,
+                    record.id,
+                    record.endpoint_url,
+                    context,
+                )
+        except ValueError:
+            raise AgentHubError(
+                "MCP_AUTH_POLICY_INVALID", "Context signing is not authorized.", 409
+            ) from None
         secret = None
         if auth_type is not McpAuthType.NONE:
             if record.secret_ciphertext is None:
                 raise AgentHubError(
                     "MCP_AUTH_NOT_CONFIGURED",
-                    "This connection has no bearer token configured.",
+                    "This connection has no credential configured.",
                     409,
                 )
             secret = self._decrypt(record.secret_ciphertext)
@@ -841,6 +865,7 @@ class McpConnectionService:
             endpoint_url=record.endpoint_url,
             auth_type=auth_type,
             auth_header=getattr(record, "auth_header", None),
+            signed_context=signed,
             workspace_id=workspace_id,
         )
         return target, secret
@@ -855,7 +880,9 @@ class McpConnectionService:
                     422,
                 )
             return None
-        if supplied is None:
+        if supplied is None or (
+            auth_type is McpAuthType.OAUTH2 and not valid_oauth_token(supplied)
+        ):
             raise AgentHubError(
                 "MCP_AUTH_INVALID", "Authentication requires a valid non-empty credential.", 422
             )

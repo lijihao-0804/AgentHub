@@ -23,6 +23,7 @@ from packages.mcp.client import (
     McpCallStatus,
     McpClientAdapter,
     McpConnectionTarget,
+    McpRemoteError,
     _Observation,
 )
 from packages.mcp.models import McpAuthType
@@ -189,7 +190,6 @@ async def test_wire_signature_auth_and_cleanup(monkeypatch, binding, kind, name,
     ],
 )
 def test_custom_auth_rejects_reserved_and_malformed(header):
-    from packages.mcp.client import McpRemoteError
 
     target = McpConnectionTarget(uuid4(), URL, McpAuthType.CUSTOM_HEADER, auth_header=header)
     with pytest.raises(McpRemoteError):
@@ -229,3 +229,70 @@ async def test_custom_header_pool_isolation_and_release():
             assert active.context_headers == {}
     finally:
         await adapter.aclose()
+
+
+@pytest.mark.asyncio
+async def test_catalog_requires_exact_grant_and_sends_scoped_claims(monkeypatch, binding):
+    from uuid import UUID
+
+    workspace = UUID(binding["workspace_id"])
+    connection = UUID(binding["connection_id"])
+    row = SimpleNamespace(
+        id=connection,
+        enabled=True,
+        auth_type="NONE",
+        endpoint_url=URL,
+        context_policy=POLICY.model_dump(),
+    )
+    ctx = SimpleNamespace(workspace_id=str(workspace), user_id="alice", permissions={"tool_edit"})
+    session = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(first=lambda: row)))
+    opened = []
+
+    @asynccontextmanager
+    async def factory(target, secret, obs):
+        opened.append(obs.context_headers.copy())
+        yield SimpleNamespace(
+            protocol_version="test",
+            server_info=None,
+            list_tools=AsyncMock(return_value=SimpleNamespace(tools=[], next_cursor=None)),
+        )
+
+    adapter = McpClientAdapter(declared_settings(testing=True, environment="test"), factory)
+    service = McpConnectionService(adapter=adapter)
+    monkeypatch.setenv("AGENTHUB_MCP_CONTEXT_GRANTS", json.dumps([binding]))
+    await service.test_connection(session, ctx, connection)
+    await service.discover_tools(session, ctx, connection)
+    assert opened == [signed_headers(POLICY, workspace, connection, URL, ctx)] * 2
+    # A second key for the same version is ambiguous even if its field set differs.
+    conflicting = {**binding, "fields": ["workspace_id"], "secret": "other-" * 7}
+    monkeypatch.setenv("AGENTHUB_MCP_CONTEXT_GRANTS", json.dumps([binding, conflicting]))
+    with pytest.raises(AgentHubError) as exc:
+        await service.diff_discovered_tools(session, ctx, connection)
+    assert exc.value.code == "MCP_AUTH_POLICY_INVALID"
+    assert len(opened) == 2
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "secret"),
+    [
+        ("http://ops.invalid/mcp", "sample"),
+        (URL, "Bearer sample"),
+        (URL, '{"access_token":"sample"}'),
+    ],
+)
+def test_oauth_refuses_plaintext_transport_and_non_token_credentials(endpoint, secret):
+    target = McpConnectionTarget(uuid4(), endpoint, McpAuthType.OAUTH2, uuid4())
+    with pytest.raises(McpRemoteError):
+        McpClientAdapter._set_auth(target, secret, _Observation())
+
+
+@pytest.mark.asyncio
+async def test_empty_discovery_loop_is_bounded():
+    client = SimpleNamespace(
+        list_tools=AsyncMock(return_value=SimpleNamespace(tools=[], next_cursor="again"))
+    )
+    adapter = McpClientAdapter(declared_settings(testing=True, environment="test"))
+    with pytest.raises(McpRemoteError) as exc:
+        await adapter._collect_tools(client)
+    assert exc.value.failure_code == "MCP_DISCOVERY_INVALID"
+    assert client.list_tools.await_count == 2

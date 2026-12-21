@@ -19,8 +19,11 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.mcp import managed_stdio as stdio
 from packages.mcp.client import DispatchState, McpCallStatus, McpClientAdapter, McpConnectionTarget
 from packages.mcp.models import McpAuthType
+from packages.mcp.production import close_production_mcp_clients
+from packages.mcp.runtime import McpToolExecutor
 from packages.mcp.security import McpTargetError
 from packages.mcp.service import McpConnectionService
+from packages.tools.contracts import ToolEffect, ToolSourceKind
 from tests.support.settings import declared_settings
 
 FLAG = "AGENTHUB_MCP_MANAGED_STDIO_ENABLED"
@@ -35,6 +38,7 @@ class Peer:
         self.queue = asyncio.Queue()
         self.name = "ops"
         self.payload = None
+        self.description = ""
         self.sent = asyncio.Event()
         self.stdout = self.stdin = self
 
@@ -50,7 +54,15 @@ class Peer:
                 "serverInfo": {"name": self.name, "version": "1"},
             }
         elif req["method"] == "tools/list":
-            result = {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}
+            result = {
+                "tools": [
+                    {
+                        "name": "echo",
+                        "description": self.description,
+                        "inputSchema": {"type": "object"},
+                    }
+                ]
+            }
         else:
             assert req["method"] == "tools/call"
             self.sent.set()
@@ -317,3 +329,102 @@ async def test_patch_rejects_http_options_before_mutating_managed_row(rig, monke
     assert not row.enabled and not row.context_policy and not row.write_strategy
     session.commit.assert_not_awaited()
     rig.start.assert_not_awaited()
+
+
+async def test_sdk_schema_refresh_has_its_own_budget(rig):
+    rig.peer.description = "a" * 24000
+    result = await call(rig)
+    assert result.status is McpCallStatus.OK
+    assert [r["method"] for r in rig.peer.requests][-2:] == ["tools/call", "tools/list"]
+
+
+@pytest.mark.parametrize("phase", ["start", "stop"])
+async def test_direct_task_cancel_during_process_ownership_transfer(rig, phase):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def hold(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        finished.set()
+        return rig.peer
+
+    getattr(rig, phase).side_effect = hold
+    task = asyncio.create_task(call(rig))
+    await asyncio.wait_for(entered.wait(), 2)
+    task.cancel()
+    await asyncio.sleep(0)
+    release.set()
+    if phase == "start":
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not rig.peer.sent.is_set()
+    else:
+        assert (await task).dispatch is DispatchState.MAYBE_DISPATCHED
+    assert finished.is_set()
+    rig.stop.assert_awaited_once_with(rig.peer)
+
+
+async def test_production_write_oversize_is_unknown_without_retry(rig):
+    factory = MagicMock()
+    session = factory.return_value.__aenter__.return_value
+    row = SimpleNamespace(
+        id=rig.target.connection_id,
+        endpoint_url=URL,
+        enabled=True,
+        auth_type="NONE",
+        context_policy={"enabled": False},
+    )
+    session.execute = AsyncMock(return_value=SimpleNamespace(first=lambda: row))
+    executor = McpToolExecutor(
+        factory,
+        settings=rig.adapter.settings.model_copy(update={"mcp_tool_result_max_bytes": 1024}),
+    )
+    tool = SimpleNamespace(
+        source_kind=ToolSourceKind.MCP,
+        effect=ToolEffect.WRITE,
+        mcp_connection_id=row.id,
+        mcp_tool_name="echo",
+        timeout_seconds=2,
+        mcp_output_schema=None,
+        revision_id=uuid4(),
+    )
+    rig.peer.payload = b"x" * 20000
+    try:
+        result = await executor.execute_write(
+            SimpleNamespace(workspace_id=str(rig.target.workspace_id)),
+            tool,
+            {},
+            idempotency_key="key",
+        )
+        assert result.status == "UNKNOWN_OUTCOME"
+        assert result.failure_code == "MCP_TOOL_RESULT_TOO_LARGE"
+        assert sum(r["method"] == "tools/call" for r in rig.peer.requests) == 1
+        rig.start.assert_awaited_once()
+        rig.stop.assert_awaited_once()
+    finally:
+        await close_production_mcp_clients()
+
+
+async def test_retirement_waits_for_stdio_shutdown_and_rejects_new_launches(rig):
+    stopping = asyncio.Event()
+    release = asyncio.Event()
+
+    async def stop(peer):
+        stopping.set()
+        await release.wait()
+
+    rig.stop.side_effect = stop
+    task = asyncio.create_task(call(rig))
+    await asyncio.wait_for(stopping.wait(), 2)
+    close = asyncio.create_task(rig.adapter.aclose())
+    await asyncio.sleep(0)
+    try:
+        assert not close.done()
+        assert (await call(rig)).dispatch is DispatchState.NOT_DISPATCHED
+        rig.start.assert_awaited_once()
+    finally:
+        release.set()
+        await close
+    assert (await task).status is McpCallStatus.OK

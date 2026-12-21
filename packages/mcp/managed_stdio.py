@@ -9,13 +9,14 @@ from the tenant. Service selection never changes the executable or command line.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID
 
 import anyio
@@ -104,6 +105,9 @@ class _Reader(ObjectReceiveStream[SessionMessage]):
         self.obs = observation
         self.buffer = bytearray()
         self.used = {False: 0, True: 0}
+        # Dispatch evidence survives the reply. The tool wire budget ends at
+        # its matching response: the SDK may then issue a fresh tools/list.
+        self.pending_call: str | int | None = None
 
     async def receive(self) -> SessionMessage:
         while True:
@@ -124,6 +128,12 @@ class _Reader(ObjectReceiveStream[SessionMessage]):
                             )
                         }
                     )
+                elif (
+                    self.pending_call is not None
+                    and not hasattr(msg, "method")
+                    and msg.id == self.pending_call
+                ):
+                    self.pending_call = None
                 return SessionMessage(msg)
             except ValueError:
                 self.obs.blocked_code = "MCP_PROTOCOL_ERROR"
@@ -141,13 +151,13 @@ class _Reader(ObjectReceiveStream[SessionMessage]):
                 end += len(self.buffer)
             self.buffer.extend(chunk)
         self._check(end + 1)
-        self.used[self.obs.call_dispatched] += end + 1
+        self.used[self.pending_call is not None] += end + 1
         line = self.buffer[:end]
         del self.buffer[: end + 1]
         return line
 
     def _check(self, size: int) -> None:
-        call = self.obs.call_dispatched
+        call = self.pending_call is not None
         limit = self.obs.call_response_max_bytes if call else self.obs.response_max_bytes
         if limit is None or self.used[call] + size > limit:
             self.obs.blocked_code = (
@@ -162,7 +172,8 @@ class _Reader(ObjectReceiveStream[SessionMessage]):
 
 
 class _Writer(ObjectSendStream[SessionMessage]):
-    def __init__(self, pipe: ByteSendStream, observation: _Observation):
+    def __init__(self, pipe: ByteSendStream, observation: _Observation, reader: _Reader):
+        self.reader = reader
         self.pipe = pipe
         self.obs = observation
         self.lock = anyio.Lock()
@@ -176,11 +187,29 @@ class _Writer(ObjectSendStream[SessionMessage]):
             if getattr(item.message, "method", None) == "tools/call":
                 if not self.obs.in_call_phase or self.obs.call_dispatched or self.obs.blocked_code:
                     raise anyio.BrokenResourceError
+                self.reader.pending_call = item.message.id
                 self.obs.mark_dispatched()
             await self.pipe.send(data)
 
     async def aclose(self) -> None:
         await self.pipe.aclose()
+
+
+async def _process_step[T](operation: Coroutine[Any, Any, T]) -> tuple[T, bool]:
+    """Finish ownership transfer even if an asyncio caller cancels directly.
+
+    AnyIO shielding alone only protects against cancellation through its scopes.
+    Defer a direct Task.cancel until the caller has a process handle to reap.
+    """
+    cancelled = False
+    with anyio.CancelScope(shield=True):
+        task = asyncio.create_task(operation)
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+        return task.result(), cancelled
 
 
 @asynccontextmanager
@@ -191,25 +220,65 @@ async def _pipes(pin: _Pin, observation: _Observation) -> AsyncIterator[Transpor
 
     await anyio.to_thread.run_sync(_verify_host, pin, abandon_on_cancel=True)
     with open(os.devnull, "w") as sink:
-        with anyio.CancelScope(shield=True):
-            process = await _create_platform_compatible_process(
+        process, cancelled = await _process_step(
+            _create_platform_compatible_process(
                 command=str(_HOST),
                 args=[],
                 env={},
                 errlog=sink,
                 cwd=_HOST.parent,
             )
+        )
         try:
+            if cancelled:
+                raise asyncio.CancelledError
             if process.stdin is None or process.stdout is None:
                 raise McpTargetError(_FORBIDDEN)
-            yield _Reader(process.stdout, observation), _Writer(process.stdin, observation)
+            reader = _Reader(process.stdout, observation)
+            yield reader, _Writer(process.stdin, observation, reader)
         finally:
-            with anyio.CancelScope(shield=True):
-                await _stop_server_process(process)
+            _, cancelled = await _process_step(_stop_server_process(process))
+            if cancelled:
+                raise asyncio.CancelledError
+
+
+class ManagedSessions:
+    """Drain one-shot processes when a production adapter retires."""
+
+    def __init__(self) -> None:
+        self._closed = False
+        self._active = 0
+        self._empty = asyncio.Event()
+        self._empty.set()
+
+    async def aclose(self) -> None:
+        self._closed = True
+        await self._empty.wait()
+
+    @asynccontextmanager
+    async def open(
+        self,
+        target: McpConnectionTarget,
+        secret: str | None,
+        observation: _Observation,
+        timeout: float,
+        version: str,
+    ) -> AsyncIterator[Client]:
+        if self._closed:
+            raise McpTargetError(_FORBIDDEN)
+        self._active += 1
+        self._empty.clear()
+        try:
+            async with _managed_client(target, secret, observation, timeout, version) as client:
+                yield client
+        finally:
+            self._active -= 1
+            if not self._active:
+                self._empty.set()
 
 
 @asynccontextmanager
-async def managed_client(
+async def _managed_client(
     target: McpConnectionTarget,
     secret: str | None,
     observation: _Observation,

@@ -42,8 +42,8 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import Implementation, Tool
 
 from packages.core.config.settings import Settings
-from packages.mcp.auth import ALLOWED_HEADERS, auth_header_name
-from packages.mcp.managed_stdio import managed_client
+from packages.mcp.auth import ALLOWED_HEADERS, auth_header_name, valid_oauth_token
+from packages.mcp.managed_stdio import ManagedSessions
 from packages.mcp.models import McpAuthType
 from packages.mcp.pool import McpSessionPool, SessionKey
 from packages.mcp.responses import (
@@ -681,7 +681,7 @@ class McpClientAdapter:
     Reuse this adapter within one event loop and await aclose at shutdown.
     Only workspace-bound calls lease sessions. ``client_factory`` exists
     so tests can drive a real SDK session against an in-process server without
-    a socket; production always uses the guarded streamable-HTTP path.
+    a socket. Managed stdio uses an isolated one-shot session.
     """
 
     settings: Settings
@@ -690,9 +690,12 @@ class McpClientAdapter:
     pool: McpSessionPool[Client, _Observation] = field(
         default_factory=McpSessionPool, compare=False, repr=False
     )
+    managed: ManagedSessions = field(default_factory=ManagedSessions, compare=False, repr=False)
 
     async def aclose(self) -> None:
-        await self.pool.aclose()
+        async with anyio.create_task_group() as group:
+            group.start_soon(self.pool.aclose)
+            await self.managed.aclose()
 
     async def test_connection(
         self, target: McpConnectionTarget, secret: str | None
@@ -945,9 +948,8 @@ class McpClientAdapter:
         seen: set[str] = set()
         payload_bytes = 0
         cursor: str | None = None
-        # A server controls its own cursors, so a cursor loop is a server-
-        # controlled loop. The tool budget is what terminates it; there is no
-        # path here that pages forever.
+        # Empty pages consume no tool budget. Bound cursor churn independently.
+        cursors: set[bytes] = set()
         while True:
             result = await client.list_tools(cursor=cursor)
             for tool in result.tools:
@@ -967,6 +969,12 @@ class McpClientAdapter:
             cursor = result.next_cursor
             if cursor is None:
                 break
+            digest = hashlib.sha256(cursor.encode()).digest()
+            if digest in cursors:
+                raise McpRemoteError(MCP_DISCOVERY_INVALID)
+            if len(cursors) >= max_tools:
+                raise McpRemoteError(MCP_DISCOVERY_LIMIT_EXCEEDED)
+            cursors.add(digest)
         # Server order is preserved across pages. Discovery is a view of what
         # the server declared, in the order it declared it.
         return tuple(normalized)
@@ -1032,6 +1040,10 @@ class McpClientAdapter:
             return
         if not secret or not secret.isascii() or not secret.isprintable() or not secret.strip():
             raise McpRemoteError(MCP_AUTH_FAILED)
+        if target.auth_type is McpAuthType.OAUTH2 and (
+            not target.endpoint_url.lower().startswith("https://") or not valid_oauth_token(secret)
+        ):
+            raise McpRemoteError(MCP_AUTH_FAILED)
         # OAuth2 access tokens are provisioned and rotated by the operator.
         observation.authorization = (
             secret if target.auth_type is McpAuthType.CUSTOM_HEADER else f"Bearer {secret}"
@@ -1040,8 +1052,10 @@ class McpClientAdapter:
     def _open(
         self, target: McpConnectionTarget, secret: str | None, observation: _Observation
     ) -> AbstractAsyncContextManager[Client]:
+        if target.signed_context is not None:
+            observation.context_headers = dict(target.signed_context)
         if target.endpoint_url.startswith("stdio:"):
-            return managed_client(
+            return self.managed.open(
                 target,
                 secret,
                 observation,
