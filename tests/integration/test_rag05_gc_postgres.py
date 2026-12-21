@@ -287,3 +287,74 @@ async def test_gc_cannot_treat_rls_hidden_parents_as_orphans(database):
             await conn.rollback()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_gc_retains_reference_hidden_only_in_history(database):
+    engine = create_async_engine(database[0])
+    ws = uuid4()
+    chunk = uuid4().hex * 2
+    point = VectorIdentity(
+        str(ws), str(uuid4()), str(uuid4()), str(uuid4()), chunk, deterministic_point_id(chunk)
+    )
+    index = Mock(collection_name="test")
+    index.gc_page.return_value = VectorPage(1, (point,), None)
+    try:
+        async with engine.connect() as conn, conn.begin():
+            await conn.execute(text("INSERT INTO workspaces(id) VALUES (:id)"), {"id": ws})
+            await conn.execute(
+                database[1]
+                .tables["agent_versions"]
+                .insert()
+                .values(workspace_id=ws, resolved_spec={"chunk": chunk})
+            )
+            for sql in (
+                "CREATE ROLE scoped_history",
+                "GRANT SELECT ON ALL TABLES IN SCHEMA public TO scoped_history",
+                "ALTER TABLE agent_versions ENABLE ROW LEVEL SECURITY",
+                "SET LOCAL ROLE scoped_history",
+            ):
+                await conn.execute(text(sql))
+            assert (await collect_page(async_sessionmaker(conn), index, ws)).candidates == 0
+            await conn.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_hydration_rejects_mismatched_revision_owner(database):
+    engine = create_async_engine(database[0])
+    ws, kb, sid, doc, rev = (uuid4() for _ in range(5))
+    scope = dict(workspace_id=ws, knowledge_base_id=kb)
+    member = dict(**scope, document_id=doc, document_revision_id=rev)
+    tables = database[1].tables
+    try:
+        async with async_sessionmaker(engine).begin() as session:
+            await session.execute(tables["documents"].insert().values(**scope, id=doc))
+            await session.execute(
+                tables["document_revisions"].insert().values(**scope, id=rev, document_id=uuid4())
+            )
+            await session.execute(
+                tables["knowledge_snapshot_items"].insert().values(**member, snapshot_id=sid)
+            )
+            await session.execute(
+                tables["document_chunks"]
+                .insert()
+                .values(**member, id=uuid4(), chunk_id="bad-owner")
+            )
+            reader = HybridKnowledgeRetriever(
+                session=session,
+                dense_embedder=None,
+                sparse_encoder=None,
+                reranker=None,
+                vector_index=None,
+            )
+            assert not await reader._load_chunks(
+                session,
+                **scope,
+                snapshot_id=sid,
+                revision_ids=(str(rev),),
+                chunk_ids={"bad-owner"},
+            )
+    finally:
+        await engine.dispose()

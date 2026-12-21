@@ -174,3 +174,22 @@ def test_local_shards_match_unsharded_dense_and_sparse(monkeypatch):
             assert [hit.score for hit in actual] == pytest.approx([hit.score for hit in expected])
     finally:
         index.close()
+
+
+def test_create_conflict_before_visibility_retries_only_read(monkeypatch):
+    from httpx import Headers
+    from qdrant_client.http.exceptions import UnexpectedResponse
+
+    client = _client({})
+    client.collection_exists.return_value = False
+    client.create_collection.side_effect = UnexpectedResponse(409, "conflict", b"", Headers())
+    client.get_collection.side_effect = [
+        UnexpectedResponse(404, "pending", b"", Headers()),
+        UnexpectedResponse(500, "pending", b"", Headers()),
+        client.get_collection.return_value,
+    ]
+    monkeypatch.setattr(qdrant.time, "sleep", lambda _: None)
+    _index(client).ensure_collection()
+    assert client.create_collection.call_count == 1
+    assert client.get_collection.call_count == 3
+    assert client.create_payload_index.call_count == 5

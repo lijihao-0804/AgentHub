@@ -79,6 +79,9 @@ _HISTORY_SQL = " UNION ALL ".join(
 # Missing parents must be genuinely absent, never merely outside the tenant.
 # Existing inactive revisions require a newer ready successor: finalization can
 # otherwise reactivate them. Preserve siblings when a single chunk is cited.
+# A policy can hide a reference even when every parent is visible. Require
+# complete visibility for both orphan and retired-revision decisions.
+_VISIBLE = " AND ".join(f"NOT row_security_active('{table}')" for table in _FENCED)
 _QUERY = text(
     """
 WITH page AS (
@@ -91,7 +94,9 @@ WITH page AS (
     LEFT JOIN documents d ON d.id = p.document_id
     LEFT JOIN document_revisions r ON r.id = p.document_revision_id
     LEFT JOIN document_chunks c ON c.chunk_id = p.chunk_id
-    WHERE EXISTS (SELECT FROM workspaces WHERE id = :ws)
+    WHERE """
+    + _VISIBLE
+    + """ AND EXISTS (SELECT FROM workspaces WHERE id = :ws)
       AND (k.id IS NULL OR k.workspace_id = :ws)
       AND (k.id IS NOT NULL OR NOT EXISTS (
             SELECT FROM knowledge_snapshots ks WHERE ks.knowledge_base_id = p.knowledge_base_id
@@ -99,15 +104,6 @@ WITH page AS (
       AND (d.id IS NULL OR (d.workspace_id = :ws AND d.knowledge_base_id = k.id))
       AND (
         (r.id IS NULL AND c.chunk_id IS NULL
-        -- A scoped role cannot distinguish deleted parents from hidden ones.
-        -- Retain orphans until a maintenance role can verify global absence.
-        AND NOT row_security_active('knowledge_bases')
-        AND NOT row_security_active('documents')
-        AND NOT row_security_active('document_revisions')
-        AND NOT row_security_active('document_chunks')
-        AND NOT row_security_active('knowledge_snapshots')
-        AND NOT row_security_active('knowledge_snapshot_items')
-        AND NOT row_security_active('ingestion_jobs')
         AND NOT EXISTS (
             SELECT FROM document_chunks x WHERE x.document_revision_id = p.document_revision_id
         ))

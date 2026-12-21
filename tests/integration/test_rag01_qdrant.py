@@ -140,3 +140,31 @@ def test_snapshot_isolation_and_global_ranking(server, monkeypatch):
             baseline = search(query, scope=scope, limit=3)
         assert [hit.point_id for hit in hits] == [hit.point_id for hit in baseline]
         assert [hit.score for hit in hits] == pytest.approx([hit.score for hit in baseline])
+
+
+@pytest.mark.parametrize("_round", range(5))
+def test_concurrent_initialization_validates_winning_collection(server, monkeypatch, _round):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    client, _ = server
+    index = qdrant.QdrantVectorIndex(
+        url="", client=client, collection_name=uuid4().hex, dense_vector_size=2
+    )
+    check = client.collection_exists
+    barrier = Barrier(4)
+
+    def simultaneous_check(name):
+        exists = check(name)
+        assert not exists
+        barrier.wait(timeout=10)
+        return exists
+
+    monkeypatch.setattr(client, "collection_exists", simultaneous_check)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(index.ensure_collection) for _ in range(4)]
+        for future in futures:
+            future.result()
+    assert set(client.get_collection(index.collection_name).payload_schema) == set(
+        qdrant._KEYWORD_FIELDS
+    )

@@ -382,6 +382,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             .join(
                 DocumentRevision,
                 (DocumentRevision.id == DocumentChunk.document_revision_id)
+                & (DocumentRevision.document_id == DocumentChunk.document_id)
                 & (DocumentRevision.workspace_id == DocumentChunk.workspace_id)
                 & (DocumentRevision.knowledge_base_id == DocumentChunk.knowledge_base_id),
             )

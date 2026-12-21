@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from itertools import batched
@@ -10,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from packages.knowledge.contracts import (
     KnowledgeProviderError,
@@ -105,12 +107,29 @@ class QdrantVectorIndex:
         try:
             if not self._client.collection_exists(self.collection_name):
                 vectors, sparse_vectors = self._expected_vectors(self.dense_vector_size)
-                self._client.create_collection(
-                    collection_name=self.collection_name,
-                    vectors_config=vectors,
-                    sparse_vectors_config=sparse_vectors,
-                )
-            info = self._client.get_collection(self.collection_name)
+                try:
+                    self._client.create_collection(
+                        collection_name=self.collection_name,
+                        vectors_config=vectors,
+                        sparse_vectors_config=sparse_vectors,
+                    )
+                except UnexpectedResponse as exc:
+                    # Another worker can win the initial existence check.
+                    # Still read and validate the winning schema below.
+                    if exc.status_code != 409:
+                        raise
+            # A competing create may expose the name before shards are readable
+            # (404 or Qdrant 1.13's 500 '0 of 0 read operations failed').
+            # Retry only the read, never replay a write after an ambiguous error.
+            delays = iter((0.05, 0.1, 0.2, 0.4))
+            while True:
+                try:
+                    info = self._client.get_collection(self.collection_name)
+                    break
+                except UnexpectedResponse as exc:
+                    if exc.status_code not in (404, 500) or (delay := next(delays, None)) is None:
+                        raise
+                    time.sleep(delay)
             self._validate_schema(info)
             schema = info.payload_schema or {}
             # Check all existing indexes before making any additive changes.
