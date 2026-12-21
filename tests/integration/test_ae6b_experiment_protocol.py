@@ -95,6 +95,9 @@ async def test_experiment_protocol_is_frozen_only_for_selected_interactive_split
     assert stored_interactive.evaluator_manifest == {
         **default_evaluator_manifest(),
         INTERACTIVE_PROTOCOL_KEY: interactive_protocol_manifest(),
+        "interactive_environments": {
+            "support_customer": {"kind": "support_fixture", "version": "environment-v2"}
+        },
     }
     assert (
         stored_interactive.evaluator_manifest["evaluator_versions"]["interactive-evaluator"] == "v2"

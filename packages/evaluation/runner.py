@@ -1061,6 +1061,12 @@ class ExperimentRunner:
                             if isinstance(exc, TimeoutError)
                             else "The evaluation case failed.",
                         )
+                    if written:
+                        # Provider or driver exceptions may embed the full input.
+                        logger.warning(
+                            "evaluation_case_failed",
+                            extra={"run_id": str(run.id), "case_id": str(case.id)},
+                        )
                 else:
                     async with self.session_factory() as session:
                         written = await self.complete_case(
@@ -1962,7 +1968,7 @@ async def _safe_start_span(
     try:
         return await sink.start_span(name, attributes)
     except Exception:
-        logger.warning("evaluation_trace_start_failed", exc_info=True)
+        logger.warning("evaluation_trace_start_failed")
         return None
 
 
@@ -1978,4 +1984,4 @@ async def _safe_end_span(
     try:
         await span.end(attributes=attributes, status=status, failure_code=failure_code)
     except Exception:
-        logger.warning("evaluation_trace_end_failed", exc_info=True)
+        logger.warning("evaluation_trace_end_failed")

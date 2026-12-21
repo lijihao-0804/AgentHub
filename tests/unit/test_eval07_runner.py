@@ -845,3 +845,23 @@ async def test_case_deadline_covers_slow_fence_and_driver(harness, monkeypatch):
                 await runner._timed_case(db.value, case, 0.1)
     assert entered == cancelled == [case.id for case in cases[:2]]
     assert delayed == [case.id for case in cases[2:]]
+
+
+@pytest.mark.asyncio
+async def test_eval_trace_errors_do_not_log_driver_content(caplog):
+    from packages.evaluation.runner import _safe_end_span, _safe_start_span
+
+    private = "private-fixture-content"
+    sink = AsyncMock()
+    sink.start_span.side_effect = RuntimeError(private)
+    assert await _safe_start_span(sink, "evaluation.case", {}) is None
+    span = AsyncMock()
+    span.end.side_effect = RuntimeError(private)
+    await _safe_end_span(span, {}, status="error", failure_code="EVALUATION_CASE_FAILED")
+    warnings = [record for record in caplog.records if record.name == "packages.evaluation.runner"]
+    assert [record.getMessage() for record in warnings] == [
+        "evaluation_trace_start_failed",
+        "evaluation_trace_end_failed",
+    ]
+    assert all(record.exc_info is None for record in warnings)
+    assert private not in caplog.text
