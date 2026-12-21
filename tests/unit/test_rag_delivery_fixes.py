@@ -15,7 +15,7 @@ from packages.agent_runtime.context_budget import (
 )
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.rag_evidence import project_rag_evidence_payload
-from packages.knowledge.contracts import RetrievalQuery, RetrievedEvidence
+from packages.knowledge.contracts import RetrievalQuery, RetrievalStrategy, RetrievedEvidence
 from packages.knowledge.evidence_records import (
     drop_overlapping_evidence,
     drop_overlapping_records,
@@ -507,6 +507,112 @@ async def test_default_path_backfills_the_slot_freed_by_dedup(
     # c2 was dropped as a re-delivery and rank6 backfilled its slot: five
     # distinct windows reach the caller.
     assert [item.chunk_id for item in result.evidence] == ["c1", "c3", "c4", "c5", "c6"]
+
+
+@pytest.mark.asyncio
+async def test_retriever_pushes_down_exclusions_and_reports_matching_receipt_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from packages.core.execution_context.models import (
+        OrganizationContext,
+        PrincipalContext,
+        WorkspaceExecutionContext,
+    )
+    from packages.knowledge.contracts import SparseEncoding, VectorSearchHit
+    from packages.knowledge.retrieval import HybridKnowledgeRetriever
+
+    revision_id = uuid4()
+    observed_exclusions: list[tuple[str, ...]] = []
+
+    class _Embedding:
+        def embed_query(self, _text):
+            return (1.0,)
+
+    class _SparseEncoder:
+        def encode_query(self, _text):
+            return SparseEncoding((1,), (1.0,))
+
+    class _Index:
+        def dense_search(self, _query, *, scope, limit: int):
+            observed_exclusions.append(scope.excluded_chunk_ids)
+            hits = (
+                VectorSearchHit("p1", 1.0, {"chunk_id": "c1"}),
+                VectorSearchHit("p2", 0.9, {"chunk_id": "c2"}),
+            )
+            return tuple(
+                hit for hit in hits if hit.payload["chunk_id"] not in scope.excluded_chunk_ids
+            )[:limit]
+
+        def sparse_search(self, _query, *, scope, limit: int):
+            del scope, limit
+            return ()
+
+    class _Reranker:
+        def rerank(self, _query, _candidates):
+            return ()
+
+    retriever = HybridKnowledgeRetriever(
+        session=object(),
+        dense_embedder=_Embedding(),
+        sparse_encoder=_SparseEncoder(),
+        reranker=_Reranker(),
+        vector_index=_Index(),
+    )
+
+    async def snapshot_scope(_session, _context, _query):
+        return uuid4(), uuid4(), (str(revision_id),)
+
+    async def load_chunks(_session, *, chunk_ids, **_kwargs):
+        return {
+            chunk_id: (
+                SimpleNamespace(
+                    chunk_id=chunk_id,
+                    text=f"text-{chunk_id}",
+                    locator={"type": "text_range", "char_start": 0, "char_end": 10},
+                    ordinal=1,
+                    normalized_content_hash="hash",
+                ),
+                SimpleNamespace(
+                    id=uuid4(),
+                    name=f"{chunk_id}.md",
+                    effective_date=None,
+                    superseded_by_document_id=None,
+                ),
+                SimpleNamespace(id=revision_id),
+            )
+            for chunk_id in chunk_ids
+        }
+
+    monkeypatch.setattr(retriever, "_snapshot_scope", snapshot_scope)
+    monkeypatch.setattr(retriever, "_load_chunks", load_chunks)
+
+    context = WorkspaceExecutionContext(
+        organization=OrganizationContext(
+            principal=PrincipalContext(request_id="request", trace_id="trace"),
+            organization_id=str(uuid4()),
+            org_role="OWNER",
+        ),
+        workspace_id=str(uuid4()),
+        permissions=frozenset({"knowledge_run"}),
+    )
+    result = await retriever.retrieve_with_trace(
+        context,
+        RetrievalQuery(
+            text="question",
+            knowledge_base_id=str(uuid4()),
+            knowledge_snapshot_id=str(uuid4()),
+            strategy=RetrievalStrategy.DENSE,
+            dense_top_k=2,
+            candidate_top_k=2,
+            final_top_k=1,
+            excluded_chunk_ids=("c1",),
+        ),
+    )
+
+    assert [item.chunk_id for item in result.evidence] == ["c2"]
+    assert result.trace.rerank.metadata == {"excluded_match_count": 1}
+    assert observed_exclusions.count(("c1",)) == 1
+    assert observed_exclusions.count(()) == 1
 
 
 @pytest.mark.parametrize("scope", ["page", "paragraph_ordinal"])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import uuid4
@@ -243,3 +244,103 @@ async def test_explicit_exclude_chunk_ids_and_invalid_filters() -> None:
             retriever=retriever,
         )
     assert exc_info2.value.code == "SEARCH_INVALID_ARGUMENT"
+
+
+@pytest.mark.asyncio
+async def test_pushed_down_exclusions_keep_already_seen_receipt_count() -> None:
+    ctx, definition, sf, retriever, _, _ = _setup()
+    observed: list[RetrievalQuery] = []
+
+    class _PushedDownRetriever:
+        async def retrieve_with_trace(self, _ctx, query):
+            observed.append(query)
+            all_items = tuple(retriever._items_by_kb[query.knowledge_base_id])
+            excluded = set(query.excluded_chunk_ids)
+            visible = tuple(item for item in all_items if item.chunk_id not in excluded)
+            empty_stage = RetrievalTraceStage(latency_ms=1.0, results=())
+            return RetrievalResult(
+                evidence=visible,
+                trace=RetrievalTrace(
+                    snapshot_id=query.knowledge_snapshot_id,
+                    dense=empty_stage,
+                    sparse=empty_stage,
+                    fusion=empty_stage,
+                    rerank=RetrievalTraceStage(
+                        latency_ms=1.0,
+                        results=(),
+                        metadata={
+                            "excluded_match_count": sum(
+                                item.chunk_id in excluded for item in all_items
+                            )
+                        },
+                    ),
+                    total_latency_ms=4.0,
+                ),
+            )
+
+    out = await search_knowledge(
+        ctx,
+        definition,
+        {"query": "policy", "exclude_chunk_ids": ["c1", "c3"]},
+        sf,
+        retriever=_PushedDownRetriever(),
+    )
+
+    assert [ref["chunk_id"] for ref in out["evidence_refs"]] == ["c2"]
+    assert out["already_seen_count"] == 2
+    assert all(query.excluded_chunk_ids == ("c1", "c3") for query in observed)
+
+
+@pytest.mark.asyncio
+async def test_refill_limit_is_above_public_ten_result_ceiling() -> None:
+    seen = frozenset(f"old-{i}" for i in range(11))
+    ctx, definition, sf, retriever, _, _ = _setup(seen_chunk_ids=seen)
+    observed: list[int] = []
+
+    class _ObservingRetriever:
+        async def retrieve_with_trace(self, _ctx, query):
+            observed.append(query.final_top_k)
+            return await retriever.retrieve_with_trace(_ctx, query)
+
+    out = await search_knowledge(
+        ctx,
+        definition,
+        {"query": "policy", "limit": 2},
+        sf,
+        retriever=_ObservingRetriever(),
+    )
+
+    assert observed == [13, 13]
+    assert len(out["results"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_snapshots_are_retrieved_with_bounded_parallelism_and_filters_forwarded() -> None:
+    ctx, definition, sf, retriever, _, _ = _setup(seen_chunk_ids=frozenset({"old"}))
+    active = 0
+    peak = 0
+    observed = []
+
+    class _ObservingRetriever:
+        async def retrieve_with_trace(self, _ctx, query):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            observed.append(query)
+            await asyncio.sleep(0)
+            active -= 1
+            return await retriever.retrieve_with_trace(_ctx, query)
+
+    out = await search_knowledge(
+        ctx,
+        definition,
+        {"query": "policy", "document_title": "refund", "limit": 1},
+        sf,
+        retriever=_ObservingRetriever(),
+    )
+
+    assert peak == 2
+    assert len(observed) == 2
+    assert all(query.excluded_chunk_ids == ("old",) for query in observed)
+    assert all(query.document_title == "refund" for query in observed)
+    assert [ref["chunk_id"] for ref in out["evidence_refs"]] == ["c1"]

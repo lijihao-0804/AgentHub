@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.composition import retrieval_model_identity_mismatches
 from packages.knowledge.context_selection import select_budgeted_records
 from packages.knowledge.contracts import (
+    PRODUCT_MODEL_SELECTORS,
     KnowledgeRetriever,
     RetrievalQuery,
     RetrievalResult,
@@ -30,6 +33,7 @@ from packages.knowledge.evidence_records import (
 )
 from packages.knowledge.evidence_set_retriever import EvidenceSetKnowledgeRetriever
 from packages.knowledge.models import KnowledgeSnapshot
+from packages.knowledge.multihop_strategies import interleave_rankings
 from packages.knowledge.onyx_retriever import OnyxSelectionKnowledgeRetriever
 from packages.tools.contracts import ToolDefinition, ToolExecutionContext, ToolSessionFactory
 from packages.tools.errors import ToolHandlerError
@@ -38,6 +42,8 @@ _MAX_QUERY_LENGTH = 4_000
 _MAX_RESULTS = 10
 _MAX_FILTER_LENGTH = 256
 _MAX_EXCLUDE_IDS = 200
+_MAX_CHUNK_ID_LENGTH = 256
+_MAX_SNAPSHOT_CONCURRENCY = 4
 _ALL_SEEN_HINT = (
     "All matching passages were already returned in earlier turns. "
     "Rephrase your query with different terms or filters, or answer based on existing evidence."
@@ -60,7 +66,12 @@ def _optional_exclude_ids(arguments: Mapping[str, Any]) -> frozenset[str]:
     if (
         not isinstance(raw, list)
         or len(raw) > _MAX_EXCLUDE_IDS
-        or any(not isinstance(item, str) or not item.strip() for item in raw)
+        or any(
+            not isinstance(item, str)
+            or not item.strip()
+            or len(item.strip()) > _MAX_CHUNK_ID_LENGTH
+            for item in raw
+        )
     ):
         raise ToolHandlerError(
             "SEARCH_INVALID_ARGUMENT", "The exclude_chunk_ids filter is invalid."
@@ -78,6 +89,17 @@ def _retrieval_context(context: ToolExecutionContext) -> WorkspaceExecutionConte
     return context.workspace_context.model_copy(
         update={"permissions": context.workspace_context.permissions | {"knowledge_run"}}
     )
+
+
+def _retrieval_excluded_match_count(result: RetrievalResult) -> int | None:
+    if result.trace is None or result.trace.rerank is None:
+        return None
+    metadata = result.trace.rerank.metadata
+    if isinstance(metadata, Mapping):
+        value = metadata.get("excluded_match_count")
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return None
 
 
 async def _snapshot_queries(
@@ -142,17 +164,67 @@ async def _snapshot_queries(
                 dense_top_k=min(int(config.get("dense_top_k", 30)), 100),
                 sparse_top_k=min(int(config.get("sparse_top_k", 30)), 100),
                 candidate_top_k=min(int(config.get("candidate_top_k", 20)), 100),
-                final_top_k=min(limit, int(config.get("final_top_k", limit)), _MAX_RESULTS),
+                # search_knowledge already isolated the public limit from this
+                # local fetch budget. Re-clamping here would suppress small refills.
+                final_top_k=limit,
                 rerank_top_k=_optional_retrieval_limit(config.get("rerank_top_k")),
                 max_chunks_per_document=_optional_retrieval_limit(
                     config.get("max_chunks_per_document")
                 ),
                 context_budget_bytes=config.get("context_budget_bytes"),
                 rerank_method=config.get("rerank_method"),
-                evidence_projection=config.get("evidence_projection"),
+                # Compact projection has a ten-record validation ceiling. A
+                # refill query temporarily retrieves full records, then the
+                # final multi-snapshot union applies the compact projection.
+                evidence_projection=(
+                    config.get("evidence_projection") if limit <= _MAX_RESULTS else None
+                ),
             )
         )
     return queries
+
+
+type _Row = tuple[RetrievedEvidence, dict[str, str]]
+
+
+def _merge_snapshots(
+    rankings: list[list[_Row]], *, question: str, per_hop: bool, reranked: bool
+) -> list[_Row]:
+    """Preserve local rank for incomparable scores and per-hop selections."""
+    nonempty = [rows for rows in rankings if rows]
+    if len(nonempty) < 2:
+        return nonempty[0] if nonempty else []
+    if (
+        reranked
+        and not per_hop
+        and all(item.rerank_score is not None for rows in nonempty for item, _ in rows)
+    ):
+        return sorted(
+            (row for rows in nonempty for row in rows),
+            key=lambda row: (
+                -row[0].rerank_score,
+                row[0].document_revision_id,
+                row[0].chunk_id,
+                row[1]["snapshot_id"],
+            ),
+        )
+    # Stable even when bindings are reordered. Rotate the first slot by query
+    # so the same snapshot doesn't always win a partial round (e.g. top-1).
+    by_snapshot = {}
+    for rows in nonempty:
+        by_snapshot.setdefault(rows[0][1]["snapshot_id"], rows)
+    order = sorted(by_snapshot, key=lambda sid: canonical_json_hash([question, sid]))
+    emitted: set[tuple[str, str]] = set()
+
+    def distinct(rows: list[_Row]):
+        # A shared revision must not consume another snapshot's turn.
+        for item, reference in rows:
+            key = item.document_revision_id, item.chunk_id
+            if key not in emitted:
+                emitted.add(key)
+                yield item, reference
+
+    return list(interleave_rankings([distinct(by_snapshot[sid]) for sid in order]))
 
 
 def _budgeted_snapshot_union(
@@ -223,6 +295,9 @@ async def search_knowledge(
     limit = arguments.get("limit", 10)
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= _MAX_RESULTS:
         raise ToolHandlerError("SEARCH_INVALID_ARGUMENT", "The result limit is invalid.")
+    # A larger per-snapshot refill or selector pool never raises the published
+    # output ceiling, including when several snapshots contribute.
+    limit = min(limit, int(definition.retrieval_config.get("final_top_k", limit)))
     kb_filter = _optional_str_filter(arguments, "knowledge_base_id")
     title_filter = _optional_str_filter(arguments, "document_title")
     seen_chunk_ids = getattr(context, "seen_chunk_ids", frozenset()) | _optional_exclude_ids(
@@ -244,17 +319,21 @@ async def search_knowledge(
         # to an error the agent would read as "nothing found".
         retriever = OnyxSelectionKnowledgeRetriever(retriever, section_selector)
 
-    complementary = definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
-    if complementary:
+    selector = definition.retrieval_config.get("evidence_set_selector")
+    model_selection = selector in PRODUCT_MODEL_SELECTORS
+    if model_selection:
         retriever = EvidenceSetKnowledgeRetriever.for_product(
             retriever, context.selector_binding, context.workspace_context
         )
     needs_refill = title_filter is not None or bool(seen_chunk_ids)
+    # This is a retrieval ceiling for backfill, not the public result limit.
     fetch_limit = (
-        min(_MAX_RESULTS, max(limit, limit + len(seen_chunk_ids) + (10 if title_filter else 0)))
-        if needs_refill
-        else limit
+        limit + len(seen_chunk_ids) + (10 if title_filter else 0) if needs_refill else limit
     )
+    if model_selection:
+        # The selector fetches the full candidate pool itself. Its output budget
+        # remains the published limit even when exclusions require backfill.
+        fetch_limit = limit
     async with session_factory() as session:
         queries = await _snapshot_queries(
             session, context, definition, text=text, limit=fetch_limit
@@ -268,19 +347,29 @@ async def search_knowledge(
                 "filter_matched_snapshots": 0,
             }
 
-    evidence = []
-    selection_status = []
-    for query in queries:
-        result = await retriever.retrieve_with_trace(_retrieval_context(context), query)
+    if needs_refill:
+        queries = [
+            replace(
+                query,
+                excluded_chunk_ids=tuple(sorted(seen_chunk_ids)),
+                document_title=title_filter,
+            )
+            for query in queries
+        ]
+    semaphore = asyncio.Semaphore(_MAX_SNAPSHOT_CONCURRENCY)
+
+    def snapshot_rows(query: RetrievalQuery, result: RetrievalResult):
         if not isinstance(result, RetrievalResult):
             raise ToolHandlerError(
                 "TOOL_EXECUTION_FAILED", "The knowledge search returned an invalid result."
             )
-        if complementary:
+        selection = None
+        if model_selection:
             stage = result.trace.evidence_set
             if stage is None or stage.metadata is None:
                 raise ToolHandlerError("TOOL_EXECUTION_FAILED", "Missing selection receipt.")
-            selection_status.append({"snapshot_id": query.knowledge_snapshot_id, **stage.metadata})
+            selection = {"snapshot_id": query.knowledge_snapshot_id, **stage.metadata}
+        rows = []
         for item in result.evidence:
             if title_filter is not None:
                 meta = item.metadata if isinstance(item.metadata, Mapping) else {}
@@ -297,28 +386,44 @@ async def search_knowledge(
                 snapshot_id=query.knowledge_snapshot_id,
                 knowledge_base_id=query.knowledge_base_id,
             )
-            evidence.append((item, reference))
-    evidence.sort(
-        key=lambda item: (
-            -(
-                item[0].rerank_score
-                if item[0].rerank_score is not None
-                else item[0].retrieval_score
-            ),
-            -item[0].retrieval_score,
-            item[0].document_revision_id,
-            item[0].chunk_id,
+            rows.append((item, reference))
+        explicit_seen_count = _retrieval_excluded_match_count(result)
+        fallback_seen_count = sum(item.chunk_id in seen_chunk_ids for item, _ in rows)
+        return (
+            rows,
+            selection,
+            (explicit_seen_count if explicit_seen_count is not None else fallback_seen_count),
         )
+
+    async def retrieve_snapshot(query: RetrievalQuery):
+        async with semaphore:
+            result = await retriever.retrieve_with_trace(_retrieval_context(context), query)
+        return snapshot_rows(query, result)
+
+    if selector in ("tier3_adaptive", "per_hop_rerank"):
+        results = await retriever.retrieve_adaptive(
+            _retrieval_context(context), queries, semaphore, selector=selector
+        )
+        retrieved = [snapshot_rows(q, r) for q, r in zip(queries, results, strict=True)]
+    else:
+        retrieved = await asyncio.gather(
+            *(retrieve_snapshot(query) for query in queries), return_exceptions=True
+        )
+        for snapshot_result in retrieved:
+            if isinstance(snapshot_result, BaseException):
+                raise snapshot_result
+    selection_status = [selection for _, selection, _ in retrieved if selection is not None]
+    evidence = _merge_snapshots(
+        [
+            [row for row in rows if row[0].chunk_id not in seen_chunk_ids]
+            for rows, _, _ in retrieved
+        ],
+        question=text,
+        per_hop=selector == "per_hop_rerank"
+        or any(receipt.get("order") == "per_hop_rerank" for receipt in selection_status),
+        reranked=all(query.strategy == RetrievalStrategy.HYBRID_RERANK for query in queries),
     )
-    already_seen_count = 0
-    if seen_chunk_ids:
-        unseen_evidence = []
-        for item, ref in evidence:
-            if item.chunk_id in seen_chunk_ids:
-                already_seen_count += 1
-            else:
-                unseen_evidence.append((item, ref))
-        evidence = unseen_evidence
+    already_seen_count = sum(count for _, _, count in retrieved)
     # Multi-snapshot unions can re-admit fixed-window neighbours whose overlap
     # a higher-ranked record already delivers; dropping them here frees result
     # slots for complementary passages. chunk_id hashes the revision id and
@@ -347,7 +452,7 @@ async def search_knowledge(
     payload: dict[str, Any] = {
         "evidence_refs": references[:limit],
         "results": records[:limit],
-        **({"evidence_selection": selection_status} if complementary else {}),
+        **({"evidence_selection": selection_status} if model_selection else {}),
     }
     if already_seen_count > 0:
         payload["already_seen_count"] = already_seen_count

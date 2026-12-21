@@ -87,6 +87,7 @@ async def test_first_published_builtin_proposal_preserves_limit_and_followups(
     source, config, prior, expected
 ):
     graph = SimpleNamespace(
+        context=SimpleNamespace(execution_origin="API"),
         _stop_if_requested=AsyncMock(return_value=None),
         _emit=AsyncMock(),
         step=AsyncMock(),
@@ -190,6 +191,7 @@ async def test_published_query_versions_preserve_or_replace_actual_proposal(
 ):
     call = ModelToolCall("search_knowledge", {"query": proposal, "limit": 2}, "original-id")
     graph = SimpleNamespace(
+        context=SimpleNamespace(execution_origin="API"),
         _stop_if_requested=AsyncMock(return_value=None),
         _emit=AsyncMock(),
         step=AsyncMock(),

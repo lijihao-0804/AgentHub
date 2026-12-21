@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from jsonschema import Draft202012Validator
+from jsonschema import ValidationError as JsonSchemaValidationError
 from pydantic import ValidationError
 
 from apps.api.app import create_app
@@ -17,6 +19,7 @@ from packages.control_plane.product_control_plane import BUILTIN_TOOL_CATALOG, B
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.tools.validation import validate_executable_tool_spec
 
 
 def test_m75a_routes_are_registered_without_frontend_dependencies() -> None:
@@ -58,7 +61,11 @@ def test_builtin_catalog_is_server_owned_and_contains_only_runtime_identities() 
         "search_knowledge",
         "query_wiki",
         "create_ticket",
+        "cancel_ticket",
     }
+    assert BUILTIN_TOOL_CATALOG["cancel_ticket"]["effect"] == "WRITE"
+    assert BUILTIN_TOOL_CATALOG["cancel_ticket"]["approval_policy"] == "ALWAYS"
+    assert BUILTIN_TOOL_CATALOG["cancel_ticket"]["execution_kind"] == "action"
     assert BUILTIN_TOOL_CATALOG["query_wiki"]["effect"] == "READ"
     assert BUILTIN_TOOL_CATALOG["query_wiki"]["approval_policy"] == "NEVER"
     assert BUILTIN_TOOL_CATALOG["query_wiki"]["execution_kind"] == "builtin"
@@ -69,6 +76,42 @@ def test_builtin_catalog_is_server_owned_and_contains_only_runtime_identities() 
         assert "handler" not in entry
         assert "url" not in entry
         assert "command" not in entry
+
+
+def test_search_knowledge_catalog_publishes_bounded_filters() -> None:
+    published_spec = validate_executable_tool_spec(BuiltinToolCatalog.spec("search_knowledge"))
+    schema = published_spec["input_schema"]
+    properties = schema["properties"]
+
+    assert properties["document_title"] == {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256,
+        "description": "Restrict results to documents whose title contains this text.",
+    }
+    assert properties["exclude_chunk_ids"] == {
+        "type": "array",
+        "maxItems": 200,
+        "items": {"type": "string", "minLength": 1, "maxLength": 256},
+        "description": "Exclude passages already delivered in an earlier turn.",
+    }
+
+    validator = Draft202012Validator(schema)
+    validator.validate(
+        {
+            "query": "refund",
+            "document_title": "Employee Handbook",
+            "exclude_chunk_ids": ["chunk-1"],
+        }
+    )
+    with pytest.raises(JsonSchemaValidationError):
+        validator.validate({"query": "refund", "document_title": ""})
+    with pytest.raises(JsonSchemaValidationError):
+        validator.validate({"query": "refund", "exclude_chunk_ids": [""]})
+    with pytest.raises(JsonSchemaValidationError):
+        validator.validate(
+            {"query": "refund", "exclude_chunk_ids": [f"chunk-{index}" for index in range(201)]}
+        )
 
 
 def test_tool_projection_exposes_validated_governance_and_fails_closed() -> None:

@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import OrderedDict
 from collections.abc import Mapping
+from threading import RLock
 from typing import Any
 from uuid import UUID
 
@@ -45,6 +47,12 @@ from packages.tools.validation import (
 )
 
 logger = logging.getLogger(__name__)
+
+_PUBLISHED_TOOL_CACHE_SIZE = 128
+_published_tool_cache: OrderedDict[
+    tuple[UUID, UUID, str], tuple[ToolDefinition, ...]
+] = OrderedDict()
+_published_tool_cache_lock = RLock()
 
 _FORBIDDEN_ARGUMENT_KEYS = frozenset(
     {"workspace_id", "organization_id", "user_id", "tool_revision_id"}
@@ -166,7 +174,15 @@ class PublishedToolResolver:
             raise AgentHubError(
                 "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
             )
-        identities: list[str] = []
+
+        cache_key = (workspace_id, agent_version_id, version.resolved_spec_hash)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
+
+        parsed_entries: list[tuple[Mapping[str, Any], UUID]] = []
+        revision_ids: list[UUID] = []
+        revision_id_set: set[UUID] = set()
         for entry in entries:
             if not isinstance(entry, Mapping):
                 raise AgentHubError(
@@ -174,33 +190,64 @@ class PublishedToolResolver:
                 )
             try:
                 revision_id = UUID(str(entry["tool_revision_id"]))
-                revision = await self.session.scalar(
-                    select(ToolRevision).where(
-                        ToolRevision.workspace_id == workspace_id,
-                        ToolRevision.id == revision_id,
-                    )
-                )
             except (KeyError, ValueError):
-                revision = None
+                raise AgentHubError(
+                    "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
+                ) from None
+            parsed_entries.append((entry, revision_id))
+            if revision_id not in revision_id_set:
+                revision_ids.append(revision_id)
+                revision_id_set.add(revision_id)
+
+        if not parsed_entries:
+            definitions = ()
+            self._cache_put(cache_key, definitions)
+            return definitions
+
+        revisions = await self.session.execute(
+            select(ToolRevision).where(
+                ToolRevision.workspace_id == workspace_id,
+                ToolRevision.id.in_(revision_ids),
+            )
+        )
+        revisions_by_id = {revision.id: revision for revision in revisions.scalars().all()}
+        normalized_by_revision: dict[UUID, dict[str, Any]] = {}
+        for entry, revision_id in parsed_entries:
+            revision = revisions_by_id.get(revision_id)
             if revision is None or revision.spec_hash != entry.get("tool_spec_hash"):
                 raise AgentHubError(
                     "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
                 )
-            if canonical_json_hash(revision.spec) != revision.spec_hash:
-                raise AgentHubError(
-                    "TOOL_REVISION_INTEGRITY_ERROR", "The tool revision is invalid.", 422
-                )
-            identities.append(validate_executable_tool_spec(revision.spec)["identity"])
-        definitions = []
-        for identity in dict.fromkeys(identities):
-            definitions.append(
-                await self.resolve(
-                    workspace_id=workspace_id,
-                    agent_version_id=agent_version_id,
-                    tool_identity=identity,
-                )
+            if revision_id not in normalized_by_revision:
+                if canonical_json_hash(revision.spec) != revision.spec_hash:
+                    raise AgentHubError(
+                        "TOOL_REVISION_INTEGRITY_ERROR", "The tool revision is invalid.", 422
+                    )
+                normalized_by_revision[revision_id] = validate_executable_tool_spec(revision.spec)
+
+        definitions_by_identity: dict[str, ToolDefinition] = {}
+        ordered_identities: list[str] = []
+        retrieval = version.resolved_spec.get("retrieval", {})
+        if not isinstance(retrieval, Mapping):
+            raise AgentHubError(
+                "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
             )
-        return tuple(definitions)
+        for _entry, revision_id in parsed_entries:
+            spec = normalized_by_revision[revision_id]
+            identity = spec["identity"]
+            if identity in definitions_by_identity:
+                continue
+            definitions_by_identity[identity] = self._definition_from_spec(
+                version=version,
+                spec=spec,
+                revision_id=revision_id,
+                spec_hash=revisions_by_id[revision_id].spec_hash,
+                retrieval=retrieval,
+            )
+            ordered_identities.append(identity)
+        definitions = tuple(definitions_by_identity[identity] for identity in ordered_identities)
+        self._cache_put(cache_key, definitions)
+        return definitions
 
     async def resolve(
         self,
@@ -236,6 +283,14 @@ class PublishedToolResolver:
             raise AgentHubError(
                 "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
             ) from None
+
+        if effective_snapshot_refs is None and effective_wiki_publications is None:
+            cached = self._cache_get((workspace_id, agent_version_id, version.resolved_spec_hash))
+            if cached is not None:
+                for definition in cached:
+                    if definition.identity == tool_identity:
+                        return definition
+                raise AgentHubError("UNKNOWN_TOOL", "The published tool was not found.", 404)
 
         for entry in tool_entries:
             if not isinstance(entry, Mapping):
@@ -309,6 +364,75 @@ class PublishedToolResolver:
                 **_source_projection(spec),
             )
         raise AgentHubError("UNKNOWN_TOOL", "The published tool was not found.", 404)
+
+    @staticmethod
+    def _cache_get(key: tuple[UUID, UUID, str]) -> tuple[ToolDefinition, ...] | None:
+        with _published_tool_cache_lock:
+            definitions = _published_tool_cache.get(key)
+            if definitions is not None:
+                _published_tool_cache.move_to_end(key)
+            return definitions
+
+    @staticmethod
+    def _cache_put(key: tuple[UUID, UUID, str], definitions: tuple[ToolDefinition, ...]) -> None:
+        with _published_tool_cache_lock:
+            _published_tool_cache[key] = definitions
+            _published_tool_cache.move_to_end(key)
+            while len(_published_tool_cache) > _PUBLISHED_TOOL_CACHE_SIZE:
+                _published_tool_cache.popitem(last=False)
+
+    def _definition_from_spec(
+        self,
+        *,
+        version: AgentVersion,
+        spec: Mapping[str, Any],
+        revision_id: UUID,
+        spec_hash: str,
+        retrieval: Mapping[str, Any],
+        effective_snapshot_refs: tuple[Mapping[str, Any], ...] | None = None,
+        effective_wiki_publications: tuple[Mapping[str, Any], ...] | None = None,
+    ) -> ToolDefinition:
+        snapshots = (
+            list(effective_snapshot_refs)
+            if effective_snapshot_refs is not None
+            else retrieval.get("knowledge_snapshots", [])
+        )
+        if not isinstance(snapshots, list):
+            snapshots = []
+        snapshot_refs = tuple(
+            {
+                "snapshot_id": str(item["snapshot_id"]),
+                "snapshot_hash": str(item["snapshot_hash"]),
+            }
+            for item in snapshots
+            if isinstance(item, Mapping)
+            and item.get("snapshot_id")
+            and item.get("snapshot_hash")
+        )
+        retrieval_config = dict(retrieval)
+        if effective_snapshot_refs is not None:
+            retrieval_config.update(
+                {
+                    "knowledge_binding_mode": "PINNED",
+                    "knowledge_snapshot_ids": [item["snapshot_id"] for item in snapshot_refs],
+                    "knowledge_snapshots": list(snapshot_refs),
+                }
+            )
+        return ToolDefinition(
+            identity=spec["identity"],
+            revision_id=revision_id,
+            spec_hash=spec_hash,
+            description=spec["description"],
+            input_schema=dict(spec["input_schema"]),
+            effect=ToolEffect(spec["effect"]),
+            risk_level=ToolRisk(spec["risk_level"]),
+            approval_policy=ToolApprovalPolicy(spec["approval_policy"]),
+            timeout_seconds=spec["timeout_seconds"],
+            snapshot_refs=snapshot_refs,
+            retrieval_config=retrieval_config,
+            wiki_binding=self._wiki_binding(version.resolved_spec, effective_wiki_publications),
+            **_source_projection(spec),
+        )
 
     @staticmethod
     def _wiki_binding(

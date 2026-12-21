@@ -1,4 +1,4 @@
-"""Explicit composition adapter for the experimental original-evidence selector.
+"""Opt-in original-evidence selection and adaptive routing.
 
 No public profile or default composition installs this adapter. The wrapped
 retriever still owns snapshot scope, hydration, lifecycle penalties and floor.
@@ -7,9 +7,16 @@ retriever still owns snapshot scope, hydration, lifecycle penalties and floor.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
+from contextlib import ExitStack
 from dataclasses import asdict, replace
 
+from packages.agent_runtime.context_budget import (
+    ContextBudgetConfig,
+    ContextBudgetPolicy,
+    ContextCategory,
+)
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import (
     auxiliary_model_attempt,
@@ -21,6 +28,7 @@ from packages.knowledge.context_selection import select_budgeted_records
 from packages.knowledge.contracts import (
     MAX_EVIDENCE_ITEMS,
     MAX_SELECTION_CANDIDATES,
+    KnowledgeProviderError,
     KnowledgeRetriever,
     RetrievalQuery,
     RetrievalResult,
@@ -28,13 +36,51 @@ from packages.knowledge.contracts import (
     RetrievalTraceStage,
 )
 from packages.knowledge.evidence_set import EvidenceSetSelector
+from packages.knowledge.multihop_strategies import (
+    Tier3RouteDecision,
+    Tier3SemanticRouter,
+    gather_scoped,
+    parallel_route_and_retrieve,
+    parse_subquestions,
+    round_robin_rerank,
+)
 from packages.model_gateway.contracts import (
+    ModelMessage,
     ModelRequest,
     ModelResponse,
     ResolvedModelExecutionPlan,
     ResolvedModelGenerator,
 )
-from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
+from packages.model_gateway.errors import (
+    EmptyModelResponseError,
+    ModelGatewayError,
+    ModelGatewayErrorCode,
+)
+
+
+def _fallback_reason(exc: Exception) -> str:
+    if isinstance(exc, AgentHubError) and exc.code != "AGENT_CONTEXT_BUDGET_EXCEEDED":
+        raise exc
+    if isinstance(exc, ModelGatewayError) and exc.code in {
+        ModelGatewayErrorCode.AGENT_VERSION_MODEL_BINDING_INVALID,
+        ModelGatewayErrorCode.MODEL_TARGET_FORBIDDEN,
+        ModelGatewayErrorCode.MODEL_AUTH_FAILED,
+        ModelGatewayErrorCode.MODEL_PROFILE_DISABLED,
+    }:
+        raise exc
+    return str(getattr(exc, "code", type(exc).__name__))
+
+
+def _timeout():
+    remaining = remaining_call_seconds()
+    if remaining is not None and remaining <= 0.1:
+        raise TimeoutError
+    return asyncio.timeout(None if remaining is None else remaining - 0.1)
+
+
+def _usage(attempt, response):
+    attempt["usage"] = asdict(response.usage) if response.usage is not None else None
+    attempt["cost"] = asdict(response.cost_estimate) if response.cost_estimate is not None else None
 
 
 class _AccountedSelectorGateway:
@@ -46,29 +92,47 @@ class _AccountedSelectorGateway:
         context: WorkspaceExecutionContext,
         plan: ResolvedModelExecutionPlan,
         request: ModelRequest,
+        *,
+        source: str = "complementary_selector",
     ) -> ModelResponse:
-        # ContextBudgetPolicy has admitted the entire selector message set here.
-        with auxiliary_model_attempt(
-            source="complementary_selector",
-            provider=plan.primary.provider,
-            model=plan.primary.model,
-        ) as attempt:
-            try:
-                response = await self.gateway.generate_resolved(context, plan, request)
-            except (asyncio.CancelledError, TimeoutError):
-                attempt["attempt_status"] = "UNKNOWN_TIMEOUT"
-                raise
-            except ModelGatewayError as exc:
-                attempt["attempt_status"] = (
-                    "UNKNOWN_TIMEOUT"
-                    if exc.code == ModelGatewayErrorCode.MODEL_TIMEOUT
-                    else "FAILED"
+        # Prepared gateways can reject a call before provider dispatch. Start the
+        # ledger entry at their hook, never by retrying a failed invocation.
+        generate = self.gateway.generate_resolved
+        with ExitStack() as stack:
+            attempt = None
+
+            async def dispatched():
+                nonlocal attempt
+                if attempt is not None:
+                    raise ValueError("multiple selector attempts")
+                attempt = stack.enter_context(
+                    auxiliary_model_attempt(
+                        source=source,
+                        provider=plan.primary.provider,
+                        model=plan.primary.model,
+                    )
                 )
+
+            kwargs = {}
+            if "before_provider_attempt" in inspect.signature(generate).parameters:
+                kwargs["before_provider_attempt"] = dispatched
+            else:
+                await dispatched()
+            try:
+                response = await generate(context, plan, request, **kwargs)
+            except (Exception, asyncio.CancelledError) as exc:
+                if attempt is not None:
+                    timeout = isinstance(exc, (asyncio.CancelledError, TimeoutError)) or (
+                        isinstance(exc, ModelGatewayError)
+                        and exc.code == ModelGatewayErrorCode.MODEL_TIMEOUT
+                    )
+                    attempt["attempt_status"] = "UNKNOWN_TIMEOUT" if timeout else "FAILED"
+                    if isinstance(exc, EmptyModelResponseError) and exc.response is not None:
+                        _usage(attempt, exc.response)
                 raise
-            attempt["usage"] = asdict(response.usage) if response.usage is not None else None
-            attempt["cost"] = (
-                asdict(response.cost_estimate) if response.cost_estimate is not None else None
-            )
+            if attempt is None:
+                raise RuntimeError("selector gateway skipped dispatch callback")
+            _usage(attempt, response)
             attempt["attempt_status"] = "SUCCEEDED"
             return response
 
@@ -114,6 +178,10 @@ class EvidenceSetKnowledgeRetriever:
     async def retrieve_with_trace(
         self, context: WorkspaceExecutionContext, query: RetrievalQuery
     ) -> RetrievalResult:
+        pool = await self._pool(context, query)
+        return await self._finish(context, query, pool)
+
+    async def _pool(self, context, query):
         if (
             type(query.final_top_k) is not int
             or not 1 <= query.final_top_k <= MAX_EVIDENCE_ITEMS
@@ -128,42 +196,149 @@ class EvidenceSetKnowledgeRetriever:
             )
         # Fetch only the original candidate budget, under the SAME query/snapshot/floor.
         # No final consumer budget is applied until joint subset selection.
-        pool = await self.retriever.retrieve_with_trace(
+        return await self.retriever.retrieve_with_trace(
             context, replace(query, final_top_k=query.candidate_top_k, context_budget_bytes=None)
         )
+
+    async def _complete(self, context, messages, source, tokens):
+        primary = self.selector.plan.primary
+        plan = ResolvedModelExecutionPlan(
+            replace(primary, max_tokens=min(tokens, primary.max_tokens))
+        )
+        admitted = ContextBudgetPolicy(
+            model_plan=plan,
+            config=ContextBudgetConfig(reserved_output_tokens=plan.primary.max_tokens),
+        ).admit(
+            messages, categories=(ContextCategory.SYSTEM_PROMPT, ContextCategory.CURRENT_USER_TASK)
+        )
+        if admitted.messages != messages:
+            raise ValueError("incomplete routing context")
+        response = await self.selector.gateway.generate_resolved(
+            context, plan, ModelRequest(messages=messages), source=source
+        )
+        if (
+            response.model != primary.model
+            or response.tool_calls
+            or not isinstance(response.content, str)
+        ):
+            raise ValueError("invalid routing response")
+        return response.content
+
+    async def retrieve_adaptive(self, context, queries, semaphore, *, selector="tier3_adaptive"):
+        """One route and at most one decomposition per authorized tool invocation."""
+        if not queries:
+            return ()
+        question = queries[0].text
+
+        async def fetch(query):
+            async with semaphore:
+                return await self._pool(context, query)
+
+        async def retrieve(_question):
+            return await gather_scoped(*(fetch(query) for query in queries))
+
+        async def route(text):
+            if self.selector is None:
+                return None, "unconfigured"
+            if not unpriced_auxiliary_calls_allowed():
+                return None, "cost_budget_unpriced_selector"
+            if selector == "per_hop_rerank":
+                return Tier3RouteDecision(3, "R6b", "3", 0.0), None
+            try:
+                async with _timeout():
+                    started = time.perf_counter()
+                    messages = tuple(ModelMessage(**m) for m in Tier3SemanticRouter.messages(text))
+                    raw = await self._complete(context, messages, "tier3_router", 16)
+                    return Tier3SemanticRouter.decision(raw, started), None
+            except (TimeoutError, ValueError, ModelGatewayError, AgentHubError) as exc:
+                return None, _fallback_reason(exc)
+
+        (decision, reason), pools = await parallel_route_and_retrieve(
+            question, route_fn=route, retrieve_fn=retrieve
+        )
+        hops = ()
+        reranker = getattr(getattr(self.retriever, "components", self.retriever), "reranker", None)
+        if decision and decision.tier == 3 and any(pool.evidence for pool in pools):
+            if reranker is None:
+                reason = "reranker_unavailable"
+            else:
+                try:
+                    async with _timeout():
+                        raw = await self._complete(
+                            context,
+                            (
+                                ModelMessage(
+                                    "system",
+                                    "Split the question into 2 to 4 distinct retrieval "
+                                    "subquestions. Return only a JSON array of strings.",
+                                ),
+                                ModelMessage("user", question),
+                            ),
+                            "tier3_decomposition",
+                            256,
+                        )
+                        hops = parse_subquestions(raw)
+                except (TimeoutError, ValueError, ModelGatewayError, AgentHubError) as exc:
+                    reason = _fallback_reason(exc)
+
+        async def finish(query, pool):
+            async with semaphore:
+                return await self._finish(
+                    context,
+                    query,
+                    pool,
+                    selector_name=selector,
+                    decision=decision,
+                    reason=reason,
+                    hops=hops,
+                    reranker=reranker,
+                )
+
+        return await gather_scoped(*(finish(q, p) for q, p in zip(queries, pools, strict=True)))
+
+    async def _finish(
+        self,
+        context,
+        query,
+        pool,
+        *,
+        selector_name="complementary_v1",
+        decision=None,
+        reason=None,
+        hops=(),
+        reranker=None,
+    ):
         started = time.perf_counter()
-        reason = None
         plan = None
+        direct = decision is not None and decision.tier == 1
         if self.product_fallback and self.selector is None:
             reason = "unconfigured"
         elif self.product_fallback and not unpriced_auxiliary_calls_allowed():
             reason = "cost_budget_unpriced_selector"
-        else:
+        if not reason and not direct:
             if self.selector is None:
                 raise ValueError("selector is missing")
             try:
-                remaining = remaining_call_seconds() if self.product_fallback else None
-                if remaining is not None and remaining <= 0.1:
-                    raise TimeoutError
-                async with asyncio.timeout(None if remaining is None else remaining - 0.1):
+                async with _timeout() if self.product_fallback else asyncio.timeout(None):
+                    candidates = pool.evidence
+                    if hops and candidates:
+                        candidates = await asyncio.to_thread(
+                            round_robin_rerank, reranker, hops, candidates, limit=12
+                        )
                     plan = await self.selector.select(
-                        context, query.text, pool.evidence, max_items=query.final_top_k
+                        context, query.text, candidates, max_items=query.final_top_k
                     )
+            except KnowledgeProviderError:
+                if not hops:
+                    raise
+                reason = "reranker_failed"
             except (TimeoutError, ValueError, ModelGatewayError, AgentHubError) as exc:
                 if not self.product_fallback:
                     raise
-                if isinstance(exc, AgentHubError) and exc.code != "AGENT_CONTEXT_BUDGET_EXCEEDED":
-                    raise
-                if isinstance(exc, ModelGatewayError) and exc.code in {
-                    ModelGatewayErrorCode.AGENT_VERSION_MODEL_BINDING_INVALID,
-                    ModelGatewayErrorCode.MODEL_TARGET_FORBIDDEN,
-                    ModelGatewayErrorCode.MODEL_AUTH_FAILED,
-                }:
-                    raise
-                reason = str(getattr(exc, "code", type(exc).__name__))
+                reason = _fallback_reason(exc)
         ranked = pool.evidence
         if plan is not None:
-            originals = {item.chunk_id: item for item in pool.evidence}
+            originals = {item.chunk_id: item for item in candidates}
             if (
                 len(plan.rank_order) > query.final_top_k
                 or len({item.chunk_id for item in plan.rank_order}) != len(plan.rank_order)
@@ -171,7 +346,8 @@ class EvidenceSetKnowledgeRetriever:
             ):
                 raise ValueError("selected evidence differs from authorized original candidates")
             chosen_ids = {item.chunk_id for item in plan.rank_order}
-            ranked = tuple(item for item in pool.evidence if item.chunk_id in chosen_ids)
+            # In Tier 3 the candidate order already encodes the per-hop quotas.
+            ranked = tuple(item for item in candidates if item.chunk_id in chosen_ids)
         records = select_budgeted_records(
             [asdict(item) for item in ranked],
             max_bytes=query.context_budget_bytes,
@@ -202,15 +378,30 @@ class EvidenceSetKnowledgeRetriever:
                         "selected_count": len(plan.rank_order) if plan is not None else 0,
                         **(
                             {
-                                "selector": "complementary_v1",
-                                "status": "fallback" if reason else "selected",
+                                "selector": selector_name,
+                                "status": "fallback"
+                                if reason
+                                else "direct"
+                                if direct
+                                else "selected",
+                                **(
+                                    {
+                                        "tier": decision.tier,
+                                        "arm": decision.arm,
+                                        "route_defaulted": decision.defaulted,
+                                    }
+                                    if decision
+                                    else {}
+                                ),
                             }
                             if self.product_fallback
                             else {}
                         ),
                         **({"reason": reason} if reason else {}),
                         "admitted_count": len(evidence),
-                        "order": "original_relevance",
+                        "order": "per_hop_rerank"
+                        if hops and plan is not None
+                        else "original_relevance",
                     },
                 ),
             ),
