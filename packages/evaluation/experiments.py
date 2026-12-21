@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +21,7 @@ from packages.evaluation.build_identity import (
     BuildIdentityProvider,
     EnvironmentBuildIdentityProvider,
 )
+from packages.evaluation.cancellation import request_cancellation
 from packages.evaluation.datasets import validate_variant_metadata
 from packages.evaluation.interactive_protocol import (
     INTERACTIVE_PROTOCOL_KEY,
@@ -1331,32 +1331,13 @@ class ExperimentService:
         run_id: UUID,
     ) -> EvaluationExperimentRun:
         self._require_permission(context, EVALUATION_RUN)
-        run = await session.scalar(
-            select(EvaluationExperimentRun)
-            .where(
-                EvaluationExperimentRun.workspace_id == self._workspace_id(context),
-                EvaluationExperimentRun.id == run_id,
-            )
-            .with_for_update()
+        run, _ = await request_cancellation(
+            session, run_id=run_id, workspace_id=self._workspace_id(context)
         )
         if run is None:
             self._not_found(
                 "EVALUATION_EXPERIMENT_RUN_NOT_FOUND", "The experiment run was not found."
             )
-        if run.status == EvaluationExperimentRunStatus.QUEUED:
-            run.status = EvaluationExperimentRunStatus.CANCELLED
-            run.completed_at = datetime.now(UTC)
-            await session.execute(
-                update(EvaluationExperimentCaseResult)
-                .where(
-                    EvaluationExperimentCaseResult.workspace_id == run.workspace_id,
-                    EvaluationExperimentCaseResult.experiment_run_id == run.id,
-                    EvaluationExperimentCaseResult.status == "PENDING",
-                )
-                .values(status="CANCELLED", completed_at=datetime.now(UTC))
-            )
-        elif run.status == EvaluationExperimentRunStatus.RUNNING:
-            run.status = EvaluationExperimentRunStatus.CANCEL_REQUESTED
         await session.commit()
         return run
 

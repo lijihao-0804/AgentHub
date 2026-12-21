@@ -31,6 +31,7 @@ from packages.evaluation.build_identity import (
     BuildIdentityProvider,
     EnvironmentBuildIdentityProvider,
 )
+from packages.evaluation.cancellation import request_cancellation
 from packages.evaluation.case_budget_execution import reservation_unavailable
 from packages.evaluation.drivers import (
     AgentRuntimeEvaluationDriver,
@@ -1650,56 +1651,9 @@ class ExperimentRunner:
         return result.rowcount == 1
 
     async def cancel(self, session: AsyncSession, *, run_id: UUID) -> bool:
-        current_status = await session.scalar(
-            select(EvaluationExperimentRun.status)
-            .where(EvaluationExperimentRun.id == run_id)
-            .with_for_update()
-        )
-        # Reconciliation can requeue a crashed run with old claims still open.
-        # Keep it visible to cancellation recovery until those claims are settled.
-        immediate = current_status == EvaluationExperimentRunStatus.QUEUED
-        if immediate:
-            case = EvaluationExperimentCaseResult
-            immediate = (
-                await session.scalar(
-                    select(case.id)
-                    .where(
-                        case.experiment_run_id == run_id,
-                        case.status == EvaluationCaseResultStatus.RUNNING,
-                    )
-                    .limit(1)
-                )
-                is None
-            )
-        result = await session.execute(
-            update(EvaluationExperimentRun)
-            .where(
-                EvaluationExperimentRun.id == run_id,
-                EvaluationExperimentRun.status.in_(
-                    [
-                        EvaluationExperimentRunStatus.QUEUED,
-                        EvaluationExperimentRunStatus.RUNNING,
-                    ]
-                ),
-            )
-            .values(
-                status=EvaluationExperimentRunStatus.CANCELLED
-                if immediate
-                else EvaluationExperimentRunStatus.CANCEL_REQUESTED,
-                completed_at=_now() if immediate else EvaluationExperimentRun.completed_at,
-            )
-        )
-        if immediate:
-            await session.execute(
-                update(EvaluationExperimentCaseResult)
-                .where(
-                    EvaluationExperimentCaseResult.experiment_run_id == run_id,
-                    EvaluationExperimentCaseResult.status == EvaluationCaseResultStatus.PENDING,
-                )
-                .values(status=EvaluationCaseResultStatus.CANCELLED, completed_at=_now())
-            )
+        _, changed = await request_cancellation(session, run_id=run_id, workspace_id=None)
         await session.commit()
-        return result.rowcount == 1
+        return changed
 
     async def _settle_cancelled_links(
         self,
@@ -1883,6 +1837,7 @@ async def reconcile_experiment_runs(
     *,
     queue: Any,
     settings: Settings,
+    build_identity_provider: BuildIdentityProvider | None = None,
 ) -> tuple[UUID, ...]:
     now = _now()
     grace_cutoff = now - timedelta(seconds=settings.evaluation_enqueue_grace_seconds)
@@ -2003,9 +1958,10 @@ async def reconcile_experiment_runs(
                         else:
                             linked.append((case, item))
                     if linked:
-                        await ExperimentRunner(session_factory)._settle_cancelled_links(
-                            session, run, linked, stale=True
+                        runner = ExperimentRunner(
+                            session_factory, build_identity_provider=build_identity_provider
                         )
+                        await runner._settle_cancelled_links(session, run, linked, stale=True)
                 await session.execute(
                     update(EvaluationExperimentCaseResult)
                     .where(
