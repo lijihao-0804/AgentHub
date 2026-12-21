@@ -55,3 +55,54 @@ async def test_unknown_task_cannot_request_maintenance():
 
     with pytest.raises(RuntimeError, match="Unclassified"):
         await _owner(None, "agenthub.reconcile_new_job", {"role": "agenthub_worker"})
+
+
+def test_registered_worker_roles_match_real_celery_signatures():
+    from importlib import import_module
+    from inspect import signature
+
+    from apps.worker.celery_app import celery_app
+    from apps.worker.workspace_rls import _JOBS, _MAINTENANCE
+
+    for module in celery_app.conf.include:
+        import_module(module)
+    tasks = {
+        name: signature(task.run)
+        for name, task in celery_app.tasks.items()
+        if name.startswith("agenthub.")
+    }
+    scheduled = {
+        "agenthub.archive_run_history",
+        "agenthub.gc_knowledge_vectors",
+        "agenthub.govern_workspace_memories",
+        "agenthub.refresh_run_metrics_hourly",
+    }
+    server_only = {"agenthub.monitor_judge_drift", "agenthub.notify_pending_approvals"}
+    assert not (_MAINTENANCE & (scheduled | server_only | _JOBS.keys()))
+    assert all(name.startswith("agenthub.reconcile_") for name in _MAINTENANCE)
+    assert set(tasks) == (
+        _JOBS.keys() | scheduled | server_only | _MAINTENANCE | {"agenthub.resume_agent_run"}
+    )
+    for name, (_, key) in _JOBS.items():
+        assert key in tasks[name].parameters
+    for name in scheduled:
+        tasks[name].bind(workspace_id="workspace")
+    for name in server_only | _MAINTENANCE:
+        assert not tasks[name].parameters
+    tasks["agenthub.resume_agent_run"].bind(run_id="run", approval_id="approval")
+
+
+@pytest.mark.asyncio
+async def test_disabled_server_tasks_cannot_request_maintenance(monkeypatch):
+    from apps.worker.tasks import judge_calibration
+    from apps.worker.workspace_rls import _drift_workspaces, _owner
+    from packages.core.config import settings as config
+
+    monkeypatch.setattr(config, "get_settings", lambda: settings(approval_webhook_enabled=False))
+    with pytest.raises(RuntimeError, match="disabled"):
+        await _owner(None, "agenthub.notify_pending_approvals", {})
+    monkeypatch.delenv(judge_calibration.ENV, raising=False)
+    with pytest.raises(RuntimeError, match="disabled"):
+        await _drift_workspaces(
+            None, {b.workspace_id for b in judge_calibration.DriftBatch().authorized}
+        )

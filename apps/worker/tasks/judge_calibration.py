@@ -2,6 +2,9 @@
 
 import logging
 import os
+from collections.abc import Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -10,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime, worker_gateway_options
 from packages.core.config.settings import get_settings
+from packages.core.workspace_rls import verified_workspace_scope
 from packages.evaluation.calibration.prediction import (
     prediction_request,
     resolve_prediction,
@@ -150,11 +154,27 @@ async def recheck(factory, binding: DriftBinding) -> str:
         return run.status
 
 
-async def run_checks(factory, authorized: list[DriftBinding]) -> None:
+async def run_checks(
+    factory,
+    authorized: Sequence[DriftBinding],
+    *,
+    verified_workspaces: frozenset[UUID] | None = None,
+) -> None:
+    if verified_workspaces is not None and verified_workspaces != {
+        binding.workspace_id for binding in authorized
+    }:
+        raise RuntimeError("Unverified worker job ownership")
     failed = 0
     for binding in authorized:
         try:
-            result = await recheck(factory, binding)
+            # Scope every session, including the dispatch fence, gateway and
+            # final result. Exit before advancing to another binding.
+            with (
+                verified_workspace_scope(binding.workspace_id)
+                if verified_workspaces is not None
+                else nullcontext()
+            ):
+                result = await recheck(factory, binding)
             if result not in ("NEEDS_ATTENTION", "STALE"):
                 if result == "REJECTED":
                     logger.warning("Judge drift rejected calibration %s", binding.run_id)
@@ -168,8 +188,20 @@ async def run_checks(factory, authorized: list[DriftBinding]) -> None:
         raise RuntimeError(f"{failed} calibration drift checks require attention")
 
 
+@dataclass(frozen=True, slots=True)
+class DriftBatch:
+    """Freeze the server policy once for both worker verification and execution."""
+
+    authorized: tuple[DriftBinding, ...] = field(
+        init=False, default_factory=lambda: tuple(bindings()), repr=False
+    )
+
+    async def __call__(self, factory, *, verified_workspaces: frozenset[UUID] | None = None):
+        await run_checks(factory, self.authorized, verified_workspaces=verified_workspaces)
+
+
 @celery_app.task(name="agenthub.monitor_judge_drift", ignore_result=True)
 def monitor_judge_drift() -> None:
-    authorized = bindings()
-    if authorized:
-        run_in_worker_runtime(lambda factory: run_checks(factory, authorized))
+    batch = DriftBatch()
+    if batch.authorized:
+        run_in_worker_runtime(batch)

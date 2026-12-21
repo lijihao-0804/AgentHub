@@ -13,7 +13,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
-from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction
 
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
@@ -33,6 +33,22 @@ def _pin(session: WorkspaceSession, workspace_id: UUID | None) -> None:
     session.workspace_id = workspace_id
 
 
+def _check_scope(session: Session) -> None:
+    # after_begin does not fire again for an already-open transaction.
+    if isinstance(session, WorkspaceSession) and session.workspace_id is not None:
+        _pin(session, _workspace.get())
+
+
+@event.listens_for(WorkspaceSession, "do_orm_execute")
+def _check_statement(state: ORMExecuteState) -> None:
+    _check_scope(state.session)
+
+
+@event.listens_for(WorkspaceSession, "before_flush")
+def _check_flush(session, flush_context, instances) -> None:
+    _check_scope(session)
+
+
 @event.listens_for(WorkspaceSession, "after_begin")
 def _begin(session: WorkspaceSession, transaction: SessionTransaction, connection: Connection):
     if transaction.nested:
@@ -42,7 +58,8 @@ def _begin(session: WorkspaceSession, transaction: SessionTransaction, connectio
     # Reject accidental use of the privileged DSN even during unscoped auth.
     if not connection.scalar(
         text("""
-        SELECT current_user = 'agenthub_workspace' AND NOT rolsuper AND NOT rolbypassrls
+        SELECT current_user = 'agenthub_workspace' AND session_user = current_user
+            AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
             AND NOT EXISTS (
                 SELECT FROM pg_roles elevated
                 WHERE elevated.rolname IN ('agenthub_control', 'agenthub_worker')
@@ -134,6 +151,15 @@ PROTECTED_TABLES = (
 )
 
 
+# Frozen 0091 as deparsed by PostgreSQL. Fail closed on drift, including
+# a restrictive policy whose USING or WITH CHECK was replaced by TRUE.
+_WORKSPACE_GUARD = (
+    "((CURRENT_USER = ANY (ARRAY['agenthub_control'::name, 'agenthub_worker'::name])) "
+    "OR ((CURRENT_USER = 'agenthub_workspace'::name) AND (workspace_id = "
+    "(NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid)))"
+)
+
+
 def enforce_database_role(engine: AsyncEngine, role: str) -> None:
     """Check the actual login and deployed guard on every production transaction."""
     if role not in {"agenthub_workspace", "agenthub_control", "agenthub_worker"}:
@@ -147,7 +173,9 @@ def enforce_database_role(engine: AsyncEngine, role: str) -> None:
                     AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
                     AND NOT EXISTS (
                         SELECT FROM pg_roles r
-                        WHERE r.rolname IN ('agenthub_control','agenthub_worker')
+                        WHERE r.rolname IN (
+                            'agenthub_control', 'agenthub_worker', 'agenthub_workspace'
+                        )
                           AND r.rolname <> current_user
                           AND pg_has_role(current_user, r.oid, 'MEMBER')
                     )
@@ -159,12 +187,19 @@ def enforce_database_role(engine: AsyncEngine, role: str) -> None:
                           AND c.relrowsecurity AND c.relforcerowsecurity
                           AND c.relowner <> pg_roles.oid
                           AND p.polname = 'ah_workspace' AND NOT p.polpermissive
-                          AND p.polcmd = '*' AND p.polqual IS NOT NULL
-                          AND p.polwithcheck IS NOT NULL
+                          AND p.polroles = ARRAY[0::oid]
+                          AND p.polcmd = '*'
+                          AND pg_get_expr(p.polqual, c.oid) = :guard
+                          AND pg_get_expr(p.polwithcheck, c.oid) = :guard
                     ) = :expected
                 FROM pg_roles WHERE rolname = current_user
             """),
-            {"role": role, "tables": list(PROTECTED_TABLES), "expected": len(PROTECTED_TABLES)},
+            {
+                "role": role,
+                "tables": list(PROTECTED_TABLES),
+                "expected": len(PROTECTED_TABLES),
+                "guard": _WORKSPACE_GUARD,
+            },
         )
         if not valid:
             raise RuntimeError("Database role or deployed workspace RLS policies invalid")

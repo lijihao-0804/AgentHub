@@ -17,7 +17,7 @@ from packages.core.workspace_rls import (
 )
 
 Factory = async_sessionmaker[AsyncSession]
-# Only these cross-workspace tasks may receive the maintenance factory.
+# These reconcilers scan across workspaces and take no broker arguments.
 _MAINTENANCE = frozenset(
     {
         "agenthub.reconcile_approval_runs",
@@ -26,8 +26,6 @@ _MAINTENANCE = frozenset(
         "agenthub.reconcile_memories",
         "agenthub.reconcile_scoring_runs",
         "agenthub.reconcile_wiki",
-        "agenthub.notify_pending_approvals",
-        "agenthub.monitor_judge_drift",
     }
 )
 _JOBS = {
@@ -47,6 +45,15 @@ async def _owner(control: Factory, name: str, args: dict) -> UUID:
         table, key = _JOBS[name]
         query = f"SELECT workspace_id FROM {table} WHERE id = :id"
         params["id"] = UUID(str(args[key]))
+    elif name == "agenthub.notify_pending_approvals":
+        from packages.approvals.notifications import ApprovalWebhook
+        from packages.core.config.settings import get_settings
+
+        hook = ApprovalWebhook.from_settings(get_settings())
+        if hook is None:
+            raise RuntimeError("Workspace notifications disabled")
+        query = "SELECT id FROM workspaces WHERE id = :id"
+        params["id"] = hook.workspace_id
     elif name == "agenthub.govern_workspace_memories":
         from packages.core.config.settings import get_settings
 
@@ -83,6 +90,19 @@ async def _owner(control: Factory, name: str, args: dict) -> UUID:
     if owner is None or ("workspace_id" in args and UUID(str(args["workspace_id"])) != owner):
         raise RuntimeError("Unverified worker job ownership")
     return owner
+
+
+async def _drift_workspaces(control: Factory, requested: set[UUID]) -> frozenset[UUID]:
+    if not requested:
+        raise RuntimeError("Workspace drift checks disabled")
+    async with control() as session:
+        persisted = await session.scalars(
+            text("SELECT id FROM workspaces WHERE id = ANY(CAST(:ids AS uuid[]))"),
+            {"ids": list(requested)},
+        )
+        if set(persisted) != requested:
+            raise RuntimeError("Unverified worker job ownership")
+    return frozenset(requested)
 
 
 class WorkerRoles:
@@ -127,9 +147,20 @@ class WorkerRoles:
         task = current_task._get_current_object()
         if task is None:
             raise RuntimeError("Worker execution requires a registered Celery task")
-        if task.name in _MAINTENANCE:
-            return await operation(self.maintenance)
         args = signature(task.run).bind(*task.request.args, **task.request.kwargs).arguments
+        if task.name in _MAINTENANCE or task.name == "agenthub.monitor_judge_drift":
+            if args:
+                raise RuntimeError("Unexpected arguments for cross-workspace task")
+            if task.name in _MAINTENANCE:
+                return await operation(self.maintenance)
+            from apps.worker.tasks.judge_calibration import DriftBatch
+
+            if type(operation) is not DriftBatch:
+                raise RuntimeError("Expected a server-configured drift batch")
+            verified = await _drift_workspaces(
+                self.control, {binding.workspace_id for binding in operation.authorized}
+            )
+            return await operation(tenant, verified_workspaces=verified)
         workspace = await _owner(self.control, task.name, dict(args))
         with verified_workspace_scope(workspace):
             return await operation(tenant)

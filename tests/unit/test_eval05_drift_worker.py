@@ -280,3 +280,27 @@ async def test_task_loads_only_server_policy(case, monkeypatch):
     with pytest.raises(AgentHubError):
         worker.monitor_judge_drift.run()
     assert len(captured) == 1
+
+
+@pytest.mark.asyncio
+async def test_drift_batch_uses_one_policy_and_rejects_partial_verification(monkeypatch):
+    a, b = uuid4(), uuid4()
+    bindings = [
+        worker.DriftBinding(
+            workspace_id=wid, actor_id=uuid4(), run_id=uuid4(), report_hash="b" * 64, max_samples=2
+        )
+        for wid in (a, b, a)
+    ]
+    monkeypatch.setenv(
+        worker.ENV, "[" + ",".join(item.model_dump_json() for item in bindings) + "]"
+    )
+    batch = worker.DriftBatch()
+    monkeypatch.setenv(worker.ENV, "[]")
+    checks = AsyncMock(side_effect=["SKIPPED", RuntimeError("private"), "CALIBRATED"])
+    monkeypatch.setattr(worker, "recheck", checks)
+    with pytest.raises(RuntimeError, match="ownership"):
+        await batch(None, verified_workspaces=frozenset({a}))
+    checks.assert_not_awaited()
+    with pytest.raises(RuntimeError, match="1 calibration drift checks require attention"):
+        await batch(None, verified_workspaces=frozenset({a, b}))
+    assert [call.args[1] for call in checks.await_args_list] == bindings

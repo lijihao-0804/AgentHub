@@ -238,9 +238,11 @@ async def test_worker_transactions(cluster):
                 assert (await session.scalars(ROWS)).all() == [1]
                 await session.rollback()
                 assert (await session.scalars(ROWS)).all() == [1]
-                await session.commit()
                 with pytest.raises(RuntimeError, match="switch"), workspace_scope(verified(B)):
                     pass
+            with pytest.raises(RuntimeError, match="reuse"):
+                await session.execute(ROWS)
+            await session.rollback()
             with pytest.raises(RuntimeError, match="reuse"):
                 await session.execute(ROWS)
         async with engine.connect() as conn:
@@ -431,6 +433,207 @@ async def test_production_app(cluster):
     finally:
         with admin.begin() as conn:
             conn.exec_driver_sql("ALTER TABLE approvals ENABLE ROW LEVEL SECURITY")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["TO agenthub_worker", "USING (true)", "WITH CHECK (true)"])
+async def test_restrictive_policy_must_cover_workspace_login(cluster, change):
+    admin, url = cluster
+    with admin.begin() as conn:
+        conn.exec_driver_sql(f"ALTER POLICY ah_workspace ON approvals {change}")
+    try:
+        from apps.api.app import create_app
+
+        app = create_app(production_settings(url))
+        with pytest.raises(RuntimeError, match="policies invalid"):
+            async with app.router.lifespan_context(app):
+                pytest.fail("invalid restrictive guard accepted")
+    finally:
+        with admin.begin() as conn:
+            conn.exec_driver_sql(
+                f"ALTER POLICY ah_workspace ON approvals TO PUBLIC "
+                f"USING ({migration.PREDICATE}) WITH CHECK ({migration.PREDICATE})"
+            )
+
+
+def test_configured_worker_tasks_use_verified_tenant(cluster, monkeypatch):
+    from pydantic import SecretStr
+
+    from apps.worker import runtime
+    from apps.worker.tasks import approval_notifications, judge_calibration
+    from packages.core.config import settings
+
+    admin, url = cluster
+    config = production_settings(url, worker=True).model_copy(
+        update={
+            "approval_webhook_enabled": True,
+            "approval_webhook_workspace_id": A,
+            "approval_webhook_url": SecretStr("https://hooks.example.org/approval"),
+            "approval_webhook_secret": SecretStr("x" * 32),
+        }
+    )
+    worker = runtime.WorkerRuntime()
+    monkeypatch.setattr(runtime, "_WORKER_RUNTIME", worker)
+    for module in (runtime, settings, approval_notifications):
+        monkeypatch.setattr(module, "get_settings", lambda: config)
+    seen = []
+
+    async def inspect_factory(factory, payload):
+        async with factory() as session:
+            seen.append(
+                (
+                    await session.scalar(sa.text("SELECT current_user")),
+                    (await session.scalars(ROWS)).all(),
+                )
+            )
+
+    monkeypatch.setattr(approval_notifications, "deliver_notifications", inspect_factory)
+    monkeypatch.setattr(judge_calibration, "recheck", inspect_factory)
+
+    def binding(wid):
+        return judge_calibration.DriftBinding(
+            workspace_id=wid, run_id=uuid4(), actor_id=USER, report_hash="a" * 64, max_samples=2
+        ).model_dump_json()
+
+    with admin.begin() as conn:
+        conn.exec_driver_sql("GRANT SELECT(id) ON workspaces TO agenthub_control")
+    try:
+        approval_notifications.notify_pending_approvals()
+        monkeypatch.setenv(judge_calibration.ENV, f"[{binding(B)},{binding(B)}]")
+        judge_calibration.monitor_judge_drift()
+        assert seen == [
+            ("agenthub_workspace", [1]),
+            ("agenthub_workspace", [2]),
+            ("agenthub_workspace", [2]),
+        ]
+        monkeypatch.setenv(judge_calibration.ENV, f"[{binding(A)},{binding(uuid4())}]")
+        with pytest.raises(RuntimeError, match="ownership"):
+            judge_calibration.monitor_judge_drift()
+        assert len(seen) == 3
+    finally:
+        worker.shutdown()
+        with admin.begin() as conn:
+            conn.exec_driver_sql("REVOKE SELECT(id) ON workspaces FROM agenthub_control")
+
+
+def test_drift_batch_is_scoped_once_per_binding_and_fenced_on_redelivery(cluster, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from sqlalchemy.orm import Session
+
+    from apps.worker import runtime
+    from apps.worker.tasks import judge_calibration as drift
+    from packages.evaluation.calibration.models import JudgeCalibrationRun, RubricVersion
+    from packages.evaluation.calibration.reviews import METHOD
+    from packages.model_gateway.contracts import ModelResponse
+
+    admin, url = cluster
+    config = production_settings(url, worker=True)
+    worker = runtime.WorkerRuntime()
+    monkeypatch.setattr(runtime, "_WORKER_RUNTIME", worker)
+    monkeypatch.setattr(runtime, "get_settings", lambda: config)
+    batch = []
+    with Session(admin) as session, session.begin():
+        session.execute(sa.text("GRANT SELECT(id) ON workspaces TO agenthub_control"))
+        session.execute(
+            sa.text(
+                "GRANT SELECT, UPDATE ON evaluation_judge_calibration_runs TO agenthub_workspace"
+            )
+        )
+        for wid in (A, B, A):
+            rubric = RubricVersion(
+                workspace_id=wid, name=str(uuid4()), version="1", created_by=USER
+            )
+            session.add(rubric)
+            session.flush()
+            run = JudgeCalibrationRun(
+                workspace_id=wid,
+                rubric_version_id=rubric.id,
+                method_version=METHOD,
+                status="CALIBRATED",
+                next_check_at=datetime.now(UTC) - timedelta(days=1),
+                metrics={"accuracy": 1.0},
+                judge_config={"model_profile_id": str(uuid4()), "execution_hash": "test"},
+                review_set={
+                    "rubric": {},
+                    "samples": [{"key": k, "split": "HOLDOUT"} for k in ("a", "b")],
+                    "gold": {"a": "PASS", "b": "REJECT"},
+                },
+            )
+            session.add(run)
+            session.flush()
+            run.report_hash = drift.report_hash(run)
+            batch.append(
+                drift.DriftBinding(
+                    workspace_id=wid,
+                    run_id=run.id,
+                    actor_id=USER,
+                    report_hash=run.report_hash,
+                    max_samples=2,
+                )
+            )
+
+    plan = SimpleNamespace(primary=SimpleNamespace(provider="fake", model="fake"))
+    calls = []
+    visits = []
+    original = drift.recheck
+
+    async def inspect(factory, binding):
+        async with factory() as session:
+            assert await session.scalar(sa.text("SELECT current_user")) == "agenthub_workspace"
+            assert (await session.scalars(ROWS)).all() == [1 if binding.workspace_id == A else 2]
+        visits.append(binding.run_id)
+        return await original(factory, binding)
+
+    async def resolve(session, binding, config):
+        assert await session.scalar(sa.text("SELECT current_setting('app.workspace_id')")) == str(
+            binding.workspace_id
+        )
+        return binding.run_id, plan
+
+    async def generate(self, run_id, plan, key):
+        calls.append((run_id, key))
+        return ModelResponse(
+            provider="fake", model="fake", content="PASS" if key == "a" else "REJECT"
+        )
+
+    monkeypatch.setattr(drift, "recheck", inspect)
+    monkeypatch.setattr(drift, "_resolve", resolve)
+    monkeypatch.setattr(drift, "prediction_request", lambda p, c, r, sample: sample["key"])
+    monkeypatch.setattr(drift.SessionScopedModelGenerator, "generate_resolved", generate)
+
+    def configure(items):
+        monkeypatch.setenv(drift.ENV, "[" + ",".join(b.model_dump_json() for b in items) + "]")
+
+    try:
+        configure([batch[0], batch[0]])
+        with pytest.raises(AgentHubError):
+            drift.monitor_judge_drift()
+        configure([batch[0], batch[1].model_copy(update={"workspace_id": uuid4()})])
+        with pytest.raises(RuntimeError, match="ownership"):
+            drift.monitor_judge_drift()
+        assert visits == calls == []
+        configure([batch[0].model_copy(update={"workspace_id": B})])
+        with pytest.raises(RuntimeError, match="require attention"):
+            drift.monitor_judge_drift()
+        assert not calls
+        visits.clear()
+        configure(batch)
+        expected = [(b.run_id, key) for b in batch for key in ("a", "b")]
+        drift.monitor_judge_drift()
+        assert visits == [b.run_id for b in batch]
+        assert calls == expected
+        drift.monitor_judge_drift()
+        assert visits == [b.run_id for b in batch] * 2
+        assert calls == expected
+    finally:
+        worker.shutdown()
+        with admin.begin() as conn:
+            conn.exec_driver_sql("REVOKE SELECT(id) ON workspaces FROM agenthub_control")
+            conn.exec_driver_sql(
+                "REVOKE SELECT, UPDATE ON evaluation_judge_calibration_runs FROM agenthub_workspace"
+            )
 
 
 def test_production_worker(cluster, monkeypatch):
