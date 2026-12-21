@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from functools import cached_property
 from platform import python_version
 from threading import Lock
@@ -15,8 +16,27 @@ from packages.knowledge.adapters.encoder_identity import tokenizer_identity
 from packages.knowledge.contracts import KnowledgeProviderError, SparseEncoding
 
 
+@dataclass(frozen=True)
+class BM25:
+    """Document-side saturation. The index supplies IDF, queries retain log TF."""
+
+    k1: float = 1.2
+    b: float = 0.75
+    avgdl: float = 256.0
+
+    def __post_init__(self) -> None:
+        if not all(math.isfinite(v) for v in (self.k1, self.b, self.avgdl)) or not (
+            0 < self.k1 <= 100 and 0 <= self.b <= 1 and 1 <= self.avgdl <= 1e9
+        ):
+            raise ValueError("Invalid BM25 k1, b or average token length")
+
+    def identity(self) -> dict[str, object]:
+        return {"encoder": "bge-bm25-v1", **asdict(self)}
+
+
 class BgeM3SparseEncoder:
-    def __init__(self, *, model_name: str = "BAAI/bge-m3") -> None:
+    def __init__(self, *, model_name: str = "BAAI/bge-m3", bm25: BM25 | None = None) -> None:
+        self._bm25 = bm25
         self.model_name = model_name
         self._tokenizer: Any | None = None
         self._load_lock = Lock()
@@ -26,7 +46,11 @@ class BgeM3SparseEncoder:
         try:
             return canonical_json_hash(
                 {
-                    "encoder": "bge-token-count-one-plus-ln-v1",
+                    **(
+                        self._bm25.identity()
+                        if self._bm25
+                        else {"encoder": "bge-token-count-one-plus-ln-v1"}
+                    ),
                     "tokenizer": tokenizer_identity(self._tokenizer),
                     "python": python_version(),
                     "add_special_tokens": True,
@@ -65,9 +89,12 @@ class BgeM3SparseEncoder:
             return self._tokenizer
 
     def encode_documents(self, texts: Sequence[str]) -> tuple[SparseEncoding, ...]:
-        return tuple(self.encode_query(text) for text in texts)
+        return tuple(self._encode(text, self._bm25) for text in texts)
 
     def encode_query(self, text: str) -> SparseEncoding:
+        return self._encode(text, None)
+
+    def _encode(self, text: str, bm25: BM25 | None) -> SparseEncoding:
         tokenizer = self._load_tokenizer()
         try:
             encoded = tokenizer(text, add_special_tokens=True, truncation=True)
@@ -82,7 +109,11 @@ class BgeM3SparseEncoder:
             int(token_id) for token_id in token_ids if int(token_id) not in special_ids
         )
         indices = tuple(sorted(counts))
-        values = tuple(1.0 + math.log(counts[index]) for index in indices)
+        if bm25:
+            norm = bm25.k1 * (1 - bm25.b + bm25.b * counts.total() / bm25.avgdl)
+            values = tuple(counts[i] * (bm25.k1 + 1) / (counts[i] + norm) for i in indices)
+        else:
+            values = tuple(1.0 + math.log(counts[index]) for index in indices)
         return SparseEncoding(indices=indices, values=values)
 
     def warm(self) -> None:
@@ -91,4 +122,4 @@ class BgeM3SparseEncoder:
         self._load_tokenizer()
 
 
-__all__ = ["BgeM3SparseEncoder"]
+__all__ = ["BM25", "BgeM3SparseEncoder"]

@@ -296,6 +296,17 @@ def _upload_security_error(exc: UploadSecurityError) -> AgentHubError:
     return AgentHubError(exc.code, exc.message, 422)
 
 
+async def _validate_upload(file: UploadFile, *, office_enabled: bool) -> tuple[str, str, bytes]:
+    try:
+        filename = validate_original_filename(file.filename, office_enabled=office_enabled)
+        media_type = validate_declared_media_type(filename, file.content_type)
+        first_chunk = await file.read(64 * 1024)
+        validate_content_signature(filename, first_chunk)
+    except UploadSecurityError as exc:
+        raise _upload_security_error(exc) from None
+    return filename, media_type, first_chunk
+
+
 @router.post(
     "/api/v1/workspaces/{workspace_id}/knowledge-bases/{knowledge_base_id}/documents",
     response_model=DocumentUploadResponse,
@@ -314,13 +325,9 @@ async def upload_document(
     del workspace_id
     settings = request.app.state.settings
     policy = UploadSecurityPolicy(max_file_size_bytes=settings.knowledge_max_upload_bytes)
-    try:
-        filename = validate_original_filename(file.filename)
-        media_type = validate_declared_media_type(filename, file.content_type)
-        first_chunk = await file.read(64 * 1024)
-        validate_content_signature(filename, first_chunk)
-    except UploadSecurityError as exc:
-        raise _upload_security_error(exc) from None
+    filename, media_type, first_chunk = await _validate_upload(
+        file, office_enabled=settings.knowledge_office_enabled
+    )
 
     document, revision, job = await KnowledgeService().upload_document(
         session,
@@ -356,13 +363,9 @@ async def upload_revision(
     del workspace_id
     settings = request.app.state.settings
     policy = UploadSecurityPolicy(max_file_size_bytes=settings.knowledge_max_upload_bytes)
-    try:
-        filename = validate_original_filename(file.filename)
-        media_type = validate_declared_media_type(filename, file.content_type)
-        first_chunk = await file.read(64 * 1024)
-        validate_content_signature(filename, first_chunk)
-    except UploadSecurityError as exc:
-        raise _upload_security_error(exc) from None
+    filename, media_type, first_chunk = await _validate_upload(
+        file, office_enabled=settings.knowledge_office_enabled
+    )
 
     document, revision, job = await KnowledgeService().upload_document(
         session,

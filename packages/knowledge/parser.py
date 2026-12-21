@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Protocol
 
+from packages.knowledge.adapters.office import OFFICE_MEDIA_TYPES, office_blocks
+from packages.knowledge.adapters.pdf_layout import layout_blocks
 from packages.knowledge.mineru_parser import mineru_blocks
 from packages.knowledge.parser_types import (
     MAX_STRUCTURED_BLOCKS,
@@ -63,7 +66,27 @@ def _parse_content(
     *,
     max_pdf_pages: int,
     max_parsed_chars: int,
+    office_enabled: bool = False,
+    pdf_mode: str = "plain",
+    ocr_language: str = "eng",
 ) -> ParsedDocument:
+    if (office_enabled and media_type in OFFICE_MEDIA_TYPES.values()) or (
+        media_type == "application/pdf" and pdf_mode != "plain"
+    ):
+        try:
+            blocks_iter = (
+                layout_blocks(
+                    content, max_pdf_pages, ocr_language if pdf_mode == "layout_ocr" else None
+                )
+                if media_type == "application/pdf"
+                else office_blocks(content, media_type, max_pdf_pages, max_parsed_chars)
+            )
+            return _structured_document(blocks_iter, max_parsed_chars)
+        except DocumentParseError:
+            raise
+        except Exception as exc:
+            raise DocumentParseError("PARSE_FAILED", "The document could not be parsed.") from exc
+
     if media_type in {
         "text/plain",
         "text/markdown",
@@ -152,7 +175,19 @@ class ProcessDocumentParser:
         timeout_seconds: float,
         max_pdf_pages: int,
         max_parsed_chars: int,
+        max_input_bytes: int = 10 * 1024 * 1024,
+        office_enabled: bool = False,
+        pdf_mode: str = "plain",
+        ocr_language: str = "eng",
     ) -> None:
+        if pdf_mode not in ("plain", "layout", "layout_ocr") or not re.fullmatch(
+            r"[A-Za-z0-9_]{1,32}(?:[+][A-Za-z0-9_]{1,32}){0,3}", ocr_language
+        ):
+            raise ValueError("Invalid PDF parser configuration")
+        self.max_input_bytes = max_input_bytes
+        self.office_enabled = office_enabled
+        self.pdf_mode = pdf_mode
+        self.ocr_language = ocr_language
         self.timeout_seconds = timeout_seconds
         self.max_pdf_pages = max_pdf_pages
         self.max_parsed_chars = max_parsed_chars
@@ -161,35 +196,47 @@ class ProcessDocumentParser:
         return await asyncio.to_thread(self._parse, content, media_type)
 
     def _parse(self, content: bytes, media_type: str) -> ParsedDocument:
-        input_path: Path | None = None
-        result_path: Path | None = None
-        with tempfile.NamedTemporaryFile(mode="wb", delete=False) as input_file:
-            input_path = Path(input_file.name)
-            input_file.write(content)
-        with tempfile.NamedTemporaryFile(mode="w", delete=False) as result_file:
-            result_path = Path(result_file.name)
-        env = os.environ.copy()
-        env["PYTHONPATH"] = os.pathsep.join(
-            part for part in (_PROJECT_ROOT, env.get("PYTHONPATH", "")) if part
-        )
-        process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "packages.knowledge.parser_child",
-                os.fspath(input_path),
-                os.fspath(result_path),
-                media_type,
-                str(self.max_pdf_pages),
-                str(self.max_parsed_chars),
-            ],
-            cwd=_PROJECT_ROOT,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        try:
+        if len(content) > self.max_input_bytes:
+            raise DocumentParseError("RESOURCE_LIMIT_EXCEEDED", "Document byte limit exceeded.")
+        # Avoid propagating provider credentials to native document libraries.
+        allowed = {
+            "PATH",
+            "SYSTEMROOT",
+            "WINDIR",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+            "LANG",
+            "LC_ALL",
+            "TESSDATA_PREFIX",
+            "LD_LIBRARY_PATH",
+        }
+        env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+        env.update(PYTHONPATH=_PROJECT_ROOT, PYTHONNOUSERSITE="1", OMP_THREAD_LIMIT="1")
+        with tempfile.TemporaryDirectory() as directory:
+            input_path = Path(directory) / "document"
+            result_path = Path(directory) / "result"
+            input_path.write_bytes(content)
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "packages.knowledge.parser_child",
+                    os.fspath(input_path),
+                    os.fspath(result_path),
+                    media_type,
+                    str(self.max_pdf_pages),
+                    str(self.max_parsed_chars),
+                    "1" if self.office_enabled else "0",
+                    self.pdf_mode,
+                    self.ocr_language,
+                ],
+                cwd=_PROJECT_ROOT,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
             try:
                 process.wait(timeout=self.timeout_seconds)
             except subprocess.TimeoutExpired as exc:
@@ -210,11 +257,6 @@ class ProcessDocumentParser:
                 raise DocumentParseError(
                     "PARSE_FAILED", "The document could not be parsed."
                 ) from exc
-        finally:
-            if input_path is not None:
-                input_path.unlink(missing_ok=True)
-            if result_path is not None:
-                result_path.unlink(missing_ok=True)
 
         if not result.get("ok"):
             raise DocumentParseError(result["code"], result["message"])

@@ -20,6 +20,7 @@ from packages.knowledge.blob_store import BlobStoreError, LocalBlobStore
 from packages.knowledge.composition import (
     RetrievalComponents,
     RetrievalComponentsFactory,
+    document_parser_from_settings,
     production_retrieval_components,
 )
 from packages.knowledge.contracts import (
@@ -48,7 +49,7 @@ from packages.knowledge.models import (
     IngestionJobStatus,
     IngestionStage,
 )
-from packages.knowledge.parser import DocumentParseError, ProcessDocumentParser
+from packages.knowledge.parser import DocumentParseError
 from packages.knowledge.point_ids import deterministic_point_id
 from packages.knowledge.vector_cache import encoder_fingerprint, resolve_document_vectors
 from packages.observability import NoopTraceSink, ProductionTraceSink
@@ -246,6 +247,8 @@ def _assemble_records(
             "INVALID_PROVIDER_RESULT",
             "The embedding provider returned an invalid result.",
         )
+    # The standalone benchmark can supply a synthetic multi-document claim.
+    title = getattr(claim, "document_title", None)
     return tuple(
         VectorRecord(
             point_id=deterministic_point_id(chunk.chunk_id),
@@ -256,6 +259,7 @@ def _assemble_records(
                 "workspace_id": str(claim.workspace_id),
                 "knowledge_base_id": str(claim.knowledge_base_id),
                 "document_id": str(chunk.document_id),
+                **({"document_title": title} if title is not None else {}),
                 "document_revision_id": str(chunk.document_revision_id),
                 "chunk_id": chunk.chunk_id,
                 "locator": chunk.locator,
@@ -405,11 +409,9 @@ async def _process_knowledge_ingestion(
                     await guard.check()
                     content = await _read_blob(LocalBlobStore(settings.blob_root), claim.blob_key)
                     await guard.check()
-                    parsed = await ProcessDocumentParser(
-                        timeout_seconds=settings.knowledge_parser_timeout_seconds,
-                        max_pdf_pages=settings.knowledge_max_pdf_pages,
-                        max_parsed_chars=settings.knowledge_max_parsed_chars,
-                    ).parse(content, media_type=claim.media_type)
+                    parsed = await document_parser_from_settings(settings).parse(
+                        content, media_type=claim.media_type
+                    )
                     if claim.stage == IngestionStage.PARSING:
                         async with factory() as session:
                             transitioned = await advance_ingestion_stage(

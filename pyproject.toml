@@ -31,6 +31,18 @@ dependencies = [
   "torch>=2.14,<2.15",
   "transformers>=4.49,<5",
   "uvicorn[standard]>=0.34,<1",
+  "opentelemetry-sdk>=1.44,<2",
+  "opentelemetry-exporter-otlp-proto-common>=1.44,<2",
+  "prometheus-client>=0.21,<1",
+]
+
+[project.optional-dependencies]
+layout = ["pdfminer.six>=20231228"]
+ocr = [
+  "pdfminer.six>=20231228",
+  "pypdfium2>=4.30",
+  "Pillow>=10",
+  "tesserocr>=2.7,<3",
 ]
 
 [dependency-groups]

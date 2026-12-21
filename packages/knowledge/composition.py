@@ -8,14 +8,16 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import Any
 
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.knowledge.adapters.api_embeddings import OpenAICompatibleDenseEmbedder
 from packages.knowledge.adapters.api_reranker import OpenAICompatibleReranker
 from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
 from packages.knowledge.adapters.qdrant import QdrantVectorIndex
 from packages.knowledge.adapters.reranker import BgeReranker
-from packages.knowledge.adapters.sparse import BgeM3SparseEncoder
+from packages.knowledge.adapters.sparse import BM25, BgeM3SparseEncoder
 from packages.knowledge.contracts import DenseEmbedder, Reranker, SparseEncoder, VectorIndex
+from packages.knowledge.parser import ProcessDocumentParser
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,18 @@ def retrieval_model_identity_mismatches(
     return tuple(mismatches)
 
 
+def document_parser_from_settings(settings: Settings) -> ProcessDocumentParser:
+    return ProcessDocumentParser(
+        timeout_seconds=settings.knowledge_parser_timeout_seconds,
+        max_pdf_pages=settings.knowledge_max_pdf_pages,
+        max_parsed_chars=settings.knowledge_max_parsed_chars,
+        max_input_bytes=settings.knowledge_max_upload_bytes,
+        office_enabled=getattr(settings, "knowledge_office_enabled", False),
+        pdf_mode=getattr(settings, "knowledge_pdf_mode", "plain"),
+        ocr_language=getattr(settings, "knowledge_ocr_language", "eng"),
+    )
+
+
 def production_retrieval_components(settings: Settings) -> RetrievalComponents:
     """Build and cache real process-local adapters; tests inject their own factory."""
 
@@ -106,7 +120,19 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
         getattr(settings, "knowledge_reranker_api_timeout_seconds", 30.0) or 30.0
     )
 
+    mode = getattr(settings, "knowledge_sparse_mode", "log_tf")
+    bm25 = None
+    if mode == "bm25":
+        bm25 = BM25(
+            float(getattr(settings, "knowledge_bm25_k1", 1.2)),
+            float(getattr(settings, "knowledge_bm25_b", 0.75)),
+            float(getattr(settings, "knowledge_bm25_avgdl", 256.0)),
+        )
+    elif mode != "log_tf":
+        raise ValueError("Unsupported knowledge_sparse_mode")
+
     key = (
+        bm25,
         embedding_provider,
         settings.knowledge_embedding_model,
         settings.knowledge_embedding_device,
@@ -168,17 +194,28 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
             raise ValueError(f"Unsupported knowledge_reranker_provider: {reranker_provider!r}")
 
         sparse_model_name = (
-            settings.knowledge_embedding_model
-            if embedding_provider == "local"
-            else "BAAI/bge-m3"
+            settings.knowledge_embedding_model if embedding_provider == "local" else "BAAI/bge-m3"
         )
+        collection = settings.knowledge_qdrant_collection
+        if bm25:
+            # A scoring change requires a new index and explicit reingestion.
+            identity = canonical_json_hash(
+                {
+                    **bm25.identity(),
+                    "tokenizer": sparse_model_name,
+                    "embedding": settings.knowledge_embedding_model,
+                    "provider": embedding_provider,
+                    "dimension": settings.knowledge_dense_vector_size,
+                }
+            )
+            collection += "__bm25_" + identity[:20]
         components = RetrievalComponents(
             dense=dense,
-            sparse=BgeM3SparseEncoder(model_name=sparse_model_name),
+            sparse=BgeM3SparseEncoder(model_name=sparse_model_name, bm25=bm25),
             reranker=reranker,
             index=QdrantVectorIndex(
                 url=settings.qdrant_url,
-                collection_name=settings.knowledge_qdrant_collection,
+                collection_name=collection,
                 dense_vector_size=settings.knowledge_dense_vector_size,
                 timeout_seconds=settings.knowledge_qdrant_timeout_seconds,
             ),
@@ -264,6 +301,7 @@ __all__ = [
     "RetrievalComponents",
     "RetrievalComponentsFactory",
     "onyx_section_selector_from_settings",
+    "document_parser_from_settings",
     "production_retrieval_components",
     "retrieval_model_identity_mismatches",
     "warm_retrieval_components",

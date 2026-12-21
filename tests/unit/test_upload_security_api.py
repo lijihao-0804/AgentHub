@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import shutil
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -11,13 +15,19 @@ import pytest
 from apps.api.app import create_app
 from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_ingestion_queue, get_workspace_context
+from apps.worker.tasks import knowledge as worker
 from packages.core.config.settings import Settings
 from packages.core.execution_context.models import (
     OrganizationContext,
     PrincipalContext,
     WorkspaceExecutionContext,
 )
+from packages.knowledge import composition
+from packages.knowledge.adapters.office import OFFICE_MEDIA_TYPES
+from packages.knowledge.adapters.sparse import BM25
 from packages.knowledge.blob_store import LocalBlobStore
+from packages.knowledge.chunking_policy import ChunkingPolicy, ChunkingStrategy
+from packages.knowledge.ingestion import ClaimedIngestionJob
 from packages.knowledge.models import Document, DocumentRevision, IngestionJob, KnowledgeBase
 from packages.knowledge.parser import ProcessDocumentParser
 from packages.knowledge.upload_security import validate_content_signature
@@ -98,6 +108,8 @@ async def _post_upload(
     content: bytes,
     media_type: str,
     oversized: bool = False,
+    office_enabled: bool = False,
+    revision: bool = False,
 ) -> tuple[httpx.Response, _UploadSession, _Queue, Path]:
     workspace_id = uuid4()
     knowledge_base_id = uuid4()
@@ -107,6 +119,7 @@ async def _post_upload(
     app = create_app(
         Settings(
             testing=True,
+            knowledge_office_enabled=office_enabled,
             blob_root=str(blob_root),
             knowledge_max_upload_bytes=3 if oversized else 10 * 1024 * 1024,
         )
@@ -126,11 +139,107 @@ async def _post_upload(
     app.dependency_overrides[get_ingestion_queue] = override_queue
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        path = f"/api/v1/workspaces/{workspace_id}/knowledge-bases/{knowledge_base_id}/documents"
         response = await client.post(
-            f"/api/v1/workspaces/{workspace_id}/knowledge-bases/{knowledge_base_id}/documents",
+            path + (f"/{uuid4()}/revisions" if revision else ""),
             files={"file": (filename, content, media_type)},
         )
     return response, session, queue, blob_root
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revision", [False, True])
+@pytest.mark.parametrize(
+    "enabled,ext,declared,content,code",
+    [
+        (False, ".docx", OFFICE_MEDIA_TYPES[".docx"], b"PK\x03\x04", "UNSUPPORTED_FILE"),
+        (False, ".html", "text/html", b"<p>Hello</p>", "UNSUPPORTED_FILE"),
+        (True, ".docx", OFFICE_MEDIA_TYPES[".xlsx"], b"PK\x03\x04", "INVALID_FILE"),
+        (True, ".pptx", "application/octet-stream", b"PK\x05\x06", "INVALID_FILE"),
+        (True, ".xlsx", OFFICE_MEDIA_TYPES[".xlsx"], b"text", "INVALID_FILE"),
+        (True, ".html", "text/html", b"\xff", "INVALID_FILE"),
+        (True, ".txt", "text/html", b"text", "INVALID_FILE"),
+    ],
+)
+async def test_office_upload_rejection(revision, enabled, ext, declared, content, code):
+    response, session, queue, root = await _post_upload(
+        filename="notes" + ext,
+        content=content,
+        media_type=declared,
+        office_enabled=enabled,
+        revision=revision,
+    )
+    try:
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == code
+        assert not session.added and not queue.calls and not any(root.rglob("*"))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extension", [".docx", ".html", ".txt"])
+async def test_upload_through_worker_to_configured_indexer(monkeypatch, extension):
+    if extension == ".docx":
+        stream = BytesIO()
+        with ZipFile(stream, "w") as archive:
+            archive.writestr("word/document.xml", "<document><p><t>Hello</t></p></document>")
+        content, declared = stream.getvalue(), "application/octet-stream"
+    elif extension == ".html":
+        content, declared = b"<p>Hello</p>", "TEXT/HTML; charset=utf-8"
+    else:
+        content, declared = b"Hello", "text/plain"
+    response, session, queue, root = await _post_upload(
+        filename="notes" + extension.upper(),
+        content=content,
+        media_type=declared,
+        office_enabled=True,
+    )
+    try:
+        assert response.status_code == 202, response.text
+        assert queue.calls == 1
+        revision = next(x for x in session.added if isinstance(x, DocumentRevision))
+        job = next(x for x in session.added if isinstance(x, IngestionJob))
+        assert revision.media_type == OFFICE_MEDIA_TYPES.get(extension, "text/plain")
+        settings = Settings(
+            testing=True,
+            blob_root=str(root),
+            knowledge_office_enabled=True,
+            knowledge_sparse_mode="bm25",
+            knowledge_bm25_b=0.4,
+        )
+        claim = ClaimedIngestionJob(
+            id=job.id,
+            workspace_id=job.workspace_id,
+            knowledge_base_id=job.knowledge_base_id,
+            document_revision_id=revision.id,
+            document_title=revision.original_filename,
+            blob_key=revision.blob_key,
+            media_type=revision.media_type,
+            lease_token="test",
+            stage=job.stage,
+            attempt_count=1,
+            chunking_policy=ChunkingPolicy(
+                ChunkingStrategy(revision.chunking_strategy),
+                revision.chunk_size_chars,
+                revision.chunk_overlap_chars,
+            ),
+        )
+        persist = AsyncMock(return_value=True)
+        index = AsyncMock(return_value=worker._IndexingOutcome(None, None, False, 1, 1))
+        monkeypatch.setattr(worker, "claim_ingestion_job", AsyncMock(return_value=claim))
+        monkeypatch.setattr(worker, "advance_ingestion_stage", AsyncMock(return_value=True))
+        monkeypatch.setattr(worker, "persist_chunks_and_advance", persist)
+        monkeypatch.setattr(worker, "_index_claim", index)
+        monkeypatch.setattr(composition, "_components_cache", {})
+        monkeypatch.setattr(composition, "QdrantVectorIndex", SimpleNamespace)
+        await worker._process_knowledge_ingestion(job.id, settings, session_factory=AsyncMock)
+        persist.assert_awaited_once()
+        assert [x.text for x in persist.await_args.kwargs["chunks"]] == ["Hello"]
+        index.assert_awaited_once()
+        assert index.await_args.kwargs["sparse"]._bm25 == BM25(1.2, 0.4, 256)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 @pytest.mark.asyncio
