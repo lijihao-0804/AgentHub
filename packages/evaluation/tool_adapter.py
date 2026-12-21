@@ -26,7 +26,7 @@ from packages.evaluation.models import (
 from packages.evaluation.models import (
     InteractiveEpisodeTurn as Turn,
 )
-from packages.evaluation.policy.binding import linked_experiment, load_binding, logical_action_uuid
+from packages.evaluation.policy.binding import linked_experiment, logical_action_uuid
 from packages.evaluation.policy.guard import EvaluationDispatchGuard, consume_dispatch_permit
 from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion, EvaluationRunBinding
 from packages.evaluation.policy.sandbox import resolve_destination, server_config_for_definition
@@ -172,17 +172,46 @@ async def _support_scope_allows(
     )
 
 
+def _evidence_scope(binding: EvaluationRunBinding) -> str:
+    return canonical_json_hash(
+        {
+            "binding": str(binding.id),
+            "experiment": str(binding.experiment_run_id),
+            "case": str(binding.case_result_id),
+            "policy": str(binding.policy_version_id),
+            "hash": binding.policy_hash,
+            "actor": str(binding.principal_id),
+            "environment": str(binding.environment_instance_id),
+            "fence": binding.lease_fence,
+            "origin": binding.origin,
+        }
+    )
+
+
+async def _current_binding(session: AsyncSession, workspace: UUID, run_id: UUID):
+    # Serialize with lease takeover before the guard reads the ORM identity map.
+    return await session.scalar(
+        select(EvaluationRunBinding)
+        .where(
+            EvaluationRunBinding.workspace_id == workspace,
+            EvaluationRunBinding.agent_run_id == run_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 class ToolPolicy:
     async def authorize(self, session: AsyncSession, request: DispatchRequest) -> DispatchDecision:
         workspace = UUID(str(request.context.workspace_id))
         run_id = request.agent_run_id
         if run_id is None:
             raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
-        binding = await load_binding(session, workspace_id=workspace, agent_run_id=run_id)
+        binding = await _current_binding(session, workspace, run_id)
         link = await linked_experiment(session, workspace_id=workspace, agent_run_id=run_id)
         if binding is None:
             if link is not None and link.policy_version_id is None:
-                return DispatchDecision("LEGACY")
+                return DispatchDecision("LEGACY", evidence_scope="LEGACY")
             raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
         if (
             binding.principal_id is not None
@@ -234,7 +263,9 @@ class ToolPolicy:
             )
         # MOCK/REPLAY have no trusted response provider in this guard.
         outcome = DispatchDecision(
-            "ALLOW" if decision.decision == "ALLOW" else "DENY", decision.reason_code
+            "ALLOW" if decision.decision == "ALLOW" else "DENY",
+            decision.reason_code,
+            evidence_scope=_evidence_scope(binding) if decision.decision == "ALLOW" else None,
         )
         await _record(session, binding, request, "TOOL_DISPATCH", decision=outcome.disposition)
         return outcome
@@ -251,6 +282,13 @@ class ToolPolicy:
         if request.agent_run_id is None:
             return
         workspace = UUID(str(request.context.workspace_id))
+        if request.evidence_scope == "LEGACY":
+            return
+        binding = await _current_binding(session, workspace, request.agent_run_id)
+        if request.evidence_scope is not None and (
+            binding is None or request.evidence_scope != _evidence_scope(binding)
+        ):
+            raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Evaluation binding changed.", 409)
         if knowledge_count is not None and not simulated:
             await collector.record_knowledge_fact(
                 session,
@@ -259,9 +297,6 @@ class ToolPolicy:
                 tool_identity=request.definition.identity,
                 result_count=knowledge_count,
             )
-        binding = await load_binding(
-            session, workspace_id=workspace, agent_run_id=request.agent_run_id
-        )
         if binding is not None:
             await _record(
                 session,

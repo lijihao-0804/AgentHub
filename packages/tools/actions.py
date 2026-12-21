@@ -373,10 +373,9 @@ class ActionRuntime(DispatchEnforcement):
             idempotency_key,
         )
         try:
-            simulated = await self._evaluation_pep(request)
+            request, simulated = await self._authorize_dispatch(request)
         except AgentHubError as exc:
             return ActionExecutionResult.failed(exc.code, exc.message)
-        await check_dispatch()
         if simulated is not None:
             await self._record_result(request, "SIMULATED", simulated=True)
             return ActionExecutionResult.failed(

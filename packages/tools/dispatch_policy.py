@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -25,6 +25,7 @@ class DispatchRequest:
     source: Literal["tool_runtime", "action_runtime"]
     execution_id: str
     logical_action_id: str | None
+    evidence_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class DispatchDecision:
     disposition: Literal["LEGACY", "ALLOW", "DENY", "SIMULATED"]
     reason: str = ""
     simulated_data: dict[str, Any] | None = None
+    evidence_scope: str | None = None
 
 
 class ToolDispatchPolicy(Protocol):
@@ -62,7 +64,7 @@ class DispatchEnforcement:
     def _requires_policy(context: WorkspaceExecutionContext, run_id: UUID | None) -> bool:
         return run_id is not None or getattr(context, "execution_origin", "API") == "EVALUATION"
 
-    async def _evaluation_pep(self, request: DispatchRequest) -> dict[str, Any] | None:
+    async def _evaluation_pep(self, request: DispatchRequest) -> DispatchDecision | None:
         await check_dispatch()
         if request.agent_run_id is None:
             raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
@@ -74,11 +76,23 @@ class DispatchEnforcement:
             decision = await self.tool_policy.authorize(session, request)
             await session.commit()
         if decision.disposition in ("ALLOW", "LEGACY"):
-            return None
+            return decision if decision.evidence_scope is not None else None
         if decision.disposition == "SIMULATED" and decision.simulated_data is not None:
-            return decision.simulated_data
+            return decision
         raise AgentHubError(
             "EVALUATION_DISPATCH_DENIED", f"Evaluation dispatch denied: {decision.reason}.", 409
+        )
+
+    async def _authorize_dispatch(
+        self, request: DispatchRequest
+    ) -> tuple[DispatchRequest, dict[str, Any] | None]:
+        decision = await self._evaluation_pep(request)
+        await check_dispatch()
+        if decision is None:
+            return request, None
+        return (
+            replace(request, evidence_scope=decision.evidence_scope),
+            decision.simulated_data if decision.disposition == "SIMULATED" else None,
         )
 
     async def _record_result(

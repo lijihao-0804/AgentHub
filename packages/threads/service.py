@@ -423,15 +423,28 @@ class ThreadService:
             # lock two new tokens can read the same next number; retrying that
             # collision as though it were an idempotency replay would silently
             # discard one request.
-            await session.scalar(
-                select(AgentThread)
-                .where(
-                    AgentThread.workspace_id == workspace_id,
-                    AgentThread.id == thread_id,
+            async def lock_and_check() -> None:
+                await session.scalar(
+                    select(AgentThread)
+                    .where(
+                        AgentThread.workspace_id == workspace_id,
+                        AgentThread.id == thread_id,
+                    )
+                    .with_for_update()
                 )
-                .with_for_update()
-            )
-            await self._load(session, workspace_id, thread_id)
+                await self._load(session, workspace_id, thread_id)
+                await self._protection().require_turn_opening(
+                    session,
+                    workspace_id=workspace_id,
+                    thread_id=thread_id,
+                    executor_id=(
+                        _principal_id(context) if "evaluation_run" in context.permissions else None
+                    ),
+                    client_token=token,
+                    user_input=text,
+                )
+
+            await lock_and_check()
             existing = self._require_matching_turn(
                 await self._by_token(session, workspace_id, thread_id, token),
                 digest=digest,
@@ -459,6 +472,7 @@ class ThreadService:
                 await session.commit()
             except IntegrityError:
                 await session.rollback()
+                await lock_and_check()
                 existing = self._require_matching_turn(
                     await self._by_token(session, workspace_id, thread_id, token),
                     digest=digest,
@@ -480,6 +494,7 @@ class ThreadService:
                     await session.commit()
                 except IntegrityError:
                     await session.rollback()
+                    await lock_and_check()
                     existing = self._require_matching_turn(
                         await self._by_token(session, workspace_id, thread_id, token),
                         digest=digest,

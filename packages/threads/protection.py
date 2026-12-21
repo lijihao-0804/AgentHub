@@ -18,3 +18,16 @@ class ThreadProtectionPort(Protocol):
     ) -> None:
         """Reject threads reserved for a dedicated executor, including replays."""
         ...
+
+    async def require_turn_opening(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        thread_id: UUID,
+        executor_id: UUID | None,
+        client_token: str,
+        user_input: str,
+    ) -> None:
+        """Budgeted threads accept only the executor's reserved turn."""
+        ...

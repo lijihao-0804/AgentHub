@@ -593,8 +593,7 @@ class ToolRuntime(DispatchEnforcement):
                             claimed_read_key or tool_call_id,
                             claimed_read_key,
                         )
-                        simulated = await self._evaluation_pep(request)
-                        await check_dispatch()
+                        request, simulated = await self._authorize_dispatch(request)
                     decision = ToolPolicy.decide(definition)
                     if (
                         approval_claim is not None
