@@ -114,9 +114,13 @@ class Attachment:
 def decode_attachment(block: Any, remaining: int) -> Attachment:
     """Keep binary data as inert canonical base64 for CE-01's UTF-8 slice reader."""
     kind = getattr(block, "type", None)
-    if kind == "image":
+    if kind in ("image", "audio"):
         mime = getattr(block, "mime_type", None)
-        if mime not in _IMAGES:
+        if kind == "audio":
+            if mime not in ("audio/wav", "audio/x-wav"):
+                raise ValueError
+            mime = "audio/wav"
+        elif mime not in _IMAGES:
             raise ValueError
         encoded = getattr(block, "data", None)
     elif kind == "resource":
@@ -141,5 +145,13 @@ def decode_attachment(block: Any, remaining: int) -> Attachment:
     if len(raw) > remaining:
         raise OverflowError
     if base64.b64encode(raw).decode() != encoded:
+        raise ValueError
+    # Only check the WAV envelope. Never invoke a codec on remote content.
+    if kind == "audio" and (
+        len(raw) < 12
+        or raw[:4] != b"RIFF"
+        or raw[8:12] != b"WAVE"
+        or int.from_bytes(raw[4:8], "little") != len(raw) - 8
+    ):
         raise ValueError
     return Attachment(kind, mime, "base64", encoded, len(raw))
