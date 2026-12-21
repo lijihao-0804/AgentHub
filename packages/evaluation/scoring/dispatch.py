@@ -41,7 +41,11 @@ async def dispatch(session: AsyncSession, workspace_id: UUID, run_id: UUID, brok
     run = await get_run(session, workspace_id, run_id, lock=True)
     if progress(run) != "PENDING":
         return run
-    run.metrics_snapshot = {"dispatch_phase": "QUEUED", "dispatch_at": time.time()}
+    run.metrics_snapshot = {
+        **run.metrics_snapshot,
+        "dispatch_phase": "QUEUED",
+        "dispatch_at": time.time(),
+    }
     await session.commit()
     try:
         await asyncio.wait_for(publish(broker, workspace_id, run_id), timeout=2)
@@ -92,7 +96,11 @@ async def reconcile(session: AsyncSession, broker) -> None:
 async def execute(session: AsyncSession, workspace_id: UUID, run_id: UUID) -> None:
     run = await get_run(session, workspace_id, run_id, lock=True)
     if progress(run) == "QUEUED":
-        run.metrics_snapshot = {"dispatch_phase": "RUNNING", "dispatch_at": time.time()}
+        run.metrics_snapshot = {
+            **run.metrics_snapshot,
+            "dispatch_phase": "RUNNING",
+            "dispatch_at": time.time(),
+        }
         await session.commit()
         run = await get_run(session, workspace_id, run_id, lock=True)
     if progress(run) != "RUNNING":

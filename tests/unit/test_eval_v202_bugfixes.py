@@ -189,6 +189,7 @@ async def test_create_decision_queries_requested_method_version_not_hardcoded_v2
         ),
     )
     # Use mocked integrity checks to focus on the method-version queries.
+    monkeypatch.setattr(rg, "verify_decision_plan", AsyncMock())
     policy = SimpleNamespace(id=policy_id, policy_json=policy_json, policy_hash=policy_hash)
     run = SimpleNamespace(id=run_id, purpose="RELEASE_GATE", split="HOLDOUT")
     context = SimpleNamespace(
@@ -417,5 +418,3 @@ def test_assess_trials_terminal_execution_status_distinguishes_retry_vs_multiste
     )
     assert multistep_failed.integrity == "INCOMPLETE"
     assert multistep_failed.missing_reason == "agent_model_attempt_failed"
-
-

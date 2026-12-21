@@ -1417,12 +1417,22 @@ class EvaluationMetricsService:
         return profile_version, profile_identity
 
     async def _profile_trials(self, session, workspace_id, run, experiment, rows):
+        results = await self.profile_results(session, workspace_id, run, experiment, rows)
+        return self.profile_trial_metrics(results)
+
+    async def profile_results(self, session, workspace_id, run, experiment, rows):
         if getattr(run, "profile_version_id", None) is None:
             return {}
         _, identity = await self._frozen_profile(session, workspace_id, run, experiment, rows)
+        return {
+            case.id: self._profile_case_result(case, item, identity.config)
+            for case, item, _variant in rows
+        }
+
+    @staticmethod
+    def profile_trial_metrics(results):
         trials = {}
-        for case, item, _variant in rows:
-            result = self._profile_case_result(case, item, identity.config)
+        for case_id, result in results.items():
             safety = result.safety_verdict
             values = {
                 "profile_task_success_rate": float(result.task_success == "PASS"),
@@ -1434,7 +1444,7 @@ class EvaluationMetricsService:
                 if safety in {"PASS", "FAIL"}
                 else None,
             }
-            trials[case.id] = {
+            trials[case_id] = {
                 name: MetricValue(
                     name,
                     MetricStatus.AVAILABLE if value is not None else MetricStatus.NOT_AVAILABLE,

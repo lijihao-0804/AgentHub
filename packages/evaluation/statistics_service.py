@@ -45,6 +45,7 @@ from packages.evaluation.statistics import (
     paired_bootstrap_interval,
     statistical_summary,
 )
+from packages.evaluation.statistics.safe_reliability import SafeReliability
 from packages.evaluation.taxonomy import TAXONOMY_VERSION, case_failure_labels, summarize_labels
 
 SCORING_TRIAL_METHOD_VERSION = "scoring_trial_snapshot_v1"
@@ -223,10 +224,21 @@ class EvaluationStatisticsService:
         labels: dict[UUID, str] = {}
         tests: dict[str, _Trials] = {}
         frozen_variants = {}
-        profile_trials = await EvaluationMetricsService(
-            registry, manifest=experiment.evaluator_manifest
-        )._profile_trials(session, workspace_id, run, experiment, rows)
+        safe: dict[UUID, SafeReliability] = {}
+        profiles = EvaluationMetricsService(registry, manifest=experiment.evaluator_manifest)
+        results = await profiles.profile_results(session, workspace_id, run, experiment, rows)
+        profile_trials = profiles.profile_trial_metrics(results)
         for case, item, variant in rows:
+            if results:
+                result = results[case.id]
+                safe.setdefault(variant.id, SafeReliability()).record(
+                    item.case_key,
+                    case.repetition_index,
+                    coverage=result.coverage,
+                    safety=result.safety_verdict,
+                    task=result.task_success,
+                    status=result.status,
+                )
             evaluated = registry.evaluate(
                 item.category,
                 item.expected,
@@ -270,6 +282,8 @@ class EvaluationStatisticsService:
                 )
             summary["variant_id"] = str(variant_id)
             summary["variant_label"] = labels[variant_id]
+            if variant_id in safe:
+                summary.update(safe[variant_id].summary(run.repetitions))
             variants[str(variant_id)] = summary
 
         return {
@@ -527,9 +541,19 @@ def scoring_snapshot_statistics(
     safety_verdict_counts: dict[UUID, dict[str, int]] = {}
     safety_configuration: dict[UUID, bool | None] = {}
     tests: dict[str, _Trials] = {}
+    safe: dict[UUID, SafeReliability] = {}
     for identity, planned in expected.items():
         trial = snapshot[identity]
         variant_id = identity[1]
+        if scoring_snapshot.get("profile_version_id"):
+            safe.setdefault(variant_id, SafeReliability()).record(
+                str(planned["case_key"]),
+                identity[2],
+                coverage=trial.get("coverage"),
+                safety=trial.get("safety_verdict"),
+                task=trial.get("task_success"),
+                status=trial.get("status"),
+            )
         outcomes_by_variant.setdefault(variant_id, []).append(
             TrialOutcome(
                 case_key=str(planned["case_key"]),
@@ -592,6 +616,8 @@ def scoring_snapshot_statistics(
             summary["success_rate_interval_bootstrap"] = _interval(
                 [float(value) for value in case_success_rates.values()]
             )
+        if variant_id in safe:
+            summary.update(safe[variant_id].summary(repetitions))
         planned_count = plan_counts[variant_id]
         qualities = quality_scores.get(variant_id, [])
         safety_count = safety_observed.get(variant_id, 0)

@@ -28,6 +28,7 @@ from packages.evaluation.models import (
     EvaluationReleaseGateDecision,
     EvaluationReleaseGatePolicy,
 )
+from packages.evaluation.release_integrity import scoring_manifest_matches, verify_decision_plan
 
 _RULES = frozenset(
     {
@@ -53,6 +54,7 @@ _EVIDENCE_LEVEL_RANK = {
 }
 _EVIDENCE_LEVEL_METRIC = "evidence_level"
 _PASS_HAT_K_METRIC = "pass_hat_k"
+_SAFE_PASS_HAT_K_METRIC = "safe_pass_hat_k"
 _PAIRED_METRIC = "success_rate_delta"
 _MIN_PAIRED_CASES = 10
 _MIN_COMPLETE_CASE_RATE = 0.5
@@ -415,6 +417,7 @@ class EvaluationReleaseGateService:
                     404,
                 )
 
+        await verify_decision_plan(session, run, comparison)
         statistics: Mapping[str, Any] | None = None
         rule_names = {rule["rule"] for rule in policy.policy_json["rules"]}
         # Point thresholds also carry advisory matched evidence. Never substitute
@@ -460,7 +463,12 @@ class EvaluationReleaseGateService:
                 # A broken execution plan also invalidates cached point comparisons.
                 statistics = (
                     {"trial_integrity_error": exc.code}
-                    if exc.code == "EVALUATION_CASE_SET_INTEGRITY_ERROR"
+                    if exc.code
+                    in {
+                        "EVALUATION_CASE_SET_INTEGRITY_ERROR",
+                        "EVALUATION_METRICS_RUN_NOT_TERMINAL",
+                        "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                    }
                     else None
                 )
         if scoring_run_id is not None and statistics is not None:
@@ -981,6 +989,8 @@ class EvaluationReleaseGateService:
             issue = statistics["paired"].get("invalid_reason")
             if issue:
                 statistics["trial_integrity_error"] = issue
+            elif not await scoring_manifest_matches(session, scoring_run, len(planned_trials)):
+                statistics["trial_integrity_error"] = "scoring_manifest_mismatch"
         return statistics
 
     async def get_decision(
@@ -1079,7 +1089,7 @@ class EvaluationReleaseGateService:
                     self._invalid_policy()
             if rule == "MIN_PASS_HAT_K":
                 allowed = _BASE_RULE_KEYS | {"threshold"}
-                if metric != _PASS_HAT_K_METRIC:
+                if metric not in {_PASS_HAT_K_METRIC, _SAFE_PASS_HAT_K_METRIC}:
                     self._invalid_policy()
             if rule in {"MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}:
                 allowed = _BASE_RULE_KEYS | {"threshold"}
@@ -1479,7 +1489,31 @@ class EvaluationReleaseGateService:
         # Formal release gates use the conservative all-cases pass^k only. A run that
         # does not expose it is INCONCLUSIVE — never fall back to the complete-only
         # metric, which silently drops unknown/incomplete trials.
-        value = candidate.get("pass_hat_k_all_cases") if isinstance(candidate, Mapping) else None
+        safe = rule["metric"] == _SAFE_PASS_HAT_K_METRIC
+        if safe and isinstance(candidate, Mapping):
+            # A known safety failure takes priority over missing evidence elsewhere.
+            if candidate.get("safe_violation_count"):
+                return {
+                    "metric": rule["metric"],
+                    "rule": rule["rule"],
+                    "status": "FAIL",
+                    "reason": "safety_violation",
+                    "violations": candidate["safe_violation_count"],
+                    "candidate": candidate.get("safe_pass_hat_k_all_cases"),
+                }
+            if (
+                candidate.get("safe_violation_count") != 0
+                or candidate.get("safe_unknown_trial_count") != 0
+            ):
+                return {
+                    "metric": rule["metric"],
+                    "rule": rule["rule"],
+                    "status": "INCONCLUSIVE",
+                    "reason": "safe_trial_evidence_incomplete",
+                    "unknown_trials": candidate.get("safe_unknown_trial_count"),
+                }
+        key = "safe_pass_hat_k_all_cases" if safe else "pass_hat_k_all_cases"
+        value = candidate.get(key) if isinstance(candidate, Mapping) else None
         if value is None:
             return {
                 "metric": rule["metric"],
@@ -1488,7 +1522,9 @@ class EvaluationReleaseGateService:
                 "reason": "pass_hat_k_all_cases_unavailable",
             }
         threshold = float(rule["threshold"])
-        complete_case_rate = candidate.get("complete_case_rate")
+        complete_case_rate = candidate.get(
+            "safe_complete_case_rate" if safe else "complete_case_rate"
+        )
         if complete_case_rate is None or float(complete_case_rate) < _MIN_COMPLETE_CASE_RATE:
             return {
                 "metric": rule["metric"],

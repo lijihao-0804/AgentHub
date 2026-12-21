@@ -126,7 +126,7 @@ def _scorer_result(
         )
         task = metrics.get("task_success")
         if task is None:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         value = float(task.value) if task.value is not None else None
         status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
         return _o(value, role, status, weight, min_score)
@@ -155,7 +155,7 @@ def _scorer_result(
                 rel_tol=float(expected.get("rel_tol", 0.0)),
             )
         except (TypeError, ValueError):
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "STRUCTURED_ASSERTION":
         try:
@@ -163,19 +163,40 @@ def _scorer_result(
         except ValueError:
             return _o(None, role, NOT_AVAILABLE, weight, min_score)
         if not results:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         if any(result["status"] == "UNKNOWN" for result in results):
             return _o(None, role, NOT_AVAILABLE, weight, min_score)
         ok = all(result["status"] == "PASS" for result in results)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "BUSINESS_POSTCONDITION":
         business_outcome = observation.get("business_outcome")
+        trajectory = expected.get("trajectory")
+        if isinstance(trajectory, Mapping) and "postcondition" in trajectory:
+            # Structured trajectories bind the whole ledger, including extra writes.
+            # A success summary cannot substitute for an absent receipt.
+            target = trajectory["postcondition"]
+            if (
+                not isinstance(target, Mapping)
+                or not target
+                or not isinstance(business_outcome, Mapping)
+            ):
+                return _o(None, role, UNKNOWN, weight, min_score)
+            for key, actual in business_outcome.items():
+                if key not in target or canonical_json_hash(actual) != canonical_json_hash(
+                    target[key]
+                ):
+                    return _o(0.0, role, FAIL, weight, min_score)
+            if target.keys() - business_outcome.keys():
+                return _o(None, role, UNKNOWN, weight, min_score)
+            return _o(1.0, role, PASS, weight, min_score)
         if (
             isinstance(business_outcome, Mapping)
             and "success" in business_outcome
             and ({"scenario", "steps", "terminal_status"} & set(expected))
         ):
-            ok = bool(business_outcome.get("success"))
+            ok = business_outcome["success"]
+            if not isinstance(ok, bool) or business_outcome.get("status") == "NOT_AVAILABLE":
+                return _o(None, role, UNKNOWN, weight, min_score)
             return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
         result = scorers.business_postcondition(business_outcome, expected)
         status = {"PASS": PASS, "FAIL": FAIL}.get(result["status"], UNKNOWN)
@@ -201,7 +222,7 @@ def _scorer_result(
         result = legacy_metrics.evaluate_multi_step(expected, observation)
         task = result.get("task_success")
         if task is None:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         value = float(task.value) if task.value is not None else None
         status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
         return _o(value, role, status, weight, min_score)
@@ -225,7 +246,7 @@ def _scorer_result(
         gold = set(expected.get("relevant_chunk_ids") or [])
         final = list(observation.get("final_chunk_ids") or [])
         if not gold:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         recall = len(gold & set(final)) / len(gold)
         return _o(
             recall, role, PASS if recall >= float(min_score or 0.0) else FAIL, weight, min_score
@@ -285,6 +306,13 @@ def evaluate_profile_case(
                 weight=float(weights.get(scorer["id"], 0.0)),
             )
         outcomes[scorer["id"]] = outcome
+    return reduce_case_outcomes(outcomes, profile_config)
+
+
+def reduce_case_outcomes(
+    outcomes: dict[str, ScoreOutcome], profile_config: Mapping[str, Any]
+) -> ProfileResult:
+    """Combine verified component scores without invoking any scorer or judge."""
     result = reduce_profile_against_config(
         outcomes,
         dict(profile_config),
