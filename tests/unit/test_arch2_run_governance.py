@@ -35,10 +35,15 @@ async def test_unbound_formal_case_does_not_commit_orphan_run(category):
 
 
 @pytest.mark.parametrize("fault", ["case", "policy", "experiment", "principal", None])
-async def test_model_receipt_revalidates_link_and_attaches_late_case(monkeypatch, fault):
+async def test_model_receipt_revalidates_dispatch_link(monkeypatch, fault):
     actor, run_id, case, experiment, version = [uuid4() for _ in range(5)]
     link = policy._CaseLink(case, experiment, version)
     binding = NS(
+        id=uuid4(),
+        origin="EVALUATION",
+        policy_hash="frozen",
+        environment_instance_id=None,
+        lease_fence=1,
         case_result_id=uuid4() if fault == "case" else None,
         policy_version_id=uuid4() if fault == "policy" else version,
         experiment_run_id=uuid4() if fault == "experiment" else experiment,
@@ -52,9 +57,14 @@ async def test_model_receipt_revalidates_link_and_attaches_late_case(monkeypatch
     monkeypatch.setattr(
         run_adapter, "EvidenceService", Mock(return_value=NS(record_fact=record_fact))
     )
+    workspace = uuid4()
+    scope = policy.evidence_scope(
+        binding, link, workspace_id=workspace, run_id=run_id, actor_id=actor
+    )
     pending = run_adapter.RunGovernance().record_model_attempt(
         AsyncMock(),
-        workspace_id=uuid4(),
+        workspace_id=workspace,
+        dispatch_scope=scope,
         run_id=run_id,
         actor_id=actor,
         sequence_number=4,

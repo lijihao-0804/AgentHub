@@ -26,7 +26,11 @@ from packages.evaluation.models import (
 from packages.evaluation.models import (
     InteractiveEpisodeTurn as Turn,
 )
-from packages.evaluation.policy.binding import linked_experiment, logical_action_uuid
+from packages.evaluation.policy.binding import (
+    evidence_scope,
+    linked_experiment,
+    logical_action_uuid,
+)
 from packages.evaluation.policy.guard import EvaluationDispatchGuard, consume_dispatch_permit
 from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion, EvaluationRunBinding
 from packages.evaluation.policy.sandbox import resolve_destination, server_config_for_definition
@@ -172,22 +176,6 @@ async def _support_scope_allows(
     )
 
 
-def _evidence_scope(binding: EvaluationRunBinding) -> str:
-    return canonical_json_hash(
-        {
-            "binding": str(binding.id),
-            "experiment": str(binding.experiment_run_id),
-            "case": str(binding.case_result_id),
-            "policy": str(binding.policy_version_id),
-            "hash": binding.policy_hash,
-            "actor": str(binding.principal_id),
-            "environment": str(binding.environment_instance_id),
-            "fence": binding.lease_fence,
-            "origin": binding.origin,
-        }
-    )
-
-
 async def _current_binding(session: AsyncSession, workspace: UUID, run_id: UUID):
     # Serialize with lease takeover before the guard reads the ORM identity map.
     return await session.scalar(
@@ -211,7 +199,16 @@ class ToolPolicy:
         link = await linked_experiment(session, workspace_id=workspace, agent_run_id=run_id)
         if binding is None:
             if link is not None and link.policy_version_id is None:
-                return DispatchDecision("LEGACY", evidence_scope="LEGACY")
+                return DispatchDecision(
+                    "LEGACY",
+                    evidence_scope=evidence_scope(
+                        None,
+                        link,
+                        workspace_id=workspace,
+                        run_id=run_id,
+                        actor_id=UUID(str(request.context.user_id)),
+                    ),
+                )
             raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
         if (
             binding.principal_id is not None
@@ -265,9 +262,24 @@ class ToolPolicy:
         outcome = DispatchDecision(
             "ALLOW" if decision.decision == "ALLOW" else "DENY",
             decision.reason_code,
-            evidence_scope=_evidence_scope(binding) if decision.decision == "ALLOW" else None,
+            evidence_scope=evidence_scope(
+                binding,
+                link,
+                workspace_id=workspace,
+                run_id=run_id,
+                actor_id=UUID(str(request.context.user_id)),
+            )
+            if decision.decision == "ALLOW"
+            else None,
         )
-        await _record(session, binding, request, "TOOL_DISPATCH", decision=outcome.disposition)
+        await _record(
+            session,
+            binding,
+            request,
+            "TOOL_DISPATCH",
+            decision=outcome.disposition,
+            linked_case_id=link.case_id if link else None,
+        )
         return outcome
 
     async def record_result(
@@ -282,13 +294,20 @@ class ToolPolicy:
         if request.agent_run_id is None:
             return
         workspace = UUID(str(request.context.workspace_id))
-        if request.evidence_scope == "LEGACY":
-            return
         binding = await _current_binding(session, workspace, request.agent_run_id)
-        if request.evidence_scope is not None and (
-            binding is None or request.evidence_scope != _evidence_scope(binding)
+        link = await linked_experiment(
+            session, workspace_id=workspace, agent_run_id=request.agent_run_id
+        )
+        if request.evidence_scope != evidence_scope(
+            binding,
+            link,
+            workspace_id=workspace,
+            run_id=request.agent_run_id,
+            actor_id=UUID(str(request.context.user_id)),
         ):
             raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Evaluation binding changed.", 409)
+        if binding is None:
+            return
         if knowledge_count is not None and not simulated:
             await collector.record_knowledge_fact(
                 session,
@@ -297,16 +316,16 @@ class ToolPolicy:
                 tool_identity=request.definition.identity,
                 result_count=knowledge_count,
             )
-        if binding is not None:
-            await _record(
-                session,
-                binding,
-                request,
-                "TOOL_RESULT",
-                result_status=status,
-                simulated=simulated,
-                knowledge_count=knowledge_count if not simulated else None,
-            )
+        await _record(
+            session,
+            binding,
+            request,
+            "TOOL_RESULT",
+            linked_case_id=link.case_id if link else None,
+            result_status=status,
+            simulated=simulated,
+            knowledge_count=knowledge_count if not simulated else None,
+        )
 
 
 async def _record(
@@ -315,12 +334,14 @@ async def _record(
     request: DispatchRequest,
     kind: str,
     *,
+    linked_case_id: UUID | None = None,
     decision: str | None = None,
     result_status: str | None = None,
     simulated: bool = False,
     knowledge_count: int | None = None,
 ) -> None:
     tool = request.definition
+    case_id = binding.case_result_id or linked_case_id
     payload = {
         "actor_role": "AGENT",
         "execution_origin": "SIMULATED" if simulated else "EVALUATION_SANDBOX",
@@ -329,7 +350,7 @@ async def _record(
         "effect": tool.effect.value,
         "args_hash": collector.dispatch_args_hash(dict(request.arguments)),
         "execution_id": request.execution_id,
-        "trial_key": str(binding.case_result_id or request.agent_run_id),
+        "trial_key": str(case_id or request.agent_run_id),
     }
     if decision is not None:
         payload["decision"] = decision
@@ -343,7 +364,7 @@ async def _record(
     await EvidenceService(session).record_fact(
         workspace_id=binding.workspace_id,
         experiment_run_id=binding.experiment_run_id,
-        case_result_id=binding.case_result_id,
+        case_result_id=case_id,
         agent_run_id=request.agent_run_id,
         kind=kind,
         payload_safe_json=payload,

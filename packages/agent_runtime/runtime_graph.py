@@ -706,6 +706,9 @@ class _AgentRunGraph(
     async def action_execute(self, state: AgentRunState) -> dict[str, Any]:
         # Governed reads may use the same billed selector as ordinary reads.
         # Preserve its usage even if another action in this batch stops the run.
+        model_step = await self._auxiliary_receipt_step(
+            state, (item["call"] for item in state.get("action_calls", []))
+        )
         with capture_auxiliary_model_calls(
             allow_unpriced=state.get("runtime", {}).get("max_cost_micro_usd") is None
         ) as auxiliary:
@@ -721,7 +724,7 @@ class _AgentRunGraph(
                     )
             finally:
                 self.usage_records = [*state.get("usage_records", []), *auxiliary.records]
-        await self._record_auxiliary_attempts(auxiliary.records)
+        await self._record_auxiliary_attempts(auxiliary.records, model_step)
         return {**update, "usage_records": self.usage_records}
 
     async def _execute_claimed_tools(self, state: AgentRunState) -> dict[str, Any]:
@@ -1333,7 +1336,14 @@ class _AgentRunGraph(
     def after_observation(self, state: AgentRunState) -> str:
         return "finish" if state.get("failure_code") else "model"
 
-    async def step(self, kind: str, status: str, metadata: Mapping[str, Any]) -> None:
+    async def step(
+        self,
+        kind: str,
+        status: str,
+        metadata: Mapping[str, Any],
+        *,
+        dispatch_scope: str | None = None,
+    ) -> None:
         self.sequence += 1
         await self.service._append_step(
             self.context,
@@ -1342,4 +1352,5 @@ class _AgentRunGraph(
             kind=kind,
             status=status,
             safe_metadata=_safe_step_metadata(metadata),
+            dispatch_scope=dispatch_scope,
         )

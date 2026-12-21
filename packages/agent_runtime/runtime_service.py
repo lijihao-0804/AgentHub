@@ -2643,6 +2643,7 @@ class AgentRunService:
         kind: str,
         status: str,
         safe_metadata: Mapping[str, Any] | None = None,
+        dispatch_scope: str | None = None,
     ) -> None:
         async with self.session_factory() as session:
             if kind == "PREPARE" and getattr(context, "execution_origin", "API") == "EVALUATION":
@@ -2676,6 +2677,7 @@ class AgentRunService:
                     workspace_id=UUID(context.workspace_id),
                     run_id=run_id,
                     actor_id=UUID(str(context.user_id)),
+                    dispatch_scope=dispatch_scope,
                     sequence_number=sequence_number,
                     kind=kind,
                     status=status,

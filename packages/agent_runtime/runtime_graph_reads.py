@@ -38,7 +38,7 @@ from packages.agent_runtime.working_state import is_planner, propose
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
-from packages.knowledge.contracts import PRODUCT_MODEL_SELECTORS
+from packages.knowledge.contracts import EVIDENCE_SELECTORS, PRODUCT_MODEL_SELECTORS
 from packages.model_gateway.gateway import SessionScopedModelGenerator
 from packages.tools.contracts import ToolDefinition, ToolResult, ToolResultStatus, ToolSourceKind
 
@@ -380,6 +380,7 @@ class _RuntimeGraphReadsMixin:
                     )
                 return call["tool_call_id"], result
 
+        model_step = await self._auxiliary_receipt_step(state, calls)
         with capture_auxiliary_model_calls(
             allow_unpriced=state["runtime"].get("max_cost_micro_usd") is None
         ) as auxiliary:
@@ -429,7 +430,7 @@ class _RuntimeGraphReadsMixin:
                             if key in receipt
                         },
                     )
-        await self._record_auxiliary_attempts(auxiliary.records)
+        await self._record_auxiliary_attempts(auxiliary.records, model_step)
         domain_policies(self.service).support.observe_reads(self, calls, pairs)
         await self.step(
             "TOOL_EXECUTE",
@@ -533,9 +534,24 @@ class _RuntimeGraphReadsMixin:
             "usage_records": self.usage_records,
         }
 
-    async def _record_auxiliary_attempts(self, records):
+    async def _auxiliary_receipt_step(self, state, calls):
+        # Only built-in knowledge selectors can dispatch an auxiliary model.
+        # The usage capture forbids those unpriced attempts on capped runs.
+        if state.get("runtime", {}).get("max_cost_micro_usd") is None and any(
+            call["name"] == "search_knowledge" for call in calls
+        ):
+            definition = state.get("tool_definitions", {}).get("search_knowledge")
+            if (
+                definition is not None
+                and definition.source_kind is ToolSourceKind.BUILTIN
+                and definition.retrieval_config.get("evidence_set_selector") in EVIDENCE_SELECTORS
+            ):
+                return await self._model_receipt_step()
+        return self.step
+
+    async def _record_auxiliary_attempts(self, records, model_step):
         for attempt in records:
-            await self.step(
+            await model_step(
                 "AUXILIARY_MODEL",
                 "SUCCEEDED" if attempt["attempt_status"] == "SUCCEEDED" else "FAILED",
                 {

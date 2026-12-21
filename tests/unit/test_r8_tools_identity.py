@@ -10,6 +10,8 @@ import pytest
 from packages.agent_runtime.publish import AgentPublishService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation import tool_adapter
+from packages.evaluation.policy.binding import _CaseLink
 from packages.evaluation.tool_adapter import ToolPolicy
 from packages.tools.audit import SqlAlchemyToolAuditSink
 from packages.tools.contracts import ToolSourceKind
@@ -27,7 +29,9 @@ REVISION_ID = UUID("abeaceda-bcde-4abc-8abc-123456789012")
 
 @pytest.mark.parametrize("name", ["search_knowledge", "query_wiki"])
 @pytest.mark.parametrize("kind", ["builtin", "mcp"])
-async def test_published_source_controls_handler_audit_and_knowledge_facts(monkeypatch, name, kind):
+async def test_published_source_controls_handler_audit_and_knowledge_facts(
+    monkeypatch, caplog, name, kind
+):
     agent = _agent()
     row = revision(kind)
     row.id = REVISION_ID
@@ -59,7 +63,34 @@ async def test_published_source_controls_handler_audit_and_knowledge_facts(monke
         mcp_handler=remote,
         audit_sink=SqlAlchemyToolAuditSink(factory),
     )
-    runtime._evaluation_pep = AsyncMock(return_value=None)
+    # The resolver session only knows AgentVersion and ToolRevision. Supply
+    # evaluation rows separately so dispatch and receipt compare real scopes.
+    actor, run_id = uuid4(), uuid4()
+    link = _CaseLink(uuid4(), uuid4(), uuid4())
+    binding = SimpleNamespace(
+        id=uuid4(),
+        workspace_id=agent.workspace_id,
+        agent_run_id=run_id,
+        principal_id=actor,
+        experiment_run_id=link.experiment_run_id,
+        case_result_id=link.case_id,
+        policy_version_id=link.policy_version_id,
+        policy_hash="frozen",
+        origin="EVALUATION",
+        environment_instance_id=None,
+        lease_fence=1,
+    )
+    links = AsyncMock(return_value=link)
+    monkeypatch.setattr(tool_adapter, "_current_binding", AsyncMock(return_value=binding))
+    monkeypatch.setattr(tool_adapter, "linked_experiment", links)
+    monkeypatch.setattr(tool_adapter, "server_config_for_definition", AsyncMock(return_value={}))
+    permit = SimpleNamespace(decision="ALLOW", reason_code="allowed", permit_id=str(uuid4()))
+    monkeypatch.setattr(
+        tool_adapter.EvaluationDispatchGuard, "decide", AsyncMock(return_value=permit)
+    )
+    monkeypatch.setattr(tool_adapter, "consume_dispatch_permit", AsyncMock())
+    records = AsyncMock()
+    monkeypatch.setattr(tool_adapter.EvidenceService, "record_fact", records)
     fact = AsyncMock()
     monkeypatch.setattr("packages.evaluation.evidence.collector.record_knowledge_fact", fact)
     result = await runtime.execute(
@@ -68,18 +99,33 @@ async def test_published_source_controls_handler_audit_and_knowledge_facts(monke
             organization=SimpleNamespace(organization_id=str(uuid4())),
             permissions={"tool_run"},
             execution_origin="EVALUATION",
-            user_id=str(uuid4()),
+            user_id=str(actor),
             request_id="r8",
         ),
         agent_version_id=version.id,
         tool_identity=name,
         arguments={"query": "q"},
         tool_call_id="call",
-        evaluation_agent_run_id=uuid4(),
+        evaluation_agent_run_id=run_id,
     )
     assert result.status.value == "SUCCESS"
     assert remote.await_count == int(kind == "mcp")
     assert builtin.await_count == fact.await_count == int(kind == "builtin")
+    assert "tool_result_evidence_record_failed" not in caplog.text
+    assert links.await_count == 2
+    assert [call.kwargs["kind"] for call in records.await_args_list] == [
+        "TOOL_DISPATCH",
+        "TOOL_RESULT",
+    ]
+    assert all(call.kwargs["case_result_id"] == link.case_id for call in records.await_args_list)
+    if kind == "builtin":
+        fact.assert_awaited_once_with(
+            session,
+            workspace_id=agent.workspace_id,
+            agent_run_id=run_id,
+            tool_identity=name,
+            result_count=0,
+        )
     definition = (remote if kind == "mcp" else builtin).await_args.args[1]
     assert (
         definition.revision_id == row.id and definition.source_kind is ToolSourceKind[kind.upper()]

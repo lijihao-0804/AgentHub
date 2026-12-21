@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.evidence.service import EvidenceService
 from packages.evaluation.policy.binding import (
+    evidence_scope,
     linked_experiment,
     load_binding,
     restore_run_origin,
@@ -23,6 +24,17 @@ class RunGovernance:
     bind_pilot = staticmethod(bind_ordinary_support_run)
     pilot_attempt = staticmethod(ordinary_support_attempt)
 
+    async def model_dispatch_scope(
+        self, session: AsyncSession, *, workspace_id: UUID, run_id: UUID, actor_id: UUID
+    ) -> str:
+        binding = await load_binding(session, workspace_id=workspace_id, agent_run_id=run_id)
+        link = await linked_experiment(session, workspace_id=workspace_id, agent_run_id=run_id)
+        if binding is not None:
+            await validate_binding_identity(session, binding, link, actor_id=actor_id)
+        return evidence_scope(
+            binding, link, workspace_id=workspace_id, run_id=run_id, actor_id=actor_id
+        )
+
     async def record_model_attempt(
         self,
         session: AsyncSession,
@@ -30,6 +42,7 @@ class RunGovernance:
         workspace_id: UUID,
         run_id: UUID,
         actor_id: UUID,
+        dispatch_scope: str | None,
         sequence_number: int,
         kind: str,
         status: str,
@@ -40,6 +53,12 @@ class RunGovernance:
             session, workspace_id=workspace_id, agent_run_id=run_id, lock=True
         )
         link = await linked_experiment(session, workspace_id=workspace_id, agent_run_id=run_id)
+        if binding is not None or dispatch_scope is not None:
+            current = evidence_scope(
+                binding, link, workspace_id=workspace_id, run_id=run_id, actor_id=actor_id
+            )
+            if current != dispatch_scope:
+                raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Model identity changed.", 409)
         if binding is None:
             # Only a persisted legacy link permits a step with no formal evidence.
             if link is not None and link.policy_version_id is None:

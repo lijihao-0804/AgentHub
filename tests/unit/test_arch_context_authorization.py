@@ -117,6 +117,9 @@ async def test_evaluation_without_history_refreshes_before_dispatch(origin):
     graph.run.thread_id = None
     state["tool_definitions"] = {}
     graph.context.execution_origin = "EVALUATION"
+    graph.service.run_governance = SimpleNamespace(
+        model_dispatch_scope=AsyncMock(return_value="a" * 64)
+    )
     if origin == "missing":
         graph.service._authoritative_run_context = None
     elif origin == "revoked":

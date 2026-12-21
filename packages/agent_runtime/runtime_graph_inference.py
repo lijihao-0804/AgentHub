@@ -7,6 +7,7 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import replace
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -218,6 +219,19 @@ def _context_policy_metadata(
 
 
 class _RuntimeGraphInferenceMixin:
+    async def _model_receipt_step(self):
+        # Keep one immutable identity per round or auxiliary batch, including retries.
+        if getattr(self.context, "execution_origin", "API") != "EVALUATION":
+            return self.step
+        async with self.service.session_factory() as session:
+            scope = await require_governance(self.service.run_governance).model_dispatch_scope(
+                session,
+                workspace_id=UUID(str(self.context.workspace_id)),
+                run_id=self.run.id,
+                actor_id=UUID(str(self.context.user_id)),
+            )
+        return partial(self.step, dispatch_scope=scope)
+
     async def model(self, state: AgentRunState) -> dict[str, Any]:
         # Restore before the cost guard and before cancellation checks. Without
         # this, approval resume loses pre-approval spend and reports only the
@@ -248,6 +262,7 @@ class _RuntimeGraphInferenceMixin:
             await self.step("GUARD", "FAILED", {"error_code": cost_failure})
             return {"failure_code": cost_failure, "run_status": "NEEDS_ATTENTION"}
         next_round = rounds + 1
+        model_step = await self._model_receipt_step()
         # Admission replaces the checkpoint prefix and its counts. Keep the
         # original source layout for authorization, including a compacted retry.
         source_state = dict(state)
@@ -319,7 +334,7 @@ class _RuntimeGraphInferenceMixin:
                     else:
                         quotes = {}
         except AgentHubError as error:
-            await self.step(
+            await model_step(
                 "MODEL",
                 "FAILED",
                 {"model_round": next_round, "error_code": error.code},
@@ -615,7 +630,7 @@ class _RuntimeGraphInferenceMixin:
                     # A failed response note cannot be mistaken for a new dispatch.
                     logger.warning("local_experiment_response_settlement_failed", exc_info=True)
         except ModelAttemptBudgetError as error:
-            await self.step(
+            await model_step(
                 "MODEL", "FAILED", {"model_round": next_round, "error_code": error.code}
             )
             return {
@@ -630,7 +645,7 @@ class _RuntimeGraphInferenceMixin:
             purpose = {"model_purpose": "paper_sentence_selection"} if sentence_selection else {}
             if sentence_selection and receipt is not None and receipt.finish_reason == "length":
                 error_code = "MODEL_OUTPUT_TRUNCATED"
-            await self.step(
+            await model_step(
                 "MODEL",
                 "FAILED",
                 {
@@ -649,7 +664,7 @@ class _RuntimeGraphInferenceMixin:
                 "failure_code": error_code,
             }
         except AgentHubError as error:
-            await self.step(
+            await model_step(
                 "MODEL",
                 "FAILED",
                 {"model_round": next_round, "error_code": error.code, **memory_delivery},
@@ -661,7 +676,7 @@ class _RuntimeGraphInferenceMixin:
                 **_context_runtime_failure_fields(error.code),
             }
         except Exception:
-            await self.step(
+            await model_step(
                 "MODEL",
                 "FAILED",
                 {"model_round": next_round, "error_code": "MODEL_BAD_RESPONSE", **memory_delivery},
@@ -714,7 +729,7 @@ class _RuntimeGraphInferenceMixin:
                     content=render_sentence_selection(response.content, sentence_selection),
                 )
             except AgentHubError as exc:
-                await self.step(
+                await model_step(
                     "MODEL",
                     "FAILED",
                     {
@@ -745,7 +760,7 @@ class _RuntimeGraphInferenceMixin:
             answer = render_quotes(response.content, quotes)
             if answer is None:
                 code = "PAPER_QUOTE_SELECTION_INVALID"
-                await self.step(
+                await model_step(
                     "MODEL",
                     "FAILED",
                     {
@@ -778,7 +793,7 @@ class _RuntimeGraphInferenceMixin:
                     )
                 if answer is None:
                     code = "ANALYSIS_TABLE_EVIDENCE_UNAVAILABLE"
-                    await self.step(
+                    await model_step(
                         "MODEL",
                         "FAILED",
                         {
@@ -810,7 +825,7 @@ class _RuntimeGraphInferenceMixin:
                 if response.finish_reason in {"content_filter", "refusal"}
                 else "AGENT_MODEL_EMPTY_RESPONSE"
             )
-            await self.step(
+            await model_step(
                 "MODEL",
                 "FAILED",
                 {"model_round": next_round, "error_code": empty_code, **memory_delivery},
@@ -823,7 +838,7 @@ class _RuntimeGraphInferenceMixin:
                 **evidence_update,
             }
         if response.finish_reason == "length":
-            await self.step(
+            await model_step(
                 "MODEL",
                 "FAILED",
                 {
@@ -851,7 +866,7 @@ class _RuntimeGraphInferenceMixin:
             AgentEventType.MESSAGE_COMPLETED,
             {"model_round": next_round, "status": "SUCCEEDED"},
         )
-        await self.step(
+        await model_step(
             "MODEL",
             "SUCCEEDED",
             {

@@ -14,6 +14,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.agent_runtime.run_governance import lock_origin_for_binding, mark_evaluation_run
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.policy.models import (
     EvaluationExecutionPolicyVersion,
@@ -79,6 +81,46 @@ class _CaseLink(NamedTuple):
     case_id: UUID
     experiment_run_id: UUID
     policy_version_id: UUID | None
+
+
+def evidence_scope(
+    binding: EvaluationRunBinding | None,
+    link: _CaseLink | None,
+    *,
+    workspace_id: UUID,
+    run_id: UUID,
+    actor_id: UUID,
+) -> str:
+    identity = {
+        "workspace": str(workspace_id),
+        "run": str(run_id),
+        "caller": str(actor_id),
+        "link": {
+            "case": str(link.case_id),
+            "experiment": str(link.experiment_run_id),
+            "policy": str(link.policy_version_id),
+        }
+        if link is not None
+        else None,
+    }
+    if binding is None:
+        if link is None or link.policy_version_id is not None:
+            raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
+        return canonical_json_hash(identity)
+    return canonical_json_hash(
+        {
+            **identity,
+            "binding": str(binding.id),
+            "experiment": str(binding.experiment_run_id),
+            "case": str(binding.case_result_id),
+            "policy": str(binding.policy_version_id),
+            "hash": binding.policy_hash,
+            "actor": str(binding.principal_id),
+            "environment": str(binding.environment_instance_id),
+            "fence": binding.lease_fence,
+            "origin": binding.origin,
+        }
+    )
 
 
 async def linked_experiment(
@@ -218,6 +260,7 @@ async def create_or_get_binding(
         raise AgentHubError(
             "EVALUATION_POLICY_VERSION_CORRUPT", "The policy version hash is invalid.", 409
         )
+    await lock_origin_for_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
     existing = await load_binding(
         session, workspace_id=workspace_id, agent_run_id=agent_run_id, lock=True
     )
@@ -265,6 +308,7 @@ async def create_or_get_binding(
         if case_result_id is not None and existing.case_result_id != case_result_id:
             existing.case_result_id = case_result_id
             await session.flush()
+        await mark_evaluation_run(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
         return existing
     binding = EvaluationRunBinding(
         workspace_id=workspace_id,
@@ -280,6 +324,7 @@ async def create_or_get_binding(
     )
     session.add(binding)
     await session.flush()
+    await mark_evaluation_run(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
     return binding
 
 
