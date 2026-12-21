@@ -131,7 +131,7 @@ def build_agent_run_service(
     settings: Settings,
     session_factory: async_sessionmaker[AsyncSession],
     *,
-    memory_writer: MemoryWriteQueue,
+    memory_writer: MemoryWriteQueue | None,
     reply_scope_provider: ReplyScopeProvider | None = None,
     cancelled_intent_provider: CancelledIntentProvider | None = None,
     quotas: WorkspaceQuotas | None = None,
