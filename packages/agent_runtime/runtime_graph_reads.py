@@ -109,7 +109,10 @@ class _RuntimeGraphReadsMixin:
             effective_wiki_publications=tuple(state.get("effective_wiki_publications", [])),
             evaluation_agent_run_id=(
                 self.run.id
-                if getattr(self.context, "execution_origin", "API") == "EVALUATION"
+                if (
+                    getattr(self.run, "is_evaluation", False)
+                    or getattr(self.context, "execution_origin", "API") == "EVALUATION"
+                )
                 else None
             ),
             **selection,

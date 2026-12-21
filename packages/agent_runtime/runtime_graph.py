@@ -1028,8 +1028,11 @@ class _AgentRunGraph(
                                 idempotency_key=claimed.idempotency_key,
                                 evaluation_agent_run_id=(
                                     self.run.id
-                                    if getattr(self.context, "execution_origin", "API")
-                                    == "EVALUATION"
+                                    if (
+                                        getattr(self.run, "is_evaluation", False)
+                                        or getattr(self.context, "execution_origin", "API")
+                                        == "EVALUATION"
+                                    )
                                     else None
                                 ),
                             )

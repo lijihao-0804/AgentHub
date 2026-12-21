@@ -1128,6 +1128,8 @@ class AgentRunService:
             ) from exc
         if origin not in {"API", "EVALUATION"}:
             raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Invalid run execution origin.", 409)
+        if origin == "API" and getattr(run, "is_evaluation", False):
+            raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
         if context.execution_origin == origin:
             return context
         return context.model_copy(update={"execution_origin": origin})
@@ -2132,6 +2134,13 @@ class AgentRunService:
                 research_profile=context.research_profile,
                 created_by=created_by,
                 resolved_spec_hash=published_hash,
+                is_evaluation=(
+                    getattr(context, "execution_origin", "API") == "EVALUATION"
+                    or (
+                        execution_overrides is not None
+                        and execution_overrides.require_evaluation_origin
+                    )
+                ),
                 effective_knowledge_snapshots=effective_snapshots,
                 effective_wiki_publications=effective_wiki_publications,
             )
@@ -2140,13 +2149,14 @@ class AgentRunService:
             try:
                 if (
                     execution_overrides is None
+                    and not run.is_evaluation
                     and await session.get(SupportPilotBudget, workspace_id) is not None
                 ):
                     await session.flush()
                     await require_governance(self.run_governance).bind_pilot(session, run, spec)
                 # Formal experiments and pre-existing runs never adopt a user's
                 # mutable preference. Opt-in belongs to a new ordinary run.
-                if execution_overrides is None:
+                if execution_overrides is None and not run.is_evaluation:
                     preference = await session.get(ApprovalPreference, (workspace_id, created_by))
                     if preference is not None and preference.level != "MANUAL":
                         await session.flush()
@@ -2630,6 +2640,7 @@ class AgentRunService:
                     session,
                     workspace_id=UUID(context.workspace_id),
                     run_id=run_id,
+                    actor_id=UUID(str(context.user_id)),
                     sequence_number=sequence_number,
                     kind=kind,
                     status=status,

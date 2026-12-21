@@ -41,6 +41,7 @@ class RunGovernancePort(Protocol):
         *,
         workspace_id: UUID,
         run_id: UUID,
+        actor_id: UUID,
         sequence_number: int,
         kind: str,
         status: str,

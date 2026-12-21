@@ -120,6 +120,7 @@ class ScriptedScenarioDriver:
                 list(knowledge_snapshots),
                 wiki_publications=list(wiki_publications),
                 case_budget=case_budget,
+                require_evaluation_origin=experiment_run_id is not None,
             ),
         )
         await self.threads.attach_run(context, turn_id=turn.id, run_id=run.id)
@@ -322,6 +323,7 @@ class ScriptedScenarioDriver:
                         execution_overrides=AgentRunExecutionOverrides.for_evaluation(
                             list(knowledge_snapshots),
                             wiki_publications=list(wiki_publications),
+                            require_evaluation_origin=experiment_run_id is not None,
                         ),
                     )
                     await self.threads.attach_run(context, turn_id=turn.id, run_id=prepared.id)

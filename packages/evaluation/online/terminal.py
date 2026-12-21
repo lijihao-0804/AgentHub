@@ -112,6 +112,7 @@ def _eligible_runs(workspace_id: UUID):
     return (
         AgentRun.workspace_id == workspace_id,
         AgentRun.thread_id.is_not(None),
+        AgentRun.is_evaluation.is_(False),
         AgentRun.completed_at.is_not(None),
         AgentRun.status.in_(("SUCCEEDED", "FAILED", "CANCELLED")),
         # Recheck exclusions on delivery, including replays and cancellation

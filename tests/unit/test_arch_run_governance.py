@@ -49,7 +49,9 @@ async def test_missing_binding_after_dispatch_only_allowed_for_linked_legacy(mon
         else SimpleNamespace(policy_version_id=None if mode == "legacy" else uuid4())
     )
     monkeypatch.setattr(run_adapter, "linked_experiment", AsyncMock(return_value=link))
-    ctx = SimpleNamespace(execution_origin="EVALUATION", workspace_id=str(uuid4()))
+    ctx = SimpleNamespace(
+        execution_origin="EVALUATION", workspace_id=str(uuid4()), user_id=str(uuid4())
+    )
     step = service._append_step(ctx, uuid4(), 3, kind="MODEL", status="SUCCEEDED")
     if mode == "legacy":
         await step

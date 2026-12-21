@@ -86,6 +86,23 @@ async def test_binding_create_idempotent_and_resolve(db_factory) -> None:
             policy_version_id=version.id,
         )
         assert b1.id == b2.id
+        assert b2.principal_id == user
+        for changes in (
+            {"principal_id": uuid4()},
+            {"lease_fence": 2},
+            {"case_result_id": uuid4()},
+        ):
+            with pytest.raises(AgentHubError) as conflict:
+                await create_or_get_binding(
+                    session,
+                    workspace_id=ws,
+                    experiment_run_id=b1.experiment_run_id,
+                    agent_run_id=run_id,
+                    policy_version_id=version.id,
+                    **changes,
+                )
+            assert conflict.value.code == "EVALUATION_BINDING_CONFLICT"
+        assert b2.lease_fence is None and b2.case_result_id is None
         await session.commit()
         ctx = await resolve_trusted_context(
             session, workspace_id=ws, agent_run_id=run_id,

@@ -76,7 +76,14 @@ DEFAULT_STREAM_GRACE_SECONDS = 60.0
 STREAM_FOLLOW_STOP_STATUSES = frozenset(
     {"SUCCEEDED", "FAILED", "CANCELLED", "NEEDS_ATTENTION", "WAITING_APPROVAL"}
 )
-_BINDING_FAILURES = frozenset({"EVALUATION_BINDING_MISSING", "EVALUATION_BINDING_CORRUPT"})
+_BINDING_FAILURES = frozenset(
+    {
+        "EVALUATION_BINDING_MISSING",
+        "EVALUATION_BINDING_CORRUPT",
+        "EVALUATION_BINDING_UNAVAILABLE",
+        "EVALUATION_POLICY_VERSION_NOT_PUBLISHED",
+    }
+)
 # Both direct reads and delegated workers must stop before another model turn.
 _TERMINAL_TOOL_ERRORS = frozenset(
     {
@@ -208,6 +215,7 @@ class AgentRunExecutionOverrides:
     effective_knowledge_snapshots: tuple[dict[str, str], ...]
     effective_wiki_publications: tuple[dict[str, str], ...] = ()
     case_budget: CaseRunBudget | None = None
+    require_evaluation_origin: bool = False
 
     @classmethod
     def for_evaluation(
@@ -216,11 +224,13 @@ class AgentRunExecutionOverrides:
         *,
         wiki_publications: list[dict[str, str]] | tuple[dict[str, str], ...] = (),
         case_budget: CaseRunBudget | None = None,
+        require_evaluation_origin: bool = False,
     ) -> AgentRunExecutionOverrides:
         return cls(
             effective_knowledge_snapshots=tuple(dict(item) for item in snapshots),
             effective_wiki_publications=tuple(dict(item) for item in wiki_publications),
             case_budget=case_budget,
+            require_evaluation_origin=require_evaluation_origin,
         )
 
 

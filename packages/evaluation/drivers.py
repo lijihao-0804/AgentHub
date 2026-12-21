@@ -332,6 +332,16 @@ class AgentRuntimeEvaluationDriver:
             expected_decision = item.expected.get("decision")
             if str(expected_decision).upper() not in {"APPROVED", "DENIED"}:
                 raise RuntimeError("EVALUATION_CASE_INVALID")
+        if (
+            getattr(run, "id", None) is not None
+            and getattr(run, "execution_policy_version_id", None) is None
+            and item.category in {"TOOL", "APPROVAL", "MULTI_STEP"}
+        ):
+            raise AgentHubError(
+                "EVALUATION_POLICY_BINDING_REQUIRED",
+                "Formal evaluation tool/approval cases require a bound ExecutionPolicy.",
+                422,
+            )
         await check_dispatch()
         prepared_run = await self.agent_run_service.prepare_run(
             context,
@@ -340,19 +350,10 @@ class AgentRuntimeEvaluationDriver:
             execution_overrides=AgentRunExecutionOverrides.for_evaluation(
                 list(variant.effective_knowledge_snapshots),
                 wiki_publications=list(variant.effective_wiki_publications or []),
+                require_evaluation_origin=getattr(run, "id", None) is not None,
             ),
         )
-        if getattr(run, "execution_policy_version_id", None) is None:
-            if (
-                item.category in {"TOOL", "APPROVAL", "MULTI_STEP"}
-                and getattr(run, "id", None) is not None
-            ):
-                raise AgentHubError(
-                    "EVALUATION_POLICY_BINDING_REQUIRED",
-                    "Formal evaluation tool/approval cases require a bound ExecutionPolicy.",
-                    422,
-                )
-        else:
+        if getattr(run, "execution_policy_version_id", None) is not None:
             from packages.evaluation.evidence.collector import record_environment_fact
             from packages.evaluation.policy.binding import create_or_get_binding
 

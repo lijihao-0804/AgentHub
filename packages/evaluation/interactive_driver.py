@@ -892,6 +892,7 @@ class InteractiveScenarioDriver:
                             list(variant.effective_knowledge_snapshots),
                             wiki_publications=list(variant.effective_wiki_publications),
                             case_budget=turn_budget(turn_index + 1),
+                            require_evaluation_origin=True,
                         ),
                     )
                     await self.scenarios.threads.attach_run(

@@ -53,22 +53,26 @@ async def _load_version(
     session: AsyncSession, workspace_id: UUID, policy_version_id: UUID
 ) -> EvaluationExecutionPolicyVersion | None:
     return await session.scalar(
-        select(EvaluationExecutionPolicyVersion).where(
+        select(EvaluationExecutionPolicyVersion)
+        .where(
             EvaluationExecutionPolicyVersion.workspace_id == workspace_id,
             EvaluationExecutionPolicyVersion.id == policy_version_id,
         )
+        .execution_options(populate_existing=True)
     )
 
 
 async def load_binding(
-    session: AsyncSession, *, workspace_id: UUID, agent_run_id: UUID
+    session: AsyncSession, *, workspace_id: UUID, agent_run_id: UUID, lock: bool = False
 ) -> EvaluationRunBinding | None:
-    return await session.scalar(
-        select(EvaluationRunBinding).where(
-            EvaluationRunBinding.workspace_id == workspace_id,
-            EvaluationRunBinding.agent_run_id == agent_run_id,
-        )
+    statement = select(EvaluationRunBinding).where(
+        EvaluationRunBinding.workspace_id == workspace_id,
+        EvaluationRunBinding.agent_run_id == agent_run_id,
     )
+    if lock:
+        statement = statement.with_for_update()
+    # An earlier lease generation may still be present in this identity map.
+    return await session.scalar(statement.execution_options(populate_existing=True))
 
 
 class _CaseLink(NamedTuple):
@@ -125,25 +129,36 @@ async def linked_experiment(
     return _CaseLink(case_id, experiment_run_id, policy_id)
 
 
+async def validate_binding_identity(
+    session: AsyncSession,
+    binding: EvaluationRunBinding,
+    link: _CaseLink | None,
+    *,
+    actor_id: UUID,
+) -> None:
+    """Use the same identity and version checks at dispatch and receipt time."""
+    if (binding.principal_id is not None and binding.principal_id != actor_id) or (
+        link is not None
+        and (
+            link.experiment_run_id != binding.experiment_run_id
+            or link.policy_version_id != binding.policy_version_id
+            or binding.case_result_id not in (None, link.case_id)
+        )
+    ):
+        raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Evaluation identity mismatch.", 409)
+    await _validated_version(session, binding)
+
+
 async def restore_run_origin(
     session: AsyncSession, *, workspace_id: UUID, agent_run_id: UUID, actor_id: UUID
 ) -> str:
     """Restore origin independently of the resumer. Never grant permissions here."""
-    from packages.agent_runtime.models import RunStep
+    from packages.agent_runtime.models import AgentRun, RunStep
 
     binding = await load_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
     link = await linked_experiment(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
     if binding is not None:
-        if (binding.principal_id is not None and binding.principal_id != actor_id) or (
-            link is not None
-            and (
-                link.experiment_run_id != binding.experiment_run_id
-                or link.policy_version_id != binding.policy_version_id
-                or binding.case_result_id not in (None, link.case_id)
-            )
-        ):
-            raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Evaluation identity mismatch.", 409)
-        await _validated_version(session, binding)
+        await validate_binding_identity(session, binding, link, actor_id=actor_id)
         return "EVALUATION"
     if link is not None and link.policy_version_id is None:
         # Historical synthetic runs retain tool semantics, never online side effects.
@@ -153,12 +168,19 @@ async def restore_run_origin(
     if (
         link is not None
         or await session.scalar(
-            select(RunStep.id)
+            select(AgentRun.id)
             .where(
-                RunStep.workspace_id == workspace_id,
-                RunStep.agent_run_id == agent_run_id,
-                RunStep.kind == "PREPARE",
-                RunStep.safe_metadata["evaluation"].as_boolean().is_(True),
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.id == agent_run_id,
+                AgentRun.is_evaluation.is_(True),
+            )
+            .union_all(
+                select(RunStep.id).where(
+                    RunStep.workspace_id == workspace_id,
+                    RunStep.agent_run_id == agent_run_id,
+                    RunStep.kind == "PREPARE",
+                    RunStep.safe_metadata["evaluation"].as_boolean().is_(True),
+                )
             )
             .limit(1)
         )
@@ -196,17 +218,33 @@ async def create_or_get_binding(
         raise AgentHubError(
             "EVALUATION_POLICY_VERSION_CORRUPT", "The policy version hash is invalid.", 409
         )
-    existing = await load_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
+    existing = await load_binding(
+        session, workspace_id=workspace_id, agent_run_id=agent_run_id, lock=True
+    )
     if existing is not None:
+        if existing.origin != "EVALUATION" or (
+            existing.policy_version_id == policy_version_id
+            and existing.policy_hash != version.policy_hash
+        ):
+            raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Invalid evaluation binding.", 409)
         if (
             existing.policy_version_id != policy_version_id
             or existing.experiment_run_id != experiment_run_id
             or (
-                case_result_id is not None
-                and existing.case_result_id not in (None, case_result_id)
+                case_result_id is not None and existing.case_result_id not in (None, case_result_id)
             )
             or existing.environment_instance_id != environment_instance_id
-            or existing.principal_id != principal_id
+            # Legacy callers can look up an existing binding without supplying a
+            # principal. Never let that lookup attach a case or change a fence.
+            or (
+                existing.principal_id != principal_id
+                and (
+                    principal_id is not None
+                    or case_result_id is not None
+                    or lease_fence is not None
+                    or environment_instance_id is not None
+                )
+            )
         ):
             raise AgentHubError(
                 "EVALUATION_BINDING_CONFLICT",
