@@ -40,6 +40,9 @@ from packages.evaluation.models import (
     InteractiveEpisode,
     InteractiveEpisodeTurn,
 )
+from packages.evaluation.reproducibility import experiment_spec_hash
+from packages.knowledge.models import KnowledgeSnapshot
+from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.tools.models import Customer, Ticket
 
@@ -176,6 +179,53 @@ def _require_hash(value: str, field_name: str) -> str:
     ):
         raise ValueError(f"{field_name} must be lowercase SHA-256")
     return value
+
+
+def _frozen_snapshot_ids(binding: Any) -> tuple[UUID, UUID]:
+    if not isinstance(binding, Mapping) or set(binding) != {
+        "knowledge_base_id",
+        "snapshot_id",
+        "snapshot_content_hash",
+        "binding_mode",
+    }:
+        raise ValueError("Invalid knowledge snapshot fields")
+    if binding["binding_mode"] not in ("PINNED", "LATEST"):
+        raise ValueError("Invalid knowledge binding mode")
+    _require_hash(binding["snapshot_content_hash"], "snapshot_content_hash")
+    kb = UUID(binding["knowledge_base_id"])
+    snapshot = UUID(binding["snapshot_id"])
+    if str(kb) != binding["knowledge_base_id"] or str(snapshot) != binding["snapshot_id"]:
+        raise ValueError("Noncanonical snapshot identity")
+    return kb, snapshot
+
+
+def _snapshot_projection_matches(actual: Any, frozen: Any) -> bool:
+    """Compare the compact runtime view or historical full view in binding order.
+
+    The compact view omits binding_mode. _case_variant authenticates it against
+    the parent run's definition without ever resolving LATEST again.
+    """
+    if not isinstance(actual, list) or not isinstance(frozen, list) or len(actual) != len(frozen):
+        return False
+    seen_bases: set[UUID] = set()
+    seen_snapshots: set[UUID] = set()
+    for row, binding in zip(actual, frozen, strict=True):
+        try:
+            kb, snapshot = _frozen_snapshot_ids(binding)
+        except (ValueError, TypeError, AttributeError):
+            return False
+        if kb in seen_bases or snapshot in seen_snapshots:
+            return False
+        seen_bases.add(kb)
+        seen_snapshots.add(snapshot)
+        compact = {
+            "knowledge_base_id": str(kb),
+            "snapshot_id": str(snapshot),
+            "snapshot_hash": binding["snapshot_content_hash"],
+        }
+        if row not in (binding, compact, {**compact, "binding_mode": binding["binding_mode"]}):
+            return False
+    return True
 
 
 def _json_safe(value: Any) -> Any:
@@ -1689,17 +1739,83 @@ class InteractiveLifecycle:
         workspace_id: UUID,
         case: EvaluationExperimentCaseResult,
     ) -> EvaluationExperimentVariant:
-        variant = await session.scalar(
-            select(EvaluationExperimentVariant).where(
-                EvaluationExperimentVariant.workspace_id == workspace_id,
-                EvaluationExperimentVariant.id == case.experiment_variant_id,
+        row = (
+            await session.execute(
+                select(
+                    EvaluationExperimentVariant,
+                    EvaluationExperiment.spec_json,
+                    EvaluationExperimentRun.experiment_spec_hash,
+                )
+                .join(
+                    EvaluationExperiment,
+                    EvaluationExperiment.id == EvaluationExperimentVariant.experiment_id,
+                )
+                .join(
+                    EvaluationExperimentRun,
+                    EvaluationExperimentRun.experiment_id == EvaluationExperiment.id,
+                )
+                .where(
+                    EvaluationExperimentVariant.workspace_id == workspace_id,
+                    EvaluationExperimentVariant.id == case.experiment_variant_id,
+                    EvaluationExperiment.workspace_id == workspace_id,
+                    EvaluationExperimentRun.workspace_id == workspace_id,
+                    EvaluationExperimentRun.id == case.experiment_run_id,
+                    EvaluationExperiment.spec_hash == EvaluationExperimentRun.experiment_spec_hash,
+                )
+                .execution_options(populate_existing=True)
             )
-        )
-        if variant is None:
+        ).one_or_none()
+        if row is None or case.workspace_id != workspace_id:
             raise _error(
                 "INTERACTIVE_CASE_VARIANT_MISSING",
                 "The evaluation case variant was not found.",
             )
+        variant, spec, spec_hash = row
+        # A runtime snapshot does not carry the binding mode. Bind the variant
+        # (including an empty list) to this run before comparing the two views.
+        entries = spec.get("variants") if isinstance(spec, Mapping) else None
+        if (
+            not isinstance(entries, list)
+            or not isinstance(variant.effective_knowledge_snapshots, list)
+            or experiment_spec_hash(spec) != spec_hash
+            or not any(
+                isinstance(entry, Mapping)
+                and entry.get("ordinal") == variant.ordinal
+                and entry.get("agent_version_id") == str(variant.agent_version_id)
+                and entry.get("resolved_spec_hash") == variant.resolved_spec_hash
+                and entry.get("variant_hash") == variant.variant_hash
+                and entry.get("knowledge_snapshots") == variant.effective_knowledge_snapshots
+                for entry in entries
+            )
+        ):
+            raise _error(
+                "INTERACTIVE_AGENT_RUN_BINDING_INVALID",
+                "The variant differs from the frozen experiment.",
+            )
+        for binding in variant.effective_knowledge_snapshots:
+            try:
+                kb_id, snapshot_id = _frozen_snapshot_ids(binding)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise _error(
+                    "INTERACTIVE_AGENT_RUN_BINDING_INVALID", "Invalid frozen knowledge identity."
+                ) from exc
+            snapshot = await session.scalar(
+                select(KnowledgeSnapshot)
+                .where(
+                    KnowledgeSnapshot.workspace_id == workspace_id,
+                    KnowledgeSnapshot.knowledge_base_id == kb_id,
+                    KnowledgeSnapshot.id == snapshot_id,
+                    KnowledgeSnapshot.content_hash == binding["snapshot_content_hash"],
+                )
+                .execution_options(populate_existing=True)
+            )
+            if snapshot is None:
+                raise _error(
+                    "INTERACTIVE_AGENT_RUN_BINDING_INVALID",
+                    "The frozen knowledge snapshot changed.",
+                )
+            # Recheck concrete membership, including during recovery after retirement.
+            await KnowledgeSnapshotService()._resolved(session, snapshot)
         return variant
 
     @staticmethod
@@ -1708,9 +1824,12 @@ class InteractiveLifecycle:
         variant: EvaluationExperimentVariant,
     ) -> bool:
         return (
-            agent_run.agent_version_id == variant.agent_version_id
+            agent_run.workspace_id == variant.workspace_id
+            and agent_run.agent_version_id == variant.agent_version_id
             and agent_run.resolved_spec_hash == variant.resolved_spec_hash
-            and agent_run.effective_knowledge_snapshots == variant.effective_knowledge_snapshots
+            and _snapshot_projection_matches(
+                agent_run.effective_knowledge_snapshots, variant.effective_knowledge_snapshots
+            )
             and agent_run.effective_wiki_publications == variant.effective_wiki_publications
         )
 
