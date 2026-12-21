@@ -8,10 +8,18 @@ from httpx import ASGITransport, AsyncClient
 from apps.api.app import create_app
 from packages.core.config.settings import Settings
 from tests.integration.test_m4c_agent_runtime import _seed
-from tests.integration.test_m5a_approval_runtime import db_factory, migrated_database
+from tests.integration.test_m5a_approval_runtime import (
+    TEST_DATABASE_URL,
+    db_factory,
+    migrated_database,
+)
 
 __all__ = ["db_factory", "migrated_database"]
-pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not TEST_DATABASE_URL, reason="isolated PostgreSQL required"),
+]
 
 
 async def coach_app(factory, monkeypatch):

@@ -45,11 +45,22 @@ class CoachBoundary:
         method = scope["method"]
         if (method, path) in self.allowed:
             return True
-        return (
-            method in {"PUT", "DELETE"}
-            and path.startswith(_CONVERSATIONS)
-            and _valid_id(path[len(_CONVERSATIONS) :])
-        )
+        if not path.startswith(_CONVERSATIONS):
+            return False
+        conversation_id, *tail = path[len(_CONVERSATIONS) :].split("/", 4)
+        if not _valid_id(conversation_id):
+            return False
+        match method, tail:
+            case (("PUT" | "DELETE"), []):
+                return True
+            case "POST", ["turns", "stream"]:
+                return True
+            case "GET", ["runs", run_id] | ["runs", run_id, "stream"]:
+                return _valid_id(run_id)
+            case "POST", ["runs", run_id, "cancel"]:
+                return _valid_id(run_id)
+            case _:
+                return False
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan" or (scope["type"] == "http" and self._allowed(scope)):

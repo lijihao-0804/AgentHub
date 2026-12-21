@@ -11,6 +11,7 @@ VERSION = "592b8858-c12c-4e0b-963d-504adc568227"
 BASE = f"/api/v1/workspaces/{WORKSPACE}"
 RUN = f"{BASE}/agent-versions/{VERSION}/runs"
 CONVERSATION = "/api/v1/coach/conversations/2a21ab2a-0292-464e-9fd1-d291b17e4439"
+COACH_RUN = f"{CONVERSATION}/runs/6148a080-694a-4870-af68-b641265dab76"
 HEALTH = "/api/v1/health"
 
 
@@ -46,6 +47,10 @@ async def invoke(boundary, method="GET", path=HEALTH, **extra):
         ("POST", RUN),
         ("PUT", CONVERSATION),
         ("DELETE", CONVERSATION),
+        ("POST", CONVERSATION + "/turns/stream"),
+        ("GET", COACH_RUN),
+        ("GET", COACH_RUN + "/stream"),
+        ("POST", COACH_RUN + "/cancel"),
     ],
 )
 async def test_passes_only_exact_routes(boundary, method, path):
@@ -72,7 +77,21 @@ async def test_passes_only_exact_routes(boundary, method, path):
         ("PUT", CONVERSATION + "/../admin"),
         ("PUT", CONVERSATION.replace("/coach/", "/coach//")),
         ("PUT", CONVERSATION.replace("/coach/", "/coach\\")),
-        ("POST", CONVERSATION + "/turns/stream"),
+        ("GET", CONVERSATION + "/turns/stream"),
+        ("POST", CONVERSATION + "/turns"),
+        ("POST", CONVERSATION + "/turns/stream/"),
+        ("POST", CONVERSATION[:-1] + "/turns/stream"),
+        ("GET", COACH_RUN.replace(CONVERSATION, CONVERSATION[:-1])),
+        ("GET", CONVERSATION + "/runs"),
+        ("GET", CONVERSATION + "/runs/00000000-0000-0000-0000-000000000000"),
+        ("GET", COACH_RUN[:-1] + "/stream"),
+        ("POST", COACH_RUN[:-1] + "/cancel"),
+        ("POST", COACH_RUN),
+        ("POST", COACH_RUN + "/stream"),
+        ("GET", COACH_RUN + "/cancel"),
+        ("GET", COACH_RUN + "/steps"),
+        ("GET", COACH_RUN + "/stream/"),
+        ("POST", COACH_RUN + "/cancel/extra"),
     ],
 )
 async def test_denial_is_opaque(boundary, method, path):
