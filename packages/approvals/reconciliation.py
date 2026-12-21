@@ -6,7 +6,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.adapters.langgraph import CheckpointProbe
@@ -67,6 +67,8 @@ class ApprovalReconciliationService:
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            if _live_lease(run, datetime.now(UTC)):
+                return run
             approvals = list(
                 await session.scalars(
                     select(Approval).where(
@@ -121,7 +123,46 @@ class ApprovalReconciliationService:
                 "Checkpoint reconciliation is not configured.",
                 503,
             )
-        cutoff = datetime.now(UTC) - timedelta(seconds=stale_after_seconds)
+        now = datetime.now(UTC)
+        cutoff = now - timedelta(seconds=stale_after_seconds)
+        # Reserve ordinary probes for at most one beat interval. An expired
+        # execution always bypasses this cursor, even after a failed probe.
+        probe_before = now - timedelta(seconds=min(30, max(0, stale_after_seconds)))
+        result = {"scanned": 0, "changed": 0, "errors": 0}
+        if batch_size <= 0:
+            return result
+        # Fence lost executions under the original row locks. No checkpoint
+        # read (or broker call) is needed to establish loss of ownership.
+        async with self.session_factory() as session:
+            expired = list(
+                await session.scalars(
+                    select(AgentRun)
+                    .where(
+                        AgentRun.status.in_(("RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED")),
+                        AgentRun.execution_owner.is_not(None),
+                        AgentRun.execution_lease_expires_at <= now,
+                    )
+                    .order_by(AgentRun.execution_lease_expires_at, AgentRun.id)
+                    .limit(batch_size)
+                    .with_for_update(skip_locked=True)
+                )
+            )
+            expired_ids = [run.id for run in expired]
+            result["scanned"] = len(expired)
+            for run, run_id in zip(expired, expired_ids, strict=True):
+                try:
+                    async with session.begin_nested():
+                        changed, _ = await _reconcile_locked(session, run, exists=False)
+                    result["changed"] += int(changed)
+                except Exception:
+                    result["errors"] += 1
+                    logger.exception(
+                        "expired_run_reconciliation_failed", extra={"run_id": str(run_id)}
+                    )
+            await session.commit()
+        remaining = batch_size - len(expired_ids)
+        if not remaining:
+            return result
         async with self.session_factory() as session:
             candidates = list(
                 await session.scalars(
@@ -129,20 +170,36 @@ class ApprovalReconciliationService:
                     .where(
                         AgentRun.status.in_(
                             {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED", "NEEDS_ATTENTION"}
-                        ) | (
+                        )
+                        | (
                             (AgentRun.status == "CANCELLED")
-                            & select(Approval.id).where(
+                            & select(Approval.id)
+                            .where(
                                 Approval.run_id == AgentRun.id,
                                 Approval.workspace_id == AgentRun.workspace_id,
                                 Approval.decision_status == "PENDING",
-                            ).exists()
+                            )
+                            .exists()
                         ),
                         AgentRun.started_at <= cutoff,
+                        AgentRun.id.not_in(expired_ids),
+                        or_(
+                            AgentRun.reconciled_at.is_(None), AgentRun.reconciled_at < probe_before
+                        ),
+                        or_(
+                            AgentRun.execution_lease_expires_at.is_(None),
+                            AgentRun.execution_lease_expires_at <= now,
+                        ),
+                        # Owned, dated executions belong only to the priority scan.
+                        or_(
+                            AgentRun.execution_owner.is_(None),
+                            AgentRun.execution_lease_expires_at.is_(None),
+                        ),
                     )
                     .order_by(
                         AgentRun.reconciled_at.asc().nullsfirst(), AgentRun.started_at, AgentRun.id
                     )
-                    .limit(batch_size)
+                    .limit(remaining)
                     .with_for_update(skip_locked=True)
                 )
             )
@@ -151,7 +208,7 @@ class ApprovalReconciliationService:
             for candidate in candidates:
                 candidate.reconciled_at = datetime.now(UTC)
             await session.commit()
-        result = {"scanned": len(candidates), "changed": 0, "errors": 0}
+        result["scanned"] += len(candidates)
         for candidate in candidates:
             try:
                 exists = await self.checkpoint_probe.has_checkpoint(
@@ -163,53 +220,17 @@ class ApprovalReconciliationService:
                         .where(
                             AgentRun.workspace_id == candidate.workspace_id,
                             AgentRun.id == candidate.id,
+                            AgentRun.reconciled_at == candidate.reconciled_at,
+                            AgentRun.status == candidate.status,
+                            AgentRun.execution_owner == candidate.execution_owner,
                         )
                         .with_for_update()
                     )
-                    if run is None:
+                    if run is None or _live_lease(run, datetime.now(UTC)):
                         continue
-                    before = (run.status, run.failure_code)
-                    approvals = list(
-                        await session.scalars(
-                            select(Approval).where(
-                                Approval.workspace_id == run.workspace_id,
-                                Approval.run_id == run.id,
-                            )
-                        )
-                    )
-                    before_status = run.status
-                    before_completed_at = run.completed_at
-                    now = datetime.now(UTC)
-                    run.reconciled_at = now
-                    pending, expired_count = _pending_after_expiration(run, approvals, now)
-                    _apply_reconciliation_transition(
-                        run,
-                        pending,
-                        exists,
-                        approvals=approvals,
-                        stale=_run_is_stale(run, now),
-                    )
-                    if run.status in {"NEEDS_ATTENTION", "CANCELLED"} and run.completed_at is None:
-                        run.completed_at = now
-                    if before != (run.status, run.failure_code):
-                        await _record_run_boundary(
-                            session, run, pending, request_id=f"approval-reconciliation:{run.id}"
-                        )
-                    changed = (
-                        before != (run.status, run.failure_code)
-                        or before_completed_at != run.completed_at
-                        or (run.status == "CANCELLED" and bool(pending))
-                        or expired_count
-                    )
-                    if changed:
-                        await _append_reconciliation_step(
-                            session,
-                            run,
-                            old_status=before_status,
-                            reason=_reconciliation_reason(run, expired_count),
-                        )
-                        result["changed"] += 1
+                    changed, approvals = await _reconcile_locked(session, run, exists)
                     await session.commit()
+                    result["changed"] += int(changed)
                 if (
                     self.resume_dispatch is not None
                     and run.status == "WAITING_APPROVAL"
@@ -232,6 +253,57 @@ class ApprovalReconciliationService:
                     "approval_reconciliation_failed", extra={"run_id": str(candidate.id)}
                 )
         return result
+
+
+def _live_lease(run: AgentRun, now: datetime) -> bool:
+    expiry = getattr(run, "execution_lease_expires_at", None)
+    return bool(expiry and (expiry if expiry.tzinfo else expiry.replace(tzinfo=UTC)) > now)
+
+
+async def _reconcile_locked(
+    session: AsyncSession, run: AgentRun, exists: bool
+) -> tuple[bool, list[Approval]]:
+    before = (run.status, run.failure_code)
+    approvals = list(
+        await session.scalars(
+            select(Approval).where(
+                Approval.workspace_id == run.workspace_id,
+                Approval.run_id == run.id,
+            )
+        )
+    )
+    before_status = run.status
+    before_completed_at = run.completed_at
+    now = datetime.now(UTC)
+    run.reconciled_at = now
+    pending, expired_count = _pending_after_expiration(run, approvals, now)
+    _apply_reconciliation_transition(
+        run,
+        pending,
+        exists,
+        approvals=approvals,
+        stale=_run_is_stale(run, now),
+    )
+    if run.status in {"NEEDS_ATTENTION", "CANCELLED"} and run.completed_at is None:
+        run.completed_at = now
+    if before != (run.status, run.failure_code):
+        await _record_run_boundary(
+            session, run, pending, request_id=f"approval-reconciliation:{run.id}"
+        )
+    changed = (
+        before != (run.status, run.failure_code)
+        or before_completed_at != run.completed_at
+        or (run.status == "CANCELLED" and bool(pending))
+        or expired_count
+    )
+    if changed:
+        await _append_reconciliation_step(
+            session,
+            run,
+            old_status=before_status,
+            reason=_reconciliation_reason(run, expired_count),
+        )
+    return bool(changed), approvals
 
 
 def _pending_after_expiration(
@@ -263,19 +335,14 @@ def _apply_reconciliation_transition(
     all_approvals = approvals or pending
     before_status = run.status
     now = datetime.now(UTC)
-    expiry = getattr(run, "execution_lease_expires_at", None)
-    live_owner = bool(
-        getattr(run, "execution_owner", None)
-        and expiry
-        and (expiry if expiry.tzinfo else expiry.replace(tzinfo=UTC)) > now
-    )
-    if live_owner:
+    if _live_lease(run, now):
         return
-    expired_owner = bool(getattr(run, "execution_owner", None) and not live_owner)
+    expired_owner = bool(getattr(run, "execution_owner", None))
     if expired_owner:
         run.status = "NEEDS_ATTENTION"
         run.event_log_complete = False
         run.failure_code = "RUN_EXECUTION_LEASE_EXPIRED"
+        run.resume_pending = False
         run.execution_owner = None
         run.execution_lease_expires_at = None
     if (stale or expired_owner) and any(a.execution_status == "CLAIMED" for a in all_approvals):
