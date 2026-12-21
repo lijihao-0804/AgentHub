@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
+import CalibrationDiagnostics from "@/components/evaluation/calibration-diagnostics";
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import Select from "@/components/ui/select";
@@ -407,6 +408,9 @@ export default function EvaluationPlatformPage() {
                     <div className="clean-row-main">
                       <span className="clean-row-title">{copy.calibrationRecord} {index + 1}</span>
                       <TechnicalDetails value={{ calibration_run_id: row.id }} />
+                      {canManage && row.report_hash && (
+                        <CalibrationDiagnostics key={`${workspaceId}:${sessionId}:${row.report_hash}`} runId={row.id} />
+                      )}
                     </div>
                     <StatusBadge status={row.status} />
                   </li>

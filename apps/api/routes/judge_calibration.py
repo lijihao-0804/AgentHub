@@ -84,6 +84,25 @@ async def due(workspace_id: UUID, actor: Actor, session: Session) -> list[UUID]:
     return await due_calibrations(session, workspace_id)
 
 
+@router.get("/calibration-runs/{run_id}/diagnostics")
+async def diagnostics(workspace_id: UUID, run_id: UUID, actor: Actor, session: Session) -> dict:
+    """The platform summary needs aggregate evidence only, never sample or actor data."""
+    run = await ReviewService(session, workspace_id).get(run_id)
+
+    def project(metrics):
+        return {
+            key: metrics[key]
+            for key in ("error_pass_diagnostics", "family_error_pass_diagnostics")
+            if isinstance(metrics, dict) and key in metrics
+        }
+
+    latest = run.drift_checks[-1] if run.drift_checks else None
+    return {
+        "metrics": project(run.metrics),
+        "drift": {"metrics": project(latest.get("metrics"))} if latest else None,
+    }
+
+
 @router.get("/calibration-runs/{run_id}")
 async def detail(
     workspace_id: UUID, run_id: UUID, actor: Actor, session: Session

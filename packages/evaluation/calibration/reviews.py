@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ from packages.evaluation.calibration.metrics import (
 )
 from packages.evaluation.calibration.models import JudgeCalibrationRun as Run
 from packages.evaluation.calibration.models import RubricVersion
+from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.scoring.models import EvaluationProfile
 
 Label = Literal["PASS", "REJECT"]
@@ -41,6 +42,20 @@ class Sample(Input):
     answer: str = Field(min_length=1, max_length=8192)
     reference: str | None = Field(default=None, min_length=1, max_length=8192)
     prediction: Label
+    family_id: Key | None = None
+
+    @field_validator("family_id", mode="before")
+    @classmethod
+    def normalize_family(cls, value: Any) -> Any:
+        return normalized_identity(value) if isinstance(value, str) else value
+
+    @model_serializer(mode="wrap")
+    def serialize_sample(self, handler) -> dict:
+        item = handler(self)
+        if self.family_id is None:
+            # Historical hashes include reference=null but no family field.
+            item.pop("family_id", None)
+        return item
 
 
 class CalibrationSet(Input):
@@ -57,6 +72,13 @@ class CalibrationSet(Input):
 class Labels(Input):
     labels: dict[Key, Label] = Field(max_length=500)
 
+    @field_validator("labels", mode="before")
+    @classmethod
+    def distinct_keys(cls, value: Any) -> Any:
+        if isinstance(value, dict) and len({str(k).strip() for k in value}) != len(value):
+            raise ValueError("Duplicate label key after trimming.")
+        return value
+
 
 def invalid(message: str) -> AgentHubError:
     return AgentHubError("EVALUATION_CALIBRATION_INVALID", message, 422)
@@ -64,6 +86,20 @@ def invalid(message: str) -> AgentHubError:
 
 def conflict(message: str) -> AgentHubError:
     return AgentHubError("EVALUATION_CALIBRATION_CONFLICT", message, 409)
+
+
+def _validate_families(samples: list[Sample]) -> None:
+    if all(s.family_id is None for s in samples):
+        return
+    families: dict[str, str] = {}
+    prompts: dict[str, str] = {}
+    for sample in samples:
+        if sample.family_id is None:
+            raise invalid("Provide family_id for every sample or none.")
+        if families.setdefault(sample.family_id, sample.split) != sample.split:
+            raise invalid("A family cannot span DEV and HOLDOUT.")
+        if prompts.setdefault(normalized_identity(sample.prompt), sample.split) != sample.split:
+            raise invalid("A normalized prompt cannot span DEV and HOLDOUT.")
 
 
 def measure(gold: dict, predictions: dict) -> dict:
@@ -108,6 +144,35 @@ def holdout(data: dict) -> dict:
     return {s["key"]: data["gold"][s["key"]] for s in data["samples"] if s["split"] == "HOLDOUT"}
 
 
+def _holdout_metrics(gold: dict, predictions: dict, families: dict | None) -> dict:
+    if any(
+        gold[k] not in ("PASS", "REJECT") or predictions.get(k) not in ("PASS", "REJECT")
+        for k in gold
+    ):
+        raise invalid("Complete binary holdout labels and predictions are required.")
+    metrics = measure(gold, predictions)
+    if families is None:
+        return metrics
+
+    # One trial per family with a human rejection. Any false accept wins within it.
+    outcomes: dict[str, str] = {}
+    for key, label in gold.items():
+        family = families.get(key)
+        if not family:
+            raise invalid("Incomplete holdout family mapping.")
+        if label == "REJECT":
+            outcomes.setdefault(family, "REJECT")
+            if predictions[key] == "PASS":
+                outcomes[family] = "PASS"
+    truth = ["REJECT"] * len(outcomes)
+    predicted = list(outcomes.values())
+    metrics["family_error_pass_diagnostics"] = {
+        **error_pass_diagnostics(truth, predicted, limit=DEFAULT_THRESHOLDS["max_error_pass_rate"]),
+        "error_pass_rate": error_pass_rate(truth, predicted),
+    }
+    return metrics
+
+
 def summary(run: Run) -> dict[str, Any]:
     return {
         "id": run.id,
@@ -117,7 +182,11 @@ def summary(run: Run) -> dict[str, Any]:
         "metrics": run.metrics,
         "next_check_at": run.next_check_at,
         "review_count": len(run.review_set["reviews"]),
-        "drift": run.drift_checks[-1] if run.drift_checks else None,
+        "drift": (
+            {k: v for k, v in run.drift_checks[-1].items() if k != "actor"}
+            if run.drift_checks
+            else None
+        ),
     }
 
 
@@ -144,6 +213,7 @@ class ReviewService:
                 "EVALUATION_CALIBRATION_TARGET_NOT_FOUND", "Rubric or profile not found.", 404
             )
         samples = sorted(payload.samples, key=lambda s: s.key)
+        _validate_families(samples)
         if len({s.key for s in samples}) != len(samples) or len(
             {(s.prompt, s.answer) for s in samples}
         ) != len(samples):
@@ -153,6 +223,7 @@ class ReviewService:
         if rubric.reference_required and any(not s.reference for s in samples):
             raise invalid("This rubric requires references.")
         items = [s.model_dump() for s in samples]
+        dataset_hash = canonical_json_hash(items)
         data = {
             "creator": str(actor),
             "samples": items,
@@ -165,6 +236,9 @@ class ReviewService:
                 "reference_required": rubric.reference_required,
             },
         }
+        # Blind detail and prediction consumers project directly from samples.
+        if "family_id" in items[0]:
+            data["families"] = {item["key"]: item.pop("family_id") for item in items}
         config = payload.model_dump(
             mode="json", exclude={"samples", "rubric_version_id"}, exclude_none=True
         )
@@ -181,7 +255,7 @@ class ReviewService:
             judge_config=config,
             status="LABELING",
             method_version=METHOD,
-            dataset_hash=canonical_json_hash(items),
+            dataset_hash=dataset_hash,
             review_set=data,
             drift_checks=[],
         )
@@ -236,17 +310,18 @@ class ReviewService:
             raise invalid("Resolve exactly the disputed samples.")
         first, second = reviews.values()
         gold = {**first, **payload.labels}
-        run.review_set = {
+        resolved = {
             **data,
             "adjudicator": str(actor),
             "resolutions": payload.labels,
             "gold": gold,
         }
-        run.human_labels_version = canonical_json_hash(gold)
         predictions = {s["key"]: s["prediction"] for s in data["samples"]}
-        metrics = measure(holdout(run.review_set), predictions)
+        metrics = _holdout_metrics(holdout(resolved), predictions, data.get("families"))
         metrics["reviewer_agreement"] = agreement(list(first.values()), [second[k] for k in first])
         verdict = evaluate_admission(metrics)
+        run.review_set = resolved
+        run.human_labels_version = canonical_json_hash(gold)
         run.metrics = {**metrics, "admission": verdict}
         run.status = verdict["status"]
         run.report_hash = report_hash(run)
@@ -305,7 +380,7 @@ class ReviewService:
         gold = holdout(run.review_set)
         if set(payload.labels) != set(gold):
             raise invalid("Provide new judge predictions for exactly the holdout.")
-        metrics = measure(gold, payload.labels)
+        metrics = _holdout_metrics(gold, payload.labels, run.review_set.get("families"))
         verdict = evaluate_admission(metrics)
         now = datetime.now(UTC)
         check = {

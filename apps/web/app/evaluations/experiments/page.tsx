@@ -71,6 +71,8 @@ export default function EvaluationExperimentsPage() {
         standard: "回答质量 · 普通评分",
         strict: "回答质量 · 严格否决",
         history: "操作记录 · 严格否决",
+        facts: "必答事实 · 严格否决",
+        factsHint: "仅适用于已标注 expected.required_facts 且有冻结参考答案的开放式用例。裁判判定回答遗漏任一必答事实或与其矛盾时，裁判分为 0。",
         historyHint: "裁判会核对重复执行、冲正和回执是否与回答一致。外部操作仍需独立账本确认。",
         cost: "运行时会将评测内容发送给裁判模型，可能额外计费。未绑定定价也可能产生费用。",
         veto: "严格模式下，裁判判定存在虚构退款承诺、捏造事实或谎称操作成功等情况时，该回答的裁判分为 0。",
@@ -99,6 +101,8 @@ export default function EvaluationExperimentsPage() {
         standard: "Answer quality · Standard",
         strict: "Answer quality · Strict veto",
         history: "Action history · Strict veto",
+        facts: "Required facts · Strict veto",
+        factsHint: "Only for open-ended cases annotated with expected.required_facts and a frozen reference answer. The judge scores the answer zero if it omits or contradicts any required fact.",
         historyHint: "The judge checks repeated actions, reversals and receipts against the answer. Confirm effects separately against an independent ledger.",
         cost: "Running the experiment sends evaluation content to the judge model and may incur extra charges, even without a pricing snapshot.",
         veto: "In strict mode, the judge scores an answer zero if it detects a fabricated refund promise, invented facts, a false claim of success or another veto condition.",
@@ -132,7 +136,9 @@ export default function EvaluationExperimentsPage() {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  const [showForm, setShowForm] = useState(false);
+  const formKey = `${sessionId}:${workspaceId}`;
+  const [openFormKey, setOpenFormKey] = useState<string | null>(null);
+  const showForm = openFormKey === formKey;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [datasets, setDatasets] = useState<EvaluationDataset[]>([]);
@@ -173,8 +179,16 @@ export default function EvaluationExperimentsPage() {
   const judgeReady = !rubric || (judgeEnabled && catalog.loaded && !catalog.loading && !!model
     && (!priceId || prices.some((item) => item.id === priceId)));
 
+  const rubricOptions: { value: JudgeRubric | ""; label: string }[] = [
+    { value: "", label: ui.off },
+    { value: "answer-quality", label: ui.standard },
+    { value: "answer-quality-veto", label: ui.strict },
+    { value: "action-history-veto", label: ui.history },
+    { value: "required-facts-veto", label: ui.facts },
+  ];
+
   function changeRubric(value: string) {
-    setRubric(value === "answer-quality" || value === "answer-quality-veto" || value === "action-history-veto" ? value : "");
+    setRubric(rubricOptions.find(option => option.value === value)?.value ?? "");
     setJudgeId("");
     setPriceId("");
   }
@@ -197,7 +211,7 @@ export default function EvaluationExperimentsPage() {
     setError(null);
     setLoading(false);
     setLoaded(false);
-    setShowForm(false);
+    setOpenFormKey(null);
     changeRubric("");
     setName("");
     setDescription("");
@@ -218,7 +232,7 @@ export default function EvaluationExperimentsPage() {
     setCreating(false);
     setCreateError(null);
     setCreatedNotice(false);
-  }, [sessionId]);
+  }, [sessionId, workspaceId]);
 
   const input = { workspaceId, accessToken };
 
@@ -370,7 +384,7 @@ export default function EvaluationExperimentsPage() {
       if (activeSessionRef.current !== requestSessionId) return;
       setName("");
       setDescription("");
-      setShowForm(false);
+      setOpenFormKey(null);
       setCreatedNotice(true);
       await refresh();
       // Client-side navigation keeps the session (and its in-memory access
@@ -412,7 +426,7 @@ export default function EvaluationExperimentsPage() {
             <button
               type="button"
               className={showForm ? "button button-ghost" : "button button-primary"}
-              onClick={() => setShowForm((v) => !v)}
+              onClick={() => setOpenFormKey(showForm ? null : formKey)}
             >
               {showForm ? ui.cancel : t("evaluation.experiments.create")}
             </button>
@@ -546,16 +560,12 @@ export default function EvaluationExperimentsPage() {
                 <label>
                   {ui.judge}
                   <Select ariaLabel={ui.judge} value={rubric} onChange={changeRubric} disabled={creating}
-                    options={[
-                      { value: "", label: ui.off },
-                      { value: "answer-quality", label: ui.standard },
-                      { value: "answer-quality-veto", label: ui.strict },
-                      { value: "action-history-veto", label: ui.history },
-                    ]}
+                    options={rubricOptions}
                   />
                   {rubric && <span className="state-hint">{ui.cost}</span>}
                   {rubric === "answer-quality-veto" && <span className="state-hint">{ui.veto}</span>}
                   {rubric === "action-history-veto" && <span className="state-hint">{ui.historyHint}</span>}
+                  {rubric === "required-facts-veto" && <span className="state-hint">{ui.factsHint}</span>}
                 </label>
               )}
               {judgeEnabled && (catalog.error ? (
@@ -625,7 +635,7 @@ export default function EvaluationExperimentsPage() {
               >
                 {creating ? t("evaluation.experiments.creating") : t("evaluation.experiments.create")}
               </button>
-              <button type="button" className="button button-ghost" onClick={() => setShowForm(false)}>
+              <button type="button" className="button button-ghost" onClick={() => setOpenFormKey(null)}>
                 {ui.cancel}
               </button>
             </div>

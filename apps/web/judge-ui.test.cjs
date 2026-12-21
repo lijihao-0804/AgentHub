@@ -12,7 +12,7 @@ const base = { workspace_id, enabled: true, model: "alpha", provider_credential_
 const price = { workspace_id, id: priceId, provider: "vendor", model: "alpha", name: "Dev" };
 const compiled = new Map();
 
-async function form(locale = "en-US") {
+async function form(locale = "en-US", report) {
   const session = { connected: true, workspaceId: workspace_id, sessionId: 1,
     permissions: ["evaluation_manage", "workspace_read"] };
   const requests = [], posts = [], hooks = [];
@@ -44,6 +44,7 @@ async function form(locale = "en-US") {
         return { id: "created" };
       }
       requests.push(url);
+      if (url.endsWith("/calibration-runs/run%2F1/diagnostics")) return report;
       if (url.endsWith("/model-profiles")) return [
         { ...base, id: modelId }, { ...base, id: otherId, model: "beta" },
         { ...base, id: "disabled", enabled: false }, { ...base, id: "bad", provider_credential_id: "off" },
@@ -77,10 +78,10 @@ async function form(locale = "en-US") {
   }
   for (const file of ["lib/api/tenancy", "lib/api/models", "lib/api/evaluation", "hooks/use-workspace-data"])
     mocks["@/" + file] = load(file + ".ts");
-  const Page = load("app/evaluations/experiments/page.tsx").default;
+  const Page = load(report ? "components/evaluation/calibration-diagnostics.tsx" : "app/evaluations/experiments/page.tsx").default;
   async function render() {
     for (let pass = 0; pass < 2; pass++) {
-      i = 0; effects = []; tree = Page();
+      i = 0; effects = []; tree = Page({ runId: "run/1" });
       for (const effect of effects) effect();
       await new Promise(resolve => setImmediate(resolve));
     }
@@ -97,14 +98,19 @@ async function form(locale = "en-US") {
   const choose = async (label, id) => { select(label).onChange(id); await render(); };
   const submit = async () => find(n => n.type === "form").onSubmit({ preventDefault() {} });
   const toggle = async () => { find(n => n.type === "button").onClick(); await render(); };
+  const text = () => require("react-dom/server").renderToStaticMarkup(tree).replace(/<[^>]+>/g, "");
   await render();
+  if (report) return { requests, text, async expand() {
+    find(n => n.type === "details").onToggle({ currentTarget: { open: true } });
+    await render();
+  } };
   await toggle();
   find(n => n.type === "input" && n.props.required).onChange({ target: { value: "Offline" } });
   find(n => n.props.options?.some(o => o.value === "dataset")).onChange("dataset");
   await render();
   find(n => n.props.options?.some(o => o.value === "published")).onChange("published");
   await render();
-  return { session, requests, posts, select, choose, submit, toggle, render };
+  return { session, requests, posts, select, choose, submit, toggle, render, find };
 }
 
 const rubric = "Single model judge", model = "Judge model profile", pricing = "Judge pricing snapshot (optional)";
@@ -143,6 +149,58 @@ test("action history binds a distinct rubric and matching price", async () => {
   await f.submit();
   assert.deepEqual(judgeFields(f.posts[0]), { judge_rubric: "action-history-veto",
     judge_model_profile_id: modelId, judge_pricing_ids: [priceId] });
+});
+
+test("required facts explains eligibility and veto, then submits only a matching price", async () => {
+  const f = await form();
+  assert.ok(f.select(rubric).options.some(o => o.value === "required-facts-veto"));
+  await f.choose(rubric, "required-facts-veto");
+  assert.ok(f.find(n => n.type === "span" && /open-ended.*expected\.required_facts.*frozen reference.*omits or contradicts/.test(n.props.children)));
+  await f.choose(model, modelId);
+  await f.choose(pricing, "wrong-model");
+  await f.submit();
+  assert.equal(f.posts.length, 0);
+  await f.choose(pricing, priceId);
+  await f.submit();
+  assert.deepEqual(judgeFields(f.posts[0]), { judge_rubric: "required-facts-veto",
+    judge_model_profile_id: modelId, judge_pricing_ids: [priceId] });
+});
+
+test("workspace change without session change resets rubric, model and price", async () => {
+  const f = await form("zh-CN");
+  await f.choose("单模型裁判", "required-facts-veto");
+  assert.ok(f.find(n => n.type === "span" && /expected\.required_facts.*冻结参考答案.*开放式.*遗漏.*矛盾/.test(n.props.children)));
+  await f.choose("裁判模型配置", modelId);
+  await f.choose("裁判定价快照（可选）", priceId);
+  f.session.workspaceId = randomUUID();
+  await f.render();
+  assert.equal(f.select("单模型裁判"), undefined);
+  assert.equal(f.requests.some(url => url.includes(f.session.workspaceId) && /model-profiles|provider-credentials|pricing-snapshots/.test(url)), false);
+  await f.toggle();
+  assert.equal(f.select("单模型裁判").value, "");
+  await f.choose("单模型裁判", "required-facts-veto");
+  assert.equal(f.select("裁判模型配置").value, "");
+  assert.equal(f.select("裁判定价快照（可选）"), undefined);
+});
+
+test("calibration details load on demand and separate baseline from drift", async () => {
+  const stats = { reject_count: 0, error_pass_count: 0, upper_95: null, evidence: "INSUFFICIENT_SAMPLE" };
+  const f = await form("en-US", { samples: ["private"], metrics: { error_pass_diagnostics: stats,
+      family_error_pass_diagnostics: { ...stats, reject_count: 1, error_pass_count: 1, upper_95: 1 } },
+    drift: { metrics: { error_pass_diagnostics: { ...stats, reject_count: 20, error_pass_count: 1, upper_95: 0.216106 } } } });
+  assert.deepEqual(f.requests, []);
+  await f.expand();
+  assert.deepEqual(f.requests, [`/api/v1/workspaces/${workspace_id}/evaluation/calibration-runs/run%2F1/diagnostics`]);
+  assert.match(f.text(), /Baseline.*Human rejections 0.*False passes 0.*—.*INSUFFICIENT_SAMPLE.*Latest drift check.*Human rejections 20.*False passes 1.*21\.6106%/);
+  assert.match(f.text(), /By family.*Families with rejections 1.*Families with false passes 1.*100%/);
+  assert.doesNotMatch(f.text(), /private/);
+});
+
+test("legacy report without diagnostics shows no invented counts", async () => {
+  const f = await form("zh-CN", { metrics: {}, drift: null });
+  await f.expand();
+  assert.match(f.text(), /未提供误放诊断/);
+  assert.doesNotMatch(f.text(), /人工拒绝数/);
 });
 
 test("model change clears price, standard judge can omit it", async () => {

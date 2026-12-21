@@ -84,6 +84,7 @@ async def test_blind_report_bounds(db_factory, monkeypatch, n, errors, upper, st
                     {
                         "key": k,
                         "prompt": k,
+                        **({"family_id": "screen" if k == "dev" else "confirm"} if n == 20 else {}),
                         "answer": "fixture",
                         "split": "DEV" if k == "dev" else "HOLDOUT",
                         "prediction": "PASS" if k == "dev" or int(k) < errors else v,
@@ -95,6 +96,10 @@ async def test_blind_report_bounds(db_factory, monkeypatch, n, errors, upper, st
         url = root + "runs/" + run["id"]
         for _ in range(2):
             ctx.user_id = str(uuid4())
+            packet = (await client.get(url)).raise_for_status().json()
+            assert all(
+                not {"family_id", "split", "prediction"} & s.keys() for s in packet["samples"]
+            )
             await post(url + "/reviews", {"labels": {**gold, "dev": "REJECT"}})
         ctx.user_id = str(uuid4())
         measure = reviews.measure
@@ -123,6 +128,18 @@ async def test_blind_report_bounds(db_factory, monkeypatch, n, errors, upper, st
             detail = (await client.get(url)).raise_for_status().json()
             assert detail["drift"]["metrics"]["error_pass_diagnostics"]["error_pass_count"] == 0
             assert detail["report_hash"] == result["report_hash"]
+        aggregate = (await client.get(url + "/diagnostics")).raise_for_status().json()
+        assert set(aggregate) == {"metrics", "drift"}
+        if n == 20:
+            family = aggregate["metrics"]["family_error_pass_diagnostics"]
+            assert (family["reject_count"], family["error_pass_count"]) == (1, 1)
+            assert (
+                aggregate["drift"]["metrics"]["family_error_pass_diagnostics"]["error_pass_count"]
+                == 0
+            )
+            assert set(aggregate["drift"]) == {"metrics"}
+        elif legacy:
+            assert aggregate["metrics"] == {}
         async with db_factory() as session:
             row = await session.get(JudgeCalibrationRun, UUID(run["id"]))
             assert row.metrics == result["metrics"]

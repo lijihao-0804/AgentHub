@@ -272,7 +272,7 @@ export function getExperiment(input: AuthInput, experimentId: string): Promise<E
   return get(input, `/experiments/${encodeURIComponent(experimentId)}`);
 }
 
-export type JudgeRubric = "answer-quality" | "answer-quality-veto" | "action-history-veto";
+export type JudgeRubric = "answer-quality" | "answer-quality-veto" | "action-history-veto" | "required-facts-veto";
 
 export type ExperimentJudge =
   | { judge_rubric?: never; judge_model_profile_id?: never; judge_pricing_ids?: never }
@@ -994,6 +994,31 @@ export type ScoringRunSummary = {
 
 export function listCalibrationRuns(input: AuthInput): Promise<CalibrationRunSummary[]> {
   return get(input, "/calibration-runs");
+}
+
+type FalsePassDiagnostics = {
+  reject_count: number;
+  error_pass_count: number;
+  upper_95: number | null;
+  evidence: string;
+};
+
+type CalibrationMetrics = {
+  error_pass_diagnostics?: FalsePassDiagnostics | null;
+  family_error_pass_diagnostics?: FalsePassDiagnostics | null;
+};
+
+export async function getCalibrationDiagnostics(input: AuthInput, runId: string) {
+  const report = await get<{
+    metrics?: CalibrationMetrics | null;
+    drift?: { metrics?: CalibrationMetrics | null } | null;
+  }>(input, `/calibration-runs/${encodeURIComponent(runId)}/diagnostics`);
+  return {
+    baseline: report.metrics?.error_pass_diagnostics,
+    drift: report.drift?.metrics?.error_pass_diagnostics,
+    baselineFamilies: report.metrics?.family_error_pass_diagnostics,
+    driftFamilies: report.drift?.metrics?.family_error_pass_diagnostics,
+  };
 }
 
 export function listOnlinePolicies(input: AuthInput): Promise<OnlinePolicySummary[]> {
