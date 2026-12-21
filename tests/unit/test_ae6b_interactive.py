@@ -108,7 +108,11 @@ async def test_prepare_failure_cleans_reset_environment(ae6b_db_factory) -> None
     owned = (await create_owned_lifecycle_cases(ae6b_db_factory, repetitions=1))[0]
     driver = InteractiveScenarioDriver(
         FailingScenarios(),
-        context_factory=lambda run: _resolved(owned.context),
+        context_factory=lambda run: _resolved(
+            owned.context.model_copy(update={"execution_origin": "EVALUATION"})
+            if run.execution_policy_version_id is not None
+            else owned.context
+        ),
         environment_factory=lambda ctx, item: SupportFixtureEnvironment(
             ae6b_db_factory, workspace_id=ctx.workspace_id
         ),
