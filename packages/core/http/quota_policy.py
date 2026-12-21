@@ -40,6 +40,7 @@ class WorkspaceQuotaPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     organization_id: UUID
     workspace_id: UUID
+    guarded: bool = Field(default=False, strict=True)
     run_inflight: Count
     run_rpm: Count
     model_inflight: Count

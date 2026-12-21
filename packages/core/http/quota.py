@@ -14,6 +14,12 @@ from redis.asyncio import Redis
 
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.core.redis_guard import REDIS_PRIMARY_GUARD
+
+_PREPAY = """
+if redis.call('SET', KEYS[1], '1', 'EX', 61, 'NX') then return 1 end
+return 0
+"""
 
 # Keep the entire boundary second. At most 61 buckets, independent of traffic.
 # Hash tags co-locate the three keys on Redis Cluster. Never reset a live
@@ -147,12 +153,15 @@ class WorkspaceLease:
 class RedisWorkspaceAdmission:
     """Use a dedicated non-evicting Redis. Only pass authorized execution contexts."""
 
-    def __init__(self, redis: Redis, limits: RunLimits, *, lease_ms: int = 30000):
+    def __init__(
+        self, redis: Redis, limits: RunLimits, *, lease_ms: int = 30000, guarded: bool = False
+    ):
         if not positive(lease_ms) or not 300 <= lease_ms <= 86400000:
             raise ValueError("Invalid lease duration")
         self.redis = redis
         self.limits = limits
         self.lease_ms = lease_ms
+        self.guarded = guarded
         self._closed = False
         self._active: dict[str, Callable[[asyncio.Task | None], Awaitable[None]]] = {}
 
@@ -166,10 +175,17 @@ class RedisWorkspaceAdmission:
 
     async def prepay(self, context: WorkspaceExecutionContext, run_id: UUID) -> None:
         """Mark a just-admitted, persisted run for a single local or worker handoff."""
-        key = "ah:q1:{" + workspace(context).hex + "}:run:paid:" + run_id.hex
+        root = "ah:q1:{" + workspace(context).hex + "}:"
+        key = root + "run:paid:" + run_id.hex
         try:
             async with asyncio.timeout(self.lease_ms / 3000):
-                if not await self.redis.set(key, "1", ex=61, nx=True):
+                if self.guarded:
+                    if (
+                        await self.redis.eval(REDIS_PRIMARY_GUARD + _PREPAY, 2, key, root + "ready")
+                        != 1
+                    ):
+                        raise QuotaError()
+                elif not await self.redis.set(key, "1", ex=61, nx=True):
                     raise QuotaError()
         except Exception:
             raise QuotaError() from None
@@ -193,7 +209,10 @@ class RedisWorkspaceAdmission:
         if not model and (tokens or micros):
             raise QuotaError()
         # Workspace UUID is globally unique. An alternate org cannot mint a fresh bucket.
-        prefix = "ah:q1:{" + workspace(context).hex + "}:" + ("model" if model else "run")
+        root = "ah:q1:{" + workspace(context).hex + "}:"
+        prefix = root + ("model" if model else "run")
+        guard = REDIS_PRIMARY_GUARD if self.guarded else ""
+        extra = (root + "ready",) if self.guarded else ()
         key = prefix + ":leases"
         lease = uuid4().hex
         interval = self.lease_ms / 3000
@@ -211,7 +230,9 @@ class RedisWorkspaceAdmission:
                     slot.check()
                     started = loop.time()
                     async with asyncio.timeout(interval):
-                        reply = await self.redis.eval(_RENEW, 1, key, lease, self.lease_ms)
+                        reply = await self.redis.eval(
+                            guard + _RENEW, 1 + len(extra), key, *extra, lease, self.lease_ms
+                        )
                         if type(reply) is int and reply == 1:
                             slot.deadline = started + 3 * interval
                             slot.check()
@@ -242,12 +263,13 @@ class RedisWorkspaceAdmission:
                     month = datetime.fromtimestamp(sec, UTC).strftime("%Y%m")
                     slot.deadline = loop.time() + 3 * interval
                     status = await self.redis.eval(
-                        _TAKE,
-                        4,
+                        guard + _TAKE,
+                        4 + len(extra),
                         key,
                         prefix + ":rate",
                         prefix + ":cost:" + month,
                         prefix + ":paid:" + (run_id.hex if run_id else "none"),
+                        *extra,
                         lease,
                         self.lease_ms,
                         limits.inflight,

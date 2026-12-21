@@ -129,6 +129,7 @@ class WorkspaceQuotas:
             run = RedisWorkspaceAdmission(
                 redis,
                 RunLimits(policy.run_inflight, policy.run_rpm),
+                guarded=policy.guarded,
                 lease_ms=settings.workspace_quota_lease_ms,
             )
             model = RedisWorkspaceAdmission(
@@ -141,6 +142,7 @@ class WorkspaceQuotas:
                     policy.monthly_micros,
                     policy.currency,
                 ),
+                guarded=policy.guarded,
                 lease_ms=settings.workspace_quota_lease_ms,
             )
             self._entries[policy.workspace_id] = (

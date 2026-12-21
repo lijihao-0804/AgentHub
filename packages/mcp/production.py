@@ -125,7 +125,7 @@ async def admit_connection_rate(
     if backend == "local":
         guard = connection_guard(workspace, connection)
         return None if guard.admit_rate(asyncio.get_running_loop().time(), qps) else RATE_LIMIT
-    if backend != "redis":
+    if backend not in ("redis", "redis-guarded"):
         return RATE_UNAVAILABLE
     try:
         rates = _clients().rates
@@ -133,6 +133,8 @@ async def admit_connection_rate(
         if url not in rates:
             rates[url] = RedisRateLimit(url)
         async with asyncio.timeout_at(deadline):
+            if backend == "redis-guarded":
+                return await rates[url].admit(workspace, connection, qps, guarded=True)
             return await rates[url].admit(workspace, connection, qps)
     except Exception:
         # A malformed URL, uncertain reservation, exhausted pool or outage must
