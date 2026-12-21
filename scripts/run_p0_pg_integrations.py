@@ -26,7 +26,7 @@ SUITES = [
 ]
 
 
-HARDENING_SUITES = [
+HARDENING_SUITES = ["tests/unit/test_ae6b_interactive.py"] + [
     f"tests/integration/test_{name}.py"
     for name in (
         "m6b_observability",
@@ -48,6 +48,37 @@ HARDENING_SUITES = [
         "eval_profile_service_v23",
         "eval_experiment_runtime_binding_ic01",
         "eval_http_api_e2e_final20",
+        "m5a_checkpoint_runtime",
+        "langgraph_checkpoint_serde_restore",
+        "summary_checkpoint_durability_m4",
+        "hidden_runtime_recovery",
+        "memory_dispatch_intent",
+        "memory_quality",
+        "m75c_runtime_ux",
+        "m4d_streaming_budget",
+        "m7b_experiments",
+        "m7c_experiment_runner",
+        "m7ef_ablation_release_gate",
+        "m7h_unified_evaluation",
+        "eval_profile_persisted_d03",
+        "eval_concurrency_ic04",
+        "eval_env_registry_v26c",
+        "eval_scoring_runs_v25",
+        "eval_scoring_contract_regate",
+        "eval_calibration_service_v24",
+        "eval_profile_v23",
+        "eval_approval_cancel",
+        "eval_dispatch_guard_v21c",
+        "eval_approval_evidence_ic13",
+        "eval_evidence_collection_ic13",
+        "eval_gate_profile_negative_final20",
+        "eval_v2_multi_scenario_v27",
+        "eval_regate_v3_repeat_policy",
+        "eval_policy_lifecycle_v21h",
+        "eval_close04_unexpected_approval",
+        "eval_phase4_customer_e2e",
+        "eval_phase4_research_e2e",
+        "eval_phase4_tool_ops_e2e",
     )
 ]
 

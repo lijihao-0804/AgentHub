@@ -300,9 +300,20 @@ async def run_formal_chain(database_url: str, *, output: Path | None = None) -> 
             settings=settings,
         )
         async with factory() as session:
+            # Resolve the seeded organization owner's release permissions
+            # through the same role mapping as the application.
+            from packages.control_plane.rbac import resolve_permissions
+
+            release_context = context.model_copy(
+                update={
+                    "permissions": resolve_permissions(
+                        context.organization.org_role, context.workspace_role
+                    )
+                }
+            )
             policy = await EvaluationReleaseGateService().create_policy(
                 session,
-                context=context,
+                context=release_context,
                 name=f"M7-H deterministic no-regression {uuid4().hex}",
                 description="Safety and task conformance gate; timing is intentionally excluded.",
                 policy_json={
@@ -342,7 +353,7 @@ async def run_formal_chain(database_url: str, *, output: Path | None = None) -> 
             )
             decision = await EvaluationReleaseGateService().create_decision(
                 session,
-                context=context,
+                context=release_context,
                 run_id=holdout_run.id,
                 comparison_id=holdout["_comparison_id"],
                 policy_id=policy.id,

@@ -142,12 +142,42 @@ def cluster():
             ):
                 migration.upgrade()
             conn.exec_driver_sql(f"INSERT INTO agent_runs VALUES ('{A}',1), ('{B}',2)")
+        # Keep the activation/rollback assertions specific to 0091, then
+        # exercise API and worker roles on the schema actually deployed today.
+        migrate("upgrade", "head")
         try:
             yield engine, url.replace("//postgres:", "//agenthub_workspace:")
         finally:
             engine.dispose()
     finally:
         docker("rm", "-f", container)
+
+
+def test_hourly_groups_inherit_active_run_scope(cluster):
+    engine, _ = cluster
+    with engine.begin() as conn:
+        conn.exec_driver_sql("GRANT SELECT ON run_metrics_hourly TO agenthub_workspace")
+        for workspace in (A, B):
+            conn.execute(
+                sa.text("""
+                    INSERT INTO run_metrics_hourly
+                        (workspace_id, hour_start, runs, succeeded, failed, cancelled,
+                         needs_attention, token_count, input_count, output_count, cached_count,
+                         cache_hits, cache_prompt, cache_samples, cost_count, successful_cost_count,
+                         estimated_count, exact_count)
+                    VALUES (:workspace, now(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                """),
+                {"workspace": workspace},
+            )
+        conn.exec_driver_sql("SET LOCAL ROLE agenthub_workspace")
+        rows = sa.text("SELECT workspace_id FROM run_metrics_hourly")
+        assert not conn.scalars(rows).all()
+        for workspace in (A, B):
+            conn.execute(
+                sa.text("SELECT set_config('app.workspace_id', :id, true)"),
+                {"id": str(workspace)},
+            )
+            assert conn.scalars(rows).all() == [workspace]
 
 
 def test_policies(cluster):
