@@ -21,6 +21,7 @@ from packages.agent_runtime.evidence_registry import (
 )
 from packages.agent_runtime.history_checkpoint import summary_boundary_marker
 from packages.agent_runtime.rag_evidence import project_rag_evidence_payload
+from packages.agent_runtime.runtime_domains import is_research_delegate
 from packages.agent_runtime.runtime_projection import (
     _TERMINAL_TOOL_ERRORS,
     AgentRunState,
@@ -89,12 +90,16 @@ class _RuntimeGraphObservationMixin:
             result = _checkpoint_tool_result(
                 pre.get(call["tool_call_id"], executed.get(call["tool_call_id"]))
             )
-            if (
+            trusted_delegate = (
                 call["name"] == RESEARCH_TOOL
-                and result.error_code == "UNKNOWN_OUTCOME"
-                and getattr(definitions.get(RESEARCH_TOOL), "source_kind", None)
-                is ToolSourceKind.BUILTIN
-            ):
+                and call["tool_call_id"] not in pre
+                and (
+                    call["_research_delegate"] is True
+                    if "_research_delegate" in call
+                    else is_research_delegate(definitions.get(RESEARCH_TOOL))
+                )
+            )
+            if trusted_delegate and result.error_code == "UNKNOWN_OUTCOME":
                 uncertain = True
             if result.error_code in _TERMINAL_TOOL_ERRORS:
                 terminal_code = result.error_code
@@ -131,14 +136,7 @@ class _RuntimeGraphObservationMixin:
                     pending_research = {k: v for k, v in original.items() if k not in prior}
                 compact_updated = True
                 payload = {"status": result.status.value, "trust": "UNTRUSTED", "truncated": True}
-                if (
-                    isinstance(definition, ToolDefinition)
-                    and definition.identity == RESEARCH_TOOL
-                    and definition.source_kind is ToolSourceKind.BUILTIN
-                    and definition.effect is ToolEffect.READ
-                    and result.status is ToolResultStatus.SUCCESS
-                    and call["tool_call_id"] not in pre
-                ):
+                if trusted_delegate and result.status is ToolResultStatus.SUCCESS:
                     raw = {"status": "SUCCESS", "trust": "UNTRUSTED", "data": result.data}
                     try:
                         source = ModelMessage(

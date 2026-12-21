@@ -16,7 +16,26 @@ from packages.approvals.models import Approval
 from packages.knowledge.contextual_rewrite import contextual_query
 from packages.knowledge.contracts import QUERY_REWRITES
 from packages.knowledge.paper_comparison import paper_comparison_query
-from packages.tools.contracts import ToolEffect, ToolResult, ToolResultStatus, ToolSourceKind
+from packages.tools.contracts import (
+    ToolDefinition,
+    ToolEffect,
+    ToolResult,
+    ToolResultStatus,
+    ToolSourceKind,
+)
+
+_DELEGATE = delegate_research_subtasks_definition()
+
+
+def is_research_delegate(definition: object) -> bool:
+    return (
+        isinstance(definition, ToolDefinition)
+        and definition.identity == _DELEGATE.identity
+        and definition.source_kind is ToolSourceKind.BUILTIN
+        and definition.effect is ToolEffect.READ
+        and definition.revision_id == _DELEGATE.revision_id
+        and definition.spec_hash == _DELEGATE.spec_hash
+    )
 
 
 def _searched_knowledge_this_turn(state: AgentRunState) -> bool:
@@ -32,6 +51,9 @@ class ResearchPolicy:
     @staticmethod
     def register(spec, tool_definitions):
         if spec.runtime.get("support_answer_policy"):
+            return
+        existing = tool_definitions.get(DELEGATE_RESEARCH_SUBTASKS)
+        if existing is not None and not is_research_delegate(existing):
             return
         custom = spec.runtime.get("subagents")
         if custom:

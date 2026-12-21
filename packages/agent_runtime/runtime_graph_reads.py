@@ -17,7 +17,7 @@ from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.mcp_hooks import mcp_call_scope
 from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
 from packages.agent_runtime.research_subagents import DELEGATE_RESEARCH_SUBTASKS
-from packages.agent_runtime.runtime_domains import domain_policies
+from packages.agent_runtime.runtime_domains import domain_policies, is_research_delegate
 from packages.agent_runtime.runtime_projection import (
     AgentRunState,
     _bounded_tool_result,
@@ -112,6 +112,7 @@ class _RuntimeGraphReadsMixin:
             return None
         if (
             name == DELEGATE_RESEARCH_SUBTASKS
+            and is_research_delegate(state.get("tool_definitions", {}).get(name))
             and isinstance(result.data, Mapping)
             and "research_evidence" in result.data
         ):
@@ -174,6 +175,9 @@ class _RuntimeGraphReadsMixin:
         planning_calls = [c for c in calls if is_planner(state, c["name"])]
         searches = [c for c in calls if is_tool_search(state, c["name"])]
         delegations = [c for c in calls if c["name"] == DELEGATE_RESEARCH_SUBTASKS]
+        trusted_delegate = is_research_delegate(
+            state.get("tool_definitions", {}).get(DELEGATE_RESEARCH_SUBTASKS)
+        )
         notes_update = {}
         mcp_manifests = {}
 
@@ -234,7 +238,7 @@ class _RuntimeGraphReadsMixin:
                             )
                         else:
                             result = ToolResult.success(slice_data)
-                    elif call["name"] == DELEGATE_RESEARCH_SUBTASKS:
+                    elif trusted_delegate and call["name"] == DELEGATE_RESEARCH_SUBTASKS:
                         if len(delegations) != 1:
                             result = ToolResult.failure(
                                 "INVALID_SUBTASKS", "Combine parallel workers into one delegation."
@@ -363,6 +367,15 @@ class _RuntimeGraphReadsMixin:
         await self._record_artifacts(
             calls, observations, model_round=state.get("model_round_count", 0)
         )
+        # search_tools publishes the next catalog in this same node update.
+        # Carry both positive and negative decisions across the checkpoint.
+        if delegations:
+            notes_update["proposed_tool_calls"] = [
+                {**call, "_research_delegate": trusted_delegate}
+                if call["name"] == DELEGATE_RESEARCH_SUBTASKS
+                else call
+                for call in state.get("proposed_tool_calls", calls)
+            ]
         staged = await self._stage_results(state, calls, observations)
         return {
             **staged,

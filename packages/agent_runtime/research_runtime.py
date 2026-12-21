@@ -228,7 +228,12 @@ class _WorkerAttempt:
         except Exception as exc:
             if isinstance(exc, OSError) or (isinstance(exc, ModelGatewayError) and _ambiguous(exc)):
                 spend.dispatch_uncertain = True
-            record["attempt_status"] = "FAILED"
+                record["dispatch_uncertain"] = True
+            # A checkpointed send cannot be retried. Preserve its pending state
+            # for Run finalization even if the parent stops before observation.
+            record["attempt_status"] = (
+                "UNKNOWN" if self.checkpoint and record.get("dispatch_uncertain") else "FAILED"
+            )
             if bound is None:
                 spend.usd_complete = False
             raise
