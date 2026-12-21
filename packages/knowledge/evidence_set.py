@@ -7,6 +7,7 @@ This service is opt-in through composition, not a new published default.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -15,7 +16,9 @@ from packages.agent_runtime.context_budget import (
     ContextBudgetPolicy,
     ContextCategory,
 )
+from packages.agent_runtime.context_policy import contract_metadata_dict, resolve_context_policy
 from packages.core.canonical.json_parse import load_unique_json
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.contracts import RetrievedEvidence
 from packages.knowledge.evidence_plan import model_evidence_locator
@@ -129,10 +132,51 @@ class EvidenceSetSelector:
     Callers own the observed failure policy and accounting.
     """
 
-    def __init__(self, gateway: ResolvedModelGenerator, plan: ResolvedModelExecutionPlan) -> None:
+    def __init__(
+        self,
+        gateway: ResolvedModelGenerator,
+        plan: ResolvedModelExecutionPlan,
+        *,
+        input_constraints: Mapping[str, object] | None = None,
+    ) -> None:
         if plan.fallbacks or plan.retry_policy.max_attempts != 1:
             raise ValueError("experimental selector requires a single-attempt model plan")
         self.gateway, self.plan = gateway, plan
+        self.input_constraints = input_constraints
+
+    def budget(self, plan: ResolvedModelExecutionPlan) -> ContextBudgetPolicy:
+        """Resolve the actual single-model request, including its own output reserve."""
+        primary = plan.primary
+        config = ContextBudgetConfig(
+            reserved_output_tokens=primary.max_tokens,
+            max_retrieval_tokens=28000,
+            max_tool_result_tokens=0,
+        )
+        capabilities = primary.capabilities
+        if self.input_constraints is None and capabilities.context_metadata is None:
+            return ContextBudgetPolicy(model_plan=plan, config=config)
+
+        policy = resolve_context_policy(
+            self.input_constraints or {},
+            [
+                {
+                    "profile_id": str(primary.id),
+                    "credential_ref": str(primary.provider_credential_id),
+                    "provider": primary.provider,
+                    "model": primary.model,
+                    "max_tokens": primary.max_tokens,
+                    "capabilities": {
+                        "max_context_tokens": capabilities.max_context_tokens,
+                        "context_metadata": contract_metadata_dict(capabilities.context_metadata),
+                    },
+                }
+            ],
+            reserved_output_tokens=primary.max_tokens,
+        )
+        return ContextBudgetPolicy(
+            SimpleNamespace(model_plan=plan, runtime={"context_policy": policy}),
+            config=config,
+        )
 
     async def select(
         self,
@@ -145,19 +189,7 @@ class EvidenceSetSelector:
         if not candidates:
             return EvidenceSetPlan((), ())
         messages = selection_messages(question, candidates, max_items=max_items)
-        admission = ContextBudgetPolicy(
-            profiles=(
-                SimpleNamespace(
-                    max_tokens=self.plan.primary.max_tokens,
-                    capabilities=self.plan.primary.capabilities,
-                ),
-            ),
-            config=ContextBudgetConfig(
-                reserved_output_tokens=self.plan.primary.max_tokens,
-                max_retrieval_tokens=28000,
-                max_tool_result_tokens=0,
-            ),
-        ).admit(
+        admission = self.budget(self.plan).admit(
             messages,
             categories=(
                 ContextCategory.SYSTEM_PROMPT,
@@ -166,7 +198,11 @@ class EvidenceSetSelector:
             ),
         )
         if admission.messages != messages:
-            raise ValueError("all candidate views must survive selector context admission")
+            raise AgentHubError(
+                "AGENT_CONTEXT_BUDGET_EXCEEDED",
+                "The selector input budget cannot fit all candidate views.",
+                422,
+            )
         response = await self.gateway.generate_resolved(
             context, self.plan, ModelRequest(messages=messages)
         )

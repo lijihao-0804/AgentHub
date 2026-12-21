@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from typing import Any
 from uuid import UUID
@@ -24,7 +25,7 @@ from packages.knowledge.contracts import (
     RetrievedEvidence,
     SectionSelector,
 )
-from packages.knowledge.evidence_plan import assemble_evidence_plan
+from packages.knowledge.evidence_plan import EvidenceProjectionError, assemble_evidence_plan
 from packages.knowledge.evidence_records import (
     EvidenceAdmission,
     drop_overlapping_records,
@@ -261,6 +262,7 @@ def _budgeted_snapshot_union(
             budget=budget,
             estimator=lambda text: len(text.encode("utf-8")),
             citation_prefix="R00001E",
+            raise_on_invalid=True,
             max_items=limit,
             evidence_admission=EvidenceAdmission(),
         )
@@ -272,6 +274,15 @@ def _budgeted_snapshot_union(
     return records, references
 
 
+@asynccontextmanager
+async def _map_projection_error() -> AsyncIterator[None]:
+    try:
+        yield
+    except EvidenceProjectionError as exc:
+        raise ToolHandlerError(exc.code, exc.message) from None
+
+
+@_map_projection_error()
 async def search_knowledge(
     context: ToolExecutionContext,
     definition: ToolDefinition,
@@ -318,8 +329,12 @@ async def search_knowledge(
     selector = definition.retrieval_config.get("evidence_set_selector")
     model_selection = selector in PRODUCT_MODEL_SELECTORS
     if model_selection:
+        binding = context.selector_binding
         retriever = EvidenceSetKnowledgeRetriever.for_product(
-            retriever, context.selector_binding, context.workspace_context
+            retriever,
+            binding[:2] if binding else None,
+            context.workspace_context,
+            input_constraints=binding[2] if binding and len(binding) == 3 else None,
         )
     needs_refill = title_filter is not None or bool(seen_chunk_ids)
     # This is a retrieval ceiling for backfill, not the public result limit.
@@ -402,7 +417,11 @@ async def search_knowledge(
 
     if selector in ("tier3_adaptive", "per_hop_rerank"):
         results = await retriever.retrieve_adaptive(
-            _retrieval_context(context), queries, semaphore, selector=selector
+            _retrieval_context(context),
+            queries,
+            semaphore,
+            selector=selector,
+            per_hop_complementary=definition.retrieval_config.get("per_hop_complementary", True),
         )
         retrieved = [snapshot_rows(q, r) for q, r in zip(queries, results, strict=True)]
     else:

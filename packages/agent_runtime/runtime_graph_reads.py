@@ -7,7 +7,9 @@ import json
 import logging
 import time
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import replace
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +18,7 @@ from packages.agent_runtime.deferred_tools import is_tool_search, search_catalog
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.mcp_hooks import mcp_call_scope
 from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
+from packages.agent_runtime.read_budget import read_budget
 from packages.agent_runtime.research_subagents import DELEGATE_RESEARCH_SUBTASKS
 from packages.agent_runtime.runtime_domains import domain_policies, is_research_delegate
 from packages.agent_runtime.runtime_projection import (
@@ -47,12 +50,31 @@ class _RuntimeGraphReadsMixin:
             and definition.retrieval_config.get("evidence_set_selector") in PRODUCT_MODEL_SELECTORS
             and definition.source_kind is ToolSourceKind.BUILTIN
         ):
-            selection["selector_binding"] = (
+            spec = state["spec"]
+            binding = (
                 SessionScopedModelGenerator(
                     self.service.session_factory, self.service.model_gateway_factory
                 ),
-                state["spec"].model_plan,
+                spec.model_plan,
             )
+            policy = getattr(spec, "runtime", {}).get("context_policy")
+            # The primary profile carries frozen deployment/provider metadata.
+            # Forward independent constraints, never the main call's net allowance.
+            if policy is not None:
+                constraints = {
+                    key: policy[key]
+                    for key in (
+                        "preset",
+                        "workspace_input_limit",
+                        "workspace_input_limit_source",
+                        "safety_reserve_tokens",
+                        "safety_reserve_percent",
+                    )
+                    if key in policy
+                }
+                selection["selector_binding"] = (*binding, constraints)
+            else:
+                selection["selector_binding"] = binding
         if (
             call["name"] == "search_knowledge"
             and definition is not None
@@ -74,7 +96,8 @@ class _RuntimeGraphReadsMixin:
                 selection["seen_chunk_ids"] = seen_ids
         if approval_claim is not None:
             selection["approval_claim"] = approval_claim
-        return await self.service.tool_runtime.execute(
+        execute = partial(
+            self.service.tool_runtime.execute,
             context=self.context,
             agent_version_id=self.run.agent_version_id,
             tool_identity=call["name"],
@@ -89,6 +112,13 @@ class _RuntimeGraphReadsMixin:
             ),
             **selection,
         )
+        if approval_claim is None:
+            # Automatic reads and Workers already acquired their shared slot.
+            return await execute()
+        async with read_budget(self, state).admit(self, state) as refusal:
+            if refusal is not None:
+                return refusal
+            return await execute()
 
     @staticmethod
     def _is_artifact_reader(state: AgentRunState, name: str) -> bool:
@@ -136,9 +166,13 @@ class _RuntimeGraphReadsMixin:
             return payload
 
     async def _stage_results(self, state, calls, observations):
+        # Both approved and automatic reads publish their checkpoint here.
+        counts = {}
+        if getattr(self, "_read_budget", None) is not None:
+            counts["physical_read_count"] = read_budget(self, state).used
         config = state.get("runtime", {}).get("tool_output_offload")
         if not isinstance(config, Mapping) or config.get("enabled") is not True:
-            return {}
+            return counts
         staged = dict(state.get("staged_tool_artifacts", {}))
         manifests = dict(state.get("offloaded_tool_outputs", {}))
         table_only = self._wants_warehouse_table(state)
@@ -161,6 +195,7 @@ class _RuntimeGraphReadsMixin:
                 staged[call_id] = payload
                 observations[call_id] = replace(result, data=None)
         return {
+            **counts,
             "staged_tool_artifacts": staged,
             "offloaded_tool_outputs": manifests,
             **({"staged_table_evidence": tables} if tables else {}),
@@ -171,7 +206,7 @@ class _RuntimeGraphReadsMixin:
         if stopped is not None:
             return stopped
         calls = state.get("pending_tool_calls", [])
-        semaphore = asyncio.Semaphore(state["runtime"]["max_parallel_reads"])
+        budget = read_budget(self, state)
         planning_calls = [c for c in calls if is_planner(state, c["name"])]
         searches = [c for c in calls if is_tool_search(state, c["name"])]
         delegations = [c for c in calls if c["name"] == DELEGATE_RESEARCH_SUBTASKS]
@@ -182,8 +217,18 @@ class _RuntimeGraphReadsMixin:
         mcp_manifests = {}
 
         async def execute_one(call: dict[str, Any]) -> tuple[str, ToolResult]:
-            async with semaphore:
-                if await self._stop_if_requested() is not None:
+            # Pure catalog/plan updates and delegation scheduling do not access
+            # a physical source. A coordinator must never wait holding a slot.
+            local = (
+                (trusted_delegate and call["name"] == DELEGATE_RESEARCH_SUBTASKS)
+                or is_planner(state, call["name"])
+                or is_tool_search(state, call["name"])
+            )
+            admission = nullcontext() if local else budget.admit(self, state)
+            async with admission as refusal:
+                if refusal is not None:
+                    return call["tool_call_id"], refusal
+                if local and await self._stop_if_requested() is not None:
                     return call["tool_call_id"], ToolResult.failure(
                         "RUN_CANCELLED", "The run was cancelled before tool execution."
                     )

@@ -515,6 +515,7 @@ class AgentRun(Base):
     )
     model_step_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     tool_call_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    physical_read_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     total_input_tokens: Mapped[int | None] = mapped_column(Integer)
     total_output_tokens: Mapped[int | None] = mapped_column(Integer)
     total_tokens: Mapped[int | None] = mapped_column(Integer)

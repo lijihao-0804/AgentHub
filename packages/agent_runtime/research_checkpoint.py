@@ -92,6 +92,12 @@ class ResearchCheckpoint:
                 await session.execute(select(AgentRun.subtask_checkpoints).where(*self._filters()))
             ).scalar_one()
         self.completed = self._read(payload)
+        # A child may finish before read_execute publishes its graph update.
+        # Restore the shared high-water mark once, never sum sibling copies.
+        if payload:
+            self.state["physical_read_count"] = max(
+                self.state.get("physical_read_count", 0), payload.get("physical_read_count", 0)
+            )
         records = self.state.setdefault("usage_records", [])
         restored = {r.get("child_receipt") for r in records}
         for slot in range(3):
@@ -194,6 +200,10 @@ class ResearchCheckpoint:
                             "step_sequence": self.round,
                             "binding": self.binding,
                             "results": results,
+                            "physical_read_count": max(
+                                (payload or {}).get("physical_read_count", 0),
+                                self.state.get("physical_read_count", 0),
+                            ),
                         },
                         model_step_count=func.greatest(AgentRun.model_step_count, self.round),
                         tool_call_count=func.greatest(

@@ -9,14 +9,11 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time
+from collections.abc import Mapping
 from contextlib import ExitStack
 from dataclasses import asdict, replace
 
-from packages.agent_runtime.context_budget import (
-    ContextBudgetConfig,
-    ContextBudgetPolicy,
-    ContextCategory,
-)
+from packages.agent_runtime.context_budget import ContextCategory
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import (
     auxiliary_model_attempt,
@@ -165,6 +162,7 @@ class EvidenceSetKnowledgeRetriever:
         binding: tuple[ResolvedModelGenerator, ResolvedModelExecutionPlan] | None,
         context: WorkspaceExecutionContext,
         *,
+        input_constraints: Mapping[str, object] | None = None,
         strategy: str = "complementary_v1",
     ) -> EvidenceSetKnowledgeRetriever:
         selector = None
@@ -177,6 +175,7 @@ class EvidenceSetKnowledgeRetriever:
                 ResolvedModelExecutionPlan(
                     replace(plan.primary, max_tokens=min(256, plan.primary.max_tokens))
                 ),
+                input_constraints=input_constraints,
             )
         return cls(retriever, selector, product_fallback=True, strategy=strategy)
 
@@ -224,10 +223,7 @@ class EvidenceSetKnowledgeRetriever:
         plan = ResolvedModelExecutionPlan(
             replace(primary, max_tokens=min(tokens, primary.max_tokens))
         )
-        admitted = ContextBudgetPolicy(
-            model_plan=plan,
-            config=ContextBudgetConfig(reserved_output_tokens=plan.primary.max_tokens),
-        ).admit(
+        admitted = self.selector.budget(plan).admit(
             messages, categories=(ContextCategory.SYSTEM_PROMPT, ContextCategory.CURRENT_USER_TASK)
         )
         if admitted.messages != messages:
@@ -243,7 +239,9 @@ class EvidenceSetKnowledgeRetriever:
             raise ValueError("invalid routing response")
         return response.content
 
-    async def retrieve_adaptive(self, context, queries, semaphore, *, selector="tier3_adaptive"):
+    async def retrieve_adaptive(
+        self, context, queries, semaphore, *, selector="tier3_adaptive", per_hop_complementary=True
+    ):
         """One route and at most one decomposition per authorized tool invocation."""
         if not queries:
             return ()
@@ -311,6 +309,7 @@ class EvidenceSetKnowledgeRetriever:
                     reason=reason,
                     hops=hops,
                     reranker=reranker,
+                    per_hop_complementary=per_hop_complementary,
                 )
 
         return await gather_scoped(*(finish(q, p) for q, p in zip(queries, pools, strict=True)))
@@ -326,9 +325,11 @@ class EvidenceSetKnowledgeRetriever:
         reason=None,
         hops=(),
         reranker=None,
+        per_hop_complementary=True,
     ):
         started = time.perf_counter()
         plan = None
+        ranked = pool.evidence
         direct = decision is not None and decision.tier == 1
         if self.product_fallback and self.selector is None:
             reason = "unconfigured"
@@ -344,9 +345,13 @@ class EvidenceSetKnowledgeRetriever:
                         candidates = await asyncio.to_thread(
                             round_robin_rerank, reranker, hops, candidates, limit=12
                         )
-                    plan = await self.selector.select(
-                        context, query.text, candidates, max_items=query.final_top_k
-                    )
+                    if selector_name == "per_hop_rerank" and not per_hop_complementary:
+                        ranked = candidates
+                        direct = True
+                    else:
+                        plan = await self.selector.select(
+                            context, query.text, candidates, max_items=query.final_top_k
+                        )
             except KnowledgeProviderError:
                 if not hops:
                     raise
@@ -355,7 +360,7 @@ class EvidenceSetKnowledgeRetriever:
                 if not self.product_fallback:
                     raise
                 reason = _fallback_reason(exc)
-        ranked = pool.evidence
+        hop_order = bool(hops and not reason and (direct or plan is not None))
         if plan is not None:
             originals = {item.chunk_id: item for item in candidates}
             if (
@@ -418,9 +423,7 @@ class EvidenceSetKnowledgeRetriever:
                         ),
                         **({"reason": reason} if reason else {}),
                         "admitted_count": len(evidence),
-                        "order": "per_hop_rerank"
-                        if hops and plan is not None
-                        else "original_relevance",
+                        "order": "per_hop_rerank" if hop_order else "original_relevance",
                     },
                 ),
             ),

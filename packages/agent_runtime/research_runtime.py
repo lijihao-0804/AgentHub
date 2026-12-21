@@ -18,6 +18,7 @@ from packages.agent_runtime.context_budget import (
     ContextBudgetPolicy,
     ModelFamilyTokenEstimator,
 )
+from packages.agent_runtime.read_budget import read_budget
 from packages.agent_runtime.research_checkpoint import ResearchCheckpoint
 from packages.agent_runtime.research_sessions import ResearchSessions
 from packages.agent_runtime.research_subagents import (
@@ -475,11 +476,15 @@ async def execute_research_subagents(graph, state, arguments):
             return ToolResult.failure(
                 "RESEARCH_SELECTOR_DISABLED", "Nested model selection is unavailable."
             )
-        with capture_auxiliary_model_calls(allow_unpriced=False):
-            result = await graph._execute_published_read(
-                {**state, "tool_definitions": available},
-                {"name": tool_name, "arguments": tool_args, "tool_call_id": call_id},
-            )
+        # The orchestrator calls this only for the owner of a cache miss.
+        async with read_budget(graph, state).admit(graph, state) as refusal:
+            if refusal is not None:
+                return refusal
+            with capture_auxiliary_model_calls(allow_unpriced=False):
+                result = await graph._execute_published_read(
+                    {**state, "tool_definitions": available},
+                    {"name": tool_name, "arguments": tool_args, "tool_call_id": call_id},
+                )
         if (
             tool_name == definition.identity == "search_knowledge"
             and definition.source_kind is ToolSourceKind.BUILTIN

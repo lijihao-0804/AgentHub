@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -11,7 +12,10 @@ from uuid import UUID
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.model_gateway.contracts import ResolvedModelExecutionPlan, ResolvedModelGenerator
 
-SelectorBinding = tuple[ResolvedModelGenerator, ResolvedModelExecutionPlan]
+SelectorBinding = (
+    tuple[ResolvedModelGenerator, ResolvedModelExecutionPlan]
+    | tuple[ResolvedModelGenerator, ResolvedModelExecutionPlan, Mapping[str, Any]]
+)
 
 
 class ToolSessionFactory(Protocol):

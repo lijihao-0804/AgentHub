@@ -160,10 +160,10 @@ docker compose -p agenthub-final-close-20261106 --env-file .scratch/portfolio-cl
 | --- | --- |
 | 回复归属 Guard v2 | 在[服务装配](apps/agent_run_composition.py)传入 `reply_scope_provider`。提供方必须以服务端核验的组织、工作区、Run、线程和案例绑定生成客户快照。 |
 | Hybrid V3 | 在[创建评测实验请求](apps/api/schemas/evaluation.py)中设置 `"interactive_version": "interactive-v3"`。该版本进入冻结清单，开放语义判定由受信任的评测编排提供。 |
-| 自适应互补选择与按跳重排 | 发布 `AgentVersion` 前，在 Agent 的 `retrieval_config.evidence_set_selector` 设为 `adaptive_complementary` 或 `per_hop_rerank`，并提供原文上下文预算。自适应规则以实验所用重排分数尺度为准，替换评分器时需要重新验证。 |
+| 自适应路由与按跳重排 | 发布 `AgentVersion` 前，将 `retrieval_config.evidence_set_selector` 设为 `tier3_adaptive`（自适应路由）或 `per_hop_rerank`（按跳重排）。两者均需 `HYBRID_RERANK` 和原文上下文预算。实验策略 `adaptive_complementary` 未开放发布。 |
 | 工单补偿 | 显式安装并发布 `cancel_ticket`，在[服务装配](apps/agent_run_composition.py)注入可信 `cancelled_intent_provider`。该装配点有条件注册 [`CancelTicketActionExecutor`](packages/tools/actions.py)，补偿仍经过原有审批链。 |
 
-下面是 Agent 配置的局部 JSON。选择 `adaptive_complementary` 时移除 `per_hop_complementary`。按跳策略也可将该字段设为 `false` 以关闭额外互补选择。[检索配置校验](packages/agent_runtime/publish.py)
+下面是按跳重排的局部配置。`per_hop_complementary` 仅适用于 `per_hop_rerank`，默认开启。设为 `false` 时仍会拆分问题并按跳重排，随后直接按预算选取证据，跳过额外的互补选择模型调用。[检索配置校验](packages/agent_runtime/publish.py)
 
 ```json
 {
