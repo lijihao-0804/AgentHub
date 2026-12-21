@@ -88,6 +88,7 @@ async def test_m6b_summary_denominators_latency_usage_cost_and_current_state(db_
             run.total_input_tokens = 60 + index
             run.total_output_tokens = 40
             run.total_cached_tokens = 10
+            run.model_step_count = index + 1
             run.total_cost_amount = "1.00"
             run.cost_currency = "USD"
             runs.append(run)
@@ -156,6 +157,8 @@ async def test_m6b_summary_denominators_latency_usage_cost_and_current_state(db_
     assert summary["latency"]["p95_ms"] == 385.0
     assert summary["latency"]["sample_count"] == 4
     assert summary["usage"]["known_usage_count"] == 4
+    assert summary["usage"]["multi_round_cache_sample_count"] == 3
+    assert summary["usage"]["multi_round_cache_hit_rate"] == round(30 / (61 + 62 + 63), 6)
     assert summary["usage"]["unknown_usage_count"] == 1
     assert summary["cost"]["currency"] == "USD"
     assert summary["cost"]["successful_cost_denominator"] == 1
