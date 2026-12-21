@@ -53,6 +53,10 @@ logger = logging.getLogger(__name__)
 CLIENT_NAME = "agenthub"
 CLIENT_VERSION = "0.1.0"
 
+# Fixed allowance for JSON-RPC, content block wrappers and SSE framing.
+# Never added to the normalized payload limit enforced by _decide.
+_CALL_FRAMING_BYTES = 16 * 1024
+
 MCP_DNS_FAILED = "MCP_DNS_FAILED"
 MCP_TARGET_FORBIDDEN = "MCP_TARGET_FORBIDDEN"
 MCP_CONNECT_FAILED = "MCP_CONNECT_FAILED"
@@ -208,6 +212,10 @@ class _Observation:
     in_call_phase: bool = False
     call_dispatched: bool = False
     context_headers: dict[str, str] = field(default_factory=dict)
+    response_max_bytes: int | None = None
+    call_response_max_bytes: int | None = None
+    response_limit_failure_code: str = MCP_DISCOVERY_PAYLOAD_TOO_LARGE
+    call_response_limit_failure_code: str = MCP_TOOL_RESULT_TOO_LARGE
 
     def mark_dispatched(self) -> None:
         """Record that a request is about to be handed to the network.
@@ -220,6 +228,39 @@ class _Observation:
 
         if self.in_call_phase:
             self.call_dispatched = True
+
+
+class _BoundedResponseStream(httpx2.AsyncByteStream):
+    """Count response bytes before the MCP SDK can parse them."""
+
+    def __init__(
+        self,
+        stream: httpx2.AsyncByteStream,
+        *,
+        max_bytes: int,
+        failure_code: str,
+        observation: _Observation,
+    ) -> None:
+        self._stream = stream
+        self._max_bytes = max_bytes
+        self._failure_code = failure_code
+        self._observation = observation
+        self._received = 0
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for chunk in self._stream:
+            self._received += len(chunk)
+            if self._received > self._max_bytes:
+                # SSE handling can translate a stream exception into a generic RPC error.
+                self._observation.blocked_code = self._failure_code
+                try:
+                    await self.aclose()
+                finally:
+                    raise McpRemoteError(self._failure_code)
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self._stream.aclose()
 
 
 ClientFactory = Callable[
@@ -253,6 +294,10 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
         self._fixed_endpoint = fixed_endpoint
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        # The SDK can try to resume a broken SSE stream by event ID. A
+        # policy violation is terminal for this single-operation client.
+        if self._observation.blocked_code is not None:
+            raise McpRemoteError(self._observation.blocked_code)
         if self._fixed_endpoint is not None and request.url != self._fixed_endpoint:
             self._observation.blocked_code = MCP_TARGET_FORBIDDEN
             raise McpRemoteError(MCP_TARGET_FORBIDDEN)
@@ -269,17 +314,26 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
             # this guard.
             self._observation.blocked_code = MCP_TARGET_FORBIDDEN
             raise McpRemoteError(MCP_TARGET_FORBIDDEN)
-        # Past this line nothing can be assumed not to have happened.
-        self._observation.mark_dispatched()
+        # The SDK posts buffered JSON. Its schema refresh and session traffic
+        # can overlap call_tool, but only tools/call can execute the action.
+        is_call = False
+        if request.method == "POST" and self._observation.in_call_phase:
+            message = json.loads(request.content) if request.content else {}
+            is_call = message.get("method") == "tools/call"
+        request.headers["Accept-Encoding"] = "identity"
+        already_dispatched = self._observation.call_dispatched
+        if is_call:
+            self._observation.mark_dispatched()
         try:
             response = await self._inner.handle_async_request(request)
         except Exception:
-            if self._observation.blocked_code == MCP_TARGET_FORBIDDEN:
+            if is_call and self._observation.blocked_code == MCP_TARGET_FORBIDDEN:
                 # The pinned transport refused during connection setup before
                 # handing any request bytes to the socket.
-                self._observation.call_dispatched = False
+                self._observation.call_dispatched = already_dispatched
             raise
-        self._observation.last_http_status = response.status_code
+        if request.method == "POST":
+            self._observation.last_http_status = response.status_code
         try:
             authorize_peer_address(
                 peer_authorizer(), allow_private_targets=self._allow_private_targets
@@ -288,7 +342,63 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
             self._observation.blocked_code = exc.failure_code
             await response.aclose()
             raise McpRemoteError(exc.failure_code) from None
+        if not 200 <= response.status_code < 300:
+            # SDK error parsing and redirect draining both read bodies. Keep
+            # status and redirect metadata only, even for compressed errors.
+            await response.aclose()
+            headers = httpx2.Headers(response.headers)
+            for name in ("content-type", "content-encoding", "content-length", "transfer-encoding"):
+                headers.pop(name, None)
+            return httpx2.Response(
+                response.status_code, headers=headers, content=b"", request=request
+            )
+
+        response_limit = self._response_limit(is_call)
+        if response_limit is not None:
+            max_bytes, failure_code = response_limit
+            # httpx2 decodes after transport iteration. Reject encodings here
+            # so a small compressed chunk cannot expand beyond the budget.
+            if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                self._observation.blocked_code = MCP_PROTOCOL_ERROR
+                await response.aclose()
+                raise McpRemoteError(MCP_PROTOCOL_ERROR)
+            declared_length = response.headers.get("content-length")
+            try:
+                declared_length_value = (
+                    int(declared_length) if declared_length is not None else None
+                )
+            except ValueError:
+                declared_length_value = None
+            if declared_length_value is not None and declared_length_value > max_bytes:
+                self._observation.blocked_code = failure_code
+                await response.aclose()
+                raise McpRemoteError(failure_code)
+            return httpx2.Response(
+                status_code=response.status_code,
+                headers=response.headers,
+                stream=_BoundedResponseStream(
+                    response.stream,
+                    max_bytes=max_bytes,
+                    failure_code=failure_code,
+                    observation=self._observation,
+                ),
+                extensions=response.extensions,
+                request=request,
+            )
         return response
+
+    def _response_limit(self, is_call: bool) -> tuple[int, str] | None:
+        if is_call and self._observation.call_response_max_bytes is not None:
+            return (
+                self._observation.call_response_max_bytes,
+                self._observation.call_response_limit_failure_code,
+            )
+        if self._observation.response_max_bytes is None:
+            return None
+        return (
+            self._observation.response_max_bytes,
+            self._observation.response_limit_failure_code,
+        )
 
     async def aclose(self) -> None:
         await self._inner.aclose()
@@ -510,7 +620,7 @@ class McpClientAdapter:
         """
 
         started = perf_counter()
-        observation = _Observation()
+        observation = _Observation(response_max_bytes=self.settings.mcp_discovery_max_payload_bytes)
         try:
             with anyio.fail_after(self.settings.mcp_request_timeout_seconds):
                 async with self._open(target, secret, observation) as client:
@@ -548,7 +658,7 @@ class McpClientAdapter:
         """
 
         started = perf_counter()
-        observation = _Observation()
+        observation = _Observation(response_max_bytes=self.settings.mcp_discovery_max_payload_bytes)
         try:
             with anyio.fail_after(self.settings.mcp_request_timeout_seconds):
                 async with self._open(target, secret, observation) as client:
@@ -593,7 +703,11 @@ class McpClientAdapter:
         after the call, so it changes nothing about whether we dispatched.
         """
 
-        observation = _Observation(context_headers=dict(context_headers or {}))
+        observation = _Observation(
+            context_headers=dict(context_headers or {}),
+            response_max_bytes=self.settings.mcp_discovery_max_payload_bytes,
+            call_response_max_bytes=max_result_bytes + _CALL_FRAMING_BYTES,
+        )
         try:
             with anyio.fail_after(timeout_seconds):
                 async with self._open(target, secret, observation) as client:
