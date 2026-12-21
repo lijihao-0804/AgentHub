@@ -17,6 +17,10 @@ from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
 
+# A fresh publishing process does not import API composition. Register the
+# foreign-key target of Agent.release_gate_policy_id before flushing a draft.
+from packages.evaluation import models as _evaluation_models  # noqa: F401
+
 COACH_NAME = "InterviewForge Coach"
 COACH_PROMPT_VERSION = 1
 COACH_SYSTEM_PROMPT = (
