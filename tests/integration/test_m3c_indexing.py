@@ -299,6 +299,7 @@ async def test_large_revision_replays_partial_index_writes_before_ready(
         hits = index.sparse_search(components.sparse.encode_query(last), scope=scope, limit=1)
         assert len(hits) == 1
         assert hits[0].payload["locator"]["char_start"] == (count - 1) * 16
+        assert hits[0].payload["document_title"] == "m3c.txt"
     finally:
         index.close()
         if client.collection_exists(collection):
