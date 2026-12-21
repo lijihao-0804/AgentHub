@@ -603,6 +603,12 @@ class EvaluationExperimentCaseResult(Base):
         ),
         UniqueConstraint("workspace_id", "id", name="uq_evaluation_case_results_workspace_id"),
         Index(
+            "ix_evaluation_case_results_workspace_agent_run",
+            "workspace_id",
+            "agent_run_id",
+            postgresql_where=sql_text("agent_run_id IS NOT NULL"),
+        ),
+        Index(
             "ix_evaluation_case_results_run_status",
             "workspace_id",
             "experiment_run_id",
