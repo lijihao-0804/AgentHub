@@ -35,6 +35,7 @@ from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime, worker_quotas
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
+from packages.agent_runtime.runtime_service import with_run_research_profile
 from packages.approvals.models import Approval
 from packages.control_plane.services import TenantService
 from packages.core.config.settings import Settings, get_settings
@@ -86,13 +87,13 @@ def resume_agent_run(run_id: str, approval_id: str) -> None:
     )
 
 
-async def _authorized_run_context(session, *, principal, workspace_id):
+async def _authorized_run_context(session, *, principal, run):
     try:
         context = (
             await TenantService().get_workspace_access(
                 session,
                 principal=principal,
-                workspace_id=workspace_id,
+                workspace_id=run.workspace_id,
             )
         ).context
     except AgentHubError as error:
@@ -101,7 +102,7 @@ async def _authorized_run_context(session, *, principal, workspace_id):
         return None
     if context is None or "agent_run" not in context.permissions:
         return None
-    return context
+    return with_run_research_profile(context, run)
 
 
 async def _mark_run_access_revoked(session, run) -> None:
@@ -134,7 +135,7 @@ async def _resume_agent_run(settings, run_id, approval_id, *, session_factory=No
             context = await _authorized_run_context(
                 session,
                 principal=principal,
-                workspace_id=run.workspace_id,
+                run=run,
             )
             if context is None:
                 await _mark_run_access_revoked(session, run)
@@ -202,7 +203,7 @@ async def _execute_agent_run(
             context = await _authorized_run_context(
                 session,
                 principal=principal,
-                workspace_id=workspace_id,
+                run=run,
             )
             if context is None:
                 await _mark_run_access_revoked(session, run)

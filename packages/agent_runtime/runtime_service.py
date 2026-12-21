@@ -118,6 +118,16 @@ from packages.wiki.models import WikiCompilation
 logger = logging.getLogger(__name__)
 
 
+def with_run_research_profile(
+    access: WorkspaceExecutionContext, run: AgentRun
+) -> WorkspaceExecutionContext:
+    """Apply only the persisted preference. A null profile is authoritative too."""
+    profile = getattr(run, "research_profile", None)
+    if getattr(access, "research_profile", None) == profile:
+        return access
+    return access.model_copy(update={"research_profile": profile})
+
+
 class AgentRunService:
     """Owns short persistence transactions around an in-memory graph run."""
 
@@ -361,9 +371,7 @@ class AgentRunService:
         state = self._initial_state(run, agent_version_id)
         graph: _AgentRunGraph | None = None
         try:
-            if context.execution_origin != "EVALUATION":
-                async with self.session_factory() as session:
-                    context = await self._restore_origin(session, context, run)
+            context = await self._initial_run_context(context, run)
             graph = _AgentRunGraph(
                 self,
                 context,
@@ -402,7 +410,7 @@ class AgentRunService:
             final_output = final_state.get("final_output") if not failure_code else None
         except AgentHubError as error:
             failure_code = error.code
-            status = "FAILED"
+            status = "NEEDS_ATTENTION" if failure_code == "RUN_ACTOR_ACCESS_REVOKED" else "FAILED"
             final_output = None
         except ModelGatewayError as error:
             failure_code = error.code.value
@@ -1065,14 +1073,25 @@ class AgentRunService:
             return context
         return context.model_copy(update={"execution_origin": origin})
 
+    async def _initial_run_context(
+        self, request_context: WorkspaceExecutionContext, run: AgentRun
+    ) -> WorkspaceExecutionContext:
+        """Refresh membership without expanding a caller's narrower execution scope."""
+        access = await self._authoritative_run_context(request_context, run)
+        permissions = access.permissions & request_context.permissions
+        if "agent_run" not in permissions:
+            raise AgentHubError(
+                "RUN_ACTOR_ACCESS_REVOKED", "The original run actor lost access.", 403
+            )
+        return access.model_copy(update={"permissions": permissions})
+
     async def _authoritative_run_context(
         self, request_context: WorkspaceExecutionContext, run: AgentRun
     ) -> WorkspaceExecutionContext:
-        """Re-resolve the original run actor before graph resume.
+        """Resolve current creator grants for initial execution and approval recovery.
 
-        The approver remains the audit actor for the decision endpoint; the
-        resumed graph executes under the run creator's current membership and
-        permissions, never under elevated approver privileges.
+        Only request correlation IDs come from the caller. Neither the approver
+        nor a replayed thread request can supply permissions or a new preference.
         """
 
         principal = PrincipalContext(
@@ -1086,18 +1105,23 @@ class AgentRunService:
                 raise AgentHubError(
                     "RUN_ACTOR_ACCESS_REVOKED", "The original run actor is no longer active.", 403
                 )
-            access = (
-                await TenantService().get_workspace_access(
-                    session,
-                    principal=principal,
-                    workspace_id=run.workspace_id,
+            try:
+                access = (
+                    await TenantService().get_workspace_access(
+                        session,
+                        principal=principal,
+                        workspace_id=run.workspace_id,
+                    )
+                ).context
+            except AgentHubError as error:
+                if error.status_code not in {403, 404}:
+                    raise
+                access = None
+            if access is None or "agent_run" not in access.permissions:
+                raise AgentHubError(
+                    "RUN_ACTOR_ACCESS_REVOKED", "The original run actor lost access.", 403
                 )
-            ).context
-            # Durability: the run carries the discipline profile, so a worker that
-            # rebuilds context from the run (no request body) still forwards it.
-            profile = run.research_profile or request_context.research_profile
-            if profile and profile != access.research_profile:
-                access = access.model_copy(update={"research_profile": profile})
+            access = with_run_research_profile(access, run)
             return await self._restore_origin(session, access, run)
 
     async def _allow_online_effects(
@@ -1653,6 +1677,9 @@ class AgentRunService:
                     execution_owner_token=owner,
                 )
         finally:
+            # Only signal EOF once the lease transaction has released the Run.
+            # A second sentinel inside the lease let a subscriber reconnect or
+            # a Worker leave its event loop while the owner was still present.
             _close_event_queue(queue)
 
     async def _produce_stream_owned(
@@ -1718,8 +1745,6 @@ class AgentRunService:
                 )
             except Exception:
                 logger.warning("agent_stream_terminal_persistence_failed", exc_info=True)
-        finally:
-            _close_event_queue(queue)
 
     async def _produce_stream_body(
         self,
@@ -1732,16 +1757,7 @@ class AgentRunService:
         *,
         execution_owner_token: str,
     ) -> None:
-        graph = _AgentRunGraph(
-            self,
-            context,
-            run,
-            mode="stream",
-            execution_owner_token=execution_owner_token,
-            emitter=emitter,
-            event_queue=queue,
-        )
-        graph_holder["graph"] = graph
+        graph: _AgentRunGraph | None = None
         state = self._initial_state(run, agent_version_id)
         final_state = state
         try:
@@ -1752,6 +1768,17 @@ class AgentRunService:
                     {"status": "RUNNING", "model_step_count": 0, "tool_call_count": 0},
                 ),
             )
+            context = await self._initial_run_context(context, run)
+            graph = _AgentRunGraph(
+                self,
+                context,
+                run,
+                mode="stream",
+                execution_owner_token=execution_owner_token,
+                emitter=emitter,
+                event_queue=queue,
+            )
+            graph_holder["graph"] = graph
             final_state = await self._invoke_graph(graph, state, run)
             approval_payload = _approval_interrupt_payload(final_state)
             if approval_payload is not None:
@@ -1770,11 +1797,12 @@ class AgentRunService:
             status = final_state.get("run_status") or ("FAILED" if failure_code else "SUCCEEDED")
             final_output = final_state.get("final_output") if not failure_code else None
         except asyncio.CancelledError:
-            await graph.close_active_model_stream()
+            if graph is not None:
+                await graph.close_active_model_stream()
             raise
         except AgentHubError as error:
             failure_code = error.code
-            status = "FAILED"
+            status = "NEEDS_ATTENTION" if failure_code == "RUN_ACTOR_ACCESS_REVOKED" else "FAILED"
             final_output = None
         except ModelGatewayError as error:
             failure_code = error.code.value
@@ -1792,14 +1820,14 @@ class AgentRunService:
             status=status,
             final_output=final_output,
             failure_code=failure_code,
-            model_step_count=graph.model_round_count,
-            tool_call_count=graph.tool_call_count,
-            usage_records=graph.usage_records,
+            model_step_count=graph.model_round_count if graph else 0,
+            tool_call_count=graph.tool_call_count if graph else 0,
+            usage_records=graph.usage_records if graph else [],
             turn_transcript=final_state.get("turn_transcript") if status == "SUCCEEDED" else None,
             turn_evidence_registry=(
                 final_state.get("turn_evidence_registry") if status == "SUCCEEDED" else None
             ),
-            pending_finish=graph.pending_finish,
+            pending_finish=graph.pending_finish if graph else None,
             event_queue=queue,
             after_sequence=emitter.sequence,
         )
