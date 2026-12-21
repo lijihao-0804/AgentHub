@@ -486,7 +486,16 @@ def _manifest_rejection(
     manifest_keys = frozenset(manifest)
     if not _MANIFEST_KEYS.issubset(manifest_keys):
         return CaseBudgetAdmissionReason.MANIFEST_INCOMPLETE
-    if not manifest_keys.issubset(_MANIFEST_KEYS):
+    if not manifest_keys.issubset(_MANIFEST_KEYS | {"interactive_environments"}):
+        return CaseBudgetAdmissionReason.MANIFEST_UNKNOWN
+    # Legacy support manifests omit bindings. New ones must match the exact
+    # protocol validated above, including the sole supported environment.
+    if "interactive_environments" in manifest and manifest["interactive_environments"] != {
+        _SUPPORT_ENVIRONMENT: {
+            "kind": protocol["environment_kind"],
+            "version": protocol["environment_version"],
+        }
+    }:
         return CaseBudgetAdmissionReason.MANIFEST_UNKNOWN
     if not isinstance(versions, Mapping):
         return CaseBudgetAdmissionReason.MANIFEST_INCOMPLETE
