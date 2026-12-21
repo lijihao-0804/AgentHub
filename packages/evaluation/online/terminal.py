@@ -14,14 +14,12 @@ from packages.agent_runtime.models import AgentRun
 from packages.evaluation.online.models import EvaluationOnlinePolicy as Policy
 from packages.evaluation.online.models import EvaluationOnlineSample as Sample
 from packages.evaluation.online.sampling import is_included
-from packages.evaluation.online.scoring import REFERENCE_BASED_SCORERS, valid_number
+from packages.evaluation.online.scoring import DEFAULTS, scorer_ids, valid_number
 from packages.evaluation.online.service import OnlineEvaluationService
 from packages.evaluation.policy.models import EvaluationRunBinding
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget
 
 ONLINE_TASK = "agenthub.observe_terminal_run"
-DEFAULTS = ("empty_output", "run_failure", "possible_secret", "latency")
-ALLOWED = REFERENCE_BASED_SCORERS.union(DEFAULTS, {"refusal", "safety_violation"})
 WINDOW = 20
 _SECRET = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._~+/=-]{8,})", re.I)
 _logger = logging.getLogger(__name__)
@@ -51,15 +49,6 @@ def enqueue_terminal(broker, workspace_id: UUID, run_id: UUID) -> bool:
         _slots.release()
         return False
     return True
-
-
-def scorer_ids(config: dict) -> list[str]:
-    if not config:
-        return list(DEFAULTS)
-    ids = config.get("scorer_ids", config.get("ids"))
-    if isinstance(ids, list):
-        return sorted(ALLOWED.intersection(x for x in ids if isinstance(x, str)))
-    return sorted(k for k in ALLOWED if k in config and config[k] is not False)
 
 
 def observation(run, output_prefix: str | None) -> dict[str, Any]:
@@ -152,7 +141,7 @@ async def observe(session: AsyncSession, workspace_id: UUID, run_id: UUID) -> No
         .where(
             Policy.workspace_id == workspace_id,
             Policy.status == "PUBLISHED",
-            Policy.created_at <= run.completed_at,
+            Policy.published_at <= run.completed_at,
             Policy.sample_rate_bps.between(1, 10000),
         )
         .order_by(Policy.id)

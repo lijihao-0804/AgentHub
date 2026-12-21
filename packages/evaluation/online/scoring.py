@@ -23,6 +23,19 @@ REFERENCE_BASED_SCORERS = frozenset(
 )
 
 
+DEFAULTS = ("empty_output", "run_failure", "possible_secret", "latency")
+ALLOWED = REFERENCE_BASED_SCORERS.union(DEFAULTS, {"refusal", "safety_violation"})
+
+
+def scorer_ids(config: dict) -> list[str]:
+    if not config:
+        return list(DEFAULTS)
+    ids = config.get("scorer_ids", config.get("ids"))
+    if isinstance(ids, list):
+        return sorted(ALLOWED.intersection(x for x in ids if isinstance(x, str)))
+    return sorted(k for k in ALLOWED if k in config and config[k] is not False)
+
+
 def score_online_observation(
     observation: Mapping[str, Any], scorer_ids: list[str]
 ) -> dict[str, dict[str, Any]]:
