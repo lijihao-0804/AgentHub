@@ -403,6 +403,13 @@ def _parse_knowledge_bindings(
     retrieval: Mapping[str, Any], schema_version: int
 ) -> tuple[FrozenKnowledgeBinding, ...]:
     if schema_version == 1:
+        # v1 only published pinned refs. Experiment freeze reads knowledge_bindings
+        # directly, so a second binding list could select a different source.
+        if (
+            "knowledge_bindings" in retrieval
+            or retrieval.get("knowledge_binding_mode", "PINNED") != "PINNED"
+        ):
+            raise _invalid_binding()
         values = retrieval.get("knowledge_snapshots", [])
         if not isinstance(values, list):
             raise _invalid_binding()
@@ -422,6 +429,10 @@ def _parse_knowledge_bindings(
                     snapshot_hash=str(value["snapshot_hash"]),
                 )
             )
+        if "knowledge_snapshot_ids" in retrieval and retrieval["knowledge_snapshot_ids"] != [
+            item["snapshot_id"] for item in values
+        ]:
+            raise _invalid_binding()
         return tuple(bindings)
 
     values = retrieval.get("knowledge_bindings")
@@ -536,7 +547,11 @@ def _parse_wiki_binding(resolved_spec: Mapping[str, Any]) -> FrozenWikiBinding |
     value = resolved_spec.get("wiki_binding")
     if value is None:
         return None
-    if not isinstance(value, Mapping) or value.get("schema_version") != 1:
+    if (
+        not isinstance(value, Mapping)
+        or type(value.get("schema_version")) is not int
+        or value["schema_version"] != 1
+    ):
         raise _invalid_binding()
     binding_mode = value.get("binding_mode")
     # A published spec always freezes the resolved publication, whatever the

@@ -2262,6 +2262,20 @@ class AgentRunService:
                 409,
             )
         workspace_id = UUID(context.workspace_id)
+        # Experiment snapshots are sorted by KB, which v1 did not publish.
+        # Consume every original pin exactly once in the normalized order.
+        legacy = bool(bindings) and all(b.knowledge_base_id is None for b in bindings)
+        if legacy:
+            pins = {str(b.snapshot_id): b for b in bindings if b.binding_mode == "PINNED"}
+            try:
+                bindings = [pins.pop(str(item["snapshot_id"])) for item in snapshots]
+            except KeyError:
+                raise AgentHubError(
+                    "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                    "Frozen snapshots do not match the published pins.",
+                    409,
+                ) from None
+            seen_bases: set[UUID] = set()
         validated: list[dict[str, str]] = []
         for binding, frozen in zip(bindings, snapshots, strict=True):
             try:
@@ -2279,7 +2293,7 @@ class AgentRunService:
                     "Frozen knowledge snapshot identity is invalid.",
                     409,
                 ) from None
-            if binding.knowledge_base_id != knowledge_base_id:
+            if not legacy and binding.knowledge_base_id != knowledge_base_id:
                 raise AgentHubError(
                     "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
                     "Frozen knowledge workspace binding is inconsistent.",
@@ -2292,7 +2306,9 @@ class AgentRunService:
                     409,
                 )
             snapshot = await session.scalar(
-                select(KnowledgeSnapshot).where(
+                select(KnowledgeSnapshot)
+                .execution_options(populate_existing=legacy)
+                .where(
                     KnowledgeSnapshot.workspace_id == workspace_id,
                     KnowledgeSnapshot.knowledge_base_id == knowledge_base_id,
                     KnowledgeSnapshot.id == snapshot_id,
@@ -2316,6 +2332,23 @@ class AgentRunService:
                     "The pinned knowledge snapshot hash changed.",
                     409,
                 )
+            if legacy:
+                try:
+                    if (
+                        snapshot.workspace_id != workspace_id
+                        or snapshot.knowledge_base_id != knowledge_base_id
+                        or snapshot.id != snapshot_id
+                        or knowledge_base_id in seen_bases
+                    ):
+                        raise ValueError
+                    await KnowledgeSnapshotService()._resolved(session, snapshot)
+                except (AgentHubError, ValueError):
+                    raise AgentHubError(
+                        "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                        "The pinned knowledge snapshot membership is invalid.",
+                        409,
+                    ) from None
+                seen_bases.add(knowledge_base_id)
             validated.append(
                 {
                     "knowledge_base_id": str(knowledge_base_id),

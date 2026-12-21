@@ -1396,6 +1396,50 @@ class ExperimentService:
         workspace_id: UUID,
         resolved_spec: Mapping[str, Any],
     ) -> list[dict[str, str]]:
+        if resolved_spec.get("spec_schema_version") == 1:
+            # M4-C stored only pinned IDs and hashes. Recover the KB from that
+            # exact snapshot, never from the current agent or active revisions.
+            if UUID(context.workspace_id) != workspace_id:
+                raise self._agent_integrity_error()
+            legacy = parse_frozen_agent_spec(resolved_spec, workspace_id=workspace_id)
+            records = []
+            seen_bases: set[UUID] = set()
+            for ref in legacy.knowledge_bindings:
+                row = await session.scalar(
+                    select(KnowledgeSnapshot)
+                    .where(
+                        KnowledgeSnapshot.workspace_id == workspace_id,
+                        KnowledgeSnapshot.id == ref.snapshot_id,
+                        KnowledgeSnapshot.content_hash == ref.snapshot_hash,
+                    )
+                    .execution_options(populate_existing=True)
+                )
+                try:
+                    if (
+                        row is None
+                        or row.workspace_id != workspace_id
+                        or row.id != ref.snapshot_id
+                        or row.content_hash != ref.snapshot_hash
+                        or row.knowledge_base_id in seen_bases
+                    ):
+                        raise ValueError
+                    await KnowledgeSnapshotService()._resolved(session, row)
+                except (AgentHubError, ValueError):
+                    raise AgentHubError(
+                        "EVALUATION_KNOWLEDGE_SNAPSHOT_INVALID",
+                        "The pinned knowledge snapshot is invalid.",
+                        422,
+                    ) from None
+                seen_bases.add(row.knowledge_base_id)
+                records.append(
+                    {
+                        "knowledge_base_id": str(row.knowledge_base_id),
+                        "binding_mode": "PINNED",
+                        "snapshot_id": str(row.id),
+                        "snapshot_content_hash": row.content_hash,
+                    }
+                )
+            return normalize_knowledge_snapshots(records)
         retrieval = resolved_spec.get("retrieval")
         if not isinstance(retrieval, Mapping):
             raise self._agent_integrity_error()

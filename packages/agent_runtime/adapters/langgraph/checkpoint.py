@@ -19,6 +19,7 @@ _CHECKPOINT_MSGPACK_ALLOWLIST = (
     ("asyncpg.pgproto.pgproto", "UUID"),
     ("packages.agent_runtime.frozen", "FrozenAgentSpec"),
     ("packages.agent_runtime.frozen", "FrozenKnowledgeBinding"),
+    ("packages.agent_runtime.frozen", "FrozenMemoryExtractor"),
     ("packages.agent_runtime.frozen", "FrozenWikiBinding"),
     ("packages.model_gateway.contracts", "CostEstimate"),
     ("packages.model_gateway.contracts", "ModelCapabilities"),
