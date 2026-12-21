@@ -29,12 +29,25 @@ import RunEvidenceTrail from "@/components/evaluation/run-evidence-trail";
 import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
 import RunStatistics from "@/components/evaluation/run-statistics";
 import RunCaseEvidence from "@/components/evaluation/run-case-evidence";
+import BlindReview from "./blind-review";
 
 const POLL_INTERVAL_MS = 2500;
 
-export default function RunDetailClient({ runId }: { runId: string }) {
-  const { sessionId } = useFrontendSession();
-  return <RunDetailSession key={`${sessionId}:${runId}`} runId={runId} />;
+export default function RunDetailClient({ runId, blindOnly = false }: { runId: string; blindOnly?: boolean }) {
+  const { sessionId, workspaceId, connected, permissions } = useFrontendSession();
+  const { locale } = useI18n();
+  const key = [sessionId, workspaceId, runId].join(":");
+  // The dedicated reviewer link never mounts the score or case detail loaders.
+  if (blindOnly) {
+    if (!connected) return <SessionRequired contextKey="session.context.evaluations" />;
+    if (!permissions?.includes("evaluation_manage")) {
+      return <p role="alert">{locale === "zh-CN" ? "没有评测管理权限。" : "Evaluation management permission required."}</p>;
+    }
+    return <div className="page operations-page evaluation-data-page" key={key}>
+      <BlindReview runId={runId} onClose={() => window.location.assign("/evaluations")} />
+    </div>;
+  }
+  return <RunDetailSession key={key} runId={runId} />;
 }
 
 function RunDetailSession({ runId }: { runId: string }) {
@@ -42,6 +55,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   const { workspaceId, accessToken, connected, sessionId, permissions } = useFrontendSession();
   const canRun = permissions?.includes("evaluation_run") === true;
   const canManage = permissions?.includes("evaluation_manage") === true;
+  const [reviewOpen, setReviewOpen] = useState(false);
   const inputRef = useRef({ workspaceId, accessToken });
   inputRef.current = { workspaceId, accessToken };
   const activeSessionRef = useRef(sessionId);
@@ -214,6 +228,14 @@ function RunDetailSession({ runId }: { runId: string }) {
 
   const terminal = run !== null && TERMINAL_RUN_STATUSES.has(run.status);
   const cancelRequested = run?.status === "CANCEL_REQUESTED";
+  const reviewAvailable = canManage && run?.split === "DEV";
+  if (reviewAvailable && reviewOpen) {
+    return (
+      <div className="page operations-page evaluation-data-page">
+        <BlindReview runId={run.id} onClose={() => setReviewOpen(false)} />
+      </div>
+    );
+  }
 
   return (
     <div className="page operations-page evaluation-data-page">
@@ -235,6 +257,11 @@ function RunDetailSession({ runId }: { runId: string }) {
           {t("evaluation.run.title")}{" "}
           {run && <StatusBadge status={run.status} />}
         </h1>
+        {reviewAvailable && (
+          <button type="button" className="button button-ghost" onClick={() => setReviewOpen(true)}>
+            {locale === "zh-CN" ? "进入盲审" : "Open blind review"}
+          </button>
+        )}
       </header>
 
       {error && (
