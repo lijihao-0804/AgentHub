@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.database import create_database
@@ -113,6 +114,7 @@ async def run_probe(database_url: str, *, duration: float, output: Path) -> dict
             model_gateway_factory=lambda session: ScriptedGateway(
                 [ModelResponse(content="controlled probe", provider="fake", model="frozen-model-a")]
             ),
+            **run_policies(),
         )
 
         async def operation():

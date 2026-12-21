@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.ae_real_1 import _tool_spec
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
@@ -22,6 +23,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.environment import SupportFixtureEnvironment
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.interactive_driver import InteractiveScenarioDriver
@@ -31,6 +33,7 @@ from packages.evaluation.runner import ExperimentRunner
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.evaluation.service import EvaluationDatasetService
 from packages.evaluation.statistics_service import EvaluationStatisticsService
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.actions import ActionRuntime
@@ -309,10 +312,15 @@ async def main() -> int:
             factory,
             credential_cipher=cipher,
             thread_context_provider=SqlAlchemyThreadContextProvider(factory),
-            approval_service=ApprovalService(factory),
-            action_runtime=ActionRuntime(session_factory=factory),
-            tool_runtime=ToolRuntime(session_factory=factory, registry=ToolRegistry()),
+            approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+            action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=factory),
+            tool_runtime=ToolRuntime(
+                tool_policy=ToolPolicy(),
+                session_factory=factory,
+                registry=ToolRegistry(),
+            ),
             checkpoint_adapter=LangGraphCheckpointAdapter(ISOLATED_URL),
+            **run_policies(),
         )
         async def context_factory(run):
             del run

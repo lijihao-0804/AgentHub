@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from apps.worker.tasks.knowledge import _process_knowledge_ingestion
 from benchmarks.public_rag.consumer_answer_client import _parse_answer
 from benchmarks.public_rag.consumer_replay import to_wire
@@ -620,6 +621,7 @@ async def execute(run_name="live-run-1"):
                         tool_runtime=ToolRuntime(
                             session_factory=factory, registry=ToolRegistry(retriever=retriever)
                         ),
+                        **run_policies(),
                     )
                     ctx = context_for(state["identities"])
                     version = UUID(state["versions"][case["paper_id"]][arm]["version_id"])

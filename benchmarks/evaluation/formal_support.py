@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.artifacts import write_json_atomic
 from benchmarks.evaluation.budget import TrialBudget
 from benchmarks.evaluation.live_pilot import (
@@ -40,6 +41,7 @@ from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
 from packages.evaluation.approval import EvaluationApprovalActorProvider
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.models import (
     EvaluationDatasetItem,
@@ -51,6 +53,7 @@ from packages.evaluation.runner import ExperimentRunner
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.evaluation.scenario_runner import ScenarioEvaluationDriver
 from packages.evaluation.service import EvaluationDatasetService
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.threads.context import SqlAlchemyThreadContextProvider
@@ -276,9 +279,10 @@ async def execute(plan: Path, output: Path):
             db, adapter=adapter, credential_cipher=cipher
         ),
         thread_context_provider=SqlAlchemyThreadContextProvider(factory),
-        approval_service=ApprovalService(factory),
-        action_runtime=ActionRuntime(session_factory=factory),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+        action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(ISOLATED_URL),
+        **run_policies(),
     )
 
     async def context_factory(run):
@@ -443,7 +447,9 @@ async def preflight(plan: Path):
         gateway = ScriptedGateway(
             [ModelResponse(content="preflight fixture", provider="controlled", model="controlled")]
         )
-        runtime = AgentRunService(factory, model_gateway_factory=lambda db: gateway)
+        runtime = AgentRunService(
+            factory, model_gateway_factory=lambda db: gateway, **run_policies()
+        )
         async with factory() as session:
             experiment_run = await session.get(EvaluationExperimentRun, UUID(frozen["run_id"]))
             variants = list(

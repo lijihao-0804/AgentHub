@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.artifacts import write_json_atomic
 from benchmarks.evaluation.budget import TrialBudget
 from benchmarks.evaluation.formal_support import ROOT, assert_committed_code, context_for
@@ -42,6 +43,7 @@ from packages.evaluation.runner import (
     PreparedCaseExecution,
 )
 from packages.evaluation.service import EvaluationDatasetService
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.knowledge.composition import production_retrieval_components
 from packages.knowledge.retrieval import SessionScopedKnowledgeRetriever
 from packages.model_gateway.credentials import ProviderCredentialCipher
@@ -413,8 +415,10 @@ async def execute(plan: Path, output: Path):
             db, adapter=adapter, credential_cipher=ProviderCredentialCipher.from_settings(settings)
         ),
         tool_runtime=ToolRuntime(
+            tool_policy=ToolPolicy(),
             session_factory=factory, registry=ToolRegistry(retriever=recording)
         ),
+        **run_policies(),
     )
 
     async def contexts(run):
@@ -508,8 +512,10 @@ async def preflight(plan: Path):
         factory,
         model_gateway_factory=lambda db: Gateway(),
         tool_runtime=ToolRuntime(
+            tool_policy=ToolPolicy(),
             session_factory=factory, registry=ToolRegistry(retriever=recording)
         ),
+        **run_policies(),
     )
     report = {
         "status": "RUNNING",

@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.live_pilot import ISOLATED_URL
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
@@ -26,6 +27,8 @@ from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.database import create_database
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
 from tests.integration.test_m4c_agent_runtime import ScriptedGateway, _seed
@@ -69,9 +72,9 @@ class CrashApproval(ApprovalService):
 def _runtime(factory, ledger, window, *, crash=False, gateway=None):
     executor = CrashWrite(ledger, window, crash)
     approval = (
-        CrashApproval(factory)
+        CrashApproval(factory, approval_evidence=ApprovalEvidence())
         if crash and window == "after_approval_commit"
-        else ApprovalService(factory)
+        else ApprovalService(factory, approval_evidence=ApprovalEvidence())
     )
     return AgentRunService(
         factory,
@@ -81,10 +84,12 @@ def _runtime(factory, ledger, window, *, crash=False, gateway=None):
         ),
         approval_service=approval,
         action_runtime=ActionRuntime(
+            tool_policy=ToolPolicy(),
             session_factory=factory,
             registry=ActionRegistry(session_factory=factory, overrides={"create_ticket": executor}),
         ),
         checkpoint_adapter=LangGraphCheckpointAdapter(ISOLATED_URL),
+        **run_policies(),
     ), executor
 
 
@@ -137,7 +142,7 @@ async def seed(directory: Path, window: str):
             raise RuntimeError("SEED_DID_NOT_WAIT_FOR_APPROVAL")
         async with factory() as db:
             approval = await db.scalar(select(Approval).where(Approval.run_id == first.run_id))
-        await ApprovalService(factory).decide(
+        await ApprovalService(factory, approval_evidence=ApprovalEvidence()).decide(
             context, approval.id, decision=ApprovalDecisionStatus.APPROVED
         )
         (directory / "manifest.json").write_text(
@@ -176,7 +181,9 @@ async def child(directory: Path, phase: str):
         await service.resume(
             context, run_id=UUID(manifest["run_id"]), approval_id=UUID(manifest["approval_id"])
         )
-        approval = await ApprovalService(factory).get(context, UUID(manifest["approval_id"]))
+        approval = await ApprovalService(factory, approval_evidence=ApprovalEvidence()).get(
+            context, UUID(manifest["approval_id"])
+        )
         result = {
             "window": manifest["window"],
             "run_id": manifest["run_id"],

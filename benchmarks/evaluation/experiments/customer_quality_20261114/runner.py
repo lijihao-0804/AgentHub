@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.experiments.customer_quality_20261105.budget import ResearchBudgetLedger
 from benchmarks.evaluation.experiments.customer_quality_20261105.provider import (
     BudgetedAliyunClient,
@@ -33,7 +34,9 @@ from packages.control_plane.product_control_plane import ProductControlPlaneServ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.models import EvaluationExperimentHoldoutExposure
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.adapters.litellm import LiteLLMProviderAdapter
 from packages.model_gateway.configured_route import load_route
 from packages.model_gateway.credentials import (
@@ -208,7 +211,7 @@ async def trial(factory, runtime, meter, owner, approver, state, case, arm, repe
     key = f"{case['id']}/{repeat}/{arm}"
     metadata = {"phase": "DEV", "arm": arm, "case_id": case["id"]}
     prompt = case["request"].format(customer=ref) + "\n" + protocol["answer_instruction"]
-    approval_service = ApprovalService(factory)
+    approval_service = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     proposal_ok = True
     previous_records = len(meter.records)
     with meter.scope(key, metadata):
@@ -328,10 +331,11 @@ async def execute(factory, settings, endpoint, protocol):
             session, adapter=LiteLLMProviderAdapter(client=meter), credential_cipher=cipher
         ),
         credential_cipher=cipher,
-        approval_service=ApprovalService(factory),
-        action_runtime=ActionRuntime(session_factory=factory),
-        tool_runtime=ToolRuntime(session_factory=factory),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+        action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=factory),
+        tool_runtime=ToolRuntime(tool_policy=ToolPolicy(), session_factory=factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
+        **run_policies(),
     )
     with (PRIVATE / "started.json").open("x", encoding="utf-8") as marker:
         json.dump({"started_at": timestamp(), "protocol_hash": state["protocol_hash"]}, marker)

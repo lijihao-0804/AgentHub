@@ -19,6 +19,10 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
+from apps.run_policies import run_policies
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.tool_adapter import ToolPolicy
+
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[3]
 PRIVATE = REPO / ".scratch/quality-20261105"
@@ -593,10 +597,15 @@ async def components(factory, settings, state, phase):
         ),
         credential_cipher=cipher,
         thread_context_provider=SqlAlchemyThreadContextProvider(factory),
-        approval_service=ApprovalService(factory),
-        action_runtime=ActionRuntime(session_factory=factory),
-        tool_runtime=ToolRuntime(session_factory=factory, registry=ToolRegistry()),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+        action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=factory),
+        tool_runtime=ToolRuntime(
+            tool_policy=ToolPolicy(),
+            session_factory=factory,
+            registry=ToolRegistry(),
+        ),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
+        **run_policies(),
     )
 
     async def context_factory(_run):

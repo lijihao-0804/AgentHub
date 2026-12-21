@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 
 from dotenv import dotenv_values
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.experiments.support_refund_rag.citation_contract import (
     citation_identity_audit,
 )
@@ -67,6 +68,8 @@ from packages.evaluation.runner import (
     PreparedCaseExecution,
 )
 from packages.evaluation.service import EvaluationDatasetService
+from packages.evaluation.thread_adapter import ThreadProtection
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.knowledge.composition import production_retrieval_components
 from packages.knowledge.retrieval import SessionScopedKnowledgeRetriever
 from packages.model_gateway.adapters.litellm import LiteLLMProviderAdapter
@@ -478,6 +481,7 @@ async def admission():
         )
         store = read_order_store(ROOT / "data/orders.json")
         runtime = ToolRuntime(
+            tool_policy=ToolPolicy(),
             session_factory=factory, registry=FixtureToolRegistry(store=store, retriever=retriever)
         )
         async with factory() as db:
@@ -849,12 +853,14 @@ async def execute(phase):
             factory,
             model_gateway_factory=gateway,
             tool_runtime=ToolRuntime(
+                tool_policy=ToolPolicy(),
                 session_factory=factory,
                 registry=FixtureToolRegistry(store=store, retriever=retriever),
             ),
             thread_context_provider=SqlAlchemyThreadContextProvider(factory),
+            **run_policies(),
         )
-        threads = ThreadService(factory, run_service=runtime)
+        threads = ThreadService(factory, run_service=runtime, thread_protection=ThreadProtection())
 
         def stop_on_prepare_error(method):
             async def guarded(*args, **kwargs):

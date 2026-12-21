@@ -19,6 +19,7 @@ import uvicorn
 
 from apps.api.app import create_app
 from apps.api.knowledge_dependencies import get_agent_run_queue, get_agent_run_workspace_context
+from apps.run_policies import run_policies
 from benchmarks.evaluation.artifacts import write_json_atomic
 from benchmarks.evaluation.formal_support import context_for
 from benchmarks.evaluation.live_pilot import ISOLATED_URL
@@ -131,7 +132,10 @@ async def scenario(factory, mode):
     context = await context_for(factory, base["user"].id, base["workspace_id"])
     gateway = HeldGateway()
     runtime = AgentRunService(
-        factory, model_gateway_factory=lambda db: gateway, stream_grace_seconds=0.5
+        factory,
+        model_gateway_factory=lambda db: gateway,
+        stream_grace_seconds=0.5,
+        **run_policies(),
     )
     workspace = context.workspace_id
     prefix = f"/api/v1/workspaces/{workspace}"
@@ -156,7 +160,7 @@ async def scenario(factory, mode):
                 ) as response:
                     replayed = [frame async for frame in frames(response)]
             elif mode == "follow_other_service":
-                other = AgentRunService(factory)
+                other = AgentRunService(factory, **run_policies())
                 async with server_for(factory, other, context) as other_url:
                     gateway.release.set()
                     async with httpx.AsyncClient(base_url=other_url, timeout=10) as follower:

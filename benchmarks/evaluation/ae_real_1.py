@@ -21,6 +21,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
     configure_windows_asyncio_policy,
@@ -32,10 +33,12 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.runner import AgentRuntimeEvaluationDriver, ExperimentRunner
 from packages.evaluation.service import EvaluationDatasetService
 from packages.evaluation.statistics_service import EvaluationStatisticsService
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.actions import ActionRuntime
@@ -337,9 +340,10 @@ async def main() -> int:
             factory,
             credential_cipher=cipher,
             thread_context_provider=SqlAlchemyThreadContextProvider(factory),
-            approval_service=ApprovalService(factory),
-            action_runtime=ActionRuntime(session_factory=factory),
+            approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+            action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=factory),
             checkpoint_adapter=LangGraphCheckpointAdapter(ISOLATED_URL),
+            **run_policies(),
         )
 
         async def context_factory(run) -> WorkspaceExecutionContext:

@@ -29,6 +29,7 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.deepseek_v41_summary_experiment import (
     DEFAULT_TOKENIZER_PATH,
     DeepseekV41SummaryExperimentGate,
@@ -89,8 +90,10 @@ from packages.core.execution_context.models import (
     PrincipalContext,
     WorkspaceExecutionContext,
 )
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.models import PricingSnapshot
 from packages.evaluation.reproducibility import pricing_snapshot_content_hash
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
     ModelMessage,
@@ -754,7 +757,9 @@ async def _summary_preflight_metrics(
             workspace_id=identity.workspace_id,
             run_id=run_id,
         ),
-        "approval_service_configured": callable(ApprovalService(session_factory).create_or_get),
+        "approval_service_configured": callable(
+            ApprovalService(session_factory, approval_evidence=ApprovalEvidence()).create_or_get
+        ),
         "run_budget_account_ready": (
             run_budget_account is not None
             and run_budget_account.currency == "CNY"
@@ -835,20 +840,20 @@ async def prepare_thread_run_preflight(config: ThreadRunConfig) -> dict[str, Any
             cipher=cipher,
             base_url=config.base_url or "",
         )
-        turn = await ThreadService(session_factory).open_turn(
+        turn = await ThreadService(session_factory, thread_protection=ThreadProtection()).open_turn(
             identity.context,
             identity.thread_id,
             user_input=FIRST_RUN_INPUT,
             client_token=f"m4-preflight-{uuid4().hex}",
         )
-        run = await AgentRunService(session_factory).prepare_run(
+        run = await AgentRunService(session_factory, **run_policies()).prepare_run(
             identity.context,
             agent_version_id=identity.version_id,
             input_text=turn.user_input,
             thread_id=identity.thread_id,
             thread_turn_id=turn.id,
         )
-        await ThreadService(session_factory).attach_run(
+        await ThreadService(session_factory, thread_protection=ThreadProtection()).attach_run(
             identity.context,
             turn_id=turn.id,
             run_id=run.id,
@@ -1114,20 +1119,24 @@ async def execute_thread_run_experiment(
                 )
 
             async def prepare_task_run(user_input: str) -> UUID:
-                turn = await ThreadService(session_factory).open_turn(
+                turn = await ThreadService(
+                    session_factory, thread_protection=ThreadProtection()
+                ).open_turn(
                     identity.context,
                     identity.thread_id,
                     user_input=user_input,
                     client_token=f"m4-local-{uuid4().hex}",
                 )
-                prepared = await AgentRunService(session_factory).prepare_run(
+                prepared = await AgentRunService(session_factory, **run_policies()).prepare_run(
                     identity.context,
                     agent_version_id=identity.version_id,
                     input_text=turn.user_input,
                     thread_id=identity.thread_id,
                     thread_turn_id=turn.id,
                 )
-                await ThreadService(session_factory).attach_run(
+                await ThreadService(
+                    session_factory, thread_protection=ThreadProtection()
+                ).attach_run(
                     identity.context,
                     turn_id=turn.id,
                     run_id=prepared.id,
@@ -1201,11 +1210,14 @@ async def execute_thread_run_experiment(
                     model_gateway_factory=gateway_factory,
                     model_attempt_budget_factory=attempt_budget_factory,
                     credential_cipher=cipher,
-                    approval_service=ApprovalService(session_factory),
+                    approval_service=ApprovalService(
+                        session_factory, approval_evidence=ApprovalEvidence()
+                    ),
                     checkpoint_adapter=checkpoint_adapter,
                     thread_context_provider=source_provider,
                     summary_request_counter=gate.counter,
                     local_summary_experiment=permit,
+                    **run_policies(),
                 )
                 if service.approval_service is None or service.checkpoint_adapter is None:
                     raise ThreadRunExperimentError("SUMMARY_CHECKPOINT_RUNTIME_NOT_CONFIGURED")
@@ -1476,7 +1488,9 @@ async def _create_frozen_experiment_identity(
         session.add(pricing)
         await session.commit()
 
-    thread = await ThreadService(session_factory).create_thread(
+    thread = await ThreadService(
+        session_factory, thread_protection=ThreadProtection()
+    ).create_thread(
         context,
         agent_id=agent_id,
         title="M4 fictional archive policy thread",
@@ -1512,7 +1526,7 @@ async def _seed_fixture_history(
     thread_id: UUID,
     turns: tuple[FixtureTurn, ...],
 ) -> None:
-    thread_service = ThreadService(session_factory)
+    thread_service = ThreadService(session_factory, thread_protection=ThreadProtection())
     for index, fixture in enumerate(turns, start=1):
         turn = await thread_service.open_turn(
             context,

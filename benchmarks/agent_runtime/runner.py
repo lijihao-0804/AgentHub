@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from benchmarks.agent_runtime.metrics import (
     AgentEvaluationResult,
     RuntimeObservation,
@@ -478,6 +479,7 @@ async def _run_case(
             session_factory=factory,
             registry=_registry(counters, seed["retriever"]),
         ),
+        **run_policies(),
     )
     version_id = (
         seed["approval_version_id"]

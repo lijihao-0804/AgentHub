@@ -21,6 +21,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from apps.worker.tasks import memories as extraction_worker
 from packages.agent_runtime.context_budget import ContextBudgetPolicy
 from packages.agent_runtime.models import (
@@ -39,6 +40,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.memory.admission import shared_candidate_source
 from packages.memory.extraction import EXTRACTION_SYSTEM_PROMPT
 from packages.memory.models import WorkspaceMemory
@@ -287,8 +289,9 @@ async def run_scenario(factory, settings, scenario, *, memory_on=True):
         model_gateway_factory=lambda _: gateway,
         memory_selector=SqlAlchemyMemoryStore(factory),
         memory_writer=queue,
+        **run_policies(),
     )
-    threads = ThreadService(factory, run_service=service)
+    threads = ThreadService(factory, run_service=service, thread_protection=ThreadProtection())
     learn = await threads.create_thread(context, agent_id=agent_id, title="Learning")
     async with factory() as session:
         before = await session.get(AgentVersion, version_id)

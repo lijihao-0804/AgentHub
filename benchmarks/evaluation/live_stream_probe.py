@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 import httpx
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.artifacts import write_json_atomic
 from benchmarks.evaluation.budget import TrialBudget
 from benchmarks.evaluation.formal_support import ROOT, assert_committed_code, context_for
@@ -27,6 +28,8 @@ from packages.approvals import ApprovalService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.tools.actions import ActionRuntime
@@ -49,9 +52,10 @@ async def run(plan: Path, output: Path):
         model_gateway_factory=lambda db: SqlAlchemyModelGateway(
             db, adapter=adapter, credential_cipher=cipher
         ),
-        approval_service=ApprovalService(factory),
-        action_runtime=ActionRuntime(session_factory=factory),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+        action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(ISOLATED_URL),
+        **run_policies(),
     )
     report = {
         "status": "RUNNING",

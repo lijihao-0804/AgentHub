@@ -14,6 +14,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.experiments.customer_quality_20261105.budget import ResearchBudgetLedger
 from benchmarks.evaluation.experiments.customer_quality_20261105.provider import (
     BudgetedAliyunClient,
@@ -25,7 +26,9 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.models import EvaluationExperimentHoldoutExposure
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.adapters.litellm import LiteLLMProviderAdapter
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
@@ -145,7 +148,7 @@ async def trial(factory, runtime, meter, owner, approver, state, case, arm, repe
     customer_id, existing_ref = await study.seed_customer(
         factory, UUID(state["workspace"]), case, ref
     )
-    approval_service = ApprovalService(factory)
+    approval_service = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     decision_ok = True
     before = len(meter.records)
     with meter.scope(
@@ -254,10 +257,11 @@ async def execute(factory, settings, protocol):
             session, adapter=LiteLLMProviderAdapter(client=meter), credential_cipher=cipher
         ),
         credential_cipher=cipher,
-        approval_service=ApprovalService(factory),
-        action_runtime=ActionRuntime(session_factory=factory),
-        tool_runtime=ToolRuntime(session_factory=factory),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+        action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=factory),
+        tool_runtime=ToolRuntime(tool_policy=ToolPolicy(), session_factory=factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
+        **run_policies(),
     )
     with (PRIVATE / "started.json").open("x", encoding="utf-8") as marker:
         json.dump(

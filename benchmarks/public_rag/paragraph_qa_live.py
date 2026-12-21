@@ -26,6 +26,7 @@ import asyncpg
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
+from apps.run_policies import run_policies
 from apps.worker.tasks.knowledge import _process_knowledge_ingestion
 from benchmarks.public_rag.consumer_answer_client import _parse_answer
 from benchmarks.public_rag.consumer_replay import to_wire
@@ -763,6 +764,7 @@ async def execute(run_name, continuation_from=None):
                             session_factory=factory,
                             registry=ToolRegistry(retriever=retriever),
                         ),
+                        **run_policies(),
                     )
                     started = time.perf_counter()
                     result = await runtime.run(

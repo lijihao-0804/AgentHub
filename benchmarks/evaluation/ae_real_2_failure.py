@@ -18,6 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+from apps.run_policies import run_policies
 from benchmarks.evaluation.ae_real_1 import _tool_spec
 from benchmarks.evaluation.fault_injection import PerRunFlakyQuery
 from packages.agent_runtime.adapters.langgraph import (
@@ -31,12 +32,14 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.metrics import EvaluatorRegistry
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.runner import AgentRuntimeEvaluationDriver, ExperimentRunner
 from packages.evaluation.service import EvaluationDatasetService
 from packages.evaluation.statistics_service import EvaluationStatisticsService
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
@@ -295,18 +298,21 @@ async def main() -> int:
             factory,
             credential_cipher=cipher,
             thread_context_provider=SqlAlchemyThreadContextProvider(factory),
-            approval_service=ApprovalService(factory),
+            approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
             tool_runtime=ToolRuntime(
+                tool_policy=ToolPolicy(),
                 session_factory=factory,
                 registry=ToolRegistry(handler_overrides={"query_customer": flaky}),
             ),
             action_runtime=ActionRuntime(
+                tool_policy=ToolPolicy(),
                 session_factory=factory,
                 registry=ActionRegistry(
                     session_factory=factory, overrides={"create_ticket": unknown_ticket}
                 ),
             ),
             checkpoint_adapter=LangGraphCheckpointAdapter(ISOLATED_URL),
+            **run_policies(),
         )
 
         async def context_factory(run) -> WorkspaceExecutionContext:

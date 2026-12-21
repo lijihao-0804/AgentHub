@@ -25,6 +25,7 @@ from dotenv import load_dotenv
 from qdrant_client import QdrantClient
 from sqlalchemy import select, update
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
 from packages.agent_runtime.models import (
     Agent,
@@ -390,6 +391,7 @@ async def run(args, output):
                 session_factory=factory,
                 registry=ToolRegistry(retriever=raw),
             ),
+            **run_policies(),
         )
 
         def adjudicate(view_items):
