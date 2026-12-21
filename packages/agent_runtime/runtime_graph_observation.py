@@ -5,11 +5,20 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from packages.agent_runtime.analysis_table import table_evidence
-from packages.agent_runtime.context_budget import ApproxTokenEstimator, ContextBudgetConfig
-from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIES
+from packages.agent_runtime.context_budget import (
+    ApproxTokenEstimator,
+    ContextBudgetConfig,
+    project_research_result,
+)
+from packages.agent_runtime.evidence_registry import (
+    RAG_EVIDENCE_TOOL_IDENTITIES,
+    RESEARCH_TOOL,
+    visible_evidence_registry,
+)
 from packages.agent_runtime.history_checkpoint import summary_boundary_marker
 from packages.agent_runtime.rag_evidence import project_rag_evidence_payload
 from packages.agent_runtime.runtime_projection import (
@@ -19,6 +28,7 @@ from packages.agent_runtime.runtime_projection import (
 )
 from packages.agent_runtime.support_facts import support_observation
 from packages.agent_runtime.work_layer import RecordedToolCall
+from packages.core.errors.exceptions import AgentHubError
 from packages.knowledge.evidence_plan import assemble_evidence_plan
 from packages.model_gateway.contracts import ModelMessage
 from packages.tools.contracts import (
@@ -39,7 +49,9 @@ class _RuntimeGraphObservationMixin:
         executed = state.get("executed_observations", {})
         definitions = state.get("tool_definitions", {})
         messages = list(state["messages"])
-        initial_message_count = len(messages)
+        transcript = list(state.get("turn_transcript", []))
+        turn_registry = dict(state.get("turn_evidence_registry", {}))
+        pending_research = None
         observations: list[dict[str, Any]] = []
         rag_registry = dict(state.get("rag_evidence_registry", {}))
         rag_sequence = state.get("rag_evidence_sequence", 0)
@@ -47,6 +59,7 @@ class _RuntimeGraphObservationMixin:
         staged = state.get("staged_tool_artifacts", {})
         compact_updated = False
         terminal_code: str | None = None
+        uncertain = False
         table_only = self._wants_warehouse_table(state)
         table_sources = list(state.get("analysis_table_sources", []))
         table_blocked = state.get("analysis_table_blocked", False)
@@ -54,6 +67,13 @@ class _RuntimeGraphObservationMixin:
             result = pre.get(call["tool_call_id"], executed.get(call["tool_call_id"]))
             if result is None:
                 result = ToolResult.failure("TOOL_EXECUTION_FAILED", "The tool execution failed.")
+            if (
+                call["name"] == RESEARCH_TOOL
+                and result.error_code == "UNKNOWN_OUTCOME"
+                and getattr(definitions.get(RESEARCH_TOOL), "source_kind", None)
+                is ToolSourceKind.BUILTIN
+            ):
+                uncertain = True
             if result.error_code in _TERMINAL_TOOL_ERRORS:
                 terminal_code = result.error_code
             budget = ContextBudgetConfig(**state["runtime"]["context_budget"])
@@ -86,6 +106,51 @@ class _RuntimeGraphObservationMixin:
                 else None
             )
             payload = None
+            nested = (
+                call["name"] == RESEARCH_TOOL
+                and isinstance(result.data, Mapping)
+                and "research_evidence" in result.data
+            )
+            if nested:
+                # The reads node already registered this batch. Only unused, private
+                # bindings can back a new delegation, never worker-supplied refs.
+                if pending_research is None:
+                    original = state.get("rag_evidence_registry", {})
+                    prior = visible_evidence_registry(state["messages"], original)
+                    pending_research = {k: v for k, v in original.items() if k not in prior}
+                compact_updated = True
+                payload = {"status": result.status.value, "trust": "UNTRUSTED", "truncated": True}
+                if (
+                    isinstance(definition, ToolDefinition)
+                    and definition.identity == RESEARCH_TOOL
+                    and definition.source_kind is ToolSourceKind.BUILTIN
+                    and definition.effect is ToolEffect.READ
+                    and result.status is ToolResultStatus.SUCCESS
+                    and call["tool_call_id"] not in pre
+                ):
+                    raw = {"status": "SUCCESS", "trust": "UNTRUSTED", "data": result.data}
+                    try:
+                        source = ModelMessage(
+                            role="tool",
+                            name=RESEARCH_TOOL,
+                            tool_call_id=call["tool_call_id"],
+                            content=json.dumps(raw, allow_nan=False),
+                        )
+                        verified = visible_evidence_registry([source], pending_research)
+                    except (AgentHubError, ValueError, TypeError):
+                        verified = {}
+                    if verified:
+                        for key in verified:
+                            del pending_research[key]
+                        payload = (
+                            project_research_result(
+                                raw,
+                                budget.max_tool_result_tokens,
+                                ApproxTokenEstimator(),
+                                budget.max_retrieval_tokens,
+                            )
+                            or payload
+                        )
             if (
                 call["name"] in RAG_EVIDENCE_TOOL_IDENTITIES
                 and isinstance(definition, ToolDefinition)
@@ -170,6 +235,8 @@ class _RuntimeGraphObservationMixin:
                         if plan is not None and not set(plan.registry).intersection(rag_registry):
                             projected = plan.payload
                             rag_registry.update(plan.registry)
+                            if "turn_transcript" in state:
+                                turn_registry.update(plan.registry)
                 else:
                     projected = project_rag_evidence_payload(
                         {
@@ -228,33 +295,39 @@ class _RuntimeGraphObservationMixin:
                     content=payload_text,
                 )
             )
+            if "turn_transcript" in state:
+                # History reauthorizes direct RAG calls only. Preserve the tool
+                # exchange but never replay delegated snippets or their handles.
+                transcript.append(
+                    replace(
+                        messages[-1],
+                        content=json.dumps(
+                            {
+                                "status": result.status.value,
+                                "trust": "UNTRUSTED",
+                                "truncated": True,
+                            }
+                        ),
+                    )
+                    if nested
+                    else messages[-1]
+                )
+        if pending_research is not None:
+            rag_registry = visible_evidence_registry(messages, rag_registry)
         await self.step(
             "OBSERVATION",
-            "FAILED" if terminal_code else "SUCCEEDED",
+            "FAILED" if terminal_code or uncertain else "SUCCEEDED",
             {
                 "tool_count": len(observations),
                 "observations": observations,
-                "error_code": terminal_code,
+                "error_code": "UNKNOWN_OUTCOME" if uncertain else terminal_code,
             },
         )
         return {
             "messages": messages,
+            **({"turn_transcript": transcript} if "turn_transcript" in state else {}),
             **(
-                {"turn_transcript": [*state["turn_transcript"], *messages[initial_message_count:]]}
-                if "turn_transcript" in state
-                else {}
-            ),
-            **(
-                {
-                    "turn_evidence_registry": {
-                        **state.get("turn_evidence_registry", {}),
-                        **{
-                            key: value
-                            for key, value in rag_registry.items()
-                            if key.startswith(f"T{self.run.id.hex[:20]}R")
-                        },
-                    }
-                }
+                {"turn_evidence_registry": turn_registry}
                 if "turn_transcript" in state and compact_updated
                 else {}
             ),
@@ -274,10 +347,14 @@ class _RuntimeGraphObservationMixin:
             # here with one set means the run is already over — an unconfirmed
             # action, a lost claim — and blanking it would turn a run that needs
             # a human into a run that quietly looks fine.
-            "failure_code": terminal_code or state.get("failure_code"),
+            "failure_code": "UNKNOWN_OUTCOME"
+            if uncertain
+            else terminal_code or state.get("failure_code"),
+            **({"run_status": "NEEDS_ATTENTION"} if uncertain else {}),
             **(
                 {"summary_boundary": summary_boundary_marker(state.get("model_round_count", 0))}
                 if terminal_code is None
+                and not uncertain
                 and not state.get("failure_code")
                 and state.get("history_checkpoint_binding") is not None
                 and state.get("runtime", {}).get("summary_policy", {}).get("enabled") is True

@@ -1,0 +1,140 @@
+"""Recover completed children of one re-entered graph node, including receipts."""
+
+import json
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import func, select, update
+
+from packages.agent_runtime.models import AgentRun
+from packages.core.canonical.json_hash import canonical_json_hash
+
+_MAX_CHILD_BYTES = 2 * 1024 * 1024
+
+
+def _encode(value):
+    if isinstance(value, (Decimal, UUID)):
+        return str(value)
+    raise TypeError("Unsupported checkpoint value")
+
+
+class ResearchCheckpoint:
+    """Fence partial results by Run lease. One immutable map per model round.
+
+    This is private checkpoint state. The normal graph checkpoint takes over
+    after observation. A later round replaces this bounded map, and terminal
+    completion clears it. No child input, provider key or call ID is a lookup key.
+    """
+
+    def __init__(self, graph, state, arguments, evidence, incomplete):
+        self.graph = graph
+        self.state = state
+        self.evidence = evidence
+        self.incomplete = incomplete
+        self.round = state["model_round_count"]
+        self.binding = canonical_json_hash(
+            {
+                "schema": 1,
+                "spec": graph.run.resolved_spec_hash,
+                "step_sequence": self.round,
+                "arguments": arguments,
+                "snapshots": state.get("effective_knowledge_snapshots", []),
+            }
+        )
+        self.completed = {}
+        self.sources = {}
+
+    def _filters(self):
+        run = self.graph.run
+        owner = self.graph.execution_owner_token
+        return (
+            AgentRun.workspace_id == run.workspace_id,
+            AgentRun.id == run.id,
+            AgentRun.status == "RUNNING",
+            AgentRun.execution_owner == owner,
+            *([AgentRun.execution_lease_expires_at > func.now()] if owner else []),
+        )
+
+    def _key(self, slot):
+        return canonical_json_hash({"binding": self.binding, "slot": slot})
+
+    def _read(self, payload):
+        if not payload or payload["step_sequence"] < self.round:
+            return {}
+        if payload["step_sequence"] != self.round or payload["binding"] != self.binding:
+            raise ValueError("Child checkpoint binding changed")
+        return payload["results"]
+
+    async def prepare(self):
+        async with self.graph.service.session_factory() as session:
+            payload = (
+                await session.execute(select(AgentRun.subtask_checkpoints).where(*self._filters()))
+            ).scalar_one()
+        self.completed = self._read(payload)
+        records = self.state.setdefault("usage_records", [])
+        restored = {r.get("child_receipt") for r in records}
+        for slot in range(3):
+            child = self.completed.get(self._key(slot))
+            if not child:
+                continue
+            for record in child["receipts"]:
+                if record["child_receipt"] in restored:
+                    continue
+                if record["cost"] is not None:
+                    record["cost"]["amount"] = Decimal(record["cost"]["amount"])
+                records.append(record)
+            self.evidence.extend(child["evidence"])
+            if child["unpriced"]:
+                self.incomplete.add(slot)
+        self.graph.usage_records = records
+
+    def restore(self, slot, sessions):
+        child = self.completed.get(self._key(slot))
+        if not child:
+            return None
+        trace = child["trace"]
+        sessions.entries[trace["session_id"]] = child["session"]
+        sessions.prune()
+        return trace, child["charged"]
+
+    async def save(self, slot, trace, sessions, charged):
+        key = self._key(slot)
+        receipts = [
+            row
+            for row in self.state.get("usage_records", [])
+            if row.get("child_binding") == self.binding and row["worker_slot"] == slot
+        ]
+        child = {
+            "trace": trace,
+            "session": sessions.entries[trace["session_id"]],
+            "receipts": receipts,
+            "charged": charged,
+            "unpriced": slot in self.incomplete,
+            "evidence": self.sources.get(slot, []),
+        }
+        raw = json.dumps(child, default=_encode, ensure_ascii=False, allow_nan=False)
+        if len(raw.encode()) > _MAX_CHILD_BYTES:
+            raise ValueError("Child checkpoint exceeds the storage limit")
+        async with self.graph.service.session_factory() as session:
+            async with session.begin():
+                payload = (
+                    await session.execute(
+                        select(AgentRun.subtask_checkpoints)
+                        .where(*self._filters())
+                        .with_for_update()
+                    )
+                ).scalar_one()
+                results = self._read(payload)
+                if key in results:
+                    raise ValueError("Concurrent child completion")
+                await session.execute(
+                    update(AgentRun)
+                    .where(*self._filters())
+                    .values(
+                        subtask_checkpoints={
+                            "step_sequence": self.round,
+                            "binding": self.binding,
+                            "results": {**results, key: json.loads(raw)},
+                        }
+                    )
+                )

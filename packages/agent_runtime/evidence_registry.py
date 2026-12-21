@@ -19,6 +19,9 @@ from packages.model_gateway.contracts import ModelMessage
 # projected by the observation layer onto the same private registry, so
 # admission re-validates them identically.
 RAG_EVIDENCE_TOOL_IDENTITIES = frozenset({"search_knowledge", "query_wiki"})
+# Delegation carries an optional nested view, never a direct retrieval response.
+# Keep it separate from the direct tools used for history authorization.
+RESEARCH_TOOL = "delegate_research_subtasks"
 
 _READING_FIELDS = (
     "snippet",
@@ -43,22 +46,44 @@ def visible_evidence_registry(
     """
     visible: dict[str, dict[str, Any]] = {}
     for message in messages:
-        if message.role != "tool" or message.name not in RAG_EVIDENCE_TOOL_IDENTITIES:
+        delegated = message.name == RESEARCH_TOOL
+        if message.role != "tool" or (
+            not delegated and message.name not in RAG_EVIDENCE_TOOL_IDENTITIES
+        ):
             continue
         try:
             payload = json.loads(message.content or "null")
         except (TypeError, ValueError):
             raise _mapping_error() from None
-        if not isinstance(payload, dict) or payload.get("evidence_format") != EVIDENCE_VIEW_FORMAT:
+        if delegated:
+            data = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(data, dict) or "research_evidence" not in data:
+                continue
+            if payload.get("status") != "SUCCESS" or payload.get("trust") != "UNTRUSTED":
+                raise _mapping_error()
+            payload = data["research_evidence"]
+            if not isinstance(payload, dict) or payload.get("status") != "SUCCESS":
+                raise _mapping_error()
+        elif (
+            not isinstance(payload, dict) or payload.get("evidence_format") != EVIDENCE_VIEW_FORMAT
+        ):
             if isinstance(payload, dict) and "results" in payload:
                 raise _mapping_error()
             continue
-        if not validate_evidence_view(payload):
+        try:
+            valid = validate_evidence_view(payload)
+        except (TypeError, ValueError):
+            valid = False
+        if not valid:
             raise _mapping_error()
         for item in payload["results"]:
             identifier = item["id"]
             entry = registry.get(identifier)
-            if identifier in visible or not isinstance(entry, Mapping):
+            if (
+                identifier in visible
+                or not isinstance(entry, Mapping)
+                or (delegated and item.get("origin") == "WIKI_DERIVED")
+            ):
                 raise _mapping_error()
             reference, record = entry.get("reference"), entry.get("record")
             if not isinstance(reference, Mapping) or not isinstance(record, Mapping):

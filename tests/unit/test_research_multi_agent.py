@@ -68,6 +68,25 @@ def test_worker_templates_strip_write_tools_and_prevent_recursion() -> None:
     assert "search_knowledge" in by_role[ROLE_PAPER_READER].allowed_tools
 
 
+def test_worker_templates_disable_unmatched_roles_without_read_permission_expansion() -> None:
+    parent_tools = {
+        "literature.search_papers": _tool_def("literature.search_papers"),
+        "workspace.read_note": _tool_def("workspace.read_note"),
+    }
+
+    templates = build_research_subagent_templates(parent_tools)
+    by_role = {template.template_id: template for template in templates}
+
+    assert set(by_role) == {ROLE_PAPER_DISCOVERY}
+    assert by_role[ROLE_PAPER_DISCOVERY].allowed_tools == ("literature.search_papers",)
+
+
+def test_worker_templates_disable_all_roles_when_no_role_tool_is_bound() -> None:
+    parent_tools = {"workspace.read_note": _tool_def("workspace.read_note")}
+
+    assert build_research_subagent_templates(parent_tools) == ()
+
+
 @pytest.mark.asyncio
 async def test_parallel_fanout_strict_context_isolation_and_reduction_ratio() -> None:
     parent_tools = {
@@ -434,10 +453,10 @@ async def test_subtask_dedup_single_flight_cache_and_per_worker_timeout() -> Non
 
 @pytest.mark.asyncio
 async def test_worker_artifact_callback_dedup_and_parent_cascading_cancel() -> None:
-    parent_tools = {"literature.search_papers": _tool_def("literature.search_papers")}
+    parent_tools = {"literature.get_paper": _tool_def("literature.get_paper")}
     recorded_callbacks: list[tuple[str, dict[str, Any]]] = []
 
-    async def model_calls_search(request: ModelRequest) -> ModelResponse:
+    async def model_calls_get_paper(request: ModelRequest) -> ModelResponse:
         if len(request.messages) == 2:
             return ModelResponse(
                 provider="fake",
@@ -446,14 +465,14 @@ async def test_worker_artifact_callback_dedup_and_parent_cascading_cancel() -> N
                 tool_calls=(
                     ModelToolCall(
                         provider_tool_call_id=f"c-{uuid4().hex[:6]}",
-                        name="literature.search_papers",
+                        name="literature.get_paper",
                         arguments={"query": "sparse routing"},
                     ),
                 ),
             )
         return ModelResponse(provider="fake", model="fake", content="Summary with openalex:W1.")
 
-    async def exec_search(tool_name: str, args: dict[str, Any], call_id: str) -> ToolResult:
+    async def exec_get_paper(tool_name: str, args: dict[str, Any], call_id: str) -> ToolResult:
         del tool_name, args, call_id
         await asyncio.sleep(0.02)
         return ToolResult.success({"papers": [{"paper_id": "openalex:W1", "title": "Sparse"}]})
@@ -466,8 +485,8 @@ async def test_worker_artifact_callback_dedup_and_parent_cascading_cancel() -> N
 
     orch = ResearchSubagentOrchestrator(
         parent_tools=parent_tools,
-        model_call=model_calls_search,
-        tool_executor=exec_search,
+        model_call=model_calls_get_paper,
+        tool_executor=exec_get_paper,
         on_tool_result=on_result,
     )
     res = await orch.execute(
@@ -481,7 +500,7 @@ async def test_worker_artifact_callback_dedup_and_parent_cascading_cancel() -> N
     assert res.status.value == "SUCCESS"
     # Single-flight cache means external tool ran once -> artifact callback fires exactly once
     assert len(recorded_callbacks) == 1
-    assert recorded_callbacks[0][0] == "literature.search_papers"
+    assert recorded_callbacks[0][0] == "literature.get_paper"
 
     # Parent cancel event immediately cascades to running workers
     cancel_ev = asyncio.Event()
@@ -494,7 +513,7 @@ async def test_worker_artifact_callback_dedup_and_parent_cascading_cancel() -> N
     cancel_orch = ResearchSubagentOrchestrator(
         parent_tools=parent_tools,
         model_call=hanging_model,
-        tool_executor=exec_search,
+        tool_executor=exec_get_paper,
         cancel_event=cancel_ev,
     )
 

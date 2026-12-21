@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from packages.agent_runtime.tool_offload import (
     DEFAULT_OFFLOAD_THRESHOLD_BYTES,
@@ -126,6 +129,37 @@ SubagentRunner = Callable[
 ]
 
 
+@dataclass(slots=True)
+class WorkerSpend:
+    slot: int
+    limit: int
+    charged: int = 0
+    calls: int = 0
+    usd_complete: bool = True
+
+
+worker_spend: ContextVar[WorkerSpend] = ContextVar("research_worker_spend")
+
+
+_Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
+_Finding = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
+
+
+class ResearchMetric(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    name: _Reference
+    value: _Reference
+    evidence_refs: list[_Reference] = Field(min_length=1, max_length=8)
+
+
+class ResearchReport(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    conclusion: _Finding | None
+    metrics: list[ResearchMetric] = Field(max_length=12)
+    evidence_refs: list[_Reference] = Field(max_length=32)
+    unconfirmed: list[_Finding] = Field(max_length=8)
+
+
 class SubagentManager:
     """Manages bounded, read-only child runs with shared budget and cascading cancel."""
 
@@ -190,21 +224,22 @@ class SubagentManager:
         self._total_spawns += 1
         self._remaining_budget -= template.max_cost_micro_usd
 
+        spend = WorkerSpend(self._total_spawns - 1, template.max_cost_micro_usd)
+
         async def _run_child() -> SubagentResult:
+            token = worker_spend.set(spend)
             try:
-                output_text, actual_cost = await self._runner(
-                    template, task, self._cancel_event
-                )
-                # Refund unused reserved budget back to parent ledger
-                unused = max(0, template.max_cost_micro_usd - max(0, actual_cost))
-                self._remaining_budget += unused
+                output_text, actual_cost = await self._runner(template, task, self._cancel_event)
+                spend.charged = max(spend.charged, actual_cost)
+                if spend.charged > spend.limit:
+                    raise ValueError("Worker budget exceeded")
                 if self._cancel_event.is_set():
                     return SubagentResult(
                         subagent_id=subagent_id,
                         template_id=template_id,
                         status="CANCELLED",
                         summary="Cancelled by parent run.",
-                        cost_micro_usd=max(0, actual_cost),
+                        cost_micro_usd=spend.charged,
                     )
                 offloaded = maybe_offload_tool_output(
                     tool_name=f"subagent:{template_id}",
@@ -217,7 +252,7 @@ class SubagentManager:
                     template_id=template_id,
                     status="SUCCEEDED",
                     summary=offloaded.inline_content,
-                    cost_micro_usd=max(0, actual_cost),
+                    cost_micro_usd=spend.charged,
                     offloaded_artifact_ref=offloaded.artifact_ref,
                     stored_offload=offloaded.stored_entry,
                 )
@@ -227,6 +262,7 @@ class SubagentManager:
                     template_id=template_id,
                     status="CANCELLED",
                     summary="Cancelled by parent run.",
+                    cost_micro_usd=spend.charged,
                 )
             except Exception as exc:
                 return SubagentResult(
@@ -234,8 +270,11 @@ class SubagentManager:
                     template_id=template_id,
                     status="FAILED",
                     summary=f"Subagent failed: {type(exc).__name__}",
+                    cost_micro_usd=spend.charged,
                 )
             finally:
+                worker_spend.reset(token)
+                self._remaining_budget += spend.limit - spend.charged
                 self._active_tasks.pop(subagent_id, None)
 
         task_handle = asyncio.create_task(_run_child())

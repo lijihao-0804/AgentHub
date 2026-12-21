@@ -10,9 +10,11 @@ from packages.agent_runtime.research_subagents import (
     delegate_research_subtasks_definition,
     has_research_read_tools,
 )
-from packages.agent_runtime.runtime_projection import AgentRunState
+from packages.agent_runtime.runtime_projection import _SYSTEM_PREFIX_LENGTH, AgentRunState
 from packages.approvals import ApprovalExecutionStatus
 from packages.approvals.models import Approval
+from packages.knowledge.contextual_rewrite import contextual_query
+from packages.knowledge.contracts import QUERY_REWRITES
 from packages.knowledge.paper_comparison import paper_comparison_query
 from packages.tools.contracts import ToolEffect, ToolResult, ToolResultStatus, ToolSourceKind
 
@@ -29,6 +31,12 @@ def _searched_knowledge_this_turn(state: AgentRunState) -> bool:
 class ResearchPolicy:
     @staticmethod
     def register(spec, tool_definitions):
+        custom = spec.runtime.get("subagents")
+        if custom:
+            tool_definitions[DELEGATE_RESEARCH_SUBTASKS] = delegate_research_subtasks_definition(
+                custom["templates"]
+            )
+            return
         subagent_cfg = spec.runtime.get("research_subagents")
         subagent_explicit = (
             subagent_cfg.get("enabled") if isinstance(subagent_cfg, Mapping) else None
@@ -50,18 +58,35 @@ class ResearchPolicy:
             if (
                 definition is not None
                 and definition.source_kind is ToolSourceKind.BUILTIN
-                and definition.retrieval_config.get("query_rewrite")
-                in ("paper_comparison_v1", "paper_comparison_v2")
+                and definition.retrieval_config.get("query_rewrite") in QUERY_REWRITES
                 and normalized_arguments["query"].strip()
                 and len(normalized_arguments["query"]) <= 4000
                 and not any(previous["name"] == name for previous in calls)
                 and not _searched_knowledge_this_turn(state)
             ):
-                selective = definition.retrieval_config["query_rewrite"] == "paper_comparison_v2"
-                rewritten = paper_comparison_query(
-                    run.input_text,
-                    proposed_query=normalized_arguments["query"] if selective else None,
-                )
+                strategy = definition.retrieval_config["query_rewrite"]
+                if strategy == "contextual_rewrite_v1":
+                    count = state.get("history_message_count", 0)
+                    messages = state.get("messages", ())
+                    end = _SYSTEM_PREFIX_LENGTH + count
+                    if count <= 0 or end >= len(messages):
+                        return None
+                    rewritten = contextual_query(
+                        run.input_text,
+                        normalized_arguments["query"],
+                        [
+                            m.content
+                            for m in messages[_SYSTEM_PREFIX_LENGTH:end]
+                            if m.role == "user"
+                        ],
+                    )
+                else:
+                    rewritten = paper_comparison_query(
+                        run.input_text,
+                        proposed_query=normalized_arguments["query"]
+                        if strategy == "paper_comparison_v2"
+                        else None,
+                    )
                 if rewritten is not None:
                     normalized_arguments["query"] = rewritten
                     rewrite_meta = {

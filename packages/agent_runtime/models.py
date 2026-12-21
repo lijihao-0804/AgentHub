@@ -454,6 +454,9 @@ class AgentRun(Base):
     # AgentVersion contract or approval policy.
     thread_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     thread_turn_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    subtask_checkpoints: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True, deferred=True
+    )
     execution_owner: Mapped[str | None] = mapped_column(String(64))
     execution_lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     waiting_approval_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
