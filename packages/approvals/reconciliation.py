@@ -16,12 +16,18 @@ from packages.agent_runtime.adapters.langgraph import (
     interrupt_payloads,
 )
 from packages.agent_runtime.event_store import append_approval_wait_event, append_run_terminal_event
+from packages.agent_runtime.graph.execution_lease import (
+    FENCED_APPROVAL_STATES,
+    fence_approval_recovery,
+)
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.run_limits import wall_budget
-from packages.approvals.contracts import ApprovalDecisionStatus
+from packages.approvals.contracts import ApprovalDecisionStatus, compute_logical_action_id
 from packages.approvals.models import Approval
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.tools.contracts import ToolDefinition
 
 # A RUNNING run that has no pending approval and no checkpoint at all cannot
 # be resumed by anything: its worker died before the graph wrote its first
@@ -72,19 +78,174 @@ async def _probe_approval_checkpoint(
     if not isinstance(probe, PostgresCheckpointProbe):
         return await probe.has_checkpoint(workspace_id, run_id), None
     adapter = probe.adapter
+    config = adapter.config_for_run(workspace_id, run_id)
     async with adapter.checkpointer() as saver:
-        checkpoint = await saver.aget_tuple(adapter.config_for_run(workspace_id, run_id))
+        checkpoint = await saver.aget_tuple(config)
     if checkpoint is None:
         return False, None
-    pending = []
-    for write in checkpoint.pending_writes or ():
-        if write[1] == "__interrupt__":
-            value = write[2]
-            pending.extend(value if isinstance(value, (list, tuple)) else (value,))
-    payloads = interrupt_payloads({"__interrupt__": pending})
-    # An empty mapping distinguishes a graph checkpoint without a unique
-    # interrupt from a legacy boolean probe with no binding information.
-    return True, payloads[0] if len(pending) == len(payloads) == 1 else {}
+    # Only a genuinely absent interrupt may fall through to completed_anchor.
+    invalid = {"invalid": True}
+    try:
+        head = checkpoint.checkpoint
+        actual = checkpoint.config["configurable"]
+        expected = config["configurable"]
+        if (
+            not isinstance(head["id"], str)
+            or not head["id"]
+            or actual["checkpoint_id"] != head["id"]
+            or actual["thread_id"] != expected["thread_id"]
+            or actual["checkpoint_ns"] != expected["checkpoint_ns"]
+        ):
+            return True, invalid
+        writes = [w for w in checkpoint.pending_writes or () if w[1] == "__interrupt__"]
+        if not writes:
+            return True, {}
+        # A partial batch can have prior positional resume commands. Outputs
+        # from an already-completed node must never act as a waiting policy.
+        # A policy node that failed before interrupt() and then re-entered
+        # leaves its old error slot alongside the new interrupt for that task.
+        errors = [w for w in checkpoint.pending_writes if w[1] == "__error__"]
+        if (
+            len(writes) != 1
+            or len(errors) > 1
+            or (errors and errors[0][0] != writes[0][0])
+            or any(
+                w[1] not in {"__interrupt__", "__resume__", "__error__"}
+                for w in checkpoint.pending_writes
+            )
+        ):
+            return True, invalid
+        value = writes[0][2]
+        pending = value if isinstance(value, (list, tuple)) else (value,)
+        payloads = interrupt_payloads({"__interrupt__": pending})
+        if len(pending) != 1 or len(payloads) != 1 or not payloads[0]:
+            return True, invalid
+        return True, {**payloads[0], "_channels": head["channel_values"]}
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return True, invalid
+
+
+def _valid_interrupt(run, approvals, interrupt):
+    """Bind each remaining human approval to its original policy input."""
+    try:
+        channels = interrupt["_channels"]
+        calls = channels["pending_tool_calls"]
+        definitions = channels["tool_definitions"]
+        round_no = channels["model_round_count"]
+        if (
+            {k for k in channels if k.startswith("branch:to:")} != {"branch:to:policy"}
+            or channels["run_id"] != str(run.id)
+            or channels["agent_version_id"] != str(run.agent_version_id)
+            or channels.get("run_status")
+            or channels.get("failure_code")
+            or channels.get("final_output") is not None
+            or type(round_no) is not int
+            or round_no < 1
+            or not isinstance(calls, list)
+            or channels["proposed_tool_calls"] != calls
+        ):
+            return False
+        rows = {str(row.id): row for row in approvals}
+        anchor = rows[interrupt["approval_id"]]
+        if (
+            interrupt["logical_action_id"] != anchor.logical_action_id
+            or interrupt["tool_identity"] != anchor.tool_identity
+            or ("approval_batch" in interrupt) != (channels.get("approval_batch_version") == 1)
+        ):
+            return False
+        bindings = interrupt.get("approval_batch", [interrupt])
+        if (
+            not isinstance(bindings, list)
+            or not bindings
+            or bindings[0]["approval_id"] != str(anchor.id)
+        ):
+            return False
+        index = 0
+        seen = set()
+        for binding in bindings:
+            row = rows[binding["approval_id"]]
+            if (
+                row.id in seen
+                or row.logical_action_id != binding["logical_action_id"]
+                or row.workspace_id != run.workspace_id
+                or row.run_id != run.id
+                or row.idempotency_key != row.logical_action_id
+                or row.agent_version_id != run.agent_version_id
+                or row.requested_by != run.created_by
+                or row.proposal_round != round_no
+                or row.decision_source == "DELEGATED"
+                or row.decision_status == "CANCELLED"
+                or row.execution_status != "NOT_STARTED"
+                or row.dispatch_started_at is not None
+                or row.execution_attempt_count != 0
+                or row.claimed_at is not None
+                or row.executed_at is not None
+                or canonical_json_hash(row.canonical_arguments) != row.canonical_args_hash
+            ):
+                return False
+            seen.add(row.id)
+            definition = definitions[row.tool_identity]
+            if (
+                not isinstance(definition, ToolDefinition)
+                or definition.identity != row.tool_identity
+                or definition.revision_id != row.tool_revision_id
+            ):
+                return False
+            while index < len(calls):
+                call = calls[index]
+                index += 1
+                if (
+                    call["name"] == row.tool_identity
+                    and not call.get("invalid_code")
+                    and call["proposal_ordinal"] == index - 1
+                    and canonical_json_hash(call["arguments"]) == row.canonical_args_hash
+                    and compute_logical_action_id(
+                        workspace_id=run.workspace_id,
+                        run_id=run.id,
+                        tool_revision_id=row.tool_revision_id,
+                        canonical_args_hash=row.canonical_args_hash,
+                        proposal_ordinal=round_no * 1000 + index - 1,
+                    )
+                    == row.logical_action_id
+                ):
+                    break
+            else:
+                return False
+        return all(a.id in seen or a.decision_status != "PENDING" for a in approvals)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return False
+
+
+def _actions(run):
+    return (
+        select(Approval)
+        .where(Approval.workspace_id == run.workspace_id, Approval.run_id == run.id)
+        .order_by(Approval.id)
+    )
+
+
+def _action_snapshot(rows):
+    return [tuple(getattr(row, col.key) for col in Approval.__table__.columns) for row in rows]
+
+
+def _run_snapshot(run):
+    return (
+        run.status,
+        run.failure_code,
+        run.waiting_approval_id,
+        run.resume_pending,
+        run.execution_owner,
+        run.execution_lease_expires_at,
+        run.reconciled_at,
+        run.agent_version_id,
+        run.resolved_spec_hash,
+        run.created_by,
+        run.completed_at,
+    )
+
+
+def _fenced(run):
+    return run.status == "NEEDS_ATTENTION" and run.failure_code in FENCED_APPROVAL_STATES
 
 
 class ApprovalReconciliationService:
@@ -108,46 +269,111 @@ class ApprovalReconciliationService:
     ) -> AgentRun:
         if "agent_run" not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
-        interrupt = None
-        observed = None
-        if checkpoint_exists is None:
-            if self.checkpoint_probe is None:
-                raise AgentHubError(
-                    "CHECKPOINT_PROBE_NOT_CONFIGURED",
-                    "Checkpoint reconciliation is not configured.",
-                    503,
-                )
-            if isinstance(self.checkpoint_probe, PostgresCheckpointProbe):
-                async with self.session_factory() as session:
-                    observed = await session.scalar(
-                        select(AgentRun).where(
-                            AgentRun.workspace_id == UUID(context.workspace_id),
-                            AgentRun.id == run_id,
-                        )
-                    )
-            checkpoint_exists, interrupt = await _probe_approval_checkpoint(
-                self.checkpoint_probe, context.workspace_id, run_id
+        if checkpoint_exists is None and self.checkpoint_probe is None:
+            raise AgentHubError(
+                "CHECKPOINT_PROBE_NOT_CONFIGURED",
+                "Checkpoint reconciliation is not configured.",
+                503,
             )
+        run, _, _ = await self._recover(
+            UUID(context.workspace_id),
+            run_id,
+            checkpoint_exists=checkpoint_exists,
+            request_id=context.request_id,
+        )
+        if run is None:
+            raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+        return run
+
+    async def _recover(
+        self, workspace_id, run_id, *, checkpoint_exists=None, request_id=None, candidate=None
+    ):
+        probe = self.checkpoint_probe
+        durable = checkpoint_exists is None and isinstance(probe, PostgresCheckpointProbe)
+        query = (
+            select(AgentRun)
+            .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+            .with_for_update()
+        )
         async with self.session_factory() as session:
-            run = await session.scalar(
-                select(AgentRun)
-                .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
-                .with_for_update()
-            )
-            if run is None:
-                raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
-            if _live_lease(run, datetime.now(UTC)) or (
-                observed is not None
-                and (observed.status, observed.waiting_approval_id, observed.execution_owner)
-                != (run.status, run.waiting_approval_id, run.execution_owner)
+            run = await session.scalar(query)
+            if (
+                run is None
+                or _live_lease(run, datetime.now(UTC))
+                or (candidate is not None and _run_snapshot(run) != _run_snapshot(candidate))
             ):
-                return run
-            await _reconcile_locked(
-                session, run, checkpoint_exists, interrupt, request_id=context.request_id
+                return run, False, []
+            if _fenced(run) and not durable:
+                return run, False, []
+            if run.execution_owner or checkpoint_exists is not None:
+                changed, rows = await _reconcile_locked(
+                    session,
+                    run,
+                    bool(checkpoint_exists),
+                    request_id=request_id,
+                    fence=durable,
+                )
+                await session.commit()
+                await session.refresh(run)
+                if not durable or not _fenced(run):
+                    return run, changed, rows
+            observed = _run_snapshot(run)
+            approvals = list(await session.scalars(_actions(run))) if durable else []
+            actions = _action_snapshot(approvals)
+
+        # The saver uses its own connection. Never hold a Run or Approval lock
+        # while reading it, including when verifying an already committed action.
+        exists, interrupt = await _probe_approval_checkpoint(probe, workspace_id, run_id)
+        completed = None
+        if durable and interrupt:
+            if not _valid_interrupt(run, approvals, interrupt):
+                interrupt = {"invalid": True}
+        elif (
+            durable
+            and exists
+            and interrupt == {}
+            and (run.status in {"RUNNING", "WAITING_APPROVAL"} or _fenced(run))
+            and any(a.execution_status == "SUCCEEDED" for a in approvals)
+            and not any(a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for a in approvals)
+        ):
+            from packages.approvals.completed_checkpoint import completed_anchor
+
+            completed = await completed_anchor(probe, run, approvals)
+
+        async with self.session_factory() as session:
+            run = await session.scalar(query)
+            if run is None or _run_snapshot(run) != observed or _live_lease(run, datetime.now(UTC)):
+                return run, False, []
+            rows = list(await session.scalars(_actions(run).with_for_update()))
+            if durable and _action_snapshot(rows) != actions:
+                if not any(a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for a in rows):
+                    return run, False, []
+                # New uncertainty outranks even a previously verified receipt.
+                completed = None
+                interrupt = {"invalid": True}
+            if durable and (interrupt or completed is not None) and approvals:
+                version_hash = await session.scalar(
+                    select(AgentVersion.resolved_spec_hash).where(
+                        AgentVersion.workspace_id == run.workspace_id,
+                        AgentVersion.id == run.agent_version_id,
+                    )
+                )
+                if not version_hash or version_hash != run.resolved_spec_hash:
+                    completed = None
+                    interrupt = {"invalid": True}
+            changed, rows = await _reconcile_locked(
+                session,
+                run,
+                exists,
+                interrupt,
+                request_id=request_id,
+                approvals=rows,
+                completed=completed,
+                verified=durable,
             )
             await session.commit()
             await session.refresh(run)
-            return run
+            return run, changed, rows
 
     async def reconcile_candidates(
         self,
@@ -171,6 +397,7 @@ class ApprovalReconciliationService:
         result = {"scanned": 0, "changed": 0, "errors": 0}
         if batch_size <= 0:
             return result
+        fenced = []
         # Fence lost executions under the original row locks. No checkpoint
         # read (or broker call) is needed to establish loss of ownership.
         async with self.session_factory() as session:
@@ -207,8 +434,14 @@ class ApprovalReconciliationService:
                 try:
                     async with session.begin_nested():
                         changed, _ = await _reconcile_locked(
-                            session, run, exists=False, wall_expired=run.execution_owner is None
+                            session,
+                            run,
+                            exists=False,
+                            wall_expired=run.execution_owner is None,
+                            fence=isinstance(self.checkpoint_probe, PostgresCheckpointProbe),
                         )
+                    if _fenced(run):
+                        fenced.append(run)
                     result["changed"] += int(changed)
                 except Exception:
                     result["errors"] += 1
@@ -217,8 +450,6 @@ class ApprovalReconciliationService:
                     )
             await session.commit()
         remaining = batch_size - len(expired_ids)
-        if not remaining:
-            return result
         async with self.session_factory() as session:
             candidates = list(
                 await session.scalars(
@@ -237,7 +468,10 @@ class ApprovalReconciliationService:
                             )
                             .exists()
                         ),
-                        AgentRun.started_at <= cutoff,
+                        or_(
+                            AgentRun.started_at <= cutoff,
+                            AgentRun.failure_code.in_(FENCED_APPROVAL_STATES.keys()),
+                        ),
                         AgentRun.id.not_in(expired_ids),
                         or_(
                             AgentRun.reconciled_at.is_(None), AgentRun.reconciled_at < probe_before
@@ -265,32 +499,19 @@ class ApprovalReconciliationService:
                 candidate.reconciled_at = datetime.now(UTC)
             await session.commit()
         result["scanned"] += len(candidates)
-        for candidate in candidates:
+        for candidate in [*fenced, *candidates]:
             try:
-                exists, interrupt = await _probe_approval_checkpoint(
-                    self.checkpoint_probe, candidate.workspace_id, candidate.id
+                run, changed, approvals = await self._recover(
+                    candidate.workspace_id, candidate.id, candidate=candidate
                 )
-                async with self.session_factory() as session:
-                    run = await session.scalar(
-                        select(AgentRun)
-                        .where(
-                            AgentRun.workspace_id == candidate.workspace_id,
-                            AgentRun.id == candidate.id,
-                            AgentRun.reconciled_at == candidate.reconciled_at,
-                            AgentRun.status == candidate.status,
-                            AgentRun.waiting_approval_id == candidate.waiting_approval_id,
-                            AgentRun.execution_owner == candidate.execution_owner,
-                        )
-                        .with_for_update()
-                    )
-                    if run is None or _live_lease(run, datetime.now(UTC)):
-                        continue
-                    changed, approvals = await _reconcile_locked(session, run, exists, interrupt)
-                    await session.commit()
+                if run is None:
+                    continue
+                if candidate.id not in expired_ids:
                     result["changed"] += int(changed)
                 if (
                     self.resume_dispatch is not None
                     and run.status == "WAITING_APPROVAL"
+                    and run.execution_owner is None
                     and getattr(run, "resume_pending", False)
                 ):
                     active = getattr(run, "waiting_approval_id", None)
@@ -324,25 +545,32 @@ async def _reconcile_locked(
     interrupt: Mapping[str, object] | None = None,
     *,
     wall_expired: bool = False,
+    fence: bool = False,
+    verified: bool = False,
+    approvals: list[Approval] | None = None,
+    completed: UUID | None = None,
     request_id: str | None = None,
 ) -> tuple[bool, list[Approval]]:
     request_id = request_id or f"approval-reconciliation:{run.id}"
     before = (run.status, run.failure_code)
     before_owner = run.execution_owner
-    approvals = list(
-        await session.scalars(
-            select(Approval).where(
-                Approval.workspace_id == run.workspace_id,
-                Approval.run_id == run.id,
-            )
-        )
-    )
+    if approvals is None:
+        approvals = list(await session.scalars(_actions(run).with_for_update()))
+    if fence and run.execution_owner and fence_approval_recovery(run, approvals):
+        return True, approvals
+    recovering = verified and _fenced(run)
+    if recovering:
+        # A fence is not a terminal event. Restore only the original pointer
+        # semantics here, then require positive evidence before committing.
+        run.status = FENCED_APPROVAL_STATES[run.failure_code]
+        run.failure_code = None
+        run.completed_at = None
     before_status = run.status
     before_completed_at = run.completed_at
     now = datetime.now(UTC)
     run.reconciled_at = now
     if (
-        run.status == "WAITING_APPROVAL"
+        (run.status == "WAITING_APPROVAL" or recovering)
         and run.execution_owner is None
         and not _live_lease(run, now)
         and (wall_expired or await wall_budget(session, run) == 0)
@@ -373,11 +601,15 @@ async def _reconcile_locked(
         exists,
         approvals=approvals,
         interrupt=interrupt,
-        stale=_run_is_stale(run, now),
+        stale=recovering or _run_is_stale(run, now),
+        completed=completed,
+        recovering=recovering,
     )
     if run.status in {"NEEDS_ATTENTION", "CANCELLED"} and run.completed_at is None:
         run.completed_at = now
-    if before != (run.status, run.failure_code):
+    if before != (run.status, run.failure_code) and not (
+        recovering and before_status == run.status == "WAITING_APPROVAL"
+    ):
         await _record_run_boundary(session, run, pending, request_id=request_id)
     changed = (
         before != (run.status, run.failure_code)
@@ -421,6 +653,8 @@ def _apply_reconciliation_transition(
     *,
     approvals: list[Approval] | None = None,
     stale: bool = False,
+    recovering: bool = False,
+    completed: UUID | None = None,
     interrupt: Mapping[str, object] | None = None,
 ) -> None:
     all_approvals = approvals or pending
@@ -449,18 +683,54 @@ def _apply_reconciliation_transition(
         run.resume_pending = False
         run.event_log_complete = False
         return
-    if run.status in {"RUNNING", "WAITING_APPROVAL"} and any(
-        row.execution_status == "UNKNOWN_OUTCOME" for row in all_approvals
+    if (expired_owner or run.status in {"RUNNING", "WAITING_APPROVAL"}) and any(
+        row.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for row in all_approvals
     ):
         run.status = "NEEDS_ATTENTION"
         run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
         run.resume_pending = False
         run.event_log_complete = False
         return
+    if recovering and (not checkpoint_exists or (not interrupt and completed is None)):
+        run.status = "NEEDS_ATTENTION"
+        run.failure_code = (
+            "APPROVAL_CHECKPOINT_INVALID" if checkpoint_exists else "APPROVAL_CHECKPOINT_MISSING"
+        )
+        run.resume_pending = False
+        return
+    if completed is not None and run.status in {"RUNNING", "WAITING_APPROVAL"}:
+        anchor = next((a for a in all_approvals if a.id == completed), None)
+        if (
+            checkpoint_exists
+            and interrupt == {}
+            and not pending
+            and anchor is not None
+            and anchor.agent_version_id == run.agent_version_id
+            and anchor.decision_status == "APPROVED"
+            and anchor.execution_status == "SUCCEEDED"
+            and run.waiting_approval_id == completed
+        ):
+            run.status = "WAITING_APPROVAL"
+            run.waiting_approval_id = completed
+            run.resume_pending = True
+            run.failure_code = None
+            run.completed_at = None
+        else:
+            run.status = "NEEDS_ATTENTION"
+            run.failure_code = "APPROVAL_CHECKPOINT_INVALID"
+            run.resume_pending = False
+        run.event_log_complete = False
+        return
     if (
         run.status in {"RUNNING", "WAITING_APPROVAL"}
         and interrupt is not None
-        and (run.status == "WAITING_APPROVAL" or pending or interrupt)
+        and (
+            run.status == "WAITING_APPROVAL"
+            or pending
+            or interrupt
+            or recovering
+            or any(a.execution_status == "SUCCEEDED" for a in all_approvals)
+        )
     ):
         # A crash after writing the interrupt may leave the pointer null or
         # referring to the previous wait. Never infer the new one from row order.

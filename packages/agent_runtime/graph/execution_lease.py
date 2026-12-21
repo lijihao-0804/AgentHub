@@ -19,6 +19,32 @@ LEASE_SECONDS = 180
 RENEW_SECONDS = 30
 
 
+# Remember whether a persisted pointer was authoritative or belonged to
+# the previous round. Neither state permits another graph claimant.
+FENCED_APPROVAL_STATES = {
+    "APPROVAL_RUNNING_LEASE_EXPIRED": "RUNNING",
+    "APPROVAL_WAIT_LEASE_EXPIRED": "WAITING_APPROVAL",
+}
+
+
+def fence_approval_recovery(run: AgentRun, approvals) -> bool:
+    if (
+        run.status not in FENCED_APPROVAL_STATES.values()
+        or run.failure_code
+        or not approvals
+        or any(a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for a in approvals)
+    ):
+        return False
+    run.execution_owner = None
+    run.execution_lease_expires_at = None
+    run.failure_code = next(k for k, v in FENCED_APPROVAL_STATES.items() if v == run.status)
+    run.status = "NEEDS_ATTENTION"
+    run.resume_pending = False
+    run.reconciled_at = None
+    run.event_log_complete = False
+    return True
+
+
 def _live(expiry, now):
     return expiry is not None and (expiry if expiry.tzinfo else expiry.replace(tzinfo=UTC)) > now
 
@@ -33,11 +59,16 @@ async def _mark_interrupted(session: AsyncSession, run: AgentRun, failure_code: 
         .where(
             Approval.workspace_id == run.workspace_id,
             Approval.run_id == run.id,
-            Approval.execution_status.in_(("CLAIMED", "UNKNOWN_OUTCOME")),
         )
         .with_for_update()
     )
-    for action in actions:
+    rows = list(actions)
+    if failure_code == "RUN_EXECUTION_LEASE_EXPIRED" and fence_approval_recovery(run, rows):
+        # Beat verifies the interrupt after this transaction releases the lock.
+        return
+    for action in rows:
+        if action.execution_status not in {"CLAIMED", "UNKNOWN_OUTCOME"}:
+            continue
         if action.execution_status == "CLAIMED":
             action.execution_status = "UNKNOWN_OUTCOME"
             action.failure_code = "ACTION_OUTCOME_UNKNOWN"

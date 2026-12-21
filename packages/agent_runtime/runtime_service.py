@@ -23,6 +23,10 @@ from packages.agent_runtime.adapters.langgraph import (
     interrupt_payloads,
     resume_command,
 )
+from packages.agent_runtime.completed_action_recovery import (
+    ResumeCheckpoint,
+    verify_completed_action,
+)
 from packages.agent_runtime.deepseek_v41_counter import (
     DeepseekV41TextCounter,
     load_configured_deepseek_v41_counter,
@@ -74,6 +78,7 @@ from packages.agent_runtime.work_layer import (
     ThreadContextProvider,
 )
 from packages.approvals import ApprovalExecutionStatus, ApprovalService
+from packages.approvals.completed_checkpoint import completed_action_matches
 from packages.approvals.models import Approval, ApprovalPreference, PersonalApprovalRun
 from packages.approvals.service import cancel_pending_in_session
 from packages.control_plane.models import User
@@ -555,10 +560,8 @@ class AgentRunService:
             if approval.decision_status == "PENDING":
                 normal_return = True
                 return _run_result(run)
-            checkpoint_error, resume_config = await self._validate_checkpoint_interrupt(
-                run, approval_id=approval_id
-            )
-            if checkpoint_error is not None or resume_config is None:
+            checkpoint_error, resume = await self._validate_resume_checkpoint(run, approval)
+            if checkpoint_error is not None or resume is None:
                 raise AgentHubError(
                     checkpoint_error or "APPROVAL_CHECKPOINT_INVALID",
                     "The durable approval checkpoint is invalid.",
@@ -631,7 +634,7 @@ class AgentRunService:
                     if isinstance(latest_config, Mapping)
                     else None
                 )
-                resume_identity = resume_config["configurable"]
+                resume_identity = resume.config["configurable"]
                 if not isinstance(latest_identity, Mapping) or any(
                     latest_identity.get(key) != resume_identity[key]
                     for key in ("thread_id", "checkpoint_ns", "checkpoint_id")
@@ -641,12 +644,20 @@ class AgentRunService:
                         "The durable approval checkpoint changed before recovery.",
                         409,
                     )
-                command = await self._approval_resume_payload(run, approval, latest)
+                if resume.completed_action:
+                    await verify_completed_action(
+                        self.session_factory, run, approval, latest, execution_owner_token
+                    )
+                    # Policy already consumed the interrupt. Continue the pinned
+                    # action node, which reads the durable result without a claim.
+                    graph_input = None
+                else:
+                    command = await self._approval_resume_payload(run, approval, latest)
+                    graph_input = resume_command(command)
                 final_state = await graph.invoke(
-                    resume_command(command),
+                    graph_input,
                     checkpointer=checkpointer,
-                    # A newer head must not replace the interrupt we validated.
-                    config=resume_config,
+                    config=resume.config,
                 )
             approval_payload = _approval_interrupt_payload(final_state)
             if approval_payload is not None:
@@ -861,10 +872,10 @@ class AgentRunService:
             raise mismatch
         return {**command, "approval_batch": bindings, "decided_approval_ids": decided}
 
-    async def _validate_checkpoint_interrupt(
-        self, run: AgentRun, *, approval_id: UUID
-    ) -> tuple[str | None, dict[str, Any] | None]:
-        """Require exactly the active approval identity in the pending checkpoint."""
+    async def _validate_resume_checkpoint(
+        self, run: AgentRun, approval: Approval
+    ) -> tuple[str | None, ResumeCheckpoint | None]:
+        """Pin the active interrupt or the sole already-completed action node."""
 
         if self.checkpoint_adapter is None:
             return "APPROVAL_CHECKPOINT_MISSING", None
@@ -878,24 +889,28 @@ class AgentRunService:
         if checkpoint is None:
             return "APPROVAL_CHECKPOINT_MISSING", None
         pending = self._pending_approval_interrupts(checkpoint)
-        if not pending:
-            return "APPROVAL_CHECKPOINT_INVALID", None
-        try:
-            payloads = interrupt_payloads({"__interrupt__": pending})
-            interrupt_ids = {
-                str(UUID(str(payload["approval_id"])))
-                for payload in payloads
-                if payload.get("approval_id") is not None
-            }
-        except (KeyError, TypeError, ValueError):
-            return "APPROVAL_CHECKPOINT_INVALID", None
-        expected = str(approval_id)
-        if (
-            len(payloads) != 1
-            or interrupt_ids != {expected}
-            or (run.waiting_approval_id is not None and str(run.waiting_approval_id) != expected)
+        if pending:
+            try:
+                payloads = interrupt_payloads({"__interrupt__": pending})
+                interrupt_ids = {
+                    UUID(str(payload["approval_id"]))
+                    for payload in payloads
+                    if payload.get("approval_id") is not None
+                }
+            except (KeyError, TypeError, ValueError):
+                return "APPROVAL_CHECKPOINT_INVALID", None
+            if (
+                len(payloads) != 1
+                or interrupt_ids != {approval.id}
+                or run.waiting_approval_id not in (None, approval.id)
+            ):
+                return "APPROVAL_RESUME_MISMATCH", None
+        elif (
+            not run.resume_pending
+            or getattr(checkpoint, "pending_writes", None) is None
+            or not completed_action_matches(run, approval, checkpoint)
         ):
-            return "APPROVAL_RESUME_MISMATCH", None
+            return "APPROVAL_CHECKPOINT_INVALID", None
         checkpoint_data = getattr(checkpoint, "checkpoint", {})
         if not isinstance(checkpoint_data, Mapping):
             return "APPROVAL_CHECKPOINT_INVALID", None
@@ -925,6 +940,8 @@ class AgentRunService:
         )
         if not isinstance(channels, Mapping):
             return "APPROVAL_CHECKPOINT_INVALID", None
+        if pending and "branch:to:action_execute" in channels:
+            return "APPROVAL_CHECKPOINT_INVALID", None
         try:
             await verify_history_checkpoint_binding(self.session_factory, run=run, state=channels)
         except AgentHubError as error:
@@ -938,7 +955,7 @@ class AgentRunService:
             checkpoint_id=checkpoint_id,
             checkpoint_ns=checkpoint_ns,
         )
-        return None, resume_config
+        return None, ResumeCheckpoint(resume_config, completed_action=not pending)
 
     async def _resume_required_permissions(
         self, run: AgentRun, approval: Approval

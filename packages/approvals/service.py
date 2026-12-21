@@ -768,6 +768,17 @@ class ApprovalService:
                 ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED,
             }:
                 if current == conclusion:
+                    # The first declaration may have committed before the graph
+                    # released ownership. Retry only the Run transition under
+                    # the same locks, preserving the original evidence and audit.
+                    if run is not None and run.status == "NEEDS_ATTENTION":
+                        now = await session.scalar(select(func.clock_timestamp()))
+                        if await _close_reconciled_run(session, run, now):
+                            await append_run_terminal_event(
+                                session, run, request_id=context.request_id
+                            )
+                            await session.commit()
+                            await session.refresh(approval)
                     return approval
                 raise AgentHubError(
                     "APPROVAL_ALREADY_RECONCILED",
@@ -965,7 +976,12 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
     if (
         run.status != "NEEDS_ATTENTION"
         or run.failure_code
-        not in {"ACTION_RECONCILIATION_REQUIRED", "ACTION_OUTCOME_UNKNOWN", "UNKNOWN_OUTCOME"}
+        not in {
+            "ACTION_RECONCILIATION_REQUIRED",
+            "ACTION_OUTCOME_UNKNOWN",
+            "UNKNOWN_OUTCOME",
+            "RUN_EXECUTION_LEASE_EXPIRED",
+        }
         or run.execution_owner is not None
         or run.resume_pending
     ):
@@ -995,6 +1011,10 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
         run.status = "FAILED"
         run.failure_code = "CONFIRMED_NOT_EXECUTED"
         run.final_output = None
+    elif run.failure_code == "RUN_EXECUTION_LEASE_EXPIRED":
+        # Lease expiry can mask UNKNOWN_OUTCOME, but a confirmed action
+        # alone cannot prove the interrupted graph completed successfully.
+        return False
     elif (
         run.final_output is not None
         and run.waiting_approval_id is None
