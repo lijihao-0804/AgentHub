@@ -1,5 +1,7 @@
 # AgentHub 智能体评测研究 · 2026-12-21
 
+P0-A、P0-B 的实施结果与边界见[第四轮验收](CONTEXT_MEMORY_RECOVERY_AND_EVALUATION_20261221.md)。后续文献、裁判对照、检索污染与预算验证见[研究跟进](AGENT_EVALUATION_FOLLOWUP_20261221.md)。以下为开展这些实验前的研究计划。
+
 **先证明评分可信，再比较候选。** 首轮建议只跑合成售后任务，要求同一次运行同时证明业务终态正确、授权有效、动作只发生一次、成本可核对。优先复用现有评测链。除下述分母验证和裁判对照外，实验设计、阈值和上线条件均为提案。
 
 基线 `e9f815f4036396a9d2f66a23d975ed9a90a89af3`。对照 [独立审计](CONTEXT_MEMORY_INDEPENDENT_AUDIT_20261221.md)、[加固清单](../../plan/CONTEXT_AND_MEMORY_HARDENING_TODO.md) 与 [V2 清单](../../plan/EVALUATION_V2_MASTER_TODO.md) IC-14/16。审计中的历史实测未在本轮复跑。

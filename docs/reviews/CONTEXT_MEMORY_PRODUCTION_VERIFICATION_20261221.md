@@ -1,5 +1,7 @@
 # 上下文与记忆加固第三轮生产链路验证
 
+[第四轮验收](CONTEXT_MEMORY_RECOVERY_AND_EVALUATION_20261221.md)补测默认可见性、真实调度、Redis 双节点切换、跨内核恢复和百万行读写竞争，并跟进评测 P0。以下保留第三轮当时的条件和结论。
+
 日期为 2026-12-21，基线为 `e9f815f4036396a9d2f66a23d975ed9a90a89af3`。本轮由主审和 9 个 `gpt-6.3-astra` 子代理对照[第二轮报告](CONTEXT_MEMORY_INDEPENDENT_AUDIT_20261221.md)和[加固清单](../../plan/CONTEXT_AND_MEMORY_HARDENING_TODO.md)排查。末表覆盖全部 69 项，P0、P1、P2 各 23、34、12 项。隔离环境只使用合成数据，未修改线上配置、数据库或真实留出集。
 
 代码与测试截至 `6583664d`。

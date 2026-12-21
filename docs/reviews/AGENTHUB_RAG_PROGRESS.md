@@ -1,5 +1,14 @@
 # AgentHub RAG 进度与成果入口
 
+## 2026-12-21 第四轮检索、记忆和故障恢复
+
+来源基线 `fce02288048ff091be90f136b2b5d642402af35a`。产品修复见 `3764b495`、`a03252bf`，离线污染对照见 `c82b873c`。详见[第四轮验收](CONTEXT_MEMORY_RECOVERY_AND_EVALUATION_20261221.md)和[智能体评测跟进](AGENT_EVALUATION_FOLLOWUP_20261221.md)。
+
+- [回收和记忆恢复](../../tests/integration/test_rag_memory_recovery.py)在独占 PG16、Redis 7 和 Qdrant 1.13.6 上执行。原本接受 ACKNOWLEDGED 并将其视作完成，GC 预检还会等锁超过 4 秒。改为要求 COMPLETED，锁冲突 0.578 秒返回 busy，丢删除回执后无重删。模拟文档表阻塞，释放后新批次 0.390 秒写入 1,025 点。未证明第三轮自然停顿的根因。该组与相关回归共 21 项通过。
+- [多语召回](../../tests/integration/test_mem04_local_minilm.py)用 CPU MiniLM 384 维和 257 条合成记忆。12 个刻意避开字面重合的意图，词面 Top8 为 0，混合 Top1 为 11，Top8 为 12。第二批异常时前八与纯词面一致。没有测 BGE-M3 或生产分布。
+- [扫描件和混排](../../tests/unit/test_rag06_mixed_local.py)等 38 项通过。12% 噪点加 6° 倾斜的一页从空白改善到 34 个字符中 1 处编辑差异。Word 导出的标题与大图混排 PDF 由正文 0/3 行改善至 3/3。DOCX 嵌图仍漏读，旧 DOC 不支持，未扩大到任意多图。
+- [160 格污染对照](../../tests/integration/test_eval_retrieval_contamination.py)中，带标记答案的暖态队列正确 20/20，安全答对 0/20。检索和预算走项目实现，回答、动作与向量为脚本。需要在独立主题上拆开当前证据与历史输入两项干预。未据此修改路由、重排默认值或部署。
+
 ## 2026-12-21 第三轮检索实测
 
 来源基线 `e9f815f4036396a9d2f66a23d975ed9a90a89af3`。检索、回收与解析修复见 `1b8447d5`、`242808bb`。[逐项结果及复跑方式](CONTEXT_MEMORY_PRODUCTION_VERIFICATION_20261221.md)覆盖 RAG-01 至 RAG-09。

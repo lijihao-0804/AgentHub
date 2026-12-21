@@ -466,3 +466,9 @@
 - RT、MA 与 EVAL 验证失租接管、迟到回包、队列丢失、自然重投与未知费用。修复旧执行者覆盖终态、批次饥饿和不完整试次误放行。严格答案量表可由新实验选择。
 - PG 加固 458 项、压测与故障恢复 64 项、服务集成 29 项、评测与归档补测 47 项通过。单测 5,977 通过，9 项跳过均在专项补跑。Web、TypeScript、双语 OCR、Ruff 和锁文件检查通过。测试组有重叠。
 - 阿里云新增 16 次合成请求，估算 0.019372 元，三轮累计 0.058922 元。未修改线上环境。迁移 `0096_metrics_update_guard` 仅在一次性数据库执行，百万行单租户试验不代表生产并发。
+
+## 2026-12-21 第四轮恢复与评测验收
+
+[逐项验收与复跑](../docs/reviews/CONTEXT_MEMORY_RECOVERY_AND_EVALUATION_20261221.md)覆盖本清单 69 个编号，记录 Celery 默认可见性、自然失租、Redis 主从故障、本机跨内核产物交接、百万行并发、业务账本重评、审批动作归因和交互评分。实际双机和线上迁移均未执行。上线前核对 [0097 维护窗](../docs/deployment/evaluation-origin-index.md)、[Worker 权限](../docs/deployment/workspace-rls.md)和[Redis 切换条件](../docs/deployment/mcp-rate-limit.md)。
+
+[最新研究与对照](../docs/reviews/AGENT_EVALUATION_FOLLOWUP_20261221.md)给出未采纳的量表调整、检索污染实验和下轮独立确认设计。使用合成 DEV 与校准夹具，不消耗真实业务留出。
