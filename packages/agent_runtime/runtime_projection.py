@@ -876,6 +876,7 @@ __all__ = [
     "AgentRunExecutionOverrides",
     "AgentRunResult",
     "AgentRunState",
+    "CaseRunBudget",
     "DEFAULT_STREAM_GRACE_SECONDS",
     "DEFAULT_THREAD_CONTEXT_MAX_TURNS",
     "STREAM_FOLLOW_STOP_STATUSES",

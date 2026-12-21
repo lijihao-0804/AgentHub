@@ -24,16 +24,16 @@ from packages.agent_runtime.run_budget_ledger import (
     RunBudgetAttemptStatus,
     RunBudgetLedger,
     RunBudgetLedgerError,
-    _validate_amount,
-    _validate_attempt_identity,
-    _validate_budget_key,
-    _validate_currency,
-    _validate_evidence_identity,
-    _validate_non_negative_int,
-    _validate_optional_non_negative_int,
-    _validate_optional_text,
-    _validate_required_text,
-    _validate_uuid,
+    validate_amount,
+    validate_attempt_identity,
+    validate_budget_key,
+    validate_currency,
+    validate_evidence_identity,
+    validate_non_negative_int,
+    validate_optional_non_negative_int,
+    validate_optional_text,
+    validate_required_text,
+    validate_uuid,
 )
 from packages.evaluation.case_budget_models import (
     CASE_BUDGET_POLICY_VERSION,
@@ -232,22 +232,22 @@ class CaseBudgetLedger(RunBudgetLedger):
     ) -> tuple[CaseBudgetAccountSnapshot, bool]:
         """Create a CNY parent account from already frozen evaluation evidence."""
 
-        _validate_uuid(workspace_id, "workspace_id")
-        _validate_uuid(case_id, "case_id")
-        _validate_currency(currency)
+        validate_uuid(workspace_id, "workspace_id")
+        validate_uuid(case_id, "case_id")
+        validate_currency(currency)
         if currency != "CNY":
             raise ValueError("case budget currency must be CNY")
-        normalized_limit = _validate_amount(
+        normalized_limit = validate_amount(
             limit_amount,
             field="limit_amount",
             allow_zero=False,
         )
-        policy_version = _validate_required_text(
+        policy_version = validate_required_text(
             provider_egress_policy_version,
             field="provider_egress_policy_version",
             maximum=64,
         )
-        normalized_base_url = _validate_optional_text(
+        normalized_base_url = validate_optional_text(
             provider_base_url,
             field="provider_base_url",
             maximum=MAX_PROVIDER_BASE_URL_LENGTH,
@@ -398,13 +398,13 @@ class CaseBudgetLedger(RunBudgetLedger):
     ) -> tuple[CaseBudgetRunBindingSnapshot, bool]:
         """Bind one real Interactive turn Run to a case budget account."""
 
-        _validate_uuid(workspace_id, "workspace_id")
-        _validate_uuid(case_id, "case_id")
-        _validate_uuid(evaluation_run_id, "evaluation_run_id")
-        _validate_uuid(agent_run_id, "agent_run_id")
-        _validate_non_negative_int(turn_index, "turn_index")
-        _validate_non_negative_int(dispatch_generation, "dispatch_generation")
-        owner = _validate_required_text(
+        validate_uuid(workspace_id, "workspace_id")
+        validate_uuid(case_id, "case_id")
+        validate_uuid(evaluation_run_id, "evaluation_run_id")
+        validate_uuid(agent_run_id, "agent_run_id")
+        validate_non_negative_int(turn_index, "turn_index")
+        validate_non_negative_int(dispatch_generation, "dispatch_generation")
+        owner = validate_required_text(
             dispatch_owner,
             field="dispatch_owner",
             maximum=128,
@@ -536,8 +536,8 @@ class CaseBudgetLedger(RunBudgetLedger):
         workspace_id: UUID,
         case_id: UUID,
     ) -> CaseBudgetAccountSnapshot | None:
-        _validate_uuid(workspace_id, "workspace_id")
-        _validate_uuid(case_id, "case_id")
+        validate_uuid(workspace_id, "workspace_id")
+        validate_uuid(case_id, "case_id")
         account = await session.scalar(
             select(CaseBudgetAccount)
             .where(
@@ -558,9 +558,9 @@ class CaseBudgetLedger(RunBudgetLedger):
     ) -> CaseBudgetRunBindingSnapshot:
         """Read one immutable case/turn binding."""
 
-        _validate_uuid(workspace_id, "workspace_id")
-        _validate_uuid(case_id, "case_id")
-        _validate_non_negative_int(turn_index, "turn_index")
+        validate_uuid(workspace_id, "workspace_id")
+        validate_uuid(case_id, "case_id")
+        validate_non_negative_int(turn_index, "turn_index")
         binding = await session.scalar(
             select(CaseBudgetRunBinding)
             .where(
@@ -603,44 +603,44 @@ class CaseBudgetLedger(RunBudgetLedger):
         and provider-bill settlement while preserving the existing hold.
         """
 
-        _validate_budget_key(workspace_id, run_id)
-        _validate_attempt_identity(attempt_identity)
-        normalized_observation_identity = _validate_evidence_identity(
+        validate_budget_key(workspace_id, run_id)
+        validate_attempt_identity(attempt_identity)
+        normalized_observation_identity = validate_evidence_identity(
             observation_identity
         )
-        normalized_provider = _validate_required_text(
+        normalized_provider = validate_required_text(
             provider,
             field="provider",
             maximum=100,
         )
-        normalized_model = _validate_required_text(
+        normalized_model = validate_required_text(
             model,
             field="model",
             maximum=200,
         )
-        normalized_policy_version = _validate_required_text(
+        normalized_policy_version = validate_required_text(
             provider_egress_policy_version,
             field="provider_egress_policy_version",
             maximum=64,
         )
-        normalized_base_url = _validate_optional_text(
+        normalized_base_url = validate_optional_text(
             provider_base_url,
             field="provider_base_url",
             maximum=MAX_PROVIDER_BASE_URL_LENGTH,
         )
-        normalized_input_tokens = _validate_optional_non_negative_int(
+        normalized_input_tokens = validate_optional_non_negative_int(
             input_tokens,
             "input_tokens",
         )
-        normalized_output_tokens = _validate_optional_non_negative_int(
+        normalized_output_tokens = validate_optional_non_negative_int(
             output_tokens,
             "output_tokens",
         )
-        normalized_total_tokens = _validate_optional_non_negative_int(
+        normalized_total_tokens = validate_optional_non_negative_int(
             total_tokens,
             "total_tokens",
         )
-        normalized_cached_tokens = _validate_optional_non_negative_int(
+        normalized_cached_tokens = validate_optional_non_negative_int(
             cached_tokens,
             "cached_tokens",
         )
@@ -672,7 +672,7 @@ class CaseBudgetLedger(RunBudgetLedger):
             ):
                 raise ValueError("response cost must be a finite non-negative Decimal in range")
             normalized_cost_amount = cost_amount
-            _validate_currency(cost_currency)
+            validate_currency(cost_currency)
             normalized_cost_currency = cost_currency
 
         case_account = await self._lock_case_account_for_run(

@@ -576,12 +576,12 @@ class RunBudgetLedger:
         rollback, so a rollback leaves no account behind.
         """
 
-        _validate_uuid(workspace_id, "workspace_id")
-        _validate_uuid(run_id, "run_id")
+        validate_uuid(workspace_id, "workspace_id")
+        validate_uuid(run_id, "run_id")
         if case_id is not None:
-            _validate_uuid(case_id, "case_id")
-        _validate_currency(currency)
-        normalized_limit = _validate_amount(
+            validate_uuid(case_id, "case_id")
+        validate_currency(currency)
+        normalized_limit = validate_amount(
             limit_amount,
             field="limit_amount",
             allow_zero=False,
@@ -697,11 +697,11 @@ class RunBudgetLedger:
         remote provider's call is atomic or exactly-once.
         """
 
-        _validate_budget_key(workspace_id, run_id)
-        _validate_attempt_identity(attempt_identity)
+        validate_budget_key(workspace_id, run_id)
+        validate_attempt_identity(attempt_identity)
         _validate_attempt_kind(attempt_kind)
-        normalized_amount = _validate_amount(amount, field="amount", allow_zero=False)
-        _validate_currency(currency)
+        normalized_amount = validate_amount(amount, field="amount", allow_zero=False)
+        validate_currency(currency)
         _validate_reservation_basis(reservation_basis)
         if reservation_basis is not RunBudgetReservationBasis.CONSERVATIVE_MAXIMUM:
             raise RunBudgetLedgerError(
@@ -719,8 +719,8 @@ class RunBudgetLedger:
             case_account = await self._lock_case_account(
                 session, workspace_id, account_case_id
             )
-            _validate_attempt_identity(case_attempt_identity, field="case_attempt_identity")
-            _validate_evidence_identity(basis_identity)
+            validate_attempt_identity(case_attempt_identity, field="case_attempt_identity")
+            validate_evidence_identity(basis_identity)
         elif case_attempt_identity is not None or basis_identity is not None:
             raise RunBudgetLedgerError(
                 "RUN_BUDGET_CASE_FIELDS_NOT_ALLOWED",
@@ -864,8 +864,8 @@ class RunBudgetLedger:
         provider call and leaves commit or rollback to the caller.
         """
 
-        _validate_budget_key(workspace_id, run_id)
-        _validate_attempt_identity(attempt_identity)
+        validate_budget_key(workspace_id, run_id)
+        validate_attempt_identity(attempt_identity)
         case_account = await self._lock_case_account_for_run(
             session, workspace_id, run_id
         )
@@ -957,17 +957,17 @@ class RunBudgetLedger:
         This method cannot verify external billing or exactly-once delivery.
         """
 
-        _validate_budget_key(workspace_id, run_id)
-        _validate_attempt_identity(attempt_identity)
-        normalized_amount = _validate_amount(amount, field="amount", allow_zero=True)
-        _validate_currency(currency)
+        validate_budget_key(workspace_id, run_id)
+        validate_attempt_identity(attempt_identity)
+        normalized_amount = validate_amount(amount, field="amount", allow_zero=True)
+        validate_currency(currency)
         _validate_settlement_evidence(evidence)
         if evidence is not RunBudgetSettlementEvidence.PROVIDER_BILL:
             raise RunBudgetLedgerError(
                 "RUN_BUDGET_FINAL_SETTLEMENT_REQUIRES_PROVIDER_BILL",
                 "Only a verified provider bill can finalize and release a reservation.",
             )
-        _validate_evidence_identity(evidence_identity)
+        validate_evidence_identity(evidence_identity)
         is_estimate = False
 
         case_account = await self._lock_case_account_for_run(
@@ -1085,7 +1085,7 @@ class RunBudgetLedger:
         amounts are a snapshot at the caller's current isolation level.
         """
 
-        _validate_budget_key(workspace_id, run_id)
+        validate_budget_key(workspace_id, run_id)
         account = await session.scalar(
             select(RunBudgetAccount)
             .where(
@@ -1115,8 +1115,8 @@ class RunBudgetLedger:
         reservation and its settlement evidence remain separately visible.
         """
 
-        _validate_budget_key(workspace_id, run_id)
-        _validate_attempt_identity(attempt_identity)
+        validate_budget_key(workspace_id, run_id)
+        validate_attempt_identity(attempt_identity)
         attempt = await session.scalar(
             select(RunBudgetAttempt)
             .where(
@@ -1265,24 +1265,25 @@ class RunBudgetLedger:
         return attempt
 
 
-def _validate_budget_key(workspace_id: UUID, run_id: UUID) -> None:
-    _validate_uuid(workspace_id, "workspace_id")
-    _validate_uuid(run_id, "run_id")
+# Public input validation shared by Run and case ledgers. These checks perform no I/O.
+def validate_budget_key(workspace_id: UUID, run_id: UUID) -> None:
+    validate_uuid(workspace_id, "workspace_id")
+    validate_uuid(run_id, "run_id")
 
 
-def _validate_uuid(value: Any, field: str) -> None:
+def validate_uuid(value: Any, field: str) -> None:
     if not isinstance(value, UUID):
         raise TypeError(f"{field} must be a UUID")
 
 
-def _validate_currency(value: Any) -> None:
+def validate_currency(value: Any) -> None:
     if not isinstance(value, str):
         raise TypeError("currency must be a string")
     if len(value) != 3 or any(not "A" <= character <= "Z" for character in value):
         raise ValueError("currency must be exactly three uppercase ASCII letters")
 
 
-def _validate_amount(value: Any, *, field: str, allow_zero: bool) -> Decimal:
+def validate_amount(value: Any, *, field: str, allow_zero: bool) -> Decimal:
     if not isinstance(value, Decimal):
         raise TypeError(f"{field} must be a Decimal")
     if not value.is_finite():
@@ -1303,7 +1304,7 @@ def _validate_amount(value: Any, *, field: str, allow_zero: bool) -> Decimal:
     return value
 
 
-def _validate_attempt_identity(
+def validate_attempt_identity(
     value: Any, *, field: str = "attempt_identity"
 ) -> str:
     _validate_bounded_text(
@@ -1314,7 +1315,7 @@ def _validate_attempt_identity(
     return value
 
 
-def _validate_evidence_identity(value: Any) -> str:
+def validate_evidence_identity(value: Any) -> str:
     _validate_bounded_text(
         value,
         field="evidence_identity",
@@ -1334,27 +1335,27 @@ def _validate_bounded_text(value: Any, *, field: str, maximum: int) -> None:
         raise ValueError(f"{field} cannot contain NUL")
 
 
-def _validate_required_text(value: Any, *, field: str, maximum: int) -> str:
+def validate_required_text(value: Any, *, field: str, maximum: int) -> str:
     _validate_bounded_text(value, field=field, maximum=maximum)
     return value
 
 
-def _validate_optional_text(value: Any, *, field: str, maximum: int) -> str | None:
+def validate_optional_text(value: Any, *, field: str, maximum: int) -> str | None:
     if value is None:
         return None
-    return _validate_required_text(value, field=field, maximum=maximum)
+    return validate_required_text(value, field=field, maximum=maximum)
 
 
-def _validate_non_negative_int(value: Any, field: str) -> int:
+def validate_non_negative_int(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise TypeError(f"{field} must be a non-negative integer")
     return value
 
 
-def _validate_optional_non_negative_int(value: Any, field: str) -> int | None:
+def validate_optional_non_negative_int(value: Any, field: str) -> int | None:
     if value is None:
         return None
-    return _validate_non_negative_int(value, field)
+    return validate_non_negative_int(value, field)
 
 
 def _validate_attempt_kind(value: Any) -> None:
@@ -1483,6 +1484,7 @@ __all__ = [
     "MAX_ATTEMPT_IDENTITY_LENGTH",
     "MAX_EVIDENCE_IDENTITY_LENGTH",
     "CaseBudgetAccountSnapshot",
+    "CaseBudgetParentAccount",
     "CaseBudgetResponseObservationSnapshot",
     "CaseBudgetRunBindingSnapshot",
     "RunBudgetAccount",
@@ -1497,4 +1499,14 @@ __all__ = [
     "RunBudgetReservationBasis",
     "RunBudgetSettlement",
     "RunBudgetSettlementEvidence",
+    "validate_amount",
+    "validate_attempt_identity",
+    "validate_budget_key",
+    "validate_currency",
+    "validate_evidence_identity",
+    "validate_non_negative_int",
+    "validate_optional_non_negative_int",
+    "validate_optional_text",
+    "validate_required_text",
+    "validate_uuid",
 ]
