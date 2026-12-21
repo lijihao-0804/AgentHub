@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from packages.core.evidence_limits import MAX_EVIDENCE_EXCERPT_CHARS
 from packages.knowledge.contracts import RetrievedEvidence
-
-# Legacy Wiki/citation excerpt limit. Raw search records retain the complete chunk.
-MAX_EVIDENCE_EXCERPT_CHARS = 2_000
 
 
 def evidence_record(item: RetrievedEvidence, *, snapshot_id: str | None = None) -> dict[str, Any]:
@@ -21,7 +20,7 @@ def evidence_record(item: RetrievedEvidence, *, snapshot_id: str | None = None) 
         "chunk_id": item.chunk_id,
         "document_id": item.document_id,
         "document_revision_id": item.document_revision_id,
-        "locator": dict(item.locator),
+        "locator": deepcopy(dict(item.locator)),
         "snippet": item.text,
         "document_name": item.metadata.get("document_name"),
         "effective_date": item.metadata.get("effective_date"),

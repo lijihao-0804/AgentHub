@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.auth_dependencies import get_current_principal
 from apps.api.dependencies import get_db_session
 from apps.api.schemas.auth import AuthResponse, CredentialsRequest, LogoutResponse
-from packages.core.auth.service import AuthService
+from packages.control_plane.auth import build_auth_service
+from packages.core.auth.service import AuthenticationResult
 from packages.core.config.settings import Settings
 from packages.core.execution_context.models import PrincipalContext
 
@@ -39,7 +40,7 @@ def delete_refresh_cookie(response: Response, settings: Settings) -> None:
     )
 
 
-def to_response(result) -> AuthResponse:
+def to_response(result: AuthenticationResult) -> AuthResponse:
     return AuthResponse(
         user_id=str(result.user_id),
         access_token=result.access_token,
@@ -55,7 +56,7 @@ async def register(
     session: AsyncSession = db_session_dependency,
 ) -> AuthResponse:
     settings: Settings = request.app.state.settings
-    result = await AuthService(settings).register(
+    result = await build_auth_service(settings).register(
         session,
         email=payload.email,
         password=payload.password,
@@ -73,7 +74,7 @@ async def login(
     session: AsyncSession = db_session_dependency,
 ) -> AuthResponse:
     settings: Settings = request.app.state.settings
-    result = await AuthService(settings).login(
+    result = await build_auth_service(settings).login(
         session,
         email=payload.email,
         password=payload.password,
@@ -95,7 +96,7 @@ async def refresh(
         from packages.core.errors.exceptions import AgentHubError
 
         raise AgentHubError("INVALID_REFRESH_TOKEN", "Refresh session is invalid.", 401)
-    result = await AuthService(settings).refresh(
+    result = await build_auth_service(settings).refresh(
         session,
         refresh_token=refresh_token,
         request_id=request.state.request_id,
@@ -111,7 +112,7 @@ async def logout(
     session: AsyncSession = db_session_dependency,
 ) -> LogoutResponse:
     settings: Settings = request.app.state.settings
-    await AuthService(settings).logout(
+    await build_auth_service(settings).logout(
         session,
         refresh_token=request.cookies.get(settings.auth_refresh_cookie_name),
         request_id=request.state.request_id,
@@ -128,7 +129,7 @@ async def logout_all(
     session: AsyncSession = db_session_dependency,
 ) -> LogoutResponse:
     settings: Settings = request.app.state.settings
-    await AuthService(settings).logout_all(
+    await build_auth_service(settings).logout_all(
         session,
         user_id=UUID(principal.user_id),
         request_id=request.state.request_id,

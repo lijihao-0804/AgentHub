@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from packages.core.evidence_limits import MAX_EVIDENCE_EXCERPT_CHARS
 from packages.core.http.quota_policy import WorkspaceQuotaPolicy
 
 DEFAULT_AUTH_JWT_SECRET = "local-dev-only-change-me-32-characters"
@@ -246,10 +247,6 @@ class Settings(BaseSettings):
     def validate_knowledge_ingestion_settings(self) -> Settings:
         if self.knowledge_chunk_overlap_chars >= self.knowledge_chunk_size_chars:
             raise ValueError("knowledge chunk overlap must be smaller than chunk size")
-        # Imported here so core config carries no module-level dependency on
-        # the knowledge package.
-        from packages.knowledge.evidence_records import MAX_EVIDENCE_EXCERPT_CHARS
-
         if self.knowledge_chunk_size_chars > MAX_EVIDENCE_EXCERPT_CHARS:
             raise ValueError(
                 "knowledge chunk size must not exceed the evidence excerpt cap "

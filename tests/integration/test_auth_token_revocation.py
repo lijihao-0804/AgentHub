@@ -9,9 +9,9 @@ import httpx
 import pytest
 
 from apps.api.app import create_app
+from packages.control_plane.auth import build_auth_service
 from packages.control_plane.repositories import SqlAlchemyAuthSessionRepository
 from packages.core.auth.security import decode_access_token
-from packages.core.auth.service import AuthService
 from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
     TEST_DATABASE_URL,
 )
@@ -41,7 +41,7 @@ async def test_logout_all_revokes_access_token_immediately(db_factory) -> None:
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     async with db_factory() as session:
-        result = await AuthService(settings).register(
+        result = await build_auth_service(settings).register(
             session,
             email=f"rev-{uuid4().hex}@example.test",
             password="password-123",
@@ -68,7 +68,7 @@ async def test_logout_all_revokes_access_token_immediately(db_factory) -> None:
 async def test_single_logout_revokes_that_family_access_token(db_factory) -> None:
     settings = declared_settings(testing=True, database_url=TEST_DATABASE_URL)
     async with db_factory() as session:
-        result = await AuthService(settings).register(
+        result = await build_auth_service(settings).register(
             session,
             email=f"one-{uuid4().hex}@example.test",
             password="password-123",
@@ -76,7 +76,7 @@ async def test_single_logout_revokes_that_family_access_token(db_factory) -> Non
         )
     claims = decode_access_token(result.access_token, settings)
     async with db_factory() as session:
-        await AuthService(settings).logout(
+        await build_auth_service(settings).logout(
             session, refresh_token=result.refresh_token, request_id="t-logout"
         )
     assert not await _family_active(
