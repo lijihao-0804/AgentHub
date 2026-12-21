@@ -47,6 +47,7 @@ from packages.agent_runtime.history_transcript import MAX_ENCODED_BYTES, build_t
 from packages.agent_runtime.local_summary_experiment import LocalSummaryExperimentPermit
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
+from packages.agent_runtime.runtime_domains import RuntimeDomainPolicies
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.agent_runtime.runtime_projection import (
     DEFAULT_STREAM_GRACE_SECONDS,
@@ -138,6 +139,7 @@ class AgentRunService:
         memory_writer: MemoryWriteQueue | None = None,
         artifact_recorder: RunArtifactRecorder | None = None,
         tool_artifact_store: BlobStore | None = None,
+        domain_policies: RuntimeDomainPolicies | None = None,
         summary_request_counter: DeepseekV41TextCounter | None = None,
         local_summary_experiment: LocalSummaryExperimentPermit | None = None,
         thread_context_max_turns: int = DEFAULT_THREAD_CONTEXT_MAX_TURNS,
@@ -170,6 +172,7 @@ class AgentRunService:
         # feature existed, which is also what every unit test relies on.
         self.memory_selector = memory_selector
         self.memory_writer = memory_writer
+        self.domain_policies = domain_policies or RuntimeDomainPolicies()
         self.artifact_recorder = artifact_recorder
         self.tool_artifact_store = tool_artifact_store or LocalBlobStore(get_settings().blob_root)
         if local_summary_experiment is not None:
@@ -280,8 +283,8 @@ class AgentRunService:
             return self
         # Bind the current lease without changing the service shared by other cases.
         executor = copy.copy(self)
-        executor.model_attempt_budget_factory = lambda run, model_round: (
-            case_budget.attempt_budget(run, model_round, execution_owner)
+        executor.model_attempt_budget_factory = lambda run, model_round: case_budget.attempt_budget(
+            run, model_round, execution_owner
         )
         return executor
 
@@ -1361,9 +1364,7 @@ class AgentRunService:
                         return
                     if active_subscription is not None:
                         try:
-                            await active_subscription.wait(
-                                timeout_seconds=wakeup_fallback_seconds
-                            )
+                            await active_subscription.wait(timeout_seconds=wakeup_fallback_seconds)
                         except WakeupDisconnectedError:
                             active_subscription = None
                     else:
@@ -1829,9 +1830,10 @@ class AgentRunService:
             turn_agent_run_id = turn.agent_run_id if turn is not None else None
             session.add(run)
             try:
-                if execution_overrides is None and await session.get(
-                    SupportPilotBudget, workspace_id
-                ) is not None:
+                if (
+                    execution_overrides is None
+                    and await session.get(SupportPilotBudget, workspace_id) is not None
+                ):
                     await session.flush()
                     await bind_ordinary_support_run(session, run, spec)
                 # Formal experiments and pre-existing runs never adopt a user's

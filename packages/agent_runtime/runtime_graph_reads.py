@@ -1,0 +1,374 @@
+"""Ordered execution of policy-approved read tools and run-local artifact storage."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import Any
+from uuid import UUID
+
+from packages.agent_runtime.context_budget import ContextBudgetConfig
+from packages.agent_runtime.events import AgentEventType
+from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
+from packages.agent_runtime.research_subagents import DELEGATE_RESEARCH_SUBTASKS
+from packages.agent_runtime.runtime_domains import domain_policies
+from packages.agent_runtime.runtime_projection import AgentRunState, _bounded_tool_result
+from packages.agent_runtime.tool_artifacts import READERS, RunToolArtifacts
+from packages.agent_runtime.tool_offload import read_tool_artifact_definition
+from packages.agent_runtime.work_layer import RecordedToolCall
+from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
+from packages.model_gateway.gateway import SessionScopedModelGenerator
+from packages.tools.contracts import ToolDefinition, ToolResult, ToolResultStatus, ToolSourceKind
+
+logger = logging.getLogger(__name__)
+
+
+class _RuntimeGraphReadsMixin:
+    async def _execute_published_read(self, state, call, *, approval_claim=None):
+        selection = {}
+        definition = state.get("tool_definitions", {}).get(call["name"])
+        if (
+            call["name"] == "search_knowledge"
+            and definition is not None
+            and definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
+            and definition.source_kind is ToolSourceKind.BUILTIN
+        ):
+            selection["selector_binding"] = (
+                SessionScopedModelGenerator(
+                    self.service.session_factory, self.service.model_gateway_factory
+                ),
+                state["spec"].model_plan,
+            )
+        if (
+            call["name"] == "search_knowledge"
+            and definition is not None
+            and definition.source_kind is ToolSourceKind.BUILTIN
+            and definition.retrieval_config.get("cross_turn_dedup") is True
+        ):
+            seen_ids = frozenset(
+                str(cid)
+                for entry in state.get("rag_evidence_registry", {}).values()
+                if isinstance(entry, Mapping)
+                for cid in (
+                    (entry.get("reference") or {}).get("chunk_id")
+                    if isinstance(entry.get("reference"), Mapping)
+                    else None,
+                )
+                if isinstance(cid, str) and cid
+            )
+            if seen_ids:
+                selection["seen_chunk_ids"] = seen_ids
+        if approval_claim is not None:
+            selection["approval_claim"] = approval_claim
+        return await self.service.tool_runtime.execute(
+            context=self.context,
+            agent_version_id=self.run.agent_version_id,
+            tool_identity=call["name"],
+            arguments=call["arguments"],
+            tool_call_id=call["tool_call_id"],
+            effective_snapshot_refs=tuple(state.get("effective_knowledge_snapshots", [])),
+            effective_wiki_publications=tuple(state.get("effective_wiki_publications", [])),
+            evaluation_agent_run_id=(
+                self.run.id
+                if getattr(self.context, "execution_origin", "API") == "EVALUATION"
+                else None
+            ),
+            **selection,
+        )
+
+    @staticmethod
+    def _is_artifact_reader(state: AgentRunState, name: str) -> bool:
+        if name not in READERS:
+            return False
+        definition = state.get("tool_definitions", {}).get(name)
+        return (
+            isinstance(definition, ToolDefinition)
+            and definition.source_kind is ToolSourceKind.BUILTIN
+            and definition.revision_id == read_tool_artifact_definition(identity=name).revision_id
+        )
+
+    def _tool_artifacts(self) -> RunToolArtifacts:
+        return RunToolArtifacts(
+            self.service.tool_artifact_store, UUID(str(self.context.workspace_id)), self.run.id
+        )
+
+    async def _stage_observation(self, state, name, result, manifests):
+        config = state.get("runtime", {}).get("tool_output_offload")
+        if not isinstance(config, Mapping) or config.get("enabled") is not True:
+            return None
+        budget = ContextBudgetConfig(**state["runtime"]["context_budget"])
+        try:
+            return await self._tool_artifacts().stage(
+                name=name,
+                result=result,
+                config=config,
+                budget=budget.max_tool_result_tokens,
+                manifests=manifests,
+            )
+        except (OSError, ValueError):
+            # Projection failure cannot change an already committed action's
+            # execution status or provide a dangling pointer to the model.
+            payload = _bounded_tool_result(
+                result, max_tool_result_tokens=budget.max_tool_result_tokens
+            )
+            payload["artifact_error"] = "ARTIFACT_UNAVAILABLE"
+            return payload
+
+    async def _stage_results(self, state, calls, observations):
+        config = state.get("runtime", {}).get("tool_output_offload")
+        if not isinstance(config, Mapping) or config.get("enabled") is not True:
+            return {}
+        staged = dict(state.get("staged_tool_artifacts", {}))
+        manifests = dict(state.get("offloaded_tool_outputs", {}))
+        for call in calls:
+            call_id = call["tool_call_id"]
+            if call_id not in observations:
+                continue
+            result = observations[call_id]
+            payload = await self._stage_observation(state, call["name"], result, manifests)
+            if payload is not None:
+                staged[call_id] = payload
+                observations[call_id] = replace(result, data=None)
+        return {"staged_tool_artifacts": staged, "offloaded_tool_outputs": manifests}
+
+    async def read_execute(self, state: AgentRunState) -> dict[str, Any]:
+        stopped = await self._stop_if_requested()
+        if stopped is not None:
+            return stopped
+        calls = state.get("pending_tool_calls", [])
+        semaphore = asyncio.Semaphore(state["runtime"]["max_parallel_reads"])
+
+        async def execute_one(call: dict[str, Any]) -> tuple[str, ToolResult]:
+            async with semaphore:
+                if await self._stop_if_requested() is not None:
+                    return call["tool_call_id"], ToolResult.failure(
+                        "RUN_CANCELLED", "The run was cancelled before tool execution."
+                    )
+                started = time.perf_counter()
+                await self._emit(
+                    AgentEventType.TOOL_STARTED,
+                    {
+                        "tool_call_id": call["tool_call_id"],
+                        "tool_identity": call["name"],
+                    },
+                )
+                try:
+                    if call["name"] == THREAD_HISTORY_SEARCH:
+                        result = await self._search_thread_history(
+                            call["arguments"],
+                            workspace_id=UUID(self.context.workspace_id),
+                        )
+                    elif self._is_artifact_reader(state, call["name"]):
+                        slice_data = await self._tool_artifacts().read(
+                            state.get("offloaded_tool_outputs", {}),
+                            call["arguments"],
+                            budget=ContextBudgetConfig(
+                                **state["runtime"]["context_budget"]
+                            ).max_tool_result_tokens,
+                        )
+                        if "error_code" in slice_data:
+                            result = ToolResult.failure(
+                                str(slice_data["error_code"]),
+                                str(slice_data.get("message", "Artifact read failed.")),
+                            )
+                        else:
+                            result = ToolResult.success(slice_data)
+                    elif call["name"] == DELEGATE_RESEARCH_SUBTASKS:
+                        result = await self._execute_research_subagents(state, call["arguments"])
+                    else:
+                        result = await self._execute_published_read(state, call)
+                except AgentHubError as error:
+                    result = ToolResult.failure(error.code, error.message)
+                except Exception:
+                    result = ToolResult.failure(
+                        "TOOL_EXECUTION_FAILED", "The tool execution failed."
+                    )
+                await self._emit(
+                    AgentEventType.TOOL_COMPLETED,
+                    {
+                        "tool_call_id": call["tool_call_id"],
+                        "tool_identity": call["name"],
+                        "status": result.status.value,
+                        "error_code": result.error_code,
+                        "duration_ms": round((time.perf_counter() - started) * 1000, 3),
+                        "evidence_refs": json.dumps(list(result.evidence_refs)),
+                    },
+                )
+                if result.status is ToolResultStatus.ERROR:
+                    await self._emit(
+                        AgentEventType.TOOL_FAILED,
+                        {
+                            "tool_call_id": call["tool_call_id"],
+                            "tool_identity": call["name"],
+                            "error_code": result.error_code,
+                            "duration_ms": round((time.perf_counter() - started) * 1000, 3),
+                        },
+                    )
+                return call["tool_call_id"], result
+
+        with capture_auxiliary_model_calls(
+            allow_unpriced=state["runtime"].get("max_cost_micro_usd") is None
+        ) as auxiliary:
+            tasks = [asyncio.create_task(execute_one(call)) for call in calls]
+            try:
+                pairs = await asyncio.gather(*tasks)
+            except BaseException:
+                # No sibling may keep making unaccounted model calls after
+                # this execution segment has released its lease and ledger.
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+            finally:
+                self.usage_records = [*state.get("usage_records", []), *auxiliary.records]
+        definitions = state.get("tool_definitions", {})
+        for call, (_, result) in zip(calls, pairs, strict=True):
+            definition = definitions.get(call["name"])
+            # Never copy untrusted MCP result metadata into a business trace.
+            if (
+                call["name"] == "search_knowledge"
+                and definition is not None
+                and definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
+                and definition.source_kind.value == "BUILTIN"
+                and isinstance(result.data, Mapping)
+            ):
+                for receipt in result.data.get("evidence_selection", []):
+                    await self.step(
+                        "EVIDENCE_SELECTION",
+                        "SUCCEEDED",
+                        {
+                            key: receipt[key]
+                            for key in (
+                                "snapshot_id",
+                                "selector",
+                                "status",
+                                "reason",
+                                "candidate_count",
+                                "selected_count",
+                                "admitted_count",
+                            )
+                            if key in receipt
+                        },
+                    )
+        await self._record_auxiliary_attempts(auxiliary.records)
+        domain_policies(self.service).support.observe_reads(self, calls, pairs)
+        await self.step(
+            "TOOL_EXECUTE",
+            "SUCCEEDED",
+            {
+                "tool_count": len(calls),
+                "tool_identities": [call["name"] for call in calls],
+                "tool_call_ids": [call["tool_call_id"] for call in calls],
+                # Per-call outcome: a single failing tool must not be hidden behind the
+                # batch-level SUCCEEDED status.  Only identity/status/error code is kept.
+                "tool_results": [
+                    {
+                        "tool_call_id": call_id,
+                        "tool_identity": next(
+                            (call["name"] for call in calls if call["tool_call_id"] == call_id),
+                            None,
+                        ),
+                        "status": result.status.value,
+                        "error_code": result.error_code,
+                    }
+                    for call_id, result in pairs
+                ],
+            },
+        )
+        observations = dict(pairs)
+        await self._record_artifacts(
+            calls, observations, model_round=state.get("model_round_count", 0)
+        )
+        # Table evidence is computed from the original rows in observation().
+        staged = (
+            {}
+            if self._wants_warehouse_table(state)
+            else await self._stage_results(state, calls, observations)
+        )
+        return {
+            **staged,
+            "executed_observations": {**state.get("executed_observations", {}), **observations},
+            "usage_records": self.usage_records,
+        }
+
+    async def _record_auxiliary_attempts(self, records):
+        for attempt in records:
+            await self.step(
+                "AUXILIARY_MODEL",
+                "SUCCEEDED" if attempt["attempt_status"] == "SUCCEEDED" else "FAILED",
+                {
+                    "provider": attempt["provider"],
+                    "model": attempt["model"],
+                    "usage_source": attempt["source"],
+                    "attempt_status": attempt["attempt_status"],
+                    "cost_status": "REPORTED" if attempt.get("cost") is not None else "UNKNOWN",
+                    **(attempt["usage"] or {}),
+                },
+            )
+
+    async def _record_artifacts(
+        self,
+        calls: list[dict[str, Any]],
+        observations: dict[str, ToolResult],
+        *,
+        model_round: int = 0,
+    ) -> None:
+        """Offer the successful read results to the work layer.
+
+        Only successful calls, only their returned data, and only when the run
+        belongs to a thread. A failure here is swallowed: an artifact is a
+        by-product of the run, and losing one must never turn a successful run
+        into a failed one.
+        """
+
+        thread_id = getattr(self.run, "thread_id", None)
+        recorder = self.service.artifact_recorder
+        if thread_id is None or recorder is None:
+            return
+        recorded: list[RecordedToolCall] = []
+        for ordinal, call in enumerate(calls):
+            # Looking something up in the thread produced nothing new; the turn
+            # it found is already in the thread.
+            if call["name"] == THREAD_HISTORY_SEARCH or call["name"] in READERS:
+                continue
+            result = observations.get(call["tool_call_id"])
+            if result is None or result.status is not ToolResultStatus.SUCCESS:
+                continue
+            if not isinstance(result.data, dict):
+                continue
+            recorded.append(
+                RecordedToolCall(
+                    tool_identity=call["name"],
+                    tool_call_id=call["tool_call_id"],
+                    step_sequence=self.sequence,
+                    arguments=dict(call.get("arguments") or {}),
+                    data=result.data,
+                    logical_call_id=canonical_json_hash(
+                        {
+                            "schema": 1,
+                            "model_round": model_round,
+                            "proposal_ordinal": call.get("proposal_ordinal", ordinal),
+                            "tool_identity": call["name"],
+                        }
+                    ),
+                )
+            )
+        if not recorded:
+            return
+        try:
+            await recorder.record(
+                workspace_id=self.run.workspace_id,
+                thread_id=thread_id,
+                run_id=self.run.id,
+                created_by=self.run.created_by,
+                calls=tuple(recorded),
+            )
+        except Exception:
+            logger.warning("artifact recording failed for run %s", self.run.id, exc_info=True)

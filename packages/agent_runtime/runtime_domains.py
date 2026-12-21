@@ -1,0 +1,158 @@
+"""Registered runtime policies for research delegation and support action checks."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from packages.agent_runtime.research_subagents import (
+    DELEGATE_RESEARCH_SUBTASKS,
+    delegate_research_subtasks_definition,
+    has_research_read_tools,
+)
+from packages.agent_runtime.runtime_projection import AgentRunState
+from packages.approvals import ApprovalExecutionStatus
+from packages.approvals.models import Approval
+from packages.knowledge.paper_comparison import paper_comparison_query
+from packages.tools.contracts import ToolEffect, ToolResult, ToolResultStatus, ToolSourceKind
+
+
+def _searched_knowledge_this_turn(state: AgentRunState) -> bool:
+    for message in reversed(state.get("turn_transcript", state.get("messages", ()))):
+        if message.role == "user":
+            break
+        if message.role == "tool" and message.name == "search_knowledge":
+            return True
+    return False
+
+
+class ResearchPolicy:
+    @staticmethod
+    def register(spec, tool_definitions):
+        subagent_cfg = spec.runtime.get("research_subagents")
+        subagent_explicit = (
+            subagent_cfg.get("enabled") if isinstance(subagent_cfg, Mapping) else None
+        )
+        if (
+            subagent_explicit is not False
+            and (
+                subagent_explicit is True
+                or spec.runtime.get("query_rewrite") == "paper_comparison_v2"
+            )
+            and has_research_read_tools(tool_definitions)
+        ):
+            tool_definitions[DELEGATE_RESEARCH_SUBTASKS] = delegate_research_subtasks_definition()
+
+    @staticmethod
+    def rewrite(state, run, name, normalized_arguments, calls):
+        if name == "search_knowledge" and isinstance(normalized_arguments.get("query"), str):
+            definition = state.get("tool_definitions", {}).get(name)
+            if (
+                definition is not None
+                and definition.source_kind is ToolSourceKind.BUILTIN
+                and definition.retrieval_config.get("query_rewrite")
+                in ("paper_comparison_v1", "paper_comparison_v2")
+                and normalized_arguments["query"].strip()
+                and len(normalized_arguments["query"]) <= 4000
+                and not any(previous["name"] == name for previous in calls)
+                and not _searched_knowledge_this_turn(state)
+            ):
+                selective = definition.retrieval_config["query_rewrite"] == "paper_comparison_v2"
+                rewritten = paper_comparison_query(
+                    run.input_text,
+                    proposed_query=normalized_arguments["query"] if selective else None,
+                )
+                if rewritten is not None:
+                    normalized_arguments["query"] = rewritten
+                    rewrite_meta = {
+                        "field": "query",
+                        "strategy": definition.retrieval_config["query_rewrite"],
+                    }
+                else:
+                    rewrite_meta = None
+            else:
+                rewrite_meta = None
+        else:
+            rewrite_meta = None
+        return rewrite_meta
+
+
+class SupportPolicy:
+    @staticmethod
+    def before_approval(graph, definition, arguments):
+        provider = getattr(graph.service, "support_write_guard_provider", None)
+        guard = provider(graph.run) if provider is not None else None
+        if guard is not None and definition.effect is ToolEffect.WRITE:
+            check = guard.check(
+                context=graph.context,
+                agent_run_id=graph.run.id,
+                definition=definition,
+                arguments=arguments,
+            )
+            if not check.allowed:
+                return ToolResult.failure(
+                    check.failure_code or "SUPPORT_WRITE_BLOCKED",
+                    check.safe_message or "The write requires confirmation.",
+                )
+        return None
+
+    @staticmethod
+    def execution_guard(graph):
+        guard_provider = getattr(graph.service, "order_ownership_guard_provider", None)
+        guard = guard_provider(graph.run) if guard_provider is not None else None
+        return guard
+
+    @staticmethod
+    def observe_reads(graph, calls, pairs):
+        support_state_provider = getattr(graph.service, "support_state_provider", None)
+        if support_state_provider is not None:
+            support_state = support_state_provider(graph.run)
+            if support_state is not None:
+                for call, (_, result) in zip(calls, pairs, strict=True):
+                    if (
+                        result.status is ToolResultStatus.SUCCESS
+                        and isinstance(result.data, Mapping)
+                        and support_state.observes_tool_result(call["name"])
+                    ):
+                        support_state.observe_tool_result(
+                            run_id=graph.run.id,
+                            tool_identity=call["name"],
+                            arguments=dict(call.get("arguments") or {}),
+                            status=result.status.value,
+                            data=result.data,
+                        )
+
+    @staticmethod
+    def reconcile(graph, approval: Approval) -> None:
+        """Close the crash window between an approved write and state persistence."""
+
+        if approval.execution_status != ApprovalExecutionStatus.SUCCEEDED:
+            return
+        safe_result = approval.safe_result
+        if not isinstance(safe_result, Mapping):
+            return
+        support_state_provider = getattr(graph.service, "support_state_provider", None)
+        if support_state_provider is None:
+            return
+        support_state = support_state_provider(graph.run)
+        if support_state is not None:
+            support_state.observe_action_result(
+                run_id=graph.run.id,
+                tool_identity=approval.tool_identity,
+                arguments=dict(approval.canonical_arguments),
+                status="SUCCEEDED",
+                data=safe_result,
+            )
+
+
+@dataclass(frozen=True)
+class RuntimeDomainPolicies:
+    support: SupportPolicy = SupportPolicy()
+    research: ResearchPolicy = ResearchPolicy()
+
+
+_DEFAULT_POLICIES = RuntimeDomainPolicies()
+
+
+def domain_policies(service) -> RuntimeDomainPolicies:
+    return getattr(service, "domain_policies", _DEFAULT_POLICIES)

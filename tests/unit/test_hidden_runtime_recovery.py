@@ -276,10 +276,10 @@ async def test_attach_does_not_jump_over_durable_replay_live_gap():
 @pytest.mark.asyncio
 async def test_contiguous_live_tokens_do_not_trigger_one_database_query_each():
     class Reader:
-        calls = 0
+        cursors = []
 
         async def read_after(self, **kwargs):
-            self.calls += 1
+            self.cursors.append(kwargs["after_sequence"])
             return [make_event(10)] if kwargs["after_sequence"] < 10 else []
 
     class Hub:
@@ -305,8 +305,10 @@ async def test_contiguous_live_tokens_do_not_trigger_one_database_query_each():
             SimpleNamespace(workspace_id=str(uuid4())), run_id=uuid4()
         )
     ]
-    # A bounded number of reads, independent of live token count.
-    assert len(events) == 51 and service.event_reader.calls == 4
+    # The short first page ends replay immediately. Re-read from the durable
+    # cursor after the hub closes and once more after the terminal check.
+    assert [event.sequence for event in events] == list(range(10, 61))
+    assert service.event_reader.cursors == [0, 10, 10]
 
 
 @pytest.mark.asyncio
