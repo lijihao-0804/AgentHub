@@ -7,8 +7,8 @@ from dataclasses import dataclass
 
 from packages.agent_runtime.research_subagents import (
     DELEGATE_RESEARCH_SUBTASKS,
+    build_research_subagent_templates,
     delegate_research_subtasks_definition,
-    has_research_read_tools,
 )
 from packages.agent_runtime.runtime_projection import _SYSTEM_PREFIX_LENGTH, AgentRunState
 from packages.approvals import ApprovalExecutionStatus
@@ -31,6 +31,8 @@ def _searched_knowledge_this_turn(state: AgentRunState) -> bool:
 class ResearchPolicy:
     @staticmethod
     def register(spec, tool_definitions):
+        if spec.runtime.get("support_answer_policy"):
+            return
         custom = spec.runtime.get("subagents")
         if custom:
             tool_definitions[DELEGATE_RESEARCH_SUBTASKS] = delegate_research_subtasks_definition(
@@ -41,15 +43,20 @@ class ResearchPolicy:
         subagent_explicit = (
             subagent_cfg.get("enabled") if isinstance(subagent_cfg, Mapping) else None
         )
-        if (
-            subagent_explicit is not False
-            and (
-                subagent_explicit is True
-                or spec.runtime.get("query_rewrite") == "paper_comparison_v2"
-            )
-            and has_research_read_tools(tool_definitions)
+        if subagent_explicit is False or (
+            subagent_explicit is not True
+            and spec.runtime.get("query_rewrite") != "paper_comparison_v2"
         ):
-            tool_definitions[DELEGATE_RESEARCH_SUBTASKS] = delegate_research_subtasks_definition()
+            return
+        # Refresh after each catalog rotation, including when the last
+        # eligible read disappeared. Use the worker's exact permission filter.
+        roles = [t.template_id for t in build_research_subagent_templates(tool_definitions)]
+        if not roles:
+            tool_definitions.pop(DELEGATE_RESEARCH_SUBTASKS, None)
+            return
+        tool_definitions[DELEGATE_RESEARCH_SUBTASKS] = delegate_research_subtasks_definition(
+            default_roles=roles, require_parallel=subagent_explicit is True
+        )
 
     @staticmethod
     def rewrite(state, run, name, normalized_arguments, calls):

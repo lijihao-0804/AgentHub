@@ -48,14 +48,15 @@ class ResearchSessions:
         self.prune()
 
 
-def collect_sources(data, sources, *, fingerprint=False):
+def collect_sources(data, sources, *, fingerprint=False, retrieval=False):
     """A conflicting ID stays unusable, even when the original is observed again."""
 
     def walk(node, depth):
         if depth > 4:
             return
         if isinstance(node, dict):
-            refs = [node.get(key) for key in ("paper_id", "chunk_id", "evidence_id")]
+            keys = ("chunk_id",) if retrieval else ("paper_id", "chunk_id", "evidence_id")
+            refs = [node.get(key) for key in keys]
             if any(isinstance(ref, str) and ref.strip() for ref in refs):
                 # An ID-only reference list is not another source record.
                 fields = {
@@ -84,13 +85,17 @@ def collect_sources(data, sources, *, fingerprint=False):
                                 sources[key] = None
                         elif len(sources) < 64:
                             sources[key] = text
+            if retrieval:
+                # Only the paired result row can establish an identity. A
+                # locator or other nested metadata is not another source.
+                return
             for value in node.values():
                 walk(value, depth + 1)
         elif isinstance(node, (list, tuple)):
             for value in node:
                 walk(value, depth + 1)
 
-    walk(data, 0)
+    walk(data.get("results", []) if retrieval else data, 0)
 
 
 class ResearchEvidence:
@@ -108,9 +113,9 @@ class ResearchEvidence:
         self.candidates = {}
         self.visible = {}
 
-    def observe(self, raw, compacted):
-        collect_sources(raw, self.bindings, fingerprint=True)
-        collect_sources(compacted, self.candidates)
+    def observe(self, raw, compacted, *, retrieval=False):
+        collect_sources(raw, self.bindings, fingerprint=True, retrieval=retrieval)
+        collect_sources(compacted, self.candidates, retrieval=retrieval)
         self.retained = {key: text for key, text in self.retained.items() if self.bindings.get(key)}
 
     def revoke_conflicts(self, sessions, sid):

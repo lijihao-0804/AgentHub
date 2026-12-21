@@ -28,6 +28,7 @@ from packages.agent_runtime.tool_offload import (
     maybe_offload_tool_output,
 )
 from packages.tools.contracts import ToolDefinition, ToolEffect
+from packages.tools.policy import ToolPolicy, ToolPolicyDecision
 
 MAX_SUBAGENT_DEPTH = 1
 MAX_SUBAGENT_STEPS = 6
@@ -103,13 +104,15 @@ class SubagentTemplate:
             raise ValueError("max_cost_micro_usd must be positive")
         for tool_name in self.allowed_tools:
             defn = catalog.get(tool_name)
-            if defn is None:
+            if defn is None or defn.identity != tool_name:
                 raise ValueError(f"Unknown tool '{tool_name}' in subagent template")
             if defn.effect is not ToolEffect.READ:
                 raise ValueError(
                     f"Subagent template '{self.template_id}' cannot bind non-READ tool "
                     f"'{tool_name}'"
                 )
+            if ToolPolicy.decide(defn) is not ToolPolicyDecision.ALLOW_AUTO:
+                raise ValueError("Subagents require automatically permitted reads")
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +230,11 @@ class SubagentManager:
 
         spend = WorkerSpend(self._total_spawns - 1, template.max_cost_micro_usd)
 
+        def release(_task=None):
+            # Cancellation before the first coroutine tick skips its finally.
+            if self._active_tasks.pop(subagent_id, None) is not None:
+                self._remaining_budget += spend.limit - spend.charged
+
         async def _run_child() -> SubagentResult:
             token = worker_spend.set(spend)
             try:
@@ -275,11 +283,11 @@ class SubagentManager:
                 )
             finally:
                 worker_spend.reset(token)
-                self._remaining_budget += spend.limit - spend.charged
-                self._active_tasks.pop(subagent_id, None)
+                release()
 
         task_handle = asyncio.create_task(_run_child())
         self._active_tasks[subagent_id] = task_handle
+        task_handle.add_done_callback(release)
         return task_handle
 
     async def cancel_all(self) -> None:

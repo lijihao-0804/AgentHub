@@ -205,6 +205,10 @@ class _RuntimeGraphReadsMixin:
                             )
                         else:
                             result, update = search_catalog(state, call["arguments"])
+                            if "tool_definitions" in update:
+                                domain_policies(self.service).research.register(
+                                    state["spec"], update["tool_definitions"]
+                                )
                             notes_update.update(update)
                     elif is_planner(state, call["name"]):
                         if len(planning_calls) != 1:

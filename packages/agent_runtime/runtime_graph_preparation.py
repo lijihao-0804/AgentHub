@@ -155,6 +155,9 @@ class _RuntimeGraphPreparationMixin:
             domain_policies(self.service).research.register(spec, tool_definitions)
             tool_definitions, deferred = partition_catalog(tool_definitions, spec.runtime)
             if deferred:
+                # Keep the original partition threshold, then expose only
+                # roles backed by the resulting visible catalog.
+                domain_policies(self.service).research.register(spec, tool_definitions)
                 scratchpad["deferred_tools"] = deferred
             ordered_tool_definitions = tuple(
                 sorted(tool_definitions.values(), key=lambda definition: definition.identity)

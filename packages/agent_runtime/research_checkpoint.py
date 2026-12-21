@@ -44,6 +44,20 @@ class ResearchCheckpoint:
         self.completed = {}
         self.sources = {}
 
+    @property
+    def has_unknown(self):
+        return any(child["trace"].get("unknown") for child in self.completed.values())
+
+    def completed_followup(self, slot, sid, role, owner):
+        child = self.completed.get(self._key(slot))
+        if not child or not child.get("session"):
+            return False
+        return (
+            child["trace"]["session_id"] == sid
+            and child["session"]["role"] == role
+            and child["session"]["owner"] == owner
+        )
+
     def _filters(self):
         run = self.graph.run
         owner = self.graph.execution_owner_token
@@ -83,6 +97,7 @@ class ResearchCheckpoint:
                 if record["cost"] is not None:
                     record["cost"]["amount"] = Decimal(record["cost"]["amount"])
                 records.append(record)
+                restored.add(record["child_receipt"])
             self.evidence.extend(child["evidence"])
             if child["unpriced"]:
                 self.incomplete.add(slot)
@@ -93,21 +108,24 @@ class ResearchCheckpoint:
         if not child:
             return None
         trace = child["trace"]
-        sessions.entries[trace["session_id"]] = child["session"]
-        sessions.prune()
+        if child["session"] is not None:
+            sessions.entries[trace["session_id"]] = child["session"]
+            sessions.prune()
         return trace, child["charged"]
 
-    async def save(self, slot, trace, sessions, charged):
-        key = self._key(slot)
-        receipts = [
+    def receipts(self, slot):
+        return [
             row
             for row in self.state.get("usage_records", [])
             if row.get("child_binding") == self.binding and row["worker_slot"] == slot
         ]
+
+    async def save(self, slot, trace, sessions, charged):
+        key = self._key(slot)
         child = {
             "trace": trace,
-            "session": sessions.entries[trace["session_id"]],
-            "receipts": receipts,
+            "session": sessions.entries.get(trace["session_id"]),
+            "receipts": self.receipts(slot),
             "charged": charged,
             "unpriced": slot in self.incomplete,
             "evidence": self.sources.get(slot, []),
@@ -127,7 +145,7 @@ class ResearchCheckpoint:
                 results = self._read(payload)
                 if key in results:
                     raise ValueError("Concurrent child completion")
-                await session.execute(
+                saved = await session.execute(
                     update(AgentRun)
                     .where(*self._filters())
                     .values(
@@ -138,3 +156,5 @@ class ResearchCheckpoint:
                         }
                     )
                 )
+                if saved.rowcount != 1:
+                    raise ValueError("Child checkpoint lease lost")

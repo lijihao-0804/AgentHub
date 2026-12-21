@@ -84,8 +84,6 @@ _VERIFIER_TOOL_TAILS = frozenset(
     {"get_paper", "get_citations", "get_references", "verify_citations"}
 )
 
-_ALL_RESEARCH_TOOL_TAILS = _DISCOVERY_TOOL_TAILS | _READER_TOOL_TAILS | _VERIFIER_TOOL_TAILS
-
 _ROLE_PROMPTS: dict[str, str] = {
     ROLE_PAPER_DISCOVERY: (
         "You are a read-only literature discovery subagent. Use at most 1-2 focused "
@@ -144,26 +142,27 @@ def _tool_tail(identity: str) -> str:
 
 
 def has_research_read_tools(tool_definitions: Mapping[str, ToolDefinition]) -> bool:
-    return any(
-        defn.effect is ToolEffect.READ and _tool_tail(defn.identity) in _ALL_RESEARCH_TOOL_TAILS
-        for defn in tool_definitions.values()
-    )
+    return bool(build_research_subagent_templates(tool_definitions))
 
 
-def delegate_research_subtasks_definition(templates=()) -> ToolDefinition:
+def delegate_research_subtasks_definition(
+    templates=(), *, default_roles=None, require_parallel=False
+) -> ToolDefinition:
     """Governed READ-only meta-tool exposing parallel isolated research workers."""
     definition = ToolDefinition(
         identity=DELEGATE_RESEARCH_SUBTASKS,
         revision_id=_DELEGATE_TOOL_REV_ID,
         spec_hash="builtin:delegate_research_subtasks:v1",
         description=(
-            "Delegate 1 to 3 independent read-only research subtasks to isolated worker "
+            ("Delegate 2 to 3 distinct" if require_parallel else "Delegate 1 to 3 independent")
+            + " read-only research subtasks to isolated worker "
             "subagents in parallel (e.g., comparing multiple papers, searching multiple "
             "angles, or verifying citations). Each worker runs in its own clean context "
             "window so raw passages and search dumps do not bloat your context, and "
             "returns a concise, evidence-cited summary. Do NOT use this for simple "
             "single-paper ID lookups. Reuse subagent_id only for "
             "same-topic follow-ups with the same role. Omit it for independent exploration."
+            + (" A single follow-up is allowed." if require_parallel else "")
         ),
         input_schema={
             "type": "object",
@@ -179,11 +178,9 @@ def delegate_research_subtasks_definition(templates=()) -> ToolDefinition:
                             "subagent_id": {"type": "string", "pattern": "^sub-[0-9a-f]{10}$"},
                             "role": {
                                 "type": "string",
-                                "enum": [
-                                    ROLE_PAPER_DISCOVERY,
-                                    ROLE_PAPER_READER,
-                                    ROLE_CITATION_VERIFIER,
-                                ],
+                                "enum": list(
+                                    _ROLE_TOOL_TAILS if default_roles is None else default_roles
+                                ),
                                 "description": "Specialized read-only worker role.",
                             },
                             "objective": {
@@ -261,8 +258,9 @@ def build_research_subagent_templates(
     """
     read_only_tools = [
         defn
-        for defn in parent_tools.values()
-        if defn.effect is ToolEffect.READ
+        for name, defn in parent_tools.items()
+        if name == defn.identity
+        and defn.effect is ToolEffect.READ
         and defn.identity != DELEGATE_RESEARCH_SUBTASKS
         and ToolPolicy.decide(defn) is ToolPolicyDecision.ALLOW_AUTO
     ]
@@ -408,6 +406,7 @@ class ResearchSubagentOrchestrator:
         checkpoint=None,
         on_progress: Callable[[int, str], Awaitable[None]] | None = None,
         on_tool_result: WorkerToolResultCallback | None = None,
+        on_read: Callable[[str, ToolResult], None] | None = None,
         context_policy: ContextBudgetPolicy | None = None,
         sessions: ResearchSessions | None = None,
         stage_output: Callable[[str, str], Awaitable[str | None]] | None = None,
@@ -432,6 +431,7 @@ class ResearchSubagentOrchestrator:
         self._checkpoint = checkpoint
         self._on_progress = on_progress
         self._on_tool_result = on_tool_result
+        self._on_read = on_read
         self._templates = build_research_subagent_templates(
             self._parent_tools,
             max_steps=self._max_steps_per_worker,
@@ -471,22 +471,28 @@ class ResearchSubagentOrchestrator:
             except ValueError:
                 return ToolResult.failure("INVALID_SUBTASKS", "Invalid research task envelope.")
             sid = item.get("subagent_id")
-            if "subagent_id" in item and (
-                not isinstance(sid, str) or not self._sessions.lookup(sid, role)
-            ):
-                return ToolResult.failure(
-                    "RESEARCH_SESSION_UNAVAILABLE",
-                    "Unknown, expired or wrong-role research session.",
-                )
+            if "subagent_id" in item and not isinstance(sid, str):
+                return ToolResult.failure("RESEARCH_SESSION_UNAVAILABLE", "Invalid session ID.")
             norm_key = (sid or "", role, " ".join(scoped_prompt.casefold().split()))
             if norm_key in seen_task_keys:
                 deduplicated_subtasks += 1
                 continue
             seen_task_keys.add(norm_key)
+            if sid is not None and not self._sessions.lookup(sid, role):
+                if not self._checkpoint or not self._checkpoint.completed_followup(
+                    len(parsed_tasks), sid, role, self._sessions.owner
+                ):
+                    return ToolResult.failure(
+                        "RESEARCH_SESSION_UNAVAILABLE",
+                        "Unknown, expired or wrong-role research session.",
+                    )
             session_ids.append(sid)
             parsed_tasks.append((role, scoped_prompt))
 
-        if self._constraints.get("templates") and not all(session_ids):
+        # Unconfigured legacy runs retain their original one-worker contract.
+        if (
+            self._constraints.get("templates") or self._constraints.get("enabled") is True
+        ) and not all(session_ids):
             objectives = {
                 " ".join(json.loads(prompt)["objective"].casefold().split())
                 for _, prompt in parsed_tasks
@@ -651,7 +657,9 @@ class ResearchSubagentOrchestrator:
                         )
                     )
                     for call in response.tool_calls:
-                        if cancel_event.is_set():
+                        if cancel_event.is_set() or (
+                            self._external_cancel and self._external_cancel.is_set()
+                        ):
                             raise asyncio.CancelledError("Subagent run cancelled")
                         tool_name = call.name
                         call_id = call.provider_tool_call_id or f"subcall-{uuid4().hex[:8]}"
@@ -673,6 +681,8 @@ class ResearchSubagentOrchestrator:
                         tool_calls_used.append(tool_name)
                         result = await _cached_tool_exec(tool_name, dict(call.arguments), call_id)
                         if result.status is ToolResultStatus.SUCCESS:
+                            if self._on_read:
+                                self._on_read(tool_name, result)
                             payload_obj = result.data
                         else:
                             payload_obj = {
@@ -685,7 +695,17 @@ class ResearchSubagentOrchestrator:
                             payload_obj, max_text_chars=self._worker_text_char_cap
                         )
                         if result.status is ToolResultStatus.SUCCESS:
-                            evidence.observe(payload_obj, compacted_obj)
+                            evidence.observe(
+                                payload_obj,
+                                compacted_obj,
+                                retrieval=(
+                                    tool_name == "search_knowledge"
+                                    and self._parent_tools[tool_name].source_kind
+                                    is ToolSourceKind.BUILTIN
+                                    and isinstance(payload_obj, Mapping)
+                                    and "evidence_refs" in payload_obj
+                                ),
+                            )
                             if sid:
                                 evidence.revoke_conflicts(self._sessions, sid)
                         serialized, compact_nbytes = _safe_json_bytes(compacted_obj)
@@ -723,6 +743,10 @@ class ResearchSubagentOrchestrator:
                 raise TimeoutError(
                     f"Worker exceeded {self._per_worker_timeout_seconds}s timeout."
                 ) from None
+
+            except asyncio.CancelledError:
+                unknown = spend.dispatch_uncertain
+                raise
 
             except Exception as exc:
                 if (
@@ -775,8 +799,32 @@ class ResearchSubagentOrchestrator:
                     if restored:
                         trace, charged = restored
                         worker_traces[slot] = trace
+                        if trace.get("failed"):
+                            worker_spend.get().charged = charged
+                            raise ValueError("Previously failed research task")
                         return trace["raw_output"], charged
-                text, charged = await _run_isolated_worker(template, task, cancel_event, slot)
+                try:
+                    text, charged = await _run_isolated_worker(template, task, cancel_event, slot)
+                except Exception:
+                    trace = worker_traces.get(slot)
+                    if (
+                        self._checkpoint
+                        and trace
+                        and (trace["unknown"] or self._checkpoint.receipts(slot))
+                    ):
+                        # A terminal failure after a paid step must not trigger
+                        # another send. Never persist rejected model text.
+                        trace["failed"] = True
+                        trace["session_id"] = sid
+                        try:
+                            await self._checkpoint.save(
+                                slot, trace, self._sessions, worker_spend.get().charged
+                            )
+                        except Exception:
+                            trace["unknown"] = True
+                            self._sessions.entries.pop(sid, None)
+                            raise UnknownResearchOutcome from None
+                    raise
                 if self._checkpoint:
                     try:
                         await self._checkpoint.save(
@@ -784,6 +832,7 @@ class ResearchSubagentOrchestrator:
                         )
                     except Exception:
                         worker_traces[slot]["unknown"] = True
+                        self._sessions.entries.pop(worker_traces[slot]["session_id"], None)
                         raise UnknownResearchOutcome from None
                 return text, charged
 

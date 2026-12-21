@@ -34,11 +34,12 @@ from packages.core.execution_context.call_scope import capture_auxiliary_model_c
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.knowledge.contracts import EVIDENCE_SELECTORS
 from packages.knowledge.evidence_plan import assemble_evidence_plan
-from packages.model_gateway.errors import EmptyModelResponseError
-from packages.model_gateway.gateway import ModelGatewayService
+from packages.model_gateway.errors import EmptyModelResponseError, ModelGatewayError
+from packages.model_gateway.gateway import ModelGatewayService, _ambiguous
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget, SupportPilotRun
 from packages.model_gateway.run_budget_adapter import (
     AttemptCostUpperBound,
+    ModelAttemptBudgetError,
     ModelAttemptBudgetReservation,
 )
 from packages.tools.contracts import ToolResult, ToolSourceKind
@@ -105,9 +106,21 @@ class _WorkerAttempt:
             if available <= 0:
                 raise ValueError("Run budget exhausted")
             ceiling = Decimal(available).scaleb(-6)
-            reservation = await self.budget.reserve_attempt(
-                context, profile, request, max_cost_usd=ceiling, **kwargs
-            )
+            try:
+                reservation = await self.budget.reserve_attempt(
+                    context, profile, request, max_cost_usd=ceiling, **kwargs
+                )
+            except ModelAttemptBudgetError as exc:
+                if exc.code in {
+                    "RUN_BUDGET_ATTEMPT_REPLAYED",
+                    "RUN_BUDGET_CASE_ATTEMPT_REPLAYED",
+                    "RUN_BUDGET_ATTEMPT_CONFLICT",
+                }:
+                    # No matching committed child receipt. The original dispatch
+                    # may have completed before the read node crashed.
+                    spend.usd_complete = False
+                    spend.dispatch_uncertain = True
+                raise
         if (
             not isinstance(reservation, ModelAttemptBudgetReservation)
             or reservation.workspace_id != UUID(str(context.workspace_id))
@@ -191,7 +204,7 @@ class _WorkerAttempt:
                 spend.usd_complete = False
             raise
         except Exception as exc:
-            if isinstance(exc, TimeoutError) or getattr(exc, "code", None) == "MODEL_TIMEOUT":
+            if isinstance(exc, OSError) or (isinstance(exc, ModelGatewayError) and _ambiguous(exc)):
                 spend.dispatch_uncertain = True
             record["attempt_status"] = "FAILED"
             if bound is None:
@@ -286,8 +299,8 @@ async def _generate(graph, state, arguments, request, factory, local_bound):
             graph.context, plan, request, operation="generate"
         )
     response = await prepared.generate_resolved(graph.context, plan, request)
-    if worker_spend.get().dispatch_uncertain and (budget is not None or _enforced(state)):
-        # A later response cannot settle an earlier timed-out protected attempt.
+    if worker_spend.get().dispatch_uncertain:
+        # A later response cannot settle an earlier ambiguous dispatch.
         raise UnknownResearchOutcome
     # The orchestrator's standalone callback accounting must not reinterpret
     # foreign receipts or charge an already settled physical attempt twice.
@@ -312,14 +325,17 @@ def _register_evidence(state, run_id, results, output, budget):
             ref = entry["reference"]
             key = (ref["knowledge_base_id"], ref["snapshot_id"])
             if key in bindings:
-                unique.setdefault((*key, ref["document_revision_id"], ref["chunk_id"]), entry)
+                identity = (*key, ref["document_revision_id"], ref["chunk_id"])
+                previous = unique.setdefault(identity, entry)
+                if previous and previous["record"].get("snippet") != entry["record"].get("snippet"):
+                    unique[identity] = None
     sequence = state.get("rag_evidence_sequence", 0)
     if not unique or type(sequence) is not int or not 0 <= sequence < 99999:
         return
     prefix = f"R{sequence + 1:05d}E"
     if "turn_transcript" in state:
         prefix = f"T{run_id.hex[:20]}{prefix}"
-    entries = list(unique.values())[:10]
+    entries = [entry for entry in unique.values() if entry][:10]
     plan = assemble_evidence_plan(
         [e["record"] for e in entries],
         [e["reference"] for e in entries],
@@ -340,7 +356,9 @@ async def execute_research_subagents(graph, state, arguments):
     cfg = spec.runtime.get("subagents") or spec.runtime.get("research_subagents") or {}
     # A published role can explicitly bind an MCP revision hidden from the
     # parent prompt. Workers are still restricted to that exact read allowlist.
-    available = {**state.get("deferred_tools", {}), **state.get("tool_definitions", {})}
+    available = dict(state.get("tool_definitions", {}))
+    if cfg.get("templates"):
+        available = {**state.get("deferred_tools", {}), **available}
     if (
         runtime.get("support_answer_policy")
         or spec.runtime.get("support_answer_policy")
@@ -396,6 +414,8 @@ async def execute_research_subagents(graph, state, arguments):
         checkpoint = ResearchCheckpoint(graph, state, arguments, evidence, incomplete_slots)
         try:
             await checkpoint.prepare()
+            if checkpoint.has_unknown:
+                return ToolResult.failure("UNKNOWN_OUTCOME", "Child requires reconciliation.")
         except Exception:
             return ToolResult.failure("UNKNOWN_OUTCOME", "Child checkpoint unavailable.")
         state["_child_binding"] = checkpoint.binding
@@ -415,23 +435,61 @@ async def execute_research_subagents(graph, state, arguments):
                 "RESEARCH_SELECTOR_DISABLED", "Nested model selection is unavailable."
             )
         with capture_auxiliary_model_calls(allow_unpriced=False):
-            return await graph._execute_published_read(
+            result = await graph._execute_published_read(
                 {**state, "tool_definitions": available},
                 {"name": tool_name, "arguments": tool_args, "tool_call_id": call_id},
             )
+        if (
+            tool_name == definition.identity == "search_knowledge"
+            and definition.source_kind is ToolSourceKind.BUILTIN
+            and (
+                "effective_knowledge_snapshots" in state
+                or isinstance(result.data, Mapping)
+                and "evidence_refs" in result.data
+            )
+            and not result.error_code
+            and result.approval_execution != "UNKNOWN_OUTCOME"
+        ):
+            data = result.data if isinstance(result.data, Mapping) else {}
+            rows, refs = data.get("results"), data.get("evidence_refs")
+            bindings = {
+                (str(s["knowledge_base_id"]), str(s["snapshot_id"]))
+                for s in state.get("effective_knowledge_snapshots", ())
+            }
+            if (
+                not isinstance(rows, list)
+                or len(rows) > 10
+                or assemble_evidence_plan(
+                    rows,
+                    refs,
+                    budget=config.max_retrieval_tokens,
+                    estimator=ApproxTokenEstimator().estimate,
+                )
+                is None
+                or any(
+                    (ref["knowledge_base_id"], ref["snapshot_id"]) not in bindings for ref in refs
+                )
+            ):
+                return ToolResult.failure("INVALID_EVIDENCE", "Unbound research evidence.")
+        return result
 
-    async def _record_worker_artifact(
-        tool_name: str, tool_args: dict[str, Any], call_id: str, result: ToolResult
-    ) -> None:
+    def _observe_read(tool_name, result):
         definition = available[tool_name]
         if (
             tool_name == definition.identity == "search_knowledge"
             and definition.source_kind is ToolSourceKind.BUILTIN
             and isinstance(result.data, Mapping)
         ):
-            evidence.append(result.data)
+            if result.data not in evidence:
+                evidence.append(result.data)
             if checkpoint:
-                checkpoint.sources.setdefault(worker_spend.get().slot, []).append(result.data)
+                sources = checkpoint.sources.setdefault(worker_spend.get().slot, [])
+                if result.data not in sources:
+                    sources.append(result.data)
+
+    async def _record_worker_artifact(
+        tool_name: str, tool_args: dict[str, Any], call_id: str, result: ToolResult
+    ) -> None:
         thread_id = getattr(graph.run, "thread_id", None)
         recorder = getattr(graph.service, "artifact_recorder", None)
         if thread_id is None or recorder is None or not isinstance(result.data, dict):
@@ -502,6 +560,7 @@ async def execute_research_subagents(graph, state, arguments):
             per_worker_timeout_seconds=float(cfg.get("per_worker_timeout_seconds", 45)),
             cancel_event=cancel_event,
             on_progress=progress_sink(graph),
+            on_read=_observe_read,
             on_tool_result=_record_worker_artifact,
         )
         result = await orchestrator.execute(arguments)
@@ -509,12 +568,13 @@ async def execute_research_subagents(graph, state, arguments):
             for slot in incomplete_slots:
                 result.data["subagent_results"][slot]["cost_micro_usd"] = None
             result.data["orchestration_metrics"]["total_cost_micro_usd"] = None
-        if evidence and isinstance(result.data, dict):
+        if evidence and not result.error_code and isinstance(result.data, dict):
             _register_evidence(
                 state, graph.run.id, evidence, result.data, config.max_retrieval_tokens
             )
         return result
     finally:
+        state.pop("_child_binding", None)
         cancel_event.set()
         if not watcher.done():
             watcher.cancel()
