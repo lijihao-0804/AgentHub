@@ -20,19 +20,27 @@ from packages.agent_runtime.context_budget import (
 )
 from packages.agent_runtime.research_checkpoint import ResearchCheckpoint
 from packages.agent_runtime.research_sessions import ResearchSessions
-from packages.agent_runtime.research_subagents import ResearchSubagentOrchestrator
+from packages.agent_runtime.research_subagents import (
+    DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD,
+    ResearchSubagentOrchestrator,
+    UnknownResearchOutcome,
+)
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount
 from packages.agent_runtime.runtime_projection import _cost_guard_failure, _usage_record
 from packages.agent_runtime.subagent_contract import worker_spend
 from packages.agent_runtime.work_layer import RecordedToolCall
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.knowledge.contracts import EVIDENCE_SELECTORS
 from packages.knowledge.evidence_plan import assemble_evidence_plan
 from packages.model_gateway.errors import EmptyModelResponseError
 from packages.model_gateway.gateway import ModelGatewayService
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget, SupportPilotRun
-from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetReservation
+from packages.model_gateway.run_budget_adapter import (
+    AttemptCostUpperBound,
+    ModelAttemptBudgetReservation,
+)
 from packages.tools.contracts import ToolResult, ToolSourceKind
 
 
@@ -49,15 +57,26 @@ def _run_limit(state):
     return min(limits, default=None)
 
 
+def _allocation(state):
+    runtime = state["spec"].runtime
+    cfg = runtime.get("subagents") or runtime.get("research_subagents") or {}
+    return cfg.get("parent_budget_micro_usd", DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD)
+
+
+def _enforced(state):
+    return (
+        _run_limit(state) is not None
+        or _allocation(state) != DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD
+    )
+
+
 def _remaining(state):
     limit = _run_limit(state)
-    if limit is None:
-        return None
     records = state.get("usage_records", [])
-    if any(item.get("research_bound_exceeded") for item in records):
-        return 0
     if _cost_guard_failure(records, limit, rounds_completed=state.get("model_round_count", 0)):
         return 0
+    if limit is None:
+        return None
     return max(0, limit - sum(_micro(item["cost"]["amount"]) for item in records))
 
 
@@ -75,14 +94,27 @@ class _WorkerAttempt:
     async def reserve_attempt(self, context, profile, request, **kwargs):
         if await self.graph._stop_if_requested() is not None:
             raise asyncio.CancelledError
-        if _remaining(self.state) == 0:
-            raise ValueError("Run budget exhausted")
-        reservation = await self.budget.reserve_attempt(context, profile, request, **kwargs)
+        # Serialize sibling quote transactions, never the provider calls. The
+        # gateway enters complete synchronously after reservation and slot check.
+        async with self.graph._research_reservation_lock:
+            spend = worker_spend.get()
+            available = spend.limit - spend.charged
+            remaining = _remaining(self.state)
+            if remaining is not None:
+                available = min(available, remaining)
+            if available <= 0:
+                raise ValueError("Run budget exhausted")
+            ceiling = Decimal(available).scaleb(-6)
+            reservation = await self.budget.reserve_attempt(
+                context, profile, request, max_cost_usd=ceiling, **kwargs
+            )
         if (
             not isinstance(reservation, ModelAttemptBudgetReservation)
             or reservation.workspace_id != UUID(str(context.workspace_id))
             or reservation.run_id != self.graph.run.id
+            or not isinstance(reservation.cost_upper_bound, AttemptCostUpperBound)
             or reservation.cost_upper_bound.currency != "USD"
+            or reservation.cost_upper_bound.amount > ceiling
             or reservation.attempt_kind != kwargs["attempt_kind"]
         ):
             raise ValueError("Invalid research reservation")
@@ -90,10 +122,14 @@ class _WorkerAttempt:
         return reservation
 
     async def mark_unknown_outcome(self, reservation):
+        if self.pending is reservation:
+            # A gateway fence failed before adapter entry. No provider dispatch.
+            self.pending = None
+            return
         await self.budget.mark_unknown_outcome(reservation)
 
     async def complete(self, profile, credential, request):
-        reservation, self.pending = self.pending, None
+        reservation = self.pending
         if self.budget is None:
             if await self.graph._stop_if_requested() is not None:
                 raise asyncio.CancelledError
@@ -102,6 +138,7 @@ class _WorkerAttempt:
             if reservation is None:
                 raise ValueError("Missing research reservation")
             bound = reservation.cost_upper_bound.amount
+        await check_dispatch()
         spend = worker_spend.get()
         hold = _micro(bound) if bound is not None else 0
         remaining = _remaining(self.state)
@@ -137,9 +174,11 @@ class _WorkerAttempt:
         records.append(record)
         self.graph.usage_records = records
         spend.charged += hold
+        self.pending = None
         try:
             response = await self.adapter.complete(profile, credential, request)
         except asyncio.CancelledError:
+            spend.dispatch_uncertain = True
             record["attempt_status"] = "CANCELLED"
             if bound is None:
                 spend.usd_complete = False
@@ -151,7 +190,9 @@ class _WorkerAttempt:
             elif bound is None:
                 spend.usd_complete = False
             raise
-        except Exception:
+        except Exception as exc:
+            if isinstance(exc, TimeoutError) or getattr(exc, "code", None) == "MODEL_TIMEOUT":
+                spend.dispatch_uncertain = True
             record["attempt_status"] = "FAILED"
             if bound is None:
                 spend.usd_complete = False
@@ -173,7 +214,7 @@ class _WorkerAttempt:
         if cost is None or cost["currency"].upper() != "USD":
             # A committed reservation remains charged without a USD settlement.
             # Ordinary uncapped runs must expose the original receipt, even if absent.
-            protected = self.budget is not None or _run_limit(self.state) is not None
+            protected = self.budget is not None or _enforced(self.state)
             if cost is not None or not protected:
                 record["cost"] = cost
                 spend.usd_complete = False
@@ -217,6 +258,9 @@ def _bound_budget(graph, state, arguments, factory):
 
 
 async def _generate(graph, state, arguments, request, factory, local_bound):
+    # Restored MA-08 children need no new admission. Any unfinished slot does.
+    if _remaining(state) == 0:
+        raise ValueError("Run budget exhausted")
     budget = _bound_budget(graph, state, arguments, factory) if factory is not None else None
     spec = state["spec"]
     plan = getattr(spec, "worker_model_plan", None) or spec.model_plan
@@ -242,6 +286,9 @@ async def _generate(graph, state, arguments, request, factory, local_bound):
             graph.context, plan, request, operation="generate"
         )
     response = await prepared.generate_resolved(graph.context, plan, request)
+    if worker_spend.get().dispatch_uncertain and (budget is not None or _enforced(state)):
+        # A later response cannot settle an earlier timed-out protected attempt.
+        raise UnknownResearchOutcome
     # The orchestrator's standalone callback accounting must not reinterpret
     # foreign receipts or charge an already settled physical attempt twice.
     return replace(response, cost_estimate=None)
@@ -305,16 +352,20 @@ async def execute_research_subagents(graph, state, arguments):
     remaining = _remaining(state)
     # Operator assertion covering every profile, retry and fallback in this version.
     upper = cfg.get("worker_attempt_upper_bound_micro_usd")
+    # Publication materializes the default allocation even for ordinary
+    # unbounded API runs. A customized delegation ceiling opts into hard USD checks.
     if (
         (factory is not None and not callable(factory))
-        or remaining == 0
-        or (factory is None and remaining is not None and upper is None)
+        or (remaining == 0 and not getattr(graph, "_checkpoint_active", False))
+        or (factory is None and _enforced(state) and upper is None)
         or (upper is not None and (type(upper) is not int or upper <= 0))
     ):
         return ToolResult.failure(
             "RESEARCH_BUDGET_UNAVAILABLE", "Research requires available Run reservations."
         )
     local_bound = Decimal(upper).scaleb(-6) if upper is not None else None
+    if factory is not None and not hasattr(graph, "_research_reservation_lock"):
+        graph._research_reservation_lock = asyncio.Lock()
     config = ContextBudgetConfig.from_runtime(runtime)
     worker_spec = spec
     plan = getattr(spec, "worker_model_plan", None)
@@ -441,7 +492,7 @@ async def execute_research_subagents(graph, state, arguments):
             parent_tools=available,
             model_call=_worker_model_call,
             tool_executor=_worker_tool_exec,
-            parent_budget_micro_usd=int(cfg.get("parent_budget_micro_usd", 2000000)),
+            parent_budget_micro_usd=_allocation(state),
             context_policy=policy,
             parent_constraints=cfg,
             checkpoint=checkpoint,

@@ -122,6 +122,7 @@ class AgentRunState(TypedDict, total=False):
     paper_sentence_selection_pending: bool
     analysis_table_sources: list[dict[str, Any]]
     analysis_table_blocked: bool
+    staged_table_evidence: dict[str, dict[str, Any]]
     final_output: str | None
     failure_code: str | None
     model_response: ModelResponse | None
@@ -256,10 +257,12 @@ def _cost_guard_failure(
     An unmeasurable spend stops the run too. A ceiling that silently does
     nothing when the provider reports no price, or reports it in a currency the
     ceiling is not denominated in, is worse than no ceiling: it reads as a
-    guarantee while providing none. This only ever triggers for an agent whose
-    operator asked for a ceiling -- uncapped runs are untouched.
+    guarantee while providing none. A violated trusted quote independently
+    invalidates subsequent dispatch, even when there is no overall Run cap.
     """
 
+    if any(record.get("research_bound_exceeded") for record in usage_records):
+        return "AGENT_COST_LIMIT_EXCEEDED"
     if limit_micro_usd is None:
         return None
     if not usage_records:
@@ -493,6 +496,27 @@ def _append_tool_call_delta(
     entry["arguments"].append(delta.arguments_delta)
     if delta.provider_tool_call_id:
         entry["provider_tool_call_id"] = delta.provider_tool_call_id
+
+
+def _checkpoint_tool_result(value: ToolResult | Mapping[str, Any] | None) -> ToolResult:
+    """The restricted checkpoint decoder restores ToolResult as a plain mapping.
+
+    Only decode the graph-owned observation envelope. Nested tool data remains opaque.
+    """
+    if isinstance(value, ToolResult):
+        return value
+    if isinstance(value, Mapping):
+        try:
+            return ToolResult(
+                **{
+                    **value,
+                    "status": ToolResultStatus(value["status"]),
+                    "evidence_refs": tuple(value.get("evidence_refs", ())),
+                }
+            )
+        except (KeyError, TypeError, ValueError):
+            pass
+    return ToolResult.failure("TOOL_EXECUTION_FAILED", "The tool execution failed.")
 
 
 def _bounded_tool_result(

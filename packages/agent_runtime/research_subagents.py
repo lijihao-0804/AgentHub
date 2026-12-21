@@ -26,10 +26,14 @@ from decimal import ROUND_CEILING, Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from packages.agent_runtime.context_budget import ContextBudgetPolicy
+from packages.agent_runtime.context_budget import (
+    ContextBudgetPolicy,
+    ContextCategory,
+    ContextMessage,
+)
 from packages.agent_runtime.research_sessions import (
+    ResearchEvidence,
     ResearchSessions,
-    collect_sources,
     validate_report,
 )
 from packages.agent_runtime.runtime_projection import _categorize_messages
@@ -305,33 +309,6 @@ def build_research_subagent_templates(
     return tuple(templates)
 
 
-def _extract_evidence_refs(data: Any) -> list[str]:
-    """Extract verifiable paper_id / chunk_id identifiers from a tool result payload."""
-    refs: list[str] = []
-    seen: set[str] = set()
-
-    def _add(val: Any) -> None:
-        if isinstance(val, str) and val.strip() and val.strip() not in seen:
-            seen.add(val.strip())
-            refs.append(val.strip())
-
-    def _walk(node: Any, depth: int = 0) -> None:
-        if depth > 4:
-            return
-        if isinstance(node, Mapping):
-            for key in ("paper_id", "chunk_id", "evidence_id"):
-                _add(node.get(key))
-            for val in node.values():
-                if isinstance(val, (Mapping, list, tuple)):
-                    _walk(val, depth + 1)
-        elif isinstance(node, (list, tuple)):
-            for item in node[:50]:
-                _walk(item, depth + 1)
-
-    _walk(data)
-    return refs
-
-
 def _safe_json_bytes(value: Any) -> tuple[str, int]:
     text = json.dumps(value, ensure_ascii=False, default=str)
     return text, len(text.encode("utf-8"))
@@ -577,11 +554,23 @@ class ResearchSubagentOrchestrator:
             if sid and not previous:
                 raise ValueError("Session expired while waiting")
             turns = list(previous["turns"]) if previous else []
-            sources = dict(previous["sources"]) if previous else {}
+            evidence = ResearchEvidence(previous or {})
+            history = ()
             if previous:
-                envelope = json.loads(task_prompt)
-                envelope["untrusted_history"] = {"turns": turns, "sources": sources}
-                task_prompt = json.dumps(envelope, ensure_ascii=False)
+                # Previous answers and source records share the retrieval cap with
+                # fresh reads. They are never part of the mandatory objective.
+                content = json.dumps(
+                    {
+                        "trust": "UNTRUSTED",
+                        "untrusted_history": {"turns": turns, "sources": evidence.retained},
+                    },
+                    ensure_ascii=False,
+                )
+                history = (
+                    ContextMessage(
+                        ModelMessage(role="user", content=content), ContextCategory.RAG_EVIDENCE
+                    ),
+                )
             messages: list[ModelMessage] = [
                 ModelMessage(role="system", content=template.system_prompt),
                 ModelMessage(role="user", content=task_prompt),
@@ -603,8 +592,6 @@ class ResearchSubagentOrchestrator:
 
             steps = 0
             tool_calls_used: list[str] = []
-            evidence_refs = list(sources)
-            seen_refs = set(sources)
             raw_bytes = 0
             compacted_bytes = 0
             spend = worker_spend.get()
@@ -617,9 +604,12 @@ class ResearchSubagentOrchestrator:
                     raise asyncio.CancelledError
                 if spend.charged >= spend.limit:
                     raise ValueError("Worker budget exhausted")
+                categorized = _categorize_messages(messages)
                 admission = self._policy.admit(
-                    _categorize_messages(messages), tool_definitions=() if final else model_tools
+                    (categorized[0], *history, *categorized[1:]),
+                    tool_definitions=() if final else model_tools,
                 )
+                evidence.admit(admission.messages)
                 spend.calls += 1
                 before = spend.charged
                 response = await self._model_call(
@@ -684,10 +674,6 @@ class ResearchSubagentOrchestrator:
                         result = await _cached_tool_exec(tool_name, dict(call.arguments), call_id)
                         if result.status is ToolResultStatus.SUCCESS:
                             payload_obj = result.data
-                            for ref in _extract_evidence_refs(payload_obj):
-                                if ref not in seen_refs:
-                                    seen_refs.add(ref)
-                                    evidence_refs.append(ref)
                         else:
                             payload_obj = {
                                 "error": result.error_code or "TOOL_ERROR",
@@ -699,7 +685,9 @@ class ResearchSubagentOrchestrator:
                             payload_obj, max_text_chars=self._worker_text_char_cap
                         )
                         if result.status is ToolResultStatus.SUCCESS:
-                            collect_sources(compacted_obj, sources)
+                            evidence.observe(payload_obj, compacted_obj)
+                            if sid:
+                                evidence.revoke_conflicts(self._sessions, sid)
                         serialized, compact_nbytes = _safe_json_bytes(compacted_obj)
                         compacted_bytes += compact_nbytes
                         messages.append(
@@ -731,37 +719,47 @@ class ResearchSubagentOrchestrator:
                 text = await asyncio.wait_for(_loop(), timeout=self._per_worker_timeout_seconds)
             except TimeoutError:
                 timed_out = True
+                unknown = spend.dispatch_uncertain
                 raise TimeoutError(
                     f"Worker exceeded {self._per_worker_timeout_seconds}s timeout."
                 ) from None
 
             except Exception as exc:
                 if (
-                    isinstance(exc, UnknownResearchOutcome)
+                    spend.dispatch_uncertain
+                    or isinstance(exc, UnknownResearchOutcome)
                     or getattr(exc, "code", None) in _UNKNOWN_CODES
                 ):
                     unknown = True
-                    if sid:
-                        self._sessions.entries.pop(sid, None)
                 raise
             finally:
+                if unknown and sid:
+                    self._sessions.entries.pop(sid, None)
                 worker_traces[slot] = {
                     "steps": steps,
                     "tool_calls": tuple(tool_calls_used),
-                    "evidence_refs": tuple(evidence_refs),
+                    "evidence_refs": tuple(evidence.visible),
                     "raw_tool_output_bytes": raw_bytes,
                     "worker_prompt_tool_bytes": compacted_bytes,
                     "timed_out": timed_out,
                     "unknown": unknown,
                 }
             meta = worker_traces[slot]
+            try:
+                meta.update(validate_report(text.strip(), evidence.visible))
+            except ValueError:
+                # Invalid structured text must never reach the artifact store or checkpoint.
+                meta["report_status"] = "INVALID"
+                meta["artifact_error"] = "ARTIFACT_UNAVAILABLE"
+                raise
             meta["raw_output"] = text
-            meta.update(validate_report(text.strip(), sources))
             if cancel_event.is_set() or (self._external_cancel and self._external_cancel.is_set()):
                 raise asyncio.CancelledError
             sid = sid or f"sub-{uuid4().hex[:10]}"
             turns.append({"objective": json.loads(task_prompt)["objective"], "answer": text[:1600]})
-            self._sessions.save(sid, template.template_id, turns, sources)
+            self._sessions.save(
+                sid, template.template_id, turns, evidence.retained, bindings=evidence.bindings
+            )
             meta["session_id"] = sid
             return text, spend.charged
 
@@ -857,8 +855,13 @@ class ResearchSubagentOrchestrator:
             raw = meta.get("raw_output")
             summary = res.summary
             artifact_ref = None
-            artifact_error = None
-            if raw and self._stage_output:
+            artifact_error = meta.get("artifact_error")
+            if (
+                raw
+                and self._stage_output
+                and res.status == "SUCCEEDED"
+                and meta.get("report_status") in {"VALIDATED", "UNCONFIRMED"}
+            ):
                 try:
                     artifact_ref = await self._stage_output(res.template_id, raw)
                 except (OSError, ValueError):

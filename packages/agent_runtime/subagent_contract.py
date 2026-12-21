@@ -136,6 +136,7 @@ class WorkerSpend:
     charged: int = 0
     calls: int = 0
     usd_complete: bool = True
+    dispatch_uncertain: bool = False
 
 
 worker_spend: ContextVar[WorkerSpend] = ContextVar("research_worker_spend")
