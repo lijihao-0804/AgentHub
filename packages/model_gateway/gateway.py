@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -21,6 +22,7 @@ from packages.model_gateway.capabilities import (
     effective_capability_requirements,
     validate_capabilities,
 )
+from packages.model_gateway.circuit_breaker import ModelCircuitBreaker
 from packages.model_gateway.contracts import (
     ModelCapabilities,
     ModelGateway,
@@ -36,6 +38,7 @@ from packages.model_gateway.contracts import (
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.egress import ProviderEgressError, normalize_provider_base_url
 from packages.model_gateway.errors import (
+    MAX_RETRY_AFTER_SECONDS,
     EmptyModelResponseError,
     ModelGatewayError,
     ModelGatewayErrorCode,
@@ -160,12 +163,14 @@ class ModelGatewayService(ModelGateway):
         adapter: ModelProviderAdapter,
         trace_sink: TraceSink | None = None,
         attempt_budget: ModelAttemptBudget | None = None,
+        circuit_breaker: ModelCircuitBreaker | None = None,
     ) -> None:
         self.repository = repository
         self.resolver = ModelProfileResolver(repository)
         self.adapter = adapter
         self.trace_sink = trace_sink or NoopTraceSink()
         self.attempt_budget = attempt_budget
+        self.circuit_breaker = circuit_breaker or ModelCircuitBreaker()
 
     async def _require_support_pilot_budget(self, context: WorkspaceExecutionContext) -> None:
         if not isinstance(self.repository, SqlAlchemyModelGatewayRepository):
@@ -285,6 +290,7 @@ class ModelGatewayService(ModelGateway):
         fallback_used = False
         provider: str | None = None
         model: str | None = None
+        pending_attempt: tuple[str, str] | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
         try:
@@ -305,6 +311,13 @@ class ModelGatewayService(ModelGateway):
                 )
                 provider = credential.provider
                 for attempt in range(request.retry_policy.max_attempts):
+                    if not self.circuit_breaker.allow(provider, profile.model):
+                        last_error = ModelGatewayError(
+                            ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
+                            retryable=True,
+                        )
+                        break
+                    pending_attempt = (provider, profile.model)
                     attempt_kind = _attempt_kind(profile_index, attempt)
                     active_budget_reservation = await self._reserve_attempt(
                         context,
@@ -334,6 +347,8 @@ class ModelGatewayService(ModelGateway):
                             active_budget_reservation = None
                             raise
                         active_budget_reservation = None
+                        self.circuit_breaker.record_success(provider, profile.model)
+                        pending_attempt = None
                         await _end_trace_span(
                             span,
                             attributes=_response_trace_attributes(
@@ -349,20 +364,34 @@ class ModelGatewayService(ModelGateway):
                     except TimeoutError:
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
+                        self.circuit_breaker.record_failure(provider, profile.model)
+                        pending_attempt = None
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_TIMEOUT, retryable=True
                         )
                         if attempt + 1 >= request.retry_policy.max_attempts:
                             break
+                        await self._wait_for_retry(last_error)
                     except ModelGatewayError as error:
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
+                        if error.retryable:
+                            self.circuit_breaker.record_failure(provider, profile.model)
+                        else:
+                            self.circuit_breaker.release_probe(provider, profile.model)
+                        pending_attempt = None
+                        # Only runtime can shrink the request before another send.
+                        if error.code is ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED:
+                            raise
                         last_error = error
                         if not error.retryable or attempt + 1 >= request.retry_policy.max_attempts:
                             break
+                        await self._wait_for_retry(error)
                     except Exception:
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
+                        self.circuit_breaker.release_probe(provider, profile.model)
+                        pending_attempt = None
                         raise
             if last_error is not None:
                 raise last_error
@@ -438,6 +467,10 @@ class ModelGatewayService(ModelGateway):
                 failure_code=normalized.code.value,
             )
             raise normalized from None
+        finally:
+            # Only an admitted, unsettled attempt can owe a probe release.
+            if pending_attempt is not None:
+                self.circuit_breaker.release_probe(*pending_attempt)
 
     def stream(
         self,
@@ -490,6 +523,7 @@ class ModelGatewayService(ModelGateway):
         fallback_used = False
         provider: str | None = None
         model: str | None = None
+        pending_attempt: tuple[str, str] | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
         try:
@@ -525,6 +559,13 @@ class ModelGatewayService(ModelGateway):
                 )
                 provider = credential.provider
                 for attempt in range(request.retry_policy.max_attempts):
+                    if not self.circuit_breaker.allow(provider, profile.model):
+                        last_error = ModelGatewayError(
+                            ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
+                            retryable=True,
+                        )
+                        break
+                    pending_attempt = (provider, profile.model)
                     attempt_kind = _attempt_kind(profile_index, attempt)
                     active_budget_reservation = await self._reserve_attempt(
                         context,
@@ -575,6 +616,8 @@ class ModelGatewayService(ModelGateway):
                     except TimeoutError:
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
+                        self.circuit_breaker.record_failure(provider, profile.model)
+                        pending_attempt = None
                         if visible:
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
@@ -585,21 +628,33 @@ class ModelGatewayService(ModelGateway):
                         )
                         if attempt + 1 >= request.retry_policy.max_attempts:
                             break
+                        await self._wait_for_retry(last_error)
                         continue
                     except ModelGatewayError as error:
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
+                        if error.retryable:
+                            self.circuit_breaker.record_failure(provider, profile.model)
+                        else:
+                            self.circuit_breaker.release_probe(provider, profile.model)
+                        pending_attempt = None
                         if visible:
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
                             ) from None
+                        # Only runtime can shrink the request before another send.
+                        if error.code is ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED:
+                            raise
                         last_error = error
                         if not error.retryable or attempt + 1 >= request.retry_policy.max_attempts:
                             break
+                        await self._wait_for_retry(error)
                         continue
                     except Exception:
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
+                        self.circuit_breaker.release_probe(provider, profile.model)
+                        pending_attempt = None
                         if visible:
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
@@ -608,6 +663,8 @@ class ModelGatewayService(ModelGateway):
                         break
                     for buffered_event in buffered:
                         yield buffered_event
+                    self.circuit_breaker.record_success(provider, profile.model)
+                    pending_attempt = None
                     await _end_trace_span(
                         span,
                         attributes=_response_trace_attributes(
@@ -696,6 +753,10 @@ class ModelGatewayService(ModelGateway):
                 failure_code=normalized.code.value,
             )
             raise normalized from None
+        finally:
+            # Only an admitted, unsettled attempt can owe a probe release.
+            if pending_attempt is not None:
+                self.circuit_breaker.release_probe(*pending_attempt)
 
     async def _trace_empty_before_fallback(
         self,
@@ -719,6 +780,13 @@ class ModelGatewayService(ModelGateway):
             status="error",
             failure_code=ModelGatewayErrorCode.MODEL_BAD_RESPONSE.value,
         )
+
+    async def _wait_for_retry(self, error: ModelGatewayError) -> None:
+        retry_after = error.retry_after_seconds
+        if retry_after is None:
+            return
+        jitter = random.uniform(0.0, min(0.25, retry_after * 0.1))
+        await asyncio.sleep(min(MAX_RETRY_AFTER_SECONDS, retry_after + jitter))
 
     async def _reserve_attempt(
         self,
@@ -904,6 +972,8 @@ class SessionScopedModelGenerator:
 
 
 class SqlAlchemyModelGateway(ModelGatewayService):
+    _shared_circuit_breaker = ModelCircuitBreaker()
+
     def __init__(
         self,
         session: AsyncSession,
@@ -911,12 +981,14 @@ class SqlAlchemyModelGateway(ModelGatewayService):
         trace_sink: TraceSink | None = None,
         credential_cipher: ProviderCredentialCipher | None = None,
         attempt_budget: ModelAttemptBudget | None = None,
+        circuit_breaker: ModelCircuitBreaker | None = None,
     ) -> None:
         super().__init__(
             SqlAlchemyModelGatewayRepository(session, credential_cipher=credential_cipher),
             adapter or LiteLLMProviderAdapter(),
             trace_sink=trace_sink,
             attempt_budget=attempt_budget,
+            circuit_breaker=circuit_breaker or self._shared_circuit_breaker,
         )
 
 
