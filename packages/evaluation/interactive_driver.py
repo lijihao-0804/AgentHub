@@ -469,12 +469,20 @@ class InteractiveScenarioDriver:
                         **_safe_assertion(partial_assertion),
                         "source": f"{environment.kind}.assert_state.partial",
                     }
-                await lifecycle.record_turn(
+                committed_status = await lifecycle.record_turn(
                     case_identity,
                     turn_index=turn_index,
                     evidence=turns[-1],
                     blocked_approval_id=blocked_approval_id,
                 )
+                # The Run result predates reconciliation of unobserved holds.
+                # Do not assert, simulate or dispatch again after escalation.
+                if committed_status == "NEEDS_ATTENTION" or result.status == "NEEDS_ATTENTION":
+                    raise AgentHubError(
+                        "EVALUATION_INTERACTIVE_RECOVERY_REQUIRED",
+                        "The interactive outcome requires durable reconciliation.",
+                        409,
+                    )
 
             try:
                 for turn_index in range(max_turns):
@@ -818,12 +826,6 @@ class InteractiveScenarioDriver:
                             else stop_reason or f"agent_{result.status.lower()}"
                         )
                         await retain_turn()
-                        if result.status == "NEEDS_ATTENTION":
-                            raise AgentHubError(
-                                "EVALUATION_INTERACTIVE_RECOVERY_REQUIRED",
-                                "The interactive outcome requires durable reconciliation.",
-                                409,
-                            )
                         break
                     if result.status != "SUCCEEDED" and not allow_followup:
                         stop_reason = "agent_not_successful"

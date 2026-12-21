@@ -1744,7 +1744,10 @@ class ExperimentRunner:
         if generation is not None:
             predicates.append(EvaluationExperimentRun.lease_generation == generation)
         run = await session.scalar(
-            select(EvaluationExperimentRun).where(*predicates).with_for_update()
+            select(EvaluationExperimentRun)
+            .where(*predicates)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if run is None:
             return False
@@ -1769,20 +1772,19 @@ class ExperimentRunner:
                 return False
             # The monitor can interrupt the worker between AgentRun commit and
             # complete_case. Lock first so a concurrent settlement wins only once.
-            linked_ids = await session.execute(
+            running_ids = await session.execute(
                 select(case.id)
                 .where(
                     case.experiment_run_id == run_id,
                     case.status == EvaluationCaseResultStatus.RUNNING,
-                    case.agent_run_id.is_not(None),
                     case.lease_owner == owner,
                     case.lease_generation == run.lease_generation,
                 )
                 .with_for_update()
             )
             linked = []
-            for case_id in linked_ids.scalars():
-                row = await session.get(case, case_id)
+            for case_id in running_ids.scalars():
+                row = await session.get(case, case_id, populate_existing=True)
                 if row.workspace_id != run.workspace_id:
                     continue
                 item = await session.scalar(
@@ -1791,9 +1793,11 @@ class ExperimentRunner:
                         EvaluationDatasetItem.id == row.dataset_item_id,
                     )
                 )
-                if item is not None and (
-                    item.category == "INTERACTIVE"
-                    or (item.category == "MULTI_STEP" and "scenario" in item.input)
+                if item is not None and item.category == "INTERACTIVE":
+                    await _cancel_interactive_case(self.session_factory, session, row)
+                    continue
+                if row.agent_run_id is None or (
+                    item is not None and item.category == "MULTI_STEP" and "scenario" in item.input
                 ):
                     continue
                 linked.append((row, item))
@@ -1851,6 +1855,35 @@ class ExperimentRunner:
             verifier_version=VERIFIER_VERSION,
             planned=planned,
         )
+
+
+async def _cancel_interactive_case(
+    session_factory: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    case: EvaluationExperimentCaseResult,
+) -> None:
+    """Retain episode evidence under the caller's parent and case locks."""
+    recovered = await InteractiveLifecycle(session_factory).recover_case(
+        session, case, cancelled=True
+    )
+    envelope = recovered.get("envelope")
+    case.status = EvaluationCaseResultStatus.CANCELLED
+    case.failure_code = "EVALUATION_INTERACTIVE_CANCELLED"
+    case.safe_failure_message = "The interactive episode was cancelled; cleanup is independent."
+    if recovered.get("agent_run_id"):
+        case.agent_run_id = UUID(recovered["agent_run_id"])
+    case.observed_agent_status = recovered.get("observed_agent_status")
+    case.observed_agent_failure_code = recovered.get("observed_agent_failure_code")
+    if envelope is not None:
+        case.observation = with_cleanup(envelope, recovered["cleanup_status"])["observation"]
+        case.observation = {
+            **case.observation,
+            "stop_reason": "cancelled",
+            "execution_complete": False,
+        }
+    else:
+        case.observation = _interactive_recovery_projection(recovered)
+    case.completed_at = _now()
 
 
 async def reconcile_experiment_runs(
@@ -1940,33 +1973,7 @@ async def reconcile_experiment_runs(
                             )
                         )
                         if item is not None and item.category == "INTERACTIVE":
-                            recovered = await InteractiveLifecycle(session_factory).recover_case(
-                                session, case, cancelled=True
-                            )
-                            envelope = recovered.get("envelope")
-                            case.status = EvaluationCaseResultStatus.CANCELLED
-                            case.failure_code = "EVALUATION_INTERACTIVE_CANCELLED"
-                            case.safe_failure_message = (
-                                "The interactive episode was cancelled; cleanup is independent."
-                            )
-                            if recovered.get("agent_run_id"):
-                                case.agent_run_id = UUID(recovered["agent_run_id"])
-                            case.observed_agent_status = recovered.get("observed_agent_status")
-                            case.observed_agent_failure_code = recovered.get(
-                                "observed_agent_failure_code"
-                            )
-                            if envelope is not None:
-                                case.observation = with_cleanup(
-                                    envelope, recovered["cleanup_status"]
-                                )["observation"]
-                                case.observation = {
-                                    **case.observation,
-                                    "stop_reason": "cancelled",
-                                    "execution_complete": False,
-                                }
-                            else:
-                                case.observation = _interactive_recovery_projection(recovered)
-                            case.completed_at = now
+                            await _cancel_interactive_case(session_factory, session, case)
                             continue
                         if case.agent_run_id is None or (
                             item is not None

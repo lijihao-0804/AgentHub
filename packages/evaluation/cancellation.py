@@ -13,6 +13,7 @@ from packages.evaluation.models import (
     EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
     EvaluationExperimentRunStatus,
+    InteractiveEpisodeTurn,
 )
 from packages.evaluation.policy.models import EvaluationRunBinding
 
@@ -23,6 +24,7 @@ async def close_approval_wait(
     run: EvaluationExperimentRun,
     case: EvaluationExperimentCaseResult,
     agent_run: AgentRun,
+    turn: InteractiveEpisodeTurn | None = None,
 ) -> bool:
     """Close a verified wait under the experiment, case and AgentRun locks."""
     if (
@@ -33,7 +35,20 @@ async def close_approval_wait(
         or case.workspace_id != run.workspace_id
         or agent_run.workspace_id != run.workspace_id
         or case.experiment_run_id != run.id
-        or case.agent_run_id != agent_run.id
+        or case.status != EvaluationCaseResultStatus.RUNNING
+    ):
+        return False
+    if turn is None:
+        if case.agent_run_id != agent_run.id:
+            return False
+    elif (
+        turn.workspace_id != case.workspace_id
+        or turn.case_id != case.id
+        or turn.agent_run_id != agent_run.id
+        or turn.thread_turn_id != agent_run.thread_turn_id
+        or turn.dispatch_status != "DISPATCH_INTENT"
+        or agent_run.execution_owner is not None
+        or (turn.turn_index == 0 and case.agent_run_id != agent_run.id)
     ):
         return False
     # A case link alone cannot authorize changing an online AgentRun.

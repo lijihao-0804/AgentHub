@@ -16,12 +16,14 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID, uuid5
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import undefer
 
 from packages.agent_runtime.interactive_transitions import InteractiveRunTransitions
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
+from packages.approvals.claim_state import cancel_locked_decisions, never_claimed
 from packages.approvals.contracts import (
     ApprovalDecisionStatus,
     ApprovalExecutionStatus,
@@ -29,6 +31,7 @@ from packages.approvals.contracts import (
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.cancellation import close_approval_wait
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
 from packages.evaluation.case_budget_models import CaseBudgetResponseObservation
 from packages.evaluation.environments import ENVIRONMENTS
@@ -912,7 +915,8 @@ class InteractiveLifecycle:
         turn_index: int,
         evidence: dict[str, Any],
         blocked_approval_id: UUID | None = None,
-    ) -> None:
+    ) -> str | None:
+        """Return the committed status, including any escalation from budget evidence."""
         normalized = _safe_turn_evidence(evidence)
         evidence_hash = canonical_json_hash(normalized)
         async with self.session_factory() as session:
@@ -934,8 +938,9 @@ class InteractiveLifecycle:
             )
             if turn.evidence_hash is not None:
                 if turn.evidence_hash == evidence_hash and turn.evidence == normalized:
+                    retained = turn.terminal_status
                     await session.commit()
-                    return
+                    return retained
                 raise _error(
                     "INTERACTIVE_TURN_EVIDENCE_CONFLICT",
                     "The turn already retains different evidence.",
@@ -1037,6 +1042,7 @@ class InteractiveLifecycle:
                     episode.execution_status = "RUNNING"
             episode.updated_at = now
             await session.commit()
+            return effective_terminal_status
 
     async def retain_assertion(
         self,
@@ -1310,7 +1316,9 @@ class InteractiveLifecycle:
                 await self._cancel_pending_approvals(
                     session,
                     workspace_id=case.workspace_id,
-                    run_ids=tuple(run.id for run in agent_runs),
+                    run_ids=tuple(
+                        run.id for run in agent_runs if run.status not in _ACTIVE_AGENT_STATUSES
+                    ),
                 )
             cleanup_status = await self._cleanup_episode_in_session(
                 session,
@@ -2334,6 +2342,7 @@ class InteractiveLifecycle:
             if turn.agent_run_id is not None:
                 agent_run = await session.scalar(
                     select(AgentRun)
+                    .options(undefer(AgentRun.subtask_checkpoints))
                     .where(
                         AgentRun.workspace_id == case.workspace_id,
                         AgentRun.id == turn.agent_run_id,
@@ -2343,6 +2352,7 @@ class InteractiveLifecycle:
             if agent_run is None:
                 agent_run = await session.scalar(
                     select(AgentRun)
+                    .options(undefer(AgentRun.subtask_checkpoints))
                     .where(
                         AgentRun.workspace_id == case.workspace_id,
                         AgentRun.thread_turn_id == thread_turn.id,
@@ -2375,6 +2385,20 @@ class InteractiveLifecycle:
                     turn.agent_run_id = agent_run.id
                 if thread_turn.agent_run_id is None:
                     thread_turn.agent_run_id = agent_run.id
+                # The case points only to turn zero. A later wait requires its
+                # own verified turn and policy binding before Runtime may close it.
+                if (
+                    parent_run.status == "CANCEL_REQUESTED"
+                    and agent_run.status == "WAITING_APPROVAL"
+                    and turn.dispatch_status == "DISPATCH_INTENT"
+                    and agent_run.execution_owner is None
+                    and not await self._has_unknown_execution(
+                        session, workspace_id=case.workspace_id, run_id=agent_run.id
+                    )
+                ):
+                    await close_approval_wait(
+                        session, run=parent_run, case=case, agent_run=agent_run, turn=turn
+                    )
                 # The runtime may have committed its terminal result before the
                 # worker recorded turn evidence. Recover that confirmed fact,
                 # without treating it as a completed conversation or dispatching
@@ -2523,19 +2547,19 @@ class InteractiveLifecycle:
     ) -> None:
         if not run_ids:
             return
-        await session.execute(
-            update(Approval)
+        result = await session.execute(
+            select(Approval)
             .where(
                 Approval.workspace_id == workspace_id,
                 Approval.run_id.in_(run_ids),
                 Approval.decision_status == ApprovalDecisionStatus.PENDING.value,
                 Approval.execution_status == ApprovalExecutionStatus.NOT_STARTED.value,
             )
-            .values(
-                decision_status=ApprovalDecisionStatus.CANCELLED.value,
-                decided_at=_now(),
-            )
+            .order_by(Approval.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
+        cancel_locked_decisions([row for row in result.scalars() if never_claimed(row)], _now())
 
     async def _agent_run_for_case(
         self,
