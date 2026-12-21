@@ -38,6 +38,8 @@ _REDACTED_TOKEN_KEYS = frozenset(
         "api_token",
     }
 )
+
+
 def _safe_value(value: Any, *, depth: int = 0) -> Any:
     if depth > 4:
         return "[REDACTED_NESTING]"

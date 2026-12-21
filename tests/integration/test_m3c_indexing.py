@@ -565,9 +565,7 @@ async def test_ready_revision_replacement_is_ordered_by_revision_number(
         second_job_id = second_job.id
 
     async with db_factory() as session:
-        second_claim = await claim_ingestion_job(
-            session, job_id=second_job_id, lease_seconds=60
-        )
+        second_claim = await claim_ingestion_job(session, job_id=second_job_id, lease_seconds=60)
     assert second_claim is not None
     async with db_factory() as session:
         assert await finalize_ingestion_ready(
@@ -696,9 +694,11 @@ async def test_takeover_during_inflight_batch_stops_stale_worker(
         job = await session.get(IngestionJob, job_id)
         assert job.status == "PROCESSING" and job.lease_token == owner.lease_token
         if pause_at == "cached_dense":
-            assert not await session.scalar(select(DocumentVectorCache.text_hash).where(
-                DocumentVectorCache.workspace_id == old.workspace_id
-            ))
+            assert not await session.scalar(
+                select(DocumentVectorCache.text_hash).where(
+                    DocumentVectorCache.workspace_id == old.workspace_id
+                )
+            )
     completed = await worker._index_claim(
         db_factory,
         owner,

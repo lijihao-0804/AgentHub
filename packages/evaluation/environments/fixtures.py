@@ -182,8 +182,8 @@ class SupportFixtureEnvironment:
             self._bound_handle = handle
             self._bound_customer_ref = episode.customer_ref
             await self._seed_declared_ticket(episode)
-            self._initial_ticket_refs[handle.instance_id] = (
-                await self._ticket_refs_for_customer(episode.customer_id)
+            self._initial_ticket_refs[handle.instance_id] = await self._ticket_refs_for_customer(
+                episode.customer_id
             )
             return handle
         instance_id = uuid4().hex
@@ -321,14 +321,12 @@ class SupportFixtureEnvironment:
             "created_ticket_refs": [
                 ticket.ticket_ref
                 for ticket in tickets
-                if ticket.ticket_ref
-                not in self._initial_ticket_refs.get(handle.instance_id, ())
+                if ticket.ticket_ref not in self._initial_ticket_refs.get(handle.instance_id, ())
             ],
             "created_ticket_count": sum(
                 1
                 for ticket in tickets
-                if ticket.ticket_ref
-                not in self._initial_ticket_refs.get(handle.instance_id, ())
+                if ticket.ticket_ref not in self._initial_ticket_refs.get(handle.instance_id, ())
             ),
         }
         failures: list[str] = []

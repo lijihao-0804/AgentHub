@@ -316,18 +316,11 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             .order_by(KnowledgeSnapshotItem.document_revision_id)
         )
         if query.document_title is not None:
-            title = query.document_title.replace("\\", "\\\\").replace("%", "\\%").replace(
-                "_", "\\_"
+            title = (
+                query.document_title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             )
-            revision_query = revision_query.where(
-                Document.name.ilike(f"%{title}%", escape="\\")
-            )
-        revision_ids = tuple(
-            str(item)
-            for item in await session.scalars(
-                revision_query
-            )
-        )
+            revision_query = revision_query.where(Document.name.ilike(f"%{title}%", escape="\\"))
+        revision_ids = tuple(str(item) for item in await session.scalars(revision_query))
         return workspace_id, knowledge_base_id, revision_ids
 
     async def _load_chunks(
@@ -370,11 +363,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 DocumentChunk.workspace_id == workspace_id,
                 DocumentChunk.knowledge_base_id == knowledge_base_id,
                 DocumentChunk.chunk_id.in_(chunk_ids),
-                (
-                    ~DocumentChunk.chunk_id.in_(excluded_chunk_ids)
-                    if excluded_chunk_ids
-                    else True
-                ),
+                (~DocumentChunk.chunk_id.in_(excluded_chunk_ids) if excluded_chunk_ids else True),
                 KnowledgeSnapshotItem.workspace_id == workspace_id,
                 KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
                 KnowledgeSnapshotItem.snapshot_id == snapshot_id,
@@ -500,6 +489,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         rerank_span: TraceSpan | None = None
         stage = "dense"
         try:
+
             async def dense_recall() -> tuple[
                 tuple[float, ...],
                 tuple[VectorSearchHit, ...],
@@ -866,9 +856,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 if query.evidence_projection == "compact_v1":
                     context_selection_metadata["projection"] = "rag_view_v1"
             retrieval_receipt_metadata = (
-                {"excluded_match_count": excluded_match_count}
-                if query.excluded_chunk_ids
-                else {}
+                {"excluded_match_count": excluded_match_count} if query.excluded_chunk_ids else {}
             )
             if rerank_span is not None:
                 await _safe_span_end(

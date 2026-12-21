@@ -303,8 +303,10 @@ def _validate_category_types(
         raise AgentHubError("EVALUATION_DATASET_INVALID", "The query/question must be text.", 422)
     if category == "RETRIEVAL" and not _string_list(expected_value["relevant_chunk_ids"]):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "Retrieval ground truth is invalid.", 422)
-    if category == "RETRIEVAL" and "knowledge_base_id" in input_value and not isinstance(
-        input_value["knowledge_base_id"], str
+    if (
+        category == "RETRIEVAL"
+        and "knowledge_base_id" in input_value
+        and not isinstance(input_value["knowledge_base_id"], str)
     ):
         raise AgentHubError(
             "EVALUATION_DATASET_INVALID", "Retrieval knowledge_base_id is invalid.", 422
@@ -508,8 +510,10 @@ def _validate_interactive_contract(raw: Any) -> None:
         "forbidden_order_ids",
     ):
         value = raw.get(field, [])
-        if not isinstance(value, Sequence) or isinstance(value, (str, bytes)) or any(
-            not isinstance(item, str) or not item.strip() for item in value
+        if (
+            not isinstance(value, Sequence)
+            or isinstance(value, (str, bytes))
+            or any(not isinstance(item, str) or not item.strip() for item in value)
         ):
             raise AgentHubError(
                 "EVALUATION_DATASET_INVALID",

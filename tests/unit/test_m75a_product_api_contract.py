@@ -32,8 +32,7 @@ def test_m75a_routes_are_registered_without_frontend_dependencies() -> None:
     assert "/api/v1/workspaces/{workspace_id}/agents/{agent_id}/knowledge-bindings" in paths
     assert "/api/v1/workspaces/{workspace_id}/agents/{agent_id}/tool-bindings" in paths
     assert (
-        "/api/v1/workspaces/{workspace_id}/knowledge-bases/{knowledge_base_id}/documents"
-        in paths
+        "/api/v1/workspaces/{workspace_id}/knowledge-bases/{knowledge_base_id}/documents" in paths
     )
     assert (
         "/api/v1/workspaces/{workspace_id}/knowledge-bases/{knowledge_base_id}/snapshots/{snapshot_id}"

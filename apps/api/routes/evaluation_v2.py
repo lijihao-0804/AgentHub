@@ -47,8 +47,6 @@ db_session_dependency = Depends(get_db_session)
 # --- V2-1h execution-policy management API (D01) --------------------------------
 
 
-
-
 class EvaluationPolicyVersionCreateRequest(BaseModel):
     name: str | None = None
     mode: str = "READ_ONLY"
@@ -502,9 +500,7 @@ async def list_scoring_runs(
             "state": row.state,
             "progress": progress(row),
             "method_version": row.method_version,
-            "profile_version_id": str(row.profile_version_id)
-            if row.profile_version_id
-            else None,
+            "profile_version_id": str(row.profile_version_id) if row.profile_version_id else None,
             "profile_hash": row.profile_hash,
             "evidence_snapshot_hash": row.evidence_snapshot_hash,
             "supersedes_scoring_run_id": str(row.supersedes_scoring_run_id)
@@ -529,9 +525,6 @@ class RegateRequest(BaseModel):
     evidence_assessment_hash: str | None = None
     scoring_run_id: UUID | None = None
     method_version: str = RELEASE_GATE_METHOD_VERSION
-
-
-
 
 
 class OnlinePolicyCreateRequest(BaseModel):
@@ -671,9 +664,7 @@ async def execute_scoring_run(
     session: AsyncSession = db_session_dependency,
 ) -> dict[str, Any]:
     _require_policy_manage(context)
-    scoring_run = await dispatch(
-        session, workspace_id, scoring_run_id, _scoring_broker(request)
-    )
+    scoring_run = await dispatch(session, workspace_id, scoring_run_id, _scoring_broker(request))
     return _scoring_result(scoring_run)
 
 

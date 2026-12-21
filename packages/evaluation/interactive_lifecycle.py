@@ -309,12 +309,11 @@ def _validate_partial_business_assertion(value: Any) -> None:
             or created_count < 0
         ):
             raise ValueError("business_assertion created_ticket_count is invalid")
-    if "ticket_reference_evidence_complete" in observed and type(
-        observed["ticket_reference_evidence_complete"]
-    ) is not bool:
-        raise ValueError(
-            "business_assertion ticket_reference_evidence_complete is invalid"
-        )
+    if (
+        "ticket_reference_evidence_complete" in observed
+        and type(observed["ticket_reference_evidence_complete"]) is not bool
+    ):
+        raise ValueError("business_assertion ticket_reference_evidence_complete is invalid")
 
 
 def _terminal_status(value: Any) -> str | None:
@@ -1778,11 +1777,15 @@ class InteractiveLifecycle:
         )
         if approvals or pending_actions:
             return True
-        observation_exists = select(CaseBudgetResponseObservation.id).where(
-            CaseBudgetResponseObservation.workspace_id == RunBudgetAttempt.workspace_id,
-            CaseBudgetResponseObservation.run_id == RunBudgetAttempt.run_id,
-            CaseBudgetResponseObservation.attempt_identity == RunBudgetAttempt.attempt_identity,
-        ).exists()
+        observation_exists = (
+            select(CaseBudgetResponseObservation.id)
+            .where(
+                CaseBudgetResponseObservation.workspace_id == RunBudgetAttempt.workspace_id,
+                CaseBudgetResponseObservation.run_id == RunBudgetAttempt.run_id,
+                CaseBudgetResponseObservation.attempt_identity == RunBudgetAttempt.attempt_identity,
+            )
+            .exists()
+        )
         unobserved_attempt = await session.scalar(
             select(RunBudgetAttempt.id)
             .where(

@@ -232,4 +232,3 @@ async def test_hybrid_dense_and_sparse_recall_runs_concurrently(
 
     assert result.trace.dense.results
     assert result.trace.sparse.results
-

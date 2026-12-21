@@ -117,9 +117,7 @@ def test_read_offloaded_slice_byte_windows_are_utf8_safe() -> None:
     assert first["content"] == "甲"
     assert first["next_offset"] == len("甲".encode())
 
-    tiny = read_offloaded_slice(
-        store, {"artifact_ref": "ref", "unit": "bytes", "limit": 1}
-    )
+    tiny = read_offloaded_slice(store, {"artifact_ref": "ref", "unit": "bytes", "limit": 1})
     assert tiny["content"] == "甲"
     assert tiny["next_offset"] == len("甲".encode())
 
@@ -136,10 +134,7 @@ def test_artifact_definition_supports_generic_identity_and_legacy_constant() -> 
 
 
 def test_bound_offloaded_outputs_keeps_recent_checkpoint_window() -> None:
-    outputs = {
-        f"artifact-{index}": {"content": "x" * 4, "tool": "run_sql"}
-        for index in range(4)
-    }
+    outputs = {f"artifact-{index}": {"content": "x" * 4, "tool": "run_sql"} for index in range(4)}
 
     bounded = bound_offloaded_outputs(outputs, max_artifacts=2, max_bytes=8)
 

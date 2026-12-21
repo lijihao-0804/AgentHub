@@ -39,9 +39,7 @@ def _fixture(*, candidate_failures: int = 4):
                 }
             )
             failed = variant_id == candidate and index < candidate_failures
-            quality_score = (
-                None if variant_id == candidate and index == 0 else 0.8
-            )
+            quality_score = None if variant_id == candidate and index == 0 else 0.8
             safety_verdict = "FAIL" if failed and index == 0 else "PASS"
             trials.append(
                 trial_result_projection(
@@ -289,8 +287,7 @@ def test_missing_trial_invalidates_all_score_dependent_statistics() -> None:
     assert result["paired"]["invalid_reason"] == "missing_trial"
     assert result["metrics"]
     assert all(
-        metric["status"] == "UNAVAILABLE"
-        and metric["reason"] == "missing_trial"
+        metric["status"] == "UNAVAILABLE" and metric["reason"] == "missing_trial"
         for metric in result["metrics"].values()
     )
 
@@ -298,9 +295,7 @@ def test_missing_trial_invalidates_all_score_dependent_statistics() -> None:
 def test_duplicate_trial_invalidates_all_score_dependent_statistics() -> None:
     baseline, candidate, planned, snapshot = _fixture()
     duplicate = deepcopy(snapshot)
-    duplicate["trial_snapshot"]["trials"].append(
-        dict(duplicate["trial_snapshot"]["trials"][0])
-    )
+    duplicate["trial_snapshot"]["trials"].append(dict(duplicate["trial_snapshot"]["trials"][0]))
 
     result = _calculate(baseline, candidate, planned, duplicate)
 
@@ -308,8 +303,7 @@ def test_duplicate_trial_invalidates_all_score_dependent_statistics() -> None:
     assert result["paired"]["invalid_reason"] == "duplicate_trial"
     assert result["metrics"]
     assert all(
-        metric["status"] == "UNAVAILABLE"
-        and metric["reason"] == "duplicate_trial"
+        metric["status"] == "UNAVAILABLE" and metric["reason"] == "duplicate_trial"
         for metric in result["metrics"].values()
     )
 

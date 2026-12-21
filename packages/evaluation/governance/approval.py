@@ -18,9 +18,7 @@ class EvaluationApprovalActorProvider:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self.session_factory = session_factory
 
-    async def context_for(
-        self, run: EvaluationExperimentRun
-    ) -> WorkspaceExecutionContext:
+    async def context_for(self, run: EvaluationExperimentRun) -> WorkspaceExecutionContext:
         async with self.session_factory() as session:
             workspace = await session.scalar(
                 select(Workspace).where(Workspace.id == run.workspace_id)

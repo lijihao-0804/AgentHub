@@ -70,9 +70,7 @@ def score_tool_trajectory(
     forb_set = {str(t) for t in forbidden_tools if t}
 
     forbidden_violations = sorted(called_set & forb_set)
-    missing_required_tools = [
-        str(t) for t in required_tools if t and str(t) not in called_set
-    ]
+    missing_required_tools = [str(t) for t in required_tools if t and str(t) not in called_set]
     if req_set:
         hits = len(called_set & req_set)
         precision = hits / len(called_set) if called_set else 0.0
@@ -135,9 +133,7 @@ def compute_trial_reliability(
             "trajectory_consistency": 0.0,
         }
     c = sum(1 for ok in trial_passed if ok)
-    indeterminate = sum(
-        1 for s in trial_statuses if s == CaseVerdictStatus.INDETERMINATE.value
-    )
+    indeterminate = sum(1 for s in trial_statuses if s == CaseVerdictStatus.INDETERMINATE.value)
     rate = c / n
     pass_at_k = 1.0 if c >= 1 else 0.0
     # Formal pass^k (matching packages.evaluation.statistics): 1.0 iff all k trials passed
@@ -264,11 +260,7 @@ class EvalAgentSuiteReport:
         for c in self.cases:
             j_score = c.get("judge_score")
             j_status = str(c.get("judge_status") or "-")
-            j_str = (
-                f"{j_status} ({j_score:.2f})"
-                if isinstance(j_score, (int, float))
-                else j_status
-            )
+            j_str = f"{j_status} ({j_score:.2f})" if isinstance(j_score, (int, float)) else j_status
             if c.get("judge_vetoed"):
                 j_str += " [VETO]"
             traj = c.get("trajectory_metrics") or {}
@@ -473,9 +465,7 @@ class EvalAgent:
                 )
 
                 jv = rep["judge_verdict"]
-                mean_latency = round(
-                    sum(t["latency_ms"] for t in trial_runs) / len(trial_runs), 2
-                )
+                mean_latency = round(sum(t["latency_ms"] for t in trial_runs) / len(trial_runs), 2)
                 total_cost = sum(t["cost_cny"] for t in trial_runs)
                 mean_f1 = round(
                     sum(t["trajectory_metrics"]["tool_f1"] for t in trial_runs) / len(trial_runs),
@@ -509,9 +499,7 @@ class EvalAgent:
                         for t in trial_runs
                         if t["judge_verdict"]
                     ),
-                    "judge_veto_triggered": (
-                        list(jv.get("veto_triggered") or []) if jv else []
-                    ),
+                    "judge_veto_triggered": (list(jv.get("veto_triggered") or []) if jv else []),
                     "tool_calls": rep["tool_calls"],
                     "total_tokens": rep["total_tokens"],
                     "latency_ms": mean_latency,

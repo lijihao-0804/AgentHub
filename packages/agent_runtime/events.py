@@ -151,9 +151,8 @@ def _validated_data(event_type: AgentEventType, data: Mapping[str, Any]) -> dict
             or any(c not in "0123456789abcdef" for c in delegated)
             or type(result.get("slot")) is not int
             or not 0 <= result["slot"] < 3
-            or result.get("status") not in (
-                "STARTED", "SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT", "UNKNOWN_OUTCOME"
-            )
+            or result.get("status")
+            not in ("STARTED", "SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT", "UNKNOWN_OUTCOME")
         ):
             raise ValueError("invalid subagent progress")
     if event_type is AgentEventType.TOOL_PROGRESS:

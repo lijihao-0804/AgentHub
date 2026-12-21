@@ -83,9 +83,7 @@ async def _seed_workspace(db_factory) -> tuple[object, object]:  # noqa: ANN001
         session.add(organization)
         await session.flush()
         session.add(
-            OrganizationMembership(
-                organization_id=organization.id, user_id=user.id, role="OWNER"
-            )
+            OrganizationMembership(organization_id=organization.id, user_id=user.id, role="OWNER")
         )
         workspace = Workspace(organization_id=organization.id, name="Memory hardening")
         session.add(workspace)

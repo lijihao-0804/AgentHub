@@ -60,9 +60,7 @@ def simulator_manifest_entry(profile: FrozenUserSimulatorProfile | None) -> str:
 class UserSimulator(Protocol):
     async def opening(self) -> str: ...
 
-    async def respond(
-        self, *, transcript: Sequence[Turn], agent_message: str
-    ) -> str: ...
+    async def respond(self, *, transcript: Sequence[Turn], agent_message: str) -> str: ...
 
     def goal(self) -> Mapping[str, Any]: ...
 
@@ -111,9 +109,7 @@ class ScriptedUserSimulator:
     async def opening(self) -> str:
         return self.opening_text
 
-    async def respond(
-        self, *, transcript: Sequence[Turn], agent_message: str
-    ) -> str:
+    async def respond(self, *, transcript: Sequence[Turn], agent_message: str) -> str:
         del transcript
         if self._exhausted:
             return "（对话已结束）"
@@ -154,9 +150,7 @@ class ScriptedUserSimulator:
         return goal
 
     def disclosure_policy(self) -> Mapping[str, Any]:
-        return {
-            fact: list(keywords) for fact, keywords in self.triggers.items()
-        }
+        return {fact: list(keywords) for fact, keywords in self.triggers.items()}
 
     def exhausted(self) -> bool:
         return self._exhausted or (

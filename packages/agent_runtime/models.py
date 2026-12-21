@@ -145,8 +145,10 @@ class AgentReleaseTransition(Base):
     __tablename__ = "agent_release_transitions"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["workspace_id", "agent_id"], ["agents.workspace_id", "agents.id"],
-            name="fk_agent_release_transitions_agent", ondelete="CASCADE",
+            ["workspace_id", "agent_id"],
+            ["agents.workspace_id", "agents.id"],
+            name="fk_agent_release_transitions_agent",
+            ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["workspace_id", "agent_id", "from_version_id"],
@@ -168,7 +170,9 @@ class AgentReleaseTransition(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["actor_user_id"], ["users.id"], name="fk_agent_release_transitions_actor",
+            ["actor_user_id"],
+            ["users.id"],
+            name="fk_agent_release_transitions_actor",
             ondelete="RESTRICT",
         ),
         CheckConstraint(
