@@ -34,11 +34,13 @@ async def test_fixed_refs_stay_with_ranked_hit_when_chunk_ids_repeat(monkeypatch
     async def factory():
         yield None
 
+    revisions = {query.knowledge_snapshot_id: str(uuid4()) for query in queries}
+
     class Retriever:
         async def retrieve_with_trace(self, context, query):
             hit = RetrievedEvidence(
                 str(uuid4()),
-                str(uuid4()),
+                revisions[query.knowledge_snapshot_id],
                 "same-chunk",
                 "fixture",
                 {},
@@ -65,7 +67,11 @@ async def test_fixed_refs_stay_with_ranked_hit_when_chunk_ids_repeat(monkeypatch
     result = await module.search_knowledge(
         None, definition, {"query": "q", "limit": 1}, factory, retriever=Retriever()
     )
-    assert result["evidence_refs"][0]["snapshot_id"] == queries[0].knowledge_snapshot_id
+    # Local scores are incomparable across snapshots. Whichever snapshot won
+    # the first turn must own the returned revision even with identical chunk IDs.
+    assert len(result["results"]) == len(result["evidence_refs"]) == 1
+    snapshot = result["evidence_refs"][0]["snapshot_id"]
+    assert result["results"][0]["document_revision_id"] == revisions[snapshot]
     assert (
         result["evidence_refs"][0]["document_revision_id"]
         == (result["results"][0]["document_revision_id"])

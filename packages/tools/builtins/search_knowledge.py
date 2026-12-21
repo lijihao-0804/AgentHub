@@ -423,6 +423,21 @@ async def search_knowledge(
         or any(receipt.get("order") == "per_hop_rerank" for receipt in selection_status),
         reranked=all(query.strategy == RetrievalStrategy.HYBRID_RERANK for query in queries),
     )
+    # Onyx chooses sections, while the single-snapshot delivery contract
+    # orders the selected records by their original comparable scores.
+    if selector == "onyx_v1" and len(queries) == 1:
+        evidence.sort(
+            key=lambda row: (
+                -(
+                    row[0].rerank_score
+                    if row[0].rerank_score is not None
+                    else row[0].retrieval_score
+                ),
+                -row[0].retrieval_score,
+                row[0].document_revision_id,
+                row[0].chunk_id,
+            )
+        )
     already_seen_count = sum(count for _, _, count in retrieved)
     # Multi-snapshot unions can re-admit fixed-window neighbours whose overlap
     # a higher-ranked record already delivers; dropping them here frees result
