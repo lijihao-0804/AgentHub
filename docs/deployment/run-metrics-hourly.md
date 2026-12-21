@@ -174,3 +174,71 @@ batches. Actual changes showed no consistent speedup. These observations
 are workload-specific. The benchmark uses the disposable owner. Test tenant
 visibility and concurrent refresh separately with the isolated integration
 suites in `test_workspace_rls.py` and `test_plat07_hourly.py`.
+
+## Concurrent reader, writer and refresh check
+
+```sh
+python -m scripts.benchmark_run_metrics --concurrent --rows 1000000 --reads 20
+python -m pytest -q tests/unit/test_benchmark_run_metrics.py
+```
+
+Concurrent mode runs only the requested scale, without EXPLAIN replays or
+`--plans`. It caps the disposable container at two CPUs and 1.5 GiB of memory.
+Both modes create a dedicated Docker bridge with the container label and
+remove it after container cleanup. After a hard kill, check
+`docker network ls --filter label=agenthub.metrics.benchmark` for an orphan
+belonging to that run.
+
+Before timing, a separate transaction holds ROW EXCLUSIVE on agent_runs.
+The 0096 upgrade must hit SQLSTATE 55P03 with a 300 ms lock timeout and
+leave 0095 current. The measured duration includes Alembic startup.
+After release, upgrade, downgrade and reapply must yield 0, 1 and 0 missing
+hours respectively after an unchanged 1,000-row update.
+
+A barrier starts one full-window hourly summary reader, one writer adding
+one token to the same 1,000 rows per transaction and two refresh workers.
+Writers pause 80 ms and refreshers 30 ms between operations. Stop after
+the requested minimum reads and at least one commit and one successful
+refill. The concurrent-only `--reads` accepts a positive integer and defaults
+to five. The competition timeout stays at 300 s. Each snapshot must retain the run count and
+match a whole batch between commits known at read start and writes started
+by read completion. The average must agree with the total. After draining,
+refresh again, require zero further work and compare the entire summary
+with direct SQL-backed metrics and the exact expected token sum.
+
+Throughput uses shared elapsed time including pacing and drain. Latency
+excludes pacing. Refresh calls include skips and empty scans. SQLAlchemy
+execution errors during competition are counted and fail the run. The
+expected DDL timeout is separate. Per-read pairs count commits and refresh
+calls completed during each full-window read. A fifth task samples pending
+advisory locks in this database about every 100 ms. Positive samples can
+repeat a wait or miss short waits. Nonblocking lock misses never queue.
+Zero-fill calls include already-covered hours and cannot measure lock
+conflicts alone. The database deadlock counter covers the disposable
+database lifetime through the observation. With 20 reads, nearest-rank
+p95 is the 19th sorted duration. The maximum is reported separately.
+
+One shared Docker Desktop run with one million rows took 15.311 s for
+competition. Five reads, 50 committed batches and 566 refresh calls
+(49 hours filled) yielded 0.33, 3.27 and 36.97 operations/s respectively.
+Nearest-rank p50/p95 in ms were 2941/3450, 215/364 and 12/73. Zero statements
+failed during competition. Final usage was 20,050,000 tokens. Reader p95
+is the maximum of five samples. This single hot hour on an owner connection
+does not establish production capacity, RLS performance or a change in
+speed relative to sequential measurements.
+
+A second million-row run using `--reads 20` lasted 28.955 s under competition.
+Each read overlapped 6–8 completed write transactions and 60–84 completed
+refresh calls. Shared-host timings vary between runs.
+
+| Operation | Count | ops/s | p50 ms | p95 ms | Max ms |
+|---|---:|---:|---:|---:|---:|
+| Full-window summary | 20 | 0.69 | 1426.132 | 1647.737 | 1839.333 |
+| 1,000-row commit | 132 | 4.56 | 137.780 | 189.822 | 274.461 |
+| Refresh | 1362 | 47.04 | 6.973 | 33.541 | 116.470 |
+
+There were no statement failures during competition, no reported deadlocks
+and no advisory waiters in 290 samples. Of 1,362 refreshes, 131 refilled
+the hot hour. One final refill after drain restored coverage. All snapshots
+passed and the final summary matched direct reads at 20,132,000 tokens.
+The separate DDL lock timeout took 395 ms including startup.

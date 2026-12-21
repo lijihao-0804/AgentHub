@@ -18,6 +18,7 @@ from uuid import uuid4
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import event, text
+from sqlalchemy.exc import DBAPIError
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "0095_online_policy_publication"
@@ -65,7 +66,7 @@ def wait_ready(cli, cid):
 
 
 @contextmanager
-def disposable_database():
+def disposable_database(*, concurrent=False):
     cli = local_docker()
     name = "ahmetrics" + uuid4().hex
     label = "agenthub.metrics.benchmark=" + name
@@ -75,10 +76,14 @@ def disposable_database():
     def docker(*args):
         return subprocess.check_output([*cli, *args], env=env, text=True, timeout=60).strip()
 
+    network = docker("network", "create", "--label", label, name)
     try:
         cid = docker(
             "create",
             "--pull=never",
+            "--network",
+            network,
+            *(("--cpus=2", "--memory=1536m") if concurrent else ()),
             "--rm",
             "--name",
             name,
@@ -110,25 +115,180 @@ def disposable_database():
         ).splitlines()
         for container in owned:
             docker("rm", "-f", "-v", container)
+        docker("network", "rm", network)
         check(not docker("ps", "-aq", "--filter", "label=" + label), "Container cleanup failed")
 
 
-def report(key, times):
+def report(key, times, elapsed=None):
     n = len(times)
     t = sorted(x * 1000 for x in times)
     print(
         key,
         n,
         "ops/s",
-        round(n / sum(times), 2),
+        round(n / (elapsed or sum(times)), 2),
         "ms p50/p95",
         round(t[ceil(n * 0.5) - 1], 3),
         round(t[ceil(n * 0.95) - 1], 3),
+        "max",
+        round(t[-1], 3),
         flush=True,
     )
 
 
-async def benchmark(engine, db, cfg, rows):
+def verify_snapshot(result, rows, lower, upper):
+    check(result["finished_runs"]["denominator"] == rows, "run count drift")
+    tokens = result["usage"]["total_tokens"]
+    batches, remainder = divmod(tokens - rows * 20, 1000)
+    check(not remainder and lower <= batches <= upper, "stale or partial batch")
+    check(result["usage"]["avg_tokens_per_run"] == tokens / rows, "inconsistent average")
+    return batches
+
+
+async def contention(engine, db, cfg, rows, w, start, refresh, covered, direct, reads):
+    async def update(delta):
+        async with db.begin() as session:
+            result = await session.execute(
+                text("""
+                    UPDATE agent_runs SET total_tokens=total_tokens+:d
+                    WHERE workspace_id=:w AND started_at>=:a AND started_at<:b
+                """),
+                dict(w=w, a=start, b=start + timedelta(seconds=300), d=delta),
+            )
+            check(result.rowcount == 1000, "unexpected write size")
+
+    # Exercise actual trigger DDL while a separate transaction holds a writer lock.
+    async with db.begin() as session:
+        await session.execute(text("LOCK TABLE agent_runs IN ROW EXCLUSIVE MODE"))
+        with patch.dict(os.environ, PGOPTIONS="-c lock_timeout=300ms"):
+            before = perf_counter()
+            try:
+                command.upgrade(cfg, NEW)
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) != "55P03":
+                    raise
+                print("expected DDL lock timeout 55P03 ms", round(1000 * (perf_counter() - before)))
+            else:
+                raise RuntimeError("DDL did not contend")
+        check(
+            await session.scalar(text("SELECT version_num FROM alembic_version")) == OLD,
+            "DDL rollback",
+        )
+
+    check(await refresh() == rows // 10000, "initial coverage")
+    for phase, migrate, target in [
+        ("upgrade", command.upgrade, NEW),
+        ("rollback", command.downgrade, OLD),
+        ("reapply", command.upgrade, NEW),
+    ]:
+        migrate(cfg, target)
+        await update(0)
+        filled = await refresh()
+        print(phase, "same-value holes", filled)
+        check(filled == int(target == OLD), "wrong trigger behavior")
+
+    samples = {key: [] for key in ("reader", "writer", "refresh")}
+    failures = 0
+    committed = 0
+    attempts = 0
+    filled = 0
+    observed = []
+    stop = asyncio.Event()
+    barrier = asyncio.Barrier(5)
+    coverage = []
+    lock_samples = []
+
+    async def monitor():
+        async with engine.connect() as conn:
+            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await barrier.wait()
+            while not stop.is_set():
+                waiting = await conn.scalar(
+                    text("""
+                    SELECT count(*) FROM pg_locks
+                    WHERE NOT granted AND locktype='advisory'
+                      AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                """)
+                )
+                lock_samples.append(waiting)
+                await asyncio.sleep(0.1)
+
+    def failed(context):
+        nonlocal failures
+        failures += 1
+
+    async def worker(key, action, pause):
+        nonlocal committed, attempts, filled
+        await barrier.wait()
+        while not stop.is_set():
+            lower = committed
+            prior_refreshes = len(samples["refresh"])
+            if key == "writer":
+                attempts += 1
+            before = perf_counter()
+            result = await action()
+            samples[key].append(perf_counter() - before)
+            if key == "reader":
+                observed.append(verify_snapshot(result, rows, lower, attempts))
+                coverage.append((committed - lower, len(samples["refresh"]) - prior_refreshes))
+                if len(observed) >= reads and filled and committed:
+                    stop.set()
+            elif key == "writer":
+                committed += 1
+            else:
+                filled += result
+            if pause:
+                await asyncio.sleep(pause)
+
+    event.listen(engine.sync_engine, "handle_error", failed)
+    begin = perf_counter()
+    try:
+        async with asyncio.timeout(300), asyncio.TaskGroup() as group:
+            group.create_task(monitor())
+            group.create_task(worker("reader", covered, 0))
+            group.create_task(worker("writer", lambda: update(1), 0.08))
+            for _ in range(2):
+                group.create_task(worker("refresh", refresh, 0.03))
+    finally:
+        elapsed = perf_counter() - begin
+        event.remove(engine.sync_engine, "handle_error", failed)
+        print(
+            "seconds",
+            round(elapsed, 3),
+            "failed statements",
+            failures,
+            "hours filled",
+            filled,
+            "observed batches",
+            observed,
+        )
+        print("per read (commits, refresh calls)", coverage)
+        print(
+            "advisory wait positive samples / total, peak waiters",
+            sum(x > 0 for x in lock_samples),
+            len(lock_samples),
+            max(lock_samples, default=0),
+        )
+        print("zero-fill refreshes", len(samples["refresh"]) - filled)
+        for key, times in samples.items():
+            if times:
+                report(key, times, elapsed)
+    check(not failures and committed and filled, "insufficient successful competition")
+    async with db() as session:
+        deadlocks = await session.scalar(
+            text("SELECT deadlocks FROM pg_stat_database WHERE datname=current_database()")
+        )
+        print("database deadlocks", deadlocks)
+    check(attempts == committed, "incomplete writer")
+    print("drain hours filled", await refresh())
+    check(await refresh() == 0, "refresh did not converge")
+    result = await covered()
+    verify_snapshot(result, rows, committed, committed)
+    check(result == await direct(), "converged summary differs from direct")
+    print("converged rows", rows, "tokens", result["usage"]["total_tokens"])
+
+
+async def benchmark(engine, db, cfg, rows, concurrent=False, reads=5):
     from packages.observability.metrics import (
         _COSTS,
         _HOURLY_SUMMARY,
@@ -201,7 +361,7 @@ async def benchmark(engine, db, cfg, rows):
         report(key, times)
         return result
 
-    stages = [(0, 10), (10, 100)] if rows == 1_000_000 else [(0, rows // 10_000)]
+    stages = [(0, 10), (10, 100)] if rows == 1_000_000 and not concurrent else [(0, rows // 10_000)]
     start_hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) - 101 * H
     for lo, hi in stages:
         end = start_hour + hi * H
@@ -242,6 +402,20 @@ async def benchmark(engine, db, cfg, rows):
                 )
 
         await clear()
+        if concurrent:
+            await contention(
+                engine,
+                db,
+                cfg,
+                rows,
+                w,
+                start_hour,
+                refresh,
+                lambda: read(hourly),
+                lambda: read(direct),
+                reads,
+            )
+            return plans
         expected = await plan(prefix + "direct", lambda: read(direct))
         check(
             expected["finished_runs"]["denominator"] == hi * 10000, prefix + "unexpected run count"
@@ -325,7 +499,7 @@ async def benchmark(engine, db, cfg, rows):
     return plans
 
 
-async def run(url, rows):
+async def run(url, rows, concurrent=False, reads=5):
     from packages.core.config.settings import get_settings
     from packages.core.database import create_database
 
@@ -336,32 +510,53 @@ async def run(url, rows):
         cfg.set_main_option("script_location", str(ROOT / "migrations").replace("%", "%%"))
         engine, db = create_database(url, command_timeout=180)
         try:
-            return await benchmark(engine, db, cfg, rows)
+            return await benchmark(engine, db, cfg, rows, concurrent, reads)
         finally:
             await engine.dispose()
     finally:
         get_settings.cache_clear()
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--rows",
         type=int,
         choices=(10_000, 100_000, 1_000_000),
         default=10_000,
-        help="Target row count. The million-row run also measures 100000 rows.",
+        help="Target row count. The sequential million-row run also measures 100000 rows.",
     )
     parser.add_argument("--plans", type=Path, help="Write EXPLAIN JSON to a new file")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--concurrent", action="store_true", help="Run only contention checks at target scale"
+    )
+    parser.add_argument(
+        "--reads", type=int, help="Minimum concurrent full-window reads (default 5)"
+    )
+    args = parser.parse_args(argv)
+    if args.reads is not None and (not args.concurrent or args.reads < 1):
+        parser.error("--reads requires --concurrent and a positive integer")
+    if args.reads is None:
+        args.reads = 5
+    if args.concurrent and args.plans:
+        parser.error("--plans requires sequential mode")
     if args.plans and (args.plans.exists() or not args.plans.parent.is_dir()):
         parser.error("--plans requires a new filename in an existing directory")
+    return args
+
+
+def main():
+    args = parse_args()
     # Keep dotenv discovery and any incidental test-helper output outside the checkout.
-    with disposable_database() as url, TemporaryDirectory() as directory, chdir(directory):
+    with (
+        disposable_database(concurrent=args.concurrent) as url,
+        TemporaryDirectory() as directory,
+        chdir(directory),
+    ):
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("AGENTHUB_", "PG"))}
         env["AGENTHUB_DATABASE_URL"] = url
         with patch.dict(os.environ, env, clear=True):
-            plans = asyncio.run(run(url, args.rows))
+            plans = asyncio.run(run(url, args.rows, args.concurrent, args.reads))
     if args.plans:
         with args.plans.open("x", encoding="utf-8") as stream:
             json.dump(plans, stream, indent=2)
