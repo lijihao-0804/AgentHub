@@ -99,6 +99,26 @@ def validate_executable_tool_spec(
     return normalized
 
 
+def _require_local_references(schema: Mapping[str, Any]) -> None:
+    # Other consumers (including approval validation) also receive this schema.
+    # A frozen MCP contract must be self-contained, including nested definitions.
+    pending: list[Any] = [schema]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, Mapping):
+            for key, value in node.items():
+                if (
+                    key in {"$ref", "$dynamicRef", "$recursiveRef"}
+                    and isinstance(value, str)
+                    and value
+                    and not value.startswith("#")
+                ):
+                    raise _invalid()
+                pending.append(value)
+        elif isinstance(node, list):
+            pending.extend(node)
+
+
 def _validate_mcp_block(spec: Mapping[str, Any]) -> dict[str, Any]:
     """Validate the remote wiring frozen alongside an MCP tool's governance."""
 
@@ -118,10 +138,12 @@ def _validate_mcp_block(spec: Mapping[str, Any]) -> dict[str, Any]:
         or len(tool_name) > _MAX_REMOTE_TOOL_NAME_LENGTH
     ):
         raise _invalid()
+    _require_local_references(spec["input_schema"])
     output_schema = block.get("output_schema")
     if output_schema is not None:
         if not isinstance(output_schema, Mapping):
             raise _invalid()
+        _require_local_references(output_schema)
         try:
             Draft202012Validator.check_schema(dict(output_schema))
         except SchemaError:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -22,12 +23,8 @@ def test_canonical_arguments_are_order_independent_and_hashed() -> None:
         "required": ["subject", "priority"],
         "additionalProperties": False,
     }
-    first, first_hash = canonicalize_arguments(
-        {"priority": "HIGH", "subject": "broken"}, schema
-    )
-    second, second_hash = canonicalize_arguments(
-        {"subject": "broken", "priority": "HIGH"}, schema
-    )
+    first, first_hash = canonicalize_arguments({"priority": "HIGH", "subject": "broken"}, schema)
+    second, second_hash = canonicalize_arguments({"subject": "broken", "priority": "HIGH"}, schema)
     assert first == second
     assert first_hash == second_hash
 
@@ -40,6 +37,28 @@ def test_canonical_arguments_reject_internal_fields_and_schema_errors() -> None:
         canonicalize_arguments({"subject": {"user_id": "other"}}, schema)
     with pytest.raises(ValueError):
         canonicalize_arguments({"subject": 42}, schema)
+
+
+@pytest.mark.parametrize(
+    "ref", ["https://example.invalid/schema", "file:///not-read.json", "#/missing", "#"]
+)
+def test_legacy_approval_schema_fails_closed_offline(monkeypatch, ref):
+    loader = Mock(side_effect=AssertionError("unexpected schema retrieval"))
+    monkeypatch.setattr("urllib.request.urlopen", loader)
+    with pytest.raises(ValueError, match="published input schema"):
+        canonicalize_arguments({"subject": "x"}, {"$ref": ref})
+    loader.assert_not_called()
+
+
+def test_legacy_local_definitions_keep_canonical_hash():
+    schema = {
+        "definitions": {"subject": {"type": "string"}},
+        "properties": {"subject": {"$ref": "#/definitions/subject"}},
+    }
+    args = {"subject": "x"}
+    assert canonicalize_arguments(args, schema) == canonicalize_arguments(args, {})
+    with pytest.raises(ValueError, match="published input schema"):
+        canonicalize_arguments({"subject": 1}, schema)
 
 
 def test_logical_action_id_ignores_provider_call_id() -> None:
@@ -70,6 +89,4 @@ def test_decision_and_execution_state_transitions_fail_closed() -> None:
     with pytest.raises(ApprovalTransitionError):
         transition_decision(ApprovalDecisionStatus.APPROVED, ApprovalDecisionStatus.DENIED)
     with pytest.raises(ApprovalTransitionError):
-        transition_execution(
-            ApprovalExecutionStatus.SUCCEEDED, ApprovalExecutionStatus.CLAIMED
-        )
+        transition_execution(ApprovalExecutionStatus.SUCCEEDED, ApprovalExecutionStatus.CLAIMED)

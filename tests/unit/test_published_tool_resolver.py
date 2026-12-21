@@ -147,6 +147,59 @@ async def test_list_definitions_batches_revisions_preserves_order_and_reuses_cac
     assert session.execute_calls == 1
     assert len(hash_calls) == 5
 
+    definitions[1].input_schema.clear()
+    resolved.input_schema.clear()
+    for snapshot in ("a", "b"):
+        selected = await resolver.resolve(
+            workspace_id=workspace_id,
+            agent_version_id=version_id,
+            tool_identity="first",
+            effective_snapshot_refs=({"snapshot_id": snapshot, "snapshot_hash": "hash"},),
+            effective_wiki_publications=(),
+        )
+        assert selected.input_schema == {"type": "object"}
+        assert selected.retrieval_config["knowledge_snapshot_ids"] == [snapshot]
+    assert session.scalar_calls == 5
+    assert session.execute_calls == 1
+    with pytest.raises(AgentHubError, match="invalid"):
+        await resolver.resolve(
+            workspace_id=workspace_id,
+            agent_version_id=version_id,
+            tool_identity="first",
+            effective_wiki_publications=({},),
+        )
+
+
+@pytest.mark.asyncio
+async def test_cold_run_resolution_batches_and_keeps_legacy_policy_out_of_publication():
+    workspace, version_id = uuid4(), uuid4()
+    entries, revisions = [], []
+    for name in ("one", "two", "legacy"):
+        spec = _spec(name)
+        if name == "legacy":
+            spec.update(effect="WRITE", risk_level="HIGH")
+        digest = real_canonical_json_hash(spec)
+        revision_id = uuid4()
+        entries.append({"tool_revision_id": str(revision_id), "tool_spec_hash": digest})
+        revisions.append(SimpleNamespace(id=revision_id, spec=spec, spec_hash=digest))
+    version = _version(workspace, version_id, entries, "")
+    version.resolved_spec_hash = real_canonical_json_hash(version.resolved_spec)
+    session = _Session(version, revisions)
+    resolver = PublishedToolResolver(session)
+    for name in ("legacy", "two"):
+        result = await resolver.resolve(
+            workspace_id=workspace,
+            agent_version_id=version_id,
+            tool_identity=name,
+            effective_snapshot_refs=(),
+            effective_wiki_publications=(),
+        )
+        assert result.identity == name
+    assert session.execute_calls == 1 and session.scalar_calls == 2
+    with pytest.raises(AgentHubError) as exc:
+        await resolver.list_definitions(workspace_id=workspace, agent_version_id=version_id)
+    assert exc.value.code == "TOOL_REVISION_INVALID"
+
 
 @pytest.mark.asyncio
 async def test_cache_is_workspace_scoped_and_missing_revision_keeps_error_semantics():
