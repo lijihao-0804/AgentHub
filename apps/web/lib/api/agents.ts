@@ -634,11 +634,14 @@ export type AgentMemory = {
 };
 
 export type AgentMemoryPage = { items: AgentMemory[]; total: number };
+export type AgentMemoryScope = "private" | "shared" | "all";
 
 export async function listAgentMemories(
   input: AuthInput,
   agentId: string,
   options: {
+    scope?: AgentMemoryScope;
+    signal?: AbortSignal;
     status?: AgentMemoryStatus;
     kind?: AgentMemoryKind;
     q?: string;
@@ -647,6 +650,7 @@ export async function listAgentMemories(
   } = {},
 ): Promise<AgentMemoryPage> {
   const query = new URLSearchParams();
+  if (options.scope) query.set("scope", options.scope);
   if (options.status) query.set("status", options.status);
   if (options.kind) query.set("kind", options.kind);
   if (options.q) query.set("q", options.q);
@@ -657,6 +661,7 @@ export async function listAgentMemories(
   const payload = await apiRequest<AgentMemoryPage>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/memories${suffix}`,
     input.accessToken,
+    { signal: options.signal },
   );
   return { items: payload.items ?? [], total: payload.total ?? 0 };
 }
