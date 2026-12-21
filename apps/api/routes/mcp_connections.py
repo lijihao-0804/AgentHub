@@ -21,6 +21,9 @@ from apps.api.schemas.mcp_connections import (
     McpConnectionResponse,
     McpConnectionRotateSecretRequest,
     McpConnectionTestResponse,
+    McpSyncedTool,
+    McpSyncRequest,
+    McpToolDiff,
     McpToolImportRequest,
 )
 from apps.api.schemas.product_control_plane import ToolResponse
@@ -49,9 +52,7 @@ async def list_mcp_connections(
     ]
 
 
-@router.post(
-    PREFIX, response_model=McpConnectionResponse, status_code=status.HTTP_201_CREATED
-)
+@router.post(PREFIX, response_model=McpConnectionResponse, status_code=status.HTTP_201_CREATED)
 async def create_mcp_connection(
     workspace_id: UUID,
     payload: McpConnectionCreateRequest,
@@ -67,6 +68,7 @@ async def create_mcp_connection(
         auth_type=payload.auth_type,
         secret=payload.secret,
         enabled=payload.enabled,
+        write_strategy=payload.write_strategy,
     )
     return McpConnectionResponse.model_validate(item)
 
@@ -184,6 +186,36 @@ async def import_mcp_tool(
         timeout_seconds=payload.timeout_seconds,
     )
     return ToolResponse.model_validate(tool_projection(tool, revision))
+
+
+@router.post(PREFIX + "/{connection_id}/diff-tools")
+async def diff_discovered_tools(
+    workspace_id: UUID,
+    connection_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[McpToolDiff]:
+    rows = await service.diff_discovered_tools(session, context, connection_id)
+    return [McpToolDiff.model_validate(row) for row in rows]
+
+
+@router.post(PREFIX + "/{connection_id}/sync-tools")
+async def sync_discovered_tools(
+    workspace_id: UUID,
+    connection_id: UUID,
+    payload: McpSyncRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> list[McpSyncedTool]:
+    rows = await service.sync_discovered_tools(
+        session,
+        context,
+        connection_id,
+        selections=[
+            (item.tool_id, item.revision_id, item.remote_hash) for item in payload.selections
+        ],
+    )
+    return [McpSyncedTool.model_validate(row) for row in rows]
 
 
 __all__ = ["router"]

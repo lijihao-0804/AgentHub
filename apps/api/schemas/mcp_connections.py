@@ -13,6 +13,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from packages.mcp.strategy import McpWriteStrategy
+
 MAX_ENDPOINT_URL_LENGTH = 2048
 
 
@@ -25,10 +27,11 @@ class McpConnectionCreateRequest(BaseModel):
     # Write-only: accepted on create and rotate, never echoed back.
     secret: str | None = Field(default=None, min_length=1, max_length=8192)
     enabled: bool = True
+    write_strategy: McpWriteStrategy = Field(default_factory=McpWriteStrategy)
 
 
 class McpConnectionPatchRequest(BaseModel):
-    """Only the two mutable fields exist here.
+    """Only mutable fields exist here.
 
     ``endpoint_url`` and ``auth_type`` are absent by design rather than
     ignored: with ``extra="forbid"`` an attempt to repoint a connection is a
@@ -39,6 +42,7 @@ class McpConnectionPatchRequest(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=128)
     enabled: bool | None = None
+    write_strategy: McpWriteStrategy = Field(default_factory=McpWriteStrategy)
 
 
 class McpConnectionRotateSecretRequest(BaseModel):
@@ -58,6 +62,7 @@ class McpConnectionResponse(BaseModel):
     # Whether a token exists, never anything about what it is.
     secret_configured: bool
     enabled: bool
+    write_strategy: McpWriteStrategy = Field(default_factory=McpWriteStrategy)
     # Who pointed this workspace at that server. Every other resource in the
     # product answers that question and a remote endpoint is the one most worth
     # asking it about.
@@ -121,7 +126,38 @@ class McpToolImportRequest(BaseModel):
     timeout_seconds: int | None = Field(default=None, ge=1, le=120)
 
 
+class McpToolDiff(BaseModel):
+    tool_id: UUID | None
+    revision_id: UUID | None
+    remote_tool_name: str
+    remote_hash: str | None
+    status: Literal["NEW", "MISSING", "CHANGED", "UNCHANGED"]
+    changed_fields: list[Literal["description", "input_schema", "output_schema"]]
+
+
+class McpSyncSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool_id: UUID
+    revision_id: UUID
+    remote_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class McpSyncRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    selections: list[McpSyncSelection] = Field(min_length=1, max_length=100)
+
+
+class McpSyncedTool(BaseModel):
+    tool_id: UUID
+    revision_id: UUID
+    revision_number: int
+
+
 __all__ = [
+    "McpToolDiff",
+    "McpSyncSelection",
+    "McpSyncRequest",
+    "McpSyncedTool",
     "McpConnectionCreateRequest",
     "McpConnectionDiscoveryResponse",
     "McpConnectionPatchRequest",

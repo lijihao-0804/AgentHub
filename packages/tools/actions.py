@@ -30,6 +30,7 @@ class ActionExecutionResult:
     data: dict[str, Any] | None = None
     failure_code: str | None = None
     safe_message: str | None = None
+    reconcile_revision_id: UUID | None = None
 
     @classmethod
     def succeeded(cls, data: dict[str, Any]) -> ActionExecutionResult:
@@ -390,11 +391,31 @@ class ActionRuntime:
         """
 
         try:
-            return await executor.execute(
+            result = await executor.execute(
                 context, definition, arguments, idempotency_key=idempotency_key
             )
         except Exception:
             return ActionExecutionResult.unknown_outcome("ACTION_OUTCOME_UNKNOWN")
+        if (
+            result.status is ActionExecutionStatus.UNKNOWN_OUTCOME
+            and result.reconcile_revision_id is not None
+            and getattr(context, "execution_origin", "API") != "EVALUATION"
+        ):
+            lookup = getattr(executor, "reconcile_remote", None)
+            if lookup is not None:
+                try:
+                    async with asyncio.timeout(5):
+                        confirmed = await lookup(
+                            context,
+                            definition,
+                            result.reconcile_revision_id,
+                            idempotency_key=idempotency_key,
+                        )
+                    if confirmed.status is ActionExecutionStatus.SUCCEEDED:
+                        return confirmed
+                except Exception:
+                    pass
+        return result
 
 
 async def _find_ticket(

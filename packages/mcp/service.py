@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,12 +29,14 @@ from packages.mcp.client import (
     NormalizedMcpTool,
 )
 from packages.mcp.models import McpAuthType, McpConnection
+from packages.mcp.production import production_mcp_adapter
 from packages.mcp.security import (
     McpSecretCipher,
     McpSecretError,
     McpTargetError,
     parse_endpoint_url,
 )
+from packages.mcp.strategy import McpWriteStrategy, validate_registration
 from packages.tools.contracts import ToolApprovalPolicy, ToolEffect, ToolRisk
 from packages.tools.validation import is_valid_tool_identity, validate_executable_tool_spec
 
@@ -168,9 +170,59 @@ def _remote_tool(tools: tuple[NormalizedMcpTool, ...], remote_tool_name: str) ->
             return entry
     # Nothing is created for a tool the server is not currently offering: a Tool
     # whose schema was invented locally would be a contract nobody agreed to.
-    raise AgentHubError(
-        MCP_TOOL_NOT_FOUND, "The remote MCP server does not offer that tool.", 422
+    raise AgentHubError(MCP_TOOL_NOT_FOUND, "The remote MCP server does not offer that tool.", 422)
+
+
+def _contract(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "description": entry["description"] or "",
+        "input_schema": entry["input_schema"],
+        "output_schema": entry["output_schema"],
+    }
+
+
+def _changes(spec: dict[str, Any], contract: dict[str, Any]) -> list[str]:
+    current = {
+        "description": spec.get("description") or "",
+        "input_schema": spec["input_schema"],
+        "output_schema": spec["mcp"].get("output_schema"),
+    }
+    return [
+        field
+        for field in contract
+        if canonical_json_hash(contract[field]) != canonical_json_hash(current[field])
+    ]
+
+
+async def _latest_imports(
+    session: AsyncSession,
+    workspace_id: UUID,
+    connection_id: UUID,
+    tool_ids: list[UUID] | None = None,
+) -> list[ToolRevision]:
+    # Select the latest across ALL sources before filtering the binding. An old
+    # MCP revision must never revive a tool since moved to another connection.
+    latest = select(
+        ToolRevision.tool_id, func.max(ToolRevision.revision_number).label("number")
+    ).where(ToolRevision.workspace_id == workspace_id)
+    if tool_ids is not None:
+        latest = latest.where(ToolRevision.tool_id.in_(tool_ids))
+    heads = latest.group_by(ToolRevision.tool_id).subquery()
+    result = await session.scalars(
+        select(ToolRevision)
+        .join(
+            heads,
+            (ToolRevision.tool_id == heads.c.tool_id)
+            & (ToolRevision.revision_number == heads.c.number),
+        )
+        .where(
+            ToolRevision.workspace_id == workspace_id,
+            ToolRevision.spec["kind"].astext == "mcp",
+            ToolRevision.spec["mcp"]["connection_id"].astext == str(connection_id),
+        )
+        .order_by(ToolRevision.tool_id)
     )
+    return list(result)
 
 
 class McpConnectionService:
@@ -191,21 +243,19 @@ class McpConnectionService:
 
     @property
     def settings(self) -> Settings:
-        if self._settings is None:
-            self._settings = get_settings()
-        return self._settings
+        return self._settings if self._settings is not None else get_settings()
 
     @property
     def adapter(self) -> McpClientAdapter:
-        if self._adapter is None:
-            self._adapter = McpClientAdapter(settings=self.settings)
-        return self._adapter
+        if self._adapter is not None:
+            return self._adapter
+        return production_mcp_adapter(self.settings)
 
     @property
     def cipher(self) -> McpSecretCipher:
         if self._cipher is None:
             try:
-                self._cipher = McpSecretCipher.from_settings(self.settings)
+                return McpSecretCipher.from_settings(self.settings)
             except McpSecretError as exc:
                 raise AgentHubError(
                     "MCP_SECRET_ENCRYPTION_UNAVAILABLE",
@@ -248,6 +298,7 @@ class McpConnectionService:
         auth_type: str,
         secret: str | None,
         enabled: bool,
+        write_strategy: McpWriteStrategy | None = None,
     ) -> dict[str, Any]:
         workspace_id = _require(context, WORKSPACE_ADMIN)
         created_by = _principal_id(context)
@@ -264,6 +315,10 @@ class McpConnectionService:
             enabled=enabled,
             created_by=created_by,
         )
+        strategy = McpWriteStrategy.model_validate(write_strategy or {})
+        if strategy.reconcile_tools:
+            raise AgentHubError("MCP_STRATEGY_INVALID", "Register receipt tools after import.", 422)
+        connection.write_strategy = strategy.model_dump(mode="json")
         session.add(connection)
         try:
             await session.commit()
@@ -283,7 +338,7 @@ class McpConnectionService:
         connection_id: UUID,
         values: dict[str, Any],
     ) -> dict[str, Any]:
-        """Rename or enable/disable. The endpoint and auth type are settled.
+        """Update name, availability or write policy. The endpoint and auth type are settled.
 
         A connection is the identity of one remote server under one credential.
         Letting either be edited in place would let everything already pointing
@@ -295,14 +350,18 @@ class McpConnectionService:
         workspace_id = _require(context, WORKSPACE_ADMIN)
         # Settled before the row is read: an attempt to repoint a connection is
         # refused outright rather than after a partial application.
-        if set(values) - {"name", "enabled"}:
+        if set(values) - {"name", "enabled", "write_strategy"}:
             raise AgentHubError(
                 "MCP_CONNECTION_IMMUTABLE",
-                "Only the name and enabled flag can be changed.",
+                "Only the name, enabled flag and write strategy can be changed.",
                 422,
             )
         connection = await self._locked(session, workspace_id, connection_id)
         for key, value in values.items():
+            if key == "write_strategy":
+                strategy = McpWriteStrategy.model_validate(value)
+                await validate_registration(session, workspace_id, connection_id, strategy)
+                value = strategy.model_dump(mode="json")
             setattr(connection, key, _validated_name(value) if key == "name" else value)
         try:
             await session.commit()
@@ -494,6 +553,130 @@ class McpConnectionService:
             ) from exc
         return tool, revision
 
+    async def diff_discovered_tools(
+        self, session: AsyncSession, context: WorkspaceExecutionContext, connection_id: UUID
+    ) -> list[dict[str, Any]]:
+        workspace_id = _require(context, TOOL_EDIT)
+        catalog = await self.discover_tools(session, context, connection_id)
+        remote = {entry["name"]: _contract(entry) for entry in catalog["tools"]}
+        imported = set()
+        rows = []
+        for revision in await _latest_imports(session, workspace_id, connection_id):
+            name = revision.spec["mcp"]["tool_name"]
+            imported.add(name)
+            contract = remote.get(name)
+            changes = _changes(revision.spec, contract) if contract else []
+            rows.append(
+                {
+                    "tool_id": revision.tool_id,
+                    "revision_id": revision.id,
+                    "remote_tool_name": name,
+                    "remote_hash": canonical_json_hash(contract) if contract else None,
+                    "status": "MISSING"
+                    if contract is None
+                    else "CHANGED"
+                    if changes
+                    else "UNCHANGED",
+                    "changed_fields": changes,
+                }
+            )
+        for name in sorted(remote.keys() - imported):
+            rows.append(
+                {
+                    "tool_id": None,
+                    "revision_id": None,
+                    "remote_tool_name": name,
+                    "remote_hash": canonical_json_hash(remote[name]),
+                    "status": "NEW",
+                    "changed_fields": [],
+                }
+            )
+        return rows
+
+    async def sync_discovered_tools(
+        self,
+        session: AsyncSession,
+        context: WorkspaceExecutionContext,
+        connection_id: UUID,
+        *,
+        selections: list[tuple[UUID, UUID, str]],
+    ) -> list[dict[str, Any]]:
+        """Append only reviewed changes. Never rebind agents or edit published snapshots."""
+        workspace_id = _require(context, TOOL_EDIT)
+        actor = _principal_id(context)
+        expected = {tool: (revision, digest) for tool, revision, digest in selections}
+        if not 1 <= len(selections) <= 100 or len(expected) != len(selections):
+            raise AgentHubError("MCP_SYNC_INVALID", "Select 1-100 distinct tools.", 422)
+        catalog = await self.discover_tools(session, context, connection_id)
+        remote = {entry["name"]: _contract(entry) for entry in catalog["tools"]}
+        stale = AgentHubError("MCP_SYNC_CONFLICT", "Refresh the tool comparison and retry.", 409)
+        try:
+            connection = await self._locked(session, workspace_id, connection_id)
+            if not connection.enabled:
+                raise stale
+            # Same parent locks as ToolRevisionService, in deterministic order.
+            ids = list(expected)
+            await session.execute(
+                select(Tool.id)
+                .where(Tool.workspace_id == workspace_id, Tool.id.in_(ids))
+                .order_by(Tool.id)
+                .with_for_update()
+            )
+            heads = await _latest_imports(session, workspace_id, connection_id, ids)
+            if len(heads) != len(ids):
+                raise stale
+            pending = []
+            for head in heads:
+                if canonical_json_hash(head.spec) != head.spec_hash:
+                    raise stale
+                binding = head.spec["mcp"]
+                contract = remote.get(binding["tool_name"])
+                if contract is None or expected[head.tool_id] != (
+                    head.id,
+                    canonical_json_hash(contract),
+                ):
+                    raise stale
+                if not _changes(head.spec, contract):
+                    continue
+                spec = validate_executable_tool_spec(
+                    validate_tool_spec(
+                        {
+                            **head.spec,
+                            "description": contract["description"],
+                            "input_schema": contract["input_schema"],
+                            "mcp": {**binding, "output_schema": contract["output_schema"]},
+                        }
+                    )
+                )
+                pending.append(
+                    ToolRevision(
+                        workspace_id=workspace_id,
+                        tool_id=head.tool_id,
+                        revision_number=head.revision_number + 1,
+                        spec=spec,
+                        spec_hash=canonical_json_hash(spec),
+                        created_by=actor,
+                    )
+                )
+            session.add_all(pending)
+            await session.flush()
+            result = [
+                {
+                    "tool_id": item.tool_id,
+                    "revision_id": item.id,
+                    "revision_number": item.revision_number,
+                }
+                for item in pending
+            ]
+            await session.commit()
+            return result
+        except IntegrityError:
+            await session.rollback()
+            raise stale from None
+        except Exception:
+            await session.rollback()
+            raise
+
     # -- internals ---------------------------------------------------------
 
     @staticmethod
@@ -513,6 +696,7 @@ class McpConnectionService:
             McpConnection.endpoint_url,
             McpConnection.auth_type,
             McpConnection.enabled,
+            McpConnection.write_strategy,
             McpConnection.created_by,
             McpConnection.created_at,
             McpConnection.updated_at,
@@ -583,9 +767,7 @@ class McpConnectionService:
             _not_found()
         if not record.enabled:
             # Disabled means disabled: no packet leaves for this endpoint.
-            raise AgentHubError(
-                "MCP_CONNECTION_DISABLED", "The MCP connection is disabled.", 409
-            )
+            raise AgentHubError("MCP_CONNECTION_DISABLED", "The MCP connection is disabled.", 409)
         auth_type = _auth_type(record.auth_type)
         secret = None
         if auth_type is McpAuthType.BEARER:
@@ -597,7 +779,10 @@ class McpConnectionService:
                 )
             secret = self._decrypt(record.secret_ciphertext)
         target = McpConnectionTarget(
-            connection_id=record.id, endpoint_url=record.endpoint_url, auth_type=auth_type
+            connection_id=record.id,
+            endpoint_url=record.endpoint_url,
+            auth_type=auth_type,
+            workspace_id=workspace_id,
         )
         return target, secret
 

@@ -732,6 +732,9 @@ class _LocalServerTransport(httpx2.ASGITransport):
             json.loads(request.content)["method"] if request.method == "POST" else request.method
         )
         self.methods.append(method)
+        if self.override and self.override[0] == "initialize" and method == "server/discover":
+            # Force the SDK down its legacy handshake path.
+            return httpx2.Response(404)
         if self.override and method == self.override[0]:
             return self.override[1]
         return await super().handle_async_request(request)
@@ -814,6 +817,7 @@ async def test_http_sdk_limits_before_parsing(monkeypatch, method, status, encod
     )
     outcome, methods = await _http_call(monkeypatch, override=(method, response))
     assert outcome.failure_code == code, (outcome, methods)
+    assert outcome.transient_http is (status in (500, 503))
     assert stream.closed and stream.reads == reads
     assert outcome.data is None
     if method == "server/discover":
@@ -836,3 +840,10 @@ async def test_http_sdk_sse_limit_survives_sdk_reconnection_handling(monkeypatch
     assert stream.closed and stream.reads == 2
     assert methods.count("tools/call") == 1
     assert "GET" not in methods
+
+
+async def test_handshake_503_is_transient_before_dispatch(monkeypatch):
+    outcome, methods = await _http_call(monkeypatch, override=("initialize", httpx2.Response(503)))
+    assert "tools/call" not in methods
+    assert outcome.dispatch == DispatchState.NOT_DISPATCHED
+    assert outcome.transient_http

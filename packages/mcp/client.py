@@ -17,9 +17,11 @@ Three properties are enforced here rather than left to callers:
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
@@ -40,6 +42,7 @@ from mcp_types import Implementation, Tool
 
 from packages.core.config.settings import Settings
 from packages.mcp.models import McpAuthType
+from packages.mcp.pool import McpSessionPool, SessionKey
 from packages.mcp.security import (
     McpTargetError,
     Resolver,
@@ -47,6 +50,7 @@ from packages.mcp.security import (
     authorize_peer_address,
     parse_endpoint_url,
 )
+from packages.observability.instrumentation import mcp_span
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +125,7 @@ class McpConnectionTarget:
     connection_id: UUID
     endpoint_url: str
     auth_type: McpAuthType
+    workspace_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -194,6 +199,7 @@ class McpCallOutcome:
     dispatch: DispatchState
     data: dict[str, Any] | None = None
     failure_code: str | None = None
+    transient_http: bool = False
 
 
 @dataclass
@@ -211,7 +217,9 @@ class _Observation:
     last_http_status: int | None = None
     in_call_phase: bool = False
     call_dispatched: bool = False
-    context_headers: dict[str, str] = field(default_factory=dict)
+    context_headers: dict[str, str] = field(default_factory=dict, repr=False)
+    authorization: str | None = field(default=None, repr=False)
+    idempotency_key: str | None = field(default=None, repr=False)
     response_max_bytes: int | None = None
     call_response_max_bytes: int | None = None
     response_limit_failure_code: str = MCP_DISCOVERY_PAYLOAD_TOO_LARGE
@@ -275,9 +283,8 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
     The pre-flight check authorizes the configured endpoint. This guard covers
     what happens afterwards: any URL the transport derives from it must still
     be http/https, and the address the connection landed on must still be one
-    AgentHub is allowed to reach. The SDK may follow same-origin redirects.
-    When a call carries workspace context, this guard also binds each request
-    to the configured endpoint URL.
+    AgentHub is allowed to reach. Production binds every request, including
+    SDK redirects and session maintenance, to the configured endpoint URL.
     """
 
     def __init__(
@@ -295,7 +302,7 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         # The SDK can try to resume a broken SSE stream by event ID. A
-        # policy violation is terminal for this single-operation client.
+        # policy violation is terminal for this session.
         if self._observation.blocked_code is not None:
             raise McpRemoteError(self._observation.blocked_code)
         if self._fixed_endpoint is not None and request.url != self._fixed_endpoint:
@@ -317,21 +324,46 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
         # The SDK posts buffered JSON. Its schema refresh and session traffic
         # can overlap call_tool, but only tools/call can execute the action.
         is_call = False
-        if request.method == "POST" and self._observation.in_call_phase:
+        if request.method == "POST":
             message = json.loads(request.content) if request.content else {}
             is_call = message.get("method") == "tools/call"
+        revalidate = getattr(self._inner, "revalidate", None)
+        if callable(revalidate):
+            await revalidate()
+        if is_call and not self._observation.in_call_phase:
+            # SDK writers run in the owner task and can outlive a cancelled borrower.
+            raise McpRemoteError(MCP_CALL_ABANDONED)
         request.headers["Accept-Encoding"] = "identity"
+        request.headers.pop("X-AgentHub-Idempotency-Key", None)
+        if self._observation.authorization:
+            request.headers["Authorization"] = self._observation.authorization
+        for name, value in self._observation.context_headers.items():
+            if name.lower() in {
+                "x-agenthub-workspace-id",
+                "x-agenthub-context-signature",
+                "x-agenthub-research-profile",
+            }:
+                request.headers[name] = value
+        if is_call:
+            if self._fixed_endpoint is not None and self._observation.call_dispatched:
+                raise McpRemoteError(MCP_PROTOCOL_ERROR)
+            if self._observation.idempotency_key is not None:
+                request.headers["X-AgentHub-Idempotency-Key"] = self._observation.idempotency_key
         already_dispatched = self._observation.call_dispatched
         if is_call:
             self._observation.mark_dispatched()
         try:
             response = await self._inner.handle_async_request(request)
-        except Exception:
-            if is_call and self._observation.blocked_code == MCP_TARGET_FORBIDDEN:
+        except McpRemoteError as exc:
+            if is_call and exc.failure_code == MCP_TARGET_FORBIDDEN:
                 # The pinned transport refused during connection setup before
                 # handing any request bytes to the socket.
                 self._observation.call_dispatched = already_dispatched
             raise
+        finally:
+            # An SSE response may retain its HTTP request across many leases.
+            request.headers.pop("Authorization", None)
+            request.headers.pop("X-AgentHub-Idempotency-Key", None)
         if request.method == "POST":
             self._observation.last_http_status = response.status_code
         try:
@@ -427,6 +459,23 @@ class _PinnedNetworkBackend(httpcore2.AsyncNetworkBackend):
         self._delegate = delegate or httpcore2.AnyIOBackend()
         self._observation = observation
         self.last_peer: str | None = None
+        self.pinned_address: str | None = None
+
+    async def revalidate(self) -> None:
+        """An existing keepalive socket bypasses connect_tcp on its next request."""
+        if self.pinned_address is None:
+            return
+        try:
+            addresses = await authorize_endpoint(
+                self._endpoint,
+                allow_private_targets=self._allow_private_targets,
+                resolver=self._resolver,
+            )
+            if not any(_same_address(self.pinned_address, address) for address in addresses):
+                raise McpTargetError(MCP_TARGET_FORBIDDEN)
+        except McpTargetError:
+            self._observation.blocked_code = MCP_TARGET_FORBIDDEN
+            raise McpRemoteError(MCP_TARGET_FORBIDDEN) from None
 
     async def connect_tcp(
         self,
@@ -447,7 +496,10 @@ class _PinnedNetworkBackend(httpcore2.AsyncNetworkBackend):
             )
             # The authorized DNS answer is frozen for this connection. No
             # second name lookup occurs between this decision and connect_tcp.
-            pinned_address = addresses[0]
+            pinned_address = self.pinned_address or addresses[0]
+            if not any(_same_address(pinned_address, address) for address in addresses):
+                raise McpTargetError(MCP_TARGET_FORBIDDEN)
+            self.pinned_address = pinned_address
             stream = await self._delegate.connect_tcp(
                 pinned_address,
                 port,
@@ -533,9 +585,10 @@ class _PinnedAsyncHTTPTransport(httpx2.AsyncBaseTransport):
         )
         self._pool = httpcore2.AsyncConnectionPool(
             ssl_context=ssl_context,
-            max_connections=1,
-            max_keepalive_connections=1,
-            keepalive_expiry=0,
+            # The server's GET event stream may coexist with an RPC POST.
+            max_connections=2,
+            max_keepalive_connections=2,
+            keepalive_expiry=30,
             network_backend=self._network_backend,
         )
         self._last_peer: str | None = None
@@ -544,6 +597,9 @@ class _PinnedAsyncHTTPTransport(httpx2.AsyncBaseTransport):
         """Expose the peer selected before this transport sent the last request."""
 
         return self._last_peer
+
+    async def revalidate(self) -> None:
+        await self._network_backend.revalidate()
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         assert isinstance(request.stream, httpx2.AsyncByteStream)
@@ -562,9 +618,16 @@ class _PinnedAsyncHTTPTransport(httpx2.AsyncBaseTransport):
         self._last_peer = None
         try:
             response = await self._pool.handle_async_request(core_request)
-        except Exception:
-            raise
-        self._last_peer = self._network_backend.last_peer
+        finally:
+            # httpcore keeps the request with a live SSE stream until it closes.
+            core_request.headers = [
+                (name, value)
+                for name, value in core_request.headers
+                if name.lower() not in (b"authorization", b"x-agenthub-idempotency-key")
+            ]
+        # The parallel SSE connection may still be opening. Each successfully
+        # connected stream has independently matched this session's single pin.
+        self._last_peer = self._network_backend.pinned_address
         response_stream = response.stream
         return httpx2.Response(
             status_code=response.status,
@@ -600,14 +663,21 @@ def _peer_address(response: httpx2.Response) -> str | None:
 class McpClientAdapter:
     """Speaks MCP on behalf of a workspace connection.
 
-    Stateless by construction: a bearer token is passed in per call, lives in
-    the per-call HTTP client, and goes away with it. ``client_factory`` exists
+    Reuse this adapter within one event loop and await aclose at shutdown.
+    Only workspace-bound calls lease sessions. ``client_factory`` exists
     so tests can drive a real SDK session against an in-process server without
     a socket; production always uses the guarded streamable-HTTP path.
     """
 
     settings: Settings
     client_factory: ClientFactory | None = field(default=None)
+
+    pool: McpSessionPool[Client, _Observation] = field(
+        default_factory=McpSessionPool, compare=False, repr=False
+    )
+
+    async def aclose(self) -> None:
+        await self.pool.aclose()
 
     async def test_connection(
         self, target: McpConnectionTarget, secret: str | None
@@ -690,6 +760,7 @@ class McpClientAdapter:
         max_result_bytes: int,
         output_schema: Mapping[str, Any] | None = None,
         context_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
     ) -> McpCallOutcome:
         """Dispatch one remote tool call once and normalize whatever comes back.
 
@@ -703,17 +774,29 @@ class McpClientAdapter:
         after the call, so it changes nothing about whether we dispatched.
         """
 
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str)
+            or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key)
+        ):
+            return McpCallOutcome(
+                McpCallStatus.FAILED, DispatchState.NOT_DISPATCHED, failure_code=MCP_PROTOCOL_ERROR
+            )
         observation = _Observation(
+            idempotency_key=idempotency_key,
             context_headers=dict(context_headers or {}),
             response_max_bytes=self.settings.mcp_discovery_max_payload_bytes,
             call_response_max_bytes=max_result_bytes + _CALL_FRAMING_BYTES,
         )
         try:
             with anyio.fail_after(timeout_seconds):
-                async with self._open(target, secret, observation) as client:
+                async with self._call_session(target, secret, observation) as (client, observation):
                     observation.in_call_phase = True
-                    result = await client.call_tool(tool_name, dict(arguments))
-                    observation.in_call_phase = False
+                    try:
+                        with mcp_span():
+                            result = await client.call_tool(tool_name, dict(arguments))
+                    finally:
+                        observation.in_call_phase = False
+                        observation.idempotency_key = None
                     return self._decide(
                         result, max_result_bytes=max_result_bytes, output_schema=output_schema
                     )
@@ -730,9 +813,20 @@ class McpClientAdapter:
                 failure,
                 dispatch.value,
             )
-            if dispatch is DispatchState.MAYBE_DISPATCHED:
-                return McpCallOutcome(McpCallStatus.INDETERMINATE, dispatch, failure_code=failure)
-            return McpCallOutcome(McpCallStatus.FAILED, dispatch, failure_code=failure)
+            # Preserve the SDK-facing failure code. Only transport evidence
+            # can distinguish an upstream outage from a malformed response.
+            return McpCallOutcome(
+                McpCallStatus.INDETERMINATE
+                if observation.call_dispatched
+                else McpCallStatus.FAILED,
+                dispatch,
+                failure_code=failure,
+                transient_http=(
+                    observation.blocked_code is None
+                    and failure in (MCP_PROTOCOL_ERROR, MCP_SERVER_UNAVAILABLE)
+                    and observation.last_http_status in (500, 502, 503, 504)
+                ),
+            )
         except BaseException as exc:
             # Reaching here means the failure was not an Exception at all, so
             # the clause above never saw it. Cancellation arrives this way, and
@@ -831,6 +925,53 @@ class McpClientAdapter:
         # the server declared, in the order it declared it.
         return tuple(normalized)
 
+    @asynccontextmanager
+    async def _call_session(
+        self, target: McpConnectionTarget, secret: str | None, observation: _Observation
+    ) -> AsyncIterator[tuple[Client, _Observation]]:
+        if target.workspace_id is None:
+            async with self._open(target, secret, observation) as client:
+                yield client, observation
+            return
+
+        # Changing any security boundary retires the previous session, including
+        # an A -> B -> A rotation. Never keep the token in HTTP client defaults.
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                [
+                    target.endpoint_url,
+                    target.auth_type.value,
+                    secret,
+                    self.settings.mcp_allow_private_targets,
+                    observation.context_headers,
+                ],
+                sort_keys=True,
+            ).encode()
+        ).digest()
+        key = SessionKey(target.workspace_id, target.connection_id, fingerprint)
+        if target.auth_type is McpAuthType.BEARER and secret:
+            observation.authorization = f"Bearer {secret}"
+        # Production obtains credentials from the active observation only.
+        manager_secret = secret if self.client_factory else None
+        async with self.pool.lease(
+            key, observation, lambda: self._open(target, manager_secret, observation)
+        ) as (client, active):
+            if active.blocked_code:
+                raise McpRemoteError(active.blocked_code)
+            active.last_http_status = None
+            active.call_dispatched = False
+            active.authorization = observation.authorization
+            active.context_headers = observation.context_headers
+            active.idempotency_key = observation.idempotency_key
+            active.call_response_max_bytes = observation.call_response_max_bytes
+            active.response_max_bytes = observation.response_max_bytes
+            try:
+                yield client, active
+            finally:
+                active.authorization = None
+                active.context_headers = {}
+                active.idempotency_key = None
+
     def _open(
         self, target: McpConnectionTarget, secret: str | None, observation: _Observation
     ) -> AbstractAsyncContextManager[Client]:
@@ -848,14 +989,8 @@ class McpClientAdapter:
         except McpTargetError as exc:
             raise McpRemoteError(exc.failure_code) from None
 
-        headers: dict[str, str] = {}
-        for h_key, h_val in observation.context_headers.items():
-            if h_key.lower() != "authorization":
-                headers[str(h_key)] = str(h_val)
         if target.auth_type is McpAuthType.BEARER and secret:
-            # The one place the token is used. It is written into a client that
-            # lives for this call only, and the adapter itself never holds it.
-            headers["Authorization"] = f"Bearer {secret}"
+            observation.authorization = f"Bearer {secret}"
 
         timeout = httpx2.Timeout(
             connect=self.settings.mcp_connect_timeout_seconds,
@@ -872,10 +1007,9 @@ class McpClientAdapter:
             safe_transport,
             allow_private_targets=allow_private,
             observation=observation,
-            fixed_endpoint=httpx2.URL(endpoint.url) if observation.context_headers else None,
+            fixed_endpoint=httpx2.URL(endpoint.url),
         )
         async with httpx2.AsyncClient(
-            headers=headers,
             timeout=timeout,
             transport=transport,
             # The SDK follows a redirect only within the endpoint's origin and
@@ -1070,10 +1204,16 @@ def _failure_code(exc: BaseException, observation: _Observation) -> str:
     if observation.last_http_status in (401, 403):
         return MCP_AUTH_FAILED
     for cause in causes:
-        if isinstance(cause, httpx2.ConnectTimeout | httpx2.PoolTimeout):
+        if isinstance(
+            cause,
+            httpx2.ConnectTimeout
+            | httpx2.PoolTimeout
+            | httpcore2.ConnectTimeout
+            | httpcore2.PoolTimeout,
+        ):
             return MCP_CONNECT_TIMEOUT
     for cause in causes:
-        if isinstance(cause, httpx2.ConnectError | httpx2.ProxyError):
+        if isinstance(cause, httpx2.ConnectError | httpx2.ProxyError | httpcore2.ConnectError):
             return MCP_CONNECT_FAILED
     for cause in causes:
         if isinstance(cause, MCPError | httpx2.ProtocolError):
@@ -1110,6 +1250,7 @@ __all__ = [
     "McpConnectionTarget",
     "McpDiscoveryOutcome",
     "McpRemoteError",
+    "McpSessionPool",
     "McpTestOutcome",
     "NormalizedMcpFailure",
     "NormalizedMcpServerInfo",

@@ -228,8 +228,8 @@ def test_patch_cannot_repoint_a_connection(field: str) -> None:
         McpConnectionPatchRequest(**{field: "https://evil.example.com/mcp"})
 
 
-def test_patch_accepts_exactly_the_two_mutable_fields() -> None:
-    assert set(McpConnectionPatchRequest.model_fields) == {"name", "enabled"}
+def test_patch_accepts_exactly_the_mutable_fields() -> None:
+    assert set(McpConnectionPatchRequest.model_fields) == {"name", "enabled", "write_strategy"}
 
 
 @pytest.mark.asyncio
@@ -261,6 +261,8 @@ def test_connections_are_not_exposed_as_tools() -> None:
         PREFIX + "/{connection_id}/test",
         PREFIX + "/{connection_id}/discover-tools",
         PREFIX + "/{connection_id}/import-tool",
+        PREFIX + "/{connection_id}/diff-tools",
+        PREFIX + "/{connection_id}/sync-tools",
     }
     assert not any("/tools" in path.removeprefix(PREFIX) for path in paths)
 

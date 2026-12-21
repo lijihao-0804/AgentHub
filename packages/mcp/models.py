@@ -19,6 +19,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy import Uuid as SQLUuid
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from packages.core.database import Base
@@ -48,6 +49,9 @@ class McpConnection(Base):
     auth_type: Mapped[str] = mapped_column(String(16), nullable=False)
     secret_ciphertext: Mapped[str | None] = mapped_column(Text)
     secret_version: Mapped[int | None] = mapped_column(Integer)
+    write_strategy: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
