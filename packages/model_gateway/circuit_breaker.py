@@ -36,7 +36,7 @@ class _Key:
 
 
 def _route(provider: str, model: str, base_url: str | None = None) -> _Key:
-    provider = provider.strip().lower()
+    provider = provider.strip().lower().replace("_", "-")
     try:
         endpoint = effective_provider_base_url(provider, base_url)
     except ProviderEgressError:
@@ -67,10 +67,8 @@ class CircuitAttempt:
 
     def failure(self, code: ModelGatewayErrorCode) -> None:
         # Only explicit route failures may suppress other tenants' sends.
-        route_failure = code in {
-            ModelGatewayErrorCode.MODEL_TIMEOUT,
-            ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
-        }
+        # Timeouts also reflect local profile deadlines and stream consumer delay.
+        route_failure = code is ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE
         self.breaker._settle(self.route, self.route_ticket, False if route_failure else None)
         self.breaker._settle(self.quota, self.quota_ticket, None if route_failure else False)
 

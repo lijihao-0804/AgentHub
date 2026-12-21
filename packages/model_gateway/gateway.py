@@ -428,6 +428,12 @@ class ModelGatewayService(ModelGateway):
                         if not error.retryable or attempt + 1 >= request.retry_policy.max_attempts:
                             break
                         await self._wait_for_retry(error)
+                    except ModelAttemptBudgetError:
+                        # An explicit dispatch decision is terminal, even without
+                        # workspace quota. Never turn it into a fallback signal.
+                        if dispatched:
+                            await self._mark_unknown_outcome(active_budget_reservation)
+                        raise
                     except Exception:
                         if not dispatched:
                             raise
@@ -743,6 +749,12 @@ class ModelGatewayService(ModelGateway):
                             break
                         await self._wait_for_retry(error)
                         continue
+                    except ModelAttemptBudgetError:
+                        # An explicit dispatch decision is terminal, even without
+                        # workspace quota. Never turn it into a fallback signal.
+                        if dispatched:
+                            await self._mark_unknown_outcome(active_budget_reservation)
+                        raise
                     except Exception:
                         if not dispatched:
                             raise

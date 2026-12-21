@@ -34,6 +34,7 @@ from packages.model_gateway.contracts import (
 from packages.model_gateway.egress import ProviderEgressError, ProviderEgressPolicy
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
 
 logger = logging.getLogger(__name__)
 
@@ -522,6 +523,7 @@ def _normalize_response(
     *,
     provider: str,
     model: str,
+    wire_usage: ModelUsage | None | object = _MISSING,
 ) -> ModelResponse:
     choices = _value(response, "choices", [])
     if not choices:
@@ -533,6 +535,13 @@ def _normalize_response(
     )
     raw_usage = _value(response, "usage")
     usage = _normalize_usage(raw_usage)
+    cost = _normalize_cost(response) if raw_usage is None or usage is not None else None
+    if wire_usage is not _MISSING:
+        # LiteLLM defaults absent counts to zero, including a zero price.
+        # Keep SDK pricing only when it is based on the reported counts.
+        if wire_usage is None or usage != wire_usage:
+            cost = None
+        usage = wire_usage if isinstance(wire_usage, ModelUsage) else None
     response_id = _value(response, "id")
     return ModelResponse(
         content=_value(message, "content", "") or _value(message, "refusal", "") or "",
@@ -541,7 +550,7 @@ def _normalize_response(
         tool_calls=tool_calls,
         finish_reason=_value(choice, "finish_reason"),
         usage=usage,
-        cost_estimate=_normalize_cost(response) if raw_usage is None or usage is not None else None,
+        cost_estimate=cost,
         provider_response_id=response_id if isinstance(response_id, str) else None,
     )
 
@@ -565,6 +574,7 @@ class _StreamEnd:
         self.done = False
         self.reason = False
         self.final_usage = False
+        self.reported_usage: ModelUsage | None = None
         self.quoted_markers = 0
         self._line = bytearray()
         self._data = bytearray()
@@ -640,6 +650,10 @@ class _StreamEnd:
         self._overflow = False
 
     def record(self, chunk):
+        raw_usage = _value(chunk, "usage")
+        if raw_usage is not None:
+            self.reported_usage = _normalize_usage(raw_usage)
+            self.final_usage = False
         choices = _value(chunk, "choices")
         if choices:
             reason = _stream_finish_reason(chunk)
@@ -661,7 +675,7 @@ class _StreamEnd:
                             args = _value(_value(call, "function"), "arguments")
                             if isinstance(args, str):
                                 self.quoted_markers += args.count("[DONE]")
-        elif choices == [] and _normalize_usage(_value(chunk, "usage")) is not None:
+        elif choices == [] and raw_usage is not None and self.reported_usage is not None:
             # OpenAI include_usage defines an empty-choices trailer for the
             # whole request. Usage attached to a content delta is insufficient.
             self.final_usage = True
@@ -719,7 +733,7 @@ class LiteLLMProviderAdapter:
         blocked = bound is not None and bound.transport.blocked_failure_code is not None
         if isinstance(error, ProviderEgressError) or blocked:
             raise ModelGatewayError(ModelGatewayErrorCode.MODEL_TARGET_FORBIDDEN) from None
-        if isinstance(error, ModelGatewayError):
+        if isinstance(error, (ModelGatewayError, ModelAttemptBudgetError)):
             raise error
         raise _normalize_error(error) from None
 
@@ -737,15 +751,27 @@ class LiteLLMProviderAdapter:
         request: ModelRequest,
     ) -> ModelResponse:
         payload = _request_payload(profile, credential, request)
+        wire_usage = _MISSING
+
+        async def observe_usage(response):
+            nonlocal wire_usage
+            if response.is_success:
+                # HTTPX caches the same non-streaming body for the SDK.
+                await response.aread()
+                wire_usage = _normalize_usage(_value(response.json(), "usage"))
+
         bound = None
         try:
-            async with self._guarded_client(profile, credential) as bound:
+            async with self._guarded_client(
+                profile, credential, response_hook=observe_usage
+            ) as bound:
                 payload.update(client=bound.client, api_base=bound.base_url)
                 response = await _await_if_needed(self.client.acompletion(**payload))
             return _normalize_response(
                 response,
                 provider=credential.provider,
                 model=profile.model,
+                wire_usage=wire_usage,
             )
         except Exception as error:
             self._raise_provider_error(error, bound)
@@ -825,7 +851,7 @@ class LiteLLMProviderAdapter:
                     if not usage_invalidated:
                         cost_estimate = _normalize_cost(chunk) or cost_estimate
                     finish_reason = _stream_finish_reason(chunk) or finish_reason
-        except ModelGatewayError:
+        except (ModelGatewayError, ModelAttemptBudgetError):
             raise
         except Exception as error:
             raise _normalize_error(error) from None
@@ -843,8 +869,13 @@ class LiteLLMProviderAdapter:
                     )
         if not end.confirmed(raw_stream, content_parts, tool_parts):
             raise ModelGatewayError(ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED)
-        if end.http and not end.reason:
-            finish_reason = None
+        if end.http:
+            # LiteLLM fills missing (even partially reported) counts on EOF.
+            # Never settle a reservation using those synthetic counts or costs.
+            usage = end.reported_usage
+            cost_estimate = None
+            if not end.reason:
+                finish_reason = None
         tool_calls = tuple(_complete_tool_call(parts) for parts in tool_parts.values())
         if cost_estimate is None:
             # A streamed response carries no computed cost: the provider reports
@@ -925,9 +956,11 @@ def _stream_finish_reason(chunk: Any) -> str | None:
 
 
 def _complete_tool_call(parts: dict[str, Any]) -> ModelToolCall:
+    if not isinstance(parts["name"], str) or not parts["name"].strip():
+        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
     raw_arguments = "".join(parts["arguments"])
     try:
-        arguments = json.loads(raw_arguments) if raw_arguments else {}
+        arguments = json.loads(raw_arguments)
     except json.JSONDecodeError:
         raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE) from None
     if not isinstance(arguments, Mapping):
