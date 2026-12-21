@@ -137,13 +137,19 @@ def round_robin_rerank(
             raise ValueError("reranker returned invalid scores")
         rankings.append(sorted(range(len(pool)), key=lambda i: (-scores[i], i))[:3])
     seen: set[int] = set()
+
+    def distinct(ranking):
+        # Skip shared hits within this hop's turn, retaining its top-three cap.
+        for index in ranking:
+            if index not in seen:
+                seen.add(index)
+                yield index
+
     selected = []
-    for index in interleave_rankings(rankings):
-        if index not in seen:
-            seen.add(index)
-            selected.append(pool[index])
-            if len(selected) == limit:
-                return tuple(selected)
+    for index in interleave_rankings([distinct(ranking) for ranking in rankings]):
+        selected.append(pool[index])
+        if len(selected) == limit:
+            break
     return tuple(selected)
 
 

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -15,12 +16,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from packages.agent_runtime import models as _runtime  # noqa: F401
 from packages.control_plane import models as _control  # noqa: F401
 from packages.core.database import Base
+from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation import models as _evaluation  # noqa: F401
 from packages.evaluation.evidence import models as _evidence  # noqa: F401
 from packages.evaluation.history import models as _history  # noqa: F401
 from packages.evaluation.online import models as _online  # noqa: F401
 from packages.knowledge import models as _knowledge  # noqa: F401
+from packages.knowledge.contracts import RetrievalQuery
 from packages.knowledge.point_ids import deterministic_point_id
+from packages.knowledge.retrieval import HybridKnowledgeRetriever
+from packages.knowledge.snapshots import _content_hash
 from packages.knowledge.vector_gc import VectorIdentity, VectorPage, collect_page
 from packages.knowledge.vector_gc_postgres import _FENCED, fence_writers
 from packages.wiki import models as _wiki  # noqa: F401
@@ -99,7 +104,19 @@ async def test_references_recheck_and_races(database, monkeypatch):
     ]
     foreign = replace(foreign, knowledge_base_id=str(uuid4()), document_id=str(uuid4()))
     deleted = replace(point(), knowledge_base_id=str(uuid4()), document_id=str(uuid4()))
-    points = (orphan, retired, active, version, evaluation, snapshot, job, foreign, deleted)
+    compact = point()
+    points = (
+        orphan,
+        retired,
+        active,
+        version,
+        evaluation,
+        snapshot,
+        job,
+        foreign,
+        deleted,
+        compact,
+    )
     index = Mock(collection_name="test")
     index.gc_page.return_value = VectorPage(len(points), points, None)
 
@@ -140,7 +157,10 @@ async def test_references_recheck_and_races(database, monkeypatch):
             await insert(
                 "evaluation_dataset_items",
                 workspace_id=ws,
-                expected={"relevant_chunk_ids": [evaluation.chunk_id]},
+                expected={
+                    "relevant_chunk_ids": [evaluation.chunk_id],
+                    "point_id": compact.point_id.replace("-", ""),
+                },
             )
             await insert(
                 "knowledge_snapshot_items",
@@ -182,5 +202,88 @@ async def test_references_recheck_and_races(database, monkeypatch):
         assert fresh.candidates == 2
         assert (await run(fresh.digest)).submitted == 2
         index.delete_gc_points.assert_called_once_with(ws, tuple(sorted((orphan, deleted))))
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_pinned_title_filter_validates_unfiltered_membership(database):
+    engine = create_async_engine(database[0])
+    factory = async_sessionmaker(engine)
+    ws, kb, sid = uuid4(), uuid4(), uuid4()
+    pairs = sorted([(uuid4(), uuid4()), (uuid4(), uuid4())])
+    scope = dict(workspace_id=ws, knowledge_base_id=kb)
+    digest = _content_hash(kb, pairs)
+    query = RetrievalQuery("test", str(kb), str(sid), expected_snapshot_hash=digest)
+    context = SimpleNamespace(workspace_id=str(ws))
+    try:
+        async with factory.begin() as session:
+            tables = database[1].tables
+            await session.execute(
+                tables["knowledge_snapshots"]
+                .insert()
+                .values(**scope, id=sid, content_hash=digest, snapshot_schema_version=1)
+            )
+            for (doc, rev), name in zip(reversed(pairs), ("A1B", "A_B"), strict=True):
+                await session.execute(
+                    tables["documents"].insert().values(**scope, id=doc, name=name)
+                )
+                await session.execute(
+                    tables["knowledge_snapshot_items"]
+                    .insert()
+                    .values(**scope, snapshot_id=sid, document_id=doc, document_revision_id=rev)
+                )
+            reader = HybridKnowledgeRetriever(
+                session=session,
+                dense_embedder=None,
+                sparse_encoder=None,
+                reranker=None,
+                vector_index=None,
+            )
+            assert len((await reader._snapshot_scope(session, context, query))[2]) == 2
+            filtered = replace(query, document_title="a_b")
+            assert (await reader._snapshot_scope(session, context, filtered))[2] == (
+                str(pairs[0][1]),
+            )
+            items = tables["knowledge_snapshot_items"]
+            await session.execute(
+                items.update()
+                .where(items.c.document_id == pairs[1][0])
+                .values(document_revision_id=uuid4())
+            )
+            with pytest.raises(AgentHubError, match="snapshot"):
+                await reader._snapshot_scope(session, context, filtered)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_gc_cannot_treat_rls_hidden_parents_as_orphans(database):
+    engine = create_async_engine(database[0])
+    ws, kb = uuid4(), uuid4()
+    chunk = uuid4().hex * 2
+    point = VectorIdentity(
+        str(ws), str(kb), str(uuid4()), str(uuid4()), chunk, deterministic_point_id(chunk)
+    )
+    index = Mock(collection_name="test")
+    index.gc_page.return_value = VectorPage(1, (point,), None)
+    try:
+        async with engine.connect() as conn, conn.begin():
+            await conn.execute(text("INSERT INTO workspaces(id) VALUES (:id)"), {"id": ws})
+            await conn.execute(
+                text("INSERT INTO knowledge_bases(id, workspace_id) VALUES (:id, :ws)"),
+                {"id": kb, "ws": uuid4()},
+            )
+            for sql in (
+                "CREATE ROLE scoped_gc",
+                "GRANT SELECT ON ALL TABLES IN SCHEMA public TO scoped_gc",
+                "ALTER TABLE knowledge_bases ENABLE ROW LEVEL SECURITY",
+                "SET LOCAL ROLE scoped_gc",
+            ):
+                await conn.execute(text(sql))
+            scoped = async_sessionmaker(conn)
+            assert (await collect_page(scoped, index, ws)).candidates == 0
+            index.delete_gc_points.assert_not_called()
+            await conn.rollback()
     finally:
         await engine.dispose()

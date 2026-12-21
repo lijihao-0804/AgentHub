@@ -160,6 +160,7 @@ async def _snapshot_queries(
                 text=text,
                 knowledge_base_id=str(snapshot.knowledge_base_id),
                 knowledge_snapshot_id=str(snapshot.id),
+                expected_snapshot_hash=reference["snapshot_hash"],
                 strategy=strategy,
                 dense_top_k=min(int(config.get("dense_top_k", 30)), 100),
                 sparse_top_k=min(int(config.get("sparse_top_k", 30)), 100),
@@ -173,12 +174,7 @@ async def _snapshot_queries(
                 ),
                 context_budget_bytes=config.get("context_budget_bytes"),
                 rerank_method=config.get("rerank_method"),
-                # Compact projection has a ten-record validation ceiling. A
-                # refill query temporarily retrieves full records, then the
-                # final multi-snapshot union applies the compact projection.
-                evidence_projection=(
-                    config.get("evidence_projection") if limit <= _MAX_RESULTS else None
-                ),
+                evidence_projection=config.get("evidence_projection"),
             )
         )
     return queries
@@ -330,9 +326,13 @@ async def search_knowledge(
     fetch_limit = (
         limit + len(seen_chunk_ids) + (10 if title_filter else 0) if needs_refill else limit
     )
-    if model_selection:
-        # The selector fetches the full candidate pool itself. Its output budget
-        # remains the published limit even when exclusions require backfill.
+    if (
+        model_selection
+        or selector == "onyx_v1"
+        or definition.retrieval_config.get("evidence_projection") == "compact_v1"
+    ):
+        # These planners already examine the candidate pool after pushdown.
+        # Keep their bounded output profile even during filtered searches.
         fetch_limit = limit
     async with session_factory() as session:
         queries = await _snapshot_queries(

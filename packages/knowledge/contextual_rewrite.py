@@ -4,7 +4,8 @@ import re
 from collections.abc import Sequence
 
 _FOLLOW_UP = re.compile(
-    r"\b(?:it|its|they|them|their|that|those|these|this|he|she|his|her|the same)\b"
+    r"\b(?:it|its|they|them|their|those|these|this|he|she|his|her|the same)\b"
+    r"|(?:^|\b(?:about|is|was|does|for|of) )that\b"
     r"|^(?:and\b|what about\b|how about\b|(?:when|why|how much)[? ]*$)"
     r"|^(?:那|那么|还有|之前|上述|前面|该|这个|这种|这些|这款|这项|其中|后者|前者)"
     r"|(?:它|她|(?<!其)他)(?:们|的)?|呢[？?。]*$",

@@ -164,7 +164,15 @@ def _word_pages(root: ET.Element) -> int:
                 occupied = False
         elif node.tag in {"drawing", "pict"} or (node.tag == "t" and node.text):
             occupied = True
-    return 1 + max(manual, rendered)
+    # Section properties describe how that section starts. The first
+    # section has no predecessor, subsequent ones default to nextPage.
+    sections = root.findall("body/p/pPr/sectPr") + root.findall("body/sectPr")
+    section_breaks = 0
+    for section in sections[1:]:
+        kind = section.find("type")
+        if kind is None or attribute(kind, "val") not in {"continuous", "nextColumn"}:
+            section_breaks += 1
+    return 1 + max(manual, rendered, section_breaks)
 
 
 def _sheet(

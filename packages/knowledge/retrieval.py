@@ -54,6 +54,7 @@ from packages.knowledge.models import (
     KnowledgeSnapshot,
     KnowledgeSnapshotItem,
 )
+from packages.knowledge.snapshots import _content_hash
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink, TraceSpan
 
@@ -313,13 +314,47 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 KnowledgeSnapshotItem.snapshot_id == snapshot_id,
                 KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
             )
-            .order_by(KnowledgeSnapshotItem.document_revision_id)
+            .order_by(KnowledgeSnapshotItem.document_id, KnowledgeSnapshotItem.document_revision_id)
         )
+        title_match = None
         if query.document_title is not None:
             title = (
                 query.document_title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             )
-            revision_query = revision_query.where(Document.name.ilike(f"%{title}%", escape="\\"))
+            title_match = Document.name.ilike(f"%{title}%", escape="\\")
+        if query.expected_snapshot_hash is not None:
+            # Verify the exact membership used for recall, including nonmatching
+            # titles. A separate preflight read could observe a different set.
+            rows = list(
+                await session.execute(
+                    revision_query.with_only_columns(
+                        KnowledgeSnapshotItem.document_id,
+                        KnowledgeSnapshotItem.document_revision_id,
+                        title_match if title_match is not None else True,
+                    )
+                )
+            )
+            if (
+                snapshot.content_hash != query.expected_snapshot_hash
+                or _content_hash(
+                    knowledge_base_id,
+                    [(doc, rev) for doc, rev, _ in rows],
+                    schema_version=snapshot.snapshot_schema_version,
+                )
+                != query.expected_snapshot_hash
+            ):
+                raise AgentHubError(
+                    "KNOWLEDGE_SNAPSHOT_INCONSISTENT",
+                    "The knowledge snapshot membership is inconsistent.",
+                    500,
+                )
+            return (
+                workspace_id,
+                knowledge_base_id,
+                tuple(sorted(str(rev) for _, rev, matches in rows if matches)),
+            )
+        if title_match is not None:
+            revision_query = revision_query.where(title_match)
         revision_ids = tuple(str(item) for item in await session.scalars(revision_query))
         return workspace_id, knowledge_base_id, revision_ids
 
@@ -369,7 +404,12 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 KnowledgeSnapshotItem.snapshot_id == snapshot_id,
             )
         )
-        return {chunk.chunk_id: (chunk, document, revision) for chunk, document, revision in result}
+        allowed = set(revision_ids)
+        return {
+            chunk.chunk_id: (chunk, document, revision)
+            for chunk, document, revision in result
+            if str(revision.id) in allowed
+        }
 
     def _fuse_candidates(
         self,
@@ -558,8 +598,9 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 dense_result, sparse_result = await asyncio.gather(
                     dense_recall(), sparse_recall(), return_exceptions=True
                 )
-                for recall_result in (dense_result, sparse_result):
+                for branch, recall_result in (("dense", dense_result), ("sparse", sparse_result)):
                     if isinstance(recall_result, BaseException):
+                        stage = branch
                         raise recall_result
                 dense_query, dense_hits, dense_receipt_hits, dense_latency_ms = dense_result
                 sparse_query, sparse_hits, sparse_receipt_hits, sparse_latency_ms = sparse_result
@@ -957,7 +998,8 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 503,
             ) from None
         except Exception:
-            logger.exception(
+            # Unexpected adapter exceptions can contain queries and document text.
+            logger.error(
                 "knowledge_retrieval_failed",
                 extra={
                     "snapshot_id": query.knowledge_snapshot_id,

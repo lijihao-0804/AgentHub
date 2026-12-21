@@ -66,6 +66,7 @@ class RetrievalQuery:
     rerank_method: Literal["sentence_evidence_v1"] | None = None
     excluded_chunk_ids: tuple[str, ...] = ()
     document_title: str | None = None
+    expected_snapshot_hash: str | None = None
 
 
 @dataclass(frozen=True)

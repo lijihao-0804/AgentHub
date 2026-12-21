@@ -98,7 +98,17 @@ WITH page AS (
       ))
       AND (d.id IS NULL OR (d.workspace_id = :ws AND d.knowledge_base_id = k.id))
       AND (
-        (r.id IS NULL AND c.chunk_id IS NULL AND NOT EXISTS (
+        (r.id IS NULL AND c.chunk_id IS NULL
+        -- A scoped role cannot distinguish deleted parents from hidden ones.
+        -- Retain orphans until a maintenance role can verify global absence.
+        AND NOT row_security_active('knowledge_bases')
+        AND NOT row_security_active('documents')
+        AND NOT row_security_active('document_revisions')
+        AND NOT row_security_active('document_chunks')
+        AND NOT row_security_active('knowledge_snapshots')
+        AND NOT row_security_active('knowledge_snapshot_items')
+        AND NOT row_security_active('ingestion_jobs')
+        AND NOT EXISTS (
             SELECT FROM document_chunks x WHERE x.document_revision_id = p.document_revision_id
         ))
         OR (r.workspace_id = :ws AND r.knowledge_base_id = k.id AND r.document_id = d.id
@@ -122,7 +132,10 @@ WITH page AS (
     UNION SELECT document_revision_id, replace(document_revision_id::text, '-', '') FROM possible
     UNION SELECT document_revision_id, chunk_id FROM possible
     UNION SELECT document_revision_id, point_id FROM possible
+    UNION SELECT document_revision_id, replace(point_id, '-', '') FROM possible
     UNION SELECT document_revision_id, knowledge_base_id::text FROM possible WHERE missing_kb
+    UNION SELECT document_revision_id, replace(knowledge_base_id::text, '-', '')
+          FROM possible WHERE missing_kb
     UNION SELECT c.document_revision_id, c.chunk_id FROM document_chunks c
           JOIN possible p USING (document_revision_id) WHERE c.workspace_id = :ws
 ), history AS MATERIALIZED (
