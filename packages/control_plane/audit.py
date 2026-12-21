@@ -9,7 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.control_plane.models import AuditLog
 from packages.core.redaction import redact_value
 
-_FORBIDDEN_METADATA_KEY = re.compile(r"(?:password|token|secret|credential)", re.IGNORECASE)
+_FORBIDDEN_METADATA_KEY = re.compile(
+    r"(?:password|token|secret|credential|api[-_ ]?key|private[-_ ]?key|authorization|cookie)",
+    re.IGNORECASE,
+)
 
 
 class UnsafeAuditMetadata(ValueError):
@@ -23,6 +26,10 @@ def assert_safe_metadata(value: dict[str, Any]) -> dict[str, Any]:
             for key, child in node.items():
                 if not isinstance(key, str) or _FORBIDDEN_METADATA_KEY.search(key):
                     raise UnsafeAuditMetadata("forbidden audit metadata key")
+                # Dynamic keys can themselves contain PII. Omit the whole pair:
+                # replacement keys would collide and retain the associated data.
+                if redact_value(key) != key:
+                    continue
                 result[key] = redact(child)
             return result
         elif isinstance(node, list):

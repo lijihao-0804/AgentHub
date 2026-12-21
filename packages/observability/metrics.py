@@ -156,6 +156,10 @@ async def refresh_run_metrics(
     start, end = normalize_window(start, end)
     if not 1 <= batch_hours <= 168:
         raise ValueError("Invalid hourly batch size")
+    # An older transaction snapshot can miss a writer that committed before
+    # we took the hour lock, leaving no later invalidation to repair the row.
+    if await session.scalar(text("SHOW transaction_isolation")) != "read committed":
+        raise RuntimeError("Hourly refresh requires READ COMMITTED")
     params = dict(workspace=workspace_id, start=start, end=end, batch=batch_hours)
     candidates = (
         await session.scalars(

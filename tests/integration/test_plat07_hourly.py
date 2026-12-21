@@ -122,6 +122,24 @@ async def test_hourly_parity_and_invalidation(db_factory):
 
 
 @pytest.mark.asyncio
+async def test_stale_refresh_snapshot_cannot_publish_empty_hour(db_factory):
+    end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    start = end - HOUR
+    async with db_factory() as session:
+        base = await _seed(session, label=f"plat07-{uuid4().hex}")
+    wid = base["workspace_id"]
+    async with db_factory.begin() as worker:
+        await worker.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        await worker.execute(text("SELECT 1"))
+        async with db_factory.begin() as writer:
+            await _add_run(writer, base, status="SUCCEEDED", created_at=start)
+        with pytest.raises(RuntimeError, match="READ COMMITTED"):
+            await refresh_run_metrics(worker, wid, start=start, end=end)
+    assert await refresh_workspace(db_factory, wid, 1) == 1
+    await compare(db_factory, base, start, end)
+
+
+@pytest.mark.asyncio
 async def test_batch_skips_busy_hour_then_converges(db_factory):
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     async with db_factory() as session:

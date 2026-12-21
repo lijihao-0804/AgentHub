@@ -21,11 +21,10 @@ _REDACTED_KEY_PARTS = (
     "secret",
     "password",
     "argument",
-    "api_key",
     "apikey",
     "authorization",
     "cookie",
-    "private_key",
+    "privatekey",
 )
 _REDACTED_TOKEN_KEYS = frozenset(
     {
@@ -38,6 +37,7 @@ _REDACTED_TOKEN_KEYS = frozenset(
         "api_token",
     }
 )
+_COMPACT_TOKEN_KEYS = frozenset(key.replace("_", "") for key in _REDACTED_TOKEN_KEYS)
 
 
 def _safe_value(value: Any, *, depth: int = 0) -> Any:
@@ -62,8 +62,10 @@ def _safe_value(value: Any, *, depth: int = 0) -> Any:
 
 
 def _is_redacted_key(key: Any) -> bool:
-    normalized = str(key).lower().replace("-", "_")
-    return normalized in _REDACTED_TOKEN_KEYS or any(
+    normalized = key.lower().replace("-", "").replace("_", "")
+    if _redact_value(key) != key:
+        return True
+    return normalized in _COMPACT_TOKEN_KEYS or any(
         part in normalized for part in _REDACTED_KEY_PARTS
     )
 
