@@ -45,6 +45,10 @@ class RunToolArtifacts:
             raise BlobStoreError("BLOB_KEY_INVALID")
         return f"tool-results/v1/{self.workspace_id.hex}/{self.run_id.hex}/{digest}"
 
+    def _reference(self, name: str, is_text: bool, digest: str) -> str:
+        identity = _json([self.workspace_id.hex, self.run_id.hex, name, is_text, digest])
+        return "art-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
+
     async def stage(
         self,
         *,
@@ -87,8 +91,7 @@ class RunToolArtifacts:
         digest = hashlib.sha256(raw).hexdigest()
         # The namespace is derived from authoritative run identity. Bind the
         # opaque reference to the tool and representation, even for equal bytes.
-        identity = _json([self.workspace_id.hex, self.run_id.hex, name, is_text, digest])
-        ref = "art-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
+        ref = self._reference(name, is_text, digest)
         if ref not in manifests:
 
             async def chunks():
@@ -149,6 +152,18 @@ class RunToolArtifacts:
         # Old checkpoints hold inline strings. New ones carry only a digest and size.
         if "digest" in entry:
             try:
+                # Equal bytes may already be present in a different Run. Verify
+                # the manifest binding before opening even a matching local blob.
+                name, fmt, digest = entry.get("tool"), entry.get("format"), entry["digest"]
+                if (
+                    not isinstance(name, str)
+                    or fmt not in ("text", "json")
+                    or not isinstance(digest, str)
+                    or not _DIGEST.fullmatch(digest)
+                    or re.sub(r"^history-[1-9][0-9]{0,9}-", "", ref.strip())
+                    != self._reference(name, fmt == "text", digest)
+                ):
+                    raise BlobStoreError("TOOL_ARTIFACT_INVALID")
                 entry = {**entry, "content": await self.load(entry)}
             except (OSError, ValueError):
                 return {
