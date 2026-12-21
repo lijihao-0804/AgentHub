@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from packages.agent_runtime.memory_governance import ScopedMemoryRecord, filter_active_memories
 from packages.core.semantic_scoring import SemanticTextScorer, TextEmbedder
 from packages.core.text import search_terms
-from packages.memory.admission import contains_secret
+from packages.memory.admission import sensitive_memory_text
 from packages.memory.contracts import (
     MAX_EVIDENCE_LENGTH,
     MAX_MEMORIES_PER_TURN,
@@ -204,6 +204,24 @@ def _selection_score(
     return (relevance + _SALIENCE_WEIGHT * bonus) * _memory_decay(row, now=now)
 
 
+def safe_memory_view(row: WorkspaceMemory) -> WorkspaceMemory:
+    """Redact legacy fields without dirtying an attached ORM instance."""
+    evidence = (row.provenance or {}).get("evidence")
+    unsafe_evidence = evidence is not None and (
+        not isinstance(evidence, str) or sensitive_memory_text(evidence)
+    )
+    unsafe_content = sensitive_memory_text(row.content)
+    if not unsafe_content and not unsafe_evidence:
+        return row
+    values = {
+        column.key: getattr(row, column.key) for column in WorkspaceMemory.__mapper__.column_attrs
+    }
+    if unsafe_content:
+        values["content"] = "[REDACTED]"
+    values["provenance"] = {k: v for k, v in (row.provenance or {}).items() if k != "evidence"}
+    return WorkspaceMemory(**values)
+
+
 def normalize_candidate(candidate: MemoryCandidate) -> MemoryCandidate | None:
     """Apply the write gate to one proposed statement, or refuse it.
 
@@ -215,14 +233,15 @@ def normalize_candidate(candidate: MemoryCandidate) -> MemoryCandidate | None:
     content = " ".join((candidate.content or "").split())
     if not MIN_MEMORY_LENGTH <= len(content) <= MAX_MEMORY_LENGTH:
         return None
-    if contains_secret(content):
+    if sensitive_memory_text(candidate.content):
         return None
     kind = (candidate.kind or "FACT").strip().upper()
     if kind not in MEMORY_KINDS:
         return None
     if candidate.evidence is not None and (
         not isinstance(candidate.evidence, str)
-        or not candidate.evidence
+        or not candidate.evidence.strip()
+        or sensitive_memory_text(candidate.evidence)
         or len(candidate.evidence) > MAX_EVIDENCE_LENGTH
     ):
         return None
@@ -288,6 +307,8 @@ class SqlAlchemyMemoryStore:
         # With no explicit tags the condition itself is an exact scope key.
         records = []
         for row in rows:
+            if sensitive_memory_text(row.content):
+                continue
             condition = getattr(row, "condition", None)
             tags = getattr(row, "scope_tags", None)
             if tags is not None and (
@@ -409,7 +430,7 @@ class SqlAlchemyMemoryStore:
                 )
             ).all()
         mixed = include_shared_constraints and owner_user_id is not None
-        by_id = {row.id: row for row in rows}
+        by_id = {row.id: row for row in rows if not sensitive_memory_text(row.content)}
         if memory_content_hashes is None:
             # ID-only snapshots predate hash freezing and remain replayable.
             return tuple(_selected(by_id[key], mixed=mixed) for key in memory_ids if key in by_id)
@@ -482,7 +503,7 @@ class SqlAlchemyMemoryStore:
             ).all()
             for row in rows:
                 session.expunge(row)
-        return tuple(rows), total
+        return tuple(safe_memory_view(row) for row in rows), total
 
     async def get(self, *, workspace_id: UUID, memory_id: UUID) -> WorkspaceMemory | None:
         async with self.session_factory() as session:
@@ -494,7 +515,7 @@ class SqlAlchemyMemoryStore:
             )
             if row is not None:
                 session.expunge(row)
-        return row
+        return safe_memory_view(row) if row is not None else None
 
     # -- write -----------------------------------------------------------
 
@@ -824,7 +845,7 @@ class SqlAlchemyMemoryStore:
             row.status = SUPERSEDED
             row.superseded_by_id = None
             row.provenance = {
-                **(row.provenance or {}),
+                **(safe_memory_view(row).provenance or {}),
                 "archived_reason": reason,
                 "archived_at": now.isoformat(),
             }
@@ -856,6 +877,7 @@ class SqlAlchemyMemoryStore:
                 )
             )
         ).all()
+        peers = [peer for peer in peers if not sensitive_memory_text(peer.content)]
         if not peers:
             return
         peers = _recall_conflict_candidates(

@@ -65,5 +65,14 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("unhandled_request_error", exc_info=exc)
+        logger.error(
+            "unhandled_request_error",
+            extra={
+                "error_code": "INTERNAL_ERROR",
+                "exception_type": type(exc).__name__,
+                # ServerErrorMiddleware can run after the request context was reset.
+                "request_id": getattr(request.state, "request_id", None),
+                "trace_id": getattr(request.state, "trace_id", None),
+            },
+        )
         return error_response(request, "INTERNAL_ERROR", "An unexpected error occurred.", 500)

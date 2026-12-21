@@ -29,6 +29,10 @@ MAX_MEMORY_LENGTH = 400
 # facts has misunderstood the job.
 MAX_MEMORIES_PER_TURN = 3
 MAX_EVIDENCE_LENGTH = 300
+# Keep enough of a long turn for a durable decision near its end to remain
+# visible. The shared admission filter still selects complete marked lines
+# within this budget.
+MAX_PROMPT_INPUT = 8_000
 MEMORY_SNAPSHOT_INTEGRITY_ERROR = "AGENT_MEMORY_SNAPSHOT_INTEGRITY_ERROR"
 
 

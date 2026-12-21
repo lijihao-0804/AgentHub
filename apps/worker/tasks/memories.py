@@ -31,7 +31,7 @@ from enum import Enum, auto
 from functools import partial
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text, update
+from sqlalchemy import null, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from apps.worker.celery_app import celery_app
@@ -67,7 +67,7 @@ from packages.memory.extraction import (
 )
 from packages.memory.models import MemoryExtractionJob
 from packages.memory.queue import MEMORY_EXTRACTION_TASK_NAME, CeleryMemoryWriteQueue
-from packages.memory.store import SqlAlchemyMemoryStore
+from packages.memory.store import SqlAlchemyMemoryStore, normalize_candidate
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.observability import ProductionTraceSink
@@ -106,7 +106,10 @@ class _ExtractionPhase(Enum):
 
 def _serialize_private_candidates(candidates: tuple[MemoryCandidate, ...]) -> list[dict]:
     serialized: list[dict] = []
-    for candidate in candidates:
+    for raw in candidates:
+        candidate = normalize_candidate(raw)
+        if candidate is None or candidate.evidence is None:
+            continue
         item = asdict(candidate)
         if candidate.supersedes_id is not None:
             item["supersedes_id"] = str(candidate.supersedes_id)
@@ -122,6 +125,7 @@ def _deserialize_private_candidates(
     if not isinstance(stored_payload, list):
         raise ValueError("Invalid memory payload")
     restored: list[MemoryCandidate] = []
+    malformed = False
     for item in stored_payload:
         if (
             not isinstance(item, dict)
@@ -131,7 +135,8 @@ def _deserialize_private_candidates(
             or not item["evidence"].strip()
             or item["evidence"] not in user_input
         ):
-            raise ValueError("Invalid memory candidate")
+            malformed = True
+            continue
         raw_supersedes = item.get("supersedes_id")
         supersedes_id: UUID | None = None
         if isinstance(raw_supersedes, str) and raw_supersedes.strip():
@@ -139,7 +144,7 @@ def _deserialize_private_candidates(
                 supersedes_id = UUID(raw_supersedes.strip())
             except ValueError:
                 supersedes_id = None
-        restored.append(
+        candidate = normalize_candidate(
             MemoryCandidate(
                 content=item["content"],
                 kind=item["kind"],
@@ -147,6 +152,10 @@ def _deserialize_private_candidates(
                 supersedes_id=supersedes_id,
             )
         )
+        if candidate is not None:
+            restored.append(candidate)
+    if malformed and not restored:
+        raise ValueError("Invalid memory candidate")
     return tuple(restored)
 
 
@@ -278,6 +287,9 @@ async def _finish_extraction(
             "claimed_at": None,
             "failure_code": failure_code,
         }
+        if status in {"SKIPPED", "FAILED"}:
+            # SQL NULL, not a JSON null that looks like a recoverable payload.
+            values["candidate_payload"] = null()
         result = await session.execute(
             update(MemoryExtractionJob)
             .where(
@@ -298,7 +310,7 @@ async def _finish_extraction(
                 memory_extraction_outcome(status.lower())
 
 
-async def _rewrite_shared_candidate_payload(
+async def _rewrite_candidate_payload(
     factory,
     *,
     workspace_id: UUID,
@@ -440,7 +452,6 @@ async def _extract_owned_memories(
                 return
             memory_scope = spec.runtime["memory"].get("scope")
             private = memory_scope == "USER"
-            explicit_agent_scope = memory_scope == "AGENT"
             owner_user_id = run.created_by if private else None
             shared_source = "" if private else shared_candidate_source(run.input_text)
             agent_id = version.agent_id
@@ -454,15 +465,6 @@ async def _extract_owned_memories(
                 session, principal=principal, workspace_id=workspace_id
             )
             if context is None:
-                if explicit_agent_scope and job.candidate_payload is not None:
-                    if not await _rewrite_shared_candidate_payload(
-                        factory,
-                        workspace_id=workspace_id,
-                        run_id=run_id,
-                        claim_token=job.claim_token,
-                        payload=[],
-                    ):
-                        return
                 await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
                 return
             # Re-authorize immediately before the provider call. The earlier
@@ -612,6 +614,14 @@ async def _extract_owned_memories(
             except ValueError:
                 await finish(status="FAILED", failure_code="MEMORY_EXTRACTION_INVALID_PAYLOAD")
                 return
+            if not await _rewrite_candidate_payload(
+                factory,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                claim_token=job.claim_token,
+                payload=_serialize_private_candidates(candidates),
+            ):
+                return
         if private and not candidates:
             await finish(status="COMPLETED", empty=True)
             return
@@ -630,7 +640,7 @@ async def _extract_owned_memories(
                 user_input=input_text,
                 can_share=can_share,
             )
-            if not await _rewrite_shared_candidate_payload(
+            if not await _rewrite_candidate_payload(
                 factory,
                 workspace_id=workspace_id,
                 run_id=run_id,

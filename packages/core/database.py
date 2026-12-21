@@ -36,7 +36,7 @@ def create_database(
         pool_recycle = settings.db_pool_recycle
         command_timeout = settings.db_command_timeout
 
-    engine_kwargs: dict[str, Any] = {"pool_pre_ping": True}
+    engine_kwargs: dict[str, Any] = {"pool_pre_ping": True, "hide_parameters": True}
     if database_url.startswith("sqlite"):
         # SQLite async drivers use StaticPool/NullPool and reject QueuePool
         # sizing arguments as well as asyncpg connect_args.

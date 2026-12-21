@@ -42,6 +42,7 @@ from packages.memory.store import (
     _detect_conflicting_ids,
     _lock_partition,
     content_hash,
+    safe_memory_view,
 )
 
 MAX_PAGE_SIZE = 100
@@ -141,7 +142,7 @@ class MemoryAdminService:
                 .offset(offset)
             )
         ).all()
-        return MemoryPage(items=tuple(rows), total=total)
+        return MemoryPage(items=tuple(safe_memory_view(row) for row in rows), total=total)
 
     async def create(
         self,
@@ -231,7 +232,7 @@ class MemoryAdminService:
                 existing.expires_at = expires_at
             await session.commit()
             await session.refresh(existing)
-            return existing
+            return safe_memory_view(existing)
 
         explicit_target: WorkspaceMemory | None = None
         if supersedes_memory_id is not None:
@@ -322,7 +323,7 @@ class MemoryAdminService:
         if memory.owner_user_id is None:
             self._require_permission(context, "agent_edit")
         if memory.status == INVALIDATED:
-            return memory
+            return safe_memory_view(memory)
         await session.execute(
             update(WorkspaceMemory)
             .where(
@@ -333,7 +334,7 @@ class MemoryAdminService:
         )
         await session.commit()
         await session.refresh(memory)
-        return memory
+        return safe_memory_view(memory)
 
     async def reactivate(
         self,
@@ -376,7 +377,7 @@ class MemoryAdminService:
                 409,
             ) from None
         await session.refresh(memory)
-        return memory
+        return safe_memory_view(memory)
 
     # -- internals ---------------------------------------------------------
 

@@ -18,10 +18,12 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
+from packages.memory.admission import sensitive_memory_text
 from packages.memory.contracts import (
     MAX_EVIDENCE_LENGTH,
     MAX_MEMORIES_PER_TURN,
     MAX_MEMORY_LENGTH,
+    MAX_PROMPT_INPUT,
     MemoryCandidate,
     SelectedMemory,
 )
@@ -30,10 +32,6 @@ from packages.model_gateway.contracts import ModelMessage, ModelRequest, ModelRe
 
 logger = logging.getLogger(__name__)
 
-# Keep enough of a long turn for a durable decision near its end to remain
-# visible. The shared admission filter still selects complete marked lines
-# within this budget.
-MAX_PROMPT_INPUT = 8_000
 MAX_EXISTING_CONTEXT_MEMORIES = 10
 
 SHARED_MEMORY_INSTRUCTIONS = (
@@ -218,6 +216,8 @@ def parse_candidates(
             or not evidence.strip()
             or len(evidence) > MAX_EVIDENCE_LENGTH
             or evidence not in user_input
+            or sensitive_memory_text(content)
+            or sensitive_memory_text(evidence)
         ):
             # One malformed candidate must not discard valid siblings.
             continue

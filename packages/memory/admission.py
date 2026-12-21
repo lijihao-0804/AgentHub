@@ -17,10 +17,10 @@ from packages.memory.contracts import (
     MAX_EVIDENCE_LENGTH,
     MAX_MEMORIES_PER_TURN,
     MAX_MEMORY_LENGTH,
+    MAX_PROMPT_INPUT,
     MIN_MEMORY_LENGTH,
     MemoryCandidate,
 )
-from packages.memory.extraction import MAX_PROMPT_INPUT
 from packages.memory.models import MEMORY_KINDS
 
 _MARKER_PATTERN = re.compile(
@@ -144,6 +144,10 @@ def contains_secret(text: str) -> bool:
     """Deterministic credential/secret detector shared by private and shared memories."""
     scan_text = unicodedata.normalize("NFKC", text or "")
     return _SECRET_PATTERN.search(scan_text) is not None
+
+
+def sensitive_memory_text(text: str) -> bool:
+    return contains_secret(text) or contains_secret(" ".join(text.split()))
 
 
 def _is_disallowed_statement(text: str) -> bool:
