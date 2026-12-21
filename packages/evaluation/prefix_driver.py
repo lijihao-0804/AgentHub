@@ -22,7 +22,7 @@ from packages.agent_runtime.models import AgentVersion
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.evaluation.drivers import CaseExecutionObservation, PreparedCaseExecution
+from packages.evaluation.execution import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.model_config import (
     EvaluationTaskKind,
     EvaluationTaskPolicy,

@@ -8,6 +8,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from packages.evaluation.execution.contracts import CaseExecutionObservation
+
 
 def _json_value(value: Any) -> Any:
     if isinstance(value, (UUID, Decimal)):
@@ -42,11 +44,7 @@ def with_cleanup(envelope: dict[str, Any], status: str, error: str | None = None
     return result
 
 
-def observation_from_envelope(envelope: dict[str, Any]):
-    # Import at the application boundary to keep lifecycle persistence independent
-    # of runner composition and avoid a circular model/driver dependency.
-    from packages.evaluation.runner import CaseExecutionObservation
-
+def observation_from_envelope(envelope: dict[str, Any]) -> CaseExecutionObservation:
     values = deepcopy(envelope)
     if values.get("agent_run_id") is not None:
         values["agent_run_id"] = UUID(values["agent_run_id"])

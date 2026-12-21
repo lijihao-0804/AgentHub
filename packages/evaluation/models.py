@@ -1136,7 +1136,7 @@ class InteractiveEpisode(Base):
             name="uq_interactive_episodes_workspace_customer_ref",
         ),
         CheckConstraint(
-            "fixture_ref = 'support_customer'",
+            "fixture_ref IN ('support_customer', 'ops_service', 'analytics_warehouse')",
             name="ck_interactive_episodes_fixture_ref",
         ),
         CheckConstraint("seed >= 0", name="ck_interactive_episodes_seed"),
@@ -1149,12 +1149,15 @@ class InteractiveEpisode(Base):
             name="ck_interactive_episodes_instance_case",
         ),
         CheckConstraint(
-            "env_kind = 'support_fixture'",
+            "(fixture_ref = 'support_customer' AND env_kind = 'support_fixture' AND "
+            "env_version = 'environment-v2') OR (fixture_ref = 'ops_service' AND env_kind ="
+            " 'ops_fixture' AND env_version = 'sandbox-v1') OR (fixture_ref = "
+            "'analytics_warehouse' AND env_kind = 'analytics_fixture' AND env_version = "
+            "'sandbox-v1')",
             name="ck_interactive_episodes_environment_kind",
         ),
         CheckConstraint(
-            "env_version = 'environment-v2' AND "
-            "simulator_version = 'scripted-disclosure-v1' AND "
+            "simulator_version IN ('scripted-disclosure-v1', 'dynamic-persona-v1') AND "
             "driver_version = 'interactive-driver-v2'",
             name="ck_interactive_episodes_protocol_versions",
         ),
@@ -1177,9 +1180,9 @@ class InteractiveEpisode(Base):
             name="ck_interactive_episodes_hash_formats",
         ),
         CheckConstraint(
-            "(customer_id IS NULL AND customer_ref IS NULL AND "
-            "fixture_created_at IS NULL) OR "
-            "(customer_id IS NOT NULL AND customer_ref IS NOT NULL AND "
+            "(customer_id IS NULL AND customer_ref IS NULL AND (fixture_created_at IS NULL "
+            "OR fixture_ref <> 'support_customer')) OR (fixture_ref = 'support_customer' "
+            "AND customer_id IS NOT NULL AND customer_ref IS NOT NULL AND "
             "fixture_created_at IS NOT NULL)",
             name="ck_interactive_episodes_customer_binding",
         ),

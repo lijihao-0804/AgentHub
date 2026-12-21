@@ -9,13 +9,13 @@ from sqlalchemy import select
 from packages.agent_runtime.models import RunStep
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.datasets import ScenarioExpected, ScenarioInput
+from packages.evaluation.execution import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperimentRun,
     EvaluationExperimentVariant,
 )
-from packages.evaluation.runner import CaseExecutionObservation, PreparedCaseExecution
-from packages.evaluation.scenario_contracts import ScenarioExpected, ScenarioInput
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.tools.models import Customer, Ticket
 

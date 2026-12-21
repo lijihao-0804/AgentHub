@@ -314,12 +314,22 @@ async def test_build_driver_shares_runtime_services_and_guards_environment_facto
             environment_factory,
             approval_context_factory,
             budget_registry,
+            slot_gateway_factory,
+            slot_budget_blocked,
+            simulator_gateway_factory,
+            simulator_budget_blocked,
         ):
             self.scenarios = scenarios
             self.context_factory = context_factory
             self.environment_factory = environment_factory
             self.approval_context_factory = approval_context_factory
             self.budget_registry = budget_registry
+            assert callable(slot_gateway_factory)
+            assert callable(slot_budget_blocked)
+            assert simulator_gateway_factory is slot_gateway_factory
+            assert simulator_budget_blocked is slot_budget_blocked
+            assert simulator_budget_blocked(SimpleNamespace(budget_policy={"max_tokens": 0}))
+            assert not simulator_budget_blocked(SimpleNamespace(budget_policy={}))
 
     class RuntimeDriverStub:
         def __init__(
@@ -371,7 +381,7 @@ async def test_build_driver_shares_runtime_services_and_guards_environment_facto
     monkeypatch.setattr(worker, "ScriptedScenarioDriver", ScriptedScenarioDriverStub)
     monkeypatch.setattr(worker, "InteractiveScenarioDriver", InteractiveScenarioDriverStub)
     monkeypatch.setattr(worker, "AgentRuntimeEvaluationDriver", RuntimeDriverStub)
-    monkeypatch.setattr(worker, "SupportFixtureEnvironment", EnvironmentStub)
+    monkeypatch.setitem(worker.ENVIRONMENTS._plugins, "support_customer", EnvironmentStub)
 
     driver = await worker._build_driver(settings, factory)
     outer_scripted = driver.interactive_driver.scenarios
@@ -415,6 +425,13 @@ async def test_build_driver_shares_runtime_services_and_guards_environment_facto
     assert environment_calls == [
         {"session_factory": factory, "workspace_id": str(sandbox_workspace_id)}
     ]
+
+    for ref in ("ops_service", "analytics_warehouse"):
+        sandbox = driver.interactive_driver.environment_factory(
+            context, _item("INTERACTIVE", environment_ref=ref)
+        )
+        assert isinstance(sandbox, worker.ENVIRONMENTS.resolve(ref))
+        assert sandbox.workspace_id == str(sandbox_workspace_id)
 
     rejected = _item("INTERACTIVE", environment_ref="another_fixture")
     with pytest.raises(AgentHubError) as raised:

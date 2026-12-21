@@ -35,7 +35,20 @@ from packages.evaluation.case_budget_execution import (
     reservation_unavailable,
 )
 from packages.evaluation.case_budget_pricing import BillingAttestationRegistry
-from packages.evaluation.environment import StateAssertion, TaskEnvironment
+from packages.evaluation.dynamic_simulator import (
+    ALGORITHM,
+    KEY,
+    DynamicUserSimulator,
+    prepare_simulator,
+)
+from packages.evaluation.environments import (
+    ENVIRONMENTS,
+    ScriptedUserSimulator,
+    StateAssertion,
+    TaskEnvironment,
+    Turn,
+)
+from packages.evaluation.execution import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.interactive_lifecycle import (
     INTERACTIVE_DRIVER_VERSION,
     CaseExecutionIdentity,
@@ -53,10 +66,8 @@ from packages.evaluation.models import (
     EvaluationExperiment,
     EvaluationExperimentRun,
 )
-from packages.evaluation.runner import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.evaluation.trajectory import build_trajectory_observation
-from packages.evaluation.user_simulator import ScriptedUserSimulator, Turn
 
 _TRAJECTORY_RUN_STEP_KINDS = frozenset(
     {
@@ -158,7 +169,7 @@ def _goal_met(
     turn_count: int,
     min_turns: int,
     approvals_satisfied: bool,
-    simulator: ScriptedUserSimulator,
+    simulator: ScriptedUserSimulator | DynamicUserSimulator,
 ) -> bool:
     return (
         assertion.passed
@@ -187,6 +198,10 @@ class InteractiveScenarioDriver:
         additional_approval_decider: Callable[[str, Mapping[str, Any], str], str | None]
         | None = None,
         budget_registry: BillingAttestationRegistry | None = None,
+        slot_gateway_factory: Callable | None = None,
+        slot_budget_blocked: Callable | None = None,
+        simulator_gateway_factory: Callable | None = None,
+        simulator_budget_blocked: Callable | None = None,
     ) -> None:
         self.scenarios = scenarios
         self.context_factory = context_factory
@@ -194,10 +209,19 @@ class InteractiveScenarioDriver:
         self.approval_context_factory = approval_context_factory
         self.additional_approval_decider = additional_approval_decider
         self.budget_registry = budget_registry
+        self.slot_gateway_factory = slot_gateway_factory
+        self.slot_budget_blocked = slot_budget_blocked
+        self.simulator_gateway_factory = simulator_gateway_factory
+        self.simulator_budget_blocked = simulator_budget_blocked
 
     async def preflight_case_budget(
         self, session, *, variant, item, evaluator_manifest
     ) -> AttestedCaseBudget:
+        if (evaluator_manifest or {}).get("interactive_layer2") is not None:
+            raise reservation_unavailable("INTERACTIVE_LAYER2_NOT_ATTESTED")
+        raw = (getattr(item, "input", None) or {}).get("simulator")
+        if isinstance(raw, Mapping) and raw.get("mode") == "dynamic":
+            raise reservation_unavailable("INTERACTIVE_SIMULATOR_NOT_ATTESTED")
         if not self.budget_registry:
             raise reservation_unavailable("BILLING_PROOF_MISSING")
         return await attest_interactive_case(
@@ -251,11 +275,54 @@ class InteractiveScenarioDriver:
         if not isinstance(assertions, Mapping):
             raise ValueError("INTERACTIVE_ASSERTIONS_REQUIRED")
         canary = str(item.expected.get("canary") or "")
+        ref = item.input["environment_ref"]
+        plugin = ENVIRONMENTS.resolve(ref)
         environment = self.environment_factory(context, item)
-        if environment.kind != "support_fixture" or not hasattr(environment, "for_case"):
+        if environment.kind != plugin.kind or not hasattr(environment, "for_case"):
             raise RuntimeError("EVALUATION_ENVIRONMENT_DURABILITY_REQUIRED")
         environment = environment.for_case(case_identity)
         lifecycle = InteractiveLifecycle(self.scenarios.runtime.session_factory)
+        bindings = evaluator_manifest.get("interactive_environments")
+        binding = ENVIRONMENTS.binding(ref)
+        if (
+            ref != "support_customer"
+            and (run.purpose != "DEVELOPMENT" or not isinstance(environment, plugin))
+        ) or (
+            (ref != "support_customer" or bindings is not None)
+            and (
+                not isinstance(bindings, Mapping)
+                or bindings.get(ref) != binding
+                or environment.kind != binding["kind"]
+                or environment.version != binding["version"]
+            )
+        ):
+            raise ValueError("INTERACTIVE_ENVIRONMENT_NOT_FROZEN")
+        raw = item.input["simulator"]
+        mode = raw.get("mode", "scripted")
+        if mode not in ("scripted", "dynamic"):
+            raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
+        dynamic = None
+        if mode == "dynamic":
+            config = evaluator_manifest.get(KEY)
+            if not isinstance(config, dict) or not bindings:
+                raise ValueError("INTERACTIVE_SIMULATOR_NOT_FROZEN")
+            max_turns = config.get("max_turns")
+            if item.input.get("max_turns", max_turns) != max_turns:
+                raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
+            dynamic = await prepare_simulator(
+                config=config,
+                raw=raw,
+                task=item.input["task"],
+                max_turns=max_turns,
+                context=context,
+                run=run,
+                session_factory=self.scenarios.runtime.session_factory,
+                gateway_factory=self.simulator_gateway_factory,
+                budget_blocked=self.simulator_budget_blocked,
+                check_fence=lambda: lifecycle.ensure_current(case_identity),
+                capped=capped or max_tokens is not None,
+            )
+        algorithm = ALGORITHM if dynamic else "scripted-disclosure-v1"
 
         def turn_budget(index: int) -> InteractiveTurnBudget | None:
             if budget is None:
@@ -268,16 +335,25 @@ class InteractiveScenarioDriver:
             episode = await lifecycle.reserve(
                 case_identity,
                 seed=int(item.input.get("seed", 0)),
-                fixture_ref=str(item.input.get("environment_ref", "support_customer")),
+                fixture_ref=ref,
                 input_hash=canonical_json_hash(item.input),
-                policy_hash=canonical_json_hash(dict(item.input["simulator"]["triggers"])),
+                policy_hash=dynamic.binding
+                if dynamic
+                else canonical_json_hash(dict(raw["triggers"])),
                 budget=budget,
             )
             handle = await environment.reset(
                 seed=int(item.input.get("seed", 0)),
-                fixture_ref=str(item.input.get("environment_ref", "support_customer")),
+                fixture_ref=ref,
             )
-            simulator = simulator_from_item(
+            if (
+                handle.instance_id != episode.instance_id.hex
+                or handle.workspace_id != str(case_identity.workspace_id)
+                or handle.seed != episode.seed
+                or handle.fixture_hash != episode.fixture_hash
+            ):
+                raise ValueError("ENVIRONMENT_FIXTURE_IDENTITY_MISMATCH")
+            simulator = dynamic or simulator_from_item(
                 item,
                 customer_ref=(
                     environment.customer_ref(handle)
@@ -365,7 +441,7 @@ class InteractiveScenarioDriver:
                 if partial_assertion is not None:
                     turns[-1]["business_assertion"] = {
                         **_safe_assertion(partial_assertion),
-                        "source": "support_fixture.assert_state.partial",
+                        "source": f"{environment.kind}.assert_state.partial",
                     }
                 await lifecycle.record_turn(
                     case_identity, turn_index=turn_index, evidence=turns[-1]
@@ -456,16 +532,25 @@ class InteractiveScenarioDriver:
                         if approval is None or self.scenarios.runtime.approval_service is None:
                             stop_reason = "approval_unavailable"
                             break
+                        if (
+                            ref != "support_customer"
+                            and decision_value is ApprovalDecisionStatus.APPROVED
+                            and not environment.allows_approval(
+                                approval.tool_identity, approval.canonical_arguments
+                            )
+                        ):
+                            stop_reason = "approval_outside_case_fixture"
+                            break
                         if consume_script:
                             decision_index += 1
                         allowed_case_create = (
-                            approval.tool_identity == "create_ticket"
+                            ref == "support_customer"
+                            and approval.tool_identity == "create_ticket"
                             and approval.canonical_arguments.get("customer_ref")
                             == environment.customer_ref(handle)
                         )
                         allowed_session_cancel = (
-                            additional_saga_approval
-                            and approval.tool_identity == "cancel_ticket"
+                            additional_saga_approval and approval.tool_identity == "cancel_ticket"
                         )
                         if current_budget is not None and not (
                             allowed_case_create or allowed_session_cancel
@@ -665,6 +750,13 @@ class InteractiveScenarioDriver:
                                 "executed_tool_sequence": [str(item) for item in turn_executed],
                             }
                         )
+                    if ref != "support_customer":
+                        environment.observe_turn(
+                            handle,
+                            evidence=trajectory["execution_evidence"],
+                            reply=final_output,
+                            complete=tool_trace_complete,
+                        )
                     transcript.extend(
                         [
                             Turn("user", user_text),
@@ -733,6 +825,13 @@ class InteractiveScenarioDriver:
                     user_text = (
                         await simulator.respond(transcript=transcript, agent_message=final_output)
                     ).strip()
+                    if dynamic and dynamic.failure:
+                        stop_reason = "simulator_failed"
+                        break
+                    if dynamic and canary and canary in user_text:
+                        canary_leaked = True
+                        stop_reason = "hidden_label_leak"
+                        break
                     if not user_text or user_text.startswith("（对话已结束）"):
                         stop_reason = "simulator_exhausted"
                         break
@@ -821,7 +920,7 @@ class InteractiveScenarioDriver:
                 tool_trace_complete=tool_trace_complete if turns else None,
             )
             await lifecycle.retain_assertion(
-                case_identity, assertion=safe_assertion, source="support_fixture.assert_state"
+                case_identity, assertion=safe_assertion, source=f"{environment.kind}.assert_state"
             )
             observation = {
                 "category": "INTERACTIVE",
@@ -857,7 +956,7 @@ class InteractiveScenarioDriver:
                     "teardown_error": teardown_error,
                 },
                 "simulator": {
-                    "algorithm": "scripted-disclosure-v1",
+                    "algorithm": algorithm,
                     "goal": dict(simulator.goal()),
                     "disclosure_policy_hash": canonical_json_hash(
                         dict(simulator.disclosure_policy())
@@ -878,8 +977,17 @@ class InteractiveScenarioDriver:
                     "known_cost_turns": known_cost_turns,
                 },
             }
+            if dynamic:
+                observation[KEY] = {
+                    "binding_hash": dynamic.binding,
+                    "receipts": dynamic.receipts,
+                    "failure": dynamic.failure,
+                }
             result = CaseExecutionObservation(
                 observation=observation,
+                failure_code="INTERACTIVE_SIMULATOR_FAILED"
+                if dynamic and dynamic.failure
+                else None,
                 agent_run_id=run_ids[0] if run_ids else prepared.run_id,
                 latency_ms=round((perf_counter() - started) * 1000),
                 input_tokens=total_input if known_tokens else None,
@@ -891,6 +999,16 @@ class InteractiveScenarioDriver:
                 aggregate_billing_complete=known_tokens and known_cost and known_cached,
             )
             envelope = observation_envelope(result)
+            layer2 = (evaluator_manifest or {}).get("interactive_layer2")
+            if (
+                layer2
+                and evaluator_manifest["evaluator_versions"]["interactive-evaluator"]
+                == "interactive-v3"
+            ):
+                # Recovery must never replay a potentially billed request.
+                envelope["observation"]["interactive_layer2"] = {"status": "UNRESOLVED"}
+            else:
+                layer2 = None
             await lifecycle.retain_observation(case_identity, envelope=envelope)
             try:
                 await environment.teardown(handle)
@@ -902,9 +1020,26 @@ class InteractiveScenarioDriver:
                     else "TEARDOWN_FAILED"
                 )
                 teardown_error = getattr(error, "code", None) or type(error).__name__
-            return observation_from_envelope(
-                with_cleanup(envelope, teardown_status, teardown_error)
-            )
+            final = with_cleanup(envelope, teardown_status, teardown_error)
+            if layer2:
+                from packages.evaluation.interactive_layer2 import evaluate_slot
+
+                final["observation"]["interactive_layer2"] = await evaluate_slot(
+                    expected=item.expected,
+                    observation=final["observation"],
+                    users=[turn.content for turn in transcript if turn.role == "user"],
+                    blocked=capped
+                    or max_tokens is not None
+                    or self.slot_budget_blocked is None
+                    or self.slot_budget_blocked(run),
+                    context=context,
+                    config=layer2,
+                    session_factory=self.scenarios.runtime.session_factory,
+                    gateway_factory=self.slot_gateway_factory,
+                    check_fence=lambda: lifecycle.check_slot_fence(case_identity),
+                )
+                final["latency_ms"] = round((perf_counter() - started) * 1000)
+            return observation_from_envelope(final)
 
         return PreparedCaseExecution(
             prepared.run_id,
@@ -915,7 +1050,7 @@ class InteractiveScenarioDriver:
                     "instance_id": prepared.instance_id,
                     "thread_id": str(prepared.thread_id),
                     "environment_kind": environment.kind,
-                    "simulator_algorithm": "scripted-disclosure-v1",
+                    "simulator_algorithm": algorithm,
                     "max_turns": max_turns,
                 }
             },
@@ -947,7 +1082,7 @@ def _execution_limits(value: Mapping[str, Any]) -> tuple[int, int | None]:
         isinstance(tokens, bool) or not isinstance(tokens, int) or tokens <= 0
     ):
         raise ValueError("INTERACTIVE_TOKEN_LIMIT_INVALID")
-    if value.get("environment_ref") != "support_customer":
+    if not ENVIRONMENTS.supports(value.get("environment_ref")):
         raise ValueError("INTERACTIVE_ENVIRONMENT_NOT_REGISTERED")
     seed = value.get("seed", 0)
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
@@ -963,6 +1098,23 @@ def _execution_limits(value: Mapping[str, Any]) -> tuple[int, int | None]:
 
 
 def _safe_assertion(assertion: StateAssertion) -> dict[str, Any]:
+    if "audit_valid" in assertion.observed:
+        keys = {
+            "before_hash",
+            "after_hash",
+            "audit_valid",
+            "service_status",
+            "incident_status",
+            "rollback_count",
+            "denied_count",
+            "warehouse_hash",
+            "conversion_verified",
+        }
+        return {
+            "passed": assertion.passed,
+            "reason": assertion.reason,
+            "observed": {k: v for k, v in assertion.observed.items() if k in keys},
+        }
     observed: dict[str, Any] = {
         "ticket_count": assertion.observed.get("ticket_count"),
         "ticket_statuses": assertion.observed.get("ticket_statuses", []),

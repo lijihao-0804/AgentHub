@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 
 class EvaluationDatasetCreateRequest(BaseModel):
@@ -142,10 +142,31 @@ class EvaluationExperimentCreateRequest(BaseModel):
     # strategy.  Mutually exclusive with the single-profile field above.
     judge_model_profile_ids: list[UUID] | None = Field(default=None, min_length=2, max_length=4)
     judge_strategy: str = "MAJORITY"
+    interactive_version: str = "v2"
+    interactive_slot_profile_id: UUID | None = None
+    interactive_slot_pricing_id: UUID | None = None
+    interactive_simulator_profile_id: UUID | None = None
+    interactive_simulator_pricing_id: UUID | None = None
+    interactive_simulator_seed: int | None = Field(default=None, strict=True, ge=0, lt=2**31)
+    interactive_simulator_max_turns: int | None = Field(default=None, strict=True, ge=2, le=10)
     execution_policy_version_id: UUID | None = None
     profile_version_id: UUID | None = None
     environment_profile_version_id: UUID | None = None
     budget_policy: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def validate_simulator(self):
+        options = (
+            self.interactive_simulator_profile_id,
+            self.interactive_simulator_pricing_id,
+            self.interactive_simulator_seed,
+            self.interactive_simulator_max_turns,
+        )
+        if any(v is not None for v in options) and (
+            None in options or self.purpose != "DEVELOPMENT" or self.split != "DEV"
+        ):
+            raise ValueError("Provide all simulator fields for a DEVELOPMENT experiment on DEV.")
+        return self
 
 
 class EvaluationExperimentVariantCreateRequest(BaseModel):
