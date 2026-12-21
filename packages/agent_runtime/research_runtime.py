@@ -28,10 +28,15 @@ from packages.agent_runtime.research_subagents import (
     research_stop,
 )
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount
-from packages.agent_runtime.runtime_projection import _cost_guard_failure, _usage_record
+from packages.agent_runtime.runtime_projection import (
+    _BINDING_FAILURES,
+    _cost_guard_failure,
+    _usage_record,
+)
 from packages.agent_runtime.subagent_contract import worker_spend
 from packages.agent_runtime.work_layer import RecordedToolCall
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.knowledge.contracts import EVIDENCE_SELECTORS
@@ -45,6 +50,11 @@ from packages.model_gateway.run_budget_adapter import (
     ModelAttemptBudgetReservation,
 )
 from packages.tools.contracts import ToolResult, ToolSourceKind
+
+
+def _check_worker_binding(budget):
+    if code := budget.binding_failure:
+        raise AgentHubError(code, "Research evaluation binding rejected.", 409)
 
 
 def _micro(amount):
@@ -88,6 +98,7 @@ class _WorkerAttempt:
 
     def __init__(self, graph, state, budget, adapter, local_bound, checkpoint=None):
         self.graph = graph
+        self.reads = read_budget(graph, state)
         self.state = state
         self.budget = budget
         self.adapter = adapter
@@ -103,6 +114,7 @@ class _WorkerAttempt:
         # Serialize sibling quote transactions, never the provider calls. The
         # gateway enters complete synchronously after reservation and slot check.
         async with self.graph._research_reservation_lock:
+            _check_worker_binding(self.reads)
             spend = worker_spend.get()
             available = spend.limit - spend.charged
             remaining = _remaining(self.state)
@@ -161,6 +173,7 @@ class _WorkerAttempt:
                 raise ValueError("Missing research reservation")
             bound = reservation.cost_upper_bound.amount
         await check_dispatch()
+        _check_worker_binding(self.reads)
         spend = worker_spend.get()
         hold = _micro(bound) if bound is not None else 0
         remaining = _remaining(self.state)
@@ -211,6 +224,12 @@ class _WorkerAttempt:
                 if isinstance(exc, asyncio.CancelledError):
                     raise
                 raise UnknownResearchOutcome from exc
+        if self.reads.binding_failure:
+            # The sibling failed while our checkpoint was being written. No
+            # provider entry occurred; the terminal trace replaces this intent.
+            records.remove(record)
+            spend.charged -= hold
+            _check_worker_binding(self.reads)
         self.pending = None
         try:
             response = await self.adapter.complete(profile, credential, request)
@@ -465,8 +484,11 @@ async def execute_research_subagents(graph, state, arguments):
             return ToolResult.failure("UNKNOWN_OUTCOME", "Child checkpoint unavailable.")
         state["_child_binding"] = checkpoint.binding
 
+    reads = read_budget(graph, state)
+
     async def _worker_model_call(req):
         try:
+            _check_worker_binding(reads)
             return await _generate(graph, state, arguments, req, factory, local_bound, checkpoint)
         finally:
             spend = worker_spend.get()
@@ -474,6 +496,7 @@ async def execute_research_subagents(graph, state, arguments):
                 incomplete_slots.add(spend.slot)
 
     async def _worker_tool_exec(tool_name, tool_args, call_id):
+        _check_worker_binding(reads)
         definition = available[tool_name]
         if (
             tool_name == definition.identity == "search_knowledge"
@@ -484,7 +507,8 @@ async def execute_research_subagents(graph, state, arguments):
                 "RESEARCH_SELECTOR_DISABLED", "Nested model selection is unavailable."
             )
         # The orchestrator calls this only for the owner of a cache miss.
-        async with read_budget(graph, state).admit(graph, state) as refusal:
+        async with reads.admit(graph, state) as refusal:
+            _check_worker_binding(reads)
             if refusal is not None:
                 return refusal
             with capture_auxiliary_model_calls(allow_unpriced=False):
@@ -492,6 +516,8 @@ async def execute_research_subagents(graph, state, arguments):
                     {**state, "tool_definitions": available},
                     {"name": tool_name, "arguments": tool_args, "tool_call_id": call_id},
                 )
+                if result.error_code in _BINDING_FAILURES:
+                    reads.binding_failure = reads.binding_failure or result.error_code
         if (
             tool_name == definition.identity == "search_knowledge"
             and definition.source_kind is ToolSourceKind.BUILTIN

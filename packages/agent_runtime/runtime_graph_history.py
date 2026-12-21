@@ -18,11 +18,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from packages.agent_runtime.context.history_authorization import (
     require_owned_sources,
     verify_frozen_messages,
+    verify_history_results,
     verify_legacy_messages,
     verify_memory_message,
-    verify_search_positions,
 )
 from packages.agent_runtime.context.history_runtime import legacy_turn_messages
+from packages.agent_runtime.context.indirect_history import indirect_sources
 from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIES
 from packages.agent_runtime.frozen import FrozenAgentSpec, parse_frozen_agent_spec
 from packages.agent_runtime.history_checkpoint import verify_history_checkpoint_binding
@@ -34,7 +35,7 @@ from packages.agent_runtime.memory_tools import (
 )
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.runtime_projection import AgentRunState, _is_uuid, _memory_message
-from packages.agent_runtime.tool_artifacts import RunToolArtifacts
+from packages.agent_runtime.tool_artifacts import READERS, RunToolArtifacts
 from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_offloaded_slice
 from packages.agent_runtime.wiki_history_evidence import validate_wiki_history_evidence
 from packages.agent_runtime.work_layer import (
@@ -86,21 +87,27 @@ class _RuntimeGraphHistoryMixin:
         count = state.get("history_message_count", 0)
         memory_count = state.get("memory_message_count", 0)
         searched = state.get("history_search_run_ids", ())
-        search_messages = state["messages"][2 + count + memory_count :]
-        if not searched and is_thread_history_search(
-            state.get("tool_definitions", {}).get(THREAD_HISTORY_SEARCH)
+        evaluation = getattr(self.context, "execution_origin", None) == "EVALUATION"
+        needs_refresh = evaluation or deterministic or count or memory_count or searched
+        if needs_refresh and (
+            state.get("run_id", str(self.run.id)) != str(self.run.id)
+            or state.get("agent_version_id", str(self.run.agent_version_id))
+            != str(self.run.agent_version_id)
         ):
-            verify_search_positions(search_messages, THREAD_HISTORY_SEARCH, set())
-        if not (deterministic or count or memory_count or searched):
+            raise AgentHubError("FORBIDDEN", "The context belongs to another run.", 403)
+        await self._recheck_history_results(state, searched, 2 + count + memory_count)
+        if not needs_refresh:
             return
         workspace_id = self.run.workspace_id
-        if state.get("run_id", str(self.run.id)) != str(self.run.id) or state.get(
-            "agent_version_id", str(self.run.agent_version_id)
-        ) != str(self.run.agent_version_id):
-            raise AgentHubError("FORBIDDEN", "The context belongs to another run.", 403)
         refresh = getattr(self.service, "_authoritative_run_context", None)
+        if evaluation and not callable(refresh):
+            raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
         if refresh is not None:
             current = await refresh(self.context, self.run)
+            if evaluation and getattr(current, "execution_origin", None) != "EVALUATION":
+                raise AgentHubError(
+                    "EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409
+                )
             if (
                 current.user_id != self.context.user_id
                 or str(current.workspace_id) != str(workspace_id)
@@ -137,14 +144,36 @@ class _RuntimeGraphHistoryMixin:
             retained = verify_legacy_messages(state, messages, ids)
             await require_owned_sources(self.service.session_factory, self.run, retained)
         if searched:
-            self._history_actor(workspace_id, state, artifacts=False)
-            positions = await require_owned_sources(
-                self.service.session_factory, self.run, searched
-            )
-            verify_search_positions(search_messages, THREAD_HISTORY_SEARCH, set(positions.values()))
             allowed = await self._authorized_source_ids(searched, workspace_id=workspace_id)
             if allowed != set(searched):
                 raise AgentHubError("FORBIDDEN", "Thread search evidence is unavailable.", 403)
+
+    async def _recheck_history_results(self, state, searched, start):
+        """Also inspect old checkpoints without private source IDs."""
+        readers = {
+            name
+            for name in READERS
+            if name in state.get("tool_definitions", {}) and self._is_artifact_reader(state, name)
+        }
+        search = is_thread_history_search(
+            state.get("tool_definitions", {}).get(THREAD_HISTORY_SEARCH)
+        )
+        sources = {}
+        if searched:
+            self._history_actor(self.run.workspace_id, state, artifacts=False)
+            sources = await require_owned_sources(
+                self.service.session_factory, self.run, searched, with_text=True
+            )
+        if search or readers:
+            artifacts = verify_history_results(
+                state["messages"][start:],
+                THREAD_HISTORY_SEARCH if search else None,
+                readers,
+                sources,
+                state.get("history_result_proofs", {}),
+            )
+            if artifacts:
+                self._history_actor(self.run.workspace_id, state, artifacts=True)
 
     async def _recheck_memory(self, state, workspace_id):
         snapshot = self.run.effective_memory_snapshot
@@ -599,8 +628,18 @@ class _RuntimeGraphHistoryMixin:
         if snapshot is not None:
             self.run.effective_thread_history_snapshot = snapshot
 
-    async def _history_evidence_registry(self, conversation, *, workspace_id: UUID):
+    async def _history_evidence_registry(
+        self, conversation, *, workspace_id: UUID, follow_links: bool = True
+    ):
         """Reauthorize compact historical evidence against the current Run binding."""
+        if follow_links:
+            linked = await indirect_sources(
+                self.service, self.context, self.run, conversation.turns
+            )
+            if linked:
+                await self._history_evidence_registry(
+                    ThreadConversation(turns=linked), workspace_id=workspace_id, follow_links=False
+                )
         merged: dict[str, dict[str, Any]] = {}
         current_bindings = getattr(self.run, "effective_knowledge_snapshots", None) or []
         current_wiki = getattr(self.run, "effective_wiki_publications", None) or []

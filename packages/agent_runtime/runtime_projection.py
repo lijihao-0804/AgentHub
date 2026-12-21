@@ -76,9 +76,11 @@ DEFAULT_STREAM_GRACE_SECONDS = 60.0
 STREAM_FOLLOW_STOP_STATUSES = frozenset(
     {"SUCCEEDED", "FAILED", "CANCELLED", "NEEDS_ATTENTION", "WAITING_APPROVAL"}
 )
+_BINDING_FAILURES = frozenset({"EVALUATION_BINDING_MISSING", "EVALUATION_BINDING_CORRUPT"})
 # Both direct reads and delegated workers must stop before another model turn.
 _TERMINAL_TOOL_ERRORS = frozenset(
     {
+        *_BINDING_FAILURES,
         "TOOL_APPROVAL_NOT_AVAILABLE",
         "TOOL_REVISION_INTEGRITY_ERROR",
         "AGENT_VERSION_INTEGRITY_ERROR",
@@ -106,6 +108,7 @@ class AgentRunState(TypedDict, total=False):
     # Private source IDs, never part of a provider message or a tool result.
     legacy_history_run_ids: list[UUID]
     history_search_run_ids: list[UUID]
+    history_result_proofs: dict[str, dict[str, str]]
     # Private, versioned binding between this checkpoint and the Run's frozen
     # history source/plan. Never sent to the provider as conversation text.
     history_checkpoint_binding: dict[str, Any]

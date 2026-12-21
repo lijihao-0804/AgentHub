@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from packages.agent_runtime.context.history_authorization import (
+    require_owned_sources,
     verify_frozen_messages,
     verify_memory_message,
 )
@@ -19,6 +20,7 @@ from packages.agent_runtime.memory_tools import (
     thread_history_search_definition,
 )
 from packages.agent_runtime.runtime_projection import _memory_message
+from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_tool_artifact_definition
 from packages.agent_runtime.work_layer import ThreadConversation, ThreadTurnContext
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -63,7 +65,10 @@ def _case():
     graph.service.thread_context_max_turns = 4
     session = AsyncMock()
     session.__aenter__.return_value = session
-    session.execute.return_value = [(run.id, 2), (prior.run_id, 1)]
+    session.execute.return_value = [
+        (run.id, 2, "question", None),
+        (prior.run_id, 1, prior.user_input, prior.final_output),
+    ]
     graph.service.session_factory = lambda: session
     state = {
         "run_id": str(run.id),
@@ -82,6 +87,138 @@ def _case():
         "tool_definitions": {THREAD_HISTORY_SEARCH: thread_history_search_definition()},
     }
     return graph, state, prior, provider, session, requests
+
+
+@pytest.mark.asyncio
+async def test_owner_check_preserves_run_to_position_mapping_for_indirect_history():
+    graph, _, prior, _, session, _ = _case()
+    session.execute.return_value = [(graph.run.id, 2), (prior.run_id, 1)]
+    assert await require_owned_sources(
+        graph.service.session_factory, graph.run, [prior.run_id]
+    ) == {prior.run_id: 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin", ["API", "missing", "revoked", "EVALUATION"])
+async def test_evaluation_without_history_refreshes_before_dispatch(origin):
+    graph, state, _, _, _, requests = _case()
+    graph.run.thread_id = None
+    state["tool_definitions"] = {}
+    graph.context.execution_origin = "EVALUATION"
+    if origin == "missing":
+        graph.service._authoritative_run_context = None
+    elif origin == "revoked":
+        graph.service._authoritative_run_context.side_effect = AgentHubError(
+            "EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409
+        )
+    else:
+        graph.service._authoritative_run_context.return_value = SimpleNamespace(
+            **{**vars(graph.context), "execution_origin": origin}
+        )
+    result = await graph.model(state)
+    if origin == "EVALUATION":
+        graph.service._authoritative_run_context.assert_awaited_once()
+        assert len(requests) == 1
+    else:
+        assert not requests
+        assert result["failure_code"] == "EVALUATION_BINDING_MISSING"
+
+
+def _exchange(state, name, arguments, data):
+    state["messages"].extend(
+        [
+            ModelMessage("assistant", tool_calls=(ModelToolCall(name, arguments, "x"),)),
+            ModelMessage(
+                "tool",
+                json.dumps({"status": "SUCCESS", "trust": "UNTRUSTED", "data": data}),
+                name=name,
+                tool_call_id="x",
+            ),
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_unbound_historical_slice_cannot_reach_gateway():
+    graph, state, _, provider, _, requests = _case()
+    state["runtime"]["tool_output_offload"] = {"enabled": True}
+    state["tool_definitions"][READ_ARTIFACT] = read_tool_artifact_definition(identity=READ_ARTIFACT)
+    args = {"artifact_ref": "history-1-art-" + "a" * 32}
+    _exchange(state, READ_ARTIFACT, args, {**args, "content": "old slice"})
+    provider.model_evidence_sources.return_value = {}
+    result = await graph.model(state)
+    assert not requests
+    assert result["failure_code"] == "RUN_ACTOR_ACCESS_REVOKED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("artifact", [False, True])
+async def test_read_checkpoint_binds_visible_result_and_original_source(artifact):
+    graph, state, prior, provider, session, _ = _case()
+    graph.service.artifact_recorder = None
+    graph.service.tool_artifact_store = AsyncMock()
+    name, arguments = THREAD_HISTORY_SEARCH, {"query": "old"}
+    if artifact:
+        name = READ_ARTIFACT
+        arguments = {"artifact_ref": "history-1-art-" + "a" * 32}
+        state["tool_definitions"][name] = read_tool_artifact_definition(identity=name)
+        state["runtime"]["tool_output_offload"] = {"enabled": True}
+
+        async def read_slice(state, args, *, source_ids, budget):
+            source_ids.append(prior.run_id)
+            return {**args, "content": "owned slice"}
+
+        graph._read_scoped_artifact = read_slice
+    else:
+        provider.search.return_value[0].final_output = "文" * 799 + "…"
+        session.execute.return_value[1] = (prior.run_id, 1, " old question ", "文" * 850)
+        state["runtime"]["context_budget"]["max_tool_result_tokens"] = 200
+    call = {"name": name, "tool_call_id": "x", "arguments": arguments}
+    state.update(pending_tool_calls=[call], proposed_tool_calls=[call])
+    state["messages"].append(
+        ModelMessage("assistant", tool_calls=(ModelToolCall(name, arguments, "x"),))
+    )
+    state.update(await graph.read_execute(state))
+    state.update(await graph.observation(state))
+    assert state["history_search_run_ids"] == [prior.run_id]
+    message = state["messages"][-1]
+    payload = json.loads(message.content)
+    assert payload["status"] == "SUCCESS"
+    await graph._recheck_model_context(state)
+    if not artifact:
+        assert payload["truncated"] is True
+        session.execute.return_value[1] = (prior.run_id, 1, "old question", "changed")
+        with pytest.raises(AgentHubError, match="source binding"):
+            await graph._recheck_model_context(state)
+        session.execute.return_value[1] = (prior.run_id, 1, "old question", "文" * 850)
+    payload["data"]["content" if artifact else "preview"] = "substituted"
+    state["messages"][-1] = replace(message, content=json.dumps(payload))
+    with pytest.raises(AgentHubError, match="source binding"):
+        await graph._recheck_model_context(state)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["user_input", "final_output"])
+async def test_same_position_cannot_authorize_replaced_search_text(field):
+    graph, state, prior, provider, _, requests = _case()
+    state["history_search_run_ids"] = [prior.run_id]
+    hit = {
+        "sequence": 1,
+        "user_input": prior.user_input,
+        "final_output": prior.final_output,
+        "matched_terms": ["old"],
+    }
+    hit[field] = "substituted"
+    _exchange(
+        state,
+        THREAD_HISTORY_SEARCH,
+        {"query": "old"},
+        {"query": "old", "match_count": 1, "turns": [hit]},
+    )
+    result = await graph.model(state)
+    assert not requests
+    assert result["failure_code"] == "RUN_ACTOR_ACCESS_REVOKED"
+    provider.search.assert_not_awaited()
 
 
 @pytest.mark.asyncio

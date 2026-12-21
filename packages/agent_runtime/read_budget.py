@@ -20,6 +20,8 @@ class RunReadBudget:
         self.limit = limits["max_tool_calls"]
         self.slots = asyncio.Semaphore(limits["max_parallel_reads"])
         self.used = 0
+        # Shared by parent and delegated reads, even with separate state copies.
+        self.binding_failure: str | None = None
 
     async def _reserve(self, graph) -> bool:
         if self.used >= self.limit:
@@ -62,6 +64,8 @@ class RunReadBudget:
         async with self.slots:
             if await graph._stop_if_requested() is not None:
                 yield ToolResult.failure("RUN_CANCELLED", "The run stopped before the read.")
+            elif self.binding_failure:
+                yield ToolResult.failure(self.binding_failure, "Evaluation binding rejected.")
             elif not await self._reserve(graph):
                 yield ToolResult.failure(
                     "AGENT_MAX_TOOL_CALLS_EXCEEDED", "No Run read allowance is available."

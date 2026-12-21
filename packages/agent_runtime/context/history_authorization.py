@@ -7,11 +7,14 @@ import json
 from sqlalchemy import select
 
 from packages.agent_runtime.context.history_runtime import thread_turn_messages
+from packages.agent_runtime.context.micro_compact import DEFAULT_PREVIEW_CHARS, _compact_tool_stub
 from packages.agent_runtime.context_budget import render_memory_content
 from packages.agent_runtime.models import AgentRun, AgentVersion
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.model_gateway.contracts import ModelMessage
 from packages.threads.models import AgentThread, ThreadTurn
+from packages.threads.search_projection import history_excerpts
 
 
 def _invalid():
@@ -20,7 +23,7 @@ def _invalid():
     )
 
 
-async def require_owned_sources(factory, run, run_ids):
+async def require_owned_sources(factory, run, run_ids, *, with_text=False):
     """The current and earlier turns must belong to the same owner and agent.
 
     An agent may publish a newer version between turns. Compare the agent,
@@ -29,9 +32,10 @@ async def require_owned_sources(factory, run, run_ids):
     ids = set(run_ids)
     if run.id in ids:
         raise _invalid()
+    columns = (ThreadTurn.user_input, AgentRun.final_output) if with_text else ()
     async with factory() as session:
         rows = await session.execute(
-            select(AgentRun.id, ThreadTurn.sequence)
+            select(AgentRun.id, ThreadTurn.sequence, *columns)
             .select_from(AgentRun)
             .join(ThreadTurn, ThreadTurn.id == AgentRun.thread_turn_id)
             .join(AgentThread, AgentThread.id == ThreadTurn.thread_id)
@@ -58,7 +62,16 @@ async def require_owned_sources(factory, run, run_ids):
                 | ((AgentRun.id != run.id) & (AgentRun.status == "SUCCEEDED")),
             )
         )
-        positions = {key: seq for key, seq in rows}
+        positions, sources = {}, {}
+        for key, seq, *values in rows:
+            positions[key] = seq
+            if with_text and key != run.id:
+                if len(values) != 2:
+                    raise _unbound()
+                question, answer = values
+                sources[str(seq)] = canonical_json_hash(
+                    list(history_excerpts(question, answer))
+                )
     watermark = positions.pop(run.id, None)
     if (
         watermark is None
@@ -66,41 +79,128 @@ async def require_owned_sources(factory, run, run_ids):
         or any(seq >= watermark for seq in positions.values())
     ):
         raise AgentHubError("FORBIDDEN", "Thread history is not authorized.", 403)
-    return positions
+    return sources if with_text else positions
 
 
-def verify_search_positions(messages, tool_name, positions):
-    """Never rerun a query to guess the source of an old search response."""
+def _unbound():
+    return AgentHubError("FORBIDDEN", "Thread search has no source binding.", 403)
+
+
+def _result_key(name, call_id, arguments, payload):
+    return canonical_json_hash([name, call_id, dict(arguments), payload])
+
+
+def record_history_result(proofs, call, data, payload, *, search):
+    """Bind the actual staged/bounded response and its compacted representation."""
+    if search:
+        binding = {
+            str(hit["sequence"]): canonical_json_hash([hit["user_input"], hit["final_output"]])
+            for hit in data["turns"]
+        }
+    else:
+        binding = {data["artifact_ref"].split("-", 2)[1]: "artifact"}
+    name, call_id = call["name"], call["tool_call_id"]
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    compact = _compact_tool_stub(
+        ModelMessage("tool", raw, name=name, tool_call_id=call_id),
+        preview_chars=DEFAULT_PREVIEW_CHARS,
+    )
+    for view in (payload, json.loads(compact)):
+        proofs[_result_key(name, call_id, call["arguments"], view)] = binding
+
+
+def _legacy_search_matches(payload, sources, arguments):
+    """Old full hits can be checked directly. Opaque previews require a proof."""
+    data = payload.get("data")
+    if (
+        payload.get("status") != "SUCCESS"
+        or set(payload) - {"status", "trust", "data"}
+        or not isinstance(data, dict)
+        or set(data) - {"turns", "query", "match_count"}
+        or not isinstance(hits := data.get("turns"), list)
+        or type(data.get("match_count")) is not int
+        or data["match_count"] != len(hits)
+        or not isinstance(data.get("query", ""), str)
+        or data.get("query", "") != arguments.get("query", "")
+    ):
+        return False
+    for hit in hits:
+        if not isinstance(hit, dict) or set(hit) - {
+            "sequence",
+            "turn_index",
+            "user_input",
+            "final_output",
+            "matched_terms",
+        }:
+            return False
+        seq = hit.get("sequence")
+        if (
+            type(seq) is not int
+            or hit.get("turn_index", seq) != seq
+            or sources.get(str(seq))
+            != canonical_json_hash([hit.get("user_input"), hit.get("final_output")])
+            or not isinstance(terms := hit.get("matched_terms", []), list)
+            or any(
+                not isinstance(term, str) or term.lower() not in data.get("query", "").lower()
+                for term in terms
+            )
+        ):
+            return False
+    return True
+
+
+def verify_history_results(messages, search, readers, sources, proofs):
+    """Check only live builtin exchanges; historical transcripts have their own scope."""
+    calls = {}
+    artifacts = False
     for message in messages:
-        if message.role != "tool" or message.name != tool_name:
+        for call in message.tool_calls:
+            calls[call.provider_tool_call_id] = call
+        if message.role != "tool":
             continue
+        call = calls.pop(message.tool_call_id, None)
+        name = message.name or (call.name if call else None)
+        if not name or (name != search and name not in readers):
+            continue
+        if call and call.name != name:
+            raise _unbound()
+        arguments = call.arguments if call else {}
         try:
             payload = json.loads(message.content)
         except (TypeError, ValueError):
-            payload = None
-        if isinstance(payload, dict):
-            if payload.get("status") == "ERROR" and "data" not in payload:
+            raise _unbound() from None
+        if not isinstance(payload, dict):
+            raise _unbound()
+        if payload.get("status") == "ERROR" and set(payload) <= {
+            "status",
+            "trust",
+            "error_code",
+            "message",
+            "truncated",
+        }:
+            continue
+        data = payload.get("data")
+        if name in readers:
+            ref = arguments.get("artifact_ref")
+            returned = data.get("artifact_ref") if isinstance(data, dict) else None
+            if not any(
+                isinstance(v, str) and v.strip().startswith("history-") for v in (ref, returned)
+            ):
                 continue
-            data = payload.get("data")
-            if isinstance(data, dict) and isinstance(data.get("turns"), list):
-                hits = data["turns"]
-                if (
-                    set(data) <= {"turns", "query", "match_count"}
-                    and data.get("match_count") == len(hits)
-                    and all(
-                        isinstance(hit, dict)
-                        and type(hit.get("sequence")) is int
-                        and hit["sequence"] in positions
-                        and hit.get("turn_index", hit["sequence"]) == hit["sequence"]
-                        for hit in hits
-                    )
-                ):
-                    continue
-            elif positions:
-                # Admission may have reduced the response to an opaque preview.
-                # Its complete source set was checked before accepting it.
-                continue
-        raise AgentHubError("FORBIDDEN", "Thread search has no source binding.", 403)
+            artifacts = True
+        elif arguments.get("include_tool_results") is True:
+            artifacts = True
+        key = _result_key(name, message.tool_call_id, arguments, payload)
+        if key in proofs:
+            binding = proofs[key]
+            if not binding or any(
+                seq not in sources or digest != ("artifact" if name in readers else sources[seq])
+                for seq, digest in binding.items()
+            ):
+                raise _unbound()
+        elif name in readers or not _legacy_search_matches(payload, sources, arguments):
+            raise _unbound()
+    return artifacts
 
 
 def verify_frozen_messages(state, history):

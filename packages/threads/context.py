@@ -27,7 +27,9 @@ from packages.agent_runtime.evidence_registry import (
 )
 from packages.agent_runtime.history_rag_projection import history_search_view
 from packages.agent_runtime.history_transcript import transcript_from_payload
+from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
 from packages.agent_runtime.models import AgentRun, RunStep
+from packages.agent_runtime.tool_offload import READ_ARTIFACT
 from packages.agent_runtime.work_layer import (
     HISTORY_SOURCE_ARTIFACT_LIMIT,
     HISTORY_SOURCE_COMPLETE,
@@ -63,6 +65,15 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.semantic_scoring import SemanticTextScorer, TextEmbedder
 from packages.core.text import search_terms
 from packages.threads.models import AgentThread, ThreadTurn
+from packages.threads.search_projection import (
+    MAX_HIT_INPUT as MAX_HIT_INPUT,
+)
+from packages.threads.search_projection import (
+    MAX_HIT_OUTPUT as MAX_HIT_OUTPUT,
+)
+from packages.threads.search_projection import (
+    history_excerpts,
+)
 
 _SUCCEEDED = "SUCCEEDED"
 _PLAIN_TEXT_PREFIX_ALLOWED_STEP_KINDS = frozenset(
@@ -82,19 +93,10 @@ SOURCE_CONTENT_MAX_BYTES = 8 * 1024 * 1024
 # How much of a matched turn is quoted back. Long enough to be an answer, short
 # enough that five hits cannot swallow the context the search was supposed to
 # save.
-MAX_HIT_INPUT = 300
-MAX_HIT_OUTPUT = 800
 # The thread search shares the project-wide tokenizer; it is kept as a module
 # level alias because "what counts as a term" is the whole reason this search
 # works in Chinese, and a reader looking at the query builder should find it.
 _terms = search_terms
-
-
-def _excerpt(text_value: str, limit: int) -> str:
-    text_value = (text_value or "").strip()
-    if len(text_value) <= limit:
-        return text_value
-    return text_value[: limit - 1] + "…"
 
 
 def _artifact_ref(artifact: Artifact) -> str:
@@ -358,6 +360,18 @@ def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
         raise ThreadHistorySourceIntegrityError("A stored thread transcript is invalid.") from None
 
 
+def _has_linked_history(messages) -> bool:
+    return any(
+        call.name == THREAD_HISTORY_SEARCH
+        or (
+            call.name == READ_ARTIFACT
+            and str(call.arguments.get("artifact_ref", "")).strip().startswith("history-")
+        )
+        for message in messages
+        for call in message.tool_calls
+    )
+
+
 def _requires_evidence_proof(run: AgentRun) -> bool:
     """Detect a recorded exchange before trusting any result fields.
 
@@ -371,14 +385,15 @@ def _requires_evidence_proof(run: AgentRun) -> bool:
     transcript = run.thread_history_transcript
     if not isinstance(transcript, dict) or not isinstance(transcript.get("messages"), list):
         return False
+    tracked = RAG_EVIDENCE_TOOL_IDENTITIES | {THREAD_HISTORY_SEARCH, READ_ARTIFACT}
     for message in transcript["messages"]:
         if not isinstance(message, dict):
             continue
-        if message.get("role") == "tool" and message.get("name") in RAG_EVIDENCE_TOOL_IDENTITIES:
+        if message.get("role") == "tool" and message.get("name") in tracked:
             return True
         calls = message.get("tool_calls")
         if isinstance(calls, list) and any(
-            isinstance(call, dict) and call.get("name") in RAG_EVIDENCE_TOOL_IDENTITIES
+            isinstance(call, dict) and call.get("name") in tracked
             for call in calls
         ):
             return True
@@ -671,10 +686,11 @@ def _search_candidates(workspace_id, thread_id, sequence, filters):
 
 
 def _history_hit(turn, run, matched, scoped):
+    question, answer = history_excerpts(turn.user_input, run.final_output or "")
     fields = dict(
         sequence=turn.sequence,
-        user_input=_excerpt(turn.user_input, MAX_HIT_INPUT),
-        final_output=_excerpt(run.final_output or "", MAX_HIT_OUTPUT),
+        user_input=question,
+        final_output=answer,
         matched_terms=matched,
     )
     if scoped:
@@ -1555,11 +1571,42 @@ class SqlAlchemyThreadContextProvider:
                 # Only a validated empty exchange (zero hits or a safe error)
                 # can share the plain-turn path. Missing keys remain denied.
                 if source.messages and source.evidence_registry is not None:
-                    sources[run.id] = source if source.evidence_registry else None
+                    linked = _has_linked_history(source.messages)
+                    sources[run.id] = source if source.evidence_registry or linked else None
             except (TypeError, ValueError):
                 # Missing from the result means unavailable, not a plain turn.
                 continue
         return sources
+
+    @classmethod
+    async def linked_history_sources(cls, session, *, workspace_id, thread_id, positions):
+        """Resolve persisted search excerpts using the same clipping as live search."""
+        rows = await session.execute(
+            select(ThreadTurn.sequence, AgentRun.id)
+            .select_from(ThreadTurn)
+            .join(AgentRun, AgentRun.thread_turn_id == ThreadTurn.id)
+            .where(
+                ThreadTurn.workspace_id == workspace_id,
+                ThreadTurn.thread_id == thread_id,
+                ThreadTurn.sequence.in_(positions),
+                ThreadTurn.agent_run_id == AgentRun.id,
+                ThreadTurn.legacy_recovery_required.is_(False),
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.thread_id == thread_id,
+                AgentRun.status == _SUCCEEDED,
+                AgentRun.input_text == ThreadTurn.user_input,
+            )
+        )
+        by_position = {pos: key for pos, key in rows}
+        sources = await cls.model_evidence_sources(
+            session,
+            workspace_id=workspace_id,
+            thread_id=thread_id,
+            run_ids=list(by_position.values()),
+        )
+        return {
+            pos: (key, sources[key]) for pos, key in by_position.items() if key in sources
+        }
 
     async def _legacy_conversation(
         self,

@@ -13,6 +13,7 @@ from functools import partial
 from typing import Any
 from uuid import UUID
 
+from packages.agent_runtime.context.history_authorization import record_history_result
 from packages.agent_runtime.context_budget import ContextBudgetConfig
 from packages.agent_runtime.deferred_tools import is_tool_search, search_catalog
 from packages.agent_runtime.events import AgentEventType
@@ -22,6 +23,7 @@ from packages.agent_runtime.read_budget import read_budget
 from packages.agent_runtime.research_subagents import DELEGATE_RESEARCH_SUBTASKS
 from packages.agent_runtime.runtime_domains import domain_policies, is_research_delegate
 from packages.agent_runtime.runtime_projection import (
+    _BINDING_FAILURES,
     AgentRunState,
     _bounded_tool_result,
     _checkpoint_tool_result,
@@ -246,7 +248,11 @@ class _RuntimeGraphReadsMixin:
                     },
                 )
                 try:
-                    if trusted_history and call["name"] == THREAD_HISTORY_SEARCH:
+                    if not local and budget.binding_failure:
+                        result = ToolResult.failure(
+                            budget.binding_failure, "Evaluation binding rejected."
+                        )
+                    elif trusted_history and call["name"] == THREAD_HISTORY_SEARCH:
                         result = await self._search_thread_history(
                             call["arguments"],
                             workspace_id=UUID(self.context.workspace_id),
@@ -310,6 +316,8 @@ class _RuntimeGraphReadsMixin:
                     result = ToolResult.failure(
                         "TOOL_EXECUTION_FAILED", "The tool execution failed."
                     )
+                if trusted_delegate and delegations and result.error_code in _BINDING_FAILURES:
+                    budget.binding_failure = budget.binding_failure or result.error_code
                 await self._emit(
                     AgentEventType.TOOL_COMPLETED,
                     {
@@ -442,6 +450,31 @@ class _RuntimeGraphReadsMixin:
             notes_update["history_search_run_ids"] = sorted(
                 set(state.get("history_search_run_ids", ())).union(history_ids)
             )
+            proofs = dict(state.get("history_result_proofs", {}))
+            for call, (call_id, result) in zip(calls, pairs, strict=True):
+                if result.status is not ToolResultStatus.SUCCESS or not isinstance(
+                    result.data, Mapping
+                ):
+                    continue
+                search = trusted_history and call["name"] == THREAD_HISTORY_SEARCH
+                if search:
+                    if not result.data["turns"]:
+                        continue
+                elif not (
+                    self._is_artifact_reader(state, call["name"])
+                    and str(result.data.get("artifact_ref", "")).startswith("history-")
+                ):
+                    continue
+                payload = staged.get("staged_tool_artifacts", {}).get(call_id)
+                if payload is None:
+                    payload = _bounded_tool_result(
+                        result,
+                        max_tool_result_tokens=ContextBudgetConfig(
+                            **state["runtime"]["context_budget"]
+                        ).max_tool_result_tokens,
+                    )
+                record_history_result(proofs, call, result.data, payload, search=search)
+            notes_update["history_result_proofs"] = proofs
         return {
             **staged,
             **notes_update,
