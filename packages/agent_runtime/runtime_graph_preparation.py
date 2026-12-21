@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from packages.agent_runtime.analysis_table import analysis_turn_instruction
 from packages.agent_runtime.context_budget import ContextBudgetConfig, ContextBudgetPolicy
+from packages.agent_runtime.deferred_tools import partition_catalog
 from packages.agent_runtime.frozen import frozen_summary_request_identity, parse_frozen_agent_spec
 from packages.agent_runtime.history_checkpoint import (
     history_checkpoint_binding,
@@ -30,6 +31,7 @@ from packages.agent_runtime.runtime_projection import _RUNTIME_POLICY, AgentRunS
 from packages.agent_runtime.support_facts import support_system_prompt
 from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_tool_artifact_definition
 from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1
+from packages.agent_runtime.working_state import PLAN_TASK, initial_notes, working_state_definition
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.model_gateway.contracts import ModelMessage
@@ -138,7 +140,22 @@ class _RuntimeGraphPreparationMixin:
                 tool_definitions[READ_ARTIFACT] = read_tool_artifact_definition(
                     identity=READ_ARTIFACT
                 )
+            scratchpad = {}
+            if spec.runtime.get("working_state_enabled") is True:
+                if not getattr(self, "_checkpoint_active", False):
+                    raise AgentHubError(
+                        "WORKING_STATE_CHECKPOINT_REQUIRED",
+                        "Run-local working notes require synchronous checkpoints.",
+                        422,
+                    )
+                if PLAN_TASK in tool_definitions:
+                    raise AgentHubError("DUPLICATE_TOOL_IDENTITY", "Planning name conflict.", 422)
+                tool_definitions[PLAN_TASK] = working_state_definition()
+                scratchpad = {"working_state": initial_notes(self.run.input_text)}
             domain_policies(self.service).research.register(spec, tool_definitions)
+            tool_definitions, deferred = partition_catalog(tool_definitions, spec.runtime)
+            if deferred:
+                scratchpad["deferred_tools"] = deferred
             ordered_tool_definitions = tuple(
                 sorted(tool_definitions.values(), key=lambda definition: definition.identity)
             )
@@ -158,10 +175,7 @@ class _RuntimeGraphPreparationMixin:
                     history_conversation, workspace_id=workspace_id
                 )
                 source_memory_messages = list(memory_messages)
-                budget = ContextBudgetConfig(
-                    **spec.runtime["context_budget"],
-                    max_memory_tokens=spec.runtime.get("memory", {}).get("max_memory_tokens"),
-                )
+                budget = ContextBudgetConfig.from_runtime(spec.runtime)
                 policy = ContextBudgetPolicy(spec, budget)
                 permission_snapshot = f"user:{self.context.user_id};permissions:" + ",".join(
                     sorted(self.context.permissions)
@@ -281,6 +295,7 @@ class _RuntimeGraphPreparationMixin:
                 "spec": spec,
                 "runtime": spec.runtime,
                 "tool_definitions": tool_definitions,
+                **scratchpad,
                 "memory_message_count": len(memory_messages),
                 "memory_ids": tuple(
                     UUID(value)

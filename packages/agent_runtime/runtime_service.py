@@ -137,6 +137,7 @@ class AgentRunService:
         support_write_guard_provider: Callable[[AgentRun], SupportWriteGuard | None] | None = None,
         memory_selector: MemorySelector | None = None,
         memory_writer: MemoryWriteQueue | None = None,
+        terminal_observer: Callable[[UUID, UUID], object] | None = None,
         artifact_recorder: RunArtifactRecorder | None = None,
         tool_artifact_store: BlobStore | None = None,
         domain_policies: RuntimeDomainPolicies | None = None,
@@ -172,9 +173,10 @@ class AgentRunService:
         # feature existed, which is also what every unit test relies on.
         self.memory_selector = memory_selector
         self.memory_writer = memory_writer
+        self.terminal_observer = terminal_observer
         self.domain_policies = domain_policies or RuntimeDomainPolicies()
         self.artifact_recorder = artifact_recorder
-        self.tool_artifact_store = tool_artifact_store or LocalBlobStore(get_settings().blob_root)
+        self._tool_artifact_store = tool_artifact_store
         if local_summary_experiment is not None:
             if not isinstance(local_summary_experiment, LocalSummaryExperimentPermit):
                 raise TypeError("local_summary_experiment must be a local permit")
@@ -201,6 +203,12 @@ class AgentRunService:
         self.stream_registry = stream_registry or RunStreamRegistry()
         self.event_reader = RunEventReader(session_factory)
         self.event_wakeup = event_wakeup
+
+    @property
+    def tool_artifact_store(self) -> BlobStore:
+        if self._tool_artifact_store is None:
+            self._tool_artifact_store = LocalBlobStore(get_settings().blob_root)
+        return self._tool_artifact_store
 
     async def _notify_event_wakeup(self, run_id: UUID, *, sequence: int | None = None) -> None:
         event_wakeup = getattr(self, "event_wakeup", None)
@@ -426,7 +434,7 @@ class AgentRunService:
     async def _invoke_graph(
         self, graph: _AgentRunGraph, state: AgentRunState | Any, run: AgentRun
     ) -> AgentRunState:
-        if self.approval_service is None or self.checkpoint_adapter is None:
+        if self.checkpoint_adapter is None:
             return await graph.invoke(state)
         async with self.checkpoint_adapter.checkpointer() as checkpointer:
             return await graph.invoke(
@@ -513,6 +521,27 @@ class AgentRunService:
                     "The approval is not the active durable interrupt.",
                     409,
                 )
+            # The interrupt can point at a different approval than the one
+            # whose dispatch lost its receipt. Never start a sibling first.
+            async with self.session_factory() as session:
+                uncertain = await session.scalar(
+                    select(Approval.id)
+                    .where(
+                        Approval.workspace_id == run.workspace_id,
+                        Approval.run_id == run.id,
+                        Approval.execution_status.in_(("CLAIMED", "UNKNOWN_OUTCOME")),
+                    )
+                    .limit(1)
+                )
+            if uncertain is not None:
+                return await self._fail_resume_safely(
+                    runtime_context, run.id, "ACTION_RECONCILIATION_REQUIRED"
+                )
+            # A first quorum vote, stale worker delivery or direct resume must
+            # never consume a pending interrupt.
+            if approval.decision_status == "PENDING":
+                normal_return = True
+                return _run_result(run)
             checkpoint_error, resume_config = await self._validate_checkpoint_interrupt(
                 run, approval_id=approval_id
             )
@@ -599,8 +628,9 @@ class AgentRunService:
                         "The durable approval checkpoint changed before recovery.",
                         409,
                     )
+                command = await self._approval_resume_payload(run, approval, latest)
                 final_state = await graph.invoke(
-                    resume_command({"approval_id": str(approval_id)}),
+                    resume_command(command),
                     checkpointer=checkpointer,
                     # A newer head must not replace the interrupt we validated.
                     config=resume_config,
@@ -751,6 +781,72 @@ class AgentRunService:
             raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
         return run
 
+    @staticmethod
+    def _pending_approval_interrupts(checkpoint: Any) -> list[Any]:
+        pending = []
+        for write in getattr(checkpoint, "pending_writes", None) or ():
+            try:
+                channel, value = write[1], write[2]
+            except (IndexError, TypeError):
+                continue
+            if channel == "__interrupt__":
+                pending.extend(value if isinstance(value, (list, tuple)) else (value,))
+        return pending
+
+    async def _approval_resume_payload(
+        self, run: AgentRun, active: Approval, checkpoint: Any
+    ) -> dict[str, Any]:
+        """Freeze which decisions this particular interrupt consumes on replay."""
+        pending = self._pending_approval_interrupts(checkpoint)
+        payloads = interrupt_payloads({"__interrupt__": pending})
+        mismatch = AgentHubError(
+            "APPROVAL_RESUME_MISMATCH", "The approval checkpoint bindings do not match.", 409
+        )
+        if len(pending) != 1 or len(payloads) != 1:
+            raise mismatch
+        payload = payloads[0]
+        command: dict[str, Any] = {"approval_id": str(active.id)}
+        if payload.get("approval_id") != command["approval_id"]:
+            raise mismatch
+        if "approval_batch" not in payload:
+            return command
+        bindings = payload["approval_batch"]
+        if (
+            not isinstance(bindings, list)
+            or not bindings
+            or active.proposal_round is None
+            or payload.get("logical_action_id") != active.logical_action_id
+        ):
+            raise mismatch
+        try:
+            ids = [UUID(item["approval_id"]) for item in bindings]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise mismatch from None
+        if ids[0] != active.id or len(set(ids)) != len(ids):
+            raise mismatch
+        async with self.session_factory() as session:
+            rows = {
+                row.id: row
+                for row in await session.scalars(
+                    select(Approval).where(
+                        Approval.workspace_id == run.workspace_id,
+                        Approval.run_id == run.id,
+                        Approval.agent_version_id == run.agent_version_id,
+                        Approval.proposal_round == active.proposal_round,
+                        Approval.id.in_(ids),
+                    )
+                )
+            }
+        if len(rows) != len(ids) or bindings != [
+            {"approval_id": str(key), "logical_action_id": rows[key].logical_action_id}
+            for key in ids
+        ]:
+            raise mismatch
+        decided = [str(key) for key in ids if rows[key].decision_status != "PENDING"]
+        if str(active.id) not in decided:
+            raise mismatch
+        return {**command, "approval_batch": bindings, "decided_approval_ids": decided}
+
     async def _validate_checkpoint_interrupt(
         self, run: AgentRun, *, approval_id: UUID
     ) -> tuple[str | None, dict[str, Any] | None]:
@@ -767,14 +863,7 @@ class AgentRunService:
             return "APPROVAL_CHECKPOINT_INVALID", None
         if checkpoint is None:
             return "APPROVAL_CHECKPOINT_MISSING", None
-        pending = []
-        for write in getattr(checkpoint, "pending_writes", None) or ():
-            try:
-                channel, value = write[1], write[2]
-            except (IndexError, TypeError):
-                continue
-            if channel == "__interrupt__":
-                pending.extend(value if isinstance(value, (list, tuple)) else (value,))
+        pending = self._pending_approval_interrupts(checkpoint)
         if not pending:
             return "APPROVAL_CHECKPOINT_INVALID", None
         try:
@@ -962,6 +1051,19 @@ class AgentRunService:
                 return access.model_copy(update={"research_profile": profile})
             return access
 
+    def _observe_terminal(self, context: WorkspaceExecutionContext, run: AgentRun) -> None:
+        observe = getattr(self, "terminal_observer", None)
+        if (
+            observe is not None
+            and run.thread_id is not None
+            and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}
+            and getattr(context, "execution_origin", "API") != "EVALUATION"
+        ):
+            try:
+                observe(run.workspace_id, run.id)
+            except Exception:
+                logger.warning("online_evaluation_enqueue_failed")
+
     async def cancel(self, context: WorkspaceExecutionContext, *, run_id: UUID) -> AgentRunResult:
         self._require_permission(context, "agent_run")
         async with self.session_factory() as session:
@@ -1013,6 +1115,10 @@ class AgentRunService:
             await session.commit()
             if terminal_event is not None:
                 await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
+            elif previous_status != run.status and run.status == "CANCEL_REQUESTED":
+                await self._notify_event_wakeup(run.id)
+            if previous_status != run.status and run.status == "CANCELLED":
+                self._observe_terminal(context, run)
             result = _run_result(run)
         return result
 
@@ -1060,6 +1166,8 @@ class AgentRunService:
             await session.commit()
             if terminal_event is not None:
                 await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
+            if run.status == "CANCELLED":
+                self._observe_terminal(context, run)
             return _run_result(run)
 
     async def _waiting_result(
@@ -2388,6 +2496,7 @@ class AgentRunService:
                     effective_output = None
                     effective_failure = None
             run.status = effective_status
+            run.subtask_checkpoints = None
             if effective_status == "CANCELLED":
                 await cancel_pending_in_session(session, context, run.id)
             run.event_log_complete = False
@@ -2532,6 +2641,7 @@ class AgentRunService:
                 await _queue_event(event_queue, event)
             await session.refresh(run)
             if await session.get(SupportPilotBudget, run.workspace_id) is None:
+                self._observe_terminal(context, run)
                 await self._enqueue_memory_extraction(context, run)
             return AgentRunResult(
                 run_id=run.id,

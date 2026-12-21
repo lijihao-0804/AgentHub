@@ -12,7 +12,9 @@ from typing import Any
 from uuid import UUID
 
 from packages.agent_runtime.context_budget import ContextBudgetConfig
+from packages.agent_runtime.deferred_tools import is_tool_search, search_catalog
 from packages.agent_runtime.events import AgentEventType
+from packages.agent_runtime.mcp_hooks import mcp_call_scope
 from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
 from packages.agent_runtime.research_subagents import DELEGATE_RESEARCH_SUBTASKS
 from packages.agent_runtime.runtime_domains import domain_policies
@@ -20,9 +22,11 @@ from packages.agent_runtime.runtime_projection import AgentRunState, _bounded_to
 from packages.agent_runtime.tool_artifacts import READERS, RunToolArtifacts
 from packages.agent_runtime.tool_offload import read_tool_artifact_definition
 from packages.agent_runtime.work_layer import RecordedToolCall
+from packages.agent_runtime.working_state import is_planner, propose
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
+from packages.knowledge.contracts import PRODUCT_MODEL_SELECTORS
 from packages.model_gateway.gateway import SessionScopedModelGenerator
 from packages.tools.contracts import ToolDefinition, ToolResult, ToolResultStatus, ToolSourceKind
 
@@ -36,7 +40,7 @@ class _RuntimeGraphReadsMixin:
         if (
             call["name"] == "search_knowledge"
             and definition is not None
-            and definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
+            and definition.retrieval_config.get("evidence_set_selector") in PRODUCT_MODEL_SELECTORS
             and definition.source_kind is ToolSourceKind.BUILTIN
         ):
             selection["selector_binding"] = (
@@ -102,6 +106,12 @@ class _RuntimeGraphReadsMixin:
         config = state.get("runtime", {}).get("tool_output_offload")
         if not isinstance(config, Mapping) or config.get("enabled") is not True:
             return None
+        if (
+            name == DELEGATE_RESEARCH_SUBTASKS
+            and isinstance(result.data, Mapping)
+            and "research_evidence" in result.data
+        ):
+            return None
         budget = ContextBudgetConfig(**state["runtime"]["context_budget"])
         try:
             return await self._tool_artifacts().stage(
@@ -143,6 +153,11 @@ class _RuntimeGraphReadsMixin:
             return stopped
         calls = state.get("pending_tool_calls", [])
         semaphore = asyncio.Semaphore(state["runtime"]["max_parallel_reads"])
+        planning_calls = [c for c in calls if is_planner(state, c["name"])]
+        searches = [c for c in calls if is_tool_search(state, c["name"])]
+        delegations = [c for c in calls if c["name"] == DELEGATE_RESEARCH_SUBTASKS]
+        notes_update = {}
+        mcp_manifests = {}
 
         async def execute_one(call: dict[str, Any]) -> tuple[str, ToolResult]:
             async with semaphore:
@@ -163,10 +178,28 @@ class _RuntimeGraphReadsMixin:
                         result = await self._search_thread_history(
                             call["arguments"],
                             workspace_id=UUID(self.context.workspace_id),
+                            state=state,
                         )
+                    elif is_tool_search(state, call["name"]):
+                        if len(searches) != 1:
+                            result = ToolResult.failure(
+                                "TOOL_ARGUMENT_INVALID", "Search once per round."
+                            )
+                        else:
+                            result, update = search_catalog(state, call["arguments"])
+                            notes_update.update(update)
+                    elif is_planner(state, call["name"]):
+                        if len(planning_calls) != 1:
+                            result = ToolResult.failure(
+                                "PLAN_REVISION_CONFLICT", "Submit a single plan per round."
+                            )
+                        else:
+                            result, candidate = propose(state["working_state"], call["arguments"])
+                            if candidate:
+                                notes_update["working_state"] = candidate
                     elif self._is_artifact_reader(state, call["name"]):
-                        slice_data = await self._tool_artifacts().read(
-                            state.get("offloaded_tool_outputs", {}),
+                        slice_data = await self._read_scoped_artifact(
+                            state,
                             call["arguments"],
                             budget=ContextBudgetConfig(
                                 **state["runtime"]["context_budget"]
@@ -180,9 +213,19 @@ class _RuntimeGraphReadsMixin:
                         else:
                             result = ToolResult.success(slice_data)
                     elif call["name"] == DELEGATE_RESEARCH_SUBTASKS:
-                        result = await self._execute_research_subagents(state, call["arguments"])
+                        if len(delegations) != 1:
+                            result = ToolResult.failure(
+                                "INVALID_SUBTASKS", "Combine parallel workers into one delegation."
+                            )
+                        else:
+                            result = await self._execute_research_subagents(
+                                state, call["arguments"]
+                            )
                     else:
-                        result = await self._execute_published_read(state, call)
+                        with mcp_call_scope(self, state, call) as attachments:
+                            result = await self._execute_published_read(state, call)
+                        if result.status is ToolResultStatus.SUCCESS:
+                            mcp_manifests.update(attachments)
                 except AgentHubError as error:
                     result = ToolResult.failure(error.code, error.message)
                 except Exception:
@@ -235,7 +278,8 @@ class _RuntimeGraphReadsMixin:
             if (
                 call["name"] == "search_knowledge"
                 and definition is not None
-                and definition.retrieval_config.get("evidence_set_selector") == "complementary_v1"
+                and definition.retrieval_config.get("evidence_set_selector")
+                in PRODUCT_MODEL_SELECTORS
                 and definition.source_kind.value == "BUILTIN"
                 and isinstance(result.data, Mapping)
             ):
@@ -253,6 +297,9 @@ class _RuntimeGraphReadsMixin:
                                 "candidate_count",
                                 "selected_count",
                                 "admitted_count",
+                                "tier",
+                                "arm",
+                                "route_defaulted",
                             )
                             if key in receipt
                         },
@@ -283,6 +330,14 @@ class _RuntimeGraphReadsMixin:
             },
         )
         observations = dict(pairs)
+        if mcp_manifests:
+            state = {
+                **state,
+                "offloaded_tool_outputs": {
+                    **state.get("offloaded_tool_outputs", {}),
+                    **mcp_manifests,
+                },
+            }
         await self._record_artifacts(
             calls, observations, model_round=state.get("model_round_count", 0)
         )
@@ -294,6 +349,17 @@ class _RuntimeGraphReadsMixin:
         )
         return {
             **staged,
+            **notes_update,
+            **{
+                key: state[key]
+                for key in (
+                    "rag_evidence_registry",
+                    "rag_evidence_sequence",
+                    "research_sessions",
+                    "offloaded_tool_outputs",
+                )
+                if key in state and key not in staged
+            },
             "executed_observations": {**state.get("executed_observations", {}), **observations},
             "usage_records": self.usage_records,
         }
@@ -336,7 +402,11 @@ class _RuntimeGraphReadsMixin:
         for ordinal, call in enumerate(calls):
             # Looking something up in the thread produced nothing new; the turn
             # it found is already in the thread.
-            if call["name"] == THREAD_HISTORY_SEARCH or call["name"] in READERS:
+            if (
+                call["name"] == THREAD_HISTORY_SEARCH
+                or call["name"] in READERS
+                or call["name"] == "plan_task"
+            ):
                 continue
             result = observations.get(call["tool_call_id"])
             if result is None or result.status is not ToolResultStatus.SUCCESS:

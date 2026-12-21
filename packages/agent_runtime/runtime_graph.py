@@ -19,10 +19,10 @@ from packages.agent_runtime.events import AgentEvent, AgentEventEmitter, AgentEv
 from packages.agent_runtime.evidence_registry import (
     RAG_EVIDENCE_TOOL_IDENTITIES,
 )
+from packages.agent_runtime.mcp_hooks import MANIFEST_KEY, mcp_call_scope, restore_mcp_result
 from packages.agent_runtime.models import AgentRun, RunStep
-from packages.agent_runtime.research_subagents import (
-    ResearchSubagentOrchestrator,
-)
+from packages.agent_runtime.research_runtime import execute_research_subagents
+from packages.agent_runtime.run_limits import repeating_rounds, wall_budget
 from packages.agent_runtime.runtime_domains import domain_policies
 from packages.agent_runtime.runtime_graph_history import _RuntimeGraphHistoryMixin
 from packages.agent_runtime.runtime_graph_inference import (
@@ -75,10 +75,12 @@ from packages.agent_runtime.runtime_projection import (
     _safe_start_span,
     _safe_step_metadata,
 )
-from packages.agent_runtime.work_layer import (
-    RecordedToolCall,
+from packages.approvals import (
+    ApprovalDecisionStatus,
+    ApprovalExecutionStatus,
+    canonicalize_arguments,
+    compute_logical_action_id,
 )
-from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -88,9 +90,7 @@ from packages.model_gateway.contracts import (
     ModelStreamEvent,
     ModelToolCall,
 )
-from packages.model_gateway.gateway import (
-    SessionScopedModelGenerator,
-)
+from packages.observability.instrumentation import langgraph_span
 from packages.observability.timing import mark_visible_text
 from packages.tools.actions import ActionExecutionResult, ActionExecutionStatus
 from packages.tools.contracts import (
@@ -106,6 +106,8 @@ if TYPE_CHECKING:
     from packages.agent_runtime.runtime_service import AgentRunService
 
 logger = logging.getLogger(__name__)
+
+_Proposal = tuple[dict[str, Any], ToolDefinition, Approval]
 
 
 class _AgentRunGraph(
@@ -144,6 +146,7 @@ class _AgentRunGraph(
         self.usage_records: list[dict[str, Any]] = []
         self.pending_finish: dict[str, Any] | None = None
         self._model_visible_text_emitted = False
+        self._active_approval_id: UUID | None = None
 
     async def invoke(
         self,
@@ -163,6 +166,50 @@ class _AgentRunGraph(
                 .limit(1)
             )
             self.sequence = int(latest_sequence or 0)
+            remaining = await wall_budget(session, self.run)
+        return await self._invoke_with_limit(initial, checkpointer, config, remaining)
+
+    async def _invoke_with_limit(self, initial, checkpointer, config, remaining) -> AgentRunState:
+        if remaining == 0:
+            return await self._wall_limit_exceeded()
+        deadline = asyncio.timeout(remaining)
+        try:
+            async with deadline:
+                result = await self._invoke_nodes(initial, checkpointer, config)
+                if not deadline.expired():
+                    return result
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+        return await self._wall_limit_exceeded()
+
+    async def _wall_limit_exceeded(self) -> AgentRunState:
+        await self.close_active_model_stream()
+        unknown = self._active_approval_id is not None
+        if unknown:
+            try:
+                await self.service.approval_service.complete_execution(
+                    self.context,
+                    self._active_approval_id,
+                    status=ApprovalExecutionStatus.UNKNOWN_OUTCOME,
+                    failure_code="ACTION_OUTCOME_UNKNOWN",
+                    safe_failure_message="Execution exceeded the Run deadline.",
+                )
+            except Exception:
+                # CLAIMED remains fenced for the reconciliation task.
+                logger.warning("deadline_approval_reconciliation_required")
+        result: AgentRunState = {
+            "run_status": "NEEDS_ATTENTION" if unknown else "FAILED",
+            "failure_code": "ACTION_RECONCILIATION_REQUIRED" if unknown else "AGENT_WALL_TIMEOUT",
+            "tool_call_count": max(self.tool_call_count, self.run.tool_call_count or 0),
+            "model_round_count": max(self.model_round_count, self.run.model_step_count or 0),
+            "usage_records": self.usage_records,
+        }
+        await self.finish(result)
+        return result
+
+    async def _invoke_nodes(self, initial, checkpointer, config) -> AgentRunState:
+        self._checkpoint_active = checkpointer is not None
         graph = compile_agent_graph(
             AgentRunState,
             nodes={
@@ -194,9 +241,10 @@ class _AgentRunGraph(
         )
         # Summary admission reads the exact preceding checkpoint through a
         # separate connection. Commit each boundary before its next node runs.
-        result = await graph.ainvoke(
-            initial, config=config, durability="sync" if checkpointer is not None else None
-        )
+        with langgraph_span():
+            result = await graph.ainvoke(
+                initial, config=config, durability="sync" if checkpointer is not None else None
+            )
         # A new graph instance resumes durable state. Its local counters must
         # also reflect earlier rounds, including paths that finish without
         # another model call.
@@ -303,6 +351,27 @@ class _AgentRunGraph(
                         "failure_code": "AGENT_IDENTICAL_TOOL_CALL_LIMIT",
                         "tool_call_count": total_calls + len(response.tool_calls),
                     }
+        recent = list(state.get("recent_tool_rounds", []))
+        if (repetitions := runtime.get("tool_loop_repetitions")) and calls:
+            recent.append(
+                canonical_json_hash(
+                    [
+                        {
+                            "tool": item["name"],
+                            "arguments": item["arguments"],
+                            "error": item["invalid_code"],
+                        }
+                        for item in calls
+                    ]
+                )
+            )
+            recent = recent[-4 * repetitions :]
+            if repeating_rounds(recent, repetitions):
+                await self.step("GUARD", "FAILED", {"error_code": "AGENT_TOOL_LOOP_DETECTED"})
+                return {
+                    "failure_code": "AGENT_TOOL_LOOP_DETECTED",
+                    "tool_call_count": total_calls + len(calls),
+                }
         if total_calls + len(calls) > runtime["max_tool_calls"]:
             await self.step("GUARD", "FAILED", {"error_code": "AGENT_MAX_TOOL_CALLS_EXCEEDED"})
             return {
@@ -326,9 +395,14 @@ class _AgentRunGraph(
             },
         )
         return {
+            # Evaluation drivers bind a single expected decision per interrupt.
+            "approval_batch_version": (
+                0 if getattr(self.context, "execution_origin", "API") == "EVALUATION" else 1
+            ),
             "proposed_tool_calls": calls,
             "pending_tool_calls": calls,
             "identical_call_counts": counts,
+            "recent_tool_rounds": recent,
             "tool_call_count": total_calls + len(calls),
         }
 
@@ -339,6 +413,20 @@ class _AgentRunGraph(
         definitions = state["tool_definitions"]
         allowed: list[dict[str, Any]] = []
         action_calls: list[dict[str, Any]] = []
+        batch = state.get("approval_batch_version") == 1
+        human: list[_Proposal] = []
+        if batch and len(state.get("pending_tool_calls", [])) > 1:
+            # Reject a malformed later proposal before committing earlier requests.
+            for call in state["pending_tool_calls"]:
+                definition = definitions.get(call["name"])
+                if call["invalid_code"] or definition is None:
+                    continue
+                if ToolPolicy.decide(definition) == ToolPolicyDecision.REQUIRE_APPROVAL:
+                    try:
+                        canonicalize_arguments(call["arguments"], definition.input_schema)
+                    except ValueError:
+                        await self.step("POLICY", "FAILED", {"error_code": "TOOL_ARGUMENT_INVALID"})
+                        return {"failure_code": "TOOL_ARGUMENT_INVALID"}
         pre_observations: dict[str, ToolResult] = {}
         for index, call in enumerate(state.get("pending_tool_calls", [])):
             call_id = call["tool_call_id"]
@@ -411,128 +499,26 @@ class _AgentRunGraph(
                             "APPROVAL_DECISION_INVALID", "The delegated decision is invalid.", 409
                         )
                     continue
-                await self.step(
-                    "APPROVAL_WAIT",
-                    "WAITING",
-                    {
-                        "approval_id": str(approval.id),
-                        "tool_count": 1,
-                        "tool_identities": [definition.identity],
-                        "policy_decision": decision.value,
-                    },
-                )
-                approval_wait_started = time.perf_counter()
-                approval_wait_span = await _safe_start_span(
-                    self.service.trace_sink,
-                    "approval.wait",
-                    {
-                        "workspace_id": self.context.workspace_id,
-                        "run_id": str(self.run.id),
-                        "approval_id": str(approval.id),
-                        "logical_action_id": approval.logical_action_id,
-                        "tool_identity": approval.tool_identity,
-                        "decision_status": str(approval.decision_status),
-                        "execution_status": str(approval.execution_status),
-                    },
-                )
-                await _safe_end_span(
-                    approval_wait_span,
-                    {
-                        "workspace_id": self.context.workspace_id,
-                        "run_id": str(self.run.id),
-                        "approval_id": str(approval.id),
-                        "logical_action_id": approval.logical_action_id,
-                        "tool_identity": approval.tool_identity,
-                        "decision_status": str(approval.decision_status),
-                        "execution_status": str(approval.execution_status),
-                        "latency_ms": round(
-                            (time.perf_counter() - approval_wait_started) * 1000, 3
-                        ),
-                    },
-                    status="ok",
-                    failure_code=None,
-                )
-                resume = approval_interrupt(
-                    {
-                        "approval_id": str(approval.id),
-                        "logical_action_id": approval.logical_action_id,
-                        "tool_identity": approval.tool_identity,
-                        "risk_level": definition.risk_level.value,
-                        "decision_status": approval.decision_status,
-                        "execution_status": approval.execution_status,
-                    }
-                )
-                if not isinstance(resume, Mapping):
-                    return {
-                        "approval_required": {
-                            "approval_id": str(approval.id),
-                            "logical_action_id": approval.logical_action_id,
-                        }
-                    }
-                try:
-                    approval_id = UUID(str(resume.get("approval_id")))
-                except (TypeError, ValueError) as exc:
-                    raise AgentHubError(
-                        "APPROVAL_RESUME_MISMATCH",
-                        "The approval resume identity is invalid.",
-                        409,
-                    ) from exc
-                if approval_id != approval.id:
-                    raise AgentHubError(
-                        "APPROVAL_RESUME_MISMATCH",
-                        "The approval resume identity does not match the durable interrupt.",
-                        409,
+                human.append((call, definition, approval))
+                if not batch:
+                    # Old pending writes consume exactly one resume per human proposal.
+                    waiting = await self._await_approvals(
+                        human, action_calls, pre_observations, batched=False
                     )
-                if resume.get("logical_action_id") not in {
-                    None,
-                    approval.logical_action_id,
-                }:
-                    raise AgentHubError(
-                        "APPROVAL_RESUME_MISMATCH",
-                        "The approval logical action does not match the durable interrupt.",
-                        409,
-                    )
-                current = await self.service._load_resume_approval(
-                    self.context, self.run, approval_id
-                )
-                if (
-                    current.run_id != self.run.id
-                    or current.agent_version_id != self.run.agent_version_id
-                    or current.tool_identity != definition.identity
-                    or current.tool_revision_id != definition.revision_id
-                ):
-                    raise AgentHubError(
-                        "APPROVAL_RESUME_MISMATCH",
-                        "The approval binding does not match the durable tool request.",
-                        409,
-                    )
-                await self._emit(
-                    AgentEventType.APPROVAL_RESOLVED,
-                    {
-                        "approval_id": str(current.id),
-                        "decision_status": current.decision_status,
-                        "execution_status": current.execution_status,
-                        "failure_code": current.failure_code,
-                    },
-                )
-                if current.decision_status == ApprovalDecisionStatus.PENDING:
-                    return {
-                        "approval_required": {
-                            "approval_id": str(current.id),
-                            "logical_action_id": current.logical_action_id,
-                        }
-                    }
-                if current.decision_status != ApprovalDecisionStatus.APPROVED:
-                    approval_facts = _approval_state_facts(current)
-                    pre_observations[call_id] = ToolResult.failure(
-                        "TOOL_APPROVAL_DENIED",
-                        "The action was not approved.",
-                        **approval_facts,
-                    )
-                    continue
-                action_calls.append({"call": call, "approval_id": str(current.id)})
+                    if waiting is not None:
+                        return waiting
+                    human.clear()
                 continue
             allowed.append(call)
+        if human:
+            waiting = await self._await_approvals(
+                human, action_calls, pre_observations, batched=True
+            )
+            if waiting is not None:
+                return waiting
+            # Delegated and human calls share the original proposal ordering.
+            order = {call["tool_call_id"]: i for i, call in enumerate(state["pending_tool_calls"])}
+            action_calls.sort(key=lambda item: order[item["call"]["tool_call_id"]])
         await self.step(
             "POLICY",
             "SUCCEEDED",
@@ -548,6 +534,165 @@ class _AgentRunGraph(
             "action_calls": action_calls,
         }
 
+    async def _await_approvals(
+        self,
+        proposals: list[_Proposal],
+        action_calls: list[dict[str, Any]],
+        pre_observations: dict[str, ToolResult],
+        *,
+        batched: bool,
+    ) -> dict[str, Any] | None:
+        # LangGraph replays interrupts positionally. Advance only by the decision
+        # snapshot carried in each recorded resume, never by today's database state.
+        remaining = proposals
+        while remaining:
+            _, definition, approval = remaining[0]
+            bindings = [
+                {"approval_id": str(row.id), "logical_action_id": row.logical_action_id}
+                for _, _, row in remaining
+            ]
+            if approval.decision_status == ApprovalDecisionStatus.PENDING:
+                await self.step(
+                    "APPROVAL_WAIT",
+                    "WAITING",
+                    {
+                        "approval_id": str(approval.id),
+                        "tool_count": len(remaining),
+                        "tool_identities": [item[1].identity for item in remaining],
+                        "policy_decision": ToolPolicyDecision.REQUIRE_APPROVAL.value,
+                    },
+                )
+            approval_wait_started = time.perf_counter()
+            approval_wait_span = await _safe_start_span(
+                self.service.trace_sink,
+                "approval.wait",
+                {
+                    "workspace_id": self.context.workspace_id,
+                    "run_id": str(self.run.id),
+                    "approval_id": str(approval.id),
+                    "logical_action_id": approval.logical_action_id,
+                    "tool_identity": approval.tool_identity,
+                    "decision_status": str(approval.decision_status),
+                    "execution_status": str(approval.execution_status),
+                },
+            )
+            await _safe_end_span(
+                approval_wait_span,
+                {
+                    "workspace_id": self.context.workspace_id,
+                    "run_id": str(self.run.id),
+                    "approval_id": str(approval.id),
+                    "logical_action_id": approval.logical_action_id,
+                    "tool_identity": approval.tool_identity,
+                    "decision_status": str(approval.decision_status),
+                    "execution_status": str(approval.execution_status),
+                    "latency_ms": round((time.perf_counter() - approval_wait_started) * 1000, 3),
+                },
+                status="ok",
+                failure_code=None,
+            )
+            resume = approval_interrupt(
+                {
+                    "approval_id": str(approval.id),
+                    "logical_action_id": approval.logical_action_id,
+                    "tool_identity": approval.tool_identity,
+                    "risk_level": definition.risk_level.value,
+                    **({"approval_batch": bindings} if batched else {}),
+                    "decision_status": approval.decision_status,
+                    "execution_status": approval.execution_status,
+                }
+            )
+            if not isinstance(resume, Mapping):
+                return {
+                    "approval_required": {
+                        "approval_id": str(approval.id),
+                        "logical_action_id": approval.logical_action_id,
+                    }
+                }
+            try:
+                approval_id = UUID(str(resume.get("approval_id")))
+            except (TypeError, ValueError) as exc:
+                raise AgentHubError(
+                    "APPROVAL_RESUME_MISMATCH",
+                    "The approval resume identity is invalid.",
+                    409,
+                ) from exc
+            if approval_id != approval.id:
+                raise AgentHubError(
+                    "APPROVAL_RESUME_MISMATCH",
+                    "The approval resume identity does not match the durable interrupt.",
+                    409,
+                )
+            if resume.get("logical_action_id") not in {
+                None,
+                approval.logical_action_id,
+            }:
+                raise AgentHubError(
+                    "APPROVAL_RESUME_MISMATCH",
+                    "The approval logical action does not match the durable interrupt.",
+                    409,
+                )
+            if not batched:
+                break
+            decided = resume.get("decided_approval_ids")
+            if (
+                resume.get("approval_batch") != bindings
+                or not isinstance(decided, list)
+                or not all(isinstance(key, str) for key in decided)
+                or str(approval.id) not in decided
+                or not set(decided).issubset(item["approval_id"] for item in bindings)
+            ):
+                raise AgentHubError(
+                    "APPROVAL_RESUME_MISMATCH", "The approval round does not match.", 409
+                )
+            remaining = [item for item in remaining if str(item[2].id) not in decided]
+
+        # The resume controls interrupt order only. Authorize each action anew
+        # against its durable decision, version, tool and canonical arguments.
+        for call, definition, approval in proposals:
+            call_id = call["tool_call_id"]
+            current = await self.service._load_resume_approval(self.context, self.run, approval.id)
+            if (
+                current.run_id != self.run.id
+                or current.logical_action_id != approval.logical_action_id
+                or (batched and current.id != approval.id)
+                or (
+                    batched
+                    and current.canonical_args_hash != canonical_json_hash(call["arguments"])
+                )
+                or current.agent_version_id != self.run.agent_version_id
+                or current.tool_identity != definition.identity
+                or current.tool_revision_id != definition.revision_id
+            ):
+                raise AgentHubError(
+                    "APPROVAL_RESUME_MISMATCH",
+                    "The approval binding does not match the durable tool request.",
+                    409,
+                )
+            if current.decision_status == ApprovalDecisionStatus.PENDING:
+                raise AgentHubError(
+                    "APPROVAL_RESUME_MISMATCH", "The approval is still pending.", 409
+                )
+            await self._emit(
+                AgentEventType.APPROVAL_RESOLVED,
+                {
+                    "approval_id": str(current.id),
+                    "decision_status": current.decision_status,
+                    "execution_status": current.execution_status,
+                    "failure_code": current.failure_code,
+                },
+            )
+            if current.decision_status != ApprovalDecisionStatus.APPROVED:
+                approval_facts = _approval_state_facts(current)
+                pre_observations[call_id] = ToolResult.failure(
+                    "TOOL_APPROVAL_DENIED",
+                    "The action was not approved.",
+                    **approval_facts,
+                )
+                continue
+            action_calls.append({"call": call, "approval_id": str(current.id)})
+        return None
+
     async def action_execute(self, state: AgentRunState) -> dict[str, Any]:
         # Governed reads may use the same billed selector as ordinary reads.
         # Preserve its usage even if another action in this batch stops the run.
@@ -555,7 +700,15 @@ class _AgentRunGraph(
             allow_unpriced=state.get("runtime", {}).get("max_cost_micro_usd") is None
         ) as auxiliary:
             try:
-                update = await self._execute_claimed_tools(state)
+                action_state = {
+                    **state,
+                    "offloaded_tool_outputs": dict(state.get("offloaded_tool_outputs", {})),
+                }
+                update = await self._execute_claimed_tools(action_state)
+                if action_state["offloaded_tool_outputs"]:
+                    update.setdefault(
+                        "offloaded_tool_outputs", action_state["offloaded_tool_outputs"]
+                    )
             finally:
                 self.usage_records = [*state.get("usage_records", []), *auxiliary.records]
         await self._record_auxiliary_attempts(auxiliary.records)
@@ -578,6 +731,27 @@ class _AgentRunGraph(
             call = item["call"]
             approval_id = UUID(item["approval_id"])
             approval = await self.service._load_resume_approval(self.context, self.run, approval_id)
+            if state.get("approval_batch_version") == 1:
+                definition = state["tool_definitions"][call["name"]]
+                args_hash = canonical_json_hash(call["arguments"])
+                expected = compute_logical_action_id(
+                    workspace_id=self.run.workspace_id,
+                    run_id=self.run.id,
+                    tool_revision_id=definition.revision_id,
+                    canonical_args_hash=args_hash,
+                    proposal_ordinal=state["model_round_count"] * 1000 + call["proposal_ordinal"],
+                )
+                if (
+                    approval.decision_status != ApprovalDecisionStatus.APPROVED
+                    or approval.logical_action_id != expected
+                    or approval.tool_identity != definition.identity
+                    or approval.tool_revision_id != definition.revision_id
+                    or approval.canonical_args_hash != args_hash
+                    or canonical_json_hash(approval.canonical_arguments) != args_hash
+                ):
+                    raise AgentHubError(
+                        "APPROVAL_RESUME_MISMATCH", "The approved action has changed.", 409
+                    )
             logical_action_ids.append(approval.logical_action_id)
             execution_span_started = time.perf_counter()
             execution_span = await _safe_start_span(
@@ -603,7 +777,7 @@ class _AgentRunGraph(
                     ApprovalExecutionStatus.UNKNOWN_OUTCOME,
                 }:
                     self._reconcile_support_state_success(approval)
-                    result = _approval_tool_result(approval)
+                    result = restore_mcp_result(state, call, _approval_tool_result(approval))
                     executed[call["tool_call_id"]] = result
                     span_execution_status = str(approval.execution_status)
                     action_results.append(
@@ -680,7 +854,17 @@ class _AgentRunGraph(
                         ApprovalExecutionStatus.UNKNOWN_OUTCOME,
                     }:
                         self._reconcile_support_state_success(current)
-                        executed[call["tool_call_id"]] = _approval_tool_result(current)
+                        executed[call["tool_call_id"]] = restore_mcp_result(
+                            state, call, _approval_tool_result(current)
+                        )
+                        if current.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME:
+                            span_status = "error"
+                            span_failure_code = current.failure_code or "UNKNOWN_OUTCOME"
+                            return {
+                                "executed_observations": executed,
+                                "run_status": "NEEDS_ATTENTION",
+                                "failure_code": "ACTION_RECONCILIATION_REQUIRED",
+                            }
                         continue
                     span_status = "error"
                     span_failure_code = "ACTION_CLAIM_LOST"
@@ -728,7 +912,9 @@ class _AgentRunGraph(
                                 failure_code=decision.failure_code,
                                 safe_failure_message=decision.safe_message,
                             )
-                            executed[call["tool_call_id"]] = _approval_tool_result(completed)
+                            executed[call["tool_call_id"]] = restore_mcp_result(
+                                state, call, _approval_tool_result(completed)
+                            )
                             action_results.append(
                                 {
                                     "tool_call_id": call["tool_call_id"],
@@ -747,34 +933,36 @@ class _AgentRunGraph(
                             span_failure_code = decision.failure_code
                             span_execution_status = ApprovalExecutionStatus.FAILED.value
                             continue
-                if definition.effect is ToolEffect.READ:
-                    read = await self._execute_published_read(
-                        state,
-                        {**call, "arguments": claimed.canonical_arguments},
-                        approval_claim=(self.run.id, approval_id),
-                    )
-                    result = (
-                        ActionExecutionResult.succeeded(read.data)
-                        if read.status is ToolResultStatus.SUCCESS
-                        else ActionExecutionResult.failed(
-                            read.error_code or "TOOL_EXECUTION_FAILED",
-                            read.safe_message or "The read failed.",
+                self._active_approval_id = approval_id
+                with mcp_call_scope(self, state, call) as attachments:
+                    if definition.effect is ToolEffect.READ:
+                        read = await self._execute_published_read(
+                            state,
+                            {**call, "arguments": claimed.canonical_arguments},
+                            approval_claim=(self.run.id, approval_id),
                         )
-                    )
-                else:
-                    # Writes: ActionRuntime enforces the evaluation PEP (single permit)
-                    # itself, so it is the sole dispatch gate for the action path.
-                    result = await self.service.action_runtime.execute(
-                        self.context,
-                        definition,
-                        dict(claimed.canonical_arguments),
-                        idempotency_key=claimed.idempotency_key,
-                        evaluation_agent_run_id=(
-                            self.run.id
-                            if getattr(self.context, "execution_origin", "API") == "EVALUATION"
-                            else None
-                        ),
-                    )
+                        result = (
+                            ActionExecutionResult.succeeded(read.data)
+                            if read.status is ToolResultStatus.SUCCESS
+                            else ActionExecutionResult.failed(
+                                read.error_code or "TOOL_EXECUTION_FAILED",
+                                read.safe_message or "The read failed.",
+                            )
+                        )
+                    else:
+                        # Writes: ActionRuntime enforces the evaluation PEP (single permit)
+                        # itself, so it is the sole dispatch gate for the action path.
+                        result = await self.service.action_runtime.execute(
+                            self.context,
+                            definition,
+                            dict(claimed.canonical_arguments),
+                            idempotency_key=claimed.idempotency_key,
+                            evaluation_agent_run_id=(
+                                self.run.id
+                                if getattr(self.context, "execution_origin", "API") == "EVALUATION"
+                                else None
+                            ),
+                        )
                 if result.status is ActionExecutionStatus.UNKNOWN_OUTCOME:
                     completed = await self.service.approval_service.complete_execution(
                         self.context,
@@ -783,7 +971,9 @@ class _AgentRunGraph(
                         failure_code=result.failure_code,
                         safe_failure_message=result.safe_message,
                     )
-                    executed[call["tool_call_id"]] = _approval_tool_result(completed)
+                    executed[call["tool_call_id"]] = restore_mcp_result(
+                        state, call, _approval_tool_result(completed)
+                    )
                     span_execution_status = ApprovalExecutionStatus.UNKNOWN_OUTCOME.value
                     span_status = "error"
                     span_failure_code = result.failure_code or "UNKNOWN_OUTCOME"
@@ -810,10 +1000,15 @@ class _AgentRunGraph(
                     self.context,
                     approval_id,
                     status=execution_status,
-                    safe_result=result.data,
+                    safe_result=(
+                        {**result.data, MANIFEST_KEY: attachments}
+                        if attachments and result.status is ActionExecutionStatus.SUCCEEDED
+                        else result.data
+                    ),
                     failure_code=result.failure_code,
                     safe_failure_message=result.safe_message,
                 )
+                self._active_approval_id = None
                 self._reconcile_support_state_success(completed)
                 span_execution_status = execution_status.value
                 action_results.append(
@@ -828,7 +1023,9 @@ class _AgentRunGraph(
                 if result.status is ActionExecutionStatus.FAILED:
                     span_status = "error"
                     span_failure_code = result.failure_code or "ACTION_FAILED"
-                executed[call["tool_call_id"]] = _approval_tool_result(completed)
+                executed[call["tool_call_id"]] = restore_mcp_result(
+                    state, call, _approval_tool_result(completed)
+                )
             finally:
                 await _safe_end_span(
                     execution_span,
@@ -879,82 +1076,7 @@ class _AgentRunGraph(
     async def _execute_research_subagents(
         self, state: AgentRunState, arguments: Mapping[str, Any]
     ) -> ToolResult:
-        """Run isolated read-only research workers under parent governance and budget."""
-        subagent_cfg = state["spec"].runtime.get("research_subagents") or {}
-        max_steps = int(subagent_cfg.get("max_steps_per_worker", 4) or 4)
-        budget = int(subagent_cfg.get("parent_budget_micro_usd", 2_000_000) or 2_000_000)
-        per_worker_timeout = float(subagent_cfg.get("per_worker_timeout_seconds", 45.0) or 45.0)
-        generator = SessionScopedModelGenerator(
-            self.service.session_factory, self.service.model_gateway_factory
-        )
-        model_plan = state["spec"].model_plan
-
-        async def _worker_model_call(req):
-            return await generator.generate(self.context, model_plan, req)
-
-        async def _worker_tool_exec(tool_name: str, tool_args: dict[str, Any], call_id: str):
-            return await self._execute_published_read(
-                state,
-                {"name": tool_name, "arguments": tool_args, "tool_call_id": call_id},
-            )
-
-        async def _record_worker_artifact(
-            tool_name: str, tool_args: dict[str, Any], call_id: str, result: ToolResult
-        ) -> None:
-            thread_id = getattr(self.run, "thread_id", None)
-            recorder = self.service.artifact_recorder
-            if thread_id is None or recorder is None or not isinstance(result.data, dict):
-                return
-            await recorder.record(
-                workspace_id=self.run.workspace_id,
-                thread_id=thread_id,
-                run_id=self.run.id,
-                created_by=self.run.created_by,
-                calls=(
-                    RecordedToolCall(
-                        tool_identity=tool_name,
-                        tool_call_id=call_id,
-                        step_sequence=self.sequence,
-                        arguments=dict(tool_args),
-                        data=result.data,
-                        logical_call_id=canonical_json_hash(
-                            {
-                                "schema": 1,
-                                "subagent_tool": True,
-                                "tool_identity": tool_name,
-                                "arguments": tool_args,
-                            }
-                        ),
-                    ),
-                ),
-            )
-
-        cancel_event = asyncio.Event()
-
-        async def _watch_parent_cancel() -> None:
-            while not cancel_event.is_set():
-                await asyncio.sleep(0.5)
-                if await self._stop_if_requested() is not None:
-                    cancel_event.set()
-                    return
-
-        watcher = asyncio.create_task(_watch_parent_cancel())
-        try:
-            orchestrator = ResearchSubagentOrchestrator(
-                parent_tools=state.get("tool_definitions", {}),
-                model_call=_worker_model_call,
-                tool_executor=_worker_tool_exec,
-                parent_budget_micro_usd=budget,
-                max_steps_per_worker=max_steps,
-                per_worker_timeout_seconds=per_worker_timeout,
-                cancel_event=cancel_event,
-                on_tool_result=_record_worker_artifact,
-            )
-            return await orchestrator.execute(arguments)
-        finally:
-            cancel_event.set()
-            if not watcher.done():
-                watcher.cancel()
+        return await execute_research_subagents(self, state, arguments)
 
     async def finish(self, state: AgentRunState) -> dict[str, Any]:
         failure_code = state.get("failure_code")
