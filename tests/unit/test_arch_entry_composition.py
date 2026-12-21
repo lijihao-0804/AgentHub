@@ -133,7 +133,9 @@ async def test_thread_api_uses_runtime_factory_and_dispatches_once(monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_scenario_driver_uses_pinned_runtime_for_first_turn_and_resume(monkeypatch):
-    context = SimpleNamespace(workspace_id=str(uuid4()), execution_origin="EVALUATION")
+    context = SimpleNamespace(
+        workspace_id=str(uuid4()), execution_origin="EVALUATION", permissions={"evaluation_run"}
+    )
     approver = SimpleNamespace(workspace_id=context.workspace_id)
     version = SimpleNamespace(id=uuid4(), agent_id=uuid4(), resolved_spec_hash="a" * 64)
     thread = SimpleNamespace(id=uuid4())

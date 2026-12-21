@@ -101,7 +101,11 @@ async def test_scenario_routes_fence_and_keeps_each_repetition_evidence(monkeypa
             answer_available=True,
         )
     }
-    context = SimpleNamespace(workspace_id=str(workspace), execution_origin="EVALUATION")
+    context = SimpleNamespace(
+        workspace_id=str(workspace),
+        execution_origin="EVALUATION",
+        permissions={"evaluation_run"},
+    )
     session = AsyncMock()
     session.scalar.return_value = SimpleNamespace(customer_ref="fixture")
     session.scalars.return_value = []

@@ -1141,6 +1141,11 @@ class _RuntimeGraphInferenceMixin:
         an ID left behind by legacy partial projection is not a delivered fact.
         """
 
+        # Approval recovery can use the ordinary API or worker's writable store.
+        if getattr(self.context, "execution_origin", "API") == "EVALUATION" or getattr(
+            getattr(self, "run", None), "is_evaluation", False
+        ):
+            return
         touch = getattr(self.service.memory_selector, "touch", None)
         if touch is None:
             return

@@ -67,7 +67,7 @@ from packages.evaluation.models import (
     EvaluationExperiment,
     EvaluationExperimentRun,
 )
-from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.evaluation.scenario_driver import ScriptedScenarioDriver, require_scenario_access
 from packages.evaluation.trajectory import build_trajectory_observation
 
 _TRAJECTORY_RUN_STEP_KINDS = frozenset(
@@ -265,8 +265,8 @@ class InteractiveScenarioDriver:
             raise AgentHubError(
                 "FORBIDDEN", "The interactive case belongs to another workspace.", 403
             )
-        if "evaluation_run" not in context.permissions:
-            raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
+        policy_id = getattr(run, "execution_policy_version_id", None)
+        require_scenario_access(context, policy_version_id=policy_id)
         if case_identity is None:
             raise RuntimeError("EVALUATION_CASE_IDENTITY_REQUIRED")
         if (
@@ -490,11 +490,9 @@ class InteractiveScenarioDriver:
                     allow_followup = False
                     blocked_approval_id: UUID | None = None
                     context = await self.context_factory(run)
-                    if (
-                        str(context.workspace_id) != str(case_identity.workspace_id)
-                        or "evaluation_run" not in context.permissions
-                    ):
+                    if str(context.workspace_id) != str(case_identity.workspace_id):
                         raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
+                    require_scenario_access(context, policy_version_id=policy_id)
                     await lifecycle.dispatch(case_identity, turn_index=turn_index, budget=budget)
                     await check_dispatch()
                     current_budget = turn_budget(turn_index)

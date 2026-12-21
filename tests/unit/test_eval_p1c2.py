@@ -339,7 +339,9 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
         scenarios,
         context_factory=AsyncMock(
             return_value=SimpleNamespace(
-                workspace_id=str(workspace), permissions={"evaluation_run"}
+                workspace_id=str(workspace),
+                permissions={"evaluation_run"},
+                execution_origin="EVALUATION",
             )
         ),
         environment_factory=lambda ctx, item: ENVIRONMENTS.create(

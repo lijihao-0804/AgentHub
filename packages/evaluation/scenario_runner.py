@@ -17,7 +17,7 @@ from packages.evaluation.models import (
     EvaluationExperimentRun,
     EvaluationExperimentVariant,
 )
-from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.evaluation.scenario_driver import ScriptedScenarioDriver, require_scenario_access
 from packages.tools.models import Customer, Ticket
 
 
@@ -55,11 +55,9 @@ class ScenarioEvaluationDriver:
         context = await self.context_factory(run)
         if str(context.workspace_id) != str(run.workspace_id):
             raise AgentHubError("FORBIDDEN", "The scenario belongs to another workspace.", 403)
-        if (
-            getattr(context, "execution_origin", "API") != "EVALUATION"
-            and "evaluation_run" not in context.permissions
-        ):
-            raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
+        require_scenario_access(
+            context, policy_version_id=getattr(run, "execution_policy_version_id", None)
+        )
         if item.category != "MULTI_STEP":
             raise ValueError("SCENARIO_CATEGORY_REQUIRED")
         script = ScenarioInput.model_validate(item.input.get("scenario"))

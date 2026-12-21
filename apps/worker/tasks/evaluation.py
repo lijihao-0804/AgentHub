@@ -50,7 +50,7 @@ from packages.evaluation.runner import (
     _parse_run_execution_policy,
     reconcile_experiment_runs,
 )
-from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.evaluation.scenario_driver import ScriptedScenarioDriver, require_scenario_access
 from packages.evaluation.scenario_runner import ScenarioEvaluationDriver
 from packages.evaluation.tool_adapter import ToolPolicy
 from packages.knowledge.composition import (
@@ -323,13 +323,19 @@ async def _build_driver(
         return ctx.model_copy(update={"execution_origin": "EVALUATION"})
 
     async def scenario_fixture_factory(context):
+        require_scenario_access(context)
         require_sandbox_workspace(
             workspace_id=context.workspace_id,
             sandbox_workspace_ids=settings.evaluation_sandbox_workspace_ids,
         )
         async with factory() as session:
+            workspace_id = UUID(context.workspace_id)
+            access = await TenantService().get_workspace_access(
+                session, principal=context.organization.principal, workspace_id=workspace_id
+            )
+            require_scenario_access(access.context)
             customer = Customer(
-                workspace_id=UUID(context.workspace_id),
+                workspace_id=workspace_id,
                 customer_ref=uuid4().hex,
                 name="fixture",
             )

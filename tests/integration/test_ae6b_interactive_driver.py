@@ -73,7 +73,10 @@ def _interactive_driver(
     setup: InteractiveExperimentSetup,
     runtime: AgentRunService,
 ) -> InteractiveScenarioDriver:
-    async def context_factory(_run) -> WorkspaceExecutionContext:
+    async def context_factory(run) -> WorkspaceExecutionContext:
+        # Match the Worker factory for a published execution policy.
+        if run.execution_policy_version_id is not None:
+            return setup.context.model_copy(update={"execution_origin": "EVALUATION"})
         return setup.context
 
     def environment_factory(context, _item) -> SupportFixtureEnvironment:

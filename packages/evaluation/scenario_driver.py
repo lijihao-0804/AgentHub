@@ -43,6 +43,16 @@ class PreparedScenario:
     lease_fence: int | None = None
 
 
+def require_scenario_access(
+    context: WorkspaceExecutionContext, *, policy_version_id: UUID | None = None
+) -> None:
+    if "evaluation_run" not in getattr(context, "permissions", ()):
+        raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
+    # Historical scripts without a frozen policy retain their API origin.
+    if policy_version_id is not None and context.execution_origin != "EVALUATION":
+        raise AgentHubError("FORBIDDEN", "Evaluation origin is required.", 403)
+
+
 class ScriptedScenarioDriver:
     """One invocation creates one isolated conversation, without resolving LATEST.
 
@@ -85,11 +95,7 @@ class ScriptedScenarioDriver:
         turn_token = f"{instance_id}:0"
         if len(turn_token) > 64 or thread_id is not None and not isinstance(thread_id, UUID):
             raise ValueError("SCENARIO_STABLE_IDENTITY_INVALID")
-        if (
-            getattr(context, "execution_origin", "API") != "EVALUATION"
-            and "evaluation_run" not in context.permissions
-        ):
-            raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
+        require_scenario_access(context, policy_version_id=policy_version_id)
         async with self.runtime.session_factory() as session:
             version = await session.scalar(
                 select(AgentVersion).where(
@@ -235,11 +241,7 @@ class ScriptedScenarioDriver:
         policy_version_id: UUID | None = None,
         experiment_run_id: UUID | None = None,
     ) -> dict:
-        if (
-            getattr(context, "execution_origin", "API") != "EVALUATION"
-            and "evaluation_run" not in context.permissions
-        ):
-            raise AgentHubError("FORBIDDEN", "Evaluation permission is required.", 403)
+        require_scenario_access(context, policy_version_id=policy_version_id)
         if (
             not case_id
             or not 1 <= len(user_turns) <= 10
