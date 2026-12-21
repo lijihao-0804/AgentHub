@@ -66,6 +66,8 @@ async def create_mcp_connection(
         name=payload.name,
         endpoint_url=payload.endpoint_url,
         auth_type=payload.auth_type,
+        auth_header=payload.auth_header,
+        context_policy=payload.context_policy,
         secret=payload.secret,
         enabled=payload.enabled,
         write_strategy=payload.write_strategy,

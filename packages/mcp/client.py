@@ -18,13 +18,14 @@ Three properties are enforced here rather than left to callers:
 from __future__ import annotations
 
 import hashlib
+import inspect
 import ipaddress
 import json
 import logging
 import re
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from time import perf_counter
 from typing import Any, Literal
@@ -41,8 +42,16 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import Implementation, Tool
 
 from packages.core.config.settings import Settings
+from packages.mcp.auth import ALLOWED_HEADERS, auth_header_name
+from packages.mcp.managed_stdio import managed_client
 from packages.mcp.models import McpAuthType
 from packages.mcp.pool import McpSessionPool, SessionKey
+from packages.mcp.responses import (
+    ArtifactSink,
+    ProgressCallback,
+    ProgressRelay,
+    decode_attachment,
+)
 from packages.mcp.security import (
     McpTargetError,
     Resolver,
@@ -126,6 +135,8 @@ class McpConnectionTarget:
     endpoint_url: str
     auth_type: McpAuthType
     workspace_id: UUID | None = None
+    auth_header: str | None = None
+    signed_context: Mapping[str, str] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -219,6 +230,7 @@ class _Observation:
     call_dispatched: bool = False
     context_headers: dict[str, str] = field(default_factory=dict, repr=False)
     authorization: str | None = field(default=None, repr=False)
+    credential_header: str = "Authorization"
     idempotency_key: str | None = field(default=None, repr=False)
     response_max_bytes: int | None = None
     call_response_max_bytes: int | None = None
@@ -335,14 +347,11 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
             raise McpRemoteError(MCP_CALL_ABANDONED)
         request.headers["Accept-Encoding"] = "identity"
         request.headers.pop("X-AgentHub-Idempotency-Key", None)
+        credential_header = self._observation.credential_header
         if self._observation.authorization:
-            request.headers["Authorization"] = self._observation.authorization
+            request.headers[credential_header] = self._observation.authorization
         for name, value in self._observation.context_headers.items():
-            if name.lower() in {
-                "x-agenthub-workspace-id",
-                "x-agenthub-context-signature",
-                "x-agenthub-research-profile",
-            }:
+            if name.lower() in ALLOWED_HEADERS:
                 request.headers[name] = value
         if is_call:
             if self._fixed_endpoint is not None and self._observation.call_dispatched:
@@ -363,6 +372,9 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
         finally:
             # An SSE response may retain its HTTP request across many leases.
             request.headers.pop("Authorization", None)
+            request.headers.pop(credential_header, None)
+            for name in ALLOWED_HEADERS:
+                request.headers.pop(name, None)
             request.headers.pop("X-AgentHub-Idempotency-Key", None)
         if request.method == "POST":
             self._observation.last_http_status = response.status_code
@@ -575,6 +587,7 @@ class _PinnedAsyncHTTPTransport(httpx2.AsyncBaseTransport):
         resolver: Resolver | None = None,
         network_backend: httpcore2.AsyncNetworkBackend | None = None,
     ) -> None:
+        self._credential_header = observation.credential_header.lower().encode("ascii")
         ssl_context = httpx2.create_ssl_context(verify=True, trust_env=False)
         self._network_backend = _PinnedNetworkBackend(
             endpoint,
@@ -624,6 +637,8 @@ class _PinnedAsyncHTTPTransport(httpx2.AsyncBaseTransport):
                 (name, value)
                 for name, value in core_request.headers
                 if name.lower() not in (b"authorization", b"x-agenthub-idempotency-key")
+                and name.lower() != self._credential_header
+                and not name.lower().startswith(b"x-agenthub-")
             ]
         # The parallel SSE connection may still be opening. Each successfully
         # connected stream has independently matched this session's single pin.
@@ -761,6 +776,8 @@ class McpClientAdapter:
         output_schema: Mapping[str, Any] | None = None,
         context_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
+        progress_callback: ProgressCallback | None = None,
+        artifact_sink: ArtifactSink | None = None,
     ) -> McpCallOutcome:
         """Dispatch one remote tool call once and normalize whatever comes back.
 
@@ -783,22 +800,47 @@ class McpClientAdapter:
             )
         observation = _Observation(
             idempotency_key=idempotency_key,
-            context_headers=dict(context_headers or {}),
+            context_headers=dict(
+                target.signed_context
+                if target.signed_context is not None
+                else context_headers or {}
+            ),
             response_max_bytes=self.settings.mcp_discovery_max_payload_bytes,
             call_response_max_bytes=max_result_bytes + _CALL_FRAMING_BYTES,
         )
         try:
             with anyio.fail_after(timeout_seconds):
                 async with self._call_session(target, secret, observation) as (client, observation):
+                    call_tool = client.call_tool
+                    args = dict(arguments)
+                    options: dict[str, Any] = {}
+                    relay = None
+                    if progress_callback is not None:
+                        # Probe only the signature. A TypeError from the call itself
+                        # may follow a committed write and must never trigger a retry.
+                        try:
+                            inspect.signature(call_tool).bind(
+                                tool_name, args, progress_callback=None
+                            )
+                        except (TypeError, ValueError):
+                            pass  # Legacy or opaque callable: omit optional progress.
+                        else:
+                            relay = ProgressRelay(progress_callback)
+                            options["progress_callback"] = relay
                     observation.in_call_phase = True
                     try:
                         with mcp_span():
-                            result = await client.call_tool(tool_name, dict(arguments))
+                            result = await call_tool(tool_name, args, **options)
                     finally:
+                        if relay is not None:
+                            relay.remaining = 0
                         observation.in_call_phase = False
                         observation.idempotency_key = None
-                    return self._decide(
-                        result, max_result_bytes=max_result_bytes, output_schema=output_schema
+                    return await self._decide(
+                        result,
+                        max_result_bytes=max_result_bytes,
+                        output_schema=output_schema,
+                        artifact_sink=artifact_sink,
                     )
         except Exception as exc:  # noqa: BLE001 - every failure becomes a code
             failure = _failure_code(exc, observation)
@@ -852,12 +894,13 @@ class McpClientAdapter:
                 failure_code=MCP_CALL_ABANDONED,
             )
 
-    def _decide(
+    async def _decide(
         self,
         result: Any,
         *,
         max_result_bytes: int,
         output_schema: Mapping[str, Any] | None,
+        artifact_sink: ArtifactSink | None = None,
     ) -> McpCallOutcome:
         """Turn a definite server response into an outcome.
 
@@ -870,8 +913,11 @@ class McpClientAdapter:
         """
 
         try:
-            data = _normalize_call_result(
-                result, max_result_bytes=max_result_bytes, output_schema=output_schema
+            data = await _normalize_call_result(
+                result,
+                max_result_bytes=max_result_bytes,
+                output_schema=output_schema,
+                artifact_sink=artifact_sink,
             )
         except McpRemoteError as exc:
             return McpCallOutcome(
@@ -929,7 +975,7 @@ class McpClientAdapter:
     async def _call_session(
         self, target: McpConnectionTarget, secret: str | None, observation: _Observation
     ) -> AsyncIterator[tuple[Client, _Observation]]:
-        if target.workspace_id is None:
+        if target.workspace_id is None or target.endpoint_url.startswith("stdio:"):
             async with self._open(target, secret, observation) as client:
                 yield client, observation
             return
@@ -941,6 +987,7 @@ class McpClientAdapter:
                 [
                     target.endpoint_url,
                     target.auth_type.value,
+                    target.auth_header,
                     secret,
                     self.settings.mcp_allow_private_targets,
                     observation.context_headers,
@@ -949,9 +996,10 @@ class McpClientAdapter:
             ).encode()
         ).digest()
         key = SessionKey(target.workspace_id, target.connection_id, fingerprint)
-        if target.auth_type is McpAuthType.BEARER and secret:
-            observation.authorization = f"Bearer {secret}"
+        self._set_auth(target, secret, observation)
         # Production obtains credentials from the active observation only.
+        if target.signed_context is not None:
+            target = replace(target, signed_context=None)
         manager_secret = secret if self.client_factory else None
         async with self.pool.lease(
             key, observation, lambda: self._open(target, manager_secret, observation)
@@ -972,9 +1020,36 @@ class McpClientAdapter:
                 active.context_headers = {}
                 active.idempotency_key = None
 
+    @staticmethod
+    def _set_auth(
+        target: McpConnectionTarget, secret: str | None, observation: _Observation
+    ) -> None:
+        try:
+            observation.credential_header = auth_header_name(target.auth_type, target.auth_header)
+        except ValueError:
+            raise McpRemoteError(MCP_AUTH_FAILED) from None
+        if target.auth_type is McpAuthType.NONE:
+            return
+        if not secret or not secret.isascii() or not secret.isprintable() or not secret.strip():
+            raise McpRemoteError(MCP_AUTH_FAILED)
+        # OAuth2 access tokens are provisioned and rotated by the operator.
+        observation.authorization = (
+            secret if target.auth_type is McpAuthType.CUSTOM_HEADER else f"Bearer {secret}"
+        )
+
     def _open(
         self, target: McpConnectionTarget, secret: str | None, observation: _Observation
     ) -> AbstractAsyncContextManager[Client]:
+        if target.endpoint_url.startswith("stdio:"):
+            return managed_client(
+                target,
+                secret,
+                observation,
+                self.settings.mcp_request_timeout_seconds,
+                CLIENT_VERSION,
+            )
+        if observation.authorization is None:
+            self._set_auth(target, secret, observation)
         factory = self.client_factory or self._default_client
         return factory(target, secret, observation)
 
@@ -988,9 +1063,6 @@ class McpClientAdapter:
             await authorize_endpoint(endpoint, allow_private_targets=allow_private)
         except McpTargetError as exc:
             raise McpRemoteError(exc.failure_code) from None
-
-        if target.auth_type is McpAuthType.BEARER and secret:
-            observation.authorization = f"Bearer {secret}"
 
         timeout = httpx2.Timeout(
             connect=self.settings.mcp_connect_timeout_seconds,
@@ -1028,27 +1100,45 @@ class McpClientAdapter:
                 yield client
 
 
-def _normalize_call_result(
+async def _normalize_call_result(
     result: Any,
     *,
     max_result_bytes: int,
     output_schema: Mapping[str, Any] | None,
+    artifact_sink: ArtifactSink | None = None,
 ) -> dict[str, Any]:
-    """Reduce a ``CallToolResult`` to plain JSON an agent may safely be shown.
-
-    No SDK object survives this function. Text content is carried through as
-    text and structured content as ordinary JSON; anything else — an image, an
-    audio clip, an embedded resource — is refused rather than smuggled into a
-    model's context as a wall of base64 nobody asked for.
-    """
+    """Validate the entire response before handing any content to run storage."""
 
     texts: list[str] = []
-    for block in getattr(result, "content", None) or ():
-        if getattr(block, "type", None) != "text" or not isinstance(
-            getattr(block, "text", None), str
-        ):
+    attachments = []
+    descriptors = []
+    remaining = max_result_bytes
+    for index, block in enumerate(getattr(result, "content", None) or ()):
+        if getattr(block, "type", None) == "text" and isinstance(getattr(block, "text", None), str):
+            texts.append(block.text)
+            continue
+        if artifact_sink is None:
             raise McpRemoteError(MCP_TOOL_RESULT_UNSUPPORTED)
-        texts.append(block.text)
+        try:
+            if len(attachments) >= 16:
+                raise OverflowError
+            item = decode_attachment(block, remaining)
+        except OverflowError:
+            raise McpRemoteError(MCP_TOOL_RESULT_TOO_LARGE) from None
+        except (TypeError, ValueError):
+            raise McpRemoteError(MCP_TOOL_RESULT_UNSUPPORTED) from None
+        remaining -= item.size
+        attachments.append(item)
+        descriptors.append(
+            {
+                "index": index,
+                "type": item.kind,
+                "mime_type": item.mime,
+                "encoding": item.encoding,
+                "size_bytes": item.size,
+                "artifact_ref": "art-" + "0" * 32,
+            }
+        )
     structured = getattr(result, "structured_content", None)
     if structured is not None:
         structured = _plain_json(structured)
@@ -1060,10 +1150,21 @@ def _normalize_call_result(
             except (JsonSchemaValidationError, SchemaError):
                 raise McpRemoteError(MCP_TOOL_OUTPUT_INVALID) from None
     payload = {"content": texts, "structured_content": structured}
-    if _json_size(payload) > max_result_bytes:
+    if descriptors:
+        payload["artifacts"] = descriptors
+    if _json_size(payload) > remaining:
         # Not truncated: half a result presented as a whole one is worse than
         # no result, because nothing downstream can tell the difference.
         raise McpRemoteError(MCP_TOOL_RESULT_TOO_LARGE)
+    if artifact_sink is not None:
+        for descriptor, item in zip(descriptors, attachments, strict=True):
+            try:
+                ref = await artifact_sink(item.body)
+                if not re.fullmatch(r"art-[0-9a-f]{32}", ref):
+                    raise ValueError
+            except Exception:  # noqa: BLE001 - never expose storage details or retry a write
+                raise McpRemoteError(MCP_TOOL_RESULT_UNSUPPORTED) from None
+            descriptor["artifact_ref"] = ref
     return payload
 
 

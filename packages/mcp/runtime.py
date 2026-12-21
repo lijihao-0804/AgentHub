@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.config.settings import Settings, get_settings
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.mcp.auth import McpContextPolicy, auth_header_name, signed_headers
 from packages.mcp.client import (
     MCP_CONNECT_FAILED,
     MCP_CONNECT_TIMEOUT,
@@ -41,6 +42,7 @@ from packages.mcp.client import (
 )
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.mcp.production import connection_guard, production_mcp_adapter
+from packages.mcp.responses import business_hint, current_hooks
 from packages.mcp.security import McpSecretCipher, McpSecretError
 from packages.mcp.strategy import McpWriteStrategy
 from packages.tools.actions import ActionExecutionResult
@@ -112,9 +114,16 @@ class McpToolExecutor:
             return outcome.data or {}
         # A READ never comes back as "we are not sure". Reading again is free,
         # so an unconfirmed read is just an error the agent can react to.
+        hint = ""
+        if (
+            outcome.status is McpCallStatus.TOOL_ERROR
+            and outcome.dispatch is DispatchState.DEFINITE_RESPONSE
+            and getattr(self.settings, "mcp_tool_error_hints_enabled", False) is True
+        ):
+            hint = business_hint(outcome.data)
         raise ToolHandlerError(
             outcome.failure_code or "MCP_TOOL_CALL_FAILED",
-            "The remote MCP tool call did not succeed.",
+            hint or "The remote MCP tool call did not succeed.",
         )
 
     async def execute_write(
@@ -228,14 +237,17 @@ class McpToolExecutor:
     ) -> tuple[McpCallOutcome, UUID | None]:
         try:
             target, secret, strategy = await self._outbound(
-                workspace_id, definition.mcp_connection_id
+                workspace_id, definition.mcp_connection_id, context
             )
         except _ResolutionRefused as refusal:
             return _not_dispatched(refusal.failure_code), None
 
         settings = self.settings
         ctx_headers: dict[str, str] | None = None
-        if (
+        signed = getattr(target, "signed_context", None)
+        if signed is not None:
+            ctx_headers = dict(signed) or None
+        elif (
             target.connection_id == settings.mcp_context_trusted_connection_id
             and settings.mcp_context_trusted_endpoint_url
             and target.endpoint_url == settings.mcp_context_trusted_endpoint_url
@@ -269,6 +281,11 @@ class McpToolExecutor:
         }
         if ctx_headers is not None:
             call_kwargs["context_headers"] = ctx_headers
+        hooks = current_hooks(workspace_id, getattr(definition, "revision_id", None))
+        if hooks:
+            call_kwargs["progress_callback"] = hooks.progress_callback
+            if hooks.artifact_sink is not None:
+                call_kwargs["artifact_sink"] = hooks.artifact_sink
         read_id = None
         if idempotency_key is not None and strategy.forward_idempotency_key:
             if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key):
@@ -276,7 +293,14 @@ class McpToolExecutor:
             call_kwargs["idempotency_key"] = idempotency_key
             read_id = strategy.reconcile_tools.get(definition.revision_id)
         try:
-            return await self.adapter.call_tool(target, secret, **call_kwargs), read_id
+            outcome = await self.adapter.call_tool(target, secret, **call_kwargs)
+            if outcome.status is McpCallStatus.TOOL_ERROR and outcome.data:
+                # A server may echo a bare credential without a recognizable label.
+                texts = outcome.data.get("content")
+                if isinstance(texts, list) and texts and isinstance(texts[0], str):
+                    if any(s and s in texts[0] for s in (secret, *(ctx_headers or {}).values())):
+                        outcome = replace(outcome, data=None)
+            return outcome, read_id
         except Exception:
             if read_id is None:
                 raise
@@ -285,7 +309,10 @@ class McpToolExecutor:
             ), read_id
 
     async def _outbound(
-        self, workspace_id: UUID, connection_id: UUID | None
+        self,
+        workspace_id: UUID,
+        connection_id: UUID | None,
+        context: WorkspaceExecutionContext | None = None,
     ) -> tuple[McpConnectionTarget, str | None, McpWriteStrategy]:
         """Read the connection this run may use, and decrypt its token now.
 
@@ -304,6 +331,8 @@ class McpToolExecutor:
                         McpConnection.id,
                         McpConnection.endpoint_url,
                         McpConnection.auth_type,
+                        McpConnection.auth_header,
+                        McpConnection.context_policy,
                         McpConnection.enabled,
                         McpConnection.write_strategy,
                         McpConnection.secret_ciphertext,
@@ -325,7 +354,23 @@ class McpToolExecutor:
             else McpAuthType(str(record.auth_type))
         )
         secret: str | None = None
-        if auth_type is McpAuthType.BEARER:
+        header = getattr(record, "auth_header", None)
+        raw_policy = getattr(record, "context_policy", None)
+        signed = None
+        try:
+            auth_header_name(auth_type, header)
+            # Only pre-migration rows may use the original literature binding.
+            if raw_policy is not None:
+                signed = signed_headers(
+                    McpContextPolicy.model_validate(raw_policy),
+                    workspace_id,
+                    record.id,
+                    record.endpoint_url,
+                    context,
+                )
+        except ValueError:
+            raise _ResolutionRefused("MCP_AUTH_POLICY_INVALID") from None
+        if auth_type is not McpAuthType.NONE:
             if record.secret_ciphertext is None:
                 raise _ResolutionRefused(MCP_AUTH_NOT_CONFIGURED)
             try:
@@ -337,6 +382,8 @@ class McpToolExecutor:
                 connection_id=record.id,
                 endpoint_url=record.endpoint_url,
                 auth_type=auth_type,
+                auth_header=header,
+                signed_context=signed,
                 workspace_id=workspace_id,
             ),
             secret,

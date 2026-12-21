@@ -220,7 +220,7 @@ def test_a_discovered_tool_carries_no_governance_verdict() -> None:
 # --- immutability -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("field", ["endpoint_url", "auth_type"])
+@pytest.mark.parametrize("field", ["endpoint_url", "auth_type", "auth_header"])
 def test_patch_cannot_repoint_a_connection(field: str) -> None:
     assert field not in McpConnectionPatchRequest.model_fields
 
@@ -229,7 +229,12 @@ def test_patch_cannot_repoint_a_connection(field: str) -> None:
 
 
 def test_patch_accepts_exactly_the_mutable_fields() -> None:
-    assert set(McpConnectionPatchRequest.model_fields) == {"name", "enabled", "write_strategy"}
+    assert set(McpConnectionPatchRequest.model_fields) == {
+        "name",
+        "enabled",
+        "write_strategy",
+        "context_policy",
+    }
 
 
 @pytest.mark.asyncio

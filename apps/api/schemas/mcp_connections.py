@@ -13,6 +13,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from packages.mcp.auth import McpContextPolicy
 from packages.mcp.strategy import McpWriteStrategy
 
 MAX_ENDPOINT_URL_LENGTH = 2048
@@ -22,11 +23,17 @@ class McpConnectionCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=128)
-    endpoint_url: str = Field(min_length=1, max_length=MAX_ENDPOINT_URL_LENGTH)
-    auth_type: Literal["NONE", "BEARER"] = "NONE"
+    endpoint_url: str = Field(
+        min_length=1,
+        max_length=MAX_ENDPOINT_URL_LENGTH,
+        description="HTTP(S) endpoint or a deployment-provisioned stdio://service-name.",
+    )
+    auth_header: str | None = Field(default=None, max_length=64)
+    auth_type: Literal["NONE", "BEARER", "OAUTH2", "CUSTOM_HEADER"] = "NONE"
     # Write-only: accepted on create and rotate, never echoed back.
     secret: str | None = Field(default=None, min_length=1, max_length=8192)
     enabled: bool = True
+    context_policy: McpContextPolicy = Field(default_factory=McpContextPolicy)
     write_strategy: McpWriteStrategy = Field(default_factory=McpWriteStrategy)
 
 
@@ -42,6 +49,7 @@ class McpConnectionPatchRequest(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=128)
     enabled: bool | None = None
+    context_policy: McpContextPolicy = Field(default_factory=McpContextPolicy)
     write_strategy: McpWriteStrategy = Field(default_factory=McpWriteStrategy)
 
 
@@ -58,10 +66,12 @@ class McpConnectionResponse(BaseModel):
     workspace_id: UUID
     name: str
     endpoint_url: str
-    auth_type: Literal["NONE", "BEARER"]
+    auth_header: str | None = Field(default=None, max_length=64)
+    auth_type: Literal["NONE", "BEARER", "OAUTH2", "CUSTOM_HEADER"]
     # Whether a token exists, never anything about what it is.
     secret_configured: bool
     enabled: bool
+    context_policy: McpContextPolicy | None = None
     write_strategy: McpWriteStrategy = Field(default_factory=McpWriteStrategy)
     # Who pointed this workspace at that server. Every other resource in the
     # product answers that question and a remote endpoint is the one most worth

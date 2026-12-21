@@ -22,12 +22,14 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.mcp.auth import McpContextPolicy, auth_header_name
 from packages.mcp.client import (
     McpClientAdapter,
     McpConnectionTarget,
     McpRemoteError,
     NormalizedMcpTool,
 )
+from packages.mcp.managed_stdio import managed_pin
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.mcp.production import production_mcp_adapter
 from packages.mcp.security import (
@@ -97,6 +99,13 @@ def _validated_name(value: str) -> str:
     if not name or len(name) > MAX_NAME_LENGTH:
         raise AgentHubError("MCP_CONNECTION_INVALID", "The connection name is invalid.", 422)
     return name
+
+
+def _validate_stdio_options(
+    auth: McpAuthType, policy: McpContextPolicy, strategy: McpWriteStrategy
+) -> None:
+    if auth is not McpAuthType.NONE or policy.enabled or strategy.forward_idempotency_key:
+        raise AgentHubError("MCP_AUTH_INVALID", "Managed stdio cannot use HTTP headers.", 422)
 
 
 def _validated_endpoint(value: str) -> str:
@@ -298,24 +307,48 @@ class McpConnectionService:
         auth_type: str,
         secret: str | None,
         enabled: bool,
+        auth_header: str | None = None,
+        context_policy: McpContextPolicy | None = None,
         write_strategy: McpWriteStrategy | None = None,
     ) -> dict[str, Any]:
         workspace_id = _require(context, WORKSPACE_ADMIN)
         created_by = _principal_id(context)
         resolved_auth = _auth_type(auth_type)
+        try:
+            auth_header_name(resolved_auth, auth_header)
+            policy = McpContextPolicy.model_validate(
+                context_policy if context_policy is not None else {}
+            )
+        except ValueError:
+            raise AgentHubError(
+                "MCP_AUTH_INVALID", "Invalid header or context policy.", 422
+            ) from None
+        strategy = McpWriteStrategy.model_validate(write_strategy or {})
+        pin = None
+        if endpoint_url.startswith("stdio:"):
+            _validate_stdio_options(resolved_auth, policy, strategy)
+            try:
+                pin = managed_pin(endpoint_url, workspace_id)
+            except McpTargetError:
+                raise AgentHubError(
+                    "MCP_TARGET_FORBIDDEN", "Managed MCP service unavailable.", 422
+                ) from None
         ciphertext = self._secret_for(resolved_auth, secret)
 
         connection = McpConnection(
             workspace_id=workspace_id,
             name=_validated_name(name),
-            endpoint_url=_validated_endpoint(endpoint_url),
+            endpoint_url=endpoint_url if pin else _validated_endpoint(endpoint_url),
             auth_type=resolved_auth.value,
+            auth_header=auth_header,
+            context_policy=policy.model_dump(mode="json"),
             secret_ciphertext=ciphertext,
             secret_version=1 if ciphertext is not None else None,
             enabled=enabled,
             created_by=created_by,
         )
-        strategy = McpWriteStrategy.model_validate(write_strategy or {})
+        if pin is not None:
+            connection.id = pin.connection_id
         if strategy.reconcile_tools:
             raise AgentHubError("MCP_STRATEGY_INVALID", "Register receipt tools after import.", 422)
         connection.write_strategy = strategy.model_dump(mode="json")
@@ -350,14 +383,36 @@ class McpConnectionService:
         workspace_id = _require(context, WORKSPACE_ADMIN)
         # Settled before the row is read: an attempt to repoint a connection is
         # refused outright rather than after a partial application.
-        if set(values) - {"name", "enabled", "write_strategy"}:
+        if set(values) - {"name", "enabled", "write_strategy", "context_policy"}:
             raise AgentHubError(
                 "MCP_CONNECTION_IMMUTABLE",
-                "Only the name, enabled flag and write strategy can be changed.",
+                "Only the name, enabled flag, context policy and write strategy can be changed.",
                 422,
             )
         connection = await self._locked(session, workspace_id, connection_id)
+        if connection.endpoint_url.startswith("stdio:"):
+            try:
+                _validate_stdio_options(
+                    _auth_type(connection.auth_type),
+                    McpContextPolicy.model_validate(
+                        values.get("context_policy", connection.context_policy or {})
+                    ),
+                    McpWriteStrategy.model_validate(
+                        values.get("write_strategy", connection.write_strategy or {})
+                    ),
+                )
+            except ValueError:
+                raise AgentHubError(
+                    "MCP_AUTH_INVALID", "Invalid managed service policy.", 422
+                ) from None
         for key, value in values.items():
+            if key == "context_policy":
+                try:
+                    value = McpContextPolicy.model_validate(value).model_dump(mode="json")
+                except ValueError:
+                    raise AgentHubError(
+                        "MCP_CONTEXT_INVALID", "Invalid context policy.", 422
+                    ) from None
             if key == "write_strategy":
                 strategy = McpWriteStrategy.model_validate(value)
                 await validate_registration(session, workspace_id, connection_id, strategy)
@@ -383,10 +438,10 @@ class McpConnectionService:
     ) -> dict[str, Any]:
         workspace_id = _require(context, WORKSPACE_ADMIN)
         connection = await self._locked(session, workspace_id, connection_id)
-        if connection.auth_type != McpAuthType.BEARER.value:
+        if _auth_type(connection.auth_type) is McpAuthType.NONE:
             raise AgentHubError(
                 "MCP_AUTH_NOT_CONFIGURED",
-                "This connection does not authenticate with a bearer token.",
+                "This connection does not use credentials.",
                 409,
             )
         connection.secret_ciphertext = self._encrypt(secret)
@@ -695,8 +750,10 @@ class McpConnectionService:
             McpConnection.name,
             McpConnection.endpoint_url,
             McpConnection.auth_type,
+            McpConnection.auth_header,
             McpConnection.enabled,
             McpConnection.write_strategy,
+            McpConnection.context_policy,
             McpConnection.created_by,
             McpConnection.created_at,
             McpConnection.updated_at,
@@ -755,6 +812,7 @@ class McpConnectionService:
                 McpConnection.id,
                 McpConnection.endpoint_url,
                 McpConnection.auth_type,
+                McpConnection.auth_header,
                 McpConnection.enabled,
                 McpConnection.secret_ciphertext,
             ).where(
@@ -770,7 +828,7 @@ class McpConnectionService:
             raise AgentHubError("MCP_CONNECTION_DISABLED", "The MCP connection is disabled.", 409)
         auth_type = _auth_type(record.auth_type)
         secret = None
-        if auth_type is McpAuthType.BEARER:
+        if auth_type is not McpAuthType.NONE:
             if record.secret_ciphertext is None:
                 raise AgentHubError(
                     "MCP_AUTH_NOT_CONFIGURED",
@@ -782,6 +840,7 @@ class McpConnectionService:
             connection_id=record.id,
             endpoint_url=record.endpoint_url,
             auth_type=auth_type,
+            auth_header=getattr(record, "auth_header", None),
             workspace_id=workspace_id,
         )
         return target, secret
@@ -798,15 +857,15 @@ class McpConnectionService:
             return None
         if supplied is None:
             raise AgentHubError(
-                "MCP_AUTH_INVALID", "A bearer connection requires a non-empty secret.", 422
+                "MCP_AUTH_INVALID", "Authentication requires a valid non-empty credential.", 422
             )
         return self._encrypt(supplied)
 
     def _encrypt(self, secret: str) -> str:
         value = secret.strip() if isinstance(secret, str) else secret
-        if not value:
+        if not value or not secret.isascii() or not secret.isprintable():
             raise AgentHubError(
-                "MCP_AUTH_INVALID", "A bearer connection requires a non-empty secret.", 422
+                "MCP_AUTH_INVALID", "Authentication requires a valid non-empty credential.", 422
             )
         try:
             return self.cipher.encrypt(value)
