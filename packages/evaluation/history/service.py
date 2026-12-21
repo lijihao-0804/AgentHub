@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.history.models import EvaluationScoringRun
+from packages.evaluation.interactive_layer2 import persisted_observation
+from packages.evaluation.scoring.judge_v2 import historical_judge_observation
 
 
 class ScoringRunService:
@@ -37,9 +39,14 @@ class ScoringRunService:
         return profile
 
     async def _frozen_profile(
-        self, *, workspace_id: UUID, profile_id: UUID, expected_hash: str | None
+        self,
+        *,
+        workspace_id: UUID,
+        profile_id: UUID,
+        expected_hash: str | None,
+        manifest: dict[str, Any] | None = None,
     ):
-        from packages.evaluation.scoring.identity import verify_profile_identity
+        from packages.evaluation.scoring.service import require_calibrated_scorers
 
         profile = await self._profile_version(
             workspace_id=workspace_id,
@@ -51,7 +58,7 @@ class ScoringRunService:
                 "The bound evaluation profile hash changed since the re-score was queued.",
                 409,
             )
-        return profile, verify_profile_identity(profile, require_published=True)
+        return profile, await require_calibrated_scorers(self._session, profile, manifest=manifest)
 
     async def create_rescore(
         self,
@@ -177,8 +184,7 @@ class ScoringRunService:
             versions = experiment.evaluator_manifest.get("evaluator_versions")
             if (
                 isinstance(versions, Mapping)
-                and versions.get("interactive-evaluator")
-                in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
+                and versions.get("interactive-evaluator") in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
             ):
                 legacy_interactive_version = str(versions["interactive-evaluator"])
 
@@ -195,6 +201,7 @@ class ScoringRunService:
                 workspace_id=workspace_id,
                 profile_id=scoring_run.profile_version_id,
                 expected_hash=scoring_run.profile_hash,
+                manifest=experiment.evaluator_manifest if experiment is not None else {},
             )
         elif source.profile_version_id is not None:
             raise AgentHubError(
@@ -333,17 +340,26 @@ class ScoringRunService:
             else:
                 execution_success += 1
                 variant_stat["execution_success_count"] += 1
+                observation = persisted_observation(
+                    case, item, experiment.evaluator_manifest if experiment is not None else None
+                )
                 if profile_identity is not None:
+                    observation = await historical_judge_observation(
+                        item,
+                        observation,
+                        experiment.evaluator_manifest if experiment is not None else {},
+                        profile_identity.config,
+                    )
                     result = evaluate_profile_case(
                         item,
-                        case.observation,
+                        observation,
                         profile_identity.config,
                     )
                 else:
                     result = score_legacy_case(
                         item.category,
                         item.expected,
-                        case.observation,
+                        observation,
                         interactive_version=legacy_interactive_version,
                     )
                 scored_trials += 1
@@ -395,9 +411,7 @@ class ScoringRunService:
                 scored_trials / planned_trial_count if planned_trial_count else None
             ),
             "task_success_count": successes,
-            "task_success_rate": (
-                successes / planned_trial_count if planned_trial_count else None
-            ),
+            "task_success_rate": (successes / planned_trial_count if planned_trial_count else None),
             "execution_success_count": execution_success,
             "execution_coverage": (
                 execution_success / planned_trial_count if planned_trial_count else None

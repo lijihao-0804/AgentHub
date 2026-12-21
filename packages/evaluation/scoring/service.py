@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.scoring.identity import verify_profile_identity
+from packages.evaluation.scoring.identity import VerifiedProfileIdentity, verify_profile_identity
 from packages.evaluation.scoring.models import EvaluationProfile, EvaluationProfileVersion
 from packages.evaluation.scoring.registry import (
     profile_config_hash,
@@ -122,8 +122,12 @@ class EvaluationProfileService:
 
 
 async def require_calibrated_scorers(
-    session: AsyncSession, version: EvaluationProfileVersion, *, require_published: bool = True
-) -> None:
+    session: AsyncSession,
+    version: EvaluationProfileVersion,
+    *,
+    require_published: bool = True,
+    manifest: dict[str, Any] | None = None,
+) -> VerifiedProfileIdentity:
     """Check live eligibility only at admission, never when reading historical scores.
 
     evidence_requirements.semantic_calibrations maps scorer IDs to immutable
@@ -131,12 +135,16 @@ async def require_calibrated_scorers(
     """
     from packages.evaluation.calibration.admission import evaluate_admission
     from packages.evaluation.calibration.reviews import ReviewService, report_hash
+    from packages.evaluation.scoring.judge_v2 import calibration_prompt_version
+    from packages.evaluation.scoring.registry import JUDGE_TYPES
 
     identity = verify_profile_identity(version, require_published=require_published)
     bindings = identity.evidence_requirements.get("semantic_calibrations", {})
     service = ReviewService(session, version.workspace_id)
     for scorer in sorted(identity.scorers, key=lambda s: s.id):
-        if scorer.type != "SEMANTIC_JUDGE" or scorer.role != "REQUIRED":
+        if scorer.type not in JUDGE_TYPES or scorer.role != "REQUIRED":
+            continue
+        if scorer.type == "GROUNDEDNESS" and scorer.version == "v1":
             continue
         failure = AgentHubError(
             "EVALUATION_CALIBRATION_REQUIRED",
@@ -150,6 +158,33 @@ async def require_calibrated_scorers(
             run = await service.get(UUID(str(binding["report_id"])), lock=True)
         except (ValueError, AgentHubError):
             raise failure from None
+        version_matches = run.judge_config.get("scorer_version") == scorer.version
+        if scorer.version == "v2":
+            # The offline calibration API records scorer_version=v1 for all imports.
+            # Only a deliberate, full v2 scorer binding can authorize this projection.
+            spec = next(s for s in identity.config["scorers"] if s["id"] == scorer.id)
+            version_matches = (
+                run.judge_config.get("scorer_version") in {"v1", "v2"}
+                and run.judge_config.get("prompt_version") == calibration_prompt_version(spec)
+                and not run.judge_config.get("execution_hash")
+            )
+            if manifest is not None:
+                from packages.evaluation.judge import judge_profile_from_manifest
+
+                frozen = judge_profile_from_manifest(manifest)
+                rubric = run.review_set["rubric"]
+                version_matches = (
+                    version_matches
+                    and frozen is not None
+                    and (
+                        frozen.identity_hash == spec["judge_identity_hash"]
+                        and run.judge_config.get("model") == frozen.model
+                        and rubric["name"] == frozen.rubric.rubric_id
+                        and rubric["version"] == str(frozen.rubric.rubric_version)
+                        and rubric["dimensions"]
+                        == {d.name: d.guidance for d in frozen.rubric.dimensions}
+                    )
+                )
         if (
             run.status != "CALIBRATED"
             or not run.activated_at
@@ -157,9 +192,10 @@ async def require_calibrated_scorers(
             or run.next_check_at <= datetime.now(UTC)
             or run.judge_config.get("profile_id") != str(version.profile_id)
             or run.judge_config.get("scorer_id") != scorer.id
-            or run.judge_config.get("scorer_version") != scorer.version
+            or not version_matches
             or run.report_hash != binding["report_hash"]
             or run.report_hash != report_hash(run)
             or evaluate_admission(run.metrics)["status"] != "CALIBRATED"
         ):
             raise failure
+    return identity

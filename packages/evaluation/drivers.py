@@ -20,6 +20,7 @@ from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.evaluation.answer_normalization import normalized_answer_hash
 from packages.evaluation.business import inspect_support_outcome, support_condition_from_expected
 from packages.evaluation.execution.contracts import (
@@ -172,6 +173,31 @@ class AgentRuntimeEvaluationDriver:
         self.approval_context_factory = approval_context_factory
         self.judge = judge
 
+    async def _score_answer(self, item, answer, observation):
+        if self.judge is None or observation.get("observed_agent_status") != "SUCCEEDED":
+            return observation
+        from packages.evaluation.judge_billing import KEY, collect_judge_attempts
+
+        manifest = getattr(self.judge, "scoring_manifest", {})
+        with collect_judge_attempts() as receipts:
+            if manifest.get("profile_judge_v2"):
+                from packages.evaluation.scoring.judge_v2 import score_profile_judge
+
+                observation = await score_profile_judge(
+                    item=item,
+                    observation=observation,
+                    manifest=manifest,
+                    judge=self.judge,
+                    answer=answer if isinstance(answer, str) else None,
+                )
+            else:
+                judgement = await self.judge_answer(item, answer)
+                if judgement is not None:
+                    observation[JUDGE_OBSERVATION_KEY] = judgement
+        if receipts:
+            observation[KEY] = receipts
+        return observation
+
     def judge_request(self, item: EvaluationDatasetItem, final_output: Any) -> JudgeRequest | None:
         """Build the judge input for an open-ended dataset item, or None to skip it.
 
@@ -196,6 +222,7 @@ class AgentRuntimeEvaluationDriver:
         request = self.judge_request(item, final_output)
         if request is None or self.judge is None:
             return None
+        await check_dispatch()
         return await self.judge.judge(request)
 
     async def prepare(
@@ -242,6 +269,7 @@ class AgentRuntimeEvaluationDriver:
                         knowledge_base_id=str(binding["knowledge_base_id"]),
                         knowledge_snapshot_id=str(binding["snapshot_id"]),
                     )
+                    await check_dispatch()
                     result = await self.retriever.retrieve_with_trace(context, query)
                     return CaseExecutionObservation(
                         observation=retrieval_observation(
@@ -258,6 +286,7 @@ class AgentRuntimeEvaluationDriver:
                         knowledge_base_id=str(binding["knowledge_base_id"]),
                         knowledge_snapshot_id=str(binding["snapshot_id"]),
                     )
+                    await check_dispatch()
                     result = await self.retriever.retrieve_with_trace(context, query)
                     entries.append(
                         {
@@ -289,6 +318,7 @@ class AgentRuntimeEvaluationDriver:
             expected_decision = item.expected.get("decision")
             if str(expected_decision).upper() not in {"APPROVED", "DENIED"}:
                 raise RuntimeError("EVALUATION_CASE_INVALID")
+        await check_dispatch()
         prepared_run = await self.agent_run_service.prepare_run(
             context,
             agent_version_id=variant.agent_version_id,
@@ -333,6 +363,7 @@ class AgentRuntimeEvaluationDriver:
                 await binding_session.commit()
 
         async def execute_agent() -> CaseExecutionObservation:
+            await check_dispatch()
             result = await self.agent_run_service.execute_prepared_run(
                 context, run_id=prepared_run.id
             )
@@ -361,9 +392,11 @@ class AgentRuntimeEvaluationDriver:
                     if self.approval_context_factory is not None
                     else context
                 )
+                await check_dispatch()
                 await self.agent_run_service.approval_service.decide(
                     approval_context, approval.id, decision=decision
                 )
+                await check_dispatch()
                 result = await self.agent_run_service.resume(
                     context, run_id=result.run_id, approval_id=approval.id
                 )
@@ -542,9 +575,10 @@ class AgentRuntimeEvaluationDriver:
                 )
                 observation["normalizer_version"] = "answer-normalize-v3"
             if isinstance(result.final_output, str):
-                if item.expected.get("value") is not None or item.expected.get(
-                    "numeric_value"
-                ) is not None:
+                if (
+                    item.expected.get("value") is not None
+                    or item.expected.get("numeric_value") is not None
+                ):
                     # Keep the real text so NUMERIC_TOLERANCE can parse units and reject
                     # dimension mismatches; a bare float would lose "1000 m".
                     observation["numeric_value"] = result.final_output.strip()
@@ -566,9 +600,7 @@ class AgentRuntimeEvaluationDriver:
             # Supplementary only: the verdict carries scores, identities and hashes, never
             # the judged text, so the observation stays the safe projection it already was.
             judge_started = time.perf_counter()
-            judgement = await self.judge_answer(item, result.final_output)
-            if judgement is not None:
-                observation[JUDGE_OBSERVATION_KEY] = judgement
+            observation = await self._score_answer(item, result.final_output, observation)
             judge_latency_ms = max(0, round((time.perf_counter() - judge_started) * 1000))
             observation["agent_latency_ms"] = agent_latency_ms
             observation["judge_latency_ms"] = judge_latency_ms

@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 
 from apps.worker.celery_app import celery_app
-from apps.worker.runtime import run_in_worker_runtime
+from apps.worker.runtime import run_in_worker_runtime, worker_gateway_options, worker_quotas
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
@@ -17,18 +17,18 @@ from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
-from packages.evaluation.approval import EvaluationApprovalActorProvider
 from packages.evaluation.case_budget_config import load_case_budget_registry
 from packages.evaluation.case_budget_pricing import (
     BillingAttestationRegistry,
     CaseBudgetPricingError,
 )
-from packages.evaluation.driver_router import (
+from packages.evaluation.environments import ENVIRONMENTS
+from packages.evaluation.execution import (
     EvaluationDriverRouter,
     require_interactive_sandbox,
     require_sandbox_workspace,
 )
-from packages.evaluation.environment import SupportFixtureEnvironment
+from packages.evaluation.governance import EvaluationApprovalActorProvider
 from packages.evaluation.interactive_driver import InteractiveScenarioDriver
 from packages.evaluation.judge import (
     AnswerQualityJudge,
@@ -44,6 +44,7 @@ from packages.evaluation.queue import CeleryExperimentRunQueue
 from packages.evaluation.runner import (
     AgentRuntimeEvaluationDriver,
     ExperimentRunner,
+    _parse_run_execution_policy,
     reconcile_experiment_runs,
 )
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
@@ -88,9 +89,7 @@ def execute_experiment_run(_task, run_id: str) -> None:
     )
 
 
-async def _execute_experiment_run(
-    run_id: UUID, *, settings=None, session_factory=None
-) -> None:
+async def _execute_experiment_run(run_id: UUID, *, settings=None, session_factory=None) -> None:
     app_settings = settings or get_settings()
     engine = None
     if session_factory is None:
@@ -117,6 +116,7 @@ def _production_model_gateway(session, *, settings, trace_sink):
     return SqlAlchemyModelGateway(
         session,
         credential_cipher=ProviderCredentialCipher.from_settings(settings),
+        **worker_gateway_options(settings),
         trace_sink=trace_sink,
     )
 
@@ -136,7 +136,9 @@ class _SessionScopedJudgeClient:
         settings,
         context,
         plan: ResolvedModelExecutionPlan,
+        price=None,
     ) -> None:
+        self.price = price
         self.factory = factory
         self.settings = settings
         self.context = context
@@ -149,7 +151,11 @@ class _SessionScopedJudgeClient:
                 settings=self.settings,
                 trace_sink=ProductionTraceSink(),
             )
-            client = ModelGatewayJudgeClient(gateway, self.context, self.plan)
+            from packages.evaluation.judge_billing import meter_gateway
+
+            client = ModelGatewayJudgeClient(
+                meter_gateway(gateway, self.price, self.plan), self.context, self.plan
+            )
             return await client.complete(system_prompt=system_prompt, user_prompt=user_prompt)
 
 
@@ -181,6 +187,14 @@ async def _build_judge(
         profile = None if ensemble is not None else judge_profile_from_manifest(manifest)
         if ensemble is None and profile is None:
             return None
+        from packages.evaluation.judge_billing import judge_prices
+
+        prices, _ = await judge_prices(
+            session,
+            run.workspace_id,
+            ensemble.members if ensemble else [profile],
+            frozen=manifest.get("judge_pricing"),
+        )
         principal = PrincipalContext(
             request_id=f"evaluation:{run.id}",
             trace_id=f"evaluation:{run.id}",
@@ -200,15 +214,16 @@ async def _build_judge(
                     settings,
                     context,
                     judge_profile_to_plan(member, run.workspace_id),
+                    price,
                 ),
             )
-            for member in ensemble.members
+            for member, price in zip(ensemble.members, prices, strict=True)
         ]
         return JudgeEnsemble(members, strategy=ensemble.strategy)
     client = _SessionScopedJudgeClient(
-        factory, settings, context, judge_profile_to_plan(profile, run.workspace_id)
+        factory, settings, context, judge_profile_to_plan(profile, run.workspace_id), prices[0]
     )
-    return AnswerQualityJudge(profile, client)
+    return AnswerQualityJudge(profile, client, scoring_manifest=manifest)
 
 
 async def _build_driver(
@@ -229,8 +244,13 @@ async def _build_driver(
     # An evaluation run executes the same published agent the API does, so it
     # has to be able to reach the same remote tools, under the same governance.
     mcp_executor = McpToolExecutor(factory, settings=settings)
-    service = AgentRunService(
+    from apps.agent_run_composition import QuotaRunService
+
+    quotas = worker_quotas(settings)
+    service_type = QuotaRunService if quotas is not None else AgentRunService
+    service = service_type(
         factory,
+        **({"quotas": quotas} if quotas is not None else {}),
         model_gateway_factory=lambda session: _production_model_gateway(
             session,
             settings=settings,
@@ -307,7 +327,12 @@ async def _build_driver(
             environment_ref=item.input.get("environment_ref"),
             sandbox_workspace_ids=settings.evaluation_sandbox_workspace_ids,
         )
-        return SupportFixtureEnvironment(factory, workspace_id=context.workspace_id)
+        return ENVIRONMENTS.create(
+            factory,
+            workspace_id=context.workspace_id,
+            environment_ref=item.input["environment_ref"],
+            sandbox_workspace_ids=settings.evaluation_sandbox_workspace_ids,
+        )
 
     runtime_driver = AgentRuntimeEvaluationDriver(
         service,
@@ -326,11 +351,23 @@ async def _build_driver(
         # without preventing unrelated jobs from using this worker.
         logging.getLogger(__name__).error("evaluation_case_budget_configuration_invalid")
         budget_registry = BillingAttestationRegistry.empty()
+
+    def auxiliary_gateway(session):
+        return _production_model_gateway(session, settings=settings, trace_sink=trace_sink)
+
+    def auxiliary_budget_blocked(run):
+        policy = _parse_run_execution_policy(run.budget_policy, settings=settings)
+        return policy.max_cost_amount is not None or policy.max_tokens is not None
+
     interactive_driver = InteractiveScenarioDriver(
         scenarios,
         context_factory=context_factory,
         environment_factory=environment_factory,
         budget_registry=budget_registry,
+        slot_gateway_factory=auxiliary_gateway,
+        slot_budget_blocked=auxiliary_budget_blocked,
+        simulator_gateway_factory=auxiliary_gateway,
+        simulator_budget_blocked=auxiliary_budget_blocked,
         approval_context_factory=approval_actor_provider.context_for,
     )
     prefix_driver = PrefixRegressionDriver(

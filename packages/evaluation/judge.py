@@ -498,7 +498,14 @@ class JudgeRequest:
 class AnswerQualityJudge:
     """Scores open-ended output against a frozen rubric with a frozen judge profile."""
 
-    def __init__(self, profile: FrozenJudgeProfile, client: JudgeClient) -> None:
+    def __init__(
+        self,
+        profile: FrozenJudgeProfile,
+        client: JudgeClient,
+        *,
+        scoring_manifest: Mapping[str, Any] | None = None,
+    ) -> None:
+        self.scoring_manifest = scoring_manifest or {}
         self.profile = profile
         self.client = client
 

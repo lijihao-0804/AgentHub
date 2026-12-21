@@ -47,6 +47,7 @@ from packages.control_plane.rbac import EVALUATION_MANAGE
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.ablation import EvaluationAblationService
+from packages.evaluation.datasets import EvaluationDatasetService
 from packages.evaluation.evidence_view import EvaluationEvidenceViewService
 from packages.evaluation.evolution import TrajectoryOutcome, attribute_failure_layer
 from packages.evaluation.experiments import ExperimentService
@@ -65,7 +66,6 @@ from packages.evaluation.models import (
 )
 from packages.evaluation.queue import ExperimentRunQueue
 from packages.evaluation.release_gate import EvaluationReleaseGateService
-from packages.evaluation.service import EvaluationDatasetService
 from packages.evaluation.statistics_service import EvaluationStatisticsService
 from packages.model_gateway.contracts import PROVIDER_EGRESS_POLICY_VERSION
 from packages.model_gateway.errors import ModelGatewayError
@@ -502,6 +502,14 @@ async def create_experiment(
     session: AsyncSession = db_session_dependency,
 ) -> EvaluationExperimentResponse:
     del workspace_id
+    if (payload.interactive_slot_profile_id is None) != (
+        payload.interactive_slot_pricing_id is None
+    ):
+        raise AgentHubError(
+            "INTERACTIVE_LAYER2_INVALID",
+            "Provide both the interactive slot model profile and pricing snapshot.",
+            422,
+        )
     if payload.judge_model_profile_id and payload.judge_model_profile_ids:
         raise AgentHubError(
             "EVALUATION_EXPERIMENT_INVALID",
@@ -545,6 +553,18 @@ async def create_experiment(
         evidence_level=payload.evidence_level,
         judge_profile=judge_profile,
         judge_ensemble=judge_ensemble,
+        judge_pricing_ids=payload.judge_pricing_ids,
+        interactive_version=payload.interactive_version,
+        interactive_slot_profile=await _freeze_judge_profile(
+            session, context, payload.interactive_slot_profile_id
+        ),
+        interactive_slot_pricing_id=payload.interactive_slot_pricing_id,
+        interactive_simulator_profile=await _freeze_judge_profile(
+            session, context, payload.interactive_simulator_profile_id
+        ),
+        interactive_simulator_pricing_id=payload.interactive_simulator_pricing_id,
+        interactive_simulator_seed=payload.interactive_simulator_seed,
+        interactive_simulator_max_turns=payload.interactive_simulator_max_turns,
         execution_policy_version_id=payload.execution_policy_version_id,
         profile_version_id=payload.profile_version_id,
         environment_profile_version_id=payload.environment_profile_version_id,
@@ -1200,7 +1220,6 @@ async def get_release_gate_decision(
         policy_id=policy_id,
     )
     return EvaluationReleaseGateDecisionResponse.model_validate(decision, from_attributes=True)
-
 
 
 from apps.api.routes.evaluation_v2 import (  # noqa: E402, F401

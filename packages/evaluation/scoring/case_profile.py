@@ -1,9 +1,8 @@
 """Profile-driven case scoring adapter (D03 integration closure).
 
 Maps a frozen EvaluationProfile's scorer specs onto the existing deterministic scorer functions and
-reduces them against the profile (missing required scorers => INCONCLUSIVE). Judges stay
-NOT_AVAILABLE until calibrated. This is intentionally separate from the historical LEGACY path so
-old snapshots keep their exact semantics.
+reduces them against the profile (missing required scorers => INCONCLUSIVE). Versioned
+judge projections read verified receipts only. Historical v1 scorers remain unavailable.
 """
 
 from __future__ import annotations
@@ -16,13 +15,16 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation import metrics as legacy_metrics
 from packages.evaluation.answer_normalization import normalize_answer_text, normalized_answer_hash
 from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
+from packages.evaluation.judge import JUDGE_OBSERVATION_KEY
 from packages.evaluation.scoring import scorers
 from packages.evaluation.scoring.contracts import score_result_projection
+from packages.evaluation.scoring.judge_v2 import judge_value
 from packages.evaluation.scoring.legacy import evaluate_legacy_category
 from packages.evaluation.scoring.multi_agent import score_multi_agent_orchestration
 from packages.evaluation.scoring.numeric import numeric_match
 from packages.evaluation.scoring.reducer import (
     FAIL,
+    INCONCLUSIVE,
     NOT_AVAILABLE,
     PASS,
     UNKNOWN,
@@ -30,7 +32,12 @@ from packages.evaluation.scoring.reducer import (
     ScoreOutcome,
     reduce_profile_against_config,
 )
-from packages.evaluation.scoring.registry import default_scorer_version, scorer_implementation
+from packages.evaluation.scoring.registry import (
+    JUDGE_TYPES,
+    default_scorer_version,
+    scorer_implementation,
+    validate_scorer_spec,
+)
 
 _AVAILABLE = "AVAILABLE"
 
@@ -95,14 +102,21 @@ def _scorer_result(
     min_score = scorer.get("min_score")
     expected = getattr(item, "expected", {}) or {}
     kind = scorer.get("type")
+    if kind in JUDGE_TYPES and scorer.get("version") == "v2":
+        value = judge_value(scorer, item, observation)
+        if value is None:
+            return ScoreOutcome(
+                None, UNKNOWN, role, weight, min_score, reason="judge_evidence_unavailable"
+            )
+        threshold = min_score if min_score is not None else 1.0
+        passed = value >= threshold and not observation[JUDGE_OBSERVATION_KEY].get("vetoed")
+        return _o(value, role, PASS if passed else FAIL, weight, min_score)
     if scorer.get("id") and kind is None:
         kind = "LEGACY_EVALUATOR"
     if kind == "LEGACY_EVALUATOR":
         scorer_version = str(scorer.get("version") or "legacy-v1")
         interactive_version = (
-            scorer_version
-            if scorer_version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
-            else None
+            scorer_version if scorer_version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS else None
         )
         metrics = evaluate_legacy_category(
             getattr(item, "category", ""),
@@ -227,7 +241,7 @@ def _scorer_result(
         threshold = float(min_score) if min_score is not None else 1.0
         passed = result.passed and result.score >= threshold
         return _o(result.score, role, PASS if passed else FAIL, weight, min_score)
-    # Judge / groundedness / anything not yet wired: diagnostic only.
+    # Historical v1 judge placeholders, pairwise and human review have no execution path.
     return _o(None, role, NOT_AVAILABLE, weight, min_score)
 
 
@@ -235,9 +249,7 @@ def _scorer_outcome(
     scorer: Mapping[str, Any], item: Any, observation: Mapping[str, Any]
 ) -> ScoreOutcome:
     scorer_type = str(scorer.get("type") or "LEGACY_EVALUATOR")
-    scorer_version = str(
-        scorer.get("version") or default_scorer_version(scorer_type)
-    )
+    scorer_version = str(scorer.get("version") or default_scorer_version(scorer_type))
     implementation = scorer_implementation(scorer_type, scorer_version)
     outcome = _scorer_result(scorer, item, observation)
     return replace(
@@ -247,14 +259,9 @@ def _scorer_outcome(
         scorer_version=scorer_version,
         scorer_implementation=implementation,
         scorer_config_hash=canonical_json_hash(
-            {
-                "id": scorer.get("id"),
-                "type": scorer_type,
-                "version": scorer_version,
-                "role": scorer.get("role"),
-                "implementation": implementation,
-                "min_score": scorer.get("min_score"),
-            }
+            validate_scorer_spec(
+                {**scorer, "type": scorer_type, "version": scorer_version, "role": outcome.role}
+            )
         ),
     )
 
@@ -278,8 +285,18 @@ def evaluate_profile_case(
                 weight=float(weights.get(scorer["id"], 0.0)),
             )
         outcomes[scorer["id"]] = outcome
-    return reduce_profile_against_config(
+    result = reduce_profile_against_config(
         outcomes,
         dict(profile_config),
         quality_threshold=profile_config.get("quality_threshold"),
     )
+    if result.status == PASS and any(
+        o.scorer_type in JUDGE_TYPES
+        and o.scorer_version == "v2"
+        and o.role == "QUALITY"
+        and o.weight > 0
+        and o.status == UNKNOWN
+        for o in outcomes.values()
+    ):
+        return replace(result, status=INCONCLUSIVE)
+    return result
