@@ -763,6 +763,10 @@ async def _http_call(monkeypatch, *, json_response=True, override=None, extra=0)
     payload = {"content": [_LARGE_TEXT], "structured_content": None}
     limit = len(json.dumps(payload, separators=(",", ":")).encode()) + extra
     async with app.router.lifespan_context(app):
+        if override and override[0] == "tools/list":
+            with pytest.raises(McpRemoteError) as error:
+                await adapter.discover_tools(target("http://127.0.0.1:8000/mcp"), None)
+            return error.value, transport.methods
         outcome = await adapter.call_tool(
             target("http://127.0.0.1:8000/mcp"),
             None,
@@ -817,8 +821,11 @@ async def test_http_sdk_limits_before_parsing(monkeypatch, method, status, encod
     )
     outcome, methods = await _http_call(monkeypatch, override=(method, response))
     assert outcome.failure_code == code, (outcome, methods)
-    assert outcome.transient_http is (status in (500, 503))
     assert stream.closed and stream.reads == reads
+    if method == "tools/list":
+        assert methods.count("tools/list") == 1 and "tools/call" not in methods
+        return
+    assert outcome.transient_http is (status in (500, 503))
     assert outcome.data is None
     if method == "server/discover":
         assert methods.count("tools/call") == 0

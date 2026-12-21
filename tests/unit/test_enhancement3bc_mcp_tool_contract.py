@@ -109,6 +109,23 @@ def test_invalid_remote_block_is_rejected(block) -> None:
         validate_executable_tool_spec(mcp_spec(mcp=block))
 
 
+@pytest.mark.parametrize("keyword", ["$ref", "$dynamicRef", "$recursiveRef"])
+@pytest.mark.parametrize("output", [False, True])
+def test_frozen_schema_rejects_external_references(keyword, output):
+    spec = mcp_spec()
+    schema = {"properties": {"q": {keyword: "https://example.invalid/schema"}}}
+    if output:
+        spec["mcp"]["output_schema"] = schema
+    else:
+        spec["input_schema"] = schema
+    with pytest.raises(AgentHubError) as caught:
+        validate_executable_tool_spec(spec)
+    assert caught.value.code == "TOOL_REVISION_INVALID"
+    schema["properties"]["q"][keyword] = "#/$defs/q"
+    schema["$defs"] = {"q": {"type": "string"}}
+    validate_executable_tool_spec(spec)
+
+
 def test_remote_output_schema_must_be_a_real_json_schema() -> None:
     normalized = validate_executable_tool_spec(
         mcp_spec(
@@ -296,9 +313,7 @@ def test_tool_projection_labels_source_and_execution_separately(
         enabled=True,
         created_at=None,
     )
-    revision = _Row(
-        id=uuid4(), revision_number=1, spec=spec, spec_hash=canonical_json_hash(spec)
-    )
+    revision = _Row(id=uuid4(), revision_number=1, spec=spec, spec_hash=canonical_json_hash(spec))
 
     projection = tool_projection(tool, revision)
 
@@ -317,8 +332,6 @@ def test_tool_projection_does_not_require_a_builtin_catalog_entry_for_remote_too
         enabled=True,
         created_at=None,
     )
-    revision = _Row(
-        id=uuid4(), revision_number=1, spec=spec, spec_hash=canonical_json_hash(spec)
-    )
+    revision = _Row(id=uuid4(), revision_number=1, spec=spec, spec_hash=canonical_json_hash(spec))
 
     assert tool_projection(tool, revision)["source_kind"] == "mcp"

@@ -1,8 +1,9 @@
 """Production MCP clients belong to the serving loop, across requests and runs."""
 
 import asyncio
+from collections import deque
 from contextvars import Context
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from packages.core.config.settings import Settings
@@ -21,12 +22,27 @@ class ConnectionGuard:
     reopen_at: float = 0
     generation: int = 0
     probing: bool = False
+    _starts: deque[float] = field(default_factory=deque, repr=False)
 
-    def enter(self, now: float) -> str | None:
+    def admit_rate(self, now: float, qps: int) -> bool:
+        """Share a rolling second of admissions across calls, retries and receipts."""
+        if not qps:
+            return True
+        while self._starts and self._starts[0] <= now - 1:
+            self._starts.popleft()
+        if len(self._starts) >= qps:
+            return False
+        self._starts.append(now)
+        self.last_used = now
+        return True
+
+    def enter(self, now: float, *, qps: int = 0) -> str | None:
         if self.probing or now < self.reopen_at:
             return "MCP_CIRCUIT_OPEN"
         if self.active >= 4:
             return "MCP_CONCURRENCY_LIMIT"
+        if not self.admit_rate(now, qps):
+            return "MCP_RATE_LIMIT"
         self.probing = bool(self.reopen_at)
         self.active += 1
         return None

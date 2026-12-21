@@ -43,7 +43,7 @@ from packages.mcp.client import (
 )
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.mcp.production import connection_guard, production_mcp_adapter
-from packages.mcp.responses import business_hint, current_hooks
+from packages.mcp.responses import business_hint, current_hooks, normalized_hint_text
 from packages.mcp.security import McpSecretCipher, McpSecretError
 from packages.mcp.strategy import McpWriteStrategy
 from packages.tools.actions import ActionExecutionResult
@@ -193,7 +193,9 @@ class McpToolExecutor:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + definition.timeout_seconds
         for delay in (0.1, 0.2, None):
-            refusal_code = guard.enter(loop.time())
+            refusal_code = guard.enter(
+                loop.time(), qps=getattr(self.settings, "mcp_connection_qps", 0)
+            )
             if refusal_code:
                 return _not_dispatched(refusal_code), None
             generation, probe = guard.generation, guard.probing
@@ -300,7 +302,11 @@ class McpToolExecutor:
                 # A server may echo a bare credential without a recognizable label.
                 texts = outcome.data.get("content")
                 if isinstance(texts, list) and texts and isinstance(texts[0], str):
-                    if any(s and s in texts[0] for s in (secret, *(ctx_headers or {}).values())):
+                    visible = normalized_hint_text(texts[0])
+                    if any(
+                        s and (s in texts[0] or normalized_hint_text(s) in visible)
+                        for s in (secret, *(ctx_headers or {}).values())
+                    ):
                         outcome = replace(outcome, data=None)
             return outcome, read_id
         except Exception:

@@ -331,11 +331,13 @@ async def test_patch_rejects_http_options_before_mutating_managed_row(rig, monke
     rig.start.assert_not_awaited()
 
 
-async def test_sdk_schema_refresh_has_its_own_budget(rig):
+async def test_execution_does_not_refresh_remote_schema(rig):
     rig.peer.description = "a" * 24000
     result = await call(rig)
     assert result.status is McpCallStatus.OK
-    assert [r["method"] for r in rig.peer.requests][-2:] == ["tools/call", "tools/list"]
+    methods = [r["method"] for r in rig.peer.requests]
+    assert methods.count("tools/call") == 1
+    assert "tools/list" not in methods
 
 
 @pytest.mark.parametrize("phase", ["start", "stop"])

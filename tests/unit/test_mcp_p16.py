@@ -54,6 +54,44 @@ def failure(code="MCP_CONNECT_FAILED", *, dispatched=False, http=False):
     )
 
 
+async def test_rolling_qps_is_bounded_and_does_not_claim_probe():
+    guard = ConnectionGuard()
+    assert guard.enter(0.8, qps=2) is None
+    guard.leave(0, 0.8, True)
+    assert guard.enter(1.1, qps=2) is None
+    guard.leave(0, 1.1, True)
+    guard.reopen_at = 1.2
+    for _ in range(100):
+        assert guard.enter(1.7, qps=2) == "MCP_RATE_LIMIT"
+    assert not guard.probing and not guard.active and len(guard._starts) == 2
+    assert guard.enter(1.8, qps=2) is None
+    assert guard.probing
+
+
+async def test_pre_dispatch_retry_consumes_qps(monkeypatch):
+    executor, ctx, tool = runtime()
+    executor.settings.mcp_connection_qps = 1
+    executor.adapter.call_tool.return_value = failure()
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    outcome, _ = await executor._call(ctx, tool, {})
+    assert outcome.failure_code == "MCP_RATE_LIMIT"
+    assert outcome.dispatch is DispatchState.NOT_DISPATCHED
+    executor.adapter.call_tool.assert_awaited_once()
+
+
+async def test_hint_normalization_cannot_reconstruct_credential():
+    executor, ctx, tool = runtime()
+    target, _, policy = executor._outbound.return_value
+    executor._outbound.return_value = target, "sample123", policy
+    executor.adapter.call_tool.return_value = McpCallOutcome(
+        McpCallStatus.TOOL_ERROR,
+        DispatchState.DEFINITE_RESPONSE,
+        data={"content": ["Retry sample\u200b123"]},
+    )
+    outcome, _ = await executor._call(ctx, tool, {})
+    assert outcome.data is None
+
+
 async def test_pre_dispatch_retry_refreshes_credentials_and_shares_deadline(monkeypatch):
     executor, ctx, tool = runtime()
     outbound = executor._outbound.return_value

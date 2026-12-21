@@ -85,12 +85,22 @@ def setup():
     connector = McpReceiptConnector(factory, settings=settings, adapter=adapter)
     return Obj(
         run=run,
+        settings=settings,
         connector=connector,
         call=adapter.call_tool,
         connection=connection,
         session=session,
         result=result,
     )
+
+
+@pytest.mark.asyncio
+async def test_receipt_shares_rate_budget_and_preserves_uncertainty(setup):
+    setup.settings.mcp_connection_qps = 1
+    setup.call.side_effect = [UNKNOWN, answer()]
+    assert (await setup.run()).status == "UNKNOWN_OUTCOME"
+    setup.call.assert_awaited_once()
+    assert setup.call.await_args.kwargs["tool_name"] == "pay"
 
 
 def test_policy_schema():

@@ -2,13 +2,17 @@
 
 import asyncio
 import json
+import os
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
+from packages.core.config.settings import Settings
 from packages.mcp.client import (
     MCP_TARGET_FORBIDDEN,
     DispatchState,
@@ -18,6 +22,9 @@ from packages.mcp.client import (
 )
 from packages.mcp.models import McpAuthType
 from packages.mcp.pool import McpSessionPool
+from packages.mcp.production import close_production_mcp_clients
+from packages.mcp.runtime import McpToolExecutor
+from packages.tools.contracts import ToolEffect, ToolSourceKind
 from tests.support.settings import declared_settings
 
 pytestmark = pytest.mark.asyncio
@@ -111,6 +118,54 @@ class LocalServer:
                 self.closed.set()
 
 
+async def test_env_qps_reaches_production_executor_and_local_http(monkeypatch):
+    for key in list(os.environ):
+        if key.startswith("AGENTHUB_"):
+            monkeypatch.delenv(key)
+    assert Settings(_env_file=None).mcp_connection_qps == 0
+    for invalid in ("-1", "1001", "1.5"):
+        monkeypatch.setenv("AGENTHUB_MCP_CONNECTION_QPS", invalid)
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None)
+    monkeypatch.setenv("AGENTHUB_MCP_CONNECTION_QPS", "1")
+    config = Settings(
+        _env_file=None, environment="test", testing=True, mcp_allow_private_targets=True
+    )
+    peer = LocalServer()
+    factory = MagicMock()
+    session = factory.return_value.__aenter__.return_value
+    session.execute = AsyncMock()
+    workspace, connection = uuid4(), uuid4()
+    async with await asyncio.start_server(peer.handle, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/mcp"
+
+        async def write(ws, conn):
+            row = SimpleNamespace(id=conn, endpoint_url=url, auth_type="NONE", enabled=True)
+            session.execute.return_value.first = MagicMock(return_value=row)
+            tool = SimpleNamespace(
+                source_kind=ToolSourceKind.MCP,
+                effect=ToolEffect.WRITE,
+                mcp_tool_name="echo",
+                mcp_connection_id=conn,
+                mcp_output_schema=None,
+                timeout_seconds=3,
+            )
+            return await McpToolExecutor(factory, settings=config).execute_write(
+                SimpleNamespace(workspace_id=ws), tool, {}, idempotency_key=str(uuid4())
+            )
+
+        try:
+            assert (await write(workspace, connection)).status == "SUCCEEDED"
+            refused = await write(workspace, connection)
+            assert refused.status == "FAILED" and refused.failure_code == "MCP_RATE_LIMIT"
+            assert (await write(workspace, uuid4())).status == "SUCCEEDED"
+            assert (await write(uuid4(), connection)).status == "SUCCEEDED"
+        finally:
+            await close_production_mcp_clients()
+    assert session.execute.await_count == 3
+    assert [method for method, _ in peer.requests].count("tools/call") == 3
+
+
 async def test_sdk_reuses_handshake_session_and_sockets_without_key_leakage():
     peer = LocalServer()
     adapter = McpClientAdapter(settings())
@@ -131,6 +186,7 @@ async def test_sdk_reuses_handshake_session_and_sockets_without_key_leakage():
     assert peer.live == 0
     assert len({sock for method, sock in peer.sockets if method == "tools/call"}) == 1, peer.sockets
     assert [m for m, _ in peer.requests].count("initialize") == 1
+    assert all(m != "tools/list" for m, _ in peer.requests)
     calls = [h for m, h in peer.requests if m == "tools/call"]
     assert [h.get("x-agenthub-idempotency-key") for h in calls] == ["write:1", None, "write-2"]
     assert all(h["mcp-session-id"] == "local-session" for h in calls)

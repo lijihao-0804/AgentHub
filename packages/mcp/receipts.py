@@ -16,6 +16,7 @@ from packages.approvals.receipt_connector import ReceiptEvidence
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.mcp.client import DispatchState, McpCallStatus, McpClientAdapter
+from packages.mcp.production import connection_guard
 from packages.mcp.runtime import McpToolExecutor
 from packages.mcp.strategy import check_pair, load_revision
 
@@ -49,6 +50,11 @@ async def lookup_receipt(
         "logical_action_id": logical_action_id,
     }
     Draft202012Validator(read["input_schema"], registry=Registry()).validate(args)
+    qps = getattr(executor.settings, "mcp_connection_qps", 0)
+    if qps and not connection_guard(workspace_id, connection_id).admit_rate(
+        asyncio.get_running_loop().time(), qps
+    ):
+        return None
     outcome = await executor.adapter.call_tool(
         target,
         secret,

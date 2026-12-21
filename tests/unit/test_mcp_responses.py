@@ -4,7 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace as Block
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -63,6 +63,24 @@ async def invoke(blocks, *, notify=None, limit=4096, structured=None, **kwargs):
     assert calls == ["echo"]
     assert outcome.dispatch is DispatchState.DEFINITE_RESPONSE
     return outcome
+
+
+async def test_frozen_output_required_before_staging():
+    sink = AsyncMock(return_value="art-" + "a" * 32)
+    outcome = await invoke([resource(text="x")], artifact_sink=sink, output_schema={})
+    assert outcome.failure_code == MCP_TOOL_OUTPUT_INVALID
+    assert outcome.status is McpCallStatus.INDETERMINATE
+    sink.assert_not_awaited()
+
+
+async def test_schema_references_are_offline(monkeypatch):
+    remote = Mock(side_effect=AssertionError("unexpected network request"))
+    monkeypatch.setattr("urllib.request.urlopen", remote)
+    outcome = await invoke([], structured={}, output_schema={"$ref": "https://example.invalid/"})
+    remote.assert_not_called()
+    assert outcome.failure_code == MCP_TOOL_OUTPUT_INVALID
+    schema = {"$defs": {"out": {"type": "object"}}, "$ref": "#/$defs/out"}
+    assert (await invoke([], structured={}, output_schema=schema)).status is McpCallStatus.OK
 
 
 async def test_attachments_round_trip_only_through_run_manifest(tmp_path):

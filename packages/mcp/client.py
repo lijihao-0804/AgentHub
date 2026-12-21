@@ -39,7 +39,9 @@ from jsonschema import ValidationError as JsonSchemaValidationError
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
-from mcp_types import Implementation, Tool
+from mcp_types import CallToolRequest, CallToolRequestParams, CallToolResult, Implementation, Tool
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 
 from packages.core.config.settings import Settings
 from packages.core.execution_context.dispatch import (
@@ -845,7 +847,22 @@ class McpClientAdapter:
                     observation.in_call_phase = True
                     try:
                         with mcp_span():
-                            result = await call_tool(tool_name, args, **options)
+                            if isinstance(client, Client):
+                                # Client.call_tool refreshes tools/list after dispatch
+                                # and may replay InputRequired rounds. Send one typed
+                                # RPC and validate only against the published schema.
+                                result = await client.session.send_request(
+                                    CallToolRequest(
+                                        params=CallToolRequestParams(name=tool_name, arguments=args)
+                                    ),
+                                    CallToolResult,
+                                    **options,
+                                )
+                                if relay is not None:
+                                    # The dispatcher spawns progress callbacks independently.
+                                    await anyio.lowlevel.checkpoint()
+                            else:
+                                result = await call_tool(tool_name, args, **options)
                     finally:
                         if relay is not None:
                             relay.remaining = 0
@@ -1167,14 +1184,16 @@ async def _normalize_call_result(
             }
         )
     structured = getattr(result, "structured_content", None)
+    if structured is None and output_schema is not None and not getattr(result, "is_error", False):
+        raise McpRemoteError(MCP_TOOL_OUTPUT_INVALID)
     if structured is not None:
         structured = _plain_json(structured)
         if output_schema is not None:
             # The schema frozen at import is the contract. A server that has
             # since changed its mind does not get to redefine it mid-run.
             try:
-                Draft202012Validator(dict(output_schema)).validate(structured)
-            except (JsonSchemaValidationError, SchemaError):
+                Draft202012Validator(dict(output_schema), registry=Registry()).validate(structured)
+            except (JsonSchemaValidationError, SchemaError, Unresolvable, RecursionError):
                 raise McpRemoteError(MCP_TOOL_OUTPUT_INVALID) from None
     payload = {"content": texts, "structured_content": structured}
     if descriptors:

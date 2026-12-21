@@ -55,14 +55,18 @@ _SENSITIVE_TAIL = re.compile(
 )
 
 
+def normalized_hint_text(value: str) -> str:
+    text = unicodedata.normalize("NFKC", value[:2048])
+    text = "".join(c for c in text if not unicodedata.category(c).startswith("C") or c.isspace())
+    return " ".join(text.split())
+
+
 def business_hint(data: dict[str, Any] | None) -> str:
     """Use only a short prefix of the first text block. Never parse structured errors."""
     texts = (data or {}).get("content")
     if not isinstance(texts, list) or not texts or not isinstance(texts[0], str):
         return ""
-    text = unicodedata.normalize("NFKC", texts[0][:2048])
-    text = "".join(c for c in text if not unicodedata.category(c).startswith("C") or c.isspace())
-    text = " ".join(text.split())
+    text = normalized_hint_text(texts[0])
     text = _SENSITIVE_TAIL.sub("[REDACTED]", text)
     text = redact_value(text).strip()
     if not text or text == "[REDACTED]":
