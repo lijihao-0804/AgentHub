@@ -9,7 +9,10 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.datasets.scenario_contracts import ScenarioExpected, ScenarioInput
-from packages.evaluation.interactive_semantics import INTERACTIVE_CONTRACT_SCHEMA_VERSION
+from packages.evaluation.interactive_semantics import (
+    INTERACTIVE_CONTRACT_SCHEMA_VERSION,
+    interactive_v3_slot,
+)
 from packages.evaluation.models import EvaluationDatasetCategory, EvaluationDatasetSplit
 
 _SECRET_KEYS = frozenset(
@@ -84,6 +87,7 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
                 "required_tools",
                 "forbidden_tools",
                 "interactive_contract",
+                "scenario_id",
             }
         ),
     ),
@@ -422,8 +426,11 @@ def _validate_category_types(
             )
         if "canary" in expected_value and not isinstance(expected_value["canary"], str):
             raise AgentHubError("EVALUATION_DATASET_INVALID", "Interactive canary is invalid.", 422)
-        if "approval_decisions" in expected_value and not all(
-            item in {"APPROVED", "DENIED"} for item in expected_value["approval_decisions"]
+        decisions = expected_value.get("approval_decisions", [])
+        # Tagged items must carry a JSON array, never an iterable of object
+        # keys. Do not reinterpret previously hashed untagged datasets.
+        if ("scenario_id" in expected_value and not _string_list(decisions)) or not all(
+            item in {"APPROVED", "DENIED"} for item in decisions
         ):
             raise AgentHubError(
                 "EVALUATION_DATASET_INVALID",
@@ -432,6 +439,20 @@ def _validate_category_types(
             )
         if "interactive_contract" in expected_value:
             _validate_interactive_contract(expected_value["interactive_contract"])
+        # Legacy items stay untagged. Explicit opt-ins must resolve through the
+        # same selector as Layer 2, without accepting a caller-supplied slot.
+        if "scenario_id" in expected_value:
+            scenario = expected_value["scenario_id"]
+            if (
+                not isinstance(scenario, str)
+                or scenario != scenario.upper()
+                or interactive_v3_slot(expected_value) is None
+            ):
+                raise AgentHubError(
+                    "EVALUATION_DATASET_INVALID",
+                    "Interactive scenario_id must match a supported interactive_contract.",
+                    422,
+                )
     if category == "PREFIX_REGRESSION":
         _validate_prefix_regression(input_value, expected_value)
 
