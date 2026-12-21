@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 
@@ -68,3 +69,16 @@ class RunStreamResponse(StreamingResponse):
                 await self._frames.aclose()
                 if self._on_unstarted is not None:
                     await self._on_unstarted()
+
+    async def stream_response(self, send: Send) -> None:
+        # Starlette's disconnect listener cancels its AnyIO scope repeatedly.
+        # Deliver cancellation once so a pending SSE read can await unsubscribe
+        # in its finally block before the request releases its slot.
+        sender = asyncio.create_task(super().stream_response(send))
+        try:
+            await asyncio.shield(sender)
+        except asyncio.CancelledError:
+            sender.cancel()
+            with CancelScope(shield=True):
+                await asyncio.gather(sender, return_exceptions=True)
+            raise

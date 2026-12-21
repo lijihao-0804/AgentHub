@@ -8,5 +8,7 @@ export default async function EvaluationRunPage({
   searchParams: Promise<{ review?: string | string[] }>;
 }) {
   const { runId } = await params;
-  return <RunDetailClient runId={runId} blindOnly={(await searchParams).review === "blind"} />;
+  const { review } = await searchParams;
+  const blindOnly = Array.isArray(review) ? review.includes("blind") : review === "blind";
+  return <RunDetailClient runId={runId} blindOnly={blindOnly} />;
 }

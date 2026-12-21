@@ -138,7 +138,13 @@ async function main() {
   const reviewer = harness();
   const dir = 'app/evaluations/runs/[runId]';
   const Page = reviewer.load(`${dir}/page.tsx`).default;
-  const entry = await Page({ params: Promise.resolve({ runId: 'run-a' }), searchParams: Promise.resolve({ review: 'blind' }) });
+  const open = review => Page({ params: Promise.resolve({ runId: 'run-a' }), searchParams: Promise.resolve({ review }) });
+  const entry = await open('blind');
+  assert.equal((await open(undefined)).props.blindOnly, false);
+  assert.equal((await open(['other', 'blind'])).props.blindOnly, true);
+  assert.equal((await open(['blind', 'blind'])).props.blindOnly, true);
+  assert.equal(reviewer.render(entry.type, entry.props).props.role, 'alert');
+  assert.equal(reviewer.effects.length, 0);
   reviewer.session.permissions = ['evaluation_manage'];
   const direct = reviewer.render(entry.type, entry.props);
   const child = React.Children.only(direct.props.children);
