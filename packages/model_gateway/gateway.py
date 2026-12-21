@@ -941,20 +941,15 @@ class ModelGatewayService(ModelGateway):
     ) -> None:
         if reservation is None:
             return
-        task: asyncio.Task[None] | None = None
         try:
             task = asyncio.create_task(self._mark_unknown_outcome(reservation))
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            try:
-                if task is not None:
+            # The caller re-raises cancellation after this single settlement finishes.
+            while not task.done():
+                try:
                     await asyncio.shield(task)
-            except Exception as error:
-                logger.warning(
-                    "model_budget_unknown_outcome_persistence_failed: %s",
-                    type(error).__name__,
-                )
-            raise
+                except asyncio.CancelledError:
+                    continue
+            task.result()
         except Exception as error:
             # The original reservation remains committed, but changing a
             # cancellation into a budget error would lose the caller's

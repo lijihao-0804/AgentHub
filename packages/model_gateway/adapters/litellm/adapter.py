@@ -906,6 +906,15 @@ class LiteLLMProviderAdapter:
         await self.complete(profile, credential, request)
 
 
+def _merge_tool_identity(current: str | None, incoming: Any) -> str | None:
+    # Continuations may omit or repeat identity, but cannot rebind earlier arguments.
+    if incoming is None or incoming == "":
+        return current
+    if not isinstance(incoming, str) or (current is not None and incoming != current):
+        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+    return incoming
+
+
 def _stream_events(
     chunk: Any,
     *,
@@ -932,16 +941,16 @@ def _stream_events(
                 index,
                 {"name": None, "arguments": [], "provider_tool_call_id": None},
             )
-            parts["name"] = _value(function, "name") or parts["name"]
+            parts["name"] = _merge_tool_identity(parts["name"], _value(function, "name"))
+            parts["provider_tool_call_id"] = _merge_tool_identity(
+                parts["provider_tool_call_id"], _value(tool_call, "id")
+            )
             fragment = _value(function, "arguments")
             if fragment is None:
                 fragment = ""
             if not isinstance(fragment, str):
                 raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
             parts["arguments"].append(fragment)
-            parts["provider_tool_call_id"] = (
-                _value(tool_call, "id") or parts["provider_tool_call_id"]
-            )
             events.append(
                 ModelStreamEvent(
                     event_type=ModelStreamEventType.TOOL_CALL_DELTA,
