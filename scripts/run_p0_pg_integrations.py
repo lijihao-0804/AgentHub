@@ -55,6 +55,12 @@ HARDENING_SUITES = [
         "eval_experiment_runtime_binding_ic01",
         "eval_http_api_e2e_final20",
         "eval_strict_judge",
+        "eval_gate_frozen_plan",
+        "eval_safe_reliability",
+        "eval_calibration_bounds",
+        "eval_trial_integrity",
+        "eval_p0a_replay",
+        "eval_p0b_effects",
         "m5a_checkpoint_runtime",
         "langgraph_checkpoint_serde_restore",
         "summary_checkpoint_durability_m4",
@@ -106,8 +112,60 @@ STRESS_SUITES = [
             "eval_trial_integrity",
             "rag_docker_stress",
             "plat_load",
+            "mcp_resolver_scale",
+            "eval_origin_index",
         )
     ),
+]
+
+
+RECOVERY_SUITES = [
+    f"tests/integration/test_{name}.py"
+    for name in (
+        "eval_celery_delivery",
+        "eval_online_recovery",
+        "eval_online_origin",
+        "eval_online_worker_rls",
+        "eval_drift_delivery",
+        "quota_failover",
+        "mcp_failover",
+        "node_recovery",
+        "rag_memory_recovery",
+    )
+]
+
+
+INTERACTIVE_QUEUE_SUITES = [
+    "tests/integration/test_ae6b_claim_lock.py",
+    "tests/integration/test_ae6b_cleanup_reconcile.py",
+    "tests/integration/test_ae6b_experiment_protocol.py",
+    "tests/integration/test_ae6b_interactive_driver.py",
+    "tests/integration/test_ae6b_lifecycle.py",
+    "tests/integration/test_ae6b_lifecycle_migration.py",
+    "tests/integration/test_ae6b_queue.py",
+    "tests/integration/test_ae6b_queue_cleanup_cancel.py",
+    "tests/integration/test_ae6b_queue_crash.py",
+    "tests/integration/test_ae6b_queue_credentials.py",
+    "tests/integration/test_ae6b_queue_limits.py",
+    "tests/integration/test_ae6b_queue_routing.py",
+    "tests/integration/test_ae6b_recovery.py",
+    "tests/integration/test_ae6b_runner_fencing.py",
+    "tests/integration/test_ae6b_s1_portability.py",
+    "tests/integration/test_ae6b_stable_preparation.py",
+    "tests/integration/test_m7a_evaluation_datasets.py",
+    "tests/integration/test_interactive_v2_service_opt_in.py",
+]
+
+
+EVALUATION_CONTROLS = [
+    "tests/unit/test_evaluation_judge_controls.py",
+    "tests/unit/test_evaluation_budget_frontier.py",
+    "tests/unit/test_interactive_v22.py",
+    "tests/integration/test_eval_layer2_dataset_slots.py",
+    "tests/integration/test_eval_interactive_snapshot_binding_pg.py",
+    "tests/integration/test_eval_effect_attribution.py",
+    "tests/integration/test_eval_p1_factorial.py",
+    "tests/integration/test_eval_retrieval_contamination.py",
 ]
 
 
@@ -182,13 +240,45 @@ def disposable_pg():
 def main():
     # This process is dedicated to pytest. Keep local secrets and DB overrides out.
     for key in list(os.environ):
-        if key.startswith(("AGENTHUB_", "DOCKER_", "PG", "PYTEST_")):
+        if key.startswith(("AGENTHUB_", "CELERY_", "DOCKER_", "PG", "PYTEST_")):
             del os.environ[key]
     stress = "--stress" in sys.argv[1:]
+    recovery = "--recovery" in sys.argv[1:]
+    controls = "--evaluation-controls" in sys.argv[1:]
+    interactive_queue = "--interactive-queue" in sys.argv[1:]
+    beat = "--beat" in sys.argv[1:]
+    real_visibility = "--real-visibility" in sys.argv[1:]
+    if controls:
+        os.environ["AGENTHUB_EVAL_DEV_DOCKER"] = "1"
+        os.environ["AGENTHUB_SLOT_DOCKER"] = "1"
+    if stress:
+        os.environ["AGENTHUB_RESOLVER_SCALE"] = "1"
+        os.environ["ORIGIN_INDEX_LOCAL_PG"] = "1"
+    if beat:
+        os.environ["AGENTHUB_RT07_DOCKER"] = "1"
+    if real_visibility:
+        os.environ["AGENTHUB_TEST_REAL_VISIBILITY"] = "1"
     with ExitStack() as stack:
         url = stack.enter_context(disposable_pg())
-        if stress:
+        if interactive_queue:
+            isolated = stack.enter_context(disposable_redis())
+            queue_url = f"redis://127.0.0.1:{isolated}/4"
+            os.environ.update(
+                AGENTHUB_AE6B_REDIS_URL=queue_url,
+                AGENTHUB_REDIS_URL=queue_url,
+                AGENTHUB_CREDENTIAL_MASTER_KEY="",
+                LITELLM_LOCAL_MODEL_COST_MAP="True",
+            )
+        if stress or recovery:
             port = stack.enter_context(disposable_redis())
+            if recovery:
+                os.environ.update(
+                    AGENTHUB_TEST_REDIS_URL=f"redis://127.0.0.1:{port}/3",
+                    AGENTHUB_RUN_MCP_FAILOVER="1",
+                    AGENTHUB_RUN_QUOTA_FAILOVER="1",
+                    AGENTHUB_RAG_RECOVERY_DOCKER="1",
+                    AGENTHUB_NODE_TEST="1",
+                )
             os.environ.update(
                 AGENTHUB_TEST_CE_RESTART="1",
                 AGENTHUB_RUN_MCP_LOAD="1",
@@ -223,13 +313,44 @@ def main():
             command.upgrade(config, "head")
         bootstrap(url)
         # EVAL-07 owns its own independent Docker fixture and migration.
-        suites = [] if stress else list(SUITES)
+        suites = (
+            []
+            if any((stress, recovery, controls, beat, real_visibility, interactive_queue))
+            else list(SUITES)
+        )
         if "--hardening" in sys.argv[1:]:
             suites = [*SUITES, *HARDENING_SUITES]
         if stress:
             suites.extend(STRESS_SUITES)
+        if recovery:
+            suites.extend(RECOVERY_SUITES)
+            suites.append(
+                "tests/integration/test_eval_celery_real_visibility.py"
+                "::test_dual_delivery_after_short_idle_timeout"
+            )
+        if controls:
+            suites.extend(EVALUATION_CONTROLS)
+        if interactive_queue:
+            suites.extend(INTERACTIVE_QUEUE_SUITES)
+        if beat:
+            suites.append("tests/integration/test_recovery_beat_live.py")
+        if real_visibility:
+            suites.append(
+                "tests/integration/test_eval_celery_real_visibility.py"
+                "::test_idle_worker_recovers_both_crashes_at_actual_default_expiry"
+            )
+        suites = list(dict.fromkeys(suites))
         return pytest.main(
-            ["-o", "addopts=", "-ra", "--tb=short", "-p", "no:cacheprovider", *suites]
+            [
+                "-o",
+                "addopts=",
+                "-ra",
+                "--tb=short",
+                "-p",
+                "no:cacheprovider",
+                *(["-s"] if real_visibility and len(suites) == 1 else []),
+                *suites,
+            ]
         )
 
 
