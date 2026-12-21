@@ -132,7 +132,7 @@ jobs:
           uv run --locked pytest -q tests/unit/test_architecture_dependencies.py \
             tests/unit/test_review_cold_contracts.py tests/unit/test_arch_contract_exports.py \
             tests/unit/test_eval_package_boundaries.py tests/unit/test_arch2_*.py \
-            tests/unit/test_accept12_*.py \
+            tests/unit/test_accept12_*.py tests/unit/test_coach_*.py \
             tests/unit/test_arch_*composition*.py tests/unit/test_h1_production_composition.py \
             tests/unit/test_evaluation_memory_composition.py
       - name: Start Celery worker
