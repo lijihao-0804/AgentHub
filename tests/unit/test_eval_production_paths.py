@@ -94,6 +94,7 @@ async def test_drift_blocks_ready_experiment_and_queued_rescore(case, session):
         id=uuid4(),
         workspace_id=workspace,
         profile_version_id=version.id,
+        execution_policy_version_id=None,
         status="READY",
         spec_json=spec,
         spec_hash=experiment_spec_hash(spec),

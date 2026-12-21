@@ -113,6 +113,7 @@ async def prepare_simulator(
     if (
         not isinstance(config, dict)
         or run.purpose != "DEVELOPMENT"
+        or run.split != "DEV"
         or capped
         or gateway_factory is None
         or budget_blocked is None

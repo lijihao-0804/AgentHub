@@ -159,7 +159,7 @@ def args():
         task="help",
         max_turns=2,
         context=SimpleNamespace(workspace_id=price.workspace_id),
-        run=SimpleNamespace(purpose="DEVELOPMENT"),
+        run=SimpleNamespace(purpose="DEVELOPMENT", split="DEV"),
         session_factory=factory,
         gateway_factory=MagicMock(return_value=gateway),
         budget_blocked=lambda run: False,
@@ -170,10 +170,13 @@ def args():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "gate", ["purpose", "capped", "pricing", "prompt", "budget", "private", "limit", "disabled"]
+    "gate",
+    ["holdout", "purpose", "capped", "pricing", "prompt", "budget", "private", "limit", "disabled"],
 )
 async def test_simulator_gates(args, gate):
-    if gate == "purpose":
+    if gate == "holdout":
+        args["run"].split = "HOLDOUT"
+    elif gate == "purpose":
         args["run"].purpose = "RELEASE_GATE"
     elif gate == "capped":
         args["capped"] = True
@@ -261,6 +264,7 @@ async def test_dynamic_driver_with_fenced_ops_episode(args, monkeypatch):
         experiment_id=uuid4(),
         execution_policy_version_id=uuid4(),
         purpose="DEVELOPMENT",
+        split="DEV",
     )
     variant = SimpleNamespace(
         id=identity.variant_id,

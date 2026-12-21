@@ -416,7 +416,7 @@ class _Database(_ScalarSession):
             lease_generation integer, completed_at datetime, failure_code text,
             safe_failure_message text, total_tokens integer, cost_amount numeric,
             agent_run_id text, latency_ms integer, input_tokens integer, output_tokens integer,
-            cached_tokens integer, cost_currency text, observed_agent_status text,
+            cached_tokens integer, cost_currency text DEFAULT 'CNY', observed_agent_status text,
             observed_agent_failure_code text, observation text)""")
         connection.exec_driver_sql(
             f"""INSERT INTO {self.runs}
@@ -785,3 +785,63 @@ async def test_token_coverage_does_not_invent_a_price(harness, monkeypatch, comp
     )
     for case_id in (None, case.id):
         assert await runner._run_usage(db, run_id=db.value.id, case_id=case_id) == (None, expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("currency", ["USD", None])
+async def test_cost_budget_rejects_incompatible_currency_after_recovery(
+    harness, monkeypatch, currency
+):
+    runner, db, execute = harness
+    db.value.budget_policy = {"max_cost_amount": 100}
+    db.add("SUCCEEDED", cost=1, tokens=2)
+    db.connection.exec_driver_sql(f"UPDATE {db.cases} SET cost_currency='CNY'")
+
+    async def claim(*args, **kwargs):
+        assert len(db.statuses()) == 1, "dispatched after unknown cost"
+        case = db.add(cost=1, tokens=3)
+        db.connection.exec_driver_sql(
+            f"UPDATE {db.cases} SET cost_currency=? WHERE id=?", (currency, case.id.hex)
+        )
+        return case
+
+    monkeypatch.setattr(runner, "claim_case", claim)
+    monkeypatch.setattr(runner, "_prepare_driver", AsyncMock(side_effect=RuntimeError()))
+    await asyncio.wait_for(execute(), 1)
+    assert db.connection.exec_driver_sql(f"SELECT failure_code FROM {db.runs}").scalar() == (
+        "EVALUATION_RUN_COST_UNKNOWN"
+    )
+    assert await runner._run_usage(db, run_id=db.value.id) == (None, 5)
+
+
+@pytest.mark.asyncio
+async def test_case_deadline_covers_slow_fence_and_driver(harness, monkeypatch):
+    runner, db, _ = harness
+    entered, cancelled, delayed = [], [], []
+    cases = [db.add() for _ in range(4)]
+
+    async def active(session, run, case):
+        if case in cases[2:]:
+            delayed.append(case.id)
+            await asyncio.Event().wait()
+        return case.id
+
+    async def prepare(*, case_identity, **kwargs):
+        async def drive():
+            entered.append(case_identity.case_id)
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.append(case_identity.case_id)
+                raise
+
+        return PreparedCaseExecution(None, drive)
+
+    monkeypatch.setattr(runner, "_active_case", active)
+    monkeypatch.setattr(runner, "_prepare_driver", prepare)
+    async with asyncio.timeout(2):
+        for case in cases:
+            with pytest.raises(TimeoutError):
+                await runner._timed_case(db.value, case, 0.1)
+    assert entered == cancelled == [case.id for case in cases[:2]]
+    assert delayed == [case.id for case in cases[2:]]

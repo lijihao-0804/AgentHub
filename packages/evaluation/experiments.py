@@ -823,7 +823,18 @@ class ExperimentService:
                 variant,
                 experiment.workspace_id,
             )
-        spec = {
+        spec = self._project_definition(
+            experiment, variants, await self._runtime_binding_spec(session, experiment)
+        )
+        experiment.spec_json = spec
+        experiment.spec_hash = experiment_spec_hash(spec)
+        experiment.status = EvaluationExperimentStatus.READY
+        await session.commit()
+        return experiment
+
+    def _project_definition(self, experiment, variants, runtime) -> dict[str, Any]:
+        """Project persisted bindings without resolving LATEST a second time."""
+        return {
             "schema_version": EVALUATION_SCHEMA_VERSION,
             "dataset": {
                 "version_id": str(experiment.dataset_version_id),
@@ -837,13 +848,54 @@ class ExperimentService:
             "build_sha": experiment.build_sha,
             "variants": [self._variant_spec(variant) for variant in variants],
             "evaluator_manifest": experiment.evaluator_manifest,
-            "runtime": await self._runtime_binding_spec(session, experiment),
+            "runtime": runtime,
         }
-        experiment.spec_json = spec
-        experiment.spec_hash = experiment_spec_hash(spec)
-        experiment.status = EvaluationExperimentStatus.READY
-        await session.commit()
-        return experiment
+
+    async def verify_ready_bindings(
+        self,
+        session: AsyncSession,
+        experiment: EvaluationExperiment,
+        *,
+        variants: list[EvaluationExperimentVariant] | None = None,
+        run: EvaluationExperimentRun | None = None,
+    ) -> None:
+        """Check mutable columns against the frozen definition before exposure and dispatch."""
+        runtime = await self._runtime_binding_spec(session, experiment)
+        if variants is None:
+            variants = list(
+                await session.scalars(
+                    select(EvaluationExperimentVariant).where(
+                        EvaluationExperimentVariant.workspace_id == experiment.workspace_id,
+                        EvaluationExperimentVariant.experiment_id == experiment.id,
+                    )
+                )
+            )
+        ordered = sorted(variants, key=lambda item: (item.ordinal, item.id))
+        projection = self._project_definition(experiment, ordered, runtime)
+        # Pre-policy experiments did not serialize an empty runtime binding.
+        if not runtime and "runtime" not in experiment.spec_json:
+            projection.pop("runtime")
+        if (
+            not ordered
+            or experiment_spec_hash(projection) != experiment.spec_hash
+            or (
+                run is not None
+                and (
+                    run.execution_policy_version_id != experiment.execution_policy_version_id
+                    or canonical_json_hash(run.budget_policy)
+                    != canonical_json_hash(experiment.budget_policy)
+                    or run.environment_profile_version_id
+                    != experiment.environment_profile_version_id
+                    or run.profile_version_id != experiment.profile_version_id
+                    or run.evidence_level != experiment.evidence_level
+                )
+            )
+        ):
+            raise AgentHubError(
+                "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                "Experiment bindings differ from the finalized specification.",
+                409,
+            )
 
     async def create_run(
         self,
@@ -881,22 +933,7 @@ class ExperimentService:
                 "The experiment specification hash is invalid.",
                 409,
             )
-        frozen = (experiment.spec_json.get("runtime") or {}).get("profile")
-        if frozen is not None or experiment.profile_version_id is not None:
-            profile, identity = await self._admit_profile(session, experiment)
-            from packages.evaluation.scoring.judge_v2 import bind_profile_judge
-
-            bind_profile_judge(experiment.evaluator_manifest, identity.config, verify=True)
-            if frozen != {
-                "version_id": str(profile.id),
-                "profile_hash": identity.profile_hash,
-                "revision": profile.revision,
-            }:
-                raise AgentHubError(
-                    "EVALUATION_PROFILE_INTEGRITY_ERROR",
-                    "The profile differs from the finalized experiment.",
-                    409,
-                )
+        await self.verify_ready_bindings(session, experiment)
         await self.check_support_pilot_plan(session, experiment, check_available=True)
         run = EvaluationExperimentRun(
             workspace_id=experiment.workspace_id,
@@ -941,6 +978,15 @@ class ExperimentService:
                 raise AgentHubError(
                     "EVALUATION_DATASET_NOT_PUBLISHED",
                     "The holdout dataset version is no longer published.",
+                    409,
+                )
+            if (
+                dataset_version.content_hash != experiment.dataset_content_hash
+                or dataset_version.schema_version != experiment.dataset_schema_version
+            ):
+                raise AgentHubError(
+                    "EVALUATION_DATASET_INTEGRITY_ERROR",
+                    "The holdout dataset differs from the frozen experiment.",
                     409,
                 )
             legacy_cap = await session.scalar(

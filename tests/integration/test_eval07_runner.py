@@ -171,6 +171,7 @@ class _Gate(_CountingDriver):
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
         self.active = self.peak = self.started = self.interrupted = 0
+        self.interrupted_at = []
 
     async def execute(self, **kwargs):
         self.started += 1
@@ -182,6 +183,7 @@ class _Gate(_CountingDriver):
             await self.release.wait()
             return await super().execute(None, **kwargs)
         except asyncio.CancelledError:
+            self.interrupted_at.append(asyncio.get_running_loop().time())
             self.interrupted += 1
             raise
         finally:
@@ -252,14 +254,26 @@ async def test_bounded_concurrent_claims(db, isolated_pg):
 @pytest.mark.parametrize(
     ("policy", "code", "count"),
     [
-        ({"case_timeout_seconds": 0.1}, "EVALUATION_CASE_TIMEOUT", 4),
+        # Include the real PostgreSQL reads and lease checks before driver entry.
+        # The 100 ms mixed pre-dispatch/execute path is covered without DB jitter
+        # in test_case_deadline_covers_slow_fence_and_driver.
+        ({"case_timeout_seconds": 1}, "EVALUATION_CASE_TIMEOUT", 4),
         ({"max_wall_seconds": 2}, "EVALUATION_RUN_MAX_WALL_SECONDS", 1),
     ],
 )
-async def test_timeout_interrupts_driver(db, isolated_pg, policy, code, count):
+async def test_timeout_interrupts_driver(db, isolated_pg, policy, code, count, monkeypatch):
     run_id = await _plan(db, **policy)
     driver = _Gate()
-    await _execute(ExperimentRunner(db, driver=driver), run_id, isolated_pg)
+    runner = ExperimentRunner(db, driver=driver)
+    timed_case = runner._timed_case
+    started = []
+
+    async def record_start(*args, **kwargs):
+        started.append(asyncio.get_running_loop().time())
+        return await timed_case(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "_timed_case", record_start)
+    await _execute(runner, run_id, isolated_pg)
     assert driver.started == driver.interrupted == count
     assert driver.active == 0
     run, cases = await _snapshot(db, run_id)
@@ -267,6 +281,13 @@ async def test_timeout_interrupts_driver(db, isolated_pg, policy, code, count):
     if "max_wall_seconds" in policy:
         assert run.failure_code == code
     assert all(c.status == CaseStatus.FAILED and c.failure_code == code for c in cases)
+    if "case_timeout_seconds" in policy:
+        # Claims and terminal writes carry UTC audit timestamps. The timeout
+        # starts after claim commit and uses the event loop's monotonic clock.
+        assert all(c.started_at and c.completed_at for c in cases)
+        assert len(started) == count
+        for start, interrupted in zip(started, driver.interrupted_at, strict=True):
+            assert interrupted >= start + policy["case_timeout_seconds"]
 
 
 @pytest.mark.parametrize(
@@ -292,3 +313,52 @@ async def test_budget_stops_at_first_persisted_limit(db, isolated_pg, policy, co
         )
         == 3
     )
+
+
+async def test_cancel_after_crash_requeue_reconciles_inflight(db, isolated_pg):
+    from unittest.mock import AsyncMock
+
+    from packages.evaluation.runner import reconcile_experiment_runs
+
+    run_id = await _plan(db)
+    runner = ExperimentRunner(db)
+    async with db() as session:
+        await runner.prepare_run(session, run_id=run_id)
+        assert await runner.claim_run(session, run_id=run_id, owner="lost", lease_seconds=60)
+        assert await runner.claim_case(session, run_id=run_id, owner="lost")
+        await session.execute(
+            update(Run)
+            .where(Run.id == run_id)
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        await session.commit()
+    queue = AsyncMock()
+    assert run_id in await reconcile_experiment_runs(db, queue=queue, settings=isolated_pg)
+    async with db() as session:
+        assert await runner.cancel(session, run_id=run_id)
+    await reconcile_experiment_runs(db, queue=queue, settings=isolated_pg)
+    run, cases = await _snapshot(db, run_id)
+    assert run.status == RunStatus.CANCELLED
+    assert all(case.status == CaseStatus.CANCELLED for case in cases)
+
+
+@pytest.mark.parametrize("field", ["status", "schema_version"])
+async def test_worker_rechecks_dataset_before_dispatch(db, field):
+    from sqlalchemy.orm.attributes import set_committed_value
+
+    from packages.core.errors.exceptions import AgentHubError
+    from packages.evaluation.models import EvaluationDatasetVersion
+
+    run_id = await _plan(db)
+    runner = ExperimentRunner(db)
+    async with db() as session:
+        await runner._validate_execution_plan(session, run_id=run_id)
+        run = await session.get(Run, run_id)
+        version = await session.get(EvaluationDatasetVersion, run.dataset_version_id)
+        # Simulate an inconsistent read without modifying an immutable published row.
+        set_committed_value(
+            version, field, "DRAFT" if field == "status" else version.schema_version + 1
+        )
+        with pytest.raises(AgentHubError) as raised:
+            await runner._validate_execution_plan(session, run_id=run_id)
+        assert raised.value.code == "EXPERIMENT_REPRODUCIBILITY_VIOLATION"

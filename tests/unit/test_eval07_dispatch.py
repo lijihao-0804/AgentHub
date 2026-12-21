@@ -164,3 +164,36 @@ async def test_only_complete_nonnegative_turn_usage_is_known():
     for missing in [None, -1, False, 1.5]:
         assert _turn_total([{"n": 42}, {"n": missing}], "n") is None
     assert _turn_total([], "n") is None
+
+
+async def test_case_timer_early_wakeup_keeps_original_deadline(monkeypatch):
+    runner = ExperimentRunner(lambda: nullcontext(None))
+    started = asyncio.Event()
+    wait = asyncio.wait
+    loop = asyncio.get_running_loop()
+    cancellations = []
+    woke_early = False
+
+    async def drive(*args):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancellations.append(loop.time())
+            raise
+
+    async def early_wait(tasks, *, timeout):
+        nonlocal woke_early
+        if not woke_early:
+            woke_early = True
+            await started.wait()
+            return set(), tasks
+        return await wait(tasks, timeout=timeout)
+
+    runner._drive_case = drive
+    monkeypatch.setattr(asyncio, "wait", early_wait)
+    before = loop.time()
+    with pytest.raises(TimeoutError):
+        await runner._timed_case(None, None, 0.1)
+    assert len(cancellations) == 1
+    assert cancellations[0] >= before + 0.1

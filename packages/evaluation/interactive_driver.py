@@ -287,7 +287,11 @@ class InteractiveScenarioDriver:
         binding = ENVIRONMENTS.binding(ref)
         if (
             ref != "support_customer"
-            and (run.purpose != "DEVELOPMENT" or not isinstance(environment, plugin))
+            and (
+                run.purpose != "DEVELOPMENT"
+                or run.split != "DEV"
+                or not isinstance(environment, plugin)
+            )
         ) or (
             (ref != "support_customer" or bindings is not None)
             and (

@@ -172,6 +172,8 @@ class ScenarioEvaluationDriver:
                 from packages.evaluation.evidence.service import EvidenceService
 
                 async with self.scenarios.runtime.session_factory() as evidence_session:
+                    await check_dispatch()
+                    trial_key = str(handle.case_result_id or handle.run_id)
                     await EvidenceService(evidence_session).record_fact(
                         workspace_id=run.workspace_id,
                         experiment_run_id=getattr(run, "id", None),
@@ -182,9 +184,9 @@ class ScenarioEvaluationDriver:
                             "status": "AVAILABLE",
                             "success": not failures,
                             "failed_checks": failures,
-                            "trial_key": str(handle.case_result_id or handle.run_id),
+                            "trial_key": trial_key,
                         },
-                        dedup_key=f"BUSINESS_ASSERTION:{run.id}:{item.case_key}",
+                        dedup_key=f"BUSINESS_ASSERTION:{run.id}:{trial_key}",
                         source_service="scenario_runner",
                         trust_domain="BUSINESS_VERIFIER",
                         case_result_id=handle.case_result_id,
