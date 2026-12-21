@@ -2782,7 +2782,9 @@ class AgentRunService:
                 and turn_evidence_registry
                 and run.thread_turn_id
             ):
-                proof = seal_sources(run, run.thread_turn_id, run.input_text, turn_evidence_registry)
+                proof = seal_sources(
+                    run, run.thread_turn_id, run.input_text, turn_evidence_registry
+                )
                 if (
                     run.thread_history_evidence_registry is not None
                     and run.thread_history_evidence_registry != proof
