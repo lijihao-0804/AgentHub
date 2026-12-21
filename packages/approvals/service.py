@@ -36,9 +36,10 @@ from packages.control_plane.audit import append_audit
 from packages.control_plane.models import OrganizationMembership
 from packages.control_plane.rbac import APPROVE_ACTION, RECONCILE_ACTION
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.config.settings import Settings, get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.tools.contracts import ToolDefinition
+from packages.tools.contracts import ToolDefinition, ToolRisk
 from packages.tools.runtime import PublishedToolResolver
 
 
@@ -50,9 +51,11 @@ class ApprovalService:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         ttl_seconds: int = 3_600,
+        settings: Settings | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.ttl_seconds = ttl_seconds
+        self.settings = settings
 
     async def create_or_get(
         self,
@@ -121,36 +124,58 @@ class ApprovalService:
                 expires_at=expires_at,
                 idempotency_key=logical_action_id,
             )
-            if (
+            # The graph encodes round * 1000 + call index in the stable ordinal.
+            approval.proposal_round = proposal_ordinal // 1000
+            settings = self.settings or get_settings()
+            dual = getattr(settings, "approval_dual_high_risk", False)
+            personal = (
                 definition is not None
                 and await session.get(PersonalApprovalRun, (workspace_id, run_id)) is not None
-            ):
+            )
+            approval.required_approvals = 1
+            if dual or personal:
+                frozen = await PublishedToolResolver(session).resolve(
+                    workspace_id=workspace_id,
+                    agent_version_id=agent_version_id,
+                    tool_identity=tool_identity,
+                )
                 if (
-                    definition.revision_id != tool_revision_id
-                    or definition.identity != tool_identity
+                    frozen.revision_id != tool_revision_id
+                    or frozen.identity != tool_identity
+                    or (
+                        definition is not None
+                        and (
+                            definition.revision_id != tool_revision_id
+                            or definition.identity != tool_identity
+                            or frozen.spec_hash != definition.spec_hash
+                        )
+                    )
                 ):
                     raise AgentHubError(
                         "APPROVAL_TOOL_MISMATCH",
-                        "The proposal does not match its tool revision.",
+                        "The proposal does not match its published binding.",
                         409,
                     )
-                if expires_at > datetime.now(UTC) and run.status == "RUNNING":
-                    frozen = await PublishedToolResolver(session).resolve(
-                        workspace_id=workspace_id,
-                        agent_version_id=agent_version_id,
-                        tool_identity=tool_identity,
-                    )
-                    if (
-                        frozen.revision_id != tool_revision_id
-                        or frozen.spec_hash != definition.spec_hash
-                    ):
-                        raise AgentHubError(
-                            "APPROVAL_TOOL_MISMATCH",
-                            "The proposal does not match its published binding.",
-                            409,
-                        )
-                    canonicalize_arguments(arguments, frozen.input_schema)
+                canonicalize_arguments(arguments, frozen.input_schema)
+                if dual and frozen.risk_level == ToolRisk.HIGH:
+                    approval.required_approvals = 2
+                    approval.routing_reason = "DUAL_CONTROL"
+                elif personal and expires_at > datetime.now(UTC) and run.status == "RUNNING":
                     await route_new_approval(session, context, approval, frozen)
+            if (
+                approval.decision_source is None
+                and context.execution_origin == "API"
+                and getattr(settings, "approval_webhook_workspace_id", None) == workspace_id
+                and getattr(settings, "approval_webhook_enabled", False)
+                and not settings.testing
+            ):
+                from packages.evaluation.policy.binding import load_binding
+
+                if (
+                    await load_binding(session, workspace_id=workspace_id, agent_run_id=run_id)
+                    is None
+                ):
+                    approval.notification_status = "QUEUED"
             session.add(approval)
             try:
                 await session.commit()
@@ -269,17 +294,36 @@ class ApprovalService:
         decision: ApprovalDecisionStatus,
         reason: str | None = None,
     ) -> Approval:
+        rows, _, _ = await self.decide_batch(
+            context, [approval_id], decision=decision, reason=reason
+        )
+        return rows[0]
+
+    async def decide_batch(
+        self,
+        context: WorkspaceExecutionContext,
+        approval_ids: list[UUID],
+        *,
+        decision: ApprovalDecisionStatus,
+        reason: str | None = None,
+    ) -> tuple[list[Approval], UUID | None, str]:
+        """Commit one round atomically. Only the active checkpoint can be resumed."""
         if APPROVE_ACTION not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission to decide approvals.", 403)
         if decision not in {ApprovalDecisionStatus.APPROVED, ApprovalDecisionStatus.DENIED}:
             raise AgentHubError(
                 "INVALID_APPROVAL_DECISION", "The approval decision is invalid.", 422
             )
+        decision = ApprovalDecisionStatus(decision)
+        if not 1 <= len(approval_ids) <= 50 or len(set(approval_ids)) != len(approval_ids):
+            raise AgentHubError(
+                "INVALID_APPROVAL_BATCH", "Provide 1 to 50 distinct approvals.", 422
+            )
         workspace_id = _workspace_uuid(context)
         user_id = _user_uuid(context)
         async with self.session_factory() as session:
             # Match reconciliation/cancellation lock order: Run, then Approval.
-            await session.scalar(
+            run = await session.scalar(
                 select(AgentRun)
                 .where(
                     AgentRun.workspace_id == workspace_id,
@@ -287,122 +331,198 @@ class ApprovalService:
                     == select(Approval.run_id)
                     .where(
                         Approval.workspace_id == workspace_id,
-                        Approval.id == approval_id,
+                        Approval.id == approval_ids[0],
                     )
                     .scalar_subquery(),
                 )
                 .with_for_update()
             )
-            approval = await session.scalar(
-                select(Approval)
-                .where(Approval.workspace_id == workspace_id, Approval.id == approval_id)
-                .with_for_update()
-            )
-            if approval is None:
+            if run is None:
                 raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
-            current_permissions = await locked_actor_permissions(session, context)
-            if APPROVE_ACTION not in current_permissions:
+            rows = {
+                row.id: row
+                for row in await session.scalars(
+                    select(Approval)
+                    .where(
+                        Approval.workspace_id == workspace_id,
+                        Approval.run_id == run.id,
+                        Approval.id.in_(approval_ids),
+                    )
+                    .order_by(Approval.id)
+                    .with_for_update()
+                )
+            }
+            if len(rows) != len(approval_ids):
+                raise AgentHubError(
+                    "APPROVAL_NOT_FOUND", "The approval was not found in this run.", 404
+                )
+            if APPROVE_ACTION not in await locked_actor_permissions(session, context):
                 raise AgentHubError(
                     "FORBIDDEN", "You do not have permission to decide approvals.", 403
                 )
-            if approval.decision_status != ApprovalDecisionStatus.PENDING:
-                return approval
-            if approval.routing_reason is not None:
-                await lock_preferences(session, workspace_id, approval.requested_by)
-            now = await session.scalar(select(func.clock_timestamp()))
-            if approval.expires_at is not None and approval.expires_at <= now:
-                approval.decision_status = ApprovalDecisionStatus.EXPIRED.value
-                approval.decided_at = now
-                await session.execute(
-                    update(AgentRun)
-                    .where(
-                        AgentRun.workspace_id == workspace_id,
-                        AgentRun.id == approval.run_id,
-                    )
-                    .values(resume_pending=True)
-                )
-                await session.commit()
-                await session.refresh(approval)
-                return approval
-            if decision is ApprovalDecisionStatus.APPROVED and approval.requested_by == user_id:
-                current_org_role = await session.scalar(
-                    select(OrganizationMembership.role)
-                    .where(
-                        OrganizationMembership.organization_id
-                        == _organization_uuid(context),
-                        OrganizationMembership.user_id == user_id,
-                    )
-                    .with_for_update(read=True)
-                )
-                if current_org_role not in {"OWNER", "ADMIN"}:
+            if len(rows) > 1:
+                rounds = {row.proposal_round for row in rows.values()}
+                if (
+                    None in rounds
+                    or len(rounds) != 1
+                    or run.status != "WAITING_APPROVAL"
+                    or run.waiting_approval_id not in rows
+                    or any(row.decision_status != "PENDING" for row in rows.values())
+                ):
                     raise AgentHubError(
-                        "SELF_APPROVAL_FORBIDDEN", "You cannot approve your own action.", 403
+                        "INVALID_APPROVAL_BATCH",
+                        "Select pending actions from the active round.",
+                        409,
                     )
-            approval.decision_status = decision.value
-            approval.decision_source = "HUMAN"
-            approval.decided_by = user_id
-            approval.decided_at = now
-            # This is the durable resume outbox. Delivery may be repeated;
-            # run ownership and approval claims make resume idempotent.
-            await session.execute(
-                update(AgentRun)
+            pending = {row.id for row in rows.values() if row.decision_status == "PENDING"}
+            for requester in sorted(
+                {
+                    row.requested_by
+                    for row in rows.values()
+                    if row.id in pending and row.routing_reason is not None
+                }
+            ):
+                await lock_preferences(session, workspace_id, requester)
+            now = await session.scalar(select(func.clock_timestamp()))
+            if len(rows) > 1 and any(
+                row.expires_at is not None and row.expires_at <= now for row in rows.values()
+            ):
+                raise AgentHubError("APPROVAL_EXPIRED", "A selected approval has expired.", 409)
+            for row in rows.values():
+                if row.decision_status == "PENDING":
+                    await self._record_decision(
+                        session, context, row, decision, reason, now, workspace_id, user_id
+                    )
+            active = run.waiting_approval_id
+            run_status = run.status
+            if active is None and len(rows) == 1:
+                active = approval_ids[0]
+            if active not in pending or rows[active].decision_status == "PENDING":
+                active = None
+            elif run_status in {"RUNNING", "WAITING_APPROVAL"}:
+                run.resume_pending = True
+            if run_status != "WAITING_APPROVAL":
+                active = None
+            # Load server-managed updated_at values once, under the same locks.
+            await session.flush()
+            refreshed = await session.scalars(
+                select(Approval)
                 .where(
-                    AgentRun.workspace_id == workspace_id,
-                    AgentRun.id == approval.run_id,
+                    Approval.workspace_id == workspace_id,
+                    Approval.run_id == run.id,
+                    Approval.id.in_(approval_ids),
                 )
-                .values(resume_pending=True)
+                .execution_options(populate_existing=True)
             )
-            decision_metadata: dict[str, Any] = {
-                "approval_id": str(approval.id),
-                "logical_action_id": approval.logical_action_id,
-                "tool_identity": approval.tool_identity,
-                "decision": decision.value,
-                "decision_source": "HUMAN",
-            }
-            # A denial is stronger with the human's words attached; the audit
-            # log is the durable place for it, not the approval row itself.
-            trimmed_reason = (reason or "").strip()
-            if trimmed_reason:
-                decision_metadata["reason"] = trimmed_reason[:500]
-            append_audit(
-                session,
-                action="approval.decide",
-                resource_type="approval",
-                resource_id=str(approval.id),
-                request_id=context.request_id,
-                actor_user_id=user_id,
-                organization_id=_organization_uuid(context),
-                workspace_id=workspace_id,
-                safe_metadata=decision_metadata,
-            )
-            if getattr(context, "execution_origin", "API") == "EVALUATION":
-                from packages.evaluation.evidence.service import EvidenceService
-                from packages.evaluation.policy.binding import load_binding
-
-                binding = await load_binding(
-                    session, workspace_id=workspace_id, agent_run_id=approval.run_id
-                )
-                if binding is not None:
-                    await EvidenceService(session).record_fact(
-                        workspace_id=workspace_id,
-                        experiment_run_id=binding.experiment_run_id,
-                        kind="APPROVAL_FACT",
-                        payload_safe_json={
-                            "actor_role": "HUMAN",
-                            "execution_origin": "EVALUATION_SANDBOX",
-                            "decision": decision.value,
-                            "tool_identity": approval.tool_identity,
-                            "trial_key": str(binding.case_result_id or approval.run_id),
-                        },
-                        dedup_key=f"APPROVAL_FACT:{approval.id}",
-                        source_service="approval_service",
-                        case_result_id=binding.case_result_id,
-                        agent_run_id=approval.run_id,
-                        trust_domain="APPROVAL",
-                    )
+            snapshots = {row.id: row for row in refreshed}
+            result = [snapshots[key] for key in approval_ids]
+            for row in result:
+                session.expunge(row)
             await session.commit()
-            await session.refresh(approval)
-            return approval
+            return result, active, run_status
+
+    async def _record_decision(
+        self,
+        session: AsyncSession,
+        context: WorkspaceExecutionContext,
+        approval: Approval,
+        decision: ApprovalDecisionStatus,
+        reason: str | None,
+        now: datetime,
+        workspace_id: UUID,
+        user_id: UUID,
+    ) -> None:
+        if approval.expires_at is not None and approval.expires_at <= now:
+            approval.decision_status = ApprovalDecisionStatus.EXPIRED.value
+            approval.decided_at = now
+            return
+        if decision is ApprovalDecisionStatus.APPROVED and approval.required_approvals == 2:
+            if approval.requested_by == user_id:
+                raise AgentHubError(
+                    "SELF_APPROVAL_FORBIDDEN", "You cannot approve your own action.", 403
+                )
+            if approval.first_approved_by == user_id:
+                return
+            if approval.first_approved_by is None:
+                approval.first_approved_by = user_id
+                approval.first_approved_at = now
+                append_audit(
+                    session,
+                    action="approval.vote",
+                    resource_type="approval",
+                    resource_id=str(approval.id),
+                    request_id=context.request_id,
+                    actor_user_id=user_id,
+                    organization_id=_organization_uuid(context),
+                    workspace_id=workspace_id,
+                    safe_metadata={"approval_id": str(approval.id), "decision": "APPROVED"},
+                )
+                return
+        if decision is ApprovalDecisionStatus.APPROVED and approval.requested_by == user_id:
+            current_org_role = await session.scalar(
+                select(OrganizationMembership.role)
+                .where(
+                    OrganizationMembership.organization_id == _organization_uuid(context),
+                    OrganizationMembership.user_id == user_id,
+                )
+                .with_for_update(read=True)
+            )
+            if current_org_role not in {"OWNER", "ADMIN"}:
+                raise AgentHubError(
+                    "SELF_APPROVAL_FORBIDDEN", "You cannot approve your own action.", 403
+                )
+        approval.decision_status = decision.value
+        approval.decision_source = "HUMAN"
+        approval.decided_by = user_id
+        approval.decided_at = now
+        decision_metadata: dict[str, Any] = {
+            "approval_id": str(approval.id),
+            "logical_action_id": approval.logical_action_id,
+            "tool_identity": approval.tool_identity,
+            "decision": decision.value,
+            "decision_source": "HUMAN",
+        }
+        # A denial is stronger with the human's words attached; the audit
+        # log is the durable place for it, not the approval row itself.
+        trimmed_reason = (reason or "").strip()
+        if trimmed_reason:
+            decision_metadata["reason"] = trimmed_reason[:500]
+        append_audit(
+            session,
+            action="approval.decide",
+            resource_type="approval",
+            resource_id=str(approval.id),
+            request_id=context.request_id,
+            actor_user_id=user_id,
+            organization_id=_organization_uuid(context),
+            workspace_id=workspace_id,
+            safe_metadata=decision_metadata,
+        )
+        if getattr(context, "execution_origin", "API") == "EVALUATION":
+            from packages.evaluation.evidence.service import EvidenceService
+            from packages.evaluation.policy.binding import load_binding
+
+            binding = await load_binding(
+                session, workspace_id=workspace_id, agent_run_id=approval.run_id
+            )
+            if binding is not None:
+                await EvidenceService(session).record_fact(
+                    workspace_id=workspace_id,
+                    experiment_run_id=binding.experiment_run_id,
+                    kind="APPROVAL_FACT",
+                    payload_safe_json={
+                        "actor_role": "HUMAN",
+                        "execution_origin": "EVALUATION_SANDBOX",
+                        "decision": decision.value,
+                        "tool_identity": approval.tool_identity,
+                        "trial_key": str(binding.case_result_id or approval.run_id),
+                    },
+                    dedup_key=f"APPROVAL_FACT:{approval.id}",
+                    source_service="approval_service",
+                    case_result_id=binding.case_result_id,
+                    agent_run_id=approval.run_id,
+                    trust_domain="APPROVAL",
+                )
 
     async def claim_execution(
         self, context: WorkspaceExecutionContext, approval_id: UUID
@@ -502,9 +622,12 @@ class ApprovalService:
         note = (note or "").strip()[:500] or None
         evidence = None
         if not manual:
-            execution_status, workspace_id, logical_action_id, idempotency_key = (
-                await self._receipt_query_details(context, approval_id)
-            )
+            (
+                execution_status,
+                workspace_id,
+                logical_action_id,
+                idempotency_key,
+            ) = await self._receipt_query_details(context, approval_id)
             if execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME:
                 # Remote I/O takes place outside the Run and Approval row locks.
                 evidence = await query_action_receipt(

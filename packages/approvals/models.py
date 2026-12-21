@@ -115,6 +115,21 @@ class Approval(Base):
             "decision_status IN ('APPROVED','DENIED')) OR decision_source IS NULL",
             name="ck_approvals_decision_source",
         ),
+        CheckConstraint(
+            """(required_approvals = 1 AND first_approved_by IS NULL) OR
+(required_approvals = 2 AND
+ (first_approved_by IS NULL OR first_approved_by <> requested_by) AND
+ (decision_status <> 'APPROVED' OR
+ (first_approved_by IS NOT NULL AND decided_by IS NOT NULL AND
+ decided_by <> requested_by AND decided_by <> first_approved_by AND
+ decision_source IS NOT DISTINCT FROM 'HUMAN')))""",
+            name="ck_approvals_quorum",
+        ),
+        CheckConstraint(
+            "(first_approved_by IS NULL) = (first_approved_at IS NULL)",
+            name="ck_approvals_vote_time",
+        ),
+        Index("ix_approvals_notification", "workspace_id", "notification_status", "created_at"),
         Index("ix_approvals_workspace_execution", "workspace_id", "execution_status"),
         Index(
             "ix_approvals_workspace_pending_expiry",
@@ -140,6 +155,13 @@ class Approval(Base):
         String(24), nullable=False, server_default="NOT_STARTED"
     )
     requested_by: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    proposal_round: Mapped[int | None] = mapped_column(Integer)
+    required_approvals: Mapped[int] = mapped_column(Integer, server_default="1")
+    first_approved_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", name="fk_approvals_first_voter", ondelete="RESTRICT")
+    )
+    first_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notification_status: Mapped[str | None] = mapped_column(String(16))
     decided_by: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     decision_source: Mapped[str | None] = mapped_column(String(16))
     routing_reason: Mapped[str | None] = mapped_column(String(32))

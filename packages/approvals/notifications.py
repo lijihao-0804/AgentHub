@@ -1,0 +1,155 @@
+"""Workspace-scoped, one-shot approval notifications. Never dispatch an action."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import time
+from dataclasses import dataclass, field
+from uuid import UUID
+
+import httpx2
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from packages.agent_runtime.models import AgentRun
+from packages.approvals.models import Approval
+from packages.core.config.settings import Settings
+from packages.mcp.security import McpEndpoint, McpTargetError, parse_endpoint_url
+
+
+@dataclass(frozen=True)
+class ApprovalWebhook:
+    workspace_id: UUID
+    endpoint: McpEndpoint = field(repr=False)
+    key: bytes = field(repr=False)
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> ApprovalWebhook | None:
+        if not getattr(settings, "approval_webhook_enabled", False) or settings.testing:
+            return None
+        workspace = getattr(settings, "approval_webhook_workspace_id", None)
+        url = getattr(settings, "approval_webhook_url", None)
+        secret = getattr(settings, "approval_webhook_secret", None)
+        if isinstance(workspace, UUID) and url and secret:
+            raw = url.get_secret_value()
+            key = secret.get_secret_value().encode()
+            try:
+                endpoint = parse_endpoint_url(raw)
+                if (
+                    endpoint.scheme == "https"
+                    and raw == raw.strip()
+                    and not any(c in raw for c in ("?", "#", "@", "\\"))
+                    and len(key.strip()) >= 32
+                ):
+                    return cls(workspace, endpoint, key)
+            except (McpTargetError, ValueError):
+                pass
+        raise ValueError("Invalid approval webhook configuration.")
+
+
+async def _send(hook: ApprovalWebhook, body: bytes, event_id: UUID) -> str:
+    # Direct transport avoids HTTP client URL logging, proxies, retries, redirects
+    # and response buffering. DNS and peer are both verified by the MCP adapter.
+    from packages.mcp.client import _Observation, _PinnedAsyncHTTPTransport
+
+    stamp = str(int(time.time()))
+    signature = hmac.new(hook.key, stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    request = httpx2.Request(
+        "POST",
+        hook.endpoint.url,
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "Idempotency-Key": str(event_id),
+            "X-AgentHub-Timestamp": stamp,
+            "X-AgentHub-Signature": "sha256=" + signature,
+        },
+    )
+    async with (
+        asyncio.timeout(5),
+        _PinnedAsyncHTTPTransport(
+            hook.endpoint, observation=_Observation(), allow_private_targets=False
+        ) as transport,
+    ):
+        response = await transport.handle_async_request(request)
+        try:
+            if 200 <= response.status_code < 300:
+                return "SENT"
+            if response.status_code >= 500 or response.status_code == 408:
+                return "UNKNOWN_OUTCOME"
+            return "REJECTED"
+        finally:
+            await response.aclose()
+
+
+async def _claim(
+    factory: async_sessionmaker[AsyncSession], workspace: UUID
+) -> tuple[UUID, bytes] | None:
+    async with factory() as session:
+        row = await session.scalar(
+            select(Approval)
+            .join(
+                AgentRun,
+                (AgentRun.id == Approval.run_id) & (AgentRun.workspace_id == Approval.workspace_id),
+            )
+            .where(
+                Approval.workspace_id == workspace,
+                AgentRun.status == "WAITING_APPROVAL",
+                AgentRun.waiting_approval_id == Approval.id,
+                Approval.decision_status == "PENDING",
+                Approval.notification_status == "QUEUED",
+                or_(Approval.expires_at.is_(None), Approval.expires_at > func.clock_timestamp()),
+            )
+            .order_by(Approval.created_at, Approval.id)
+            .limit(1)
+            .with_for_update(of=Approval, skip_locked=True)
+        )
+        if row is None:
+            return None
+        event_id = row.id
+        body = json.dumps(
+            {
+                "event": "approval.pending",
+                "approval_id": str(event_id),
+                "workspace_id": str(workspace),
+                "run_id": str(row.run_id),
+                "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+                "required_approvals": row.required_approvals,
+            },
+            separators=(",", ":"),
+        ).encode()
+        # Crash or timeout after commit is ambiguous. Never automatically resend.
+        row.notification_status = "UNKNOWN_OUTCOME"
+        await session.commit()
+        return event_id, body
+
+
+async def deliver_notifications(
+    factory: async_sessionmaker[AsyncSession], hook: ApprovalWebhook
+) -> None:
+    for _ in range(10):
+        claimed = await _claim(factory, hook.workspace_id)
+        if claimed is None:
+            break
+        event_id, body = claimed
+        try:
+            outcome = await _send(hook, body, event_id)
+        except Exception:
+            # Transport exceptions may contain URLs. Keep the durable unknown marker.
+            continue
+        if outcome == "UNKNOWN_OUTCOME":
+            continue
+        async with factory() as session:
+            await session.execute(
+                update(Approval)
+                .where(
+                    Approval.workspace_id == hook.workspace_id,
+                    Approval.id == event_id,
+                    Approval.notification_status == "UNKNOWN_OUTCOME",
+                )
+                .values(notification_status=outcome)
+            )
+            await session.commit()

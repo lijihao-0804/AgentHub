@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -41,7 +41,7 @@ class ApprovalResponse(BaseModel):
     updated_at: datetime
 
     @classmethod
-    def for_reader(cls, approval, context: WorkspaceExecutionContext) -> ApprovalResponse:
+    def for_reader(cls, approval, context: WorkspaceExecutionContext) -> Self:
         response = cls.model_validate(approval)
         if "agent_run" in context.permissions or APPROVE_ACTION in context.permissions:
             return response
@@ -73,10 +73,18 @@ class ApprovalResponse(BaseModel):
         )
 
 
+class ApprovalInboxResponse(ApprovalResponse):
+    """Round and voting progress for the inbox. Run history keeps its frozen shape."""
+
+    proposal_round: int | None = None
+    required_approvals: Literal[1, 2] = 1
+    first_approved_at: datetime | None = None
+
+
 class ApprovalDecisionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    approval: ApprovalResponse
+    approval: ApprovalInboxResponse
     run_id: UUID
     run_status: str
 
@@ -84,7 +92,7 @@ class ApprovalDecisionResponse(BaseModel):
 class ApprovalListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    items: list[ApprovalResponse]
+    items: list[ApprovalInboxResponse]
     total: int
 
 
@@ -132,3 +140,19 @@ class ApprovalReceiptResponse(BaseModel):
     source: str
     retrieved_at: str
     verified_conclusion: Literal["CONFIRMED_SUCCEEDED", "CONFIRMED_NOT_EXECUTED"] | None
+
+
+class ApprovalBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approval_ids: list[UUID] = Field(min_length=1, max_length=50)
+    decision: Literal["APPROVED", "DENIED"]
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class ApprovalBatchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ApprovalInboxResponse]
+    run_id: UUID
+    run_status: str
