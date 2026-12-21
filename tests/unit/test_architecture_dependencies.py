@@ -185,3 +185,52 @@ def test_existing_package_cannot_be_replaced_by_another(tmp_path):
         _write(tmp_path, f"{name}/__init__.py")
     _write(tmp_path, "replacement/path.py", "import packages.feedback")
     assert violations(scan(tmp_path)) == ["missing package: packages/feedback"]
+
+
+def test_noncyclic_evaluation_detour(repo):
+    _write(repo, "tools/local.py", "def run():\n    from packages import feedback")
+    _write(repo, "feedback/public.py", "from packages.evaluation import api")
+    errors = violations(scan(repo))
+    assert any(
+        "tools > feedback > evaluation" in error
+        and "packages/tools/local.py:2" in error
+        and "packages/feedback/public.py:1" in error
+        for error in errors
+    )
+
+
+def test_root_reexport_cannot_hide_business_import(repo):
+    _write(repo, "__init__.py", "from .evaluation import ExperimentService as Service")
+    _write(repo, "tools/local.py", "from packages import Service")
+    assert any("packages/__init__.py:1" in error for error in violations(scan(repo)))
+
+
+def test_app_composition_cannot_bridge_to_evaluation(repo):
+    _write(repo, "tools/local.py", "def run():\n    from apps.run_policies import run_policies")
+    assert violations(scan(repo)) == [
+        "forbidden import tools > apps: packages/tools/local.py:2 (apps.run_policies)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "__import__('packages.evaluation')",
+        "importlib.import_module('packages.evaluation.models')",
+        "load('..evaluation', __package__)",
+    ],
+)
+def test_literal_dynamic_reverse_import(repo, call):
+    _write(
+        repo,
+        "tools/local.py",
+        f"""
+        import importlib
+        from importlib import import_module as load
+        def run():
+            return {call}
+    """,
+    )
+    report = scan(repo)
+    assert "tools > evaluation" not in report["eager"]["edges"]
+    assert any("tools > evaluation: packages/tools/local.py:4" in e for e in violations(report))

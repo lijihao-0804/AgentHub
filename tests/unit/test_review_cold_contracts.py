@@ -37,6 +37,7 @@ _CONTRACT_FORBIDDEN = (
 )
 
 
+_RUN_ENTRIES = ("agent_runtime.runtime_service", "agent_runtime.runtime")
 _EVALUATION_LEAVES = {
     "packages.evaluation",
     "packages.evaluation.build_identity",
@@ -66,6 +67,10 @@ def test_runtime_service_cold_import():
     _check_cold_import("agent_runtime.runtime_service", ("AgentRunService",))
 
 
+def test_runtime_facade_cold_import():
+    _check_cold_import("agent_runtime.runtime", ("AgentRunService",))
+
+
 def _check_cold_import(leaf, exports):
     loaded = sorted(json.loads(_run(_COLD, str(ROOT), leaf, *exports)))
     print("\n" + json.dumps(dict(entry=leaf, exports=exports, count=len(loaded), modules=loaded)))
@@ -75,14 +80,17 @@ def _check_cold_import(leaf, exports):
 def _assert_inventory(leaf, loaded):
     assert f"packages.{leaf}" in loaded, leaf
     roots = ("apps", "packages.evaluation")
-    if leaf != "agent_runtime.runtime_service":
+    if leaf not in _RUN_ENTRIES:
         roots += _CONTRACT_FORBIDDEN
     allowed = _EVALUATION_LEAVES if leaf.startswith("evaluation.") else set()
     unexpected = [
         name
         for name in loaded
         if name not in allowed
-        and any(name == root or name.startswith(root + ".") for root in roots)
+        and (
+            any(name == root or name.startswith(root + ".") for root in roots)
+            or (leaf not in _RUN_ENTRIES and "service" in name.split(".")[2:])
+        )
     ]
     assert not unexpected, (leaf, unexpected)
 
@@ -91,6 +99,8 @@ def _assert_inventory(leaf, loaded):
     ("leaf", "forbidden"),
     [
         ("tools.contracts", "packages.tools.runtime"),
+        ("tools.contracts", "packages.threads.service"),
+        ("agent_runtime.runtime", "packages.evaluation.tool_adapter"),
         ("approvals.contracts", "packages.approvals.service.impl"),
         ("evaluation.models", "packages.evaluation.pricing_adapter"),
         ("knowledge.contracts", "apps.literature_mcp.profiles"),
@@ -174,25 +184,35 @@ def _assert_exports(package, expected):
         assert original is not None and getattr(package, name) is original, (package.__name__, name)
 
 
-def _check_original_owners():
-    for key, owners in _EXPORTS.items():
-        package = import_module("packages." + key)
-        expected = {}
-        for module, names in owners.items():
-            owner = import_module(package.__name__ + "." + module)
-            for name in names.split():
-                expected[name] = getattr(owner, name)
-        _assert_exports(package, expected)
+def _check_original_owners(key):
+    if key == "agent_runtime":
+        facade = import_module("packages.agent_runtime.runtime")
+        owner = import_module("packages.agent_runtime.runtime_service")
+        assert facade.AgentRunService is owner.AgentRunService
+        return
+    owners = _EXPORTS[key]
+    package = import_module("packages." + key)
+    # Resolve public names before importing their owners can warm the facade.
+    public = {name: getattr(package, name) for name in package.__all__}
+    expected = {}
+    for module, names in owners.items():
+        owner = import_module(package.__name__ + "." + module)
+        for name in names.split():
+            expected[name] = getattr(owner, name)
+    _assert_exports(package, expected)
+    assert all(public[name] is obj for name, obj in expected.items())
 
 
-def test_package_exports_keep_original_owners():
+@pytest.mark.parametrize("key", ["agent_runtime", *_EXPORTS])
+def test_package_exports_keep_original_owners(key):
     _run(
         """import sys
 sys.path.insert(0, sys.argv[1])
 from tests.unit.test_review_cold_contracts import _check_original_owners
-_check_original_owners()
+_check_original_owners(sys.argv[2])
 """,
         str(ROOT),
+        key,
     )
 
 
