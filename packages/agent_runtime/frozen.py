@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from packages.agent_runtime.context_allocation import fixed_input_limit, new_publish_budget
@@ -26,6 +26,7 @@ from packages.agent_runtime.spec_fields import (
     runtime_limits,
     validate_per_hop,
 )
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.memory.selection_policy import SUPPORTED_MEMORY_SELECTION_POLICIES
 from packages.model_gateway.capabilities import capabilities_from_mapping
@@ -118,6 +119,23 @@ class FrozenAgentSpec:
     worker_context_policy: dict[str, Any] | None = None
     worker_context_budget: dict[str, int] | None = None
     memory_extractor: FrozenMemoryExtractor | None = None
+
+
+if TYPE_CHECKING:
+    from packages.agent_runtime.models import AgentVersion
+
+
+def verified_agent_spec(version: AgentVersion) -> FrozenAgentSpec:
+    raw = version.resolved_spec
+    if (
+        not isinstance(raw, Mapping)
+        or version.spec_schema_version != raw.get("spec_schema_version")
+        or version.resolved_spec_hash != canonical_json_hash(raw)
+    ):
+        raise AgentHubError(
+            "AGENT_VERSION_INTEGRITY_ERROR", "The published agent version is invalid.", 409
+        )
+    return parse_frozen_agent_spec(raw, workspace_id=version.workspace_id)
 
 
 def parse_frozen_agent_spec(
@@ -731,4 +749,5 @@ __all__ = [
     "SUPPORTED_SPEC_SCHEMA_VERSIONS",
     "frozen_summary_request_identity",
     "parse_frozen_agent_spec",
+    "verified_agent_spec",
 ]

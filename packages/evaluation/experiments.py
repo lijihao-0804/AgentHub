@@ -10,7 +10,7 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.agent_runtime.frozen import parse_frozen_agent_spec
+from packages.agent_runtime.frozen import parse_frozen_agent_spec, verified_agent_spec
 from packages.agent_runtime.models import AgentVersion
 from packages.control_plane.rbac import EVALUATION_MANAGE, EVALUATION_READ, EVALUATION_RUN
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -554,6 +554,7 @@ class ExperimentService:
             or experiment.purpose != run.purpose
             or experiment.repetitions != run.repetitions
             or experiment.evidence_level != run.evidence_level
+            or experiment.spec_json.get("build_sha") != experiment.build_sha
             or experiment.build_sha != run.git_commit
         ):
             raise AgentHubError(
@@ -568,6 +569,7 @@ class ExperimentService:
                 "The experiment variants do not match the frozen manifest.",
                 409,
             )
+        await self.verify_ready_bindings(session, experiment, variants=list(variants), run=run)
         by_id = {item.id: item for item in variants}
         baseline, candidate = (by_id.get(variant_id) for variant_id in variant_ids)
         if baseline is None or candidate is None or baseline.id == candidate.id:
@@ -1402,43 +1404,27 @@ class ExperimentService:
             if UUID(context.workspace_id) != workspace_id:
                 raise self._agent_integrity_error()
             legacy = parse_frozen_agent_spec(resolved_spec, workspace_id=workspace_id)
-            records = []
-            seen_bases: set[UUID] = set()
-            for ref in legacy.knowledge_bindings:
-                row = await session.scalar(
-                    select(KnowledgeSnapshot)
-                    .where(
-                        KnowledgeSnapshot.workspace_id == workspace_id,
-                        KnowledgeSnapshot.id == ref.snapshot_id,
-                        KnowledgeSnapshot.content_hash == ref.snapshot_hash,
-                    )
-                    .execution_options(populate_existing=True)
+            try:
+                snapshots = await KnowledgeSnapshotService().resolve_legacy_pins(
+                    session,
+                    workspace_id,
+                    [(ref.snapshot_id, ref.snapshot_hash) for ref in legacy.knowledge_bindings],
                 )
-                try:
-                    if (
-                        row is None
-                        or row.workspace_id != workspace_id
-                        or row.id != ref.snapshot_id
-                        or row.content_hash != ref.snapshot_hash
-                        or row.knowledge_base_id in seen_bases
-                    ):
-                        raise ValueError
-                    await KnowledgeSnapshotService()._resolved(session, row)
-                except (AgentHubError, ValueError):
-                    raise AgentHubError(
-                        "EVALUATION_KNOWLEDGE_SNAPSHOT_INVALID",
-                        "The pinned knowledge snapshot is invalid.",
-                        422,
-                    ) from None
-                seen_bases.add(row.knowledge_base_id)
-                records.append(
-                    {
-                        "knowledge_base_id": str(row.knowledge_base_id),
-                        "binding_mode": "PINNED",
-                        "snapshot_id": str(row.id),
-                        "snapshot_content_hash": row.content_hash,
-                    }
-                )
+            except (AgentHubError, ValueError):
+                raise AgentHubError(
+                    "EVALUATION_KNOWLEDGE_SNAPSHOT_INVALID",
+                    "The pinned knowledge snapshot is invalid.",
+                    422,
+                ) from None
+            records = [
+                {
+                    "knowledge_base_id": str(row.knowledge_base_id),
+                    "binding_mode": "PINNED",
+                    "snapshot_id": str(row.snapshot_id),
+                    "snapshot_content_hash": row.content_hash,
+                }
+                for row in snapshots
+            ]
             return normalize_knowledge_snapshots(records)
         retrieval = resolved_spec.get("retrieval")
         if not isinstance(retrieval, Mapping):
@@ -1727,10 +1713,10 @@ class ExperimentService:
             self._not_found(
                 "EVALUATION_AGENT_VERSION_NOT_FOUND", "The agent version was not found."
             )
-        if canonical_json_hash(agent_version.resolved_spec) != agent_version.resolved_spec_hash:
+        if agent_version.workspace_id != workspace_id:
             raise self._agent_integrity_error()
         try:
-            parse_frozen_agent_spec(agent_version.resolved_spec, workspace_id=workspace_id)
+            verified_agent_spec(agent_version)
         except AgentHubError as exc:
             raise self._agent_integrity_error() from exc
         return agent_version

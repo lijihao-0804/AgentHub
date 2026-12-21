@@ -32,6 +32,17 @@ class EvidenceService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def _lock_snapshot(self, workspace_id: UUID, run_id: UUID, *, append: bool) -> None:
+        """Keep inserts out of the interval between final validation and activation.
+
+        Row locks alone do not cover a new fact or a newer assessment. Facts can
+        be appended concurrently. Assessment and release take the exclusive side
+        of the same run-scoped lock until their caller commits or rolls back.
+        """
+        key = func.hashtextextended(f"evaluation-evidence:{workspace_id}:{run_id}", 0)
+        lock = func.pg_advisory_xact_lock_shared if append else func.pg_advisory_xact_lock
+        await self._session.execute(select(lock(key)))
+
     async def record_fact(
         self,
         *,
@@ -48,6 +59,7 @@ class EvidenceService:
         agent_run_id: UUID | None = None,
         observed_at: datetime | None = None,
     ) -> EvaluationEvidenceRecord:
+        await self._lock_snapshot(workspace_id, experiment_run_id, append=True)
         existing = await self._session.scalar(
             select(EvaluationEvidenceRecord).where(
                 EvaluationEvidenceRecord.workspace_id == workspace_id,
@@ -101,6 +113,7 @@ class EvidenceService:
         case_result_id: UUID | None = None,
         planned: int | None = None,
     ) -> EvaluationEvidenceAssessment:
+        await self._lock_snapshot(workspace_id, experiment_run_id, append=False)
         records = await self._records(workspace_id, experiment_run_id, case_result_id)
         facts = [self._fact_from_record(record) for record in records]
         result = assess_trials(facts, planned_trials=planned)
@@ -152,6 +165,7 @@ class EvidenceService:
         assessment_hash: str,
         policy: Mapping[str, Any],
     ) -> str:
+        await self._lock_snapshot(run.workspace_id, run.id, append=False)
         assessment = await self._session.scalar(
             select(EvaluationEvidenceAssessment)
             .where(
@@ -164,6 +178,8 @@ class EvidenceService:
                 EvaluationEvidenceAssessment.id.desc(),
             )
             .limit(1)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
         )
         if assessment is None or assessment.id != assessment_id:
             raise AgentHubError(
@@ -177,7 +193,7 @@ class EvidenceService:
                 "The assessment must use the current evidence verifier.",
                 409,
             )
-        records = await self._records(run.workspace_id, run.id)
+        records = await self._records(run.workspace_id, run.id, lock=True)
         if assessment.facts_hash != _facts_hash(records):
             raise AgentHubError(
                 "AGENT_RELEASE_EVIDENCE_STALE", "The assessed evidence set has changed.", 409
@@ -266,7 +282,7 @@ class EvidenceService:
         return assessment.facts_hash
 
     async def _records(
-        self, workspace_id: UUID, run_id: UUID, case_id: UUID | None = None
+        self, workspace_id: UUID, run_id: UUID, case_id: UUID | None = None, *, lock: bool = False
     ) -> list[EvaluationEvidenceRecord]:
         statement = select(EvaluationEvidenceRecord).where(
             EvaluationEvidenceRecord.workspace_id == workspace_id,
@@ -274,6 +290,10 @@ class EvidenceService:
         )
         if case_id is not None:
             statement = statement.where(EvaluationEvidenceRecord.case_result_id == case_id)
+        if lock:
+            statement = statement.with_for_update(read=True).execution_options(
+                populate_existing=True
+            )
         return list(
             await self._session.scalars(
                 statement.order_by(

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.agent_runtime.frozen import FrozenAgentSpec, parse_frozen_agent_spec
+from packages.agent_runtime.frozen import FrozenAgentSpec, verified_agent_spec
 from packages.agent_runtime.models import (
     Agent,
     AgentReleaseTransition,
@@ -28,6 +28,7 @@ from packages.control_plane.rbac import MANAGE_RELEASE, WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.model_gateway.egress import ProviderEgressError, normalize_provider_base_url
 from packages.model_gateway.models import ProviderCredential
@@ -177,8 +178,8 @@ class AgentReleaseService:
             comparison_id=comparison_id,
             decision_id=decision_id,
         )
-        baseline_spec = self._verified_spec(baseline)
-        candidate_spec = self._verified_spec(candidate)
+        baseline_spec = await self._release_spec(session, baseline)
+        candidate_spec = await self._release_spec(session, candidate)
         self._verify_variant(baseline, baseline_spec, evidence.baseline)
         self._verify_variant(candidate, candidate_spec, evidence.candidate)
         await self._check_dependencies(session, context, candidate, candidate_spec)
@@ -229,7 +230,8 @@ class AgentReleaseService:
                 409,
             )
         target = await self._version(session, agent, latest.from_version_id)
-        await self._check_dependencies(session, context, target, self._verified_spec(target))
+        target_spec = await self._release_spec(session, target)
+        await self._check_dependencies(session, context, target, target_spec)
         return await self._transition(
             session,
             agent,
@@ -271,13 +273,30 @@ class AgentReleaseService:
 
     @staticmethod
     def _verified_spec(version: AgentVersion) -> FrozenAgentSpec:
-        if version.resolved_spec_hash != canonical_json_hash(
-            version.resolved_spec
-        ) or version.spec_schema_version != version.resolved_spec.get("spec_schema_version"):
-            raise AgentHubError(
-                "AGENT_VERSION_INTEGRITY_ERROR", "The published agent version is invalid.", 409
+        return verified_agent_spec(version)
+
+    @classmethod
+    async def _release_spec(cls, session: AsyncSession, version: AgentVersion) -> FrozenAgentSpec:
+        spec = cls._verified_spec(version)
+        if version.spec_schema_version != 1 or not spec.knowledge_bindings:
+            return spec
+        try:
+            snapshots = await KnowledgeSnapshotService().resolve_legacy_pins(
+                session,
+                version.workspace_id,
+                [(ref.snapshot_id, ref.snapshot_hash) for ref in spec.knowledge_bindings],
             )
-        return parse_frozen_agent_spec(version.resolved_spec, workspace_id=version.workspace_id)
+        except (AgentHubError, ValueError):
+            raise AgentHubError(
+                "AGENT_RELEASE_SNAPSHOT_MISMATCH", "Invalid published knowledge snapshot.", 409
+            ) from None
+        return replace(
+            spec,
+            knowledge_bindings=tuple(
+                replace(ref, knowledge_base_id=row.knowledge_base_id)
+                for ref, row in zip(spec.knowledge_bindings, snapshots, strict=True)
+            ),
+        )
 
     @staticmethod
     def _verify_variant(

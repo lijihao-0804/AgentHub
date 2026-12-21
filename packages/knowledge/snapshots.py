@@ -196,6 +196,39 @@ class KnowledgeSnapshotService:
 
         return await self._resolved(session, snapshot, expected_membership=membership)
 
+    async def resolve_legacy_pins(
+        self,
+        session: AsyncSession,
+        workspace_id: UUID,
+        pins: list[tuple[UUID | None, str | None]],
+    ) -> list[ResolvedKnowledgeSnapshot]:
+        """Recover v1 ownership from exact pins, never from current revisions."""
+        resolved = []
+        seen: set[UUID] = set()
+        for snapshot_id, digest in pins:
+            row = await session.scalar(
+                select(KnowledgeSnapshot)
+                .where(
+                    KnowledgeSnapshot.workspace_id == workspace_id,
+                    KnowledgeSnapshot.id == snapshot_id,
+                    KnowledgeSnapshot.content_hash == digest,
+                )
+                .execution_options(populate_existing=True)
+            )
+            if (
+                row is None
+                or row.workspace_id != workspace_id
+                or row.id != snapshot_id
+                or row.content_hash != digest
+                or row.knowledge_base_id in seen
+            ):
+                raise AgentHubError(
+                    "KNOWLEDGE_SNAPSHOT_INCONSISTENT", "Invalid pinned snapshot.", 409
+                )
+            seen.add(row.knowledge_base_id)
+            resolved.append(await self._resolved(session, row))
+        return resolved
+
     async def resolve_snapshot(
         self,
         session: AsyncSession,
