@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from packages.agent_runtime.adapters.langgraph import CheckpointProbe
+from packages.agent_runtime.adapters.langgraph import (
+    CheckpointProbe,
+    PostgresCheckpointProbe,
+    interrupt_payloads,
+)
 from packages.agent_runtime.event_store import append_approval_wait_event, append_run_terminal_event
 from packages.agent_runtime.models import AgentRun
 from packages.approvals.contracts import ApprovalDecisionStatus
@@ -26,6 +31,28 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 # caught, never a slow model call.
 RUN_CHECKPOINT_MISSING_AFTER_SECONDS = 900
 logger = logging.getLogger(__name__)
+
+
+async def _probe_approval_checkpoint(
+    probe: CheckpointProbe, workspace_id: UUID | str, run_id: UUID
+) -> tuple[bool, Mapping[str, object] | None]:
+    """Read the actual interrupt outside Run locks. Existence alone cannot select a batch."""
+    if not isinstance(probe, PostgresCheckpointProbe):
+        return await probe.has_checkpoint(workspace_id, run_id), None
+    adapter = probe.adapter
+    async with adapter.checkpointer() as saver:
+        checkpoint = await saver.aget_tuple(adapter.config_for_run(workspace_id, run_id))
+    if checkpoint is None:
+        return False, None
+    pending = []
+    for write in checkpoint.pending_writes or ():
+        if write[1] == "__interrupt__":
+            value = write[2]
+            pending.extend(value if isinstance(value, (list, tuple)) else (value,))
+    payloads = interrupt_payloads({"__interrupt__": pending})
+    # An empty mapping distinguishes a graph checkpoint without a unique
+    # interrupt from a legacy boolean probe with no binding information.
+    return True, payloads[0] if len(pending) == len(payloads) == 1 else {}
 
 
 class ApprovalReconciliationService:
@@ -49,6 +76,7 @@ class ApprovalReconciliationService:
     ) -> AgentRun:
         if "agent_run" not in context.permissions:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+        interrupt = None
         if checkpoint_exists is None:
             if self.checkpoint_probe is None:
                 raise AgentHubError(
@@ -56,8 +84,8 @@ class ApprovalReconciliationService:
                     "Checkpoint reconciliation is not configured.",
                     503,
                 )
-            checkpoint_exists = await self.checkpoint_probe.has_checkpoint(
-                context.workspace_id, run_id
+            checkpoint_exists, interrupt = await _probe_approval_checkpoint(
+                self.checkpoint_probe, context.workspace_id, run_id
             )
         async with self.session_factory() as session:
             run = await session.scalar(
@@ -87,6 +115,7 @@ class ApprovalReconciliationService:
                 pending,
                 checkpoint_exists,
                 approvals=approvals,
+                interrupt=interrupt,
                 stale=_run_is_stale(run, now),
             )
             if run.status in {"NEEDS_ATTENTION", "CANCELLED"} and run.completed_at is None:
@@ -211,8 +240,8 @@ class ApprovalReconciliationService:
         result["scanned"] += len(candidates)
         for candidate in candidates:
             try:
-                exists = await self.checkpoint_probe.has_checkpoint(
-                    candidate.workspace_id, candidate.id
+                exists, interrupt = await _probe_approval_checkpoint(
+                    self.checkpoint_probe, candidate.workspace_id, candidate.id
                 )
                 async with self.session_factory() as session:
                     run = await session.scalar(
@@ -228,7 +257,7 @@ class ApprovalReconciliationService:
                     )
                     if run is None or _live_lease(run, datetime.now(UTC)):
                         continue
-                    changed, approvals = await _reconcile_locked(session, run, exists)
+                    changed, approvals = await _reconcile_locked(session, run, exists, interrupt)
                     await session.commit()
                     result["changed"] += int(changed)
                 if (
@@ -261,7 +290,10 @@ def _live_lease(run: AgentRun, now: datetime) -> bool:
 
 
 async def _reconcile_locked(
-    session: AsyncSession, run: AgentRun, exists: bool
+    session: AsyncSession,
+    run: AgentRun,
+    exists: bool,
+    interrupt: Mapping[str, object] | None = None,
 ) -> tuple[bool, list[Approval]]:
     before = (run.status, run.failure_code)
     approvals = list(
@@ -282,6 +314,7 @@ async def _reconcile_locked(
         pending,
         exists,
         approvals=approvals,
+        interrupt=interrupt,
         stale=_run_is_stale(run, now),
     )
     if run.status in {"NEEDS_ATTENTION", "CANCELLED"} and run.completed_at is None:
@@ -331,6 +364,7 @@ def _apply_reconciliation_transition(
     *,
     approvals: list[Approval] | None = None,
     stale: bool = False,
+    interrupt: Mapping[str, object] | None = None,
 ) -> None:
     all_approvals = approvals or pending
     before_status = run.status
@@ -355,6 +389,35 @@ def _apply_reconciliation_transition(
         run.resume_pending = False
         run.event_log_complete = False
         return
+    if run.status in {"RUNNING", "WAITING_APPROVAL"} and any(
+        row.execution_status == "UNKNOWN_OUTCOME" for row in all_approvals
+    ):
+        run.status = "NEEDS_ATTENTION"
+        run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
+        run.resume_pending = False
+        run.event_log_complete = False
+        return
+    if run.status == "RUNNING" and interrupt is not None and (pending or interrupt):
+        # A crash after writing the interrupt may leave the pointer null or
+        # referring to the previous wait. Never infer the new one from row order.
+        anchor = next(
+            (
+                row
+                for row in all_approvals
+                if str(row.id) == interrupt.get("approval_id")
+                and row.logical_action_id == interrupt.get("logical_action_id")
+                and row.agent_version_id == run.agent_version_id
+            ),
+            None,
+        )
+        if anchor is None:
+            run.status = "NEEDS_ATTENTION"
+            run.failure_code = "APPROVAL_CHECKPOINT_INVALID"
+            run.resume_pending = False
+        else:
+            run.status = "WAITING_APPROVAL"
+            run.waiting_approval_id = anchor.id
+            run.resume_pending = anchor.decision_status != "PENDING"
     if run.status == "RUNNING" and pending:
         if not checkpoint_exists:
             run.status = "NEEDS_ATTENTION"
@@ -378,13 +441,13 @@ def _apply_reconciliation_transition(
     elif run.status == "CANCEL_REQUESTED":
         run.status = "CANCELLED"
         run.failure_code = None
-    if run.status == "WAITING_APPROVAL" and checkpoint_exists and not pending:
+    if run.status == "WAITING_APPROVAL" and checkpoint_exists:
         active = getattr(run, "waiting_approval_id", None)
-        if any(
-            a.decision_status != "PENDING" and (active is None or a.id == active)
-            for a in all_approvals
-        ):
-            run.resume_pending = True
+        if active is not None or not pending:
+            run.resume_pending = any(
+                a.decision_status != "PENDING" and (active is None or a.id == active)
+                for a in all_approvals
+            )
     if run.status == "CANCELLED":
         run.resume_pending = False
         run.waiting_approval_id = None

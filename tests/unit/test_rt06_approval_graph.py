@@ -215,7 +215,7 @@ async def test_pending_quorum_never_consumes_checkpoint(monkeypatch):
     row.first_approved_by = uuid4()
     case.run.status = "WAITING_APPROVAL"
     case.run.waiting_approval_id = row.id
-    case.session.scalar.return_value = case.run
+    case.session.scalar.side_effect = [case.run, None]
     case.service._authoritative_run_context = AsyncMock(return_value=case.graph.context)
     case.service._validate_checkpoint_interrupt = AsyncMock(side_effect=AssertionError)
     monkeypatch.setattr(

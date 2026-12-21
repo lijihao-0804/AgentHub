@@ -532,6 +532,24 @@ class ApprovalService:
         workspace_id = _workspace_uuid(context)
         now = datetime.now(UTC)
         async with self.session_factory() as session:
+            # Serialize with cancellation, reconciliation and the completion of a
+            # sibling action. A lost response fences the whole Run, in either order.
+            run = await _lock_action_run(session, workspace_id, approval_id)
+            if run is None or run.status not in {"WAITING_APPROVAL", "RUNNING"}:
+                return None
+            if (
+                await session.scalar(
+                    select(Approval.id)
+                    .where(
+                        Approval.workspace_id == workspace_id,
+                        Approval.run_id == run.id,
+                        Approval.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME,
+                    )
+                    .limit(1)
+                )
+                is not None
+            ):
+                return None
             result = await session.execute(
                 update(Approval)
                 .where(
@@ -568,6 +586,7 @@ class ApprovalService:
         }:
             raise AgentHubError("INVALID_EXECUTION_STATUS", "The execution result is invalid.", 422)
         async with self.session_factory() as session:
+            await _lock_action_run(session, _workspace_uuid(context), approval_id)
             approval = await session.scalar(
                 select(Approval)
                 .where(
@@ -842,6 +861,21 @@ class ApprovalService:
             count = await cancel_pending_in_session(session, context, run_id)
             await session.commit()
             return count
+
+
+async def _lock_action_run(
+    session: AsyncSession, workspace_id: UUID, approval_id: UUID
+) -> AgentRun | None:
+    return await session.scalar(
+        select(AgentRun)
+        .join(Approval, Approval.run_id == AgentRun.id)
+        .where(
+            AgentRun.workspace_id == workspace_id,
+            Approval.workspace_id == workspace_id,
+            Approval.id == approval_id,
+        )
+        .with_for_update(of=AgentRun)
+    )
 
 
 async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datetime) -> bool:
