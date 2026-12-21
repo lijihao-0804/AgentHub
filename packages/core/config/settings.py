@@ -142,6 +142,9 @@ class Settings(BaseSettings):
     knowledge_onyx_selector_model: str = "deepseek-v4.1-flash-1017"
     knowledge_onyx_selector_timeout_seconds: float = Field(default=30, gt=0, le=300)
     mcp_tool_error_hints_enabled: bool = False
+    # MEM-05: opt in on Beat and worker. One batch of shared/private scopes per workspace.
+    memory_governance_workspaces: frozenset[UUID] = frozenset()
+    memory_governance_batch_size: int = Field(default=50, ge=1, le=100)
     memory_semantic_enabled: bool = False
     thread_history_semantic_enabled: bool = False
     approval_dual_high_risk: bool = False

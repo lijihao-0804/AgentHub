@@ -47,6 +47,14 @@ async def _owner(control: Factory, name: str, args: dict) -> UUID:
         table, key = _JOBS[name]
         query = f"SELECT workspace_id FROM {table} WHERE id = :id"
         params["id"] = UUID(str(args[key]))
+    elif name == "agenthub.govern_workspace_memories":
+        from packages.core.config.settings import get_settings
+
+        workspace = UUID(str(args["workspace_id"]))
+        if workspace not in get_settings().memory_governance_workspaces:
+            raise RuntimeError("Workspace memory governance disabled")
+        query = "SELECT id FROM workspaces WHERE id = :id"
+        params["id"] = workspace
     elif name == "agenthub.refresh_run_metrics_hourly":
         from packages.core.config.settings import get_settings
 

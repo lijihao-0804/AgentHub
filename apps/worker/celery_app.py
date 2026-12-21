@@ -38,6 +38,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "apps.worker.tasks.evaluation_scoring",
             "apps.worker.tasks.judge_calibration",
             "apps.worker.tasks.memories",
+            "apps.worker.tasks.memory_governance",
             "apps.worker.tasks.wiki",
         ],
     )
@@ -50,6 +51,15 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         enable_utc=True,
         timezone="UTC",
         beat_schedule={
+            **{
+                f"memory-governance-{workspace}": {
+                    "task": "agenthub.govern_workspace_memories",
+                    "schedule": 900.0,
+                    "args": (str(workspace),),
+                    "options": {"expires": 900},
+                }
+                for workspace in app_settings.memory_governance_workspaces
+            },
             **{
                 f"run-metrics-hourly-{workspace}": {
                     "task": "agenthub.refresh_run_metrics_hourly",
