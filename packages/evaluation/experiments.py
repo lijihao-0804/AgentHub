@@ -157,6 +157,7 @@ class ExperimentService:
         normalized_name = self._required_text(name, "name", code="EVALUATION_EXPERIMENT_INVALID")
         self._validate_definition(split, purpose, repetitions)
         self._validate_evidence_level(evidence_level)
+        self._validate_budget_policy(budget_policy)
         if split == "HOLDOUT":
             self._require_holdout_max_exposures(budget_policy)
         workspace_id = self._workspace_id(context)
@@ -1507,6 +1508,18 @@ class ExperimentService:
                 "repetitions must be between 1 and 5.",
                 422,
             )
+
+    @staticmethod
+    def _validate_budget_policy(budget_policy: dict[str, Any] | None) -> None:
+        # Import lazily because the runner also uses ExperimentService.
+        from packages.core.config.settings import get_settings
+        from packages.evaluation.runner import _parse_run_execution_policy
+
+        settings = get_settings()
+        try:
+            _parse_run_execution_policy(budget_policy, settings=settings)
+        except ValueError as exc:
+            raise AgentHubError("EVALUATION_BUDGET_POLICY_INVALID", str(exc), 422) from exc
 
     @staticmethod
     def _require_holdout_max_exposures(budget_policy: Mapping[str, Any] | None) -> int:
