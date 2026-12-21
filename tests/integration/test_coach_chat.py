@@ -1,5 +1,6 @@
 """Exercise the Coach HTTP boundary and real inline runtime on isolated PostgreSQL."""
 
+import asyncio
 import json
 from uuid import UUID, uuid4
 
@@ -20,6 +21,7 @@ from packages.model_gateway.contracts import (
 )
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.threads.models import ThreadTurn
+from scripts import coach_receipts
 from tests.integration.test_coach_http import coach_app, db_factory, migrated_database
 from tests.integration.test_m4c_agent_runtime import ScriptedGateway
 from tests.integration.test_m5a_approval_runtime import TEST_DATABASE_URL
@@ -93,7 +95,7 @@ async def _submit(client, path, body):
     return run_id, turn_id
 
 
-async def test_three_turn_history_retry_and_no_memory_jobs(chat, db_factory):
+async def test_three_turn_history_retry_and_no_memory_jobs(chat, db_factory, monkeypatch):
     client, path, thread_id, gateway, workspace_id = chat
     history = []
     links = []
@@ -131,6 +133,32 @@ async def test_three_turn_history_retry_and_no_memory_jobs(chat, db_factory):
             5,
             25,
         )
+
+    # Exercise the same read-only SQL and reverse links used by the deployment
+    # verifier. Rows with a test gateway must never pass as live evidence.
+    other_id = uuid4()
+    other = await client.put(f"/api/v1/coach/conversations/{other_id}")
+    assert other.status_code == 200
+    monkeypatch.setenv("AGENTHUB_DATABASE_URL", TEST_DATABASE_URL)
+    receipts = await asyncio.to_thread(
+        coach_receipts.read_rows,
+        {
+            "site": [
+                {
+                    "subject": client.headers["X-Coach-Subject"],
+                    "conversation_id": path.rsplit("/", 1)[-1],
+                    "thread_id": str(thread_id),
+                }
+            ],
+            "other_conversation_id": str(other_id),
+        },
+    )
+    assert [(r["run_id"], r["turn_id"]) for r in receipts] == links
+    for row in receipts:
+        assert row["runs"] == row["calls"] == row["turns"] == 3
+        assert row["safe_metadata"]["usage_source"] == "generation"
+        with pytest.raises(ValueError):
+            coach_receipts.platform(row)
 
     async with db_factory() as session:
         runs = await session.execute(

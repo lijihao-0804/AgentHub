@@ -11,7 +11,7 @@ UTF-8 input: {"schema_version":1,"source":"observed","date":"2026-12-21",
 from site logins before probing. Each row carries case, subject_id from the
 platform binding, conversation_id (stable canonical UUID aliases), facts (actual projected
 object, omit for missing), http_status and run (Coach GET JSON including id,
-thread_id, status, model_step_count, total_input_tokens, total_output_tokens,
+thread_id, status, model_step_count, tool_call_count, total_input_tokens, total_output_tokens,
 final_output). Preserve ID equality when aliasing. No tokens or signed envelopes.
 Use source="synthetic" with --synthetic for fixtures only.
 
@@ -157,6 +157,9 @@ def evaluate(data, *, synthetic=False):
                 type(row["http_status"]) is not int
                 or row["http_status"] != 200
                 or run["status"] != "SUCCEEDED"
+                or type(run["tool_call_count"]) is not int
+                or run["tool_call_count"] != 0
+                or run["model_step_count"] != 1
                 or any(
                     type(run[k]) is not int or run[k] <= 0
                     for k in ("model_step_count", "total_input_tokens", "total_output_tokens")
