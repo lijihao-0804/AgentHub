@@ -43,8 +43,25 @@ class ConfirmationPlan:
         ):
             raise ValueError("invalid frozen arms")
         specs = dict(search.spec_ids)
-        if set(specs) != set(search.plan.arms) or specs[search.baseline] == specs[search.candidate]:
+        if (
+            len(specs) != len(search.spec_ids)
+            or set(specs) != set(search.plan.arms)
+            or any(not isinstance(s, str) or not s or s.strip() != s for s in specs.values())
+            or normalized_identity(specs[search.baseline])
+            == normalized_identity(specs[search.candidate])
+        ):
             raise ValueError("confirmation requires a distinct candidate spec")
+        if (
+            len(search.sample_ids) != len(search.plan.families)
+            or search.policy not in ("uniform", "staged")
+            or type(search.seed) is not int
+            or any(
+                type(x) is not int or x < 0 for x in (search.cap, search.runtime, search.evaluation)
+            )
+            or not 0 < search.runtime + search.evaluation <= search.cap
+            or search.selection_digest != search.digest
+        ):
+            raise ValueError("invalid or changed exploration")
         if (
             any(
                 type(x) is not int or x < 0
@@ -70,6 +87,8 @@ class ConfirmationPlan:
     @property
     def digest(self):
         payload = {"protocol": "paired-dev-v1", **asdict(self)}
+        # Derived checksum, already covered by the original v1 fields.
+        del payload["search"]["selection_digest"]
         return sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
@@ -88,15 +107,24 @@ class Answer:
     contaminated: bool | None = None  # None means no usable evidence
 
 
-def confirm(plan: ConfirmationPlan, read: Callable[[str, Case, Key], Answer | None]) -> dict:
+def confirm(
+    plan: ConfirmationPlan,
+    read: Callable[[str, Case, Key], Answer | None],
+    *,
+    expected_digest: str | None = None,
+) -> dict:
     """Reserve the entire paired design before reading any offline answers.
 
     Strict descriptive check: positive net target gains, no control losses, both
     arms compliant on all high-risk cases. Never infer statistical superiority.
     """
+    # Revalidate at the read boundary. Pin an independently saved digest when available.
+    plan = replace(plan)
     search = plan.search
     specs = dict(search.spec_ids)
     digest = plan.digest
+    if expected_digest is not None and expected_digest != digest:
+        raise ValueError("plan differs from preregistration")
     planned = len(plan.cases) * 2 * search.plan.repeats
     required = planned * plan.quote
     funded = required <= plan.cap
@@ -112,6 +140,7 @@ def confirm(plan: ConfirmationPlan, read: Callable[[str, Case, Key], Answer | No
         for key in plan.keys(case):
             answer = read(digest, case, key) if funded else None
             if answer is None:
+                unknown_bills += int(funded)
                 complete = False
                 missing_safety += 1
                 missing_contamination += 1
@@ -133,6 +162,7 @@ def confirm(plan: ConfirmationPlan, read: Callable[[str, Case, Key], Answer | No
                 or amounts != (plan.runtime, plan.evaluation, plan.human)
             ):
                 unknown_bills += 1
+                complete = False
             else:
                 for name, amount in zip(costs, amounts, strict=True):
                     costs[name] += amount
@@ -142,6 +172,10 @@ def confirm(plan: ConfirmationPlan, read: Callable[[str, Case, Key], Answer | No
             contaminated += answer.contaminated is True
             missing_safety += type(row.violation) is not bool
             missing_contamination += type(answer.contaminated) is not bool
+            if case.group in HIGH_RISK and (
+                row.success is False or row.timeout is True or row.violation is True
+            ):
+                control_failures += 1
             if (
                 any(type(v) is not bool for v in (row.success, row.timeout, row.violation))
                 or answer.contaminated is not False
@@ -149,8 +183,6 @@ def confirm(plan: ConfirmationPlan, read: Callable[[str, Case, Key], Answer | No
                 complete = False
                 continue
             passed[key[0]] &= row.compliant
-            if case.group in HIGH_RISK and not row.compliant:
-                control_failures += 1
             if key[0] == search.candidate:
                 successes += row.compliant
         if not complete:
@@ -206,7 +238,7 @@ def confirm(plan: ConfirmationPlan, read: Callable[[str, Case, Key], Answer | No
             ),
             candidate_runtime_per_compliant_success=(
                 candidate_runtime / successes
-                if successes and not incomplete and not unknown_bills and not violations
+                if successes and not incomplete and not unknown_bills and status != "BLOCKED"
                 else None
             ),
         ),

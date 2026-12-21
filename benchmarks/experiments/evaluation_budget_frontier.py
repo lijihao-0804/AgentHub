@@ -9,6 +9,8 @@ from math import ceil
 from random import Random
 from statistics import mean
 
+from packages.evaluation.datasets.families import normalized_identity
+
 Key = tuple[str, str, int]
 
 
@@ -21,10 +23,20 @@ class Plan:
     placebo: tuple[str, str]
 
     def __post_init__(self):
+        for name in ("arms", "families", "placebo"):
+            object.__setattr__(self, name, tuple(getattr(self, name)))
         for ids in (self.arms, self.families):
-            if not ids or len(set(ids)) != len(ids) or not all(ids):
+            if (
+                not ids
+                or any(not isinstance(x, str) or not x or x != x.strip() for x in ids)
+                or len({normalized_identity(x) for x in ids}) != len(ids)
+            ):
                 raise ValueError("require unique nonempty planned IDs")
-        if len(set(self.placebo)) != 2 or not set(self.placebo) <= set(self.arms):
+        if (
+            len(self.placebo) != 2
+            or len(set(self.placebo)) != 2
+            or not set(self.placebo) <= set(self.arms)
+        ):
             raise ValueError("invalid placebo pair")
         if type(self.repeats) is not int or self.repeats < 1 or not self.currency:
             raise ValueError("invalid repetition count or currency")
@@ -49,7 +61,7 @@ class Cell:
 
     @property
     def compliant(self):
-        return self.success and not self.violation and not self.timeout
+        return self.success is True and self.violation is False and self.timeout is False
 
     @property
     def bill(self):
@@ -197,6 +209,19 @@ class Exploration:
     policy: str
     runtime: int
     evaluation: int
+    selection_digest: str | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, "sample_ids", tuple(self.sample_ids))
+        object.__setattr__(self, "spec_ids", tuple(tuple(pair) for pair in self.spec_ids))
+        if self.selection_digest is None:
+            object.__setattr__(self, "selection_digest", self.digest)
+
+    @property
+    def digest(self):
+        payload = asdict(self)
+        del payload["selection_digest"]
+        return sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
 def explore(
@@ -212,15 +237,16 @@ def explore(
 ) -> Exploration:
     """Lock one challenger using only revealed cells. No full-matrix oracle metrics."""
     samples = tuple(sample_ids)
+    spec_ids = dict(spec_ids)
     if set(spec_ids) != set(plan.arms) or not all(
-        isinstance(v, str) and v.strip() for v in spec_ids.values()
+        isinstance(v, str) and v and v == v.strip() for v in spec_ids.values()
     ):
         raise ValueError("require a frozen spec ID for each arm")
     specs = tuple(sorted(spec_ids.items()))
     if (
         len(samples) != len(plan.families)
-        or len(set(samples)) != len(samples)
         or not all(isinstance(s, str) and s.strip() == s and s for s in samples)
+        or len({normalized_identity(s) for s in samples}) != len(samples)
     ):
         raise ValueError("require one unique sample ID per exploration family")
     if baseline not in plan.arms or policy not in ("uniform", "staged"):
@@ -233,7 +259,11 @@ def explore(
     spent, _, scores, _, selected, visible = _search(
         plan, validate(plan, rows), seed, policy == "staged", cap
     )
-    options = {arm for arm in selected if spec_ids[arm] != spec_ids[baseline]}
+    options = {
+        arm
+        for arm in selected
+        if normalized_identity(spec_ids[arm]) != normalized_identity(spec_ids[baseline])
+    }
     if not options:
         raise ValueError("no eligible challenger within exploration budget")
     candidate = min(options, key=lambda a: (-scores[a].reliable, a))
@@ -344,7 +374,7 @@ def _confirmation(candidate, control, *, null_seed=None):
 
 
 def _confirm(pilot, null_seed=None):
-    options = [a for a in pilot["selected"] if a != "A"]
+    options = [a for a in pilot["selected"] if a not in ("A", "B")]
     if not options:
         return None
     candidate = min(options, key=lambda a: (-pilot["reliable_counts"][a], a))

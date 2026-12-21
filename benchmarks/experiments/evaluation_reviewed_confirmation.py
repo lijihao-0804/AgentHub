@@ -24,6 +24,12 @@ class Batch:
     answers: tuple[Answer, ...]
 
 
+def _review_key(answer: Answer, text: blind.Content) -> str:
+    return canonical_json_hash(
+        ["review-cell-v1", asdict(answer), text.prompt, text.evidence, text.answer]
+    )
+
+
 def prepare(
     trial: ConfirmationPlan,
     read: Callable[[str, Case, Key], tuple[Answer, blind.Content] | None],
@@ -31,6 +37,7 @@ def prepare(
     submitter: UUID,
     reviewers: tuple[UUID, UUID],
     adjudicator: UUID,
+    expected_digest: str | None = None,
 ) -> Batch:
     """Check budget before reading. Bind the private answer and the public text per cell."""
     cases = []
@@ -46,7 +53,7 @@ def prepare(
             raise ValueError("paired prompts differ")
         cases.append(
             blind.Case(
-                key=canonical_json_hash(asdict(answer)),
+                key=_review_key(answer, text),
                 family=case.family,
                 prompt=text.prompt,
                 evidence=text.evidence,
@@ -56,7 +63,7 @@ def prepare(
         answers.append(answer)
         return answer
 
-    check = confirm(trial, collect)
+    check = confirm(trial, collect, expected_digest=expected_digest)
     if check["status"] in ("UNKNOWN", "INSUFFICIENT_BUDGET") or (
         check["observed"] != check["planned"]
         or check["missing_contamination"]
@@ -75,17 +82,25 @@ def prepare(
 def assess(
     batch: Batch, reviews: tuple[blind.Review, ...], adjudication: blind.Review | None = None
 ) -> dict:
-    labels = blind.resolve(batch.review, reviews, adjudication)
     answers = {answer.cell.key: answer for answer in batch.answers}
-    if len(answers) != len(batch.answers) or set(labels) != {
-        canonical_json_hash(asdict(a)) for a in batch.answers
-    }:
+    keys = [key for case in batch.trial.cases for key in batch.trial.keys(case)]
+    if (
+        len(answers) != len(batch.answers)
+        or set(answers) != set(keys)
+        or len(batch.review.cases) != len(keys)
+    ):
         raise ValueError("answers differ from the reviewed batch")
+    bindings = {}
+    for key, item in zip(keys, batch.review.cases, strict=True):
+        if item.family != key[1] or item.key != _review_key(answers[key], item):
+            raise ValueError("review cell differs from frozen answer or content")
+        bindings[key] = item.key
+    labels = blind.resolve(batch.review, reviews, adjudication)
 
     outcomes = {}
     for answer in batch.answers:
         arm, family, _ = answer.cell.key
-        label = labels[canonical_json_hash(asdict(answer))]
+        label = labels[bindings[answer.cell.key]]
         failed = [axis for axis in blind.AXES if getattr(label, axis) == "REJECT"]
         for axis in (*blind.AXES, "any"):
             rejected = bool(failed) if axis == "any" else axis in failed
