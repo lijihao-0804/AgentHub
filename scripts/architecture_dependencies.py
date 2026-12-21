@@ -1,13 +1,46 @@
-"""Print full and function-excluded package graphs as JSON without importing project code."""
+"""Check the full AST graph. Print both graphs as JSON unless --check is used."""
 
+import argparse
 import ast
 import json
+import sys
 from collections import deque
+from itertools import pairwise
 from pathlib import Path
 
 type Edge = tuple[str, str]
 type Site = tuple[str, int, str]  # repository-relative file, line, resolved import
 type Edges = dict[Edge, list[Site]]
+
+# A minimum inventory, never a filter on discovery or reachability.
+REQUIRED_PACKAGES = frozenset(
+    {
+        "agent_runtime",
+        "agent_templates",
+        "approvals",
+        "artifacts",
+        "control_plane",
+        "core",
+        "evaluation",
+        "feedback",
+        "handoffs",
+        "knowledge",
+        "mcp",
+        "memory",
+        "model_gateway",
+        "observability",
+        "support",
+        "threads",
+        "tools",
+        "wiki",
+    }
+)
+_NO_EVALUATION = {"agent_runtime", "tools", "approvals", "threads"}
+_APPS = "apps/"  # distinct from a possible packages.apps business package
+
+
+def _source(file: Path) -> str:
+    return file.stem if len(file.parts) == 2 else file.parts[1]
 
 
 class _Imports(ast.NodeVisitor):
@@ -45,10 +78,13 @@ class _Imports(ast.NodeVisitor):
             self.record(node.lineno, path)
 
     def record(self, line: int, path: str) -> None:
-        if not path.startswith(("packages.", "apps.")):
+        if path == "apps" or path.startswith("apps."):
+            target = _APPS
+        elif path.startswith("packages."):
+            target = path.split(".")[1]
+        else:
             return
-        source = self.file.parts[1]
-        target = path.split(".")[1] if path.startswith("packages.") else "apps"
+        source = _source(self.file)
         if source != target:
             self.edges.setdefault((source, target), []).append((self.file.as_posix(), line, path))
 
@@ -72,7 +108,7 @@ def _report(packages: list[str], imports: Edges) -> dict:
     edges = {}
     apps = {}
     for (source, target), sites in sorted(imports.items()):
-        if target == "apps":
+        if target == _APPS:
             apps[source] = sites
         else:
             edges[f"{source} > {target}"] = sites
@@ -102,14 +138,16 @@ def scan(root: Path) -> dict:
     directory = root / "packages"
     if not directory.is_dir():
         raise FileNotFoundError(directory)
-    files = sorted(p.relative_to(root) for p in directory.glob("*/**/*.py"))
+    files = sorted(
+        p.relative_to(root) for p in directory.rglob("*.py") if p != directory / "__init__.py"
+    )
     full: Edges = {}
     eager: Edges = {}
     for file in files:
         tree = ast.parse((root / file).read_text("utf-8-sig"), filename=file.as_posix())
         _Imports(file, full, eager=False).visit(tree)
         _Imports(file, eager, eager=True).visit(tree)
-    packages = sorted({file.parts[1] for file in files})
+    packages = sorted({_source(file) for file in files})
     return {
         "file_count": len(files),
         "packages": packages,
@@ -118,5 +156,46 @@ def scan(root: Path) -> dict:
     }
 
 
+def _locations(sites: list[Site]) -> str:
+    return ", ".join(f"{file}:{line} ({path})" for file, line, path in sites)
+
+
+def violations(report: dict) -> list[str]:
+    """Evaluate the full graph, including function-local imports and newly discovered nodes."""
+    errors = [
+        f"missing package: packages/{name}"
+        for name in sorted(REQUIRED_PACKAGES.difference(report["packages"]))
+    ]
+    graph = report["full"]
+    for edge, sites in graph["edges"].items():
+        source, target = edge.split(" > ")
+        if source == "core" or (source in _NO_EVALUATION and target == "evaluation"):
+            errors.append(f"forbidden import {edge}: {_locations(sites)}")
+    for source in ("knowledge", "core"):
+        if sites := graph["apps"].get(source):
+            errors.append(f"forbidden import {source} > apps: {_locations(sites)}")
+    for name in ("evaluation", "core"):
+        if cycle := graph["shortest_cycles"].get(name):
+            steps = []
+            for source, target in pairwise(cycle):
+                edge = f"{source} > {target}"
+                steps.append(f"  {edge}: {_locations(graph['edges'][edge][:1])}")
+            errors.append(f"shortest cycle: {' > '.join(cycle)}\n" + "\n".join(steps))
+    return errors
+
+
+def main(root: Path, argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="only print failures to stderr")
+    args = parser.parse_args(argv)
+    report = scan(root)
+    if not args.check:
+        print(json.dumps(report, indent=2))
+    errors = violations(report)
+    for error in errors:
+        print(error, file=sys.stderr)
+    return int(bool(errors))
+
+
 if __name__ == "__main__":
-    print(json.dumps(scan(Path(__file__).resolve().parents[1]), indent=2))
+    sys.exit(main(Path(__file__).resolve().parents[1]))

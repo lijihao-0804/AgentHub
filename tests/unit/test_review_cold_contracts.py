@@ -1,11 +1,22 @@
-"""Exercise leaf contracts before application composition in fresh interpreters."""
+"""Exercise leaf contracts before application composition in fresh interpreters.
+
+From the repository root in PowerShell, print the sorted inventories with
+$file = "tests/unit/test_review_cold_contracts.py"
+.venv/Scripts/python.exe -B -m pytest --noconftest -q -s $file -k cold_import |
+    Where-Object { $_.StartsWith('{"entry":') }
+Each inventory is one JSON object after the D05 probe resolves the named exports
+in a separate isolated interpreter. Counts are diagnostic only.
+"""
 
 import json
 import subprocess
 import sys
-from pathlib import Path
+from importlib import import_module
+from types import SimpleNamespace
 
 import pytest
+
+from tests.unit.test_arch_contract_exports import _COLD, ROOT
 
 _CONTRACT_FORBIDDEN = (
     "packages.tools.actions",
@@ -14,12 +25,9 @@ _CONTRACT_FORBIDDEN = (
     "packages.approvals.reconciliation",
     "packages.agent_runtime.runtime_service",
     "packages.agent_runtime.runtime_graph",
-    "packages.evaluation.datasets",
-    "packages.evaluation.experiments",
-    "packages.evaluation.judge",
-    "packages.evaluation.environments",
-    "packages.evaluation.policy",
-    "packages.evaluation.execution",
+    "packages.memory.store",
+    "packages.memory.service",
+    "packages.knowledge.service",
     "packages.observability.runs",
     "packages.observability.metrics",
     "packages.observability.safe",
@@ -29,52 +37,85 @@ _CONTRACT_FORBIDDEN = (
 )
 
 
+_EVALUATION_LEAVES = {
+    "packages.evaluation",
+    "packages.evaluation.build_identity",
+    "packages.evaluation.models",
+    "packages.evaluation.case_budget_models",
+}
+
+
 @pytest.mark.parametrize(
-    "leaf",
+    ("leaf", "exports"),
     [
-        "tools.contracts",
-        "approvals.contracts",
-        "evaluation.build_identity",
-        "evaluation.models",
-        "observability.contracts",
-        "knowledge.contracts",
-        "model_gateway.contracts",
+        ("tools.contracts", ("ToolDefinition",)),
+        ("approvals.contracts", ("ApprovalDecisionStatus", "compute_logical_action_id")),
+        ("evaluation.build_identity", ("BuildIdentityProvider",)),
+        ("evaluation.models", ("EvaluationDataset", "PricingSnapshot")),
+        ("observability.contracts", ("TraceSink", "TraceSpan")),
+        ("knowledge.contracts", ("RetrievedEvidence",)),
+        ("model_gateway.contracts", ("ModelMessage",)),
+        ("memory.contracts", ("MemorySelector", "MemoryWriteQueue")),
     ],
 )
-def test_contract_import_avoids_composition(leaf):
-    _check_cold_import(leaf, _CONTRACT_FORBIDDEN)
+def test_contract_cold_import_avoids_composition(leaf, exports):
+    _check_cold_import(leaf, exports)
 
 
 def test_runtime_service_cold_import():
-    _check_cold_import("agent_runtime.runtime_service", ("packages.evaluation",))
+    _check_cold_import("agent_runtime.runtime_service", ("AgentRunService",))
 
 
-def _check_cold_import(leaf, forbidden):
-    output = _run(
-        f"""import importlib, json, sys
-importlib.import_module("packages.{leaf}")
-print(json.dumps(sorted(m for m in sys.modules if m.startswith(("packages.", "apps.")))))
-"""
-    )
-    loaded = json.loads(output)
-    print(f"{leaf} ({len(loaded)} modules)", *loaded, sep="\n")
-    assert f"packages.{leaf}" in loaded
-    roots = ("apps.api", "apps.worker", *forbidden)
+def _check_cold_import(leaf, exports):
+    loaded = sorted(json.loads(_run(_COLD, str(ROOT), leaf, *exports)))
+    print("\n" + json.dumps(dict(entry=leaf, exports=exports, count=len(loaded), modules=loaded)))
+    _assert_inventory(leaf, loaded)
+
+
+def _assert_inventory(leaf, loaded):
+    assert f"packages.{leaf}" in loaded, leaf
+    roots = ("apps", "packages.evaluation")
+    if leaf != "agent_runtime.runtime_service":
+        roots += _CONTRACT_FORBIDDEN
+    allowed = _EVALUATION_LEAVES if leaf.startswith("evaluation.") else set()
     unexpected = [
         name
         for name in loaded
-        if any(name == root or name.startswith(root + ".") for root in roots)
+        if name not in allowed
+        and any(name == root or name.startswith(root + ".") for root in roots)
     ]
     assert not unexpected, (leaf, unexpected)
+
+
+@pytest.mark.parametrize(
+    ("leaf", "forbidden"),
+    [
+        ("tools.contracts", "packages.tools.runtime"),
+        ("approvals.contracts", "packages.approvals.service.impl"),
+        ("evaluation.models", "packages.evaluation.pricing_adapter"),
+        ("knowledge.contracts", "apps.literature_mcp.profiles"),
+        ("agent_runtime.runtime_service", "packages.evaluation"),
+        ("agent_runtime.runtime_service", "packages.evaluation.models"),
+    ],
+)
+def test_same_size_inventory_detects_forbidden_import(leaf, forbidden):
+    loaded = [f"packages.{leaf}", "packages.core"]
+    _assert_inventory(leaf, loaded)
+    loaded[-1] = forbidden
+    with pytest.raises(AssertionError) as failure:
+        _assert_inventory(leaf, loaded)
+    assert forbidden in str(failure.value)
 
 
 def test_library_classification_has_no_app_dependency():
     _run(
         """import sys
+sys.path.insert(0, sys.argv[1])
 from packages.knowledge.literature_library import classify_paper_taxonomy
 assert classify_paper_taxonomy({"title": "clinical study"}, research_profile="biomed")
-assert "apps.literature_mcp.profiles" not in sys.modules
-"""
+assert not any(m == "apps" or m.startswith("apps.") for m in sys.modules)
+""",
+        str(ROOT),
     )
 
 
@@ -127,26 +168,52 @@ _EXPORTS = {
 }
 
 
+def _assert_exports(package, expected):
+    assert sorted(package.__all__) == sorted(expected), package.__name__
+    for name, original in expected.items():
+        assert original is not None and getattr(package, name) is original, (package.__name__, name)
+
+
+def _check_original_owners():
+    for key, owners in _EXPORTS.items():
+        package = import_module("packages." + key)
+        expected = {}
+        for module, names in owners.items():
+            owner = import_module(package.__name__ + "." + module)
+            for name in names.split():
+                expected[name] = getattr(owner, name)
+        _assert_exports(package, expected)
+
+
 def test_package_exports_keep_original_owners():
     _run(
-        f"""from importlib import import_module
-for key, owners in {_EXPORTS!r}.items():
-    package = import_module("packages." + key)
-    for name in package.__all__:
-        assert getattr(package, name) is not None, (key, name)
-    for module, names in owners.items():
-        owner = import_module(package.__name__ + "." + module)
-        for name in names.split():
-            assert name in package.__all__, (key, name)
-            assert getattr(package, name) is getattr(owner, name), (key, module, name)
-"""
+        """import sys
+sys.path.insert(0, sys.argv[1])
+from tests.unit.test_review_cold_contracts import _check_original_owners
+_check_original_owners()
+""",
+        str(ROOT),
     )
 
 
-def _run(code):
+@pytest.mark.parametrize("change", ["missing", "replacement"])
+def test_export_guard_rejects_changed_public_api(change):
+    original = object()
+    package = SimpleNamespace(__name__="tools", __all__=["ToolRuntime"], ToolRuntime=original)
+    expected = {"ToolRuntime": original}
+    _assert_exports(package, expected)
+    if change == "missing":
+        package.__all__.clear()
+    else:
+        package.ToolRuntime = object()
+    with pytest.raises(AssertionError):
+        _assert_exports(package, expected)
+
+
+def _run(code, *args):
     result = subprocess.run(
-        [sys.executable, "-B", "-c", code],
-        cwd=Path(__file__).resolve().parents[2],
+        [sys.executable, "-I", "-B", "-c", code, *args],
+        cwd=ROOT,
         capture_output=True,
         text=True,
         timeout=30,

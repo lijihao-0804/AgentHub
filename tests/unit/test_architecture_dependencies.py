@@ -1,7 +1,15 @@
+import json
 from pathlib import Path
 from textwrap import dedent
 
-from scripts.architecture_dependencies import scan
+import pytest
+
+from scripts.architecture_dependencies import REQUIRED_PACKAGES, main, scan, violations
+
+
+def test_repository_full_graph_obeys_boundaries():
+    errors = violations(scan(Path(__file__).resolve().parents[2]))
+    assert not errors, "\n".join(errors)
 
 
 def _write(root: Path, name: str, code: str = "") -> None:
@@ -104,3 +112,76 @@ def test_new_reverse_import_has_location_and_shortens_cycle(tmp_path: Path) -> N
         "b": ["b", "a", "b"],
         "c": ["c", "a", "b", "c"],
     }
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    for name in REQUIRED_PACKAGES:
+        _write(tmp_path, f"{name}/__init__.py")
+    return tmp_path
+
+
+def test_check_allows_feedback_and_new_packages_and_keeps_json(repo, capsys):
+    _write(repo, "feedback/public.py", "from packages.evaluation import api")
+    _write(repo, "new_contracts/types.py", "from packages import core")
+    _write(repo, "core/hints.py", "if typing.TYPE_CHECKING:\n    import packages.tools")
+    assert main(repo, []) == 0
+    output = capsys.readouterr()
+    assert not output.err
+    report = json.loads(output.out)
+    assert "feedback > evaluation" in report["full"]["edges"]
+    assert "new_contracts > core" in report["eager"]["edges"]
+    assert main(repo, ["--check"]) == 0
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("source", ["agent_runtime", "tools", "approvals", "threads"])
+def test_local_evaluation_import_fails_with_location(repo, source, capsys):
+    _write(repo, f"{source}/nested/new.py", "async def run():\n    from ... import evaluation")
+    assert main(repo, ["--check"]) == 1
+    output = capsys.readouterr()
+    assert not output.out
+    assert f"{source} > evaluation" in output.err
+    assert f"packages/{source}/nested/new.py:2 (packages.evaluation)" in output.err
+
+
+@pytest.mark.parametrize("target", ["control_plane", "knowledge", "new_contracts", "apps"])
+def test_core_cannot_import_any_business_package(repo, target):
+    _write(repo, f"{target}/api.py")
+    _write(repo, "core/service.py", f"import packages.{target}.api")
+    assert violations(scan(repo)) == [
+        f"forbidden import core > {target}: packages/core/service.py:1 (packages.{target}.api)"
+    ]
+
+
+@pytest.mark.parametrize("source", ["knowledge", "core"])
+@pytest.mark.parametrize("code", ["import apps", "from apps import api", "import apps.worker"])
+def test_forbidden_app_import(repo, source, code):
+    _write(repo, f"{source}/bridge.py", code)
+    errors = violations(scan(repo))
+    assert len(errors) == 1
+    assert f"{source} > apps: packages/{source}/bridge.py:1" in errors[0]
+
+
+@pytest.mark.parametrize("name", ["evaluation", "core"])
+def test_any_cycle_fails_even_outside_largest_component(repo, name):
+    _write(repo, "a/node.py", "import packages.b")
+    _write(repo, "b/node.py", "import packages.c")
+    _write(repo, "c/node.py", "import packages.a")
+    _write(repo, f"{name}/out.py", "import packages.bridge")
+    _write(repo, "bridge.py", f"def back():\n    import packages.{name}")
+    report = scan(repo)
+    assert name not in report["eager"]["shortest_cycles"]
+    errors = violations(report)
+    cycle = next(error for error in errors if error.startswith("shortest cycle"))
+    assert f"{name} > bridge > {name}" in cycle
+    assert f"packages/{name}/out.py:1" in cycle
+    assert "packages/bridge.py:2" in cycle
+
+
+def test_existing_package_cannot_be_replaced_by_another(tmp_path):
+    assert len(REQUIRED_PACKAGES) == 18
+    for name in (REQUIRED_PACKAGES - {"feedback"}) | {"replacement"}:
+        _write(tmp_path, f"{name}/__init__.py")
+    _write(tmp_path, "replacement/path.py", "import packages.feedback")
+    assert violations(scan(tmp_path)) == ["missing package: packages/feedback"]

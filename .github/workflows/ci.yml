@@ -126,6 +126,13 @@ jobs:
           uv run --locked python -m scripts.bootstrap_langgraph_checkpoint
           --database-url "$AGENTHUB_TEST_DATABASE_URL"
       - run: uv run --locked ruff check .
+      - name: Check dependency direction and production composition
+        run: |
+          uv run --locked python -m scripts.architecture_dependencies --check
+          uv run --locked pytest -q tests/unit/test_architecture_dependencies.py \
+            tests/unit/test_review_cold_contracts.py tests/unit/test_arch_contract_exports.py \
+            tests/unit/test_arch_*composition*.py tests/unit/test_h1_production_composition.py \
+            tests/unit/test_evaluation_memory_composition.py
       - name: Start Celery worker
         run: |
           uv run --locked python -m tests.support.celery_worker > celery-worker.log 2>&1 &
