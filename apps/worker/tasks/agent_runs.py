@@ -29,12 +29,14 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.orm import undefer
 
 from apps.agent_run_composition import build_agent_run_service
 from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime, worker_quotas
 from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.run_transitions import mark_terminal
 from packages.agent_runtime.runtime import AgentRunService
 from packages.agent_runtime.runtime_service import with_run_research_profile
 from packages.approvals.models import Approval
@@ -106,16 +108,14 @@ async def _authorized_run_context(session, *, principal, run):
     return with_run_research_profile(context, run)
 
 
-async def _mark_run_access_revoked(session, run, *, request_id: str) -> None:
-    # A duplicate delivery holds the row lock, not the live execution lease.
-    # Only its owner (or lease recovery) may close an in-flight graph.
+async def _close_unowned_run(
+    session, run: AgentRun, *, request_id: str, status: str, failure_code: str | None
+) -> None:
+    # The caller holds the Run lock. Even an expired owner belongs to lease recovery.
     if run.execution_owner:
         return
-    run.status = "NEEDS_ATTENTION"
-    run.failure_code = "RUN_ACTOR_ACCESS_REVOKED"
-    run.resume_pending = False
+    mark_terminal(run, status, failure_code, datetime.now(UTC))
     run.event_log_complete = False
-    run.completed_at = datetime.now(UTC)
     await append_run_terminal_event(session, run, request_id=request_id)
     await session.commit()
 
@@ -129,7 +129,10 @@ async def _resume_agent_run(settings, run_id, approval_id, *, session_factory=No
     try:
         async with factory() as session:
             run = await session.scalar(
-                select(AgentRun).where(AgentRun.id == run_id).with_for_update()
+                select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
+                .where(AgentRun.id == run_id)
+                .with_for_update()
             )
             if (
                 run is None
@@ -148,7 +151,13 @@ async def _resume_agent_run(settings, run_id, approval_id, *, session_factory=No
                 run=run,
             )
             if context is None:
-                await _mark_run_access_revoked(session, run, request_id=principal.request_id)
+                await _close_unowned_run(
+                    session,
+                    run,
+                    request_id=principal.request_id,
+                    status="NEEDS_ATTENTION",
+                    failure_code="RUN_ACTOR_ACCESS_REVOKED",
+                )
                 return
         await _build_service(settings, factory).resume(
             context, run_id=run_id, approval_id=approval_id
@@ -175,6 +184,7 @@ async def _execute_agent_run(
         async with factory() as session:
             run = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
                 .with_for_update()
             )
@@ -189,14 +199,14 @@ async def _execute_agent_run(
                         )
                         .limit(1)
                     )
-                    run.status = "NEEDS_ATTENTION" if isinstance(claim, UUID) else "CANCELLED"
-                    run.event_log_complete = False
-                    run.failure_code = (
-                        "ACTION_RECONCILIATION_REQUIRED" if isinstance(claim, UUID) else None
+                    claimed = isinstance(claim, UUID)
+                    await _close_unowned_run(
+                        session,
+                        run,
+                        request_id=request_id,
+                        status="NEEDS_ATTENTION" if claimed else "CANCELLED",
+                        failure_code="ACTION_RECONCILIATION_REQUIRED" if claimed else None,
                     )
-                    run.completed_at = datetime.now(UTC)
-                    await append_run_terminal_event(session, run, request_id=request_id)
-                    await session.commit()
                 return
             if run is None or run.status != "RUNNING":
                 # Already executed, cancelled, or reconciled away. Re-running
@@ -217,7 +227,13 @@ async def _execute_agent_run(
                 run=run,
             )
             if context is None:
-                await _mark_run_access_revoked(session, run, request_id=principal.request_id)
+                await _close_unowned_run(
+                    session,
+                    run,
+                    request_id=principal.request_id,
+                    status="NEEDS_ATTENTION",
+                    failure_code="RUN_ACTOR_ACCESS_REVOKED",
+                )
                 return
             # Detach with its attributes already loaded: the run object outlives
             # this session, and a lazy refresh on a closed session would fail.

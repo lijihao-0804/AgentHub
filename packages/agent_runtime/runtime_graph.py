@@ -98,7 +98,7 @@ from packages.model_gateway.contracts import (
 )
 from packages.observability.instrumentation import langgraph_span
 from packages.observability.timing import mark_visible_text
-from packages.tools.actions import ActionExecutionResult, ActionExecutionStatus
+from packages.tools.actions import ActionExecutionResult, ActionExecutionStatus, WriteDispatchFence
 from packages.tools.contracts import (
     ToolDefinition,
     ToolEffect,
@@ -154,6 +154,7 @@ class _AgentRunGraph(
         self.pending_finish: dict[str, Any] | None = None
         self._model_visible_text_emitted = False
         self._active_approval_id: UUID | None = None
+        self._active_logical_action_id: str | None = None
 
     async def invoke(
         self,
@@ -195,9 +196,9 @@ class _AgentRunGraph(
         unknown = self._active_approval_id is not None
         if unknown:
             try:
-                await self.service.approval_service.complete_execution(
-                    self.context,
+                await self._complete_claim(
                     self._active_approval_id,
+                    getattr(self, "_active_logical_action_id", None),
                     status=ApprovalExecutionStatus.UNKNOWN_OUTCOME,
                     failure_code="ACTION_OUTCOME_UNKNOWN",
                     safe_failure_message="Execution exceeded the Run deadline.",
@@ -931,24 +932,36 @@ class _AgentRunGraph(
                             arguments=dict(claimed.canonical_arguments),
                         )
                         if not decision.allowed:
-                            completed = await self.service.approval_service.complete_execution(
-                                self.context,
+                            completed = await self._complete_claim(
                                 approval_id,
+                                approval.logical_action_id,
                                 status=ApprovalExecutionStatus.FAILED,
                                 failure_code=decision.failure_code,
                                 safe_failure_message=decision.safe_message,
                             )
                             undispatched = False
+                            span_execution_status = str(completed.execution_status)
                             executed[call["tool_call_id"]] = restore_mcp_result(
                                 state, call, _approval_tool_result(completed)
                             )
+                            if completed.execution_status == ApprovalExecutionStatus.SUCCEEDED:
+                                self._reconcile_support_state_success(completed)
+                            else:
+                                span_status = "error"
+                                span_failure_code = completed.failure_code or decision.failure_code
+                                if completed.execution_status != ApprovalExecutionStatus.FAILED:
+                                    return {
+                                        "executed_observations": executed,
+                                        "run_status": "NEEDS_ATTENTION",
+                                        "failure_code": "ACTION_RECONCILIATION_REQUIRED",
+                                    }
                             action_results.append(
                                 {
                                     "tool_call_id": call["tool_call_id"],
                                     "logical_action_id": approval.logical_action_id,
                                     "tool_identity": approval.tool_identity,
-                                    "status": ApprovalExecutionStatus.FAILED.value,
-                                    "error_code": decision.failure_code,
+                                    "status": span_execution_status,
+                                    "error_code": completed.failure_code,
                                     "guard_decision": {
                                         "allowed": False,
                                         "failure_code": decision.failure_code,
@@ -956,9 +969,6 @@ class _AgentRunGraph(
                                     },
                                 }
                             )
-                            span_status = "error"
-                            span_failure_code = decision.failure_code
-                            span_execution_status = ApprovalExecutionStatus.FAILED.value
                             continue
                 parent = current_dispatch_fence()
                 if definition.effect is ToolEffect.WRITE:
@@ -967,6 +977,7 @@ class _AgentRunGraph(
                         return await self._dispatch_refused(executed)
                 undispatched = False
                 self._active_approval_id = approval_id
+                self._active_logical_action_id = approval.logical_action_id
                 with (
                     bind_dispatch_fence(write_fence or parent),
                     mcp_call_scope(self, state, call) as attachments,
@@ -988,61 +999,32 @@ class _AgentRunGraph(
                     else:
                         # The evaluation policy permit and the Run's write
                         # authority are independent. Both must allow dispatch.
-                        result = await self.service.action_runtime.execute(
-                            self.context,
-                            definition,
-                            dict(claimed.canonical_arguments),
-                            idempotency_key=claimed.idempotency_key,
-                            evaluation_agent_run_id=(
-                                self.run.id
-                                if getattr(self.context, "execution_origin", "API") == "EVALUATION"
-                                else None
-                            ),
-                        )
-                if (
-                    write_fence is not None
-                    and write_fence.lost
-                    and result.status is ActionExecutionStatus.FAILED
-                ):
-                    self._active_approval_id = None
-                    return await self._dispatch_refused(executed)
-                if result.status is ActionExecutionStatus.UNKNOWN_OUTCOME:
-                    completed = await self.service.approval_service.complete_execution(
-                        self.context,
-                        approval_id,
-                        status=ApprovalExecutionStatus.UNKNOWN_OUTCOME,
-                        failure_code=result.failure_code,
-                        safe_failure_message=result.safe_message,
-                    )
-                    executed[call["tool_call_id"]] = restore_mcp_result(
-                        state, call, _approval_tool_result(completed)
-                    )
-                    span_execution_status = ApprovalExecutionStatus.UNKNOWN_OUTCOME.value
-                    span_status = "error"
-                    span_failure_code = result.failure_code or "UNKNOWN_OUTCOME"
-                    action_results.append(
-                        {
-                            "tool_call_id": call["tool_call_id"],
-                            "logical_action_id": approval.logical_action_id,
-                            "tool_identity": approval.tool_identity,
-                            "status": ApprovalExecutionStatus.UNKNOWN_OUTCOME.value,
-                            "error_code": result.failure_code,
-                        }
-                    )
-                    return {
-                        "executed_observations": executed,
-                        "run_status": "NEEDS_ATTENTION",
-                        "failure_code": "ACTION_RECONCILIATION_REQUIRED",
-                    }
-                execution_status = (
-                    ApprovalExecutionStatus.SUCCEEDED
-                    if result.status is ActionExecutionStatus.SUCCEEDED
-                    else ApprovalExecutionStatus.FAILED
-                )
-                completed = await self.service.approval_service.complete_execution(
-                    self.context,
+                        try:
+                            result = await self.service.action_runtime.execute(
+                                self.context,
+                                definition,
+                                dict(claimed.canonical_arguments),
+                                idempotency_key=claimed.idempotency_key,
+                                evaluation_agent_run_id=(
+                                    self.run.id
+                                    if getattr(self.context, "execution_origin", "API")
+                                    == "EVALUATION"
+                                    else None
+                                ),
+                            )
+                        except Exception:
+                            result = write_fence.interrupted()
+                        finally:
+                            # Inherited contexts cannot send after the executor returns.
+                            write_fence.stopped.set()
+                        if write_fence.refused:
+                            self._active_approval_id = None
+                            return await self._dispatch_refused(executed)
+                        result = write_fence.classify(result)
+                completed = await self._complete_claim(
                     approval_id,
-                    status=execution_status,
+                    approval.logical_action_id,
+                    status=ApprovalExecutionStatus(result.status.value),
                     safe_result=(
                         {**result.data, MANIFEST_KEY: attachments}
                         if attachments and result.status is ActionExecutionStatus.SUCCEEDED
@@ -1052,39 +1034,52 @@ class _AgentRunGraph(
                     safe_failure_message=result.safe_message,
                 )
                 self._active_approval_id = None
+                # An idempotent completion may return an earlier terminal receipt.
                 self._reconcile_support_state_success(completed)
-                span_execution_status = execution_status.value
+                span_execution_status = str(completed.execution_status)
                 action_results.append(
                     {
                         "tool_call_id": call["tool_call_id"],
                         "logical_action_id": approval.logical_action_id,
                         "tool_identity": approval.tool_identity,
-                        "status": execution_status.value,
-                        "error_code": result.failure_code,
+                        "status": span_execution_status,
+                        "error_code": completed.failure_code,
                     }
                 )
-                if result.status is ActionExecutionStatus.FAILED:
-                    span_status = "error"
-                    span_failure_code = result.failure_code or "ACTION_FAILED"
                 executed[call["tool_call_id"]] = restore_mcp_result(
                     state, call, _approval_tool_result(completed)
                 )
+                if completed.execution_status != ApprovalExecutionStatus.SUCCEEDED:
+                    span_status = "error"
+                    span_failure_code = completed.failure_code or "ACTION_FAILED"
+                    if completed.execution_status != ApprovalExecutionStatus.FAILED:
+                        return {
+                            "executed_observations": executed,
+                            "run_status": "NEEDS_ATTENTION",
+                            "failure_code": "ACTION_RECONCILIATION_REQUIRED",
+                        }
             except asyncio.CancelledError:
                 if (
                     write_fence is not None
-                    and write_fence.lost
+                    and write_fence.refused
                     and not asyncio.current_task().cancelling()
                 ):
                     self._active_approval_id = None
                     return await self._dispatch_refused(executed)
                 # A deadline may interrupt the second permission check or
                 # domain guard after claim. No adapter has seen this action yet.
-                if undispatched:
+                if undispatched or (
+                    write_fence is not None
+                    and not write_fence.consumed
+                    and not write_fence.consuming
+                    and not write_fence.lost
+                ):
+                    self._active_approval_id = None
                     span_status = "error"
                     span_failure_code = span_failure_code or "ACTION_NOT_DISPATCHED"
-                    await self.service.approval_service.complete_execution(
-                        self.context,
+                    await self._complete_claim(
                         approval_id,
+                        approval.logical_action_id,
                         status=ApprovalExecutionStatus.FAILED,
                         failure_code=span_failure_code,
                         safe_failure_message="The action stopped before dispatch.",
@@ -1094,7 +1089,7 @@ class _AgentRunGraph(
             finally:
                 if write_fence is not None:
                     write_fence.stopped.set()
-                    if write_fence.lost:
+                    if write_fence.refused:
                         span_status = "error"
                         span_failure_code = "ACTION_DISPATCH_DENIED"
                 await _safe_end_span(
@@ -1128,7 +1123,24 @@ class _AgentRunGraph(
         staged = await self._stage_results(state, state.get("proposed_tool_calls", []), executed)
         return {"executed_observations": executed, "action_calls": [], **staged}
 
-    def _write_dispatch_fence(self, claim: Approval, parent: DispatchFence | None) -> DispatchFence:
+    async def _complete_claim(
+        self, approval_id: UUID, logical_id: str | None, **outcome: Any
+    ) -> Approval:
+        if logical_id is None:
+            # Detached deadline recovery can only flag uncertainty.
+            if outcome["status"] is not ApprovalExecutionStatus.UNKNOWN_OUTCOME:
+                raise AgentHubError("ACTION_OWNER_MISMATCH", "Missing action identity.", 409)
+            return await self.service.approval_service.complete_execution(
+                self.context, approval_id, **outcome
+            )
+        with bind_action_claim(self.run.id, self.execution_owner_token, logical_id):
+            return await self.service.approval_service.complete_execution(
+                self.context, approval_id, **outcome
+            )
+
+    def _write_dispatch_fence(
+        self, claim: Approval, parent: DispatchFence | None
+    ) -> WriteDispatchFence:
         async def authorize(consume: bool) -> bool:
             if parent is not None and not await parent.allowed():
                 return False
@@ -1140,7 +1152,7 @@ class _AgentRunGraph(
                 consume=consume,
             )
 
-        return DispatchFence(
+        return WriteDispatchFence(
             active=lambda: authorize(False),
             stopped=asyncio.Event(),
             deadline=None,

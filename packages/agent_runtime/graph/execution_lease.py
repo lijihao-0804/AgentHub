@@ -5,14 +5,21 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount
+from packages.agent_runtime.run_transitions import (
+    has_unknown_delegation,
+    mark_terminal,
+    owns_execution,
+)
 from packages.agent_runtime.streaming.event_store import append_run_terminal_event
+from packages.approvals.claim_state import interrupt_claim, never_claimed
 from packages.core.errors.exceptions import AgentHubError
 
 LEASE_SECONDS = 180
@@ -35,13 +42,7 @@ def cancelled_before_claim(run: AgentRun, approvals) -> bool:
         and any(
             a.id == run.waiting_approval_id and a.decision_status == "APPROVED" for a in approvals
         )
-        and all(
-            a.decision_status != "PENDING"
-            and a.execution_status == "NOT_STARTED"
-            and a.execution_attempt_count == 0
-            and a.claimed_at is a.dispatch_started_at is a.executed_at is None
-            for a in approvals
-        )
+        and all(a.decision_status != "PENDING" and never_claimed(a) for a in approvals)
     )
 
 
@@ -66,12 +67,24 @@ def fence_approval_recovery(run: AgentRun, approvals) -> bool:
     return True
 
 
-def _live(expiry, now):
-    return expiry is not None and (expiry if expiry.tzinfo else expiry.replace(tzinfo=UTC)) > now
+def _renew_locked(run: AgentRun, token: str, now: datetime) -> bool:
+    if run.status not in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}:
+        return False
+    if not owns_execution(run, token, now):
+        return False
+    run.execution_lease_expires_at = now + timedelta(seconds=LEASE_SECONDS)
+    return True
 
 
-async def _mark_interrupted(session: AsyncSession, run: AgentRun, failure_code: str) -> None:
+async def _mark_interrupted(
+    session: AsyncSession, run: AgentRun, failure_code: str, *, original_wait: UUID | None = None
+) -> None:
     from packages.approvals.models import Approval
+
+    # Direct recovery callers may already hold a Run lock from session.get().
+    state = inspect(run, raiseerr=False)
+    if state is not None and state.persistent and "subtask_checkpoints" in state.unloaded:
+        await session.refresh(run, ["subtask_checkpoints"])
 
     # The next claimant may observe the dead owner before Beat does. Fence
     # unconfirmed writes in the same transaction as releasing ownership.
@@ -84,42 +97,80 @@ async def _mark_interrupted(session: AsyncSession, run: AgentRun, failure_code: 
         .with_for_update()
     )
     rows = list(actions)
-    if failure_code == "RUN_EXECUTION_LEASE_EXPIRED" and fence_approval_recovery(run, rows):
+    # An expired resumer which never consumed the wait may only drop its own
+    # lease. A replacement owner must still validate the same checkpoint.
+    if (
+        original_wait is not None
+        and run.status == "WAITING_APPROVAL"
+        and run.waiting_approval_id == original_wait
+        and not run.failure_code
+        and not has_unknown_delegation(run)
+        and any(a.id == original_wait and never_claimed(a) for a in rows)
+        and not any(
+            a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME", "CONFIRMED_NOT_EXECUTED"}
+            for a in rows
+        )
+    ):
+        return
+    if (
+        failure_code == "RUN_EXECUTION_LEASE_EXPIRED"
+        and not has_unknown_delegation(run)
+        and fence_approval_recovery(run, rows)
+    ):
         # Beat verifies the interrupt after this transaction releases the lock.
         return
     for action in rows:
         if action.execution_status not in {"CLAIMED", "UNKNOWN_OUTCOME", "CONFIRMED_NOT_EXECUTED"}:
             continue
-        if action.execution_status == "CLAIMED":
-            action.execution_status = "UNKNOWN_OUTCOME"
-            action.failure_code = "ACTION_OUTCOME_UNKNOWN"
+        interrupt_claim(action)
         failure_code = "ACTION_RECONCILIATION_REQUIRED"
-    run.resume_pending = False
-    if cancelled_before_claim(run, rows):
-        run.status = "CANCELLED"
-        run.waiting_approval_id = None
-        run.failure_code = None
-    else:
-        run.status = "NEEDS_ATTENTION"
-        run.failure_code = failure_code
+    cancelled = cancelled_before_claim(run, rows)
+    mark_terminal(
+        run,
+        "CANCELLED" if cancelled else "NEEDS_ATTENTION",
+        None if cancelled else failure_code,
+        datetime.now(UTC),
+    )
     run.event_log_complete = False
-    run.completed_at = datetime.now(UTC)
     await append_run_terminal_event(session, run, request_id=f"execution-lease:{run.id}")
+
+
+async def _release_locked(
+    session: AsyncSession,
+    run: AgentRun | None,
+    token: str,
+    reason: str,
+    *,
+    original_wait: UUID | None = None,
+) -> None:
+    if run is None or run.execution_owner != token:
+        return
+    if not owns_execution(run, token, datetime.now(UTC)):
+        if run.status in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}:
+            await _mark_interrupted(
+                session, run, "RUN_EXECUTION_LEASE_EXPIRED", original_wait=original_wait
+            )
+    elif run.status in {"RUNNING", "CANCEL_REQUESTED"}:
+        await _mark_interrupted(session, run, reason)
+    run.execution_owner = None
+    run.execution_lease_expires_at = None
 
 
 @asynccontextmanager
 async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses, case_id=None):
     token = uuid4().hex
     claimed = False
+    original_wait = None
+    locked_run = (
+        select(AgentRun)
+        .options(undefer(AgentRun.subtask_checkpoints))
+        .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+        .with_for_update()
+    )
     async with factory() as session:
-        run = await session.scalar(
-            select(AgentRun)
-            .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
-            .with_for_update()
-        )
+        run = await session.scalar(locked_run)
         if run is None:
             raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
-        now = datetime.now(UTC)
         if run.status in allowed_statuses:
             if run.thread_id is not None or case_id is not None:
                 linked_case = await session.scalar(
@@ -134,12 +185,15 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
                         "This Run requires its bound case budget executor.",
                         409,
                     )
-            if run.execution_owner:
-                if not _live(run.execution_lease_expires_at, now):
+            now = datetime.now(UTC)
+            if run.execution_owner is not None:
+                if not owns_execution(run, run.execution_owner, now):
                     await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_EXPIRED")
                     run.execution_owner = None
                     run.execution_lease_expires_at = None
             else:
+                if run.status == "WAITING_APPROVAL":
+                    original_wait = run.waiting_approval_id
                 run.execution_owner = token
                 run.execution_lease_expires_at = now + timedelta(seconds=LEASE_SECONDS)
                 claimed = True
@@ -149,15 +203,7 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
         return
     owner_task = asyncio.current_task()
     lost = False
-    owned_run = (
-        select(AgentRun)
-        .where(
-            AgentRun.workspace_id == workspace_id,
-            AgentRun.id == run_id,
-            AgentRun.execution_owner == token,
-        )
-        .with_for_update()
-    )
+    owned_run = locked_run.where(AgentRun.execution_owner == token)
 
     async def renew():
         nonlocal lost
@@ -165,21 +211,11 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
             await asyncio.sleep(RENEW_SECONDS)
             try:
                 async with factory() as session:
-                    result = await session.execute(
-                        update(AgentRun)
-                        .where(
-                            AgentRun.workspace_id == workspace_id,
-                            AgentRun.id == run_id,
-                            AgentRun.execution_owner == token,
-                            AgentRun.execution_lease_expires_at > func.now(),
-                        )
-                        .values(
-                            execution_lease_expires_at=datetime.now(UTC)
-                            + timedelta(seconds=LEASE_SECONDS)
-                        )
-                    )
+                    # Sample time after the lock wait, not at transaction start.
+                    run = await session.scalar(owned_run)
+                    renewed = run is not None and _renew_locked(run, token, datetime.now(UTC))
                     await session.commit()
-                    if result.rowcount == 1:
+                    if renewed:
                         continue
             except Exception:
                 pass
@@ -187,8 +223,9 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
             try:
                 async with factory() as session:
                     run = await session.scalar(owned_run)
+                    # A live approval wait stays owned until the graph exits.
                     if run is not None and run.status in {"RUNNING", "CANCEL_REQUESTED"}:
-                        await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_LOST")
+                        await _release_locked(session, run, token, "RUN_EXECUTION_LEASE_LOST")
                     await session.commit()
             except Exception:
                 # Leave the lease in place: the next claimant must fence the
@@ -215,12 +252,9 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
         # A newer owner/maintenance transition cannot be cleared by this worker.
         async with factory() as session:
             run = await session.scalar(owned_run)
-            if run is not None:
-                # Release and nonterminal fencing form one transaction.
-                if run.status in {"RUNNING", "CANCEL_REQUESTED"}:
-                    await _mark_interrupted(session, run, "RUN_EXECUTION_INTERRUPTED")
-                run.execution_owner = None
-                run.execution_lease_expires_at = None
+            await _release_locked(
+                session, run, token, "RUN_EXECUTION_INTERRUPTED", original_wait=original_wait
+            )
             await session.commit()
 
 

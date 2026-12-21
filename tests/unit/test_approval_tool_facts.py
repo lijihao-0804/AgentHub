@@ -25,6 +25,7 @@ from packages.agent_runtime.runtime_projection import (
     _categorize_messages,
 )
 from packages.approvals.contracts import ApprovalDecisionStatus, ApprovalExecutionStatus
+from packages.core.execution_context.dispatch import current_dispatch_fence
 from packages.model_gateway.contracts import ModelMessage, ModelToolCall
 from packages.observability.noop import NoopTraceSink
 from packages.tools.actions import ActionExecutionResult
@@ -141,6 +142,9 @@ def _action_graph(approval: SimpleNamespace, action_result: ActionExecutionResul
 
     class ActionRuntime:
         async def execute(self, *_args, **_kwargs):
+            fence = current_dispatch_fence()
+            assert fence is not None
+            assert await fence.take()
             calls["executed"] += 1
             return action_result
 

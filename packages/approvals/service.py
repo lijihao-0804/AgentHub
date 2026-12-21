@@ -10,9 +10,17 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import undefer
 
 from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.run_transitions import (
+    apply_approval_state,
+    has_unknown_delegation,
+    mark_terminal,
+    owns_execution,
+)
+from packages.approvals.claim_state import never_claimed
 from packages.approvals.contracts import (
     ApprovalDecisionStatus,
     ApprovalExecutionStatus,
@@ -41,7 +49,7 @@ from packages.core.config.settings import Settings, get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import current_action_claim
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.tools.contracts import ToolDefinition, ToolRisk
+from packages.tools.contracts import ToolDefinition, ToolEffect, ToolRisk
 from packages.tools.runtime import PublishedToolResolver
 
 
@@ -335,6 +343,7 @@ class ApprovalService:
             # Match reconciliation/cancellation lock order: Run, then Approval.
             run = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(
                     AgentRun.workspace_id == workspace_id,
                     AgentRun.id
@@ -413,7 +422,15 @@ class ApprovalService:
             if active not in pending or rows[active].decision_status == "PENDING":
                 active = None
             elif run_status in {"RUNNING", "WAITING_APPROVAL"}:
-                run.resume_pending = True
+                apply_approval_state(
+                    run,
+                    status=run_status,
+                    failure_code=getattr(run, "failure_code", None),
+                    waiting_approval_id=run.waiting_approval_id,
+                    resume_pending=True,
+                    completed_at=getattr(run, "completed_at", None),
+                )
+                run_status = run.status
             if run_status != "WAITING_APPROVAL":
                 active = None
             # Load server-managed updated_at values once, under the same locks.
@@ -531,21 +548,8 @@ class ApprovalService:
             run = await _lock_action_run(session, workspace_id, approval_id)
             if run is None or run.status not in {"WAITING_APPROVAL", "RUNNING"}:
                 return None
-            now = datetime.now(UTC)
-            # An old graph may wake after recovery reinstalled the same wait.
-            # It must not claim the new owner's action even if dispatch would fail.
             claim = current_action_claim()
-            if (claim is None and run.execution_owner is not None) or (
-                claim is not None
-                and (
-                    claim[0] != run.id
-                    or not claim[1]
-                    or claim[1] != run.execution_owner
-                    or run.status != "RUNNING"
-                    or not run.execution_lease_expires_at
-                    or run.execution_lease_expires_at <= now
-                )
-            ):
+            if has_unknown_delegation(run) or not _can_claim(run, claim):
                 return None
             if (
                 await session.scalar(
@@ -560,27 +564,27 @@ class ApprovalService:
                 is not None
             ):
                 return None
-            result = await session.execute(
-                update(Approval)
+            claimed = await session.scalar(
+                select(Approval)
                 .where(
                     Approval.workspace_id == workspace_id,
+                    Approval.run_id == run.id,
                     Approval.id == approval_id,
-                    Approval.decision_status == ApprovalDecisionStatus.APPROVED,
-                    Approval.execution_status == ApprovalExecutionStatus.NOT_STARTED,
-                    Approval.execution_attempt_count == 0,
-                    Approval.claimed_at.is_(None),
-                    Approval.dispatch_started_at.is_(None),
-                    Approval.executed_at.is_(None),
-                    Approval.logical_action_id == claim[2] if claim else True,
                 )
-                .values(
-                    execution_status=ApprovalExecutionStatus.CLAIMED,
-                    claimed_at=now,
-                    execution_attempt_count=Approval.execution_attempt_count + 1,
-                )
-                .returning(Approval)
+                .with_for_update()
             )
-            claimed = result.scalar_one_or_none()
+            # Lock waits can outlive an otherwise valid lease.
+            if (
+                claimed is None
+                or not _matches_action(run, claimed, workspace_id)
+                or not never_claimed(claimed)
+                or (claim is not None and claimed.logical_action_id != claim[2])
+                or not _can_claim(run, claim)
+            ):
+                return None
+            claimed.execution_status = ApprovalExecutionStatus.CLAIMED.value
+            claimed.claimed_at = datetime.now(UTC)
+            claimed.execution_attempt_count = 1
             await session.commit()
             return claimed
 
@@ -636,6 +640,7 @@ class ApprovalService:
             )
             if (
                 row is None
+                or row.dispatch_started_at is not None
                 or row.idempotency_key != row.logical_action_id
                 or row.tool_identity != claimed.tool_identity
                 or canonical_json_hash(row.canonical_arguments) != row.canonical_args_hash
@@ -643,7 +648,7 @@ class ApprovalService:
             ):
                 return False
             now = datetime.now(UTC)
-            if not run.execution_lease_expires_at or run.execution_lease_expires_at <= now:
+            if not owns_execution(run, owner, now):
                 return False
             if run.status == "CANCEL_REQUESTED" or (access_revoked and run.status == "RUNNING"):
                 row.execution_status = ApprovalExecutionStatus.FAILED
@@ -654,6 +659,7 @@ class ApprovalService:
                 return False
             if (
                 run.status != "RUNNING"
+                or has_unknown_delegation(run)
                 or await session.scalar(
                     select(Approval.id)
                     .where(
@@ -667,7 +673,7 @@ class ApprovalService:
             ):
                 return False
             now = datetime.now(UTC)
-            if not run.execution_lease_expires_at or run.execution_lease_expires_at <= now:
+            if not owns_execution(run, owner, now):
                 return False
             if consume:
                 row.dispatch_started_at = now
@@ -691,11 +697,16 @@ class ApprovalService:
         }:
             raise AgentHubError("INVALID_EXECUTION_STATUS", "The execution result is invalid.", 422)
         async with self.session_factory() as session:
-            await _lock_action_run(session, _workspace_uuid(context), approval_id)
+            workspace_id = _workspace_uuid(context)
+            run = await _lock_action_run(session, workspace_id, approval_id)
+            if run is None:
+                raise AgentHubError("APPROVAL_NOT_FOUND", "The approval was not found.", 404)
             approval = await session.scalar(
                 select(Approval)
                 .where(
-                    Approval.workspace_id == _workspace_uuid(context), Approval.id == approval_id
+                    Approval.workspace_id == workspace_id,
+                    Approval.run_id == run.id,
+                    Approval.id == approval_id,
                 )
                 .with_for_update()
             )
@@ -709,20 +720,57 @@ class ApprovalService:
                 ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED,
             }:
                 return approval
-            if status == ApprovalExecutionStatus.SUCCEEDED and (
-                approval.decision_status != ApprovalDecisionStatus.APPROVED
+            if (
+                not _has_claim_evidence(run, approval, workspace_id)
                 or approval.execution_status != ApprovalExecutionStatus.CLAIMED
+                or approval.executed_at is not None
             ):
-                raise AgentHubError(
-                    "ACTION_NOT_CLAIMED",
-                    "Only an approved, claimed action can succeed.",
-                    409,
+                raise AgentHubError("ACTION_NOT_CLAIMED", "Invalid action claim.", 409)
+            claim = current_action_claim()
+            if claim is None:
+                # A detached recovery report may flag uncertainty only. It
+                # cannot acknowledge success, prove failure or authorize a send.
+                if status != ApprovalExecutionStatus.UNKNOWN_OUTCOME or run.status not in {
+                    "RUNNING",
+                    "WAITING_APPROVAL",
+                    "CANCEL_REQUESTED",
+                }:
+                    raise AgentHubError("ACTION_OWNER_MISMATCH", "Missing action owner.", 409)
+            elif (
+                claim[0] != run.id
+                or claim[2] != approval.logical_action_id
+                or run.status not in {"RUNNING", "CANCEL_REQUESTED"}
+                or not owns_execution(run, claim[1], datetime.now(UTC))
+            ):
+                raise AgentHubError("ACTION_OWNER_MISMATCH", "Invalid action owner.", 409)
+            if approval.dispatch_started_at is not None:
+                if failure_code in {"ACTION_NOT_DISPATCHED", "ACTION_SIMULATED"}:
+                    raise AgentHubError(
+                        "ACTION_ALREADY_DISPATCHED", "Dispatch can no longer be excluded.", 409
+                    )
+            elif status == ApprovalExecutionStatus.SUCCEEDED:
+                # Derive READ from the published revision, never from a caller
+                # flag, tool name, evaluation origin or result payload.
+                definition = await PublishedToolResolver(session).resolve(
+                    workspace_id=workspace_id,
+                    agent_version_id=run.agent_version_id,
+                    tool_identity=approval.tool_identity,
                 )
+                if (
+                    definition.revision_id != approval.tool_revision_id
+                    or definition.effect is not ToolEffect.READ
+                ):
+                    raise AgentHubError(
+                        "ACTION_NOT_DISPATCHED", "Missing write dispatch permit.", 409
+                    )
+            now = datetime.now(UTC)
+            if claim is not None and not owns_execution(run, claim[1], now):
+                raise AgentHubError("ACTION_OWNER_MISMATCH", "Expired action owner.", 409)
             approval.execution_status = status.value
             approval.safe_result = safe_result
             approval.failure_code = failure_code
             approval.safe_failure_message = safe_failure_message
-            approval.executed_at = datetime.now(UTC)
+            approval.executed_at = now
             await session.commit()
             await session.refresh(approval)
             return approval
@@ -773,6 +821,7 @@ class ApprovalService:
             # Match reconciliation/cancellation lock order: Run, then Approval.
             run = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(
                     AgentRun.workspace_id == workspace_id,
                     AgentRun.id
@@ -824,6 +873,8 @@ class ApprovalService:
                     "Only an UNKNOWN_OUTCOME approval can be reconciled.",
                     409,
                 ) from None
+            if run is None or not _has_claim_evidence(run, approval, workspace_id):
+                raise AgentHubError("ACTION_NOT_CLAIMED", "Invalid action claim.", 409)
             if manual:
                 if note is None:
                     raise AgentHubError(
@@ -988,16 +1039,52 @@ class ApprovalService:
             return count
 
 
+def _matches_action(run: AgentRun, row: Approval, workspace_id: UUID) -> bool:
+    return (
+        row.workspace_id == run.workspace_id == workspace_id
+        and row.run_id == run.id
+        and row.agent_version_id == run.agent_version_id
+        and row.requested_by == run.created_by
+        and row.decision_status == ApprovalDecisionStatus.APPROVED
+        and bool(row.logical_action_id)
+        and row.idempotency_key == row.logical_action_id
+        and canonical_json_hash(row.canonical_arguments) == row.canonical_args_hash
+    )
+
+
+def _has_claim_evidence(run: AgentRun, row: Approval, workspace_id: UUID) -> bool:
+    return (
+        _matches_action(run, row, workspace_id)
+        and row.execution_attempt_count == 1
+        and row.claimed_at is not None
+        and (row.dispatch_started_at is None or row.dispatch_started_at >= row.claimed_at)
+    )
+
+
+def _can_claim(run: AgentRun, claim: tuple[UUID, str | None, str] | None) -> bool:
+    if claim is None:
+        # Direct reservation is not authority to dispatch or report success.
+        return run.execution_owner is None and run.execution_lease_expires_at is None
+    return (
+        run.status == "RUNNING"
+        and claim[0] == run.id
+        and owns_execution(run, claim[1], datetime.now(UTC))
+    )
+
+
 async def _lock_action_run(
     session: AsyncSession, workspace_id: UUID, approval_id: UUID
 ) -> AgentRun | None:
     return await session.scalar(
         select(AgentRun)
+        .options(undefer(AgentRun.subtask_checkpoints))
         .join(Approval, Approval.run_id == AgentRun.id)
         .where(
             AgentRun.workspace_id == workspace_id,
             Approval.workspace_id == workspace_id,
             Approval.id == approval_id,
+            Approval.agent_version_id == AgentRun.agent_version_id,
+            Approval.requested_by == AgentRun.created_by,
         )
         .with_for_update(of=AgentRun)
     )
@@ -1039,9 +1126,9 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
 
     outcomes = {action.execution_status for action in approvals}
     if ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED in outcomes:
-        run.status = "FAILED"
-        run.failure_code = "CONFIRMED_NOT_EXECUTED"
-        run.final_output = None
+        mark_terminal(run, "FAILED", "CONFIRMED_NOT_EXECUTED", now)
+        if run.status == "FAILED":
+            run.final_output = None
     elif run.failure_code == "RUN_EXECUTION_LEASE_EXPIRED":
         # Lease expiry can mask UNKNOWN_OUTCOME, but a confirmed action
         # alone cannot prove the interrupted graph completed successfully.
@@ -1051,15 +1138,12 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
         and run.waiting_approval_id is None
         and ApprovalExecutionStatus.FAILED not in outcomes
     ):
-        run.status = "SUCCEEDED"
-        run.failure_code = None
+        mark_terminal(run, "SUCCEEDED", None, now)
     else:
         # Action completion alone cannot reconstruct the graph's final output.
         return False
 
-    run.waiting_approval_id = None
-    run.completed_at = now
-    return True
+    return run.status != "NEEDS_ATTENTION"
 
 
 def _run_audit_state(run: AgentRun | None) -> dict[str, Any] | None:

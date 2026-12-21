@@ -14,6 +14,7 @@ from packages.agent_runtime.events import AgentEventEmitter, AgentEventType
 from packages.agent_runtime.mcp_hooks import MANIFEST_KEY, restore_mcp_result
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_tool_artifact_definition
+from packages.core.execution_context.dispatch import current_dispatch_fence
 from packages.knowledge.blob_store import LocalBlobStore
 from packages.mcp.client import (
     DispatchState,
@@ -277,6 +278,9 @@ async def test_approved_write_stages_once_and_recovers_across_checkpoint_gap(tmp
 
     async def dispatch(target, secret, **kwargs):
         assert kwargs["idempotency_key"] == "stable"
+        fence = current_dispatch_fence()
+        assert fence is not None
+        assert await fence.take()
         await kwargs["progress_callback"](1, 2)
         ref = await kwargs["artifact_sink"]("receipt")
         return McpCallOutcome(

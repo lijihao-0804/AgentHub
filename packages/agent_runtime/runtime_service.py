@@ -57,6 +57,14 @@ from packages.agent_runtime.local_summary_experiment import LocalSummaryExperime
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
 from packages.agent_runtime.run_governance import RunGovernancePort, require_governance
+from packages.agent_runtime.run_transitions import (
+    apply_approval_state,
+    has_unknown_delegation,
+    mark_terminal,
+    owns_execution,
+    request_cancel,
+    resume_wait,
+)
 from packages.agent_runtime.runtime_domains import RuntimeDomainPolicies
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.agent_runtime.runtime_projection import (
@@ -1025,28 +1033,17 @@ class AgentRunService:
         async with self.session_factory() as session:
             current = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(
                     AgentRun.workspace_id == run.workspace_id,
                     AgentRun.id == run.id,
                 )
                 .with_for_update()
             )
-            if (
-                current is None
-                or current.status != "WAITING_APPROVAL"
-                or current.execution_owner != execution_owner_token
-                or (
-                    execution_owner_token is not None
-                    and (
-                        current.execution_lease_expires_at is None
-                        or current.execution_lease_expires_at <= datetime.now(UTC)
-                    )
-                )
-                or current.waiting_approval_id != run.waiting_approval_id
+            if current is None or not resume_wait(
+                current, execution_owner_token, run.waiting_approval_id, datetime.now(UTC)
             ):
                 return False
-            current.status = "RUNNING"
-            current.event_log_complete = False
             await session.commit()
             return True
 
@@ -1063,6 +1060,7 @@ class AgentRunService:
         async with self.session_factory() as session:
             run = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(
                     AgentRun.workspace_id == UUID(context.workspace_id),
                     AgentRun.id == run_id,
@@ -1071,7 +1069,7 @@ class AgentRunService:
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
-            if run.execution_owner != execution_owner_token:
+            if not owns_execution(run, execution_owner_token, datetime.now(UTC)):
                 return _run_result(run)
             claimed_action = await session.scalar(
                 select(Approval.id)
@@ -1092,13 +1090,11 @@ class AgentRunService:
                 and failure_code == "RUN_EXECUTION_INTERRUPTED"
             ):
                 failure_code = run.failure_code
-            run.status = "NEEDS_ATTENTION"
-            run.failure_code = failure_code
+            if not owns_execution(run, execution_owner_token, datetime.now(UTC)):
+                return _run_result(run)
+            mark_terminal(run, "NEEDS_ATTENTION", failure_code, datetime.now(UTC))
             run.final_output = None
             run.event_log_complete = False
-            run.resume_pending = False
-            run.waiting_approval_id = None
-            run.completed_at = datetime.now(UTC)
             terminal_event = await append_run_terminal_event(
                 session, run, request_id=context.request_id
             )
@@ -1217,6 +1213,7 @@ class AgentRunService:
         async with self.session_factory() as session:
             run = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
                 .with_for_update()
             )
@@ -1232,29 +1229,11 @@ class AgentRunService:
                 )
                 .limit(1)
             )
-            if run.status == "NEEDS_ATTENTION":
-                pass
-            elif isinstance(claimed_action, UUID) and run.status in {
-                "SUCCEEDED",
-                "FAILED",
-                "CANCELLED",
-            }:
-                run.status = "NEEDS_ATTENTION"
-                run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
-            elif isinstance(claimed_action, UUID):
-                run.status = "CANCEL_REQUESTED"
-            elif run.status == "WAITING_APPROVAL":
-                # The wait boundary means the graph has reached its checkpoint.
-                # A producer may still hold the lease while publishing the event.
-                run.status = "CANCELLED"
-                run.completed_at = datetime.now(UTC)
-            elif run.status == "RUNNING":
-                run.status = "CANCEL_REQUESTED"
+            request_cancel(
+                run, claimed=isinstance(claimed_action, UUID), force=False, now=datetime.now(UTC)
+            )
             if run.status in {"CANCEL_REQUESTED", "CANCELLED"}:
                 await cancel_pending_in_session(session, context, run.id)
-                if run.status == "CANCELLED":
-                    run.resume_pending = False
-                    run.waiting_approval_id = None
             terminal_event = None
             if previous_status != run.status:
                 terminal_event = await append_run_terminal_event(
@@ -1287,6 +1266,7 @@ class AgentRunService:
         async with self.session_factory() as session:
             run = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
                 .with_for_update()
             )
@@ -1303,14 +1283,9 @@ class AgentRunService:
                 )
                 .limit(1)
             )
-            if isinstance(claimed_action, UUID):
-                run.status = "NEEDS_ATTENTION"
-                run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
-            else:
-                run.status = "CANCELLED"
-                run.completed_at = datetime.now(UTC)
-                run.resume_pending = False
-                run.waiting_approval_id = None
+            request_cancel(
+                run, claimed=isinstance(claimed_action, UUID), force=True, now=datetime.now(UTC)
+            )
             await cancel_pending_in_session(session, context, run.id)
             terminal_event = await append_run_terminal_event(
                 session, run, request_id=context.request_id
@@ -1341,14 +1316,17 @@ class AgentRunService:
         async with self.session_factory() as session:
             persisted = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run.id)
                 .with_for_update()
             )
             if persisted is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
-            if persisted.execution_owner != execution_owner_token:
+            if not owns_execution(persisted, execution_owner_token, datetime.now(UTC)):
                 return _run_result(persisted)
-            if persisted.status == "CANCEL_REQUESTED":
+            if persisted.status == "CANCEL_REQUESTED" or has_unknown_delegation(
+                persisted, usage_records
+            ):
                 run_id = persisted.id
                 await session.rollback()
                 return await self._complete_run(
@@ -1366,11 +1344,6 @@ class AgentRunService:
                 )
             if persisted.status not in {"RUNNING", "WAITING_APPROVAL"}:
                 return _run_result(persisted)
-            persisted.model_step_count = model_step_count
-            persisted.tool_call_count = tool_call_count
-            persisted.status = "WAITING_APPROVAL"
-            persisted.event_log_complete = False
-            persisted.waiting_approval_id = waiting_approval_id
             # A decision can commit while the graph is reaching its interrupt.
             # Recompute under the same Run lock used by the decision endpoint.
             approval = await session.scalar(
@@ -1382,9 +1355,22 @@ class AgentRunService:
             )
             if approval is None:
                 raise AgentHubError("APPROVAL_CHECKPOINT_INVALID", "Approval was not found.", 409)
-            persisted.resume_pending = (
-                approval.decision_status != "PENDING" and approval.execution_status == "NOT_STARTED"
+            if not owns_execution(persisted, execution_owner_token, datetime.now(UTC)):
+                return _run_result(persisted)
+            apply_approval_state(
+                persisted,
+                status="WAITING_APPROVAL",
+                failure_code=None,
+                waiting_approval_id=waiting_approval_id,
+                resume_pending=(
+                    approval.decision_status != "PENDING"
+                    and approval.execution_status == "NOT_STARTED"
+                ),
+                completed_at=None,
             )
+            persisted.model_step_count = model_step_count
+            persisted.tool_call_count = tool_call_count
+            persisted.event_log_complete = False
             for key, value in _aggregate_usage(usage_records).items():
                 setattr(persisted, key, value)
             event = await append_approval_wait_event(
@@ -2634,9 +2620,13 @@ class AgentRunService:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
             # A late provider reply must not replace a lease reconciliation
             # event, its usage projection, or its retained child checkpoints.
-            if execution_owner_token is not None and (
-                run.execution_owner != execution_owner_token or run.status == "NEEDS_ATTENTION"
-            ):
+            if execution_owner_token is not None:
+                if (
+                    not owns_execution(run, execution_owner_token, datetime.now(UTC))
+                    or run.status == "NEEDS_ATTENTION"
+                ):
+                    return _run_result(run)
+            elif getattr(run, "execution_owner", None) is not None:
                 return _run_result(run)
             effective_status = status
             effective_output = final_output
@@ -2654,17 +2644,7 @@ class AgentRunService:
             # child send still has an unknown outcome even without a budget ledger.
             # A child may have published its checkpoint before the read node
             # returned its usage patch (including a lost tool reply).
-            children = (getattr(run, "subtask_checkpoints", None) or {}).get("results", {})
-            unknown_child = any(
-                child.get("trace", {}).get("unknown") is True for child in children.values()
-            ) or any(
-                row.get("source") == "research_subagent"
-                and (
-                    row.get("attempt_status") in {"CANCELLED", "UNKNOWN"}
-                    or row.get("dispatch_uncertain") is True
-                )
-                for row in usage_records
-            )
+            unknown_child = has_unknown_delegation(run, usage_records)
             uncertain = (
                 status == "NEEDS_ATTENTION"
                 or _is_uncertain_action_failure(failure_code)
@@ -2719,7 +2699,11 @@ class AgentRunService:
                     effective_status = "CANCELLED"
                     effective_output = None
                     effective_failure = None
-            run.status = effective_status
+            if execution_owner_token is not None and not owns_execution(
+                run, execution_owner_token, datetime.now(UTC)
+            ):
+                return _run_result(run)
+            mark_terminal(run, effective_status, effective_failure, datetime.now(UTC))
             # An uncertain child may still need its receipts after the parent
             # stops. Do not erase them merely because the graph has returned.
             if effective_status != "NEEDS_ATTENTION" or not (
@@ -2729,10 +2713,7 @@ class AgentRunService:
             if effective_status == "CANCELLED":
                 await cancel_pending_in_session(session, context, run.id)
             run.event_log_complete = False
-            run.resume_pending = False
-            run.waiting_approval_id = None
             run.final_output = effective_output
-            run.failure_code = effective_failure
             previous_rounds = getattr(run, "model_step_count", 0) or 0
             run.model_step_count = max(model_step_count, previous_rounds)
             run.tool_call_count = max(tool_call_count, getattr(run, "tool_call_count", 0) or 0)
@@ -2863,7 +2844,6 @@ class AgentRunService:
                     )
                     .on_conflict_do_nothing(index_elements=["workspace_id", "agent_run_id"])
                 )
-            run.completed_at = datetime.now(UTC)
             event = await append_run_terminal_event(
                 session, run, request_id=context.request_id, after_sequence=after_sequence
             )

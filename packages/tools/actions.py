@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import (
+    DispatchFence,
     bind_dispatch_fence,
     check_dispatch,
     current_dispatch_fence,
@@ -53,6 +54,56 @@ class ActionExecutionResult:
             ActionExecutionStatus.UNKNOWN_OUTCOME,
             failure_code=code,
             safe_message="The action outcome requires reconciliation.",
+        )
+
+
+@dataclass(slots=True)
+class WriteDispatchFence(DispatchFence):
+    """Per-claim evidence shared by the graph and the physical sender."""
+
+    consumed: bool = False
+    consuming: bool = False
+
+    @property
+    def refused(self) -> bool:
+        return self.lost and not self.consuming and not self.consumed
+
+    async def take(self) -> bool:
+        # A pooled transport may call from another task. Reserve before awaiting
+        # and never replay a consume whose commit acknowledgement was lost.
+        if self.consuming or self.consumed or self.consume is None or not self.live():
+            return False
+        self.consuming = True
+        try:
+            authorized = await self.consume()
+        except Exception:
+            self.lost = True
+            return False
+        self.consuming = False
+        if not authorized:
+            self.lost = True
+            return False
+        self.consumed = True
+        return self.live()
+
+    def classify(self, result: ActionExecutionResult) -> ActionExecutionResult:
+        if not isinstance(result, ActionExecutionResult) or not isinstance(
+            result.status, ActionExecutionStatus
+        ):
+            return self.interrupted()
+        if self.consuming or (
+            self.consumed and result.failure_code in {"ACTION_NOT_DISPATCHED", "ACTION_SIMULATED"}
+        ):
+            return ActionExecutionResult.unknown_outcome()
+        if not self.consumed and result.status is ActionExecutionStatus.SUCCEEDED:
+            return self.interrupted()
+        return result
+
+    def interrupted(self) -> ActionExecutionResult:
+        if self.consumed or self.consuming:
+            return ActionExecutionResult.unknown_outcome()
+        return ActionExecutionResult.failed(
+            "ACTION_NOT_DISPATCHED", "The action stopped before dispatch."
         )
 
 
@@ -326,12 +377,16 @@ class ActionRuntime(DispatchEnforcement):
         except AgentHubError as exc:
             return ActionExecutionResult.failed(exc.code, exc.message)
         await check_dispatch()
-        result = (
-            ActionExecutionResult.succeeded(simulated)
-            if simulated is not None
-            else await self._dispatch(context, definition, arguments, idempotency_key)
-        )
-        await self._record_result(request, result.status.value, simulated=simulated is not None)
+        if simulated is not None:
+            await self._record_result(request, "SIMULATED", simulated=True)
+            return ActionExecutionResult.failed(
+                "ACTION_SIMULATED", "The action was simulated and was not dispatched."
+            )
+        result = await self._dispatch(context, definition, arguments, idempotency_key)
+        fence = current_dispatch_fence()
+        if isinstance(fence, WriteDispatchFence):
+            result = fence.classify(result)
+        await self._record_result(request, result.status.value, simulated=False)
         return result
 
     async def _dispatch(
@@ -396,12 +451,18 @@ class ActionRuntime(DispatchEnforcement):
         safe answer to "did it happen?" is "ask a human", never "no".
         """
 
+        fence = current_dispatch_fence()
         try:
             result = await executor.execute(
                 context, definition, arguments, idempotency_key=idempotency_key
             )
         except Exception:
+            if isinstance(fence, WriteDispatchFence):
+                return fence.interrupted()
             return ActionExecutionResult.unknown_outcome("ACTION_OUTCOME_UNKNOWN")
+        if isinstance(fence, WriteDispatchFence) and not fence.consumed:
+            # A receipt lookup cannot authorize a write that skipped this claim.
+            return fence.classify(result)
         if (
             result.status is ActionExecutionStatus.UNKNOWN_OUTCOME
             and result.reconcile_revision_id is not None
@@ -412,7 +473,6 @@ class ActionRuntime(DispatchEnforcement):
                 try:
                     # Receipt lookup is a separate read. It is still subject
                     # to the enclosing experiment fence, never a second WRITE.
-                    fence = current_dispatch_fence()
                     if fence is not None and fence.consume is not None:
                         fence = fence.parent
                     with bind_dispatch_fence(fence):

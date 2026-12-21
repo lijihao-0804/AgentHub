@@ -273,24 +273,19 @@ async def test_two_concurrent_voters_only_one_resume(db_factory):
 
 
 async def test_action_commit_before_checkpoint_reentry(db_factory):
+    from packages.tools.runtime import PublishedToolResolver
+    from tests.integration.test_m5a_approval_runtime import _commit_write_before_checkpoint
+
     case = await _round(db_factory)
     await _approve(case)
-    claimed = await case.approvals.claim_execution(case.ctx, case.ids[0])
+    approval = await case.approvals.get(case.ctx, case.ids[0])
     async with db_factory() as session:
-        from packages.tools.runtime import PublishedToolResolver
-
         definition = await PublishedToolResolver(session).resolve(
-            workspace_id=claimed.workspace_id,
-            agent_version_id=claimed.agent_version_id,
-            tool_identity=claimed.tool_identity,
+            workspace_id=approval.workspace_id,
+            agent_version_id=approval.agent_version_id,
+            tool_identity=approval.tool_identity,
         )
-    result = await case.service.action_runtime.execute(
-        case.ctx, definition, claimed.canonical_arguments, idempotency_key=claimed.idempotency_key
-    )
-    assert result.status.value == "SUCCEEDED"
-    await case.approvals.complete_execution(
-        case.ctx, claimed.id, status=ApprovalExecutionStatus.SUCCEEDED, safe_result=result.data
-    )
+    await _commit_write_before_checkpoint(case.service, case.ctx, approval, definition)
     assert (await _restart(case)).status == "SUCCEEDED"
     _, rows, tickets = await _load(case)
     assert len(tickets) == 2 and all(row.execution_attempt_count == 1 for row in rows)

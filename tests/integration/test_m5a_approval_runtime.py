@@ -556,6 +556,72 @@ class FailIfCalledExecutor:
         raise AssertionError("the already-succeeded action must not execute again")
 
 
+async def _commit_write_before_checkpoint(service, context, approval, definition):
+    """Commit the action under a real lease, leaving the checkpoint at its interrupt."""
+    from sqlalchemy.orm import undefer
+
+    from packages.agent_runtime.graph.execution_lease import run_execution_lease
+    from packages.agent_runtime.run_transitions import apply_approval_state, owns_execution
+    from packages.agent_runtime.runtime_graph import _AgentRunGraph
+    from packages.core.execution_context.dispatch import bind_action_claim, bind_dispatch_fence
+
+    factory = service.session_factory
+    approvals = service.approval_service
+    async with run_execution_lease(
+        factory, approval.workspace_id, approval.run_id, allowed_statuses={"WAITING_APPROVAL"}
+    ) as owner:
+        assert owner
+        run = await service.get_run(context, approval.run_id)
+        assert run.waiting_approval_id == approval.id
+        assert await service._transition_resume_to_running(run, owner)
+        with bind_action_claim(run.id, owner, approval.logical_action_id):
+            claimed = await approvals.claim_execution(context, approval.id)
+            assert claimed is not None and claimed.dispatch_started_at is None
+            assert claimed.tool_revision_id == definition.revision_id
+            graph = _AgentRunGraph(service, context, run, execution_owner_token=owner)
+            # ActionRuntime takes this fence via authorize_dispatch(consume=True)
+            # immediately before invoking the physical ticket executor.
+            fence = graph._write_dispatch_fence(claimed, None)
+            with bind_dispatch_fence(fence):
+                result = await service.action_runtime.execute(
+                    context,
+                    definition,
+                    dict(claimed.canonical_arguments),
+                    idempotency_key=claimed.idempotency_key,
+                )
+            assert fence.consumed
+            assert result.status.value == "SUCCEEDED"
+            completed = await approvals.complete_execution(
+                context,
+                claimed.id,
+                status=ApprovalExecutionStatus.SUCCEEDED,
+                safe_result=result.data,
+            )
+            assert completed.dispatch_started_at is not None
+            assert completed.execution_status == "SUCCEEDED"
+
+        # Model re-entry at the unchanged checkpoint. Releasing a RUNNING
+        # lease would instead exercise the interrupted-worker recovery path.
+        async with factory.begin() as session:
+            current = await session.scalar(
+                select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
+                .where(AgentRun.workspace_id == run.workspace_id, AgentRun.id == run.id)
+                .with_for_update()
+            )
+            assert current is not None and owns_execution(current, owner, datetime.now(UTC))
+            assert current.status == "RUNNING" and current.waiting_approval_id == approval.id
+            apply_approval_state(
+                current,
+                status=run.status,
+                failure_code=run.failure_code,
+                waiting_approval_id=run.waiting_approval_id,
+                resume_pending=run.resume_pending,
+                completed_at=run.completed_at,
+            )
+            assert current.status == "WAITING_APPROVAL"
+
+
 @pytest.mark.asyncio
 async def test_crash_after_action_commit_reuses_result_without_second_side_effect(
     db_factory,
@@ -627,21 +693,7 @@ async def test_crash_after_action_commit_reuses_result_without_second_side_effec
         timeout_seconds=30,
     )
     approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
-    claimed = await approvals.claim_execution(admin_context, approval.id)
-    assert claimed is not None
-    action_result = await ActionRuntime(session_factory=db_factory).execute(
-        admin_context,
-        definition,
-        dict(claimed.canonical_arguments),
-        idempotency_key=claimed.idempotency_key,
-    )
-    assert action_result.status.value == "SUCCEEDED"
-    await approvals.complete_execution(
-        admin_context,
-        approval.id,
-        status=ApprovalExecutionStatus.SUCCEEDED,
-        safe_result=action_result.data,
-    )
+    await _commit_write_before_checkpoint(service, admin_context, approval, definition)
     fail_if_called = FailIfCalledExecutor()
     restarted = AgentRunService(
         db_factory,
