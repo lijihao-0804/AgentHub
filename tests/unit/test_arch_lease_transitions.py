@@ -30,6 +30,8 @@ class _Session:
             decision_status="APPROVED",
             execution_status="NOT_STARTED",
             execution_attempt_count=0,
+            safe_result=None,
+            failure_code=None,
             claimed_at=None,
             dispatch_started_at=None,
             executed_at=None,

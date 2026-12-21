@@ -860,8 +860,29 @@ class _AgentRunGraph(
                     claimed = await self.service.approval_service.claim_execution(
                         self.context, approval_id
                     )
-                if claimed is None:
+                current = claimed
+                if current is None:
                     current = await self.service.approval_service.get(self.context, approval_id)
+                # Both the locked claim and a competing receipt are a second
+                # read. Neither may replace the action validated by policy.
+                approved_hash = getattr(approval, "canonical_args_hash", None)
+                if approved_hash is not None and (
+                    current.decision_status != ApprovalDecisionStatus.APPROVED
+                    or current.logical_action_id != approval.logical_action_id
+                    or current.idempotency_key != approval.logical_action_id
+                    or current.tool_identity != approval.tool_identity
+                    or current.tool_revision_id != approval.tool_revision_id
+                    or current.canonical_args_hash != approved_hash
+                    or canonical_json_hash(current.canonical_arguments) != approved_hash
+                ):
+                    span_status = "error"
+                    span_failure_code = "APPROVAL_RESUME_MISMATCH"
+                    return {
+                        "executed_observations": executed,
+                        "run_status": "NEEDS_ATTENTION",
+                        "failure_code": span_failure_code,
+                    }
+                if claimed is None:
                     span_execution_status = str(current.execution_status)
                     if current.execution_status in {
                         ApprovalExecutionStatus.SUCCEEDED,

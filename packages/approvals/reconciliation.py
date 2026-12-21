@@ -581,6 +581,7 @@ async def _reconcile_locked(
         # the deadline. Close pending decisions without inventing action results.
         uncertain = any(a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for a in approvals)
         for approval in approvals:
+            interrupt_claim(approval)
             if approval.decision_status == ApprovalDecisionStatus.PENDING:
                 approval.decision_status = ApprovalDecisionStatus.EXPIRED
                 approval.decided_at = now

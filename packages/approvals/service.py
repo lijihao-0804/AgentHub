@@ -20,7 +20,7 @@ from packages.agent_runtime.run_transitions import (
     mark_terminal,
     owns_execution,
 )
-from packages.approvals.claim_state import never_claimed
+from packages.approvals.claim_state import MANUAL_OUTCOMES, never_claimed
 from packages.approvals.contracts import (
     ApprovalDecisionStatus,
     ApprovalExecutionStatus,
@@ -431,6 +431,10 @@ class ApprovalService:
                     completed_at=getattr(run, "completed_at", None),
                 )
                 run_status = run.status
+                if run_status == "NEEDS_ATTENTION":
+                    run.completed_at = now
+                    run.event_log_complete = False
+                    await append_run_terminal_event(session, run, request_id=context.request_id)
             if run_status != "WAITING_APPROVAL":
                 active = None
             # Load server-managed updated_at values once, under the same locks.
@@ -642,6 +646,8 @@ class ApprovalService:
                 row is None
                 or row.dispatch_started_at is not None
                 or row.idempotency_key != row.logical_action_id
+                or getattr(row, "safe_result", None) is not None
+                or getattr(row, "failure_code", None) is not None
                 or row.tool_identity != claimed.tool_identity
                 or canonical_json_hash(row.canonical_arguments) != row.canonical_args_hash
                 or canonical_json_hash(claimed.canonical_arguments) != row.canonical_args_hash
@@ -1107,9 +1113,10 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
 
     approvals = list(
         await session.scalars(
-            select(Approval).where(
-                Approval.workspace_id == run.workspace_id, Approval.run_id == run.id
-            )
+            select(Approval)
+            .where(Approval.workspace_id == run.workspace_id, Approval.run_id == run.id)
+            .order_by(Approval.id)
+            .with_for_update()
         )
     )
     if any(
@@ -1123,6 +1130,23 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
         for action in approvals
     ):
         return False
+
+    for action in approvals:
+        if action.execution_status not in MANUAL_OUTCOMES:
+            continue
+        # Legacy confirmations may have no payload. A recorded declaration
+        # must still bind to the locked claim on every replay.
+        result = getattr(action, "safe_result", None)
+        if result is None:
+            continue
+        evidence = result.get("reconciliation") if isinstance(result, Mapping) else None
+        if (
+            not isinstance(evidence, Mapping)
+            or evidence.get("conclusion") != action.execution_status
+            or evidence.get("logical_action_id") != action.logical_action_id
+            or not _has_claim_evidence(run, action, run.workspace_id)
+        ):
+            return False
 
     outcomes = {action.execution_status for action in approvals}
     if ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED in outcomes:

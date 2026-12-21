@@ -559,6 +559,16 @@ class AgentRunService:
                 if run.status != "WAITING_APPROVAL":
                     normal_return = True
                     return _run_result(run)
+                if (
+                    run.waiting_approval_id is not None
+                    and run.waiting_approval_id != approval_id
+                ):
+                    inactive_approval_request = True
+                    raise AgentHubError(
+                        "APPROVAL_RESUME_MISMATCH",
+                        "The approval is not the active durable interrupt.",
+                        409,
+                    )
             try:
                 runtime_context = await self._authoritative_run_context(context, run)
             except AgentHubError as error:
@@ -570,13 +580,6 @@ class AgentRunService:
                     "CHECKPOINT_NOT_CONFIGURED",
                     "Durable approval resume is not configured.",
                     503,
-                )
-            if run.waiting_approval_id is not None and run.waiting_approval_id != approval_id:
-                inactive_approval_request = True
-                raise AgentHubError(
-                    "APPROVAL_RESUME_MISMATCH",
-                    "The approval is not the active durable interrupt.",
-                    409,
                 )
             approval = await self._load_resume_approval(runtime_context, run, approval_id)
             # The interrupt can point at a different approval than the one

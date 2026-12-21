@@ -19,6 +19,8 @@ def never_claimed(action: Approval) -> bool:
         action.execution_status == "NOT_STARTED"
         and type(action.execution_attempt_count) is int
         and action.execution_attempt_count == 0
+        and action.safe_result is None
+        and action.failure_code is None
         and action.claimed_at is action.dispatch_started_at is action.executed_at is None
     )
 
@@ -40,7 +42,7 @@ def proves_no_dispatch(action: Approval) -> bool:
     except (TypeError, ValueError):
         return False
     if never_claimed(action):
-        return action.failure_code is None
+        return True
     decided, claimed, executed = action.decided_at, action.claimed_at, action.executed_at
     return (
         action.decision_status == "APPROVED"

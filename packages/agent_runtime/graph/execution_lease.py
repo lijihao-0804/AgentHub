@@ -199,6 +199,11 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
                     await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_EXPIRED")
                     run.execution_owner = None
                     run.execution_lease_expires_at = None
+            elif has_unknown_delegation(run):
+                # A redelivery cannot resolve a persisted child send. Fence it
+                # before starting a graph or consuming the approval interrupt.
+                await _mark_interrupted(session, run, "UNKNOWN_OUTCOME")
+                run.execution_lease_expires_at = None
             else:
                 if run.status == "WAITING_APPROVAL":
                     original_wait = run.waiting_approval_id

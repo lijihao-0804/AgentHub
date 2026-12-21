@@ -64,11 +64,17 @@ async def test_expired_owner_compare_and_set_rejects_replacement():
 async def test_unknown_outcome_keeps_prior_failure(reason):
     session = AsyncMock(spec=AsyncSession)
     run = _run(uuid4(), status="SUCCEEDED", failure_code=reason)
-    session.scalar.return_value = run.id
+    updated = AgentRun(
+        id=run.id,
+        workspace_id=run.workspace_id,
+        status="NEEDS_ATTENTION",
+        failure_code=reason or "INTERACTIVE_UNKNOWN_OUTCOME",
+    )
+    session.scalar.side_effect = [updated, None]
     assert await InteractiveRunTransitions().mark_unknown(
         session, workspace_id=run.workspace_id, run=run, now=datetime.now(UTC)
     )
-    sql = _sql(session.scalar.await_args)
+    sql = _sql(session.scalar.await_args_list[0])
     assert sql.params["status"] == "NEEDS_ATTENTION"
     assert sql.params["failure_code"] == (reason or "INTERACTIVE_UNKNOWN_OUTCOME")
     assert "agent_runs.execution_owner IS NULL" in str(sql)
@@ -85,13 +91,16 @@ async def test_batch_excludes_unknown_and_live_runs_and_leaves_rollback_to_calle
         execution_owner="live",
         execution_lease_expires_at=datetime.now(UTC) + timedelta(1),
     )
-    session.scalars.side_effect = [[safe, raced, unknown, live], [safe.id]]
+    updated = AgentRun(id=safe.id, workspace_id=workspace, status="CANCELLED")
+    session.scalars.side_effect = [[safe, raced, unknown, live], [updated]]
     # Approval, pending step and budget evidence per ownerless Run.
-    session.scalar.side_effect = [0, 0, None, 0, 0, None, 1, 0]
+    session.scalar.side_effect = [0, 0, None, 0, 0, None, 1, 0, None]
     session.execute.side_effect = RuntimeError("approval write failed")
     lifecycle = InteractiveLifecycle(AsyncMock(), run_transitions=InteractiveRunTransitions())
     with pytest.raises(RuntimeError, match="approval write failed"):
         await lifecycle._stabilize_preparation_runs(session, episode=episode, turns=[])
+    session.add.assert_called_once()
+    assert session.add.call_args.args[0].agent_run_id == safe.id
     assert session.scalars.await_count == 2
     sql = _sql(session.scalars.await_args)
     assert "agent_runs.execution_owner IS NULL" in str(sql)
