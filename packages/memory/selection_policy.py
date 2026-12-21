@@ -13,7 +13,8 @@ from packages.core.text import search_terms
 from packages.memory.contracts import SelectedMemory
 
 LEXICAL_OVERLAP_POLICY_V1 = "lexical_overlap_v1"
-SUPPORTED_MEMORY_SELECTION_POLICIES = frozenset({LEXICAL_OVERLAP_POLICY_V1})
+HYBRID_POLICY_V1 = "hybrid_v1"
+SUPPORTED_MEMORY_SELECTION_POLICIES = frozenset({LEXICAL_OVERLAP_POLICY_V1, HYBRID_POLICY_V1})
 MEMORY_SELECTION_LIMITATION_CODES = (
     "SYNONYMS_OR_PARAPHRASES_MAY_BE_MISSED",
     "CROSS_LANGUAGE_EQUIVALENTS_MAY_BE_MISSED",
@@ -35,7 +36,8 @@ def apply_memory_selection_policy(
     The legacy path returns the original sequence unchanged. The lexical
     policy keeps only memories whose case-folded content contains at least one
     query term. An empty or term-free query has no lexical overlap and
-    therefore selects no memories.
+    therefore selects no lexical memories. Hybrid also accepts a semantic
+    match from live ranking, falling back to lexical overlap without scores.
     """
 
     candidates = tuple(selected)
@@ -46,14 +48,16 @@ def apply_memory_selection_policy(
     if not isinstance(query, str):
         raise TypeError("memory selection query must be a string")
     terms = search_terms(query)
-    if not terms:
-        return ()
     return tuple(
-        item for item in candidates if any(term in item.content.casefold() for term in terms)
+        item
+        for item in candidates
+        if (policy == HYBRID_POLICY_V1 and item.semantic_match)
+        or any(term in item.content.casefold() for term in terms)
     )
 
 
 __all__ = [
+    "HYBRID_POLICY_V1",
     "InvalidMemorySelectionPolicy",
     "LEXICAL_OVERLAP_POLICY_V1",
     "MEMORY_SELECTION_LIMITATION_CODES",

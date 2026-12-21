@@ -22,7 +22,11 @@ from packages.core.semantic_scoring import SemanticTextScorer
 from packages.memory.admission import contains_secret
 from packages.memory.contracts import MemoryCandidate
 from packages.memory.service import MemoryAdminService
-from packages.memory.store import _detect_conflicting_ids, normalize_candidate
+from packages.memory.store import (
+    SqlAlchemyMemoryStore,
+    _detect_conflicting_ids,
+    normalize_candidate,
+)
 
 _MEMORIES_PATH = "/api/v1/workspaces/{workspace_id}/agents/{agent_id}/memories"
 
@@ -81,6 +85,23 @@ def test_normalize_candidate_accepts_clean_user_preference() -> None:
     assert cand.kind == "PREFERENCE"
 
 
+@pytest.mark.asyncio
+async def test_record_runs_governance_when_all_candidates_are_rejected() -> None:
+    store = SqlAlchemyMemoryStore(AsyncMock())
+    store.govern_active_memories = AsyncMock(return_value=0)
+
+    created = await store.record(
+        workspace_id=uuid4(),
+        agent_id=uuid4(),
+        thread_id=None,
+        source_run_id=None,
+        candidates=(MemoryCandidate(content="Bearer token abcdefghijklmnop", kind="FACT"),),
+    )
+
+    assert created == ()
+    store.govern_active_memories.assert_awaited_once()
+
+
 def test_conflict_detection_via_semantic_similarity() -> None:
     old_pref = SimpleNamespace(
         id=uuid4(),
@@ -115,6 +136,37 @@ def test_conflict_detection_via_lexical_replacement_cue_without_embedder() -> No
     new_pref = "Switch to eu-west-1 instead of us-east-1 for staging pipelines."
     conflicts = _detect_conflicting_ids(new_pref, [old_pref, unrelated], semantic_scorer=None)
     assert conflicts == [old_pref.id]
+
+
+def test_extraction_context_window_exposes_ten_existing_private_memories() -> None:
+    import json
+
+    from packages.memory.contracts import SelectedMemory
+    from packages.memory.extraction import (
+        MAX_EXISTING_CONTEXT_MEMORIES,
+        TurnForExtraction,
+        extraction_request,
+    )
+
+    memories = tuple(
+        SelectedMemory(
+            id=uuid4(),
+            kind="FACT",
+            content=f"Durable fact number {index}.",
+            salience=1,
+        )
+        for index in range(MAX_EXISTING_CONTEXT_MEMORIES + 2)
+    )
+    request = extraction_request(
+        TurnForExtraction(user_input="The latest durable fact.", existing_memories=memories),
+        private=True,
+    )
+    payload = json.loads(request.messages[1].content)
+
+    assert MAX_EXISTING_CONTEXT_MEMORIES == 10
+    assert len(payload["existing_active_memories"]) == 10
+    assert payload["existing_active_memories"][0]["id"] == str(memories[0].id)
+    assert payload["existing_active_memories"][-1]["id"] == str(memories[9].id)
 
 
 def test_manual_create_route_registered_and_no_delete_route() -> None:

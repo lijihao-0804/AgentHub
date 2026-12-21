@@ -52,7 +52,13 @@ def _agent_response(agent: Agent) -> AgentResponse:
 
 
 def _memory_response(memory: WorkspaceMemory) -> AgentMemoryResponse:
-    return AgentMemoryResponse.model_validate(memory, from_attributes=True)
+    response = AgentMemoryResponse.model_validate(memory, from_attributes=True)
+    if memory.owner_user_id is None:
+        # Sharing a statement does not grant access to its originating conversation.
+        return response.model_copy(
+            update={"thread_id": None, "source_run_id": None, "provenance": {}}
+        )
+    return response
 
 
 def _release_response(
@@ -270,6 +276,7 @@ __all__ = ["router"]
 async def list_agent_memories(
     workspace_id: UUID,
     agent_id: UUID,
+    scope: Literal["private", "shared", "all"] = "private",
     status_filter: MemoryStatusFilter | None = memory_status_query,
     kind_filter: MemoryKindFilter | None = memory_kind_query,
     search: str | None = memory_search_query,
@@ -283,6 +290,7 @@ async def list_agent_memories(
         session,
         context,
         agent_id=agent_id,
+        scope=scope,
         status=status_filter,
         kind=kind_filter,
         search=search,
@@ -316,6 +324,8 @@ async def create_agent_memory(
         content=payload.content,
         kind=payload.kind,
         expires_at=payload.expires_at,
+        condition=payload.condition,
+        scope_tags=payload.scope_tags,
         supersedes_memory_id=payload.supersedes_memory_id,
     )
     return _memory_response(memory)

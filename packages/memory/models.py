@@ -191,6 +191,8 @@ class WorkspaceMemory(Base):
     thread_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     source_run_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     owner_user_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    condition: Mapped[str | None] = mapped_column(String(200))
+    scope_tags: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     content: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False, server_default="FACT")

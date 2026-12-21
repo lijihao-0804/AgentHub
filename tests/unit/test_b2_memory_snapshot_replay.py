@@ -50,13 +50,29 @@ class _RecordingSelector:
         self.load_calls: list[tuple[UUID, ...]] = []
         self.load_hashes: list[dict[UUID, str] | None] = []
 
-    async def select(self, *, workspace_id, agent_id, query, limit, owner_user_id=None):  # noqa: ANN001
+    async def select(
+        self,
+        *,
+        workspace_id,
+        agent_id,
+        query,
+        limit,
+        owner_user_id=None,
+        active_scope_tags=(),
+        include_shared_constraints=False,
+    ):
         self.select_calls += 1
         return self._memories[:limit]
 
     async def load(
-        self, *, workspace_id, memory_ids, memory_content_hashes=None,
-        agent_id=None, owner_user_id=None,
+        self,
+        *,
+        workspace_id,
+        memory_ids,
+        memory_content_hashes=None,
+        agent_id=None,
+        owner_user_id=None,
+        include_shared_constraints=False,
     ):  # noqa: ANN001
         self.load_calls.append(tuple(memory_ids))
         self.load_hashes.append(memory_content_hashes)
@@ -108,6 +124,11 @@ async def _memories(graph_service_run, spec, *, workspace_id, agent_id):
     graph, service, run = graph_service_run
     graph.service = service
     graph.run = run
+    run.workspace_id = workspace_id
+    run.created_by = getattr(run, "created_by", uuid4())
+    graph.context = SimpleNamespace(
+        workspace_id=str(workspace_id), user_id=str(run.created_by), permissions={"agent_run"}
+    )
     return await _AgentRunGraph._memories(graph, spec, workspace_id=workspace_id, agent_id=agent_id)
 
 
@@ -242,8 +263,14 @@ async def test_a_memory_invalidated_after_the_run_started_is_still_replayed() ->
 async def test_hash_mismatch_fails_closed_with_stable_error() -> None:
     class _BrokenSelector(_RecordingSelector):
         async def load(
-            self, *, workspace_id, memory_ids, memory_content_hashes=None,
-            agent_id=None, owner_user_id=None,
+            self,
+            *,
+            workspace_id,
+            memory_ids,
+            memory_content_hashes=None,
+            agent_id=None,
+            owner_user_id=None,
+            include_shared_constraints=False,
         ):
             raise MemorySnapshotIntegrityError("hash mismatch")
 
@@ -298,8 +325,14 @@ async def test_hash_aware_snapshot_never_retries_as_id_only() -> None:
 
     class _StrictSelector(_RecordingSelector):
         async def load(
-            self, *, workspace_id, memory_ids, memory_content_hashes=None,
-            agent_id=None, owner_user_id=None,
+            self,
+            *,
+            workspace_id,
+            memory_ids,
+            memory_content_hashes=None,
+            agent_id=None,
+            owner_user_id=None,
+            include_shared_constraints=False,
         ):  # noqa: ANN001
             calls.append(memory_content_hashes)
             if memory_content_hashes is None:
