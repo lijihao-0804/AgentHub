@@ -32,7 +32,7 @@ _LINE_BREAK_CHARACTERS = "\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 _SECRET_PATTERN = re.compile(
     r"""
-    \b(?:
+    (?a:\b(?:
         pass(?:word|wd|code|phrase)
         |api[ \t_-]*key
         |access[ \t_-]*key
@@ -42,13 +42,13 @@ _SECRET_PATTERN = re.compile(
         |(?:access|refresh|bearer|session|auth(?:entication)?)[ \t_-]*token
         |credentials?
         |certificate
-    )\b
+    )\b)
     |密码|口令|动态码|密钥|秘钥|私钥|令牌|凭据|凭证|证书
     |-----BEGIN[ \t]+[A-Z0-9 ]*(?:PRIVATE[ \t]+KEY|CERTIFICATE)-----
-    |\bsk-(?:proj-)?[A-Z0-9_-]{16,}\b
+    |(?a:\bsk-(?:proj-)?[A-Z0-9_-]{16,}\b
     |\bgh[pousr]_[A-Z0-9_]{20,}\b
     |\bAKIA[0-9A-Z]{16}\b
-    |\beyJ[A-Z0-9_-]{8,}\.[A-Z0-9_-]{8,}\.[A-Z0-9_-]{8,}\b
+    |\beyJ[A-Z0-9_-]{8,}\.[A-Z0-9_-]{8,}\.[A-Z0-9_-]{8,}\b)
     |https?://[^/\s:@]+:[^/\s@]+@
     """,
     re.IGNORECASE | re.VERBOSE,

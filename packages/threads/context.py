@@ -294,8 +294,23 @@ def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
                             payload.get("evidence_format") != "rag_view_v1"
                             and not (
                                 payload.get("status") == "ERROR"
-                                and payload.get("evidence_format") is None
-                                and "results" not in payload
+                                and payload.get("trust") == "UNTRUSTED"
+                                and payload.keys()
+                                <= {
+                                    "status",
+                                    "trust",
+                                    "error_code",
+                                    "message",
+                                    "truncated",
+                                    "approval_decision",
+                                    "approval_execution",
+                                }
+                                and all(
+                                    isinstance(value, str) or value is None
+                                    for key, value in payload.items()
+                                    if key != "truncated"
+                                )
+                                and payload.get("truncated", False) is False
                             )
                         )
                     ):
@@ -336,6 +351,38 @@ def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
         raise
     except (TypeError, ValueError):
         raise ThreadHistorySourceIntegrityError("A stored thread transcript is invalid.") from None
+
+
+def _has_delivered_evidence(run: AgentRun) -> bool:
+    """Bindings and tool-completion events alone don't establish delivery."""
+    if run.thread_history_evidence_registry:
+        return True
+    if not run.thread_history_transcript:
+        return False
+    # Inspect only stored tool envelopes here. Unrelated old exchanges may
+    # predate the current transcript contract. Full validation follows a hit.
+    transcript = run.thread_history_transcript
+    if not isinstance(transcript, dict) or not isinstance(transcript.get("messages"), list):
+        return False
+    for message in transcript["messages"]:
+        if (
+            not isinstance(message, dict)
+            or message.get("role") != "tool"
+            or message.get("name") not in RAG_EVIDENCE_TOOL_IDENTITIES
+        ):
+            continue
+        payload = json.loads(message.get("content") or "null")
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("evidence_format") == "rag_view_v1" and payload.get("results"):
+            return True
+        if (
+            payload.get("evidence_format") == "rag_records_v1"
+            and isinstance(payload.get("data"), dict)
+            and payload["data"].get("results")
+        ):
+            return True
+    return False
 
 
 def _history_turn_context(
@@ -1462,6 +1509,56 @@ class SqlAlchemyThreadContextProvider:
             )
         )
 
+    @staticmethod
+    async def model_evidence_sources(session, *, workspace_id, thread_id, run_ids):
+        """Load proof only for the bounded legacy window or scoped search hits."""
+        rows = await session.execute(
+            select(ThreadTurn, AgentRun)
+            .join(AgentRun, AgentRun.thread_turn_id == ThreadTurn.id)
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.thread_id == thread_id,
+                AgentRun.id.in_(run_ids),
+                ThreadTurn.workspace_id == workspace_id,
+                ThreadTurn.thread_id == thread_id,
+                ThreadTurn.agent_run_id == AgentRun.id,
+                AgentRun.status == _SUCCEEDED,
+                AgentRun.input_text == ThreadTurn.user_input,
+                ThreadTurn.legacy_recovery_required.is_(False),
+            )
+            .options(
+                load_only(ThreadTurn.user_input, ThreadTurn.sequence),
+                load_only(
+                    AgentRun.thread_history_evidence_registry,
+                    AgentRun.thread_history_transcript,
+                    AgentRun.effective_knowledge_snapshots,
+                    AgentRun.effective_wiki_publications,
+                    AgentRun.final_output,
+                    AgentRun.tool_call_count,
+                ),
+            )
+        )
+        sources = {}
+        for turn, run in rows:
+            try:
+                if not _has_delivered_evidence(run):
+                    sources[run.id] = None
+                    continue
+                source = _history_turn_context(
+                    turn,
+                    run,
+                    (),
+                    summary_source_policy=None,
+                    approval_run_ids=None,
+                    action_run_ids=None,
+                )
+                if source.messages and source.evidence_registry:
+                    sources[run.id] = source
+            except (TypeError, ValueError):
+                # Missing from the result means unavailable, not a plain turn.
+                continue
+        return sources
+
     async def _legacy_conversation(
         self,
         *,
@@ -1516,6 +1613,7 @@ class SqlAlchemyThreadContextProvider:
                 ThreadTurnContext(
                     user_input=turn.user_input,
                     final_output=run.final_output or "",
+                    run_id=run.id,
                     artifact_refs=tuple(refs.get(run.id, ())),
                 )
                 for turn, run in selected

@@ -31,11 +31,13 @@ from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_offloaded_sl
 from packages.agent_runtime.wiki_history_evidence import validate_wiki_history_evidence
 from packages.agent_runtime.work_layer import (
     HISTORY_SOURCE_MAX_TURNS,
+    ThreadConversation,
     ThreadHistorySourceIncompleteError,
     ThreadHistorySourceIntegrityError,
     ThreadHistorySourceManifest,
 )
 from packages.core.errors.exceptions import AgentHubError
+from packages.knowledge.evidence_plan import model_evidence_locator
 from packages.knowledge.models import (
     DocumentChunk,
     DocumentRevision,
@@ -64,6 +66,36 @@ logger = logging.getLogger(__name__)
 
 
 class _RuntimeGraphHistoryMixin:
+    async def _authorized_history_turns(self, turns, *, workspace_id):
+        """Only the model-facing paths need to reauthorize stored evidence."""
+        provider = self.service.thread_context_provider
+        load = getattr(provider, "model_evidence_sources", None)
+        factory = getattr(self.service, "session_factory", None)
+        if not turns or load is None or factory is None:
+            return turns
+        async with factory() as session:
+            sources = await load(
+                session,
+                workspace_id=workspace_id,
+                thread_id=self.run.thread_id,
+                run_ids=[turn.run_id for turn in turns],
+            )
+        allowed = []
+        for turn in turns:
+            if turn.run_id not in sources:
+                continue
+            source = sources[turn.run_id]
+            if source is not None:
+                try:
+                    await self._history_evidence_registry(
+                        ThreadConversation(turns=(source,)), workspace_id=workspace_id
+                    )
+                except AgentHubError:
+                    # Omit the whole pair, including artifacts and match metadata.
+                    continue
+            allowed.append(turn)
+        return tuple(allowed)
+
     async def _thread_history(
         self, workspace_id: UUID
     ) -> tuple[list[ModelMessage], dict[str, Any] | None]:
@@ -89,7 +121,8 @@ class _RuntimeGraphHistoryMixin:
             max_turns=max_turns,
         )
         messages: list[ModelMessage] = []
-        for turn in conversation.turns:
+        turns = await self._authorized_history_turns(conversation.turns, workspace_id=workspace_id)
+        for turn in turns:
             messages.append(ModelMessage(role="user", content=turn.user_input))
             content = turn.final_output
             if turn.artifact_refs:
@@ -98,7 +131,7 @@ class _RuntimeGraphHistoryMixin:
         metadata = {
             "thread_id": str(thread_id),
             "turns_available": conversation.turns_available,
-            "turns_included": len(conversation.turns),
+            "turns_included": len(turns),
             "turns_dropped_by_window": max(
                 conversation.turns_available - len(conversation.turns), 0
             ),
@@ -159,8 +192,8 @@ class _RuntimeGraphHistoryMixin:
                 "The frozen memory selection policy is unsupported.",
                 422,
             )
-        snapshot = getattr(self.run, "effective_memory_snapshot", None) or {}
-        if not isinstance(snapshot, Mapping):
+        snapshot = getattr(self.run, "effective_memory_snapshot", {})
+        if not isinstance(snapshot, Mapping) or (snapshot and "selected_at" not in snapshot):
             raise AgentHubError(
                 "AGENT_MEMORY_SNAPSHOT_INTEGRITY_ERROR",
                 "The frozen memory snapshot is invalid.",
@@ -168,7 +201,7 @@ class _RuntimeGraphHistoryMixin:
             )
         frozen = "selected_at" in snapshot
         if frozen:
-            raw_ids = snapshot.get("memory_ids", [])
+            raw_ids = snapshot.get("memory_ids")
             if not isinstance(raw_ids, list):
                 raise AgentHubError(
                     "AGENT_MEMORY_SNAPSHOT_INTEGRITY_ERROR",
@@ -176,14 +209,13 @@ class _RuntimeGraphHistoryMixin:
                     422,
                 )
             hashed = "memory_content_hashes" in snapshot
-            invalid_ids = [value for value in raw_ids if not _is_uuid(value)]
-            if hashed and invalid_ids:
+            if any(not _is_uuid(value) for value in raw_ids):
                 raise AgentHubError(
                     "AGENT_MEMORY_SNAPSHOT_INTEGRITY_ERROR",
                     "The frozen memory snapshot contains an invalid memory id.",
                     422,
                 )
-            memory_ids = tuple(UUID(value) for value in raw_ids if _is_uuid(value))
+            memory_ids = tuple(UUID(value) for value in raw_ids)
             memory_hashes = snapshot.get("memory_content_hashes")
             if hashed and not isinstance(memory_hashes, Mapping):
                 raise AgentHubError(
@@ -594,6 +626,7 @@ class _RuntimeGraphHistoryMixin:
                             WikiSourceRevocation.document_revision_id
                             == DocumentChunk.document_revision_id,
                         ),
+                        DocumentChunk.locator,
                     )
                     .select_from(DocumentChunk)
                     .join(
@@ -626,14 +659,22 @@ class _RuntimeGraphHistoryMixin:
                 )
                 for row in rows:
                     key = tuple(row[:4])
-                    document_id, text, lifecycle, revoked = row[4:]
+                    document_id, text, lifecycle, revoked, locator = row[4:]
                     if revoked or lifecycle != RevisionLifecycleStatus.ACTIVE:
                         raise AgentHubError("FORBIDDEN", "Historical source is unavailable.", 403)
                     # A legacy pair alone cannot establish that the stored
                     # snippet actually came from the referenced document.
+                    try:
+                        source_position = model_evidence_locator(locator)
+                    except (TypeError, ValueError):
+                        continue
                     if all(
                         record.get("document_id", str(document_id)) == str(document_id)
                         and record["snippet"] in text
+                        and (
+                            "locator" not in record
+                            or model_evidence_locator(record["locator"]) == source_position
+                        )
                         for record in checks[key]
                     ):
                         found.add(key)
@@ -806,7 +847,7 @@ class _RuntimeGraphHistoryMixin:
                 **bounds,
             )
             turns = []
-            for hit in hits:
+            for hit in await self._authorized_history_turns(hits, workspace_id=workspace_id):
                 turn = {
                     "sequence": hit.sequence,
                     "user_input": hit.user_input,

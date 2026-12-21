@@ -1105,14 +1105,19 @@ class _RuntimeGraphInferenceMixin:
                 admitted_history.append(message)
             report = admission.memory_admission
             frozen_ids = tuple(str(value) for value in state.get("memory_ids", ()))
-            snapshot = getattr(self.run, "effective_memory_snapshot", None) or {}
+            snapshot = getattr(self.run, "effective_memory_snapshot", None)
             planned_hash = state.get("planned_memory_hash")
             if (
                 admitted_memory != expected_memory
                 or len(admitted_memory) != memory_count
                 or any(m != ModelMessage("system", m.content) for m in admitted_memory)
-                or not isinstance(snapshot, Mapping)
-                or snapshot.get("memory_ids", list(frozen_ids)) != list(frozen_ids)
+                or (
+                    hasattr(self.run, "effective_memory_snapshot")
+                    and (
+                        not isinstance(snapshot, Mapping)
+                        or snapshot.get("memory_ids", []) != list(frozen_ids)
+                    )
+                )
                 or (report.admitted_ids if report else ()) != frozen_ids
                 or (
                     planned_hash is not None
