@@ -12,7 +12,10 @@ from dataclasses import dataclass
 class _CircuitState:
     consecutive_failures: int = 0
     opened_at: float | None = None
-    half_open_probe_in_flight: bool = False
+    probe: object | None = None
+
+
+_UNTRACKED = object()
 
 
 class ModelCircuitBreaker:
@@ -42,38 +45,52 @@ class ModelCircuitBreaker:
     def allow(self, provider: str, model: str) -> bool:
         """Return whether an adapter call may start for this provider/model."""
 
+        return self.acquire(provider, model) is not None
+
+    def acquire(self, provider: str, model: str) -> tuple[str, str, object | None] | None:
+        """Only the attempt holding the current probe may settle an open circuit."""
         key = self._key(provider, model)
         now = self._clock()
         with self._lock:
             state = self._states.get(key)
             if state is None or state.opened_at is None:
-                return True
-            if now - state.opened_at < self.recovery_timeout_seconds:
-                return False
-            if state.half_open_probe_in_flight:
-                return False
-            state.half_open_probe_in_flight = True
+                return provider, model, None
+            if now - state.opened_at < self.recovery_timeout_seconds or state.probe is not None:
+                return None
+            state.probe = object()
+            return provider, model, state.probe
+
+    @staticmethod
+    def _owns(state: _CircuitState, ticket: object) -> bool:
+        if ticket is _UNTRACKED:
             return True
+        if state.opened_at is None:
+            return ticket is None
+        return ticket is not None and ticket is state.probe
 
-    def record_success(self, provider: str, model: str) -> None:
-        key = self._key(provider, model)
-        with self._lock:
-            self._states.pop(key, None)
-
-    def release_probe(self, provider: str, model: str) -> None:
+    def record_success(self, provider: str, model: str, ticket: object = _UNTRACKED) -> None:
         key = self._key(provider, model)
         with self._lock:
             state = self._states.get(key)
-            if state is not None:
-                state.half_open_probe_in_flight = False
+            if state is not None and self._owns(state, ticket):
+                self._states.pop(key)
 
-    def record_failure(self, provider: str, model: str) -> None:
+    def release_probe(self, provider: str, model: str, ticket: object = _UNTRACKED) -> None:
+        key = self._key(provider, model)
+        with self._lock:
+            state = self._states.get(key)
+            if state is not None and self._owns(state, ticket):
+                state.probe = None
+
+    def record_failure(self, provider: str, model: str, ticket: object = _UNTRACKED) -> None:
         key = self._key(provider, model)
         now = self._clock()
         with self._lock:
             state = self._states.setdefault(key, _CircuitState())
+            if not self._owns(state, ticket):
+                return
             state.consecutive_failures += 1
-            state.half_open_probe_in_flight = False
+            state.probe = None
             if state.opened_at is not None or state.consecutive_failures >= self.failure_threshold:
                 state.opened_at = now
 

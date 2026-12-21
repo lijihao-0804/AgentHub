@@ -108,6 +108,18 @@ async def _complete(url, secret="one", provider="openai", policy=None):
         assert result.choices[0].message.content == "guarded"
 
 
+async def test_sdk_attempt_cannot_send_twice(local_tls):
+    url, connections = local_tls
+    async with ph.guarded_sdk_client(
+        "openai", url, "one", 3, policy=ProviderEgressPolicy(_LOCAL)
+    ) as bound:
+        async with httpx.AsyncClient(transport=bound.transport) as client:
+            await client.post(url)
+            with pytest.raises(ph.ProviderEgressError):
+                await client.post(url)
+    assert sum(map(len, connections)) == 1
+
+
 async def test_real_tls_reuse_across_sdk_clients_and_scope_isolation(local_tls, monkeypatch):
     url, connections = local_tls
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")

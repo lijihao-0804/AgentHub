@@ -31,6 +31,7 @@ from packages.model_gateway.contracts import (
     ModelGateway,
     ModelHealthResult,
     ModelHealthStatus,
+    ModelMessage,
     ModelRequest,
     ModelResponse,
     ModelStreamEvent,
@@ -296,7 +297,7 @@ class ModelGatewayService(ModelGateway):
         fallback_used = False
         provider: str | None = None
         model: str | None = None
-        pending_attempt: tuple[str, str] | None = None
+        pending_attempt: tuple[str, str, object | None] | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
         try:
@@ -324,13 +325,13 @@ class ModelGatewayService(ModelGateway):
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
                     )
                 for attempt in range(request.retry_policy.max_attempts):
-                    if not self.circuit_breaker.allow(provider, profile.model):
+                    pending_attempt = self.circuit_breaker.acquire(provider, profile.model)
+                    if pending_attempt is None:
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
                             retryable=True,
                         )
                         break
-                    pending_attempt = (provider, profile.model)
                     attempt_kind = _attempt_kind(profile_index, attempt)
                     dispatched = False
                     try:
@@ -373,7 +374,7 @@ class ModelGatewayService(ModelGateway):
                             active_budget_reservation = None
                             raise
                         active_budget_reservation = None
-                        self.circuit_breaker.record_success(provider, profile.model)
+                        self.circuit_breaker.record_success(*pending_attempt)
                         pending_attempt = None
                         await _end_trace_span(
                             span,
@@ -392,7 +393,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.record_failure(provider, profile.model)
+                        self.circuit_breaker.record_failure(*pending_attempt)
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -408,9 +409,9 @@ class ModelGatewayService(ModelGateway):
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         if error.retryable:
-                            self.circuit_breaker.record_failure(provider, profile.model)
+                            self.circuit_breaker.record_failure(*pending_attempt)
                         else:
-                            self.circuit_breaker.release_probe(provider, profile.model)
+                            self.circuit_breaker.release_probe(*pending_attempt)
                         pending_attempt = None
                         if self.workspace_quota is not None and _ambiguous(error):
                             raise _unknown_dispatch() from None
@@ -426,7 +427,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.release_probe(provider, profile.model)
+                        self.circuit_breaker.release_probe(*pending_attempt)
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -561,7 +562,7 @@ class ModelGatewayService(ModelGateway):
         fallback_used = False
         provider: str | None = None
         model: str | None = None
-        pending_attempt: tuple[str, str] | None = None
+        pending_attempt: tuple[str, str, object | None] | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
         try:
@@ -604,13 +605,13 @@ class ModelGatewayService(ModelGateway):
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
                     )
                 for attempt in range(request.retry_policy.max_attempts):
-                    if not self.circuit_breaker.allow(provider, profile.model):
+                    pending_attempt = self.circuit_breaker.acquire(provider, profile.model)
+                    if pending_attempt is None:
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
                             retryable=True,
                         )
                         break
-                    pending_attempt = (provider, profile.model)
                     attempt_kind = _attempt_kind(profile_index, attempt)
                     dispatched = False
                     try:
@@ -690,7 +691,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.record_failure(provider, profile.model)
+                        self.circuit_breaker.record_failure(*pending_attempt)
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -712,9 +713,9 @@ class ModelGatewayService(ModelGateway):
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         if error.retryable:
-                            self.circuit_breaker.record_failure(provider, profile.model)
+                            self.circuit_breaker.record_failure(*pending_attempt)
                         else:
-                            self.circuit_breaker.release_probe(provider, profile.model)
+                            self.circuit_breaker.release_probe(*pending_attempt)
                         pending_attempt = None
                         if self.workspace_quota is not None and _ambiguous(error):
                             raise _unknown_dispatch() from None
@@ -735,7 +736,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.release_probe(provider, profile.model)
+                        self.circuit_breaker.release_probe(*pending_attempt)
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -747,7 +748,7 @@ class ModelGatewayService(ModelGateway):
                         break
                     for buffered_event in buffered:
                         yield buffered_event
-                    self.circuit_breaker.record_success(provider, profile.model)
+                    self.circuit_breaker.record_success(*pending_attempt)
                     pending_attempt = None
                     await _end_trace_span(
                         span,
@@ -949,8 +950,31 @@ class ModelGatewayService(ModelGateway):
             await self._require_support_pilot_budget(context)
             chain = await self.resolver.resolve_chain(context, model_profile_id)
             profile = chain[0]
-            credential = await self._enabled_credential(context, profile.provider_credential_id)
-            await self.adapter.health(profile, credential)
+            if self.workspace_quota is not None or self.attempt_budget is not None:
+                # LiteLLM health is a billable completion. Test only this profile,
+                # with the same one-attempt ping and all physical dispatch guards.
+                ping = ModelRequest(messages=(ModelMessage(role="user", content="ping"),))
+                await self._generate_chain(context, model_profile_id, (profile,), ping)
+            else:
+                credential = await self._enabled_credential(context, profile.provider_credential_id)
+                ticket = self.circuit_breaker.acquire(credential.provider, profile.model)
+                if ticket is None:
+                    raise ModelGatewayError(ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE)
+                try:
+                    await check_dispatch()
+                    async with asyncio.timeout(float(profile.timeout_seconds)):
+                        await self.adapter.health(profile, credential)
+                except TimeoutError:
+                    self.circuit_breaker.record_failure(*ticket)
+                    raise ModelGatewayError(ModelGatewayErrorCode.MODEL_TIMEOUT) from None
+                except ModelGatewayError as error:
+                    if error.retryable:
+                        self.circuit_breaker.record_failure(*ticket)
+                    raise
+                else:
+                    self.circuit_breaker.record_success(*ticket)
+                finally:
+                    self.circuit_breaker.release_probe(*ticket)
         except ModelAttemptBudgetError as error:
             return ModelHealthResult(status=ModelHealthStatus.UNAVAILABLE, failure_code=error.code)
         except ModelGatewayError as error:

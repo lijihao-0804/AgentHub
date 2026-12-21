@@ -60,6 +60,26 @@ async def test_no_dispatch_without_bound(bad):
     assert not gateway.adapter.complete_calls
 
 
+async def test_profile_health_requires_paid_primary_and_obeys_open_circuit():
+    gateway, ctx, pid, redis, source = configured()
+    gateway.adapter.health = AsyncMock()
+    redis.eval.return_value = 3
+    result = await gateway.health(ctx, pid)
+    assert result.failure_code == "WORKSPACE_COST_LIMIT"
+    gateway.adapter.health.assert_not_called()
+    assert not gateway.adapter.complete_calls
+    assert source.await_args.args[-1] == "generate"
+
+    redis.eval.return_value = 0
+    gateway.adapter.complete_outcomes = {"primary": [response("ok")]}
+    assert (await gateway.health(ctx, pid)).status.value == "healthy"
+    for _ in range(3):
+        gateway.circuit_breaker.record_failure("deepseek", "primary")
+    assert (await gateway.health(ctx, pid)).status.value == "unavailable"
+    assert redis.eval.await_count == 2
+    assert gateway.adapter.complete_calls == ["primary"]
+
+
 async def test_retry_charged_before_send_and_fallback_blocked():
     gateway, ctx, pid, redis, source = configured()
     gateway.adapter.complete_outcomes = {

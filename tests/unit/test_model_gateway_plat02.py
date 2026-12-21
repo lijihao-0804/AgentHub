@@ -97,6 +97,25 @@ async def test_retry_after_is_respected_before_the_next_attempt(monkeypatch) -> 
     assert adapter.complete_calls == ["primary", "primary"]
 
 
+@pytest.mark.asyncio
+async def test_late_success_cannot_steal_half_open_probe():
+    context, profiles, credential = setup_chain()
+    breaker = ModelCircuitBreaker(failure_threshold=1, recovery_timeout_seconds=0)
+    adapter = FakeAdapter()
+
+    async def complete(profile, cred, req):
+        breaker.record_failure(cred.provider, profile.model)
+        assert breaker.allow(cred.provider, profile.model)
+        return response("late")
+
+    adapter.complete = complete
+    gateway = ModelGatewayService(
+        FakeRepository(profiles, [credential]), adapter, circuit_breaker=breaker
+    )
+    await gateway.generate(context, profiles[0].id, request())
+    assert not breaker.allow(credential.provider, profiles[0].model)
+
+
 def test_litellm_retry_after_header_is_carried_without_exposing_error_text() -> None:
     error = RuntimeError("provider response contains secret-value")
     error.status_code = 429

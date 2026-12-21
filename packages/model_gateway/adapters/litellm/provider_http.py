@@ -256,6 +256,8 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
         self.delegate = network_backend
         self.provider = provider
         self.private = _Registry() if provider is None or network_backend is not None else None
+        self.single_dispatch = False
+        self.dispatched = False
         self.active: set[_ResponseStream] = set()
         self.blocked_failure_code: str | None = None
 
@@ -294,6 +296,11 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
                 )
             )
             await check_dispatch()
+            # The gateway reserves one physical send per SDK attempt. A library
+            # retry must never spend that reservation twice, even concurrently.
+            if self.single_dispatch and self.dispatched:
+                raise ProviderEgressError(TARGET_FORBIDDEN)
+            self.dispatched = True
             response = await pool.handle_async_request(
                 httpcore.Request(
                     method=request.method,
@@ -358,6 +365,7 @@ async def guarded_sdk_client(
             endpoint, policy, provider=provider.strip().lower().replace("_", "-")
         )
     )
+    transport.single_dispatch = True
     async with httpx.AsyncClient(
         transport=transport, timeout=timeout, follow_redirects=False, trust_env=False
     ) as http_client:
