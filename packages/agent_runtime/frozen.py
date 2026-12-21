@@ -13,13 +13,18 @@ from packages.agent_runtime.context_policy import validate_frozen_context_policy
 from packages.agent_runtime.runtime_config import (
     DEFAULT_CONTEXT_BUDGET,
     DEFAULT_MEMORY_CONFIG,
-    DEFAULT_RUNTIME_LIMITS,
-    MAX_RUN_COST_LIMIT_MICRO_USD,
-    MAX_RUNTIME_LIMITS,
     MEMORY_EXTRACTOR_VERSION,
     active_memory_tags,
     extractor_profile_id,
     normalize_runtime_opt_ins,
+)
+from packages.agent_runtime.spec_fields import (
+    SUMMARY_FIELDS,
+    pinned_snapshot_fields,
+    prompt_fields,
+    retry_policy,
+    runtime_limits,
+    validate_per_hop,
 )
 from packages.core.errors.exceptions import AgentHubError
 from packages.memory.selection_policy import SUPPORTED_MEMORY_SELECTION_POLICIES
@@ -32,13 +37,9 @@ from packages.model_gateway.contracts import (
     RetryPolicy,
 )
 
-_DEFAULT_RUNTIME = DEFAULT_RUNTIME_LIMITS
 _DEFAULT_CONTEXT_BUDGET = DEFAULT_CONTEXT_BUDGET
 _DEFAULT_MEMORY = DEFAULT_MEMORY_CONFIG
 SUPPORTED_SPEC_SCHEMA_VERSIONS = frozenset({1, 2, 3, 4, 5})
-_SUMMARY_POLICY_VERSION = "thread_summary_policy_v1"
-_SUMMARY_PROMPT_VERSION = "summary_candidate_zh_v1"
-_SUMMARY_VALIDATOR_VERSION = "summary_mechanical_v1"
 SUMMARY_REQUEST_STRATEGY_VERSION = "summary_request_strategy_v1"
 SUMMARY_NON_THINKING_STRATEGY_VERSION = "summary_request_strategy_v2"
 SUMMARY_NON_THINKING_MODE = "non_thinking"
@@ -51,19 +52,7 @@ SUMMARY_NON_THINKING_COUNTER_RUNTIME_VERSION = "0.22.2"
 SUMMARY_NON_THINKING_TOKENIZER_SHA256 = (
     "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b"
 )
-_SUMMARY_POLICY_KEYS = frozenset(
-    {
-        "enabled",
-        "policy_version",
-        "prompt_version",
-        "validator_version",
-        "tokenizer_id",
-        "tokenizer_version",
-        "soft_trigger_percent",
-        "hard_trigger_percent",
-        "target_percent",
-    }
-)
+_SUMMARY_POLICY_KEYS = frozenset(SUMMARY_FIELDS)
 _SUMMARY_NON_THINKING_KEYS = frozenset(
     {
         "request_strategy_version",
@@ -76,17 +65,6 @@ _SUMMARY_NON_THINKING_KEYS = frozenset(
         "request_counter_thinking",
     }
 )
-_SUMMARY_FIXED_VALUES = {
-    "enabled": True,
-    "policy_version": _SUMMARY_POLICY_VERSION,
-    "prompt_version": _SUMMARY_PROMPT_VERSION,
-    "validator_version": _SUMMARY_VALIDATOR_VERSION,
-    "tokenizer_id": "approx_language_v1",
-    "tokenizer_version": 1,
-    "soft_trigger_percent": 70,
-    "hard_trigger_percent": 85,
-    "target_percent": 55,
-}
 _SUMMARY_NON_THINKING_VALUES = {
     "request_strategy_version": SUMMARY_NON_THINKING_STRATEGY_VERSION,
     "request_mode": SUMMARY_NON_THINKING_MODE,
@@ -165,21 +143,13 @@ def parse_frozen_agent_spec(
     fallbacks = tuple(
         _parse_profile(item, workspace_id=workspace_id, primary=False) for item in fallback_values
     )
-    retry_value = model.get("retry_policy", {"max_attempts": 1})
-    if not isinstance(retry_value, Mapping):
+    if "fallback_chain" in model and model["fallback_chain"] != [str(p.id) for p in fallbacks]:
         raise _invalid_binding()
     try:
-        retry_policy = RetryPolicy(max_attempts=int(retry_value.get("max_attempts", 1)))
-    except (TypeError, ValueError):
+        retry = retry_policy(model.get("retry_policy", {}))
+        system_prompt, prompt_version = prompt_fields(prompt)
+    except ValueError:
         raise _invalid_binding() from None
-    system_prompt = prompt.get("system_prompt", prompt.get("system"))
-    prompt_version = prompt.get("prompt_version", prompt.get("version", 1))
-    if (
-        not isinstance(system_prompt, str)
-        or not system_prompt
-        or not isinstance(prompt_version, int)
-    ):
-        raise _invalid_binding()
     retrieval = resolved_spec.get("retrieval", {})
     if not isinstance(retrieval, Mapping):
         raise _invalid_binding()
@@ -189,30 +159,11 @@ def parse_frozen_agent_spec(
     if not isinstance(runtime_value, Mapping):
         raise _invalid_binding()
     try:
+        validate_per_hop(retrieval)
         runtime: dict[str, Any] = normalize_runtime_opt_ins(runtime_value)
+        runtime.update(runtime_limits(runtime_value))
     except ValueError:
         raise _invalid_binding() from None
-    for key, default in _DEFAULT_RUNTIME.items():
-        value = runtime_value.get(key, default)
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or not 1 <= value <= MAX_RUNTIME_LIMITS[key]
-        ):
-            raise _invalid_binding()
-        runtime[key] = value
-    # The cost ceiling is carried across the freeze boundary by hand rather than
-    # with the scalar limits above: it is the one runtime value that may legally
-    # be absent, and a published ceiling the executing spec does not carry is a
-    # ceiling that does nothing.
-    cost_limit = runtime_value.get("max_cost_micro_usd")
-    if cost_limit is not None and (
-        isinstance(cost_limit, bool)
-        or not isinstance(cost_limit, int)
-        or not 1 <= cost_limit <= MAX_RUN_COST_LIMIT_MICRO_USD
-    ):
-        raise _invalid_binding()
-    runtime["max_cost_micro_usd"] = cost_limit
     context_budget_value = runtime_value.get("context_budget", _DEFAULT_CONTEXT_BUDGET)
     if not isinstance(context_budget_value, Mapping):
         raise _invalid_binding()
@@ -438,7 +389,7 @@ def parse_frozen_agent_spec(
         model_plan=ResolvedModelExecutionPlan(
             primary=primary,
             fallbacks=fallbacks,
-            retry_policy=retry_policy,
+            retry_policy=retry,
         ),
         system_prompt=system_prompt,
         prompt_version=prompt_version,
@@ -508,6 +459,11 @@ def _parse_knowledge_bindings(
                 str(value["snapshot_hash"]),
             )
         )
+    # Some historical specs omit the mirrors. When present they must describe
+    # the same pinned snapshots that the Run will load, in the same order.
+    for key, expected in pinned_snapshot_fields(values).items():
+        if key in retrieval and retrieval[key] != expected:
+            raise _invalid_binding()
     return tuple(bindings)
 
 
@@ -521,7 +477,7 @@ def _parse_summary_policy(
     keys = frozenset(value)
     if keys not in {_SUMMARY_POLICY_KEYS, _SUMMARY_POLICY_KEYS | _SUMMARY_NON_THINKING_KEYS}:
         raise _invalid_binding()
-    for key, expected in _SUMMARY_FIXED_VALUES.items():
+    for key, expected in SUMMARY_FIELDS.items():
         actual = value[key]
         if (
             isinstance(actual, bool)
@@ -530,7 +486,7 @@ def _parse_summary_policy(
             or actual != expected
         ):
             raise _invalid_binding()
-    result = dict(_SUMMARY_FIXED_VALUES)
+    result = dict(SUMMARY_FIELDS)
     if keys == _SUMMARY_POLICY_KEYS:
         return result
     if (

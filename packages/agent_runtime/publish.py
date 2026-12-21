@@ -37,8 +37,6 @@ from packages.agent_runtime.runtime_config import (
     DEFAULT_RUN_COST_LIMIT_MICRO_USD,
     DEFAULT_RUNTIME_LIMITS,
     MAX_CONTEXT_BUDGET,
-    MAX_RUN_COST_LIMIT_MICRO_USD,
-    MAX_RUNTIME_LIMITS,
     MEMORY_EXTRACTOR_VERSION,
     active_memory_tags,
     derive_context_budget,
@@ -46,6 +44,14 @@ from packages.agent_runtime.runtime_config import (
     extractor_profile_id,
     normalize_runtime_opt_ins,
     reserved_runtime_tool_names,
+)
+from packages.agent_runtime.spec_fields import (
+    SUMMARY_FIELDS,
+    pinned_snapshot_fields,
+    prompt_fields,
+    retry_policy,
+    runtime_limits,
+    validate_per_hop,
 )
 from packages.agent_runtime.tool_offload import (
     READ_ARTIFACT,
@@ -89,14 +95,12 @@ SPEC_SCHEMA_VERSION = 2
 ADAPTIVE_SPEC_SCHEMA_VERSION = 3
 HISTORY_SPEC_SCHEMA_VERSION = 4
 SUMMARY_SPEC_SCHEMA_VERSION = 5
-SUMMARY_POLICY_VERSION = "thread_summary_policy_v1"
-SUMMARY_PROMPT_VERSION = "summary_candidate_zh_v1"
-SUMMARY_VALIDATOR_VERSION = "summary_mechanical_v1"
-SUMMARY_TOKENIZER_VERSION = 1
-SUMMARY_THRESHOLD_PERCENTS: dict[str, int] = {
-    "soft_trigger_percent": 70,
-    "hard_trigger_percent": 85,
-    "target_percent": 55,
+SUMMARY_POLICY_VERSION = SUMMARY_FIELDS["policy_version"]
+SUMMARY_PROMPT_VERSION = SUMMARY_FIELDS["prompt_version"]
+SUMMARY_VALIDATOR_VERSION = SUMMARY_FIELDS["validator_version"]
+SUMMARY_TOKENIZER_VERSION = SUMMARY_FIELDS["tokenizer_version"]
+SUMMARY_THRESHOLD_PERCENTS = {
+    key: value for key, value in SUMMARY_FIELDS.items() if key.endswith("_percent")
 }
 _WIKI_LATEST_SCAN_BATCH = 10
 _PublicationModel = tuple[tuple[ResolvedModelProfile, ...], dict[UUID, str]]
@@ -137,29 +141,6 @@ _RUNTIME_KEYS = frozenset(DEFAULT_RUNTIME_CONFIG) | {
     "support_answer_policy",
     "analysis_answer_policy",
 }
-# Validated on their own terms: neither is a step count. ``max_cost_micro_usd``
-# is the one runtime key that may be ``None``; ``memory`` is a block of booleans
-# with a ceiling that means nothing.
-_RUNTIME_SCALAR_KEYS = _RUNTIME_KEYS - {
-    "allocation_profile",
-    "research_subagents",
-    "subagents",
-    "token_calibration_enabled",
-    "deferred_tool_threshold",
-    "max_wall_seconds",
-    "tool_loop_repetitions",
-    "working_state_enabled",
-    "tool_output_offload",
-    "context_budget",
-    "context_budget_sources",
-    "context_policy",
-    "history_policy",
-    "max_cost_micro_usd",
-    "memory",
-    "summary_policy",
-    "support_answer_policy",
-    "analysis_answer_policy",
-}
 _CONTEXT_BUDGET_KEYS = frozenset(DEFAULT_RUNTIME_CONFIG["context_budget"])
 _MEMORY_KEYS = frozenset(
     (
@@ -173,19 +154,6 @@ _MEMORY_KEYS = frozenset(
     )
 )
 _CONFIGURATION_SOURCES = frozenset({"UNSET", "DEFAULT", "CUSTOM"})
-_SUMMARY_POLICY_KEYS = frozenset(
-    {
-        "enabled",
-        "policy_version",
-        "prompt_version",
-        "validator_version",
-        "tokenizer_id",
-        "tokenizer_version",
-        "soft_trigger_percent",
-        "hard_trigger_percent",
-        "target_percent",
-    }
-)
 _RETRIEVAL_OPTIONAL_KEYS = frozenset(
     {"rerank_top_k", "max_chunks_per_document", "context_budget_bytes"}
 )
@@ -452,7 +420,10 @@ class AgentPublishService:
         self._require_permission(context, "agent_edit")
         version = await self.get_version(session, context, agent_id, version_id)
         spec = version.resolved_spec or {}
-        prompt = dict(spec.get("prompt") or {})
+        try:
+            system_prompt, prompt_version = prompt_fields(spec.get("prompt") or {})
+        except ValueError:
+            raise AgentHubError("INVALID_AGENT", "The published prompt is invalid.", 422) from None
         model = dict(spec.get("model") or {})
         retrieval_source = dict(spec.get("retrieval") or {})
         retrieval = {
@@ -471,8 +442,8 @@ class AgentPublishService:
             "source_version_number": version.version_number,
             "source_resolved_spec_hash": version.resolved_spec_hash,
             "values": {
-                "system_prompt": prompt.get("system_prompt"),
-                "prompt_version": prompt.get("prompt_version"),
+                "system_prompt": system_prompt,
+                "prompt_version": prompt_version,
                 "model_profile_id": model.get("profile_id"),
                 "knowledge_binding_mode": retrieval_source.get("knowledge_binding_mode"),
                 "model_retry_policy": model.get("retry_policy"),
@@ -1045,14 +1016,10 @@ class AgentPublishService:
     ) -> None:
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
             raise AgentHubError("INVALID_AGENT", "The agent draft is invalid.", 422)
-        if not isinstance(system_prompt, str) or not system_prompt.strip():
-            raise AgentHubError("INVALID_AGENT", "The agent draft is invalid.", 422)
-        if (
-            isinstance(prompt_version, bool)
-            or not isinstance(prompt_version, int)
-            or prompt_version < 1
-        ):
-            raise AgentHubError("INVALID_AGENT", "The agent draft is invalid.", 422)
+        try:
+            prompt_fields({"system_prompt": system_prompt, "prompt_version": prompt_version})
+        except ValueError:
+            raise AgentHubError("INVALID_AGENT", "The agent draft is invalid.", 422) from None
         if knowledge_binding_mode not in {"PINNED", "LATEST"}:
             raise AgentHubError(
                 "INVALID_KNOWLEDGE_BINDING",
@@ -1124,14 +1091,6 @@ def _resolved_spec(
             }
             for snapshot in (snapshots or ())
         )
-    snapshot_refs = [
-        {
-            "snapshot_id": item["snapshot_id"],
-            "snapshot_hash": item["snapshot_hash"],
-        }
-        for item in bindings
-        if item["binding_mode"] == "PINNED"
-    ]
     retrieval = _validate_retrieval_config(agent.retrieval_config, settings=settings)
     if not bindings and wiki_binding is None:
         # No index is reachable. Preserve the non-retrieval spec shape used
@@ -1141,8 +1100,7 @@ def _resolved_spec(
     retrieval.update(
         {
             "knowledge_binding_mode": agent.knowledge_binding_mode,
-            "knowledge_snapshot_ids": [item["snapshot_id"] for item in snapshot_refs],
-            "knowledge_snapshots": snapshot_refs,
+            **pinned_snapshot_fields(bindings),
             "knowledge_bindings": list(bindings),
         }
     )
@@ -1235,15 +1193,10 @@ def _canonical_float(value: Any) -> float:
 
 
 def _validate_retry_policy(value: Mapping[str, Any]) -> dict[str, Any]:
-    if not isinstance(value, Mapping):
-        raise AgentHubError("INVALID_AGENT_CONFIG", "The retry policy is invalid.", 422)
-    allowed = {"max_attempts"}
-    if not set(value).issubset(allowed):
-        raise AgentHubError("INVALID_AGENT_CONFIG", "The retry policy is invalid.", 422)
-    attempts = value.get("max_attempts", 1)
-    if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 5:
-        raise AgentHubError("INVALID_AGENT_CONFIG", "The retry policy is invalid.", 422)
-    return {"max_attempts": attempts}
+    try:
+        return {"max_attempts": retry_policy(value).max_attempts}
+    except ValueError:
+        raise AgentHubError("INVALID_AGENT_CONFIG", "The retry policy is invalid.", 422) from None
 
 
 def _validate_retrieval_config(
@@ -1348,8 +1301,12 @@ def _validate_retrieval_config(
     use_selector = result.get("per_hop_complementary")
     if use_selector is None:
         result.pop("per_hop_complementary", None)
-    elif selector != "per_hop_rerank" or type(use_selector) is not bool:
-        raise AgentHubError("INVALID_AGENT_CONFIG", "The per-hop selector option is invalid.", 422)
+    try:
+        validate_per_hop(result)
+    except ValueError:
+        raise AgentHubError(
+            "INVALID_AGENT_CONFIG", "The per-hop selector option is invalid.", 422
+        ) from None
     if result["final_top_k"] > result["candidate_top_k"]:
         raise AgentHubError("INVALID_AGENT_CONFIG", "The retrieval config is invalid.", 422)
     if result.get("rerank_top_k") is not None and (
@@ -1401,21 +1358,13 @@ def _draft_runtime_from_version(value: Mapping[str, Any]) -> dict[str, Any]:
 def _normalize_summary_policy_request(value: Any) -> dict[str, Any]:
     """Validate the strict M4 opt-in contract without resolving model data."""
 
-    if not isinstance(value, Mapping) or not set(value).issubset(_SUMMARY_POLICY_KEYS):
+    if not isinstance(value, Mapping) or not set(value).issubset(SUMMARY_FIELDS):
         raise AgentHubError("INVALID_SUMMARY_POLICY", "The summary policy is invalid.", 422)
     if value.get("enabled") is not True:
         raise AgentHubError(
             "INVALID_SUMMARY_POLICY", "The summary policy must be explicitly enabled.", 422
         )
-    fixed_values = {
-        "policy_version": SUMMARY_POLICY_VERSION,
-        "prompt_version": SUMMARY_PROMPT_VERSION,
-        "validator_version": SUMMARY_VALIDATOR_VERSION,
-        "tokenizer_id": "approx_language_v1",
-        "tokenizer_version": SUMMARY_TOKENIZER_VERSION,
-        **SUMMARY_THRESHOLD_PERCENTS,
-    }
-    for key, expected in fixed_values.items():
+    for key, expected in SUMMARY_FIELDS.items():
         actual = value.get(key, expected)
         if (
             isinstance(actual, bool)
@@ -1428,15 +1377,7 @@ def _normalize_summary_policy_request(value: Any) -> dict[str, Any]:
                 f"The summary policy field {key} is unsupported or invalid.",
                 422,
             )
-    return {
-        "enabled": True,
-        "policy_version": SUMMARY_POLICY_VERSION,
-        "prompt_version": SUMMARY_PROMPT_VERSION,
-        "validator_version": SUMMARY_VALIDATOR_VERSION,
-        "tokenizer_id": "approx_language_v1",
-        "tokenizer_version": SUMMARY_TOKENIZER_VERSION,
-        **SUMMARY_THRESHOLD_PERCENTS,
-    }
+    return dict(SUMMARY_FIELDS)
 
 
 def _validate_runtime_config(
@@ -1492,21 +1433,10 @@ def _validate_runtime_config(
         if source == "CUSTOM" and key not in supplied_budget:
             raise AgentHubError("INVALID_AGENT_CONFIG", "A custom budget needs a value.", 422)
         sources[key] = source
-    for key in _RUNTIME_SCALAR_KEYS:
-        item = result[key]
-        if (
-            isinstance(item, bool)
-            or not isinstance(item, int)
-            or not 1 <= item <= MAX_RUNTIME_LIMITS[key]
-        ):
-            raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422)
-    cost_limit = result["max_cost_micro_usd"]
-    if cost_limit is not None and (
-        isinstance(cost_limit, bool)
-        or not isinstance(cost_limit, int)
-        or not 1 <= cost_limit <= MAX_RUN_COST_LIMIT_MICRO_USD
-    ):
-        raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422)
+    try:
+        result.update(runtime_limits(result))
+    except ValueError:
+        raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422) from None
     for item in result["context_budget"].values():
         if isinstance(item, bool) or not isinstance(item, int) or item < 1:
             raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422)

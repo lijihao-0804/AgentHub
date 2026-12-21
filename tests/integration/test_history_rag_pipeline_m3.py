@@ -14,6 +14,7 @@ from packages.agent_runtime.history_evidence import validate_history_evidence
 from packages.agent_runtime.history_transcript import transcript_from_payload
 from packages.agent_runtime.models import AgentRun, AgentVersion, ToolRevision
 from packages.agent_runtime.runtime_service import AgentRunService
+from packages.agent_runtime.spec_fields import pinned_snapshot_fields
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.database import create_database
 from packages.evaluation.thread_adapter import ThreadProtection
@@ -162,6 +163,9 @@ async def _rag_case(factory, mode="compact_v1", *, mixed=False):
                 "snapshot_hash": snapshot.content_hash,
             }
         ]
+        # This fixture replaces the published binding. Keep the legacy tool
+        # projection identical to the publisher's immutable snapshot view.
+        retrieval.update(pinned_snapshot_fields(retrieval["knowledge_bindings"]))
         version.resolved_spec = resolved
         version.resolved_spec_hash = canonical_json_hash(resolved)
         await session.commit()

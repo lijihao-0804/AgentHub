@@ -94,6 +94,7 @@ from packages.agent_runtime.work_layer import (
 from packages.approvals import ApprovalExecutionStatus, ApprovalService
 from packages.approvals.completed_checkpoint import (
     completed_action_matches,
+    frozen_sources_match,
     pending_approval_writes_valid,
 )
 from packages.approvals.models import Approval, ApprovalPreference, PersonalApprovalRun
@@ -865,7 +866,12 @@ class AgentRunService:
         )
         # The checkpoint ID may be unchanged while pending writes have
         # changed. Recheck the policy task after claiming the transition.
-        if len(pending) != 1 or len(payloads) != 1 or not pending_approval_writes_valid(checkpoint):
+        if (
+            len(pending) != 1
+            or len(payloads) != 1
+            or not pending_approval_writes_valid(checkpoint)
+            or not frozen_sources_match(run, checkpoint.checkpoint.get("channel_values"))
+        ):
             raise mismatch
         payload = payloads[0]
         command: dict[str, Any] = {"approval_id": str(active.id)}
@@ -976,7 +982,7 @@ class AgentRunService:
             if isinstance(checkpoint_data, Mapping)
             else {}
         )
-        if not isinstance(channels, Mapping):
+        if not frozen_sources_match(run, channels):
             return "APPROVAL_CHECKPOINT_INVALID", None
         if pending and not pending_approval_writes_valid(checkpoint):
             return "APPROVAL_CHECKPOINT_INVALID", None
@@ -2259,6 +2265,11 @@ class AgentRunService:
                 knowledge_base_id = UUID(str(frozen["knowledge_base_id"]))
                 snapshot_id = UUID(str(frozen["snapshot_id"]))
                 snapshot_hash = str(frozen.get("snapshot_hash") or frozen["snapshot_content_hash"])
+                if (
+                    "snapshot_content_hash" in frozen
+                    and frozen["snapshot_content_hash"] != snapshot_hash
+                ):
+                    raise ValueError("conflicting frozen snapshot hashes")
             except (KeyError, TypeError, ValueError):
                 raise AgentHubError(
                     "EXPERIMENT_REPRODUCIBILITY_VIOLATION",

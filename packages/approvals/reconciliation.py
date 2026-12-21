@@ -31,7 +31,10 @@ from packages.agent_runtime.run_transitions import (
     owns_execution,
 )
 from packages.approvals.claim_state import interrupt_claim, never_claimed
-from packages.approvals.completed_checkpoint import pending_approval_payload
+from packages.approvals.completed_checkpoint import (
+    frozen_sources_match,
+    pending_approval_payload,
+)
 from packages.approvals.contracts import ApprovalDecisionStatus, compute_logical_action_id
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -128,6 +131,7 @@ def _valid_interrupt(run, approvals, interrupt):
         round_no = channels["model_round_count"]
         if (
             {k for k in channels if k.startswith("branch:to:")} != {"branch:to:policy"}
+            or not frozen_sources_match(run, channels)
             or channels["run_id"] != str(run.id)
             or channels["agent_version_id"] != str(run.agent_version_id)
             or channels.get("run_status")
@@ -229,6 +233,8 @@ def _run_snapshot(run):
         run.reconciled_at,
         run.agent_version_id,
         run.resolved_spec_hash,
+        getattr(run, "effective_knowledge_snapshots", None),
+        getattr(run, "effective_wiki_publications", None),
         run.created_by,
         run.completed_at,
         getattr(run, "subtask_checkpoints", None),

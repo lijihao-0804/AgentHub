@@ -99,6 +99,29 @@ def pending_approval_payload(checkpoint: Any) -> dict[str, Any] | None:
         return None
 
 
+def frozen_sources_match(run: AgentRun, channels: Mapping[str, Any]) -> bool:
+    """A replay must use exactly the ordered sources resolved for this Run.
+
+    Old checkpoints may omit a channel only for Runs with no such binding.
+    Never replace a missing snapshot with a fresh resolution of LATEST.
+    """
+    if not isinstance(channels, Mapping):
+        return False
+    for field in ("effective_knowledge_snapshots", "effective_wiki_publications"):
+        expected = getattr(run, field, None)
+        if expected is None:
+            expected = []
+        actual = channels.get(field, [])
+        if (
+            not isinstance(expected, list)
+            or not isinstance(actual, list)
+            or actual != expected
+            or not all(isinstance(item, Mapping) for item in actual)
+        ):
+            return False
+    return True
+
+
 def completed_action_matches(run: AgentRun, approval: Approval, checkpoint) -> bool:
     """Only replay an unconsumed action node whose *only* effect already has a receipt."""
     if getattr(checkpoint, "pending_writes", None) not in ([], ()):
@@ -114,6 +137,7 @@ def completed_action_matches(run: AgentRun, approval: Approval, checkpoint) -> b
             or config["thread_id"] != checkpoint_thread_id(run.workspace_id, run.id)
             or not branch_pending(data, "action_execute")
             or {k for k in state if k.startswith("branch:to:")} != {_ACTION}
+            or not frozen_sources_match(run, state)
             or state["run_id"] != str(run.id)
             or state["agent_version_id"] != str(run.agent_version_id)
             or state.get("pending_tool_calls")
