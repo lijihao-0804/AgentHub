@@ -19,7 +19,7 @@ from packages.evaluation.judge import (
     judge_ensemble_manifest_entry,
     judge_manifest_entry,
 )
-from packages.evaluation.models import PricingSnapshot
+from packages.evaluation.models import EvaluationExperimentVariant, PricingSnapshot
 
 EVALUATION_SCHEMA_VERSION = 1
 #: New experiments freeze the trajectory projection.  Manifests written before AE-1
@@ -198,6 +198,19 @@ def pricing_snapshot_content_hash(snapshot: PricingSnapshot) -> str:
     )
 
 
+def frozen_variant_projection(variant: EvaluationExperimentVariant) -> dict[str, Any]:
+    """Project persisted inputs only. LATEST already identifies a frozen publication."""
+    return {
+        "agent_version_id": str(variant.agent_version_id),
+        "resolved_spec_hash": variant.resolved_spec_hash,
+        "effective_knowledge_snapshots": variant.effective_knowledge_snapshots,
+        "pricing_snapshot_id": str(variant.pricing_snapshot_id),
+        "pricing_snapshot_hash": variant.pricing_snapshot_hash,
+        "variant_metadata": variant.variant_metadata,
+        "effective_wiki_publications": variant.effective_wiki_publications,
+    }
+
+
 def variant_hash(
     *,
     agent_version_id: str,
@@ -218,7 +231,9 @@ def variant_hash(
         "pricing_snapshot_hash": pricing_snapshot_hash,
         "variant_metadata": dict(variant_metadata),
     }
-    wiki = normalize_wiki_publications(list(effective_wiki_publications or []))
+    wiki = normalize_wiki_publications(
+        [] if effective_wiki_publications is None else effective_wiki_publications
+    )
     # Present only when the variant actually binds a Wiki: every variant
     # created before Wiki binding existed keeps its exact previous hash.
     if wiki:
@@ -247,6 +262,7 @@ __all__ = [
     "default_evaluator_manifest",
     "experiment_spec_hash",
     "frozen_judge_version",
+    "frozen_variant_projection",
     "normalize_knowledge_snapshots",
     "normalize_wiki_publications",
     "pricing_snapshot_content_hash",

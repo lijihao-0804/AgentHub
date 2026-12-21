@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from math import isfinite
@@ -40,6 +40,7 @@ from packages.evaluation.drivers import (
     PreparedCaseExecution,
     _model_attempt,
     _safe_model_attempt_projection,
+    recover_runtime_case,
 )
 from packages.evaluation.dynamic_simulator import combined_simulator_billing
 from packages.evaluation.interactive_layer2 import combined_case_billing
@@ -416,7 +417,9 @@ class ExperimentRunner:
                             case.id,
                             parent.lease_owner,
                             parent.lease_generation,
-                            with_cleanup(envelope, recovered["cleanup_status"]),
+                            observation_from_envelope(
+                                with_cleanup(envelope, recovered["cleanup_status"])
+                            ),
                         )
                     )
                 else:
@@ -461,28 +464,35 @@ class ExperimentRunner:
                 )
                 case.completed_at = _now()
                 continue
-            case.status = EvaluationCaseResultStatus.SUCCEEDED
-            case.failure_code = None
-            case.safe_failure_message = None
-            case.observed_agent_status = agent_run.status
-            case.observed_agent_failure_code = agent_run.failure_code
-            case.observation = {
-                "agent_run_id": str(agent_run.id),
-                "agent_status": agent_run.status,
-                "observed_agent_status": agent_run.status,
-                "observed_agent_failure_code": agent_run.failure_code,
-            }
-            case.completed_at = _now()
+            if parent is None or item is None or case.workspace_id != parent.workspace_id:
+                projected = None
+            else:
+                projected = await recover_runtime_case(
+                    session, run=parent, case=case, item=item, agent_run=agent_run
+                )
+            if projected is None:
+                case.status = EvaluationCaseResultStatus.FAILED
+                case.failure_code = "EVALUATION_AGENT_RUN_RECOVERY_REQUIRED"
+                case.safe_failure_message = "The linked execution could not be verified."
+                case.completed_at = _now()
+                continue
+            # Remain RUNNING until the same fenced settlement as live execution.
+            # A second crash before that write can safely repeat this projection.
+            case.lease_owner = parent.lease_owner
+            case.lease_generation = parent.lease_generation
+            recovered_results.append(
+                (case.id, parent.lease_owner, parent.lease_generation, projected)
+            )
         await session.commit()
 
-        for case_id, owner, generation, envelope in recovered_results:
+        for case_id, owner, generation, observation in recovered_results:
             await self.complete_case(
                 session,
                 case_id=case_id,
                 run_id=run_id,
                 owner=owner,
                 generation=generation,
-                observation=observation_from_envelope(envelope),
+                observation=observation,
             )
 
     async def heartbeat(
@@ -669,6 +679,8 @@ class ExperimentRunner:
         from packages.evaluation.judge_billing import combine_judge_billing
 
         observation = combine_judge_billing(observation)
+        if "judge_billing" in observation.observation.get("recovery_missing_fields", ()):
+            observation = replace(observation, cost_amount=None, cost_currency=None)
         if pricing_status == "KNOWN" and observation.cost_amount is None:
             pricing_status = "JUDGE_COST_UNAVAILABLE"
         observation_projection = {
@@ -1524,17 +1536,17 @@ class ExperimentRunner:
                     "A frozen knowledge snapshot changed.",
                     409,
                 )
-        if (
-            variant_hash(
-                agent_version_id=str(variant.agent_version_id),
-                resolved_spec_hash=variant.resolved_spec_hash,
-                effective_knowledge_snapshots=snapshots,
-                pricing_snapshot_id=str(variant.pricing_snapshot_id),
-                pricing_snapshot_hash=variant.pricing_snapshot_hash,
-                variant_metadata=variant.variant_metadata,
-            )
-            != variant.variant_hash
-        ):
+        from packages.evaluation.reproducibility import frozen_variant_projection
+
+        try:
+            expected_hash = variant_hash(**frozen_variant_projection(variant))
+        except AgentHubError as exc:
+            raise AgentHubError(
+                "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                "The frozen variant projection is invalid.",
+                409,
+            ) from exc
+        if expected_hash != variant.variant_hash:
             raise AgentHubError(
                 "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
                 "The frozen variant hash is invalid.",

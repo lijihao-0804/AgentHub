@@ -57,6 +57,7 @@ from packages.evaluation.reproducibility import (
     EVALUATION_SCHEMA_VERSION,
     default_evaluator_manifest,
     experiment_spec_hash,
+    frozen_variant_projection,
     normalize_knowledge_snapshots,
     normalize_wiki_publications,
     variant_hash,
@@ -663,15 +664,6 @@ class ExperimentService:
         )
         if family["judge_families"]:
             metadata = validate_variant_metadata({**metadata, "judge_family": family})
-        frozen_variant_hash = variant_hash(
-            agent_version_id=str(agent_version.id),
-            resolved_spec_hash=agent_version.resolved_spec_hash,
-            effective_knowledge_snapshots=snapshots,
-            pricing_snapshot_id=str(pricing_snapshot.id),
-            pricing_snapshot_hash=pricing_hash,
-            variant_metadata=metadata,
-            effective_wiki_publications=wiki_publications,
-        )
         variant = EvaluationExperimentVariant(
             workspace_id=experiment.workspace_id,
             experiment_id=experiment.id,
@@ -683,9 +675,9 @@ class ExperimentService:
             effective_knowledge_snapshots=snapshots,
             effective_wiki_publications=wiki_publications,
             variant_metadata=metadata,
-            variant_hash=frozen_variant_hash,
             ordinal=ordinal,
         )
+        variant.variant_hash = variant_hash(**frozen_variant_projection(variant))
         session.add(variant)
         try:
             await session.commit()
@@ -1673,15 +1665,7 @@ class ExperimentService:
                     raise self._agent_integrity_error()
         elif spec_binding is not None:
             raise self._agent_integrity_error()
-        expected_hash = variant_hash(
-            agent_version_id=str(variant.agent_version_id),
-            resolved_spec_hash=variant.resolved_spec_hash,
-            effective_knowledge_snapshots=snapshots,
-            pricing_snapshot_id=str(variant.pricing_snapshot_id),
-            pricing_snapshot_hash=variant.pricing_snapshot_hash,
-            variant_metadata=variant.variant_metadata,
-            effective_wiki_publications=wiki_publications,
-        )
+        expected_hash = variant_hash(**frozen_variant_projection(variant))
         if expected_hash != variant.variant_hash:
             raise AgentHubError(
                 "EVALUATION_VARIANT_INTEGRITY_ERROR",

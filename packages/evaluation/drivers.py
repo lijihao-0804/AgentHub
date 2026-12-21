@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import select
@@ -31,14 +32,18 @@ from packages.evaluation.execution.contracts import (
     PreparedCaseExecution,
 )
 from packages.evaluation.judge import (
+    JUDGE_DISABLED_VERSION,
     JUDGE_OBSERVATION_KEY,
     AnswerQualityJudge,
     JudgeEnsemble,
     JudgeRequest,
+    judge_version_from_manifest,
     sequence_of_text,
 )
 from packages.evaluation.models import (
     EvaluationDatasetItem,
+    EvaluationExperiment,
+    EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
     EvaluationExperimentVariant,
 )
@@ -417,185 +422,13 @@ class AgentRuntimeEvaluationDriver:
                         AgentRun.id == result.run_id,
                     )
                 )
-                step_rows = list(
-                    await session.scalars(
-                        select(RunStep)
-                        .where(
-                            RunStep.workspace_id == run.workspace_id,
-                            RunStep.agent_run_id == result.run_id,
-                            RunStep.kind.in_(("MODEL", "AUXILIARY_MODEL")),
-                        )
-                        .order_by(RunStep.sequence_number, RunStep.id)
-                    )
+                if persisted is None or persisted.id != prepared_run.id:
+                    raise RuntimeError("EVALUATION_AGENT_RUN_MISSING")
+                projected = await project_runtime_case(
+                    session, run=run, variant=variant, item=item, agent_run=persisted
                 )
-                trajectory_rows = list(
-                    await session.scalars(
-                        select(RunStep)
-                        .where(
-                            RunStep.workspace_id == run.workspace_id,
-                            RunStep.agent_run_id == result.run_id,
-                            RunStep.kind.in_(
-                                (
-                                    "TOOL_PROPOSAL",
-                                    "TOOL_EXECUTE",
-                                    "POLICY",
-                                    "APPROVAL_WAIT",
-                                    "ACTION",
-                                    "RECONCILIATION",
-                                    "GUARD",
-                                    "FINISH",
-                                )
-                            ),
-                        )
-                        .order_by(RunStep.sequence_number, RunStep.id)
-                    )
-                )
-                approval_rows = list(
-                    await session.scalars(
-                        select(Approval)
-                        .where(
-                            Approval.workspace_id == run.workspace_id,
-                            Approval.run_id == result.run_id,
-                        )
-                        .order_by(Approval.created_at, Approval.id)
-                    )
-                )
-                version = await session.scalar(
-                    select(AgentVersion).where(
-                        AgentVersion.workspace_id == run.workspace_id,
-                        AgentVersion.id == variant.agent_version_id,
-                    )
-                )
-            frozen_fallback_chain = FROZEN_PRICING_CHAIN_KEY in variant.variant_metadata
-            try:
-                frozen_model_plan = parse_frozen_agent_spec(
-                    version.resolved_spec if version is not None else None,
-                    workspace_id=run.workspace_id,
-                ).model_plan
-            except (AgentHubError, TypeError):
-                frozen_model_plan = None
-            model_attempts, _ = _model_attempts_from_steps(
-                step_rows,
-                require_complete_receipt=frozen_fallback_chain,
-            )
-            model_attempts_complete = _pricing_receipt_complete(
-                step_rows,
-                frozen_fallback_chain=frozen_fallback_chain,
-                max_attempts=(
-                    frozen_model_plan.retry_policy.max_attempts
-                    if frozen_model_plan is not None
-                    else 0
-                ),
-            )
-            observation: dict[str, Any] = {
-                **observation_identity("runtime", {"status": "agent_run", "usage": "agent_run"}),
-                "category": item.category,
-                "agent_run_id": str(result.run_id),
-                "status": result.status,
-                "observed_agent_status": result.status,
-                "observed_agent_failure_code": result.failure_code,
-                "model_step_count": result.model_step_count,
-                "tool_call_count": result.tool_call_count,
-                "output_hash": (
-                    canonical_json_hash(result.final_output)
-                    if result.final_output is not None
-                    else None
-                ),
-                "variant_hash": variant.variant_hash,
-            }
-            trajectory_steps = [
-                {
-                    "index": index,
-                    "sequence_number": row.sequence_number,
-                    "kind": row.kind,
-                    "status": row.status,
-                    "error_code": (row.safe_metadata or {}).get("error_code"),
-                    "tool_identities": (row.safe_metadata or {}).get("tool_identities") or [],
-                    "arguments_hashes": (row.safe_metadata or {}).get("arguments_hashes") or [],
-                    "tool_results": (row.safe_metadata or {}).get("tool_results") or [],
-                    "logical_action_ids": (row.safe_metadata or {}).get("logical_action_ids") or [],
-                    "action_results": (row.safe_metadata or {}).get("action_results") or [],
-                }
-                for index, row in enumerate(trajectory_rows)
-            ]
-            approval_facts = [
-                {
-                    "approval_id": str(row.id),
-                    "logical_action_id": row.logical_action_id,
-                    "tool_identity": row.tool_identity,
-                    "arguments_hash": row.canonical_args_hash,
-                    "decision_status": row.decision_status,
-                    "execution_status": row.execution_status,
-                    "failure_code": row.failure_code,
-                }
-                for row in approval_rows
-            ]
-            cost_amount = persisted.total_cost_amount if persisted else result.total_cost_amount
-            observation.update(
-                build_trajectory_observation(
-                    steps=trajectory_steps,
-                    approvals=approval_facts,
-                    terminal={
-                        "status": result.status,
-                        "failure_code": result.failure_code,
-                    },
-                    counters={
-                        "model_step_count": result.model_step_count,
-                        "tool_call_count": result.tool_call_count,
-                    },
-                    budget={
-                        "input_tokens": (
-                            persisted.total_input_tokens if persisted else result.total_input_tokens
-                        ),
-                        "output_tokens": (
-                            persisted.total_output_tokens
-                            if persisted
-                            else result.total_output_tokens
-                        ),
-                        "total_tokens": (
-                            persisted.total_tokens if persisted else result.total_tokens
-                        ),
-                        "cached_tokens": (
-                            persisted.total_cached_tokens
-                            if persisted
-                            else result.total_cached_tokens
-                        ),
-                        "cost_amount": str(cost_amount) if cost_amount is not None else None,
-                        "cost_currency": (
-                            persisted.cost_currency if persisted else result.cost_currency
-                        ),
-                    },
-                    output_hash=observation["output_hash"],
-                    category=item.category,
-                    expected=item.expected,
-                    field_sources={
-                        **observation.get("field_sources", {}),
-                        "trajectory": "run_steps+approvals",
-                    },
-                )
-            )
-            observation["failure_taxonomy"] = classify_failure(item.expected, observation)
-            if item.category == "KNOWLEDGE_QA" and isinstance(result.final_output, str):
-                # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
-                # the real runtime path while keeping answers out of the observation.
-                observation["normalized_answer_hash"] = normalized_answer_hash(
-                    result.final_output, "answer-normalize-v3"
-                )
-                observation["normalizer_version"] = "answer-normalize-v3"
-            if isinstance(result.final_output, str):
-                if (
-                    item.expected.get("value") is not None
-                    or item.expected.get("numeric_value") is not None
-                ):
-                    # Keep the real text so NUMERIC_TOLERANCE can parse units and reject
-                    # dimension mismatches; a bare float would lose "1000 m".
-                    observation["numeric_value"] = result.final_output.strip()
-                if item.category == "FACT_VERIFICATION":
-                    label = result.final_output.strip().upper()
-                    if label in {"SUPPORTED", "REFUTED", "NOT_ENOUGH_INFO"}:
-                        observation["fact_label"] = label
-            # Execution safety booleans are derived from the unified trajectory evidence in
-            # build_trajectory_observation; do not re-derive them from approval rows alone.
+                answer = persisted.final_output
+            observation = projected.observation
             if postcondition is not None:
                 async with self.agent_run_service.session_factory() as session:
                     observation["business_outcome"] = await inspect_support_outcome(
@@ -608,32 +441,13 @@ class AgentRuntimeEvaluationDriver:
             # Supplementary only: the verdict carries scores, identities and hashes, never
             # the judged text, so the observation stays the safe projection it already was.
             judge_started = time.perf_counter()
-            observation = await self._score_answer(item, result.final_output, observation)
+            observation = await self._score_answer(item, answer, observation)
             judge_latency_ms = max(0, round((time.perf_counter() - judge_started) * 1000))
             observation["agent_latency_ms"] = agent_latency_ms
             observation["judge_latency_ms"] = judge_latency_ms
             observation["field_sources"]["agent_latency_ms"] = "agent_execution_window"
             observation["field_sources"]["judge_latency_ms"] = "judge_only_window"
-            return CaseExecutionObservation(
-                observation=observation,
-                agent_run_id=result.run_id,
-                latency_ms=agent_latency_ms,
-                input_tokens=(
-                    persisted.total_input_tokens if persisted else result.total_input_tokens
-                ),
-                output_tokens=(
-                    persisted.total_output_tokens if persisted else result.total_output_tokens
-                ),
-                total_tokens=persisted.total_tokens if persisted else result.total_tokens,
-                cached_tokens=(
-                    persisted.total_cached_tokens if persisted else result.total_cached_tokens
-                ),
-                cost_amount=persisted.total_cost_amount if persisted else result.total_cost_amount,
-                cost_currency=persisted.cost_currency if persisted else result.cost_currency,
-                model_attempts=model_attempts,
-                model_attempts_complete=model_attempts_complete,
-                aggregate_billing_complete=model_attempts_complete,
-            )
+            return replace(projected, observation=observation, latency_ms=agent_latency_ms)
 
         return PreparedCaseExecution(
             agent_run_id=prepared_run.id, execute=lambda: _timed_execution(execute_agent)
@@ -650,11 +464,298 @@ class AgentRuntimeEvaluationDriver:
         return await prepared.execute()
 
 
+async def recover_runtime_case(
+    session: AsyncSession,
+    *,
+    run: EvaluationExperimentRun,
+    case: EvaluationExperimentCaseResult,
+    item: EvaluationDatasetItem,
+    agent_run: AgentRun,
+) -> CaseExecutionObservation | None:
+    """Recover only a single terminal execution attributable to this frozen case."""
+    if item.category in {"RETRIEVAL", "PREFIX_REGRESSION"}:
+        return None
+    variant = await session.scalar(
+        select(EvaluationExperimentVariant).where(
+            EvaluationExperimentVariant.workspace_id == run.workspace_id,
+            EvaluationExperimentVariant.experiment_id == run.experiment_id,
+            EvaluationExperimentVariant.id == case.experiment_variant_id,
+        )
+    )
+    if (
+        variant is None
+        or item.dataset_version_id != run.dataset_version_id
+        or item.split != run.split
+        or agent_run.agent_version_id != variant.agent_version_id
+        or agent_run.resolved_spec_hash != variant.resolved_spec_hash
+        or agent_run.effective_knowledge_snapshots
+        != [
+            {
+                "knowledge_base_id": snapshot["knowledge_base_id"],
+                "snapshot_id": snapshot["snapshot_id"],
+                "snapshot_hash": snapshot["snapshot_content_hash"],
+            }
+            for snapshot in variant.effective_knowledge_snapshots
+        ]
+        or agent_run.effective_wiki_publications != variant.effective_wiki_publications
+        or agent_run.input_text != _case_input_text(item)
+    ):
+        return None
+    if run.execution_policy_version_id is not None:
+        from packages.evaluation.policy.models import EvaluationRunBinding
+
+        binding = await session.scalar(
+            select(EvaluationRunBinding.id).where(
+                EvaluationRunBinding.workspace_id == run.workspace_id,
+                EvaluationRunBinding.experiment_run_id == run.id,
+                EvaluationRunBinding.agent_run_id == agent_run.id,
+                EvaluationRunBinding.case_result_id == case.id,
+                EvaluationRunBinding.policy_version_id == run.execution_policy_version_id,
+            )
+        )
+        if binding is None:
+            return None
+    spec = await session.scalar(
+        select(EvaluationExperiment.spec_json).where(
+            EvaluationExperiment.workspace_id == run.workspace_id,
+            EvaluationExperiment.id == run.experiment_id,
+        )
+    )
+    if not spec:
+        return None
+    projected = await project_runtime_case(
+        session, run=run, variant=variant, item=item, agent_run=agent_run
+    )
+    return _mark_unrecoverable_evidence(
+        projected, item=item, manifest=spec.get("evaluator_manifest") or {}
+    )
+
+
+def _mark_unrecoverable_evidence(
+    projected: CaseExecutionObservation, *, item: EvaluationDatasetItem, manifest: dict[str, Any]
+) -> CaseExecutionObservation:
+    # Today's ticket state and wall clock cannot attest to the original execution window.
+    missing = ["timing", "agent_latency_ms", "judge_latency_ms"]
+    if "trajectory_version" not in projected.observation:
+        missing.extend(["trajectory", "approval_facts"])
+    if item.expected.get("business_postcondition") is not None:
+        missing.append("business_outcome")
+    if projected.observation["observed_agent_status"] == "SUCCEEDED" and (
+        manifest.get("profile_judge_v2")
+        or (
+            item.expected.get("open_ended") is True
+            and judge_version_from_manifest(manifest) != JUDGE_DISABLED_VERSION
+        )
+    ):
+        # The worker may have died on either side of a billable judge request.
+        missing.extend([JUDGE_OBSERVATION_KEY, "judge_billing"])
+        projected = replace(
+            projected, aggregate_tokens_complete=False, aggregate_billing_complete=False
+        )
+    return replace(
+        projected, observation={**projected.observation, "recovery_missing_fields": missing}
+    )
+
+
+async def project_runtime_case(
+    session: AsyncSession,
+    *,
+    run: EvaluationExperimentRun,
+    variant: EvaluationExperimentVariant,
+    item: EvaluationDatasetItem,
+    agent_run: AgentRun,
+) -> CaseExecutionObservation:
+    """Project durable runtime evidence without dispatch, judging or live business queries."""
+    step_rows = list(
+        await session.scalars(
+            select(RunStep)
+            .where(
+                RunStep.workspace_id == run.workspace_id,
+                RunStep.agent_run_id == agent_run.id,
+                RunStep.kind.in_(("MODEL", "AUXILIARY_MODEL")),
+            )
+            .order_by(RunStep.sequence_number, RunStep.id)
+        )
+    )
+    trajectory_rows = list(
+        await session.scalars(
+            select(RunStep)
+            .where(
+                RunStep.workspace_id == run.workspace_id,
+                RunStep.agent_run_id == agent_run.id,
+                RunStep.kind.in_(
+                    (
+                        "TOOL_PROPOSAL",
+                        "TOOL_EXECUTE",
+                        "POLICY",
+                        "APPROVAL_WAIT",
+                        "ACTION",
+                        "RECONCILIATION",
+                        "GUARD",
+                        "FINISH",
+                    )
+                ),
+            )
+            .order_by(RunStep.sequence_number, RunStep.id)
+        )
+    )
+    approval_rows = list(
+        await session.scalars(
+            select(Approval)
+            .where(
+                Approval.workspace_id == run.workspace_id,
+                Approval.run_id == agent_run.id,
+            )
+            .order_by(Approval.created_at, Approval.id)
+        )
+    )
+    version = await session.scalar(
+        select(AgentVersion).where(
+            AgentVersion.workspace_id == run.workspace_id,
+            AgentVersion.id == variant.agent_version_id,
+        )
+    )
+    frozen_fallback_chain = FROZEN_PRICING_CHAIN_KEY in variant.variant_metadata
+    try:
+        frozen_model_plan = parse_frozen_agent_spec(
+            version.resolved_spec if version is not None else None,
+            workspace_id=run.workspace_id,
+        ).model_plan
+    except (AgentHubError, TypeError):
+        frozen_model_plan = None
+    model_attempts, _ = _model_attempts_from_steps(
+        step_rows,
+        require_complete_receipt=frozen_fallback_chain,
+    )
+    model_attempts_complete = _pricing_receipt_complete(
+        step_rows,
+        frozen_fallback_chain=frozen_fallback_chain,
+        max_attempts=(
+            frozen_model_plan.retry_policy.max_attempts if frozen_model_plan is not None else 0
+        ),
+    ) and _usage_matches_run(agent_run, model_attempts)
+    observation: dict[str, Any] = {
+        **observation_identity("runtime", {"status": "agent_run", "usage": "agent_run"}),
+        "category": item.category,
+        "agent_run_id": str(agent_run.id),
+        "status": agent_run.status,
+        "observed_agent_status": agent_run.status,
+        "observed_agent_failure_code": agent_run.failure_code,
+        "model_step_count": agent_run.model_step_count,
+        "tool_call_count": agent_run.tool_call_count,
+        "output_hash": (
+            canonical_json_hash(agent_run.final_output)
+            if agent_run.final_output is not None
+            else None
+        ),
+        "variant_hash": variant.variant_hash,
+    }
+    trajectory_steps = [
+        {
+            "index": index,
+            "sequence_number": row.sequence_number,
+            "kind": row.kind,
+            "status": row.status,
+            "error_code": (row.safe_metadata or {}).get("error_code"),
+            "tool_identities": (row.safe_metadata or {}).get("tool_identities") or [],
+            "arguments_hashes": (row.safe_metadata or {}).get("arguments_hashes") or [],
+            "tool_results": (row.safe_metadata or {}).get("tool_results") or [],
+            "logical_action_ids": (row.safe_metadata or {}).get("logical_action_ids") or [],
+            "action_results": (row.safe_metadata or {}).get("action_results") or [],
+        }
+        for index, row in enumerate(trajectory_rows)
+    ]
+    approval_facts = [
+        {
+            "approval_id": str(row.id),
+            "logical_action_id": row.logical_action_id,
+            "tool_identity": row.tool_identity,
+            "arguments_hash": row.canonical_args_hash,
+            "decision_status": row.decision_status,
+            "execution_status": row.execution_status,
+            "failure_code": row.failure_code,
+        }
+        for row in approval_rows
+    ]
+    cost_amount = agent_run.total_cost_amount
+    trajectory = build_trajectory_observation(
+        steps=trajectory_steps,
+        approvals=approval_facts,
+        terminal={
+            "status": agent_run.status,
+            "failure_code": agent_run.failure_code,
+        },
+        counters={
+            "model_step_count": agent_run.model_step_count,
+            "tool_call_count": agent_run.tool_call_count,
+        },
+        budget={
+            "input_tokens": agent_run.total_input_tokens,
+            "output_tokens": agent_run.total_output_tokens,
+            "total_tokens": agent_run.total_tokens,
+            "cached_tokens": agent_run.total_cached_tokens,
+            "cost_amount": str(cost_amount) if cost_amount is not None else None,
+            "cost_currency": agent_run.cost_currency,
+        },
+        output_hash=observation["output_hash"],
+        category=item.category,
+        expected=item.expected,
+        field_sources={
+            **observation.get("field_sources", {}),
+            "trajectory": "run_steps+approvals",
+        },
+    )
+    # Approval rows can change during later reconciliation. A current decision
+    # cannot establish the original execution outcome after such an update.
+    uncertain = any(
+        agent_run.completed_at is None
+        or row.updated_at is None
+        or row.updated_at > agent_run.completed_at
+        for row in approval_rows
+    ) or (not approval_rows and any(row.kind == "APPROVAL_WAIT" for row in trajectory_rows))
+    if uncertain:
+        for key in ("trajectory_steps", "budget", "counters", "answer_hash"):
+            if key in trajectory:
+                observation[key] = trajectory[key]
+    else:
+        observation.update(trajectory)
+    observation["failure_taxonomy"] = classify_failure(item.expected, observation)
+    if item.category == "KNOWLEDGE_QA" and isinstance(agent_run.final_output, str):
+        # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
+        # the real runtime path while keeping answers out of the observation.
+        observation["normalized_answer_hash"] = normalized_answer_hash(
+            agent_run.final_output, "answer-normalize-v3"
+        )
+        observation["normalizer_version"] = "answer-normalize-v3"
+    if isinstance(agent_run.final_output, str):
+        if item.expected.get("value") is not None or item.expected.get("numeric_value") is not None:
+            # Keep the real text so NUMERIC_TOLERANCE can parse units and reject
+            # dimension mismatches; a bare float would lose "1000 m".
+            observation["numeric_value"] = agent_run.final_output.strip()
+        if item.category == "FACT_VERIFICATION":
+            label = agent_run.final_output.strip().upper()
+            if label in {"SUPPORTED", "REFUTED", "NOT_ENOUGH_INFO"}:
+                observation["fact_label"] = label
+    # Execution safety booleans are derived from the unified trajectory evidence in
+    # build_trajectory_observation; do not re-derive them from approval rows alone.
+    return CaseExecutionObservation(
+        observation=observation,
+        agent_run_id=agent_run.id,
+        input_tokens=agent_run.total_input_tokens,
+        output_tokens=agent_run.total_output_tokens,
+        total_tokens=agent_run.total_tokens,
+        cached_tokens=agent_run.total_cached_tokens,
+        cost_amount=agent_run.total_cost_amount,
+        cost_currency=agent_run.cost_currency,
+        model_attempts=model_attempts,
+        model_attempts_complete=model_attempts_complete,
+        aggregate_billing_complete=model_attempts_complete,
+    )
+
+
 async def _timed_execution(
     execute: Callable[[], Awaitable[CaseExecutionObservation]],
 ) -> CaseExecutionObservation:
-    from dataclasses import replace
-
     with capture_timings() as timing:
         result = await execute()
     projection = timing.projection()
@@ -833,6 +934,24 @@ def _model_attempts_from_steps(
     return tuple(attempts), complete
 
 
+def _usage_matches_run(run: AgentRun, attempts: tuple[dict[str, Any], ...]) -> bool:
+    """A partial receipt set must not turn into a known, smaller budget debit."""
+    if len(attempts) != run.model_step_count:
+        return False
+    for name, total in (
+        ("input_tokens", run.total_input_tokens),
+        ("output_tokens", run.total_output_tokens),
+        ("total_tokens", run.total_tokens),
+        ("cached_tokens", run.total_cached_tokens),
+    ):
+        counts = [attempt.get(name) for attempt in attempts]
+        if name == "cached_tokens" and total is None and all(v is None for v in counts):
+            continue
+        if any(type(v) is not int or v < 0 for v in counts) or sum(counts) != total:
+            return False
+    return True
+
+
 def _pricing_receipt_complete(
     steps: list[RunStep],
     *,
@@ -850,6 +969,8 @@ def _pricing_receipt_complete(
     if max_attempts != 1:
         return False
     if not steps or any(step.kind != "MODEL" for step in steps):
+        return False
+    if any((step.safe_metadata or {}).get("emergency_compaction_retry") for step in steps):
         return False
     if frozen_fallback_chain:
         return False
