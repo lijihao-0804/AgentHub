@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
 from packages.evaluation.benchmarks.importing import dataset_items_from_benchmark
@@ -146,7 +147,10 @@ async def test_scifact_import_runtime_metrics_and_versioned_replay(db_factory):
         return context
 
     driver = AgentRuntimeEvaluationDriver(
-        AgentRunService(db_factory, model_gateway_factory=lambda _session: gateway), context_factory
+        AgentRunService(
+            db_factory, model_gateway_factory=lambda _session: gateway, **run_policies()
+        ),
+        context_factory,
     )
     await ExperimentRunner(
         db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider(BUILD)

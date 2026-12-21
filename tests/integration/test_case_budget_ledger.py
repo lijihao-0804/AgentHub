@@ -21,6 +21,7 @@ from sqlalchemy import insert, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.run_budget_ledger import (
     RunBudgetAccount,
@@ -45,6 +46,7 @@ from packages.evaluation.evidence_view import EvaluationEvidenceViewService
 from packages.evaluation.interactive_lifecycle import InteractiveLifecycle
 from packages.evaluation.models import InteractiveEpisode
 from packages.evaluation.service import EvaluationDatasetService
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.service import ThreadService
 from tests.integration.test_m7b_experiments import _manager_context
 from tests.support.ae6b_database_urls import (
@@ -170,8 +172,8 @@ async def _create_budget_case(
     version = owned.base["version"]
     if not isinstance(version, AgentVersion):
         raise AssertionError("seed AgentVersion missing")
-    threads = ThreadService(factory)
-    runtime = AgentRunService(factory)
+    threads = ThreadService(factory, thread_protection=ThreadProtection())
+    runtime = AgentRunService(factory, **run_policies())
     for turn_index in range(turn_count):
         opening = f"budget turn {turn_index} {uuid4().hex}"
         reservation = await lifecycle.reserve_turn(

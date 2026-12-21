@@ -30,12 +30,17 @@ from packages.agent_runtime.publish import AgentPublishService
 from packages.agent_runtime.release import AgentReleaseService, AgentReleaseState
 from packages.control_plane.rbac import MANAGE_RELEASE
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.release_adapter import ReleaseQualification
 from packages.memory.models import WorkspaceMemory
 from packages.memory.service import MAX_PAGE_SIZE, MAX_SEARCH_LENGTH, MemoryAdminService
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/agents", tags=["agents"])
 db_session_dependency = Depends(get_db_session)
 context_dependency = Depends(get_workspace_context)
+
+
+def _release_service() -> AgentReleaseService:
+    return AgentReleaseService(release_qualification=ReleaseQualification())
 
 
 def _publisher(request: Request) -> AgentPublishService:
@@ -203,7 +208,7 @@ async def get_agent_release(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> AgentReleaseResponse:
-    release = await AgentReleaseService().get_state(session, context, agent_id)
+    release = await _release_service().get_state(session, context, agent_id)
     return _release_response(release, context)
 
 
@@ -214,7 +219,7 @@ async def enable_agent_release(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> AgentReleaseResponse:
-    release = await AgentReleaseService().enable(
+    release = await _release_service().enable(
         session, context, agent_id, policy_id=payload.policy_id
     )
     return _release_response(release, context)
@@ -227,7 +232,7 @@ async def activate_agent_release(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> AgentReleaseResponse:
-    release = await AgentReleaseService().activate(
+    release = await _release_service().activate(
         session, context, agent_id, **payload.model_dump()
     )
     return _release_response(release, context)
@@ -240,7 +245,7 @@ async def rollback_agent_release(
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> AgentReleaseResponse:
-    release = await AgentReleaseService().rollback(
+    release = await _release_service().rollback(
         session, context, agent_id, **payload.model_dump()
     )
     return _release_response(release, context)

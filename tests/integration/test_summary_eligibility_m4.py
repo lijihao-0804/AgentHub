@@ -16,6 +16,7 @@ from packages.core.execution_context.models import (
     PrincipalContext,
     WorkspaceExecutionContext,
 )
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.service import ThreadService
@@ -208,7 +209,7 @@ async def test_thread_deletion_reports_retained_review_and_preserves_other_delet
         workspace_id=str(base["workspace_id"]),
         permissions=frozenset({"agent_run"}),
     )
-    service = ThreadService(db_factory)
+    service = ThreadService(db_factory, thread_protection=ThreadProtection())
     with pytest.raises(AgentHubError) as blocked:
         await service.delete_thread(context, thread)
     assert blocked.value.code == "SUMMARY_EVIDENCE_RETAINED"

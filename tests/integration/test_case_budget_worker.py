@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from apps.worker.tasks import evaluation as worker
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
 from packages.agent_runtime.models import AgentRun
@@ -33,6 +34,8 @@ from packages.evaluation.models import (
     InteractiveEpisode,
     InteractiveEpisodeTurn,
 )
+from packages.evaluation.policy import EvaluationDispatchDecision, EvaluationRunBinding
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import CostEstimate, ModelResponse, ModelToolCall, ModelUsage
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.model_gateway.models import ProviderCredential
@@ -101,7 +104,7 @@ async def _worker_case(
     factory, monkeypatch, tmp_path, *, cap, mismatch=None, decision=None, holdout=False,
     attempt_limit=None,
     with_lookup=False,
-    require_followup=False,
+    require_followup=False, sandbox_writes: bool = False,
 ):
     _install_new_published_route(
         monkeypatch, tool_spec=_TICKET_TOOL if decision else None,
@@ -126,6 +129,7 @@ async def _worker_case(
     setup = await ae6b_lifecycle.create_interactive_driver_experiment(
         factory, items=items, split="HOLDOUT" if holdout else "DEV",
         purpose="RELEASE_GATE" if holdout else "DEVELOPMENT",
+        sandbox_writes=sandbox_writes,
     )
     workspace = setup.run.workspace_id
     if decision:
@@ -290,6 +294,7 @@ async def test_budgeted_approval_resumes_under_the_same_case_hold(
     setup = await _worker_case(
         factory, monkeypatch, tmp_path, cap=str(hold * funded), decision=decision,
         attempt_limit=attempt_limit, with_lookup=with_lookup, require_followup=funded == 4,
+        sandbox_writes=decision == "APPROVED",
     )
     provider = _ApprovalProvider(factory, setup.run.workspace_id)
     provider.hold = hold
@@ -317,9 +322,6 @@ async def test_budgeted_approval_resumes_under_the_same_case_hold(
             )
         )
         assert case.status == "SUCCEEDED", (case.failure_code, case.safe_failure_message)
-        assert case.observation["stop_reason"] == (
-            "goal_met" if funded == dispatched == 3 else "budget_exhausted"
-        )
         approval = (
             await session.scalars(
                 select(Approval).where(Approval.workspace_id == setup.run.workspace_id)
@@ -329,8 +331,37 @@ async def test_budgeted_approval_resumes_under_the_same_case_hold(
         assert approval.decision_status == decision
         assert approval.execution_status == (
             "SUCCEEDED" if decision == "APPROVED" else "NOT_STARTED"
+        ), (approval.failure_code, approval.safe_failure_message, case.observation["stop_reason"])
+        assert case.observation["stop_reason"] == (
+            "goal_met" if funded == dispatched == 3 else "budget_exhausted"
         )
         assert approval.execution_attempt_count == int(decision == "APPROVED")
+        if decision == "APPROVED":
+            policy_id = setup.run.execution_policy_version_id
+            allowed_write = await session.scalar(
+                select(EvaluationDispatchDecision.id)
+                .join(
+                    EvaluationRunBinding,
+                    EvaluationRunBinding.id == EvaluationDispatchDecision.run_binding_id,
+                )
+                .join(
+                    InteractiveEpisode,
+                    InteractiveEpisode.instance_id == EvaluationRunBinding.environment_instance_id,
+                )
+                .where(
+                    InteractiveEpisode.workspace_id == case.workspace_id,
+                    InteractiveEpisode.case_id == case.id,
+                    EvaluationRunBinding.workspace_id == case.workspace_id,
+                    EvaluationRunBinding.agent_run_id == approval.run_id,
+                    EvaluationRunBinding.case_result_id == case.id,
+                    EvaluationRunBinding.policy_version_id == policy_id,
+                    EvaluationDispatchDecision.policy_version_id == policy_id,
+                    EvaluationDispatchDecision.mode == "SANDBOX",
+                    EvaluationDispatchDecision.effect == "WRITE",
+                    EvaluationDispatchDecision.decision == "ALLOW",
+                )
+            )
+            assert allowed_write is not None
         parent = await session.get(CaseBudgetAccount, (case.workspace_id, case.id))
         assert parent.reserved_amount == hold * dispatched
         assert parent.limit_amount == hold * funded
@@ -364,6 +395,7 @@ async def test_budgeted_script_cannot_approve_a_write_outside_its_fixture(
                 EvaluationExperimentCaseResult.experiment_run_id == setup.run.id
             )
         )
+        assert "stop_reason" in case.observation, (case.failure_code, case.safe_failure_message)
         assert case.observation["stop_reason"] == "approval_outside_case_fixture"
         approval = await session.scalar(
             select(Approval).where(Approval.workspace_id == setup.run.workspace_id)
@@ -400,10 +432,16 @@ async def test_formal_worker_reserves_per_turn_and_blocks_unbudgeted_reentry(
             run = await session.get(AgentRun, turn.agent_run_id)
             assert await session.get(RunBudgetAccount, (identity.workspace_id, run.id)) is not None
         with pytest.raises(AgentHubError, match="bound case budget") as blocked:
-            await AgentRunService(factory).execute_prepared_run(setup.context, run_id=run.id)
+            await AgentRunService(factory, **run_policies()).execute_prepared_run(
+                setup.context, run_id=run.id
+            )
         assert blocked.value.code == "RUN_BUDGET_BINDING_UNAVAILABLE"
         with pytest.raises(AgentHubError) as rejected:
-            await ThreadService(factory, run_service=AgentRunService(factory)).submit_turn(
+            await ThreadService(
+                factory,
+                run_service=AgentRunService(factory, **run_policies()),
+                thread_protection=ThreadProtection(),
+            ).submit_turn(
                 setup.context,
                 run.thread_id,
                 user_input=run.input_text,

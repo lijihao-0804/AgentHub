@@ -10,12 +10,14 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
 from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
 from tests.integration.test_m4c_agent_runtime import ScriptedGateway, _seed
@@ -101,7 +103,7 @@ async def test_persistent_side_effect_matrix(db_factory, tmp_path):
             return AgentRunService(
                 db_factory,
                 model_gateway_factory=lambda db: gateway,
-                approval_service=ApprovalService(db_factory),
+                approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
                 action_runtime=ActionRuntime(
                     session_factory=db_factory,
                     registry=ActionRegistry(
@@ -111,6 +113,7 @@ async def test_persistent_side_effect_matrix(db_factory, tmp_path):
                 checkpoint_adapter=LangGraphCheckpointAdapter(
                     os.environ["AGENTHUB_TEST_DATABASE_URL"]
                 ),
+                **run_policies(),
             )
 
         first = await service().run(
@@ -121,7 +124,7 @@ async def test_persistent_side_effect_matrix(db_factory, tmp_path):
             approval = await db.scalar(select(Approval).where(Approval.run_id == first.run_id))
         if mode == "unauthorized":
             with pytest.raises(AgentHubError) as denied:
-                await ApprovalService(db_factory).decide(
+                await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
                     base["context"], approval.id, decision=ApprovalDecisionStatus.APPROVED
                 )
             assert denied.value.status_code == 403
@@ -131,7 +134,9 @@ async def test_persistent_side_effect_matrix(db_factory, tmp_path):
             if mode in {"denied", "unauthorized"}
             else ApprovalDecisionStatus.APPROVED
         )
-        await ApprovalService(db_factory).decide(context, approval.id, decision=decision)
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
+            context, approval.id, decision=decision
+        )
         started = perf_counter()
         restarted = service()  # Object reconstruction, explicitly not an OS process restart.
         resumed = await restarted.resume(context, run_id=first.run_id, approval_id=approval.id)

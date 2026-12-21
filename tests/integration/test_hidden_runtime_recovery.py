@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, update
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.event_store import RunEventReader, RunEventRecorder
 from packages.agent_runtime.events import AgentEventEmitter, AgentEventType
@@ -24,6 +25,7 @@ from packages.control_plane.services import TenantService
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.observability.runs import RunQueryService
 from packages.tools.actions import ActionRuntime
@@ -118,7 +120,9 @@ async def test_duplicate_service_execution_calls_model_once(db_factory):
             return ModelResponse(content="one answer", provider="fake", model="fake")
 
     gateway = Gateway()
-    service = AgentRunService(db_factory, model_gateway_factory=lambda session: gateway)
+    service = AgentRunService(
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+    )
     context = base["context"].model_copy(
         update={"permissions": frozenset({"agent_run", "workspace_read"})}
     )
@@ -165,13 +169,14 @@ async def test_duplicate_resume_does_not_execute_action_or_model_again(db_factor
             return ModelResponse(content="done", provider="fake", model="fake")
 
     gateway = Gateway()
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
         approval_service=approvals,
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
     context = base["context"].model_copy(
         update={
@@ -234,13 +239,14 @@ async def test_approval_resume_rechecks_original_actor_after_role_downgrade(
             )
 
     gateway = Gateway()
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
         approval_service=approvals,
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
     waiting = await service.run(
         base["context"], agent_version_id=base["version"].id, input_text="approval"
@@ -360,7 +366,7 @@ async def test_decision_commit_recovers_without_http_resume_and_fences_claim(db_
     context = base["context"].model_copy(
         update={"permissions": frozenset({"agent_run", "approve_action"})}
     )
-    service = ApprovalService(db_factory)
+    service = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     approval = await service.create_or_get(
         context,
         run_id=run.id,
@@ -548,13 +554,14 @@ async def test_second_approval_uses_active_interrupt_and_old_resume_cannot_poiso
             return ModelResponse(content="done", provider="fake", model="fake")
 
     gateway = Gateway()
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
         approval_service=approvals,
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
     context = base["context"].model_copy(
         update={

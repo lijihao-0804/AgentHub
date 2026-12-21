@@ -23,6 +23,7 @@ from apps.api.schemas.threads import (
 from packages.agent_runtime.queue import AgentRunQueue
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.service import PreparedTurnRun, ThreadService
 
 PREFIX = "/api/v1/workspaces/{workspace_id}"
@@ -40,7 +41,9 @@ offset_query = Query(default=0, ge=0)
 
 def _service(request: Request) -> ThreadService:
     run_service = get_production_agent_run_service(request)
-    return ThreadService(run_service.session_factory, run_service=run_service)
+    return ThreadService(
+        run_service.session_factory, run_service=run_service, thread_protection=ThreadProtection()
+    )
 
 
 def _stream_mode(prepared_run: PreparedTurnRun) -> str:

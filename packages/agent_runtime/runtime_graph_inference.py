@@ -40,6 +40,7 @@ from packages.agent_runtime.paper_sentences import (
     render_sentence_selection,
     sentence_target,
 )
+from packages.agent_runtime.run_governance import require_governance
 from packages.agent_runtime.runtime_projection import (
     AgentRunState,
     _append_tool_call_delta,
@@ -55,7 +56,6 @@ from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1
 from packages.agent_runtime.working_state import build_handoff, note_message, transcript_assistant
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.support_pilot_dev import ordinary_support_attempt
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
     ModelGateway,
@@ -514,7 +514,9 @@ class _RuntimeGraphInferenceMixin:
                             run_id=self.run.id,
                         )
                 elif isinstance(gateway, ModelGatewayService):
-                    pilot_attempt = await ordinary_support_attempt(
+                    pilot_attempt = await require_governance(
+                        self.service.run_governance
+                    ).pilot_attempt(
                         session,
                         self.service.session_factory,
                         run=self.run,

@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -130,6 +131,7 @@ async def test_two_turn_disclosure_runs_through_real_runner_and_retains_evidence
     runtime = AgentRunService(
         db_factory,
         model_gateway_factory=lambda _session: gateway,
+        **run_policies(),
     )
     runner = ExperimentRunner(
         db_factory,
@@ -299,6 +301,7 @@ async def test_second_turn_receives_first_turn_history_through_thread_context(
         db_factory,
         model_gateway_factory=lambda _session: gateway,
         thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
+        **run_policies(),
     )
     runner = ExperimentRunner(
         db_factory,
@@ -366,7 +369,7 @@ async def test_seeded_open_ticket_satisfies_duplicate_semantics(db_factory) -> N
         ]
     )
     runtime = AgentRunService(
-        db_factory, model_gateway_factory=lambda _session: gateway
+        db_factory, model_gateway_factory=lambda _session: gateway, **run_policies()
     )
     runner = ExperimentRunner(
         db_factory,
@@ -419,6 +422,7 @@ async def test_second_turn_preparation_failure_never_promotes_first_success_or_r
     runtime = _FailSecondTurnPreparation(
         db_factory,
         model_gateway_factory=lambda _session: gateway,
+        **run_policies(),
     )
     runner = ExperimentRunner(
         db_factory,

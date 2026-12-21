@@ -27,6 +27,7 @@ from packages.evaluation.models import (
     EvaluationExperimentCaseResult,
     EvaluationReleaseGateDecision,
 )
+from packages.evaluation.release_adapter import ReleaseQualification
 from packages.evaluation.release_gate import (
     RELEASE_GATE_METHOD_VERSION,
     EvaluationReleaseGateService,
@@ -451,7 +452,7 @@ async def test_same_policy_v3_repeat_preserves_history_and_blocks_old_pass(
             or 0
         )
         with pytest.raises(AgentHubError) as blocked:
-            await AgentReleaseService().activate(
+            await AgentReleaseService(release_qualification=ReleaseQualification()).activate(
                 session,
                 manager,
                 prepared.agent_id,

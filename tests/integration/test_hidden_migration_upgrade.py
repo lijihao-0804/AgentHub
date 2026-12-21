@@ -12,6 +12,7 @@ from sqlalchemy import select, text
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.service import ThreadService
 from tests.integration.test_m4c_agent_runtime import _seed
@@ -215,7 +216,7 @@ def test_populated_upgrade_downgrade_and_request_replay(monkeypatch):
     async def verify_replay():
         engine, factory = create_database(DATABASE_URL)
         try:
-            turn = await ThreadService(factory).open_turn(
+            turn = await ThreadService(factory, thread_protection=ThreadProtection()).open_turn(
                 context, thread_id, user_input="历史问题", client_token=token
             )
             assert turn.id == turn_id and turn.agent_run_id == run_id
@@ -274,7 +275,9 @@ def test_populated_upgrade_downgrade_and_request_replay(monkeypatch):
                 assert len(quarantined) == 3 and all(
                     row.legacy_recovery_required for row in quarantined
                 )
-            service = ThreadService(factory, run_service=object())
+            service = ThreadService(
+                factory, run_service=object(), thread_protection=ThreadProtection()
+            )
             for old in quarantined:
                 with pytest.raises(AgentHubError) as error:
                     await service.ensure_stream_run(
@@ -322,7 +325,9 @@ def test_populated_upgrade_downgrade_and_request_replay(monkeypatch):
     async def verify_completed_thread_deletion():
         engine, factory = create_database(DATABASE_URL)
         try:
-            await ThreadService(factory).delete_thread(context, thread_id)
+            await ThreadService(factory, thread_protection=ThreadProtection()).delete_thread(
+                context, thread_id
+            )
             async with factory() as session:
                 retained = (
                     await session.execute(

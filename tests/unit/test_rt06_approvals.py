@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -54,6 +54,11 @@ def session_factory():
     return Mock(return_value=session), session
 
 
+def approval_evidence(origin="API"):
+    scope = SimpleNamespace(origin=origin, record_decision=AsyncMock())
+    return SimpleNamespace(resolve=AsyncMock(return_value=scope))
+
+
 def proposal():
     return Approval(
         id=uuid4(),
@@ -81,18 +86,19 @@ def proposal():
 async def test_frozen_risk_and_evaluation_isolation(monkeypatch, risk, required, bound):
     config = settings()
     factory, session = session_factory()
-    session.scalar.side_effect = [
-        SimpleNamespace(status="RUNNING"),
-        None,
-        object() if bound else None,
-    ]
+    ctx = context(config.approval_webhook_workspace_id)
+    run = SimpleNamespace(id=uuid4(), created_by=UUID(ctx.user_id), status="RUNNING")
+    session.scalar.side_effect = [run, None]
+    evidence = approval_evidence("FROZEN" if bound else "API")
     frozen = SimpleNamespace(
         identity="synthetic", revision_id=uuid4(), risk_level=risk, input_schema={}
     )
     monkeypatch.setattr(service.PublishedToolResolver, "resolve", AsyncMock(return_value=frozen))
-    row = await service.ApprovalService(factory, settings=config).create_or_get(
-        context(config.approval_webhook_workspace_id),
-        run_id=uuid4(),
+    row = await service.ApprovalService(
+        factory, settings=config, approval_evidence=evidence
+    ).create_or_get(
+        ctx,
+        run_id=run.id,
         agent_version_id=uuid4(),
         tool_revision_id=frozen.revision_id,
         tool_identity=frozen.identity,
@@ -100,35 +106,35 @@ async def test_frozen_risk_and_evaluation_isolation(monkeypatch, risk, required,
         input_schema={},
         proposal_ordinal=4002,
     )
+    evidence.resolve.assert_awaited_once_with(
+        session, workspace_id=row.workspace_id, run_id=run.id, actor_id=run.created_by
+    )
     assert row.required_approvals == required and row.proposal_round == 4
     assert row.notification_status == (None if bound else "QUEUED")
     assert row.decision_source is None
 
 
-async def vote(monkeypatch, rows, ctx, choice=YES, *, grants=None):
+async def vote(rows, ctx, choice=YES, *, workspace_role="APPROVER"):
     factory, session = session_factory()
     run = SimpleNamespace(
         id=rows[0].run_id,
+        created_by=rows[0].requested_by,
         waiting_approval_id=rows[0].id,
         status="WAITING_APPROVAL",
         resume_pending=False,
     )
-    session.scalar.side_effect = [run, datetime.now(UTC)]
-    # These are ordinary API runs. Evaluation-bound votes use the real lookup
-    # in the effect-attribution integration tests.
-    monkeypatch.setattr(
-        "packages.evaluation.policy.binding.load_binding", AsyncMock(return_value=None)
-    )
+    session.scalar.side_effect = [run, "MEMBER", workspace_role, datetime.now(UTC)]
     session.scalars.return_value = rows
-    monkeypatch.setattr(
-        service,
-        "locked_actor_permissions",
-        AsyncMock(return_value=ctx.permissions if grants is None else grants),
-    )
-    result, active, status = await service.ApprovalService(factory).decide_batch(
+    evidence = approval_evidence()
+    result, active, status = await service.ApprovalService(
+        factory, approval_evidence=evidence
+    ).decide_batch(
         ctx,
         [row.id for row in rows],
         decision=choice,
+    )
+    evidence.resolve.assert_awaited_once_with(
+        session, workspace_id=rows[0].workspace_id, run_id=run.id, actor_id=run.created_by
     )
     assert status == run.status
     assert run.resume_pending == (active is not None)
@@ -138,54 +144,54 @@ async def vote(monkeypatch, rows, ctx, choice=YES, *, grants=None):
 
 
 @pytest.mark.asyncio
-async def test_two_distinct_votes_one_resume_and_no_execution(monkeypatch):
+async def test_two_distinct_votes_one_resume_and_no_execution():
     row = proposal()
     one, two = context(row.workspace_id), context(row.workspace_id)
-    assert await vote(monkeypatch, [row], one) == (None, 1)
+    assert await vote([row], one) == (None, 1)
     assert row.decision_status == "PENDING" and row.decided_by is None
-    assert await vote(monkeypatch, [row], one) == (None, 0)
-    assert await vote(monkeypatch, [row], two) == (row.id, 1)
+    assert await vote([row], one) == (None, 0)
+    assert await vote([row], two) == (row.id, 1)
     assert row.decision_status == "APPROVED" and str(row.decided_by) == two.user_id
     assert str(row.first_approved_by) == one.user_id
-    assert await vote(monkeypatch, [row], two) == (None, 0)
+    assert await vote([row], two) == (None, 0)
     assert row.execution_status == "NOT_STARTED" and row.execution_attempt_count == 0
 
 
 @pytest.mark.asyncio
-async def test_self_revocation_denial_and_expiry(monkeypatch):
+async def test_self_revocation_denial_and_expiry():
     row = proposal()
     with pytest.raises(AgentHubError, match="own action"):
-        await vote(monkeypatch, [row], context(row.workspace_id, row.requested_by))
+        await vote([row], context(row.workspace_id, row.requested_by))
     ctx = context(row.workspace_id)
     with pytest.raises(AgentHubError, match="permission"):
-        await vote(monkeypatch, [row], ctx, grants=set())
-    await vote(monkeypatch, [row], ctx)
-    assert await vote(monkeypatch, [row], ctx, NO) == (row.id, 1)
+        await vote([row], ctx, workspace_role="VIEWER")
+    await vote([row], ctx)
+    assert await vote([row], ctx, NO) == (row.id, 1)
     assert row.decision_status == "DENIED" and row.execution_status == "NOT_STARTED"
     row = proposal()
     row.expires_at = datetime.now(UTC) - timedelta(minutes=1)
-    assert await vote(monkeypatch, [row], context(row.workspace_id)) == (row.id, 0)
+    assert await vote([row], context(row.workspace_id)) == (row.id, 0)
     assert row.decision_status == "EXPIRED" and row.first_approved_by is None
 
 
 @pytest.mark.asyncio
-async def test_batch_validates_before_votes(monkeypatch):
+async def test_batch_validates_before_votes():
     a, b = proposal(), proposal()
     b.workspace_id, b.run_id, b.requested_by = a.workspace_id, a.run_id, a.requested_by
     ctx = context(a.workspace_id)
     with pytest.raises(AgentHubError, match="distinct"):
-        await vote(monkeypatch, [a, a], ctx)
+        await vote([a, a], ctx)
     b.proposal_round += 1
     with pytest.raises(AgentHubError, match="active round"):
-        await vote(monkeypatch, [a, b], ctx)
+        await vote([a, b], ctx)
     b.proposal_round = a.proposal_round
     b.expires_at = datetime.now(UTC) - timedelta(seconds=5)
     with pytest.raises(AgentHubError, match="expired"):
-        await vote(monkeypatch, [a, b], ctx)
+        await vote([a, b], ctx)
     assert a.first_approved_by is None
     b.expires_at = None
-    assert await vote(monkeypatch, [a, b], ctx) == (None, 2)
-    assert await vote(monkeypatch, [a, b], context(a.workspace_id)) == (a.id, 2)
+    assert await vote([a, b], ctx) == (None, 2)
+    assert await vote([a, b], context(a.workspace_id)) == (a.id, 2)
     assert a.execution_status == b.execution_status == "NOT_STARTED"
 
 
@@ -257,7 +263,7 @@ async def test_signed_minimal_event_no_redirect_and_claim_before_send(monkeypatc
         return httpx2.Response(307, headers={"Location": "https://127.0.0.1"})
 
     monkeypatch.setattr(client._PinnedAsyncHTTPTransport, "handle_async_request", redirect)
-    await notifications.deliver_notifications(factory, hook)
+    await notifications.deliver_notifications(factory, hook, approval_evidence=approval_evidence())
     statement = session.execute.await_args.args[0]
     assert "REJECTED" in statement.compile().params.values()
     claim = session.scalar.await_args_list[0].args[0]
@@ -275,7 +281,7 @@ async def test_timeout_never_requeues(monkeypatch):
     session.scalar.side_effect = [row, None]
     send = AsyncMock(side_effect=TimeoutError)
     monkeypatch.setattr(notifications, "_send", send)
-    await notifications.deliver_notifications(factory, hook)
+    await notifications.deliver_notifications(factory, hook, approval_evidence=approval_evidence())
     send.assert_awaited_once()
     session.execute.assert_not_awaited()
     assert row.notification_status == "UNKNOWN_OUTCOME"
@@ -337,10 +343,14 @@ async def test_off_or_nonmatching_workspace_stays_local():
     config = settings()
     config.approval_dual_high_risk = False
     factory, session = session_factory()
-    session.scalar.side_effect = [SimpleNamespace(status="RUNNING"), None]
-    row = await service.ApprovalService(factory, settings=config).create_or_get(
-        context(uuid4()),
-        run_id=uuid4(),
+    ctx = context(uuid4())
+    run = SimpleNamespace(id=uuid4(), created_by=UUID(ctx.user_id), status="RUNNING")
+    session.scalar.side_effect = [run, None]
+    row = await service.ApprovalService(
+        factory, settings=config, approval_evidence=approval_evidence()
+    ).create_or_get(
+        ctx,
+        run_id=run.id,
         agent_version_id=uuid4(),
         tool_revision_id=uuid4(),
         tool_identity="synthetic",
@@ -373,7 +383,9 @@ async def test_commit_failure_prevents_network_attempt(monkeypatch):
     monkeypatch.setattr(notifications, "_send", send)
     with pytest.raises(RuntimeError, match="claim failure"):
         await notifications.deliver_notifications(
-            factory, notifications.ApprovalWebhook.from_settings(settings())
+            factory,
+            notifications.ApprovalWebhook.from_settings(settings()),
+            approval_evidence=approval_evidence(),
         )
     send.assert_not_awaited()
 

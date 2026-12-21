@@ -9,9 +9,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.service import ThreadService
 from tests.integration.test_m4c_agent_runtime import _seed
@@ -47,7 +49,7 @@ async def _thread(factory):
 @pytest.mark.asyncio
 async def test_same_body_with_new_token_is_a_new_deliberate_question(db_factory) -> None:
     base, thread = await _thread(db_factory)
-    service = ThreadService(db_factory)
+    service = ThreadService(db_factory, thread_protection=ThreadProtection())
 
     first = await service.open_turn(
         base["context"], thread.id, user_input="what changed?", client_token=uuid4().hex
@@ -72,7 +74,7 @@ async def test_same_body_with_new_token_is_a_new_deliberate_question(db_factory)
 @pytest.mark.asyncio
 async def test_same_token_and_normalized_body_replays_one_turn(db_factory) -> None:
     base, thread = await _thread(db_factory)
-    service = ThreadService(db_factory)
+    service = ThreadService(db_factory, thread_protection=ThreadProtection())
     token = uuid4().hex
 
     first = await service.open_turn(
@@ -92,7 +94,7 @@ async def test_same_token_and_normalized_body_replays_one_turn(db_factory) -> No
 @pytest.mark.asyncio
 async def test_same_token_with_changed_body_is_an_idempotency_conflict(db_factory) -> None:
     base, thread = await _thread(db_factory)
-    service = ThreadService(db_factory)
+    service = ThreadService(db_factory, thread_protection=ThreadProtection())
     token = uuid4().hex
     await service.open_turn(base["context"], thread.id, user_input="answer A", client_token=token)
 
@@ -109,7 +111,11 @@ async def test_same_token_with_changed_body_is_an_idempotency_conflict(db_factor
 @pytest.mark.asyncio
 async def test_concurrent_prepare_creates_one_run_and_one_stable_binding(db_factory) -> None:
     base, thread = await _thread(db_factory)
-    service = ThreadService(db_factory, run_service=AgentRunService(db_factory))
+    service = ThreadService(
+        db_factory,
+        run_service=AgentRunService(db_factory, **run_policies()),
+        thread_protection=ThreadProtection(),
+    )
     token = uuid4().hex
 
     async def prepare():
@@ -149,7 +155,11 @@ async def test_concurrent_prepare_creates_one_run_and_one_stable_binding(db_fact
 @pytest.mark.asyncio
 async def test_prepared_but_undispatched_turn_is_dispatched_on_retry(db_factory) -> None:
     base, thread = await _thread(db_factory)
-    service = ThreadService(db_factory, run_service=AgentRunService(db_factory))
+    service = ThreadService(
+        db_factory,
+        run_service=AgentRunService(db_factory, **run_policies()),
+        thread_protection=ThreadProtection(),
+    )
     turn = await service.open_turn(
         base["context"],
         thread.id,
@@ -189,7 +199,7 @@ async def test_history_is_sequence_bounded_even_when_later_run_finishes_first(
     from packages.threads.context import SqlAlchemyThreadContextProvider
 
     base, thread = await _thread(db_factory)
-    service = ThreadService(db_factory)
+    service = ThreadService(db_factory, thread_protection=ThreadProtection())
     current_turn = await service.open_turn(
         base["context"], thread.id, user_input="current budget", client_token=uuid4().hex
     )

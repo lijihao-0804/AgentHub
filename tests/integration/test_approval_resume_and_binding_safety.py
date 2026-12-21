@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
 )
@@ -29,6 +30,7 @@ from packages.control_plane.models import (
     Workspace,
 )
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.tools.actions import ActionRuntime
@@ -117,9 +119,10 @@ def _service(factory, gateway):
     return AgentRunService(
         factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(factory),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
 
 
@@ -142,7 +145,9 @@ async def _waiting_approval(factory, base, gateway):
         context, agent_version_id=base["version"].id, input_text="controlled action"
     )
     assert first.status == "WAITING_APPROVAL", (first.status, first.failure_code)
-    approval = (await ApprovalService(factory).list(context))[0]
+    approval = (await ApprovalService(factory, approval_evidence=ApprovalEvidence()).list(context))[
+        0
+    ]
     return context, service, first, approval
 
 
@@ -154,7 +159,7 @@ async def test_resume_rechecks_current_actor_permissions_before_claim(
     identity = "search_knowledge" if revoked == "knowledge_run" else "create_ticket"
     base, gateway = await _seed_approval(db_factory, identity=identity)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     revoked_permissions = frozenset(
@@ -184,7 +189,7 @@ async def test_resume_revoked_membership_uses_real_authoritative_lookup(
 ) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     async with db_factory() as session:
@@ -225,7 +230,7 @@ async def test_checkpoint_interrupt_approval_mismatch_fails_closed(
 ) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
 
@@ -300,7 +305,7 @@ async def test_permission_change_during_resume_is_checked_before_claim(
     identity = "search_knowledge" if revoked == "knowledge_run" else "create_ticket"
     base, gateway = await _seed_approval(db_factory, identity=identity)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     calls = 0
@@ -335,7 +340,7 @@ async def test_permission_revoked_after_claim_prevents_action_execution(
 ):
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     claimed = False
@@ -387,7 +392,7 @@ async def test_unknown_outcome_replays_with_agent_run_permission_only(
 ) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     await service.approval_service.claim_execution(context, approval.id)
@@ -434,7 +439,7 @@ async def test_resume_graph_failure_converges_running_to_needs_attention(
 ) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
 
@@ -481,7 +486,7 @@ async def test_prepare_run_requires_complete_matching_turn_binding(db_factory) -
         )
         session.add(turn)
         await session.commit()
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
 
     for kwargs in (
         {"thread_id": thread.id},
@@ -542,7 +547,7 @@ async def test_prepare_run_rejects_foreign_legacy_and_mismatched_bound_run(
         session.add_all((foreign_turn, legacy_turn))
         await session.commit()
 
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
     for turn, supplied_thread, input_text in (
         (foreign_turn, thread.id, foreign_turn.user_input),
         (legacy_turn, thread.id, legacy_turn.user_input),
@@ -629,7 +634,7 @@ async def test_prepare_run_rejects_crossed_bindings_and_foreign_agent(
         turn.agent_run_id = other_run.id
         await session.commit()
 
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
     with pytest.raises(AgentHubError) as raised:
         await service.prepare_run(
             base["context"],
@@ -677,7 +682,7 @@ async def test_finish_retry_reuses_committed_terminal_step(
     db_factory,
 ) -> None:
     base, gateway = await _seed_approval(db_factory)
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
     run = await service.prepare_run(
         base["context"],
         agent_version_id=base["version"].id,
@@ -729,7 +734,7 @@ async def test_prepare_run_does_not_swallow_unrelated_integrity_error(
         )
         session.add(turn)
         await session.commit()
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
     original_commit = AsyncSession.commit
     calls = 0
     failure = IntegrityError(
@@ -771,7 +776,7 @@ async def test_concurrent_prepare_same_turn_returns_one_run(db_factory) -> None:
         )
         session.add(turn)
         await session.commit()
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
 
     async def prepare():
         return await service.prepare_run(
@@ -801,12 +806,12 @@ async def test_finish_and_run_terminal_state_commit_together_after_commit_failur
     db_factory, monkeypatch
 ) -> None:
     base, gateway = await _seed_approval(db_factory)
-    run = await AgentRunService(db_factory).prepare_run(
+    run = await AgentRunService(db_factory, **run_policies()).prepare_run(
         base["context"],
         agent_version_id=base["version"].id,
         input_text="atomic finish input",
     )
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
     original_commit = AsyncSession.commit
     calls = 0
     failure = RuntimeError("force terminal commit failure")
@@ -910,7 +915,9 @@ async def test_restart_after_terminal_commit_failure_recovers_finish(
     gateway.responses = [
         ModelResponse(content="restart-safe answer", provider="fake", model="fake-approval")
     ]
-    service = AgentRunService(db_factory, model_gateway_factory=lambda session: gateway)
+    service = AgentRunService(
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+    )
     run = await service.prepare_run(
         base["context"],
         agent_version_id=base["version"].id,
@@ -979,7 +986,7 @@ async def test_restart_after_terminal_commit_failure_recovers_finish(
 async def test_stale_approval_request_preserves_current_interrupt(db_factory) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     async with db_factory() as session:
@@ -1017,7 +1024,7 @@ async def test_stale_approval_request_preserves_current_interrupt(db_factory) ->
 async def test_checkpoint_missing_interrupt_fails_closed(db_factory) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     checkpoint_adapter = service.checkpoint_adapter

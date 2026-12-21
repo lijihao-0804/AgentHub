@@ -21,6 +21,7 @@ from packages.evaluation.models import (
     InteractiveEpisodeTurn,
 )
 from packages.evaluation.runner import ExperimentRunner
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.service import ThreadService
 from packages.tools.models import Customer, Ticket
 from tests.integration.test_m7c_experiment_runner import db_factory, migrated_database
@@ -303,7 +304,7 @@ async def test_stale_generation_cannot_bind_terminate_or_cleanup(db_factory) -> 
         await lifecycle.cleanup(owned.identity)
 
     version = owned.base["version"]
-    thread = await ThreadService(db_factory).create_thread(
+    thread = await ThreadService(db_factory, thread_protection=ThreadProtection()).create_thread(
         owned.context,
         agent_id=version.agent_id,
         title="stale generation",

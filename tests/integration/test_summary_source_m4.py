@@ -5,11 +5,13 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import event, select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.history_transcript import build_turn_transcript
 from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.agent_runtime.summary_source import stable_summary_source_identity
 from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1, PlainTextPrefixProofStatus
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import ModelMessage, ModelResponse
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.threads.service import ThreadService
@@ -56,8 +58,9 @@ async def test_actual_no_rag_run_persists_empty_registry_and_proves_plain_text_s
             registry=ToolRegistry(handler_overrides={"query_customer": unused_tool_handler}),
         ),
         thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
+        **run_policies(),
     )
-    threads = ThreadService(db_factory, run_service=service)
+    threads = ThreadService(db_factory, run_service=service, thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         base["context"], agent_id=base["agent_id"], title="empty RAG registry"
     )

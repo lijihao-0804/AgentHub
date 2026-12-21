@@ -10,6 +10,7 @@ import pytest_asyncio
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.history_checkpoint import (
     verify_exact_checkpoint_binding,
@@ -371,7 +372,7 @@ async def test_frozen_history_is_planned_and_sent_to_fake_gateway(factory):
         ModelMessage("tool", "result-a", name="lookup", tool_call_id="call-a"),
         ModelMessage("assistant", "complete"),
     ]
-    result = await AgentRunService(factory)._complete_run(
+    result = await AgentRunService(factory, **run_policies())._complete_run(
         graph.context,
         new_run_id,
         status="SUCCEEDED",
@@ -445,7 +446,7 @@ async def test_frozen_history_is_planned_and_sent_to_fake_gateway(factory):
         "tool",
         "assistant",
     ]
-    await AgentRunService(factory)._complete_run(
+    await AgentRunService(factory, **run_policies())._complete_run(
         graph.context,
         captured_run_id,
         status="SUCCEEDED",
@@ -511,7 +512,7 @@ async def test_completion_failure_does_not_publish_a_partial_transcript(factory,
     with monkeypatch.context() as patcher:
         patcher.setattr(AsyncSession, "commit", fail_before_commit)
         with pytest.raises(RuntimeError, match="injected"):
-            await AgentRunService(factory)._complete_run(
+            await AgentRunService(factory, **run_policies())._complete_run(
                 context,
                 run_id,
                 status="SUCCEEDED",

@@ -42,6 +42,7 @@ from packages.tools.contracts import (
     ToolRisk,
     ToolSourceKind,
 )
+from packages.tools.dispatch_policy import DispatchEnforcement, DispatchRequest, ToolDispatchPolicy
 from packages.tools.error_hints import format_validation_hint
 from packages.tools.errors import ToolHandlerError
 from packages.tools.policy import ToolPolicy, ToolPolicyDecision
@@ -454,17 +455,19 @@ class PublishedToolCatalog(PublishedToolResolver):
         )
 
 
-class ToolRuntime:
+class ToolRuntime(DispatchEnforcement):
     def __init__(
         self,
         *,
         session_factory: async_sessionmaker[AsyncSession],
+        tool_policy: ToolDispatchPolicy | None = None,
         registry: ToolRegistry | None = None,
         trace_sink: TraceSink | None = None,
         audit_sink: ToolAuditSink | None = None,
         mcp_handler: ToolHandler | None = None,
     ) -> None:
         self.session_factory = session_factory
+        self.tool_policy = tool_policy
         self.registry = registry or ToolRegistry()
         self.trace_sink = trace_sink or NoopTraceSink()
         self.audit_sink = audit_sink or NoopToolAuditSink()
@@ -483,123 +486,6 @@ class ToolRuntime:
         if definition.source_kind is ToolSourceKind.MCP:
             return self.mcp_handler
         return self.registry.resolve(definition.identity)
-
-    async def _evaluation_pep(
-        self,
-        context: WorkspaceExecutionContext,
-        definition: ToolDefinition,
-        *,
-        tool_identity: str,
-        arguments: Mapping[str, Any],
-        evaluation_agent_run_id: UUID | None,
-        execution_id: str | None = None,
-        logical_action_id: str | None = None,
-    ) -> ToolResult | None:
-        """Evaluation PDP/PEP: deny before any handler dispatch; persist a decision receipt.
-
-        Returns a failure ``ToolResult`` when denied (no handler runs), or ``None`` to allow.
-        Only invoked when the context is an evaluation execution; ordinary API paths skip it.
-        """
-        from packages.evaluation.policy.binding import (
-            linked_experiment,
-            load_binding,
-            logical_action_uuid,
-        )
-        from packages.evaluation.policy.guard import (
-            EvaluationDispatchGuard,
-            consume_dispatch_permit,
-        )
-        from packages.evaluation.policy.sandbox import (
-            resolve_destination,
-            server_config_for_definition,
-        )
-
-        server_config: dict[str, Any] = {}
-        environment_instance: dict[str, Any] | None = None
-        if evaluation_agent_run_id is not None:
-            async with self.session_factory() as config_session:
-                server_config = await server_config_for_definition(
-                    config_session, definition, workspace_id=UUID(str(context.workspace_id))
-                )
-                binding = await load_binding(
-                    config_session,
-                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
-                    agent_run_id=evaluation_agent_run_id,
-                )
-                if binding is None:
-                    link = await linked_experiment(
-                        config_session,
-                        workspace_id=UUID(str(context.workspace_id)),
-                        agent_run_id=evaluation_agent_run_id,
-                    )
-                    if link is not None and link.policy_version_id is None:
-                        # Explicitly linked pre-policy cases retain legacy dispatch semantics.
-                        return None
-                elif binding.environment_instance_id is not None:
-                    environment_instance = {
-                        "environment_instance_id": str(binding.environment_instance_id)
-                    }
-        destination = resolve_destination(
-            definition,
-            arguments,
-            server_config=server_config,
-            environment_instance=environment_instance,
-        )
-
-        if evaluation_agent_run_id is None:
-            # Formal evaluation dispatch REQUIRES a trusted policy binding. Never fall back
-            # to ordinary Runtime permissions for an EVALUATION execution context.
-            return ToolResult.failure(
-                "EVALUATION_BINDING_MISSING",
-                "Evaluation execution requires a trusted execution-policy binding.",
-            )
-        async with self.session_factory() as session:
-            guard = EvaluationDispatchGuard(session)
-            try:
-                decision = await guard.decide(
-                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
-                    agent_run_id=evaluation_agent_run_id,
-                    effect=definition.effect.value,
-                    tool_identity=tool_identity,
-                    validated_args=arguments,
-                    tool_revision_id=definition.revision_id,
-                    resolved_destination=destination,
-                    logical_action_id=logical_action_uuid(logical_action_id),
-                )
-                if decision.decision == "ALLOW":
-                    if decision.permit_id is None:
-                        return ToolResult.failure(
-                            "EVALUATION_DISPATCH_DENIED", "Evaluation permit missing."
-                        )
-                    await consume_dispatch_permit(session, permit_id=UUID(decision.permit_id))
-                from packages.evaluation.evidence.collector import (
-                    dispatch_args_hash,
-                    record_dispatch_fact,
-                )
-
-                await record_dispatch_fact(
-                    session,
-                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
-                    agent_run_id=evaluation_agent_run_id,
-                    tool_identity=tool_identity,
-                    effect=definition.effect.value,
-                    decision=decision.decision,
-                    args_hash=dispatch_args_hash(dict(arguments)),
-                    source_service="tool_runtime",
-                    execution_id=execution_id,
-                )
-                await session.commit()
-            except AgentHubError as exc:
-                if exc.code == "EVALUATION_BINDING_MISSING":
-                    # Fail closed: an EVALUATION context without a trusted binding is denied.
-                    return ToolResult.failure("EVALUATION_BINDING_MISSING", exc.message)
-                return ToolResult.failure(exc.code, exc.message)
-        if decision.decision != "ALLOW":
-            return ToolResult.failure(
-                "EVALUATION_DISPATCH_DENIED",
-                f"Evaluation dispatch denied: {decision.reason_code}.",
-            )
-        return None
 
     async def execute(
         self,
@@ -634,6 +520,8 @@ class ToolRuntime:
         definition: ToolDefinition | None = None
         decision: ToolPolicyDecision | None = None
         result: ToolResult | None = None
+        request = None
+        simulated = None
         claimed_read_key = None
         try:
             if not isinstance(arguments, Mapping):
@@ -661,6 +549,13 @@ class ToolRuntime:
                             from packages.approvals.models import Approval
 
                             run_id, approval_id = approval_claim
+                            if (
+                                evaluation_agent_run_id is not None
+                                and run_id != evaluation_agent_run_id
+                            ):
+                                raise AgentHubError(
+                                    "EVALUATION_BINDING_CORRUPT", "Approval run mismatch.", 409
+                                )
                             claimed_read_key = await session.scalar(
                                 select(Approval.logical_action_id).where(
                                     Approval.id == approval_id,
@@ -689,18 +584,18 @@ class ToolRuntime:
                         result = ToolResult.failure(exc.code, exc.message)
 
                 if result is None and definition is not None:
-                    if getattr(context, "execution_origin", "API") == "EVALUATION":
-                        await check_dispatch()
-                        result = await self._evaluation_pep(
+                    if self._requires_policy(context, evaluation_agent_run_id):
+                        request = DispatchRequest(
                             context,
+                            evaluation_agent_run_id,
                             definition,
-                            tool_identity=tool_identity,
-                            arguments=arguments,
-                            evaluation_agent_run_id=evaluation_agent_run_id,
-                            execution_id=claimed_read_key or tool_call_id,
-                            logical_action_id=claimed_read_key,
+                            arguments,
+                            "tool_runtime",
+                            claimed_read_key or tool_call_id,
+                            claimed_read_key,
                         )
-                if result is None and definition is not None:
+                        simulated = await self._evaluation_pep(request)
+                        await check_dispatch()
                     decision = ToolPolicy.decide(definition)
                     if (
                         approval_claim is not None
@@ -710,6 +605,8 @@ class ToolRuntime:
                             "TOOL_APPROVAL_NOT_AVAILABLE",
                             "This tool requires approval before execution.",
                         )
+                    elif simulated is not None:
+                        result = ToolResult.success(simulated)
                     else:
                         # Policy first, always. Where the tool runs is decided
                         # only after it has been decided that it may run.
@@ -772,27 +669,17 @@ class ToolRuntime:
             duration_ms=duration_ms,
             evidence_refs=evidence_refs(result.data) if knowledge_tool else (),
         )
-        if (
-            evaluation_agent_run_id is not None
-            and getattr(context, "execution_origin", "API") == "EVALUATION"
-            and definition is not None
-            and knowledge_tool
-            and result.status is ToolResultStatus.SUCCESS
-        ):
-            try:
-                from packages.evaluation.evidence.collector import record_knowledge_fact
-
-                async with self.session_factory() as evidence_session:
-                    await record_knowledge_fact(
-                        evidence_session,
-                        workspace_id=_uuid(context.workspace_id, field="workspace_id"),
-                        agent_run_id=evaluation_agent_run_id,
-                        tool_identity=definition.identity,
-                        result_count=len(result.evidence_refs),
-                    )
-                    await evidence_session.commit()
-            except Exception:
-                logger.warning("knowledge_evidence_record_failed", exc_info=True)
+        if request is not None and decision is not None:
+            await self._record_result(
+                request,
+                result.status.value,
+                simulated=simulated is not None,
+                knowledge_count=len(result.evidence_refs)
+                if knowledge_tool
+                and result.status is ToolResultStatus.SUCCESS
+                and simulated is None
+                else None,
+            )
         audit = ToolAudit(
             tool_identity=tool_identity,
             source_kind=definition.source_kind if definition else None,

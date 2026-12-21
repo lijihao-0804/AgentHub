@@ -33,6 +33,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.tools.models import Ticket
 from tests.integration.test_ae10_evidence_view import _client
 from tests.integration.test_approval_resume_and_binding_safety import (
@@ -65,7 +66,7 @@ async def _claimed_action(factory):
     base, gateway = await _seed_approval(factory)
     context, _service, waiting, approval = await _waiting_approval(factory, base, gateway)
     context = context.model_copy(update={"permissions": context.permissions | {RECONCILE_ACTION}})
-    svc = ApprovalService(factory)
+    svc = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     assert await svc.claim_execution(context, approval.id) is not None
     return base, context, svc, waiting.run_id, approval
@@ -264,7 +265,7 @@ async def test_reconcile_rejects_non_unknown_outcome(db_factory) -> None:
     context, _service, _waiting, approval = await _waiting_approval(db_factory, base, gateway)
     context = context.model_copy(update={"permissions": context.permissions | {RECONCILE_ACTION}})
     # Still NOT_STARTED — not reconcilable.
-    svc = ApprovalService(db_factory)
+    svc = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     with pytest.raises(AgentHubError) as exc:
         await svc.reconcile(
             context, approval.id, conclusion=ApprovalExecutionStatus.CONFIRMED_SUCCEEDED
@@ -318,7 +319,7 @@ async def test_approval_and_reconciliation_permissions_remain_separate(db_factor
     assert RECONCILE_ACTION in reconciler_context.permissions
     assert APPROVE_ACTION not in reconciler_context.permissions
 
-    svc = ApprovalService(db_factory)
+    svc = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     connector = _ReceiptConnector()
     with pytest.raises(AgentHubError) as receipt_denied:
         await svc.query_external_receipt(
@@ -369,7 +370,7 @@ async def test_self_approval_exemption_uses_current_org_role(db_factory) -> None
     historical_context, _service, _waiting, historical_approval = await _waiting_approval(
         db_factory, historical_base, historical_gateway
     )
-    allowed = await ApprovalService(db_factory).decide(
+    allowed = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         historical_context,
         historical_approval.id,
         decision=ApprovalDecisionStatus.APPROVED,
@@ -395,7 +396,7 @@ async def test_self_approval_exemption_uses_current_org_role(db_factory) -> None
         await session.commit()
 
     with pytest.raises(AgentHubError) as denied:
-        await ApprovalService(db_factory).decide(
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
             context,
             approval.id,
             decision=ApprovalDecisionStatus.APPROVED,
@@ -411,7 +412,7 @@ async def test_revoked_member_cannot_decide_reconcile_or_query_receipt(db_factor
     base, gateway = await _seed_approval(db_factory)
     context, _service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
     context = context.model_copy(update={"permissions": context.permissions | {RECONCILE_ACTION}})
-    svc = ApprovalService(db_factory)
+    svc = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     connector = _ReceiptConnector()
     await svc.query_external_receipt(
         context,

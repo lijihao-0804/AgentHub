@@ -12,6 +12,7 @@ from sqlalchemy import select
 from packages.agent_runtime.graph.execution_lease import run_execution_lease
 from packages.agent_runtime.models import AgentRun
 from packages.approvals.models import Approval
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from tests.integration.test_hidden_runtime_recovery import seed_run
 from tests.integration.test_m5a_approval_runtime import TEST_DATABASE_URL
 from tests.integration.test_m5a_approval_runtime import db_factory as db_factory
@@ -213,10 +214,17 @@ async def test_only_loopback_tls_notification_and_read_slots(db_factory, tmp_pat
         monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **kw: transport(verify=tls, **kw))
         start = perf_counter()
         await asyncio.gather(
-            *(notifications.deliver_notifications(db_factory, hook) for _ in range(4))
+            *(
+                notifications.deliver_notifications(
+                    db_factory, hook, approval_evidence=ApprovalEvidence()
+                )
+                for _ in range(4)
+            )
         )
         print("webhook race ms", round(1000 * (perf_counter() - start), 2))
-        await notifications.deliver_notifications(db_factory, hook)
+        await notifications.deliver_notifications(
+            db_factory, hook, approval_evidence=ApprovalEvidence()
+        )
         ((headers, body),) = posts
         stamp = headers["x-agenthub-timestamp"]
         signature = hmac.new(key, stamp.encode() + b"." + body, hashlib.sha256).hexdigest()

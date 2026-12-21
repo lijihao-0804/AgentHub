@@ -12,6 +12,7 @@ from alembic.config import Config
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
@@ -27,6 +28,7 @@ from packages.control_plane.models import AuditLog
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
 from packages.tools.contracts import (
@@ -175,10 +177,11 @@ async def test_approval_waits_then_resumes_same_run_and_creates_one_ticket(db_fa
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=adapter,
         trace_sink=trace_sink,
+        **run_policies(),
     )
     context = base["context"].model_copy(
         update={"permissions": frozenset({"agent_run", "tool_run"})}
@@ -195,13 +198,15 @@ async def test_approval_waits_then_resumes_same_run_and_creates_one_ticket(db_fa
             )
         }
     )
-    approvals = await ApprovalService(db_factory).list(admin_context)
+    approvals = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(
+        admin_context
+    )
     assert len(approvals) == 1
     approval = approvals[0]
     assert approval.decision_status == ApprovalDecisionStatus.PENDING
     assert approval.canonical_arguments["subject"] == "Payment issue"
 
-    decided = await ApprovalService(db_factory).decide(
+    decided = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         admin_context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     assert decided.decision_status == ApprovalDecisionStatus.APPROVED
@@ -209,10 +214,11 @@ async def test_approval_waits_then_resumes_same_run_and_creates_one_ticket(db_fa
     restarted = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=adapter,
         trace_sink=trace_sink,
+        **run_policies(),
     )
     resumed = await restarted.resume(admin_context, run_id=first.run_id, approval_id=approval.id)
     assert resumed.run_id == first.run_id
@@ -291,7 +297,7 @@ async def test_concurrent_claim_has_one_winner_and_ticket_is_effectively_once(db
         )
         session.add(run)
         await session.commit()
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     approval = await approvals.create_or_get(
         context,
         run_id=run.id,
@@ -400,13 +406,16 @@ async def test_unknown_outcome_needs_attention_and_resume_does_not_retry(db_fact
     first = await AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=adapter,
+        **run_policies(),
     ).run(admin_context, agent_version_id=base["version"].id, input_text="uncertain")
     assert first.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(admin_context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(admin_context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         admin_context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     unknown = UnknownOutcomeExecutor()
@@ -419,9 +428,10 @@ async def test_unknown_outcome_needs_attention_and_resume_does_not_retry(db_fact
     restarted = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=action_runtime,
         checkpoint_adapter=adapter,
+        **run_policies(),
     )
     result = await restarted.resume(admin_context, run_id=first.run_id, approval_id=approval.id)
     assert result.status == "NEEDS_ATTENTION"
@@ -475,15 +485,18 @@ async def test_cancel_waiting_approval_is_terminal_and_not_executable(
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=adapter,
+        **run_policies(),
     )
     first = await service.run(context, agent_version_id=base["version"].id, input_text="cancel")
     assert first.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(context.model_copy(
-        update={"permissions": frozenset({"workspace_read"})}
-    )))[0]
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(
+            context.model_copy(update={"permissions": frozenset({"workspace_read"})})
+        )
+    )[0]
     async def fail_before_commit(session, context, run_id):
         await cancel_pending_in_session(session, context, run_id)
         raise RuntimeError("interrupted before cancel commit")
@@ -589,14 +602,17 @@ async def test_crash_after_action_commit_reuses_result_without_second_side_effec
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=adapter,
+        **run_policies(),
     )
     first = await service.run(context, agent_version_id=base["version"].id, input_text="crash one")
     assert first.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(admin_context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(admin_context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         admin_context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     definition = ToolDefinition(
@@ -610,7 +626,7 @@ async def test_crash_after_action_commit_reuses_result_without_second_side_effec
         approval_policy=ToolApprovalPolicy.ALWAYS,
         timeout_seconds=30,
     )
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     claimed = await approvals.claim_execution(admin_context, approval.id)
     assert claimed is not None
     action_result = await ActionRuntime(session_factory=db_factory).execute(
@@ -639,6 +655,7 @@ async def test_crash_after_action_commit_reuses_result_without_second_side_effec
             ),
         ),
         checkpoint_adapter=adapter,
+        **run_policies(),
     )
     resumed = await restarted.resume(
         admin_context, run_id=first.run_id, approval_id=approval.id
@@ -666,7 +683,7 @@ async def test_approval_without_checkpoint_reconciles_once_to_needs_attention(db
         )
         session.add(run)
         await session.commit()
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     approval = await approvals.create_or_get(
         base["context"],
         run_id=run.id,
@@ -722,9 +739,10 @@ async def test_durable_checkpoint_with_stale_running_status_reconciles_to_waitin
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: ScriptedApprovalGateway(),
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
     first = await service.run(context, agent_version_id=base["version"].id, input_text="reconcile")
     assert first.status == "WAITING_APPROVAL"
@@ -765,7 +783,7 @@ async def test_expired_approval_and_developer_decision_are_fail_closed(db_factor
         )
         session.add(run)
         await session.commit()
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     approval = await approvals.create_or_get(
         base["context"],
         run_id=run.id,

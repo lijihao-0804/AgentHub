@@ -13,6 +13,7 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
 from packages.agent_runtime.models import AgentRun
@@ -131,7 +132,7 @@ async def test_real_ledger_reserves_fallback_attempts_and_fences_replay(db_resou
     assert repeated.value.code == "RUN_BUDGET_ATTEMPT_REPLAYED"
     assert events == before
     service = AgentRunService(
-        factory, model_attempt_budget_factory=lambda run, round_number: budget
+        factory, model_attempt_budget_factory=lambda run, round_number: budget, **run_policies()
     )
     completed = await service._complete_run(
         context,

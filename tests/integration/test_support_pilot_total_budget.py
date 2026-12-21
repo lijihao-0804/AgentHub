@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import func, select
 
 from apps.api.app import create_app
+from apps.run_policies import run_policies
 from apps.worker.tasks import evaluation as worker
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.run_budget_ledger import (
@@ -112,6 +113,7 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
     runtime = AgentRunService(
         factory,
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter=provider),
+        **run_policies(),
     )
     app = create_app(settings)
     app.state.db_session_factory = factory

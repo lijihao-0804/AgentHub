@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -192,7 +193,7 @@ async def test_prepared_but_unbound_first_turn_is_recovered_and_cancelled(
         input_hash=sha256(opening.encode("utf-8")).hexdigest(),
     )
     prepared = await ScriptedScenarioDriver(
-        AgentRunService(db_factory),
+        AgentRunService(db_factory, **run_policies()),
         driver_kind="controlled",
     ).prepare_first(
         owned.context,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -17,19 +17,17 @@ from packages.agent_runtime.models import (
     Tool,
     ToolRevision,
 )
+from packages.agent_runtime.release_contract import (
+    QualifiedRelease,
+    ReleaseEvidence,
+    ReleaseQualificationPort,
+    ReleaseVariant,
+)
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.control_plane.rbac import MANAGE_RELEASE, WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.evaluation.experiments import ExperimentService
-from packages.evaluation.metrics_service import EvaluationMetricsService
-from packages.evaluation.models import EvaluationExperimentVariant
-from packages.evaluation.release_gate import (
-    RELEASE_GATE_METHOD_VERSION,
-    EvaluationReleaseGateService,
-)
-from packages.evaluation.reproducibility import normalize_knowledge_snapshots
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.model_gateway.egress import ProviderEgressError, normalize_provider_base_url
 from packages.model_gateway.models import ProviderCredential
@@ -44,6 +42,46 @@ class AgentReleaseState:
 
 
 class AgentReleaseService:
+    def __init__(self, *, release_qualification: ReleaseQualificationPort | None = None) -> None:
+        self._release_qualification = release_qualification
+
+    def _qualification(self) -> ReleaseQualificationPort:
+        if self._release_qualification is None:
+            raise AgentHubError(
+                "AGENT_RELEASE_QUALIFICATION_UNAVAILABLE",
+                "Release qualification is unavailable.",
+                503,
+            )
+        return self._release_qualification
+
+    @staticmethod
+    def _verified_evidence(
+        result: QualifiedRelease,
+        *,
+        workspace_id: UUID,
+        policy_id: UUID,
+        run_id: UUID,
+        comparison_id: UUID,
+        decision_id: UUID,
+    ) -> ReleaseEvidence:
+        evidence = result.evidence
+        if (
+            evidence.workspace_id != workspace_id
+            or evidence.policy_id != policy_id
+            or evidence.run_id != run_id
+            or evidence.comparison_id != comparison_id
+            or evidence.decision_id != decision_id
+            or not re.fullmatch("[0-9a-f]{64}", evidence.assessment_hash or "")
+            or not re.fullmatch("[0-9a-f]{64}", evidence.facts_hash or "")
+            or result.binding_hash != evidence.binding_hash()
+        ):
+            raise AgentHubError(
+                "AGENT_RELEASE_QUALIFICATION_MISMATCH",
+                "The qualification does not match this activation.",
+                409,
+            )
+        return evidence
+
     async def get_state(
         self, session: AsyncSession, context: WorkspaceExecutionContext, agent_id: UUID
     ) -> AgentReleaseState:
@@ -68,9 +106,7 @@ class AgentReleaseService:
                     "AGENT_RELEASE_POLICY_CONFLICT", "This agent already has a release policy.", 409
                 )
             return await self._state(session, agent)
-        await EvaluationReleaseGateService().get_policy(
-            session, context=context, policy_id=policy_id
-        )
+        await self._qualification().require_policy(session, context, policy_id)
         version_id = await session.scalar(
             select(AgentVersion.id)
             .where(
@@ -125,171 +161,26 @@ class AgentReleaseService:
             raise AgentHubError("AGENT_RELEASE_UNCHANGED", "Select a different version.", 409)
         baseline = await self._version(session, agent, expected_active_version_id)
         candidate = await self._version(session, agent, candidate_version_id)
-        experiments = ExperimentService()
-        run, exposure = await experiments.get_run(session, context=context, run_id=run_id)
-        if (
-            run.status != "SUCCEEDED"
-            or run.split != "HOLDOUT"
-            or run.purpose != "RELEASE_GATE"
-            or exposure is None
-        ):
-            raise AgentHubError(
-                "AGENT_RELEASE_HOLDOUT_REQUIRED",
-                "A completed, recorded HOLDOUT release run is required.",
-                409,
-            )
-        comparison = await EvaluationMetricsService().get_comparison(
-            session, context=context, run_id=run_id, comparison_id=comparison_id
-        )
-        # Phase 3: activation requires the run to carry a frozen, intact runtime binding.
-        if run.execution_policy_version_id is None:
-            raise AgentHubError(
-                "AGENT_RELEASE_POLICY_BINDING_REQUIRED",
-                "The release run is not bound to a frozen execution policy.",
-                409,
-            )
-        from packages.evaluation.policy.binding import _version_is_intact
-        from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
-
-        policy_version = await session.scalar(
-            select(EvaluationExecutionPolicyVersion).where(
-                EvaluationExecutionPolicyVersion.workspace_id == run.workspace_id,
-                EvaluationExecutionPolicyVersion.id == run.execution_policy_version_id,
-            )
-        )
-        if (
-            policy_version is None
-            or policy_version.status != "PUBLISHED"
-            or not _version_is_intact(policy_version)
-        ):
-            raise AgentHubError(
-                "AGENT_RELEASE_POLICY_BINDING_INVALID",
-                "The frozen execution policy is missing, unpublished or tampered.",
-                409,
-            )
-        if run.profile_version_id is not None:
-            from packages.evaluation.scoring.identity import verify_profile_identity
-            from packages.evaluation.scoring.models import EvaluationProfileVersion
-
-            profile = await session.scalar(
-                select(EvaluationProfileVersion).where(
-                    EvaluationProfileVersion.workspace_id == run.workspace_id,
-                    EvaluationProfileVersion.id == run.profile_version_id,
-                )
-            )
-            if profile is None or profile.status != "PUBLISHED":
-                raise AgentHubError(
-                    "AGENT_RELEASE_PROFILE_BINDING_INVALID",
-                    "The frozen evaluation profile is missing or unpublished.",
-                    409,
-                )
-            identity = verify_profile_identity(profile)
-            experiment = await experiments.get_experiment(
-                session, context=context, experiment_id=run.experiment_id
-            )
-            runtime = (experiment.spec_json or {}).get("runtime")
-            frozen_profile = runtime.get("profile") if isinstance(runtime, Mapping) else None
-            if (
-                not isinstance(frozen_profile, Mapping)
-                or frozen_profile.get("version_id") != str(run.profile_version_id)
-                or frozen_profile.get("profile_hash") != identity.profile_hash
-            ):
-                raise AgentHubError(
-                    "AGENT_RELEASE_PROFILE_BINDING_INVALID",
-                    "The assessment profile differs from the frozen experiment profile.",
-                    409,
-                )
-        if run.environment_profile_version_id is not None:
-            from packages.evaluation.env_registry import EvaluationEnvironmentProfile
-
-            environment = await session.scalar(
-                select(EvaluationEnvironmentProfile).where(
-                    EvaluationEnvironmentProfile.workspace_id == run.workspace_id,
-                    EvaluationEnvironmentProfile.id == run.environment_profile_version_id,
-                )
-            )
-            if environment is None or environment.status != "PUBLISHED":
-                raise AgentHubError(
-                    "AGENT_RELEASE_ENV_BINDING_INVALID",
-                    "The frozen environment profile is missing or unpublished.",
-                    409,
-                )
-        gates = EvaluationReleaseGateService()
-        decision = await gates.get_decision(
+        result = await self._qualification().qualify(
             session,
-            context=context,
+            context,
+            policy_id=policy_id,
             run_id=run_id,
             comparison_id=comparison_id,
+            decision_id=decision_id,
+        )
+        evidence = self._verified_evidence(
+            result,
+            workspace_id=agent.workspace_id,
             policy_id=policy_id,
-            lock_for_activation=True,
-        )
-        if decision.id != decision_id:
-            raise AgentHubError(
-                "AGENT_RELEASE_GATE_DECISION_CHANGED",
-                "Read the latest gate decision for the configured policy and try again.",
-                409,
-            )
-        if decision.status != "PASS":
-            raise AgentHubError(
-                "AGENT_RELEASE_GATE_NOT_PASSED", "The designated gate must pass.", 409
-            )
-        if (
-            decision.evidence_assessment_id is None
-            or not decision.evidence_assessment_hash
-        ):
-            raise AgentHubError(
-                "AGENT_RELEASE_EVIDENCE_ASSESSMENT_REQUIRED",
-                "The release decision is not bound to a verified evidence assessment.",
-                409,
-            )
-        if decision.method_version != RELEASE_GATE_METHOD_VERSION:
-            raise AgentHubError(
-                "AGENT_RELEASE_GATE_METHOD_UNSUPPORTED",
-                "Create a gate decision using the current release method.",
-                409,
-            )
-        from packages.evaluation.evidence.service import EvidenceService
-
-        policy = await gates.get_policy(session, context=context, policy_id=policy_id)
-        facts_hash = await EvidenceService(session).require_release_evidence(
-            run=run,
-            assessment_id=decision.evidence_assessment_id,
-            assessment_hash=decision.evidence_assessment_hash,
-            policy=policy.policy_json,
-        )
-        if decision.scoring_run_id is not None:
-            from packages.evaluation.history.models import EvaluationScoringRun
-
-            scoring_run = await session.scalar(
-                select(EvaluationScoringRun).where(
-                    EvaluationScoringRun.workspace_id == run.workspace_id,
-                    EvaluationScoringRun.id == decision.scoring_run_id,
-                    EvaluationScoringRun.source_experiment_run_id == run.id,
-                )
-            )
-            if (
-                scoring_run is None
-                or scoring_run.state != "COMPLETED"
-                or scoring_run.evidence_snapshot_hash != facts_hash
-                or (scoring_run.metrics_snapshot or {}).get("evidence_snapshot_hash") != facts_hash
-                or (scoring_run.metrics_snapshot or {}).get("profile_hash")
-                != (scoring_run.profile_hash or None)
-            ):
-                raise AgentHubError(
-                    "AGENT_RELEASE_SCORING_EVIDENCE_MISMATCH",
-                    "The scoring revision and assessment must bind the same evidence snapshot.",
-                    409,
-                )
-        baseline_variant, candidate_variant = await experiments.verify_release_variants(
-            session,
-            context=context,
-            run=run,
-            variant_ids=(comparison.baseline_variant_id, comparison.candidate_variant_id),
+            run_id=run_id,
+            comparison_id=comparison_id,
+            decision_id=decision_id,
         )
         baseline_spec = self._verified_spec(baseline)
         candidate_spec = self._verified_spec(candidate)
-        self._verify_variant(baseline, baseline_spec, baseline_variant)
-        self._verify_variant(candidate, candidate_spec, candidate_variant)
+        self._verify_variant(baseline, baseline_spec, evidence.baseline)
+        self._verify_variant(candidate, candidate_spec, evidence.candidate)
         await self._check_dependencies(session, context, candidate, candidate_spec)
         return await self._transition(
             session,
@@ -299,7 +190,7 @@ class AgentReleaseService:
             actor_id=actor_id,
             expected_version_id=baseline.id,
             target_version_id=candidate.id,
-            decision_id=decision.id,
+            decision_id=evidence.decision_id,
             reason=reason,
         )
 
@@ -359,6 +250,7 @@ class AgentReleaseService:
             select(Agent)
             .where(Agent.workspace_id == UUID(context.workspace_id), Agent.id == agent_id)
             .with_for_update(read=not write)
+            .execution_options(populate_existing=True)
         )
         if agent is None:
             raise AgentHubError("AGENT_NOT_FOUND", "The agent was not found.", 404)
@@ -389,7 +281,7 @@ class AgentReleaseService:
 
     @staticmethod
     def _verify_variant(
-        version: AgentVersion, spec: FrozenAgentSpec, variant: EvaluationExperimentVariant
+        version: AgentVersion, spec: FrozenAgentSpec, variant: ReleaseVariant
     ) -> None:
         if (
             variant.agent_version_id != version.id
@@ -421,9 +313,8 @@ class AgentReleaseService:
                     "snapshot_content_hash": binding.snapshot_hash,
                 }
             )
-        if normalize_knowledge_snapshots(expected) != normalize_knowledge_snapshots(
-            variant.effective_knowledge_snapshots
-        ):
+        expected.sort(key=lambda item: (item["knowledge_base_id"], item["snapshot_id"]))
+        if canonical_json_hash(expected) != variant.knowledge_hash:
             raise AgentHubError(
                 "AGENT_RELEASE_SNAPSHOT_MISMATCH",
                 "The gate does not cover the version's published knowledge snapshots.",

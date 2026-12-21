@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
 from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.drivers import AgentRuntimeEvaluationDriver
@@ -49,7 +50,8 @@ async def test_terminal_agent_recovery_matches_live_scoring_and_budget(db_factor
         return base._manager_context(seed)
 
     driver = AgentRuntimeEvaluationDriver(
-        AgentRunService(db_factory, model_gateway_factory=lambda _: gateway), context_factory
+        AgentRunService(db_factory, model_gateway_factory=lambda _: gateway, **run_policies()),
+        context_factory,
     )
     runner = ExperimentRunner(
         db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)

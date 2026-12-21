@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from apps.worker.tasks import agent_runs as worker
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.agent_runtime.runtime import AgentRunService
@@ -86,7 +87,7 @@ async def test_queued_stream_checks_frozen_publication_before_model(db_factory, 
             }
         ]
     gateway = ScriptedStreamGateway([_message_script("unexpected")])
-    service = AgentRunService(db_factory, model_gateway_factory=lambda _: gateway)
+    service = AgentRunService(db_factory, model_gateway_factory=lambda _: gateway, **run_policies())
     monkeypatch.setattr(worker, "_build_service", lambda *_: service)
     await _delivery(db_factory, run)
     async with db_factory() as session:

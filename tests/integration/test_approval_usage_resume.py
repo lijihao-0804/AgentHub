@@ -6,10 +6,12 @@ from uuid import uuid4
 
 import pytest
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalService
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.model_gateway.contracts import CostEstimate, ModelUsage
 from packages.tools.actions import ActionRuntime
 from packages.tools.models import Customer
@@ -76,9 +78,10 @@ async def test_restart_resume_preserves_usage_and_waiting_cost(db_factory, decis
         return AgentRunService(
             db_factory,
             model_gateway_factory=lambda s: gateway,
-            approval_service=ApprovalService(db_factory),
+            approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
             action_runtime=ActionRuntime(session_factory=db_factory),
             checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+            **run_policies(),
         )
 
     ctx = base["context"].model_copy(
@@ -90,8 +93,12 @@ async def test_restart_resume_preserves_usage_and_waiting_cost(db_factory, decis
     assert first.status == "WAITING_APPROVAL"
     assert first.total_input_tokens == 100
     assert first.total_cost_amount == Decimal("0.01")
-    approval = (await ApprovalService(db_factory).list(ctx))[0]
-    await ApprovalService(db_factory).decide(ctx, approval.id, decision=decision)
+    approval = (await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(ctx))[
+        0
+    ]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
+        ctx, approval.id, decision=decision
+    )
     result = await service().resume(ctx, run_id=first.run_id, approval_id=approval.id)
     assert result.status == "SUCCEEDED"
     assert result.total_input_tokens == 200
@@ -147,17 +154,20 @@ async def test_resumed_cost_guard_uses_checkpoint_spend(db_factory):
         return AgentRunService(
             db_factory,
             model_gateway_factory=lambda s: gateway,
-            approval_service=ApprovalService(db_factory),
+            approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
             action_runtime=ActionRuntime(session_factory=db_factory),
             checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+            **run_policies(),
         )
 
     ctx = base["context"].model_copy(
         update={"permissions": base["context"].permissions | {"workspace_read", "approve_action"}}
     )
     first = await service().run(ctx, agent_version_id=base["version"].id, input_text="Open ticket")
-    approval = (await ApprovalService(db_factory).list(ctx))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(ctx))[
+        0
+    ]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         ctx, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     result = await service().resume(ctx, run_id=first.run_id, approval_id=approval.id)

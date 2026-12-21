@@ -22,6 +22,7 @@ from packages.agent_runtime.summary_service import (
     SummaryResponseData,
 )
 from packages.evaluation.models import PricingSnapshot
+from packages.evaluation.pricing_adapter import SnapshotPricing
 from packages.evaluation.reproducibility import pricing_snapshot_content_hash
 from packages.threads.summary_review_service import SummaryReviewService
 from tests.integration.test_summary_review_service_m4 import (
@@ -79,6 +80,7 @@ async def test_review_to_published_artifact_uses_one_fixed_binding(
             price_id = price.id
     service = SummaryJobService(
         db_factory,
+        snapshot_pricing=SnapshotPricing(),
         checkpoint_adapter=fixture.checkpoint_adapter,
         verifier=reviews.verifier(_context_builder(fixture)),
         budget_reserver=SummaryRunBudgetReserver(ledger),

@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import packages.agent_runtime.runtime_graph as runtime_graph_module
 import packages.model_gateway.gateway as model_gateway_module
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.context_policy import resolve_context_policy
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
@@ -49,8 +50,10 @@ from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.models import PricingSnapshot
 from packages.evaluation.reproducibility import pricing_snapshot_content_hash
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import ModelRequest, ModelResponse, ModelToolCall, ModelUsage
 from packages.model_gateway.credentials import (
     ProviderCredentialCipher,
@@ -608,8 +611,11 @@ async def test_real_thread_runs_prove_old_prefix_and_keep_verbatim_recent_turns(
         db_factory,
         model_gateway_factory=lambda _session: gateway,
         thread_context_provider=source_provider,
+        **run_policies(),
     )
-    thread_service = ThreadService(db_factory, run_service=run_service)
+    thread_service = ThreadService(
+        db_factory, run_service=run_service, thread_protection=ThreadProtection()
+    )
     context = base["context"]
     thread = await thread_service.create_thread(
         context,
@@ -760,7 +766,7 @@ async def test_summary_fixed_revision_next_run_and_checkpoint_resume(
             credential_cipher=cipher,
         )
 
-    approval_service = ApprovalService(db_factory)
+    approval_service = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     run_service = AgentRunService(
         db_factory,
         model_gateway_factory=model_gateway_factory,
@@ -769,6 +775,7 @@ async def test_summary_fixed_revision_next_run_and_checkpoint_resume(
         action_runtime=ActionRuntime(session_factory=db_factory) if checkpoint_resume else None,
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
         thread_context_provider=source_provider,
+        **run_policies(),
     )
     execute_prepared_run = run_service.execute_prepared_run
 
@@ -785,7 +792,9 @@ async def test_summary_fixed_revision_next_run_and_checkpoint_resume(
         return await execute_prepared_run(context, run_id=run_id)
 
     run_service.execute_prepared_run = execute_with_run_budget
-    thread_service = ThreadService(db_factory, run_service=run_service)
+    thread_service = ThreadService(
+        db_factory, run_service=run_service, thread_protection=ThreadProtection()
+    )
     async with db_factory() as session:
         context = (
             await TenantService().get_workspace_access(

@@ -49,6 +49,7 @@ from packages.agent_runtime.summary_service import (
 )
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.pricing_adapter import SnapshotPricing
 
 
 class _Result:
@@ -172,6 +173,7 @@ class _ClaimedService(SummaryJobService):
     ) -> None:
         super().__init__(
             session_factory,
+            snapshot_pricing=SnapshotPricing(),
             checkpoint_adapter=object(),
             clock=lambda: clock,
         )
@@ -677,7 +679,7 @@ def test_dispatch_boundary_requires_checkpoint_count_plus_one() -> None:
 
 @pytest.mark.asyncio
 async def test_create_job_denies_without_an_exact_checkpoint_adapter() -> None:
-    service = SummaryJobService(_CreateSessionFactory([]))
+    service = SummaryJobService(_CreateSessionFactory([]), snapshot_pricing=SnapshotPricing())
 
     with pytest.raises(SummaryServiceError) as unavailable:
         await service.create_job(_new_command())
@@ -704,6 +706,7 @@ async def test_create_job_persists_the_verified_checkpoint_and_next_round(
     )
     service = SummaryJobService(
         session_factory,
+        snapshot_pricing=SnapshotPricing(),
         checkpoint_adapter=object(),
     )
 
@@ -731,7 +734,9 @@ async def test_create_job_rejects_a_forged_round_before_database_access(
 
     monkeypatch.setattr(summary_service, "verify_exact_checkpoint_binding", exact)
     session_factory = _CreateSessionFactory([])
-    service = SummaryJobService(session_factory, checkpoint_adapter=object())
+    service = SummaryJobService(
+        session_factory, snapshot_pricing=SnapshotPricing(), checkpoint_adapter=object()
+    )
 
     with pytest.raises(SummaryServiceError) as mismatch:
         await service.create_job(command)
@@ -774,6 +779,7 @@ async def test_duplicate_create_reloads_the_original_exact_checkpoint(
     monkeypatch.setattr(summary_service, "verify_fixed_checkpoint_binding", fixed)
     service = SummaryJobService(
         _CreateSessionFactory([command.thread_id, None, existing]),
+        snapshot_pricing=SnapshotPricing(),
         checkpoint_adapter=object(),
     )
 
@@ -1412,7 +1418,21 @@ async def test_commit_rechecks_checkpoint_after_budget_reservation(
         lambda *args, **kwargs: Decimal("0"),
     )
     service = _ClaimedService(
-        _CreateSessionFactory([None, pricing]),
+        _CreateSessionFactory(
+            [
+                None,
+                SimpleNamespace(
+                    **vars(pricing),
+                    workspace_id=job.workspace_id,
+                    name="offline",
+                    effective_at=datetime.now(UTC),
+                    input_price_per_1m=Decimal("0"),
+                    output_price_per_1m=Decimal("0"),
+                    cached_input_price_per_1m=None,
+                    source_note="fixture",
+                ),
+            ]
+        ),
         job=job,
         clock=datetime.now(UTC),
     )

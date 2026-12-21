@@ -15,6 +15,7 @@ import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import Agent, AgentRun, AgentVersion
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.control_plane.models import (
@@ -296,7 +297,7 @@ async def test_broker_failure_keeps_committed_pending_intent(
     run = await _new_run(db_factory, base)
     secret = "provider-content-must-not-be-logged"
     queue = _FailingQueue(secret)
-    service = AgentRunService(db_factory, memory_writer=queue)
+    service = AgentRunService(db_factory, memory_writer=queue, **run_policies())
 
     with caplog.at_level(logging.WARNING, logger="packages.agent_runtime.runtime_service"):
         result = await _complete(service, base, run)
@@ -328,7 +329,9 @@ async def test_process_interruption_after_commit_before_enqueue_keeps_intent(
 ) -> None:
     base = await _seed_base(db_factory)
     run = await _new_run(db_factory, base)
-    service = _InterruptBeforeEnqueueService(db_factory, memory_writer=_RecordingQueue())
+    service = _InterruptBeforeEnqueueService(
+        db_factory, memory_writer=_RecordingQueue(), **run_policies()
+    )
 
     with pytest.raises(_ProcessInterrupted):
         await _complete(service, base, run)
@@ -350,7 +353,7 @@ async def test_repeated_completion_preserves_worker_state(
 ) -> None:
     base = await _seed_base(db_factory)
     queue = _RecordingQueue()
-    service = AgentRunService(db_factory, memory_writer=queue)
+    service = AgentRunService(db_factory, memory_writer=queue, **run_policies())
 
     for status, payload, failure_code in (
         ("RUNNING", _CANDIDATE_PAYLOAD, "MEMORY_EXTRACTION_RECORDING_PENDING"),
@@ -389,7 +392,7 @@ async def test_ineligible_completion_does_not_create_intent(
 ) -> None:
     base = await _seed_base(db_factory)
     queue = _RecordingQueue()
-    writer_service = AgentRunService(db_factory, memory_writer=queue)
+    writer_service = AgentRunService(db_factory, memory_writer=queue, **run_policies())
 
     failed_run = await _new_run(db_factory, base)
     await _complete(writer_service, base, failed_run, status="FAILED")
@@ -398,7 +401,7 @@ async def test_ineligible_completion_does_not_create_intent(
     await _complete(writer_service, base, playground_run)
 
     no_writer_run = await _new_run(db_factory, base)
-    await _complete(AgentRunService(db_factory), base, no_writer_run)
+    await _complete(AgentRunService(db_factory, **run_policies()), base, no_writer_run)
 
     assert queue.calls == []
     assert await _job(db_factory, failed_run) is None

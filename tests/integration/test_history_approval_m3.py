@@ -9,6 +9,7 @@ import pytest
 from langgraph.checkpoint.base import create_checkpoint
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.publish import _resolved_spec
@@ -16,6 +17,8 @@ from packages.agent_runtime.runtime_service import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.threads.service import ThreadService
 from packages.tools.actions import ActionRuntime
@@ -98,16 +101,17 @@ async def test_approval_resume_replays_same_source_and_complete_turn(db_factory,
         return AgentRunService(
             db_factory,
             model_gateway_factory=lambda session: gateway,
-            approval_service=ApprovalService(db_factory),
+            approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
             action_runtime=ActionRuntime(session_factory=db_factory),
             checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
             thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
+            **run_policies(),
         )
 
     context = base["context"].model_copy(
         update={"permissions": base["context"].permissions | {"workspace_read", "approve_action"}}
     )
-    threads = ThreadService(db_factory, run_service=service())
+    threads = ThreadService(db_factory, run_service=service(), thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         context, agent_id=base["version"].agent_id, title="approval history"
     )
@@ -125,8 +129,10 @@ async def test_approval_resume_replays_same_source_and_complete_turn(db_factory,
     binding = checkpoint.checkpoint["channel_values"]["history_checkpoint_binding"]
     assert binding["source_manifest_sha256"] == source_snapshot["source"]["manifest_sha256"]
     assert binding["run_id"] == str(submitted.run_id)
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     if changed_history:
@@ -302,16 +308,17 @@ async def test_resume_stops_before_action_when_validated_checkpoint_is_supersede
         return AgentRunService(
             db_factory,
             model_gateway_factory=lambda session: gateway,
-            approval_service=ApprovalService(db_factory),
+            approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
             action_runtime=action_runtime,
             checkpoint_adapter=adapter,
             thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
+            **run_policies(),
         )
 
     context = base["context"].model_copy(
         update={"permissions": base["context"].permissions | {"workspace_read", "approve_action"}}
     )
-    threads = ThreadService(db_factory, run_service=service())
+    threads = ThreadService(db_factory, run_service=service(), thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         context, agent_id=base["version"].agent_id, title="checkpoint binding"
     )
@@ -327,8 +334,10 @@ async def test_resume_stops_before_action_when_validated_checkpoint_is_supersede
     adapter.workspace_id = base["workspace_id"]
     adapter.run_id = submitted.run_id
 
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     with pytest.raises(AgentHubError) as invalid:

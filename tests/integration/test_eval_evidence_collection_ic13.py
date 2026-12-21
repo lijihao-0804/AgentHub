@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.policy import load_binding
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.tools.runtime import ToolRuntime
 from tests.integration.test_eval_tool_pep_v21d import _instrument, _seed_case
 from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
@@ -37,7 +38,7 @@ async def test_bound_tool_dispatch_records_evidence(db_factory) -> None:
         )
         assert binding is not None
         experiment_run_id = binding.experiment_run_id
-    runtime = ToolRuntime(session_factory=db_factory)
+    runtime = ToolRuntime(tool_policy=ToolPolicy(), session_factory=db_factory)
     _instrument(runtime)
     ctx = base["context"].model_copy(update={"execution_origin": "EVALUATION"})
     result = await runtime.execute(

@@ -15,9 +15,11 @@ from apps.api.knowledge_dependencies import (
     get_agent_run_workspace_context,
 )
 from apps.api.routes import agent_runs, threads
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.http.admission import InProcessAdmissionController
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.service import ThreadService
 from tests.integration.test_m4d_streaming_budget import (
     TEST_DATABASE_URL,
@@ -46,7 +48,9 @@ async def test_response_start_disconnect_preserves_dispatch_ownership(
     context, version = base["context"], base["version"]
     gateway = ScriptedStreamGateway([])
     context = context.model_copy(update={"permissions": context.permissions | {"workspace_read"}})
-    service = AgentRunService(db_factory, model_gateway_factory=lambda session: gateway)
+    service = AgentRunService(
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+    )
     app = FastAPI()
     for entry in (agent_runs, threads):
         app.include_router(entry.router)
@@ -60,9 +64,9 @@ async def test_response_start_disconnect_preserves_dispatch_ownership(
     app.state.run_admission_controller = guard
     root = f"/api/v1/workspaces/{base['workspace_id']}"
     if threaded:
-        thread = await ThreadService(db_factory, run_service=service).create_thread(
-            context, agent_id=version.agent_id, title="Dropped before streaming"
-        )
+        thread = await ThreadService(
+            db_factory, run_service=service, thread_protection=ThreadProtection()
+        ).create_thread(context, agent_id=version.agent_id, title="Dropped before streaming")
         path = f"{root}/threads/{thread.id}/turns/stream"
     else:
         path = f"{root}/agent-versions/{version.id}/runs/stream"

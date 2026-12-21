@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.evaluation.evidence.collector import record_knowledge_fact
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.policy import (
@@ -42,7 +43,7 @@ async def test_knowledge_fact_recorded(db_factory) -> None:
         ws, user = base["workspace_id"], base["user"].id
         from packages.agent_runtime.runtime import AgentRunService
 
-        run = await AgentRunService(db_factory).prepare_run(
+        run = await AgentRunService(db_factory, **run_policies()).prepare_run(
             base["context"], agent_version_id=base["version"].id, input_text="q"
         )
         policy = EvaluationExecutionPolicy(

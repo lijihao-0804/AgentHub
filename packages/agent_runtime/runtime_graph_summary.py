@@ -384,6 +384,7 @@ class _RuntimeGraphSummaryMixin:
         )
         return SummaryJobService(
             self.service.session_factory,
+            snapshot_pricing=self.service.snapshot_pricing,
             checkpoint_adapter=self.service.checkpoint_adapter,
             verifier=FrozenHistorySummaryBindingVerifier(load_context),
             budget_reserver=budget_reserver,

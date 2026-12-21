@@ -29,6 +29,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.threads import kinds
 from packages.threads.models import AgentThread, ThreadTurn
+from packages.threads.protection import ThreadProtectionPort
 from packages.tools.models import Customer, Ticket
 
 AGENT_RUN = "agent_run"
@@ -129,9 +130,18 @@ class ThreadService:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         run_service: AgentRunService | None = None,
+        thread_protection: ThreadProtectionPort | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.run_service = run_service
+        self.thread_protection = thread_protection
+
+    def _protection(self) -> ThreadProtectionPort:
+        if self.thread_protection is None:
+            raise AgentHubError(
+                "THREAD_PROTECTION_UNAVAILABLE", "Thread protection is not configured.", 503
+            )
+        return self.thread_protection
 
     # -- threads ---------------------------------------------------------
 
@@ -262,7 +272,6 @@ class ThreadService:
         workspace_id = _require(context, AGENT_RUN)
         async with self.session_factory() as session:
             from packages.agent_runtime.summary_models import ThreadSummaryJob
-            from packages.evaluation.models import InteractiveEpisode
             from packages.handoffs.models import HandoffCase
             from packages.threads.summary_eligibility import ThreadSummaryEligibilityRecord
 
@@ -273,18 +282,9 @@ class ThreadService:
             )
             if thread is None:
                 raise AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
-            interactive_episode = await session.scalar(
-                select(InteractiveEpisode.case_id).where(
-                    InteractiveEpisode.workspace_id == workspace_id,
-                    InteractiveEpisode.reserved_thread_id == thread_id,
-                )
+            await self._protection().require_deletable(
+                session, workspace_id=workspace_id, thread_id=thread_id
             )
-            if interactive_episode is not None:
-                raise AgentHubError(
-                    "EVALUATION_EVIDENCE_RETAINED",
-                    "The thread contains retained interactive evaluation evidence.",
-                    409,
-                )
             retained = await session.scalar(
                 select(HandoffCase.id).where(
                     HandoffCase.workspace_id == workspace_id, HandoffCase.thread_id == thread_id
@@ -362,28 +362,9 @@ class ThreadService:
         workspace_id = _require(context, AGENT_RUN)
         async with self.session_factory() as session:
             thread = await self._load(session, workspace_id, thread_id)
-            if thread.kind == kinds.SUPPORT:
-                from packages.evaluation.case_budget_models import CaseBudgetAccount
-                from packages.evaluation.models import InteractiveEpisode
-
-                capped_episode = await session.scalar(
-                    select(InteractiveEpisode.case_id)
-                    .join(
-                        CaseBudgetAccount,
-                        (CaseBudgetAccount.workspace_id == InteractiveEpisode.workspace_id)
-                        & (CaseBudgetAccount.case_id == InteractiveEpisode.case_id),
-                    )
-                    .where(
-                        InteractiveEpisode.workspace_id == workspace_id,
-                        InteractiveEpisode.reserved_thread_id == thread_id,
-                    )
-                )
-                if capped_episode is not None:
-                    raise AgentHubError(
-                        "INTERACTIVE_CASE_EXECUTOR_REQUIRED",
-                        "Only the evaluation executor can submit turns to this budgeted episode.",
-                        409,
-                    )
+            await self._protection().require_standard_submission(
+                session, workspace_id=workspace_id, thread_id=thread_id
+            )
             latest_version = (
                 select(AgentVersion.id)
                 .where(
@@ -648,6 +629,13 @@ class ThreadService:
 
         if self.run_service is None:
             raise AgentHubError("DATABASE_NOT_CONFIGURED", "Runs are not configured.", 503)
+        # Direct stream callers may not have resolved the active version here.
+        workspace_id = _require(context, AGENT_RUN)
+        async with self.session_factory() as session:
+            await self._load(session, workspace_id, thread_id)
+            await self._protection().require_standard_submission(
+                session, workspace_id=workspace_id, thread_id=thread_id
+            )
         existing = await self._turn_run(context, thread_id, turn)
         if existing is not None:
             if turn.agent_run_id is None:

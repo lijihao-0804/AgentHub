@@ -20,6 +20,7 @@ from packages.evaluation.runner import (
     ExperimentRunner,
     reconcile_experiment_runs,
 )
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.service import ThreadService
 from packages.tools.models import Customer
 from tests.integration.test_m7c_experiment_runner import db_factory, migrated_database
@@ -45,7 +46,9 @@ async def test_retained_evaluation_thread_deletion_has_a_documented_conflict(db_
         db_factory, owned, episode, opening="retained evaluation conversation"
     )
     with pytest.raises(AgentHubError) as rejected:
-        await ThreadService(db_factory).delete_thread(owned.context, bound.thread.id)
+        await ThreadService(db_factory, thread_protection=ThreadProtection()).delete_thread(
+            owned.context, bound.thread.id
+        )
     assert rejected.value.code == "EVALUATION_EVIDENCE_RETAINED"
     assert rejected.value.status_code == 409
     async with db_factory() as session:

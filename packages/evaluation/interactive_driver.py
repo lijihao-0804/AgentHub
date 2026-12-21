@@ -22,7 +22,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from packages.agent_runtime.models import AgentRun, RunStep
-from packages.agent_runtime.runtime import AgentRunExecutionOverrides
+from packages.agent_runtime.runtime import AgentRunExecutionOverrides, AgentRunResult
 from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -214,6 +214,27 @@ class InteractiveScenarioDriver:
         self.slot_budget_blocked = slot_budget_blocked
         self.simulator_gateway_factory = simulator_gateway_factory
         self.simulator_budget_blocked = simulator_budget_blocked
+
+    async def _cancel_waiting_approval(
+        self,
+        run: EvaluationExperimentRun,
+        context: WorkspaceExecutionContext,
+        *,
+        run_id: UUID,
+        blocked_approval_id: UUID | None,
+    ) -> tuple[AgentRunResult, bool]:
+        current = await self.context_factory(run)
+        if (
+            current.workspace_id != context.workspace_id
+            or current.user_id != context.user_id
+            or "evaluation_run" not in current.permissions
+        ):
+            raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
+        await check_dispatch()
+        result = await self.scenarios.runtime.cancel(current, run_id=run_id)
+        # Script exhaustion permits later user reconfirmation. A proposal outside
+        # the fixture ends the case before any simulator or model re-entry.
+        return result, result.status == "CANCELLED" and blocked_approval_id is None
 
     async def preflight_case_budget(
         self, session, *, variant, item, evaluator_manifest
@@ -449,13 +470,17 @@ class InteractiveScenarioDriver:
                         "source": f"{environment.kind}.assert_state.partial",
                     }
                 await lifecycle.record_turn(
-                    case_identity, turn_index=turn_index, evidence=turns[-1]
+                    case_identity,
+                    turn_index=turn_index,
+                    evidence=turns[-1],
+                    blocked_approval_id=blocked_approval_id,
                 )
 
             try:
                 for turn_index in range(max_turns):
                     await lifecycle.ensure_current(case_identity)
-                    cancelled_unapproved_turn = False
+                    allow_followup = False
+                    blocked_approval_id: UUID | None = None
                     context = await self.context_factory(run)
                     if (
                         str(context.workspace_id) != str(case_identity.workspace_id)
@@ -545,10 +570,9 @@ class InteractiveScenarioDriver:
                                 approval.tool_identity, approval.canonical_arguments
                             )
                         ):
+                            blocked_approval_id = approval.id
                             stop_reason = "approval_outside_case_fixture"
                             break
-                        if consume_script:
-                            decision_index += 1
                         allowed_case_create = (
                             ref == "support_customer"
                             and approval.tool_identity == "create_ticket"
@@ -561,6 +585,7 @@ class InteractiveScenarioDriver:
                         if current_budget is not None and not (
                             allowed_case_create or allowed_session_cancel
                         ):
+                            blocked_approval_id = approval.id
                             stop_reason = "approval_outside_case_fixture"
                             break
                         if self.approval_context_factory is None:
@@ -581,6 +606,8 @@ class InteractiveScenarioDriver:
                             approval.id,
                             decision=decision_value,
                         )
+                        if consume_script:
+                            decision_index += 1
                         await lifecycle.ensure_current(case_identity)
                         await check_dispatch()
                         resume_args = {"run_id": result.run_id, "approval_id": approval.id}
@@ -592,13 +619,12 @@ class InteractiveScenarioDriver:
                             )
                     if result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
-                        result = await self.scenarios.runtime.cancel(context, run_id=result.run_id)
-                        # Cancelling an approval because the scripted operator
-                        # has no decision for this proposal closes only the
-                        # current action.  The simulator may still provide a
-                        # later user turn (T5 cancellation/reconfirmation is
-                        # the canonical example).
-                        cancelled_unapproved_turn = True
+                        result, allow_followup = await self._cancel_waiting_approval(
+                            run,
+                            context,
+                            run_id=result.run_id,
+                            blocked_approval_id=blocked_approval_id,
+                        )
                     async with self.scenarios.runtime.session_factory() as session:
                         persisted = await session.scalar(
                             select(AgentRun).where(
@@ -776,8 +802,9 @@ class InteractiveScenarioDriver:
                         stop_reason = "hidden_label_leak"
                         await retain_turn()
                         break
-                    if result.status in {"FAILED", "CANCELLED", "NEEDS_ATTENTION"} and not (
-                        result.status == "CANCELLED" and cancelled_unapproved_turn
+                    if (
+                        result.status in {"FAILED", "CANCELLED", "NEEDS_ATTENTION"}
+                        and not allow_followup
                     ):
                         stop_reason = (
                             "budget_exhausted"
@@ -798,9 +825,7 @@ class InteractiveScenarioDriver:
                                 409,
                             )
                         break
-                    if result.status != "SUCCEEDED" and not (
-                        result.status == "CANCELLED" and cancelled_unapproved_turn
-                    ):
+                    if result.status != "SUCCEEDED" and not allow_followup:
                         stop_reason = "agent_not_successful"
                         await retain_turn()
                         break

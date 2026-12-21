@@ -8,12 +8,18 @@ from uuid import uuid4
 import pytest
 
 from apps.worker.tasks import evaluation as worker
+from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.core.config.settings import Settings
 from packages.core.execution_context.models import (
     OrganizationContext,
     WorkspaceExecutionContext,
 )
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.pricing_adapter import SnapshotPricing
+from packages.evaluation.run_adapter import RunGovernance
+from packages.evaluation.thread_adapter import ThreadProtection
+from packages.evaluation.tool_adapter import ToolPolicy
 
 
 async def _build(monkeypatch, factory):
@@ -42,6 +48,11 @@ async def test_worker_shares_runtime_and_gateway_without_learning(monkeypatch):
     interactive = router.interactive_driver
     assert isinstance(service, worker.AgentRunService)
     assert service.session_factory is factory
+    assert isinstance(service.run_governance, RunGovernance)
+    assert isinstance(service.snapshot_pricing, SnapshotPricing)
+    assert isinstance(service.approval_service.approval_evidence, ApprovalEvidence)
+    assert isinstance(service.tool_runtime.tool_policy, ToolPolicy)
+    assert service.action_runtime.tool_policy is service.tool_runtime.tool_policy
     assert service.checkpoint_adapter is sentinel.checkpoint
     assert driver.judge is sentinel.judge
     assert driver.retriever.components is sentinel.components
@@ -54,6 +65,7 @@ async def test_worker_shares_runtime_and_gateway_without_learning(monkeypatch):
     assert service.action_runtime.registry._mcp_executor.executor is mcp
     assert interactive.scenarios is router.scenario_driver.scenarios
     assert interactive.scenarios.runtime is service
+    assert isinstance(interactive.scenarios.threads.thread_protection, ThreadProtection)
     for scenario in (interactive, router.scenario_driver):
         assert scenario.context_factory is driver.context_factory
         assert scenario.approval_context_factory == driver.approval_context_factory
@@ -140,6 +152,8 @@ async def test_worker_prepares_executes_and_resumes_as_original_principal(monkey
     assert prepare.await_args.args == (context,)
     assert prepare.await_args.kwargs["agent_version_id"] == variant.agent_version_id
     assert case.agent_run_id == run_id
+    graph = _AgentRunGraph(service, context, SimpleNamespace(id=run_id))
+    assert graph._summary_job_service({})._require_pricing() is service.snapshot_pricing
     execute.assert_not_awaited()
     with pytest.raises(ResumeReached):
         await case.execute()

@@ -159,7 +159,7 @@ async def test_direct_cancel_observed_only_after_commit(method, monkeypatch):
         status="WAITING_APPROVAL",
     )
     origin = AsyncMock(return_value="API")
-    monkeypatch.setattr(runtime_service, "restore_run_origin", origin)
+    service.run_governance = NS(restore_origin=origin)
     db = AsyncMock()
     db.scalar.side_effect = [run, None]
     service.session_factory = MagicMock()

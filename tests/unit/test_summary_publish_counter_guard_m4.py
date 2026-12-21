@@ -35,6 +35,7 @@ from packages.agent_runtime.summary_state import (
 from packages.agent_runtime.summary_state import (
     publish as publish_state,
 )
+from packages.evaluation.pricing_adapter import SnapshotPricing
 
 
 class _AsyncContext:
@@ -149,7 +150,7 @@ async def test_publish_rejects_a_real_validated_v2_job_without_counter_verificat
     now = datetime.now(UTC)
     job = _validated_v2_job(now=now)
     factory = _SessionFactory()
-    service = SummaryJobService(factory, clock=lambda: now)
+    service = SummaryJobService(factory, snapshot_pricing=SnapshotPricing(), clock=lambda: now)
     checkpoint_checks = []
 
     async def lock_job(_session, key):
@@ -196,7 +197,7 @@ async def test_publish_does_not_report_an_already_published_v2_job_as_consumable
     )
     job.status = state.status.value
     factory = _SessionFactory()
-    service = SummaryJobService(factory, clock=lambda: now)
+    service = SummaryJobService(factory, snapshot_pricing=SnapshotPricing(), clock=lambda: now)
 
     async def lock_job(_session, key):
         assert key == SummaryJobKey(job.workspace_id, job.thread_id, job.id)
@@ -237,7 +238,7 @@ async def test_publish_still_accepts_provider_default_validated_recovery():
     }
     job.model_spec = {"provider": "offline", "model": "summary-model"}
     factory = _SessionFactory()
-    service = SummaryJobService(factory, clock=lambda: now)
+    service = SummaryJobService(factory, snapshot_pricing=SnapshotPricing(), clock=lambda: now)
     artifact = SimpleNamespace(
         id=job.artifact_id,
         publication_status="PENDING",
@@ -309,7 +310,7 @@ async def test_publish_keeps_published_provider_default_idempotent():
     )
     job.status = state.status.value
     factory = _SessionFactory()
-    service = SummaryJobService(factory, clock=lambda: now)
+    service = SummaryJobService(factory, snapshot_pricing=SnapshotPricing(), clock=lambda: now)
 
     async def lock_job(_session, _key):
         return job

@@ -11,6 +11,7 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.models import AgentRun
@@ -19,6 +20,7 @@ from packages.approvals import ApprovalDecisionStatus, ApprovalService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.model_gateway.contracts import (
     ModelResponse,
     ModelStreamEvent,
@@ -128,6 +130,7 @@ async def test_normal_stream_emits_monotonic_events_and_completes(db_factory) ->
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
+        **run_policies(),
     )
     events = [
         event
@@ -190,7 +193,7 @@ async def test_approval_stream_lists_same_run_and_resumes_without_new_run(db_fac
             ModelResponse(content="Ticket created.", provider="fake", model="frozen-model-a"),
         ]
     )
-    approval_service = ApprovalService(db_factory)
+    approval_service = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     checkpoint_adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     service = AgentRunService(
         db_factory,
@@ -198,6 +201,7 @@ async def test_approval_stream_lists_same_run_and_resumes_without_new_run(db_fac
         approval_service=approval_service,
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=checkpoint_adapter,
+        **run_policies(),
     )
     run_context = base["context"].model_copy(
         update={"permissions": frozenset({"agent_run", "tool_run"})}
@@ -283,7 +287,7 @@ async def test_run_scoped_approval_query_requires_workspace_read(db_factory) -> 
     async with db_factory() as session:
         base = await _seed(session, label=uuid4().hex)
 
-    service = ApprovalService(db_factory)
+    service = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     with pytest.raises(AgentHubError) as denied:
         await service.list_for_run(base["context"], uuid4())
     assert denied.value.code == "FORBIDDEN"

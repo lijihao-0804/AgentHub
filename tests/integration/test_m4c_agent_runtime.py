@@ -12,6 +12,7 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import (
     Agent,
     AgentKnowledgeBinding,
@@ -328,6 +329,7 @@ async def test_h2_latest_run_persists_effective_snapshot_and_history(
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter=adapter),
+        **run_policies(),
     )
     run_context = publish_context
     first = await service.run(run_context, agent_version_id=published.id, input_text="first")
@@ -440,6 +442,7 @@ async def test_m4c_successful_langgraph_run_persists_safe_step_history(db_factor
         db_factory,
         model_gateway_factory=lambda session: gateway,
         tool_runtime=ToolRuntime(session_factory=db_factory),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="Calculate 2+3")
     assert result.status == "SUCCEEDED"
     assert result.final_output == "The answer is 5."
@@ -465,6 +468,7 @@ async def test_m4c_published_model_is_frozen_against_profile_mutation(db_factory
     result = await AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter=adapter),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="hello")
     assert result.status == "SUCCEEDED"
     assert adapter.models == ["frozen-model-a"]
@@ -508,6 +512,7 @@ async def test_m4c_frozen_fallback_uses_published_b_after_primary_failure(db_fac
     result = await AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter=adapter),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="fallback")
     assert result.status == "SUCCEEDED"
     assert adapter.models == ["frozen-primary", "frozen-primary", "frozen-fallback"]
@@ -531,6 +536,7 @@ async def test_m4c_incomplete_historical_fallback_fails_closed(db_factory) -> No
     result = await AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter=adapter),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="invalid fallback")
     assert result.status == "FAILED"
     assert result.failure_code == "AGENT_VERSION_MODEL_BINDING_INVALID"
@@ -556,7 +562,7 @@ async def test_m4c_approval_is_terminal_without_waiting_state(db_factory) -> Non
         ]
     )
     result = await AgentRunService(
-        db_factory, model_gateway_factory=lambda session: gateway
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
     ).run(base["context"], agent_version_id=base["version"].id, input_text="approve")
     assert result.status == "FAILED"
     assert result.failure_code == "TOOL_APPROVAL_NOT_AVAILABLE"
@@ -582,7 +588,7 @@ async def test_m4c_unknown_tool_is_untrusted_observation_and_can_self_correct(db
         ]
     )
     result = await AgentRunService(
-        db_factory, model_gateway_factory=lambda session: gateway
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
     ).run(base["context"], agent_version_id=base["version"].id, input_text="use unknown")
     assert result.status == "SUCCEEDED"
     assert len(gateway.requests) == 2
@@ -632,6 +638,7 @@ async def test_m4c_prompt_injection_stays_tool_untrusted_and_policy_first(db_fac
         db_factory,
         model_gateway_factory=lambda session: gateway,
         tool_runtime=ToolRuntime(session_factory=db_factory),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="read ticket")
     assert result.status == "SUCCEEDED"
     second_messages = gateway.requests[1].messages
@@ -659,7 +666,9 @@ async def test_m4c_identical_tool_guard_is_bounded(db_factory) -> None:
         tool_calls=(ModelToolCall("calculator", {"expression": "1"}),),
     )
     result = await AgentRunService(
-        db_factory, model_gateway_factory=lambda session: ScriptedGateway([repeated])
+        db_factory,
+        model_gateway_factory=lambda session: ScriptedGateway([repeated]),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="repeat")
     assert result.status == "FAILED"
     assert result.failure_code == "AGENT_IDENTICAL_TOOL_CALL_LIMIT"
@@ -676,7 +685,7 @@ async def test_m4c_cross_workspace_version_is_not_executable(db_factory) -> None
     )
     with pytest.raises(AgentHubError) as raised:
         await AgentRunService(
-            db_factory, model_gateway_factory=lambda session: gateway
+            db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
         ).run(first["context"], agent_version_id=second["version"].id, input_text="cross")
     assert raised.value.code == "AGENT_VERSION_NOT_FOUND"
     assert gateway.requests == []

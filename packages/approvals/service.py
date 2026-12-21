@@ -26,6 +26,7 @@ from packages.approvals.delegation import (
     locked_actor_permissions,
     route_new_approval,
 )
+from packages.approvals.evidence import ApprovalEvidencePort, ApprovalScope, require_evidence
 from packages.approvals.models import Approval, PersonalApprovalRun
 from packages.approvals.receipt_connector import (
     ReceiptConnector,
@@ -51,12 +52,24 @@ class ApprovalService:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
+        approval_evidence: ApprovalEvidencePort | None = None,
         ttl_seconds: int = 3_600,
         settings: Settings | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.ttl_seconds = ttl_seconds
         self.settings = settings
+        self.approval_evidence = approval_evidence
+
+    async def _approval_scope(
+        self, session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
+    ) -> ApprovalScope:
+        scope = await require_evidence(self.approval_evidence).resolve(
+            session, workspace_id=_workspace_uuid(context), run_id=run.id, actor_id=run.created_by
+        )
+        if context.execution_origin == "EVALUATION" and scope.origin == "API":
+            raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
+        return scope
 
     async def create_or_get(
         self,
@@ -101,6 +114,7 @@ class ApprovalService:
                     "The proposal does not belong to this run actor and version.",
                     409,
                 )
+            scope = await self._approval_scope(session, context, run)
             existing = await session.scalar(
                 select(Approval).where(
                     Approval.workspace_id == workspace_id,
@@ -165,18 +179,13 @@ class ApprovalService:
                     await route_new_approval(session, context, approval, frozen)
             if (
                 approval.decision_source is None
+                and scope.origin == "API"
                 and context.execution_origin == "API"
                 and getattr(settings, "approval_webhook_workspace_id", None) == workspace_id
                 and getattr(settings, "approval_webhook_enabled", False)
                 and not settings.testing
             ):
-                from packages.evaluation.policy.binding import load_binding
-
-                if (
-                    await load_binding(session, workspace_id=workspace_id, agent_run_id=run_id)
-                    is None
-                ):
-                    approval.notification_status = "QUEUED"
+                approval.notification_status = "QUEUED"
             session.add(approval)
             try:
                 await session.commit()
@@ -361,6 +370,9 @@ class ApprovalService:
                 raise AgentHubError(
                     "FORBIDDEN", "You do not have permission to decide approvals.", 403
                 )
+            if any(row.requested_by != run.created_by for row in rows.values()):
+                raise AgentHubError("APPROVAL_RUN_MISMATCH", "Approval actor mismatch.", 409)
+            scope = await self._approval_scope(session, context, run)
             if len(rows) > 1:
                 rounds = {row.proposal_round for row in rows.values()}
                 if (
@@ -392,7 +404,7 @@ class ApprovalService:
             for row in rows.values():
                 if row.decision_status == "PENDING":
                     await self._record_decision(
-                        session, context, row, decision, reason, now, workspace_id, user_id
+                        session, context, row, decision, reason, now, workspace_id, user_id, scope
                     )
             active = run.waiting_approval_id
             run_status = run.status
@@ -432,6 +444,7 @@ class ApprovalService:
         now: datetime,
         workspace_id: UUID,
         user_id: UUID,
+        scope: ApprovalScope,
     ) -> None:
         if approval.expires_at is not None and approval.expires_at <= now:
             approval.decision_status = ApprovalDecisionStatus.EXPIRED.value
@@ -499,32 +512,12 @@ class ApprovalService:
             workspace_id=workspace_id,
             safe_metadata=decision_metadata,
         )
-        # The approver can enter via the API even when the Run belongs to an evaluation.
-        from packages.evaluation.evidence.service import EvidenceService
-        from packages.evaluation.policy.binding import load_binding
-
-        binding = await load_binding(
-            session, workspace_id=workspace_id, agent_run_id=approval.run_id
+        await scope.record_decision(
+            approval_id=approval.id,
+            logical_action_id=approval.logical_action_id,
+            tool_identity=approval.tool_identity,
+            decision=decision.value,
         )
-        if binding is not None:
-            await EvidenceService(session).record_fact(
-                workspace_id=workspace_id,
-                experiment_run_id=binding.experiment_run_id,
-                kind="APPROVAL_FACT",
-                payload_safe_json={
-                    "actor_role": "HUMAN",
-                    "execution_origin": "EVALUATION_SANDBOX",
-                    "decision": decision.value,
-                    "logical_action_id": approval.logical_action_id,
-                    "tool_identity": approval.tool_identity,
-                    "trial_key": str(binding.case_result_id or approval.run_id),
-                },
-                dedup_key=f"APPROVAL_FACT:{approval.id}",
-                source_service="approval_service",
-                case_result_id=binding.case_result_id,
-                agent_run_id=approval.run_id,
-                trust_domain="APPROVAL",
-            )
 
     async def claim_execution(
         self, context: WorkspaceExecutionContext, approval_id: UUID

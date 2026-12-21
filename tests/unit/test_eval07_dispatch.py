@@ -15,6 +15,7 @@ from packages.core.execution_context.dispatch import (
 )
 from packages.evaluation.runner import ExperimentRunner, _DriverStuck, _FenceLost
 from packages.evaluation.scenario_runner import _turn_total
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.mcp.client import McpRemoteError, _Observation
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.gateway import ModelGatewayService
@@ -131,14 +132,22 @@ async def test_lease_loss_during_policy_prevents_handler_entry(monkeypatch, writ
         if write:
             registry = Mock()
             registry.resolve_for.return_value = NS(execute=handler)
-            runtime = ActionRuntime(session_factory=None, registry=registry)
+            runtime = ActionRuntime(
+                tool_policy=ToolPolicy(),
+                session_factory=None,
+                registry=registry,
+            )
             runtime._evaluation_pep = authorize
             await runtime.execute(context, definition, {}, idempotency_key="stable")
         else:
             monkeypatch.setattr(
                 PublishedToolResolver, "resolve", AsyncMock(return_value=definition)
             )
-            runtime = ToolRuntime(session_factory=lambda: nullcontext(None), mcp_handler=handler)
+            runtime = ToolRuntime(
+                tool_policy=ToolPolicy(),
+                session_factory=lambda: nullcontext(None),
+                mcp_handler=handler,
+            )
             runtime._evaluation_pep = authorize
             await runtime.execute(
                 context=context,

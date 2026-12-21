@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
 from packages.evaluation.build_identity import StaticBuildIdentityProvider
@@ -75,6 +76,7 @@ async def test_gate_uses_profile_metric_and_fails_required_case(db_factory) -> N
                 model_gateway_factory=lambda _s: ScriptedGateway(
                     [_RESPONSE, _RESPONSE, _CORRECT, _CORRECT]
                 ),
+                **run_policies(),
             ),
             context_factory,
         ),

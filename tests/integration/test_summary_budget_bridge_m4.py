@@ -35,6 +35,7 @@ from packages.agent_runtime.summary_service import (
 )
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.evaluation.pricing_adapter import SnapshotPricing
 from tests.integration.test_summary_service_m4 import (
     _ControlledCheckpointSummaryJobService,
     _new_summary_job,
@@ -126,6 +127,7 @@ def _service(
 ) -> SummaryJobService:
     return _ControlledCheckpointSummaryJobService(
         factory,
+        snapshot_pricing=SnapshotPricing(),
         verifier=_Verifier(lambda binding: _validation_context(tenant)),
         budget_reserver=budget_reserver,
     )

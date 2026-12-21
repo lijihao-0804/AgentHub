@@ -62,7 +62,9 @@ from packages.control_plane.models import Workspace, WorkspaceMembership
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.evaluation.models import PricingSnapshot
+from packages.evaluation.pricing_adapter import SnapshotPricing
 from packages.evaluation.reproducibility import pricing_snapshot_content_hash
+from packages.evaluation.thread_adapter import ThreadProtection
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
 EXPECTED_DATABASE_URL = (
@@ -757,7 +759,10 @@ async def _create_claimed(
     if verifier is None:
         verifier = _Verifier(lambda binding: _validation_context(tenant))
     service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=verifier, budget_reserver=_TestBudgetReserver()
+        factory,
+        snapshot_pricing=SnapshotPricing(),
+        verifier=verifier,
+        budget_reserver=_TestBudgetReserver(),
     )
     created = await service.create_job(_new_summary_job(tenant))
     claimed = await service.claim(created.key)
@@ -820,7 +825,9 @@ async def _validated_with_pending_artifact(
     await _commit_intent(service, key, first_lease, tenant=tenant)
     response_id = await _store_response(service, key, first_lease, tenant)
 
-    restarted = _ControlledCheckpointSummaryJobService(factory, verifier=verifier)
+    restarted = _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing(), verifier=verifier
+    )
     recovery = await restarted.claim_recovery(key)
     assert recovery is not None
     settled = await restarted.validate_stored_response(
@@ -839,7 +846,10 @@ async def _validated_two_source_with_pending_artifact(
     second_source = await _seed_additional_exchange(factory, tenant)
     verifier = _Verifier(lambda binding: _two_source_context(tenant, second_source))
     service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=verifier, budget_reserver=_TestBudgetReserver()
+        factory,
+        snapshot_pricing=SnapshotPricing(),
+        verifier=verifier,
+        budget_reserver=_TestBudgetReserver(),
     )
     created = await service.create_job(
         NewSummaryJob(
@@ -884,7 +894,9 @@ async def _validated_two_source_with_pending_artifact(
             finish_reason="stop",
         ),
     )
-    restarted = _ControlledCheckpointSummaryJobService(factory, verifier=verifier)
+    restarted = _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing(), verifier=verifier
+    )
     recovery = await restarted.claim_recovery(created.key)
     assert recovery is not None
     settled = await restarted.validate_stored_response(
@@ -954,7 +966,7 @@ async def test_concurrent_create_deduplicates_one_immutable_job_and_source_manif
     factory: async_sessionmaker[AsyncSession],
 ) -> None:
     tenant = await _seed_tenant(factory)
-    service = _ControlledCheckpointSummaryJobService(factory)
+    service = _ControlledCheckpointSummaryJobService(factory, snapshot_pricing=SnapshotPricing())
     command = _new_summary_job(tenant)
 
     results = await asyncio.gather(
@@ -1037,7 +1049,7 @@ async def test_same_boundary_distinct_identities_conflict_even_concurrently(
     factory: async_sessionmaker[AsyncSession],
 ) -> None:
     tenant = await _seed_tenant(factory)
-    service = _ControlledCheckpointSummaryJobService(factory)
+    service = _ControlledCheckpointSummaryJobService(factory, snapshot_pricing=SnapshotPricing())
     first_command = _new_summary_job(tenant)
     second_command = replace(
         first_command,
@@ -1079,7 +1091,7 @@ async def test_same_frozen_command_is_idempotent_not_a_boundary_conflict(
     factory: async_sessionmaker[AsyncSession],
 ) -> None:
     tenant = await _seed_tenant(factory)
-    service = _ControlledCheckpointSummaryJobService(factory)
+    service = _ControlledCheckpointSummaryJobService(factory, snapshot_pricing=SnapshotPricing())
     command = _new_summary_job(tenant)
 
     first = await service.create_job(command)
@@ -1096,7 +1108,7 @@ async def test_different_model_rounds_on_the_same_run_are_distinct_boundaries(
     factory: async_sessionmaker[AsyncSession],
 ) -> None:
     tenant = await _seed_tenant(factory)
-    service = _ControlledCheckpointSummaryJobService(factory)
+    service = _ControlledCheckpointSummaryJobService(factory, snapshot_pricing=SnapshotPricing())
     first_command = _new_summary_job(tenant)
     second_command = _new_summary_job(tenant, model_round=2)
 
@@ -1127,7 +1139,7 @@ async def test_boundary_is_scoped_by_workspace_and_trigger_run(
 ) -> None:
     tenant = await _seed_tenant(factory)
     other = await _seed_tenant(factory)
-    service = _ControlledCheckpointSummaryJobService(factory)
+    service = _ControlledCheckpointSummaryJobService(factory, snapshot_pricing=SnapshotPricing())
 
     first = await service.create_job(_new_summary_job(tenant))
     other_workspace = await service.create_job(_new_summary_job(other))
@@ -1159,7 +1171,7 @@ async def test_model_round_validation_rejects_booleans_non_integers_and_out_of_b
     factory: async_sessionmaker[AsyncSession],
 ) -> None:
     tenant = await _seed_tenant(factory)
-    service = _ControlledCheckpointSummaryJobService(factory)
+    service = _ControlledCheckpointSummaryJobService(factory, snapshot_pricing=SnapshotPricing())
     command = _new_summary_job(tenant)
     invalid_rounds = (
         False,
@@ -1308,7 +1320,10 @@ async def test_unavailable_shared_budget_never_dispatches_and_rolls_back(
 
     options = {"budget_reserver": RejectedBudget()} if reject_after_write else {}
     service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=_Verifier(lambda binding: _validation_context(tenant)), **options
+        factory,
+        snapshot_pricing=SnapshotPricing(),
+        verifier=_Verifier(lambda binding: _validation_context(tenant)),
+        **options,
     )
     created = await service.create_job(_new_summary_job(tenant))
     claimed = await service.claim(created.key)
@@ -1348,7 +1363,9 @@ async def test_thread_deletion_reports_retained_summary_job(
     from packages.threads.service import ThreadService
 
     tenant = await _seed_tenant(factory)
-    await _ControlledCheckpointSummaryJobService(factory).create_job(_new_summary_job(tenant))
+    await _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing()
+    ).create_job(_new_summary_job(tenant))
     context = WorkspaceExecutionContext(
         organization=OrganizationContext(
             principal=PrincipalContext(
@@ -1361,7 +1378,9 @@ async def test_thread_deletion_reports_retained_summary_job(
         permissions=frozenset({"agent_run"}),
     )
     with pytest.raises(AgentHubError) as blocked:
-        await ThreadService(factory).delete_thread(context, tenant.thread_id)
+        await ThreadService(factory, thread_protection=ThreadProtection()).delete_thread(
+            context, tenant.thread_id
+        )
     assert blocked.value.code == "SUMMARY_EVIDENCE_RETAINED"
     assert blocked.value.status_code == 409
 
@@ -1372,7 +1391,7 @@ async def test_concurrent_claim_has_one_owner_and_thread_tenant_lookup_fences_ev
 ) -> None:
     tenant = await _seed_tenant(factory)
     other = await _seed_tenant(factory)
-    service = _ControlledCheckpointSummaryJobService(factory)
+    service = _ControlledCheckpointSummaryJobService(factory, snapshot_pricing=SnapshotPricing())
     created = await service.create_job(_new_summary_job(tenant))
 
     claims = await asyncio.gather(
@@ -1481,7 +1500,10 @@ async def test_summary_worker_and_durable_service_share_one_fake_gateway_dispatc
     spec = replace(spec, runtime={**spec.runtime, "summary_policy": _summary_policy()})
     verifier = _Verifier(lambda binding: _validation_context(tenant))
     service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=verifier, budget_reserver=_TestBudgetReserver()
+        factory,
+        snapshot_pricing=SnapshotPricing(),
+        verifier=verifier,
+        budget_reserver=_TestBudgetReserver(),
     )
     created = await service.create_job(
         replace(
@@ -1551,6 +1573,7 @@ async def test_waiting_for_job_lock_cannot_use_an_expired_lease(
     clock = [datetime.now(UTC)]
     service = _ControlledCheckpointSummaryJobService(
         factory,
+        snapshot_pricing=SnapshotPricing(),
         verifier=_Verifier(lambda _binding: _validation_context(tenant)),
         budget_reserver=_TestBudgetReserver(),
         clock=lambda: clock[0],
@@ -1630,6 +1653,7 @@ async def test_expiry_while_reserving_rolls_back_same_transaction(
 
     service = _ControlledCheckpointSummaryJobService(
         factory,
+        snapshot_pricing=SnapshotPricing(),
         verifier=_Verifier(lambda _binding: _validation_context(tenant)),
         budget_reserver=AdvancingReserver(),
         clock=lambda: clock[0],
@@ -1676,6 +1700,7 @@ async def test_expiry_during_dispatch_review_does_not_cross_boundary(
 
     service = _ControlledCheckpointSummaryJobService(
         factory,
+        snapshot_pricing=SnapshotPricing(),
         verifier=_Verifier(review),
         budget_reserver=_TestBudgetReserver(),
         clock=lambda: clock[0],
@@ -1707,6 +1732,7 @@ async def test_expiry_while_locking_dispatch_fences_response_as_unknown(
     clock = [datetime.now(UTC)]
     service = _ControlledCheckpointSummaryJobService(
         factory,
+        snapshot_pricing=SnapshotPricing(),
         verifier=_Verifier(lambda _binding: _validation_context(tenant)),
         budget_reserver=_TestBudgetReserver(),
         clock=lambda: clock[0],
@@ -1860,7 +1886,9 @@ async def test_claim_then_worker_crash_requeues_and_expiry_never_infers_dispatch
             assert job is not None
             job.lease_expires_at = now - timedelta(seconds=1)
 
-    recovered = await _ControlledCheckpointSummaryJobService(factory).recover_expired_leases(
+    recovered = await _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing()
+    ).recover_expired_leases(
         workspace_id=key.workspace_id,
         thread_id=key.thread_id,
         now=now,
@@ -2093,7 +2121,9 @@ async def test_expired_post_dispatch_lease_becomes_irreversible_unknown_with_cos
             assert job is not None
             job.lease_expires_at = now - timedelta(seconds=1)
 
-    recovered = await _ControlledCheckpointSummaryJobService(factory).recover_expired_leases(
+    recovered = await _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing()
+    ).recover_expired_leases(
         workspace_id=key.workspace_id,
         thread_id=key.thread_id,
         now=now,
@@ -2166,7 +2196,7 @@ async def test_response_is_persisted_before_validation_and_offline_restart_recov
 
     with pytest.raises(SummaryServiceError) as no_lease:
         await _ControlledCheckpointSummaryJobService(
-            factory, verifier=verifier
+            factory, snapshot_pricing=SnapshotPricing(), verifier=verifier
         ).validate_stored_response(
             key,
             lease_token=lease_token,
@@ -2178,7 +2208,9 @@ async def test_response_is_persisted_before_validation_and_offline_restart_recov
     assert len(responses_after_rejection) == 1
     assert verifier.phases == [SummaryVerifierPhase.DISPATCH, SummaryVerifierPhase.DISPATCH]
 
-    restarted = _ControlledCheckpointSummaryJobService(factory, verifier=verifier)
+    restarted = _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing(), verifier=verifier
+    )
     recovery = await restarted.claim_recovery(key)
     assert recovery is not None
     with pytest.raises(SummaryServiceError) as stale_lease:
@@ -2457,7 +2489,9 @@ async def test_unknown_frozen_token_counter_cannot_dispatch(
 ) -> None:
     tenant = await _seed_tenant(factory)
     verifier = _Verifier(lambda binding: _validation_context(tenant))
-    service = _ControlledCheckpointSummaryJobService(factory, verifier=verifier)
+    service = _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing(), verifier=verifier
+    )
     created = await service.create_job(
         replace(_new_summary_job(tenant), tokenizer_id="unknown-counter")
     )
@@ -2534,7 +2568,10 @@ async def test_published_newer_parent_revision_supersedes_pending_child(
     )
     child_verifier = _Verifier(lambda binding: _two_source_context(tenant, second_source))
     child_service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=child_verifier, budget_reserver=_TestBudgetReserver()
+        factory,
+        snapshot_pricing=SnapshotPricing(),
+        verifier=child_verifier,
+        budget_reserver=_TestBudgetReserver(),
     )
     child = await child_service.create_job(child_command)
     child_claim = await child_service.claim(child.key)
@@ -2564,7 +2601,10 @@ async def test_published_newer_parent_revision_supersedes_pending_child(
 
     newer_verifier = _Verifier(lambda binding: _two_source_context(tenant, second_source))
     newer_service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=newer_verifier, budget_reserver=_TestBudgetReserver()
+        factory,
+        snapshot_pricing=SnapshotPricing(),
+        verifier=newer_verifier,
+        budget_reserver=_TestBudgetReserver(),
     )
     newer = await newer_service.create_job(
         NewSummaryJob(
@@ -2662,10 +2702,10 @@ async def test_concurrent_root_publications_choose_one_current_thread_revision(
             return SummaryTrustDecision.verified()
 
     first_service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=DelayedPublicationVerifier()
+        factory, snapshot_pricing=SnapshotPricing(), verifier=DelayedPublicationVerifier()
     )
     second_service = _ControlledCheckpointSummaryJobService(
-        factory, verifier=DelayedPublicationVerifier()
+        factory, snapshot_pricing=SnapshotPricing(), verifier=DelayedPublicationVerifier()
     )
     first, second = await asyncio.gather(
         first_service.publish(first_key, lease_token=first_lease, published_by="first"),
@@ -2820,7 +2860,9 @@ async def test_default_verifier_fails_closed_and_can_resume_after_trusted_verifi
     await _commit_intent(service, key, lease_token, tenant=tenant)
     await _store_response(service, key, lease_token, tenant)
 
-    default_service = _ControlledCheckpointSummaryJobService(factory)
+    default_service = _ControlledCheckpointSummaryJobService(
+        factory, snapshot_pricing=SnapshotPricing()
+    )
     recovery = await default_service.claim_recovery(key)
     assert recovery is not None
     with pytest.raises(SummaryServiceError) as unavailable:
@@ -2835,6 +2877,7 @@ async def test_default_verifier_fails_closed_and_can_resume_after_trusted_verifi
 
     trusted = _ControlledCheckpointSummaryJobService(
         factory,
+        snapshot_pricing=SnapshotPricing(),
         verifier=_Verifier(lambda binding: _validation_context(tenant)),
         clock=lambda: datetime.now(UTC) + timedelta(hours=1),
     )

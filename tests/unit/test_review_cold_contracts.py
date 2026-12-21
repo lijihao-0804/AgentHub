@@ -46,8 +46,7 @@ def test_contract_import_avoids_composition(leaf):
 
 
 def test_runtime_service_cold_import():
-    # Phase A records evaluation imports without enforcing their removal.
-    _check_cold_import("agent_runtime.runtime_service", ())
+    _check_cold_import("agent_runtime.runtime_service", ("packages.evaluation",))
 
 
 def _check_cold_import(leaf, forbidden):

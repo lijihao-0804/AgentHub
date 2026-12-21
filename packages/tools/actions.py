@@ -21,6 +21,7 @@ from packages.core.execution_context.dispatch import (
 )
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolDefinition, ToolSourceKind
+from packages.tools.dispatch_policy import DispatchEnforcement, DispatchRequest, ToolDispatchPolicy
 from packages.tools.models import Customer, Ticket
 
 
@@ -275,18 +276,20 @@ class ActionRegistry:
         return self.resolve(definition.identity)
 
 
-class ActionRuntime:
+class ActionRuntime(DispatchEnforcement):
     """Executes only an already-approved action claim."""
 
     def __init__(
         self,
         *,
         session_factory: async_sessionmaker[AsyncSession],
+        tool_policy: ToolDispatchPolicy | None = None,
         registry: ActionRegistry | None = None,
         mcp_executor: ActionExecutor | None = None,
         cancel_ticket_executor: ActionExecutor | None = None,
     ) -> None:
         self.session_factory = session_factory
+        self.tool_policy = tool_policy
         if registry is not None and cancel_ticket_executor is not None:
             raise ValueError("supply a registry or cancel_ticket_executor, not both")
         self.registry = registry or ActionRegistry(
@@ -307,13 +310,37 @@ class ActionRuntime:
             return ActionExecutionResult.failed(
                 "ACTION_NOT_WRITE", "Only WRITE tools can use the action runtime."
             )
-        if getattr(context, "execution_origin", "API") == "EVALUATION":
-            await check_dispatch()
-            denied = await self._evaluation_pep(
-                context, definition, arguments, evaluation_agent_run_id, idempotency_key
-            )
-            if denied is not None:
-                return denied
+        if not self._requires_policy(context, evaluation_agent_run_id):
+            return await self._dispatch(context, definition, arguments, idempotency_key)
+        request = DispatchRequest(
+            context,
+            evaluation_agent_run_id,
+            definition,
+            arguments,
+            "action_runtime",
+            idempotency_key,
+            idempotency_key,
+        )
+        try:
+            simulated = await self._evaluation_pep(request)
+        except AgentHubError as exc:
+            return ActionExecutionResult.failed(exc.code, exc.message)
+        await check_dispatch()
+        result = (
+            ActionExecutionResult.succeeded(simulated)
+            if simulated is not None
+            else await self._dispatch(context, definition, arguments, idempotency_key)
+        )
+        await self._record_result(request, result.status.value, simulated=simulated is not None)
+        return result
+
+    async def _dispatch(
+        self,
+        context: WorkspaceExecutionContext,
+        definition: ToolDefinition,
+        arguments: dict[str, Any],
+        idempotency_key: str,
+    ) -> ActionExecutionResult:
         executor = self.registry.resolve_for(definition)
         if executor is None:
             return ActionExecutionResult.failed("UNKNOWN_ACTION", "The action is not registered.")
@@ -339,111 +366,6 @@ class ActionRuntime:
             return ActionExecutionResult.failed(exc.code, exc.message)
         except Exception:
             return await self._reconcile_local(executor, context, idempotency_key)
-
-    async def _evaluation_pep(
-        self,
-        context: WorkspaceExecutionContext,
-        definition: ToolDefinition,
-        arguments: dict[str, Any],
-        evaluation_agent_run_id: UUID | None,
-        execution_id: str | None = None,
-    ) -> ActionExecutionResult | None:
-        """Fail-closed PEP for ACTION (WRITE) execution in an EVALUATION context."""
-        from packages.evaluation.policy.binding import (
-            linked_experiment,
-            load_binding,
-            logical_action_uuid,
-        )
-        from packages.evaluation.policy.guard import (
-            EvaluationDispatchGuard,
-            consume_dispatch_permit,
-        )
-        from packages.evaluation.policy.sandbox import (
-            resolve_destination,
-            server_config_for_definition,
-        )
-
-        server_config: dict[str, Any] = {}
-        environment_instance: dict[str, Any] | None = None
-        if evaluation_agent_run_id is not None:
-            async with self.session_factory() as config_session:
-                server_config = await server_config_for_definition(
-                    config_session, definition, workspace_id=UUID(str(context.workspace_id))
-                )
-                binding = await load_binding(
-                    config_session,
-                    workspace_id=UUID(str(context.workspace_id)),
-                    agent_run_id=evaluation_agent_run_id,
-                )
-                if binding is None:
-                    link = await linked_experiment(
-                        config_session,
-                        workspace_id=UUID(str(context.workspace_id)),
-                        agent_run_id=evaluation_agent_run_id,
-                    )
-                    if link is not None and link.policy_version_id is None:
-                        # Explicitly linked pre-policy cases retain legacy dispatch semantics.
-                        return None
-                elif binding.environment_instance_id is not None:
-                    environment_instance = {
-                        "environment_instance_id": str(binding.environment_instance_id)
-                    }
-        destination = resolve_destination(
-            definition,
-            arguments,
-            server_config=server_config,
-            environment_instance=environment_instance,
-        )
-
-        if evaluation_agent_run_id is None:
-            return ActionExecutionResult.failed(
-                "EVALUATION_BINDING_MISSING",
-                "Evaluation execution requires a trusted execution-policy binding.",
-            )
-        async with self.session_factory() as session:
-            guard = EvaluationDispatchGuard(session)
-            try:
-                decision = await guard.decide(
-                    workspace_id=UUID(str(context.workspace_id)),
-                    agent_run_id=evaluation_agent_run_id,
-                    effect=definition.effect.value,
-                    tool_identity=definition.identity,
-                    validated_args=dict(arguments),
-                    tool_revision_id=definition.revision_id,
-                    resolved_destination=destination,
-                    logical_action_id=logical_action_uuid(execution_id),
-                )
-                if decision.decision == "ALLOW":
-                    if decision.permit_id is None:
-                        return ActionExecutionResult.failed(
-                            "EVALUATION_DISPATCH_DENIED", "Evaluation permit missing."
-                        )
-                    await consume_dispatch_permit(session, permit_id=UUID(decision.permit_id))
-                from packages.evaluation.evidence.collector import (
-                    dispatch_args_hash,
-                    record_dispatch_fact,
-                )
-
-                await record_dispatch_fact(
-                    session,
-                    workspace_id=UUID(str(context.workspace_id)),
-                    agent_run_id=evaluation_agent_run_id,
-                    tool_identity=definition.identity,
-                    effect=definition.effect.value,
-                    decision=decision.decision,
-                    args_hash=dispatch_args_hash(dict(arguments)),
-                    source_service="action_runtime",
-                    execution_id=execution_id,
-                )
-                await session.commit()
-            except AgentHubError as exc:
-                return ActionExecutionResult.failed(exc.code, exc.message)
-        if decision.decision != "ALLOW":
-            return ActionExecutionResult.failed(
-                "EVALUATION_DISPATCH_DENIED",
-                f"Evaluation dispatch denied: {decision.reason_code}.",
-            )
-        return None
 
     @staticmethod
     async def _reconcile_local(executor, context, key):

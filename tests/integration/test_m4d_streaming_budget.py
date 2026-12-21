@@ -12,6 +12,7 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals.models import Approval
@@ -272,9 +273,9 @@ def _message_script(content: str) -> list[object]:
 async def test_sync_model_admission_is_mandatory_and_records_no_text(db_factory) -> None:
     base = await _seed(db_factory)
     gateway = ScriptedStreamGateway([])
-    result = await AgentRunService(db_factory, model_gateway_factory=lambda session: gateway).run(
-        base["context"], agent_version_id=base["version"].id, input_text="sync"
-    )
+    result = await AgentRunService(
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+    ).run(base["context"], agent_version_id=base["version"].id, input_text="sync")
     assert result.status == "SUCCEEDED"
     assert len(gateway.requests) == 1
     assert gateway.requests[0].messages[-1].content == "sync"
@@ -298,9 +299,9 @@ async def test_mandatory_context_overflow_fails_before_model_call(db_factory) ->
         version.resolved_spec_hash = canonical_json_hash(spec)
         await session.commit()
     gateway = ScriptedStreamGateway([])
-    result = await AgentRunService(db_factory, model_gateway_factory=lambda session: gateway).run(
-        base["context"], agent_version_id=base["version"].id, input_text="overflow"
-    )
+    result = await AgentRunService(
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+    ).run(base["context"], agent_version_id=base["version"].id, input_text="overflow")
     assert result.status == "FAILED"
     assert result.failure_code == "AGENT_CONTEXT_BUDGET_EXCEEDED"
     assert gateway.requests == []
@@ -325,6 +326,7 @@ async def test_sync_calculator_reuses_the_existing_tool_runtime_loop(db_factory)
         db_factory,
         model_gateway_factory=lambda session: gateway,
         tool_runtime=ToolRuntime(session_factory=db_factory),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="calculate")
     assert result.status == "SUCCEEDED"
     assert result.final_output == "5"
@@ -338,7 +340,7 @@ async def test_stream_no_tool_emits_protocol_events_and_completed_output(db_fact
     events = [
         event
         async for event in AgentRunService(
-            db_factory, model_gateway_factory=lambda session: gateway
+            db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
         ).stream(base["context"], agent_version_id=base["version"].id, input_text="question")
     ]
     assert [event.type.value for event in events] == [
@@ -384,6 +386,7 @@ async def test_stream_calculator_preserves_tool_event_and_budget_order(db_factor
             db_factory,
             model_gateway_factory=lambda session: gateway,
             tool_runtime=ToolRuntime(session_factory=db_factory),
+            **run_policies(),
         ).stream(base["context"], agent_version_id=base["version"].id, input_text="calculate")
     ]
     types = [event.type.value for event in events]
@@ -413,7 +416,7 @@ async def test_post_visible_provider_failure_is_terminal_and_never_falls_back(db
     events = [
         event
         async for event in AgentRunService(
-            db_factory, model_gateway_factory=lambda session: gateway
+            db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
         ).stream(base["context"], agent_version_id=base["version"].id, input_text="interrupt")
     ]
     assert [event.type.value for event in events][-2:] == ["message.delta", "run.failed"]
@@ -448,7 +451,7 @@ async def test_stream_cancellation_closes_provider_and_persists_terminal_failure
             )
 
     stream = AgentRunService(
-        db_factory, model_gateway_factory=lambda session: BlockingGateway([])
+        db_factory, model_gateway_factory=lambda session: BlockingGateway([]), **run_policies()
     ).stream(base["context"], agent_version_id=base["version"].id, input_text="cancel")
     first = await anext(stream)
     assert first.type.value == "run.started"
@@ -505,7 +508,7 @@ async def test_stream_cancellation_closes_provider_and_persists_terminal_failure
 async def test_stream_preflight_rejects_cross_workspace_before_events(db_factory) -> None:
     first = await _seed(db_factory)
     second = await _seed(db_factory)
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
     with pytest.raises(AgentHubError) as raised:
         await service.preflight_stream(first["context"], agent_version_id=second["version"].id)
     assert raised.value.code == "AGENT_VERSION_NOT_FOUND"

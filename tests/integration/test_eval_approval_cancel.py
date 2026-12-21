@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from packages.approvals import ApprovalDecisionStatus, ApprovalService
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from tests.integration.test_delegated_approvals import _fixture, _service
 from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
     TEST_DATABASE_URL,
@@ -35,7 +36,7 @@ async def test_fix10_runtime_cancel_closes_pending_approval(db_factory) -> None:
     result = await runtime.execute_prepared_run(ctx, run_id=prepared.id)
     assert result.status == "WAITING_APPROVAL"
 
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     rows = await approvals.list_for_run(ctx, prepared.id)
     assert len(rows) == 1 and rows[0].decision_status == "PENDING"
 

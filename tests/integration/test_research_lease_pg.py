@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, text, update
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
 from packages.agent_runtime.models import AgentRun, AgentRunEvent, RunStep
@@ -86,6 +87,7 @@ def _service(factory, provider):
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter=provider),
         model_attempt_budget_factory=budget,
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
 
 

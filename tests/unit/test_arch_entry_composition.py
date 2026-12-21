@@ -5,12 +5,49 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
 
-from apps.api.routes import approvals, threads
+from apps.api.routes import agents, approvals, threads
+from apps.worker.tasks import approval_notifications
 from packages.agent_runtime.runtime import AgentRunExecutionOverrides
 from packages.approvals import ApprovalDecisionStatus, ApprovalService
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.release_adapter import ReleaseQualification
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.service import ThreadService
+
+
+@pytest.mark.asyncio
+async def test_notification_worker_passes_approval_evidence_to_delivery():
+    settings = SimpleNamespace(
+        testing=False,
+        approval_webhook_enabled=True,
+        approval_webhook_workspace_id=uuid4(),
+        approval_webhook_url=SecretStr("https://example.com/approval"),
+        approval_webhook_secret=SecretStr("x" * 32),
+    )
+    factory = MagicMock()
+    with (
+        patch.object(approval_notifications, "get_settings", return_value=settings),
+        patch.object(approval_notifications, "run_in_worker_runtime") as runtime,
+        patch.object(approval_notifications, "deliver_notifications", autospec=True) as deliver,
+    ):
+        approval_notifications.notify_pending_approvals.run()
+        runtime.assert_called_once()
+        assert runtime.call_args.kwargs["settings"] is settings
+        await runtime.call_args.args[0](factory)
+
+    deliver.assert_awaited_once()
+    passed_factory, hook = deliver.await_args.args
+    assert passed_factory is factory
+    assert hook.workspace_id == settings.approval_webhook_workspace_id
+    assert isinstance(deliver.await_args.kwargs["approval_evidence"], ApprovalEvidence)
+
+
+def test_release_api_installs_qualification():
+    service = agents._release_service()
+    assert isinstance(service._qualification(), ReleaseQualification)
 
 
 @pytest.mark.asyncio
@@ -39,6 +76,7 @@ async def test_approval_api_decides_then_resumes_cached_runtime():
     service = decide.await_args.args[0]
     assert service.session_factory is factory
     assert service.settings is settings
+    assert isinstance(service.approval_evidence, ApprovalEvidence)
     decide.assert_awaited_once_with(
         service, context, [row.id], decision=ApprovalDecisionStatus.APPROVED, reason=None
     )
@@ -66,6 +104,7 @@ async def test_thread_api_uses_runtime_factory_and_dispatches_once(monkeypatch, 
     assert isinstance(service, ThreadService)
     assert service.session_factory is runtime.session_factory
     assert service.run_service is runtime
+    assert isinstance(service.thread_protection, ThreadProtection)
     monkeypatch.setattr(
         service, "resolve_agent_version", AsyncMock(return_value=(uuid4(), run.agent_version_id))
     )
@@ -141,6 +180,7 @@ async def test_scenario_driver_uses_pinned_runtime_for_first_turn_and_resume(mon
     assert isinstance(driver.threads, ThreadService)
     assert driver.threads.session_factory is factory
     assert driver.threads.run_service is runtime
+    assert isinstance(driver.threads.thread_protection, ThreadProtection)
     create, open_turn, attach = (
         AsyncMock(return_value=thread),
         AsyncMock(return_value=turn),

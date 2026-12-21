@@ -274,6 +274,7 @@ from packages.agent_runtime.summary_models import (
     ThreadSummaryJobSource,
     ThreadSummaryResponse,
 )
+from packages.agent_runtime.summary_pricing import SnapshotPricingReader
 from packages.agent_runtime.summary_prompt import (
     SummaryInputContext,
     build_summary_prompt,
@@ -296,7 +297,6 @@ from packages.agent_runtime.summary_validation import (
 from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1_ELIGIBLE_REASON
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.models import PricingSnapshot
 from packages.threads.models import AgentThread
 
 logger = logging.getLogger(__name__)
@@ -309,6 +309,7 @@ class SummaryJobService:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
+        snapshot_pricing: SnapshotPricingReader | None = None,
         checkpoint_adapter: ExactCheckpointAdapter | None = None,
         verifier: SummaryBindingVerifier | None = None,
         budget_reserver: SummaryBudgetReserver | None = None,
@@ -327,6 +328,7 @@ class SummaryJobService:
         if not 1 <= max_recovery_batch <= 1_000:
             raise ValueError("max_recovery_batch must be between 1 and 1000")
         self._session_factory = session_factory
+        self._snapshot_pricing = snapshot_pricing
         self._checkpoint_adapter = checkpoint_adapter
         self._verifier = verifier or DenyAllSummaryBindingVerifier()
         self._budget_reserver = budget_reserver or DenyAllSummaryBudgetReserver()
@@ -1168,15 +1170,14 @@ class SummaryJobService:
 
                 context = await self._trusted_dispatch_context(session, key, job)
 
-                pricing = await session.scalar(
-                    select(PricingSnapshot)
-                    .where(
-                        PricingSnapshot.workspace_id == key.workspace_id,
-                        PricingSnapshot.id == pricing_snapshot_id,
-                    )
-                    .with_for_update(read=True)
+                pricing = await self._require_pricing().locked_snapshot(
+                    session, workspace_id=key.workspace_id, snapshot_id=pricing_snapshot_id
                 )
-                if pricing is None:
+                if (
+                    pricing is None
+                    or pricing.workspace_id != key.workspace_id
+                    or pricing.id != pricing_snapshot_id
+                ):
                     raise SummaryServiceError(
                         "SUMMARY_PRICING_NOT_FOUND",
                         "The pricing snapshot does not belong to the Workspace.",
@@ -2383,6 +2384,14 @@ class SummaryJobService:
                 source_scope=dict(job.source_scope),
             )
 
+    def _require_pricing(self) -> SnapshotPricingReader:
+        if self._snapshot_pricing is None:
+            raise SummaryServiceError(
+                "SUMMARY_PRICING_UNAVAILABLE",
+                "Summary pricing is not configured.",
+            )
+        return self._snapshot_pricing
+
     async def resolve_applicable_pricing(
         self,
         *,
@@ -2392,23 +2401,23 @@ class SummaryJobService:
         effective_before: datetime,
     ) -> UUID:
         """Resolve one reviewed immutable price or refuse the summary dispatch."""
+        reader = self._require_pricing()
         async with self._session_factory() as session:
-            snapshot = await session.scalar(
-                select(PricingSnapshot)
-                .where(
-                    PricingSnapshot.workspace_id == workspace_id,
-                    PricingSnapshot.provider == provider,
-                    PricingSnapshot.model == model,
-                    PricingSnapshot.effective_at <= effective_before,
-                )
-                .order_by(
-                    PricingSnapshot.effective_at.desc(),
-                    PricingSnapshot.created_at.desc(),
-                    PricingSnapshot.id.desc(),
-                )
-                .limit(1)
+            snapshot = await reader.applicable(
+                session,
+                workspace_id=workspace_id,
+                provider=provider,
+                model=model,
+                effective_before=effective_before,
             )
-        if snapshot is None or snapshot.content_hash != _pricing_snapshot_content_hash(snapshot):
+        if (
+            snapshot is None
+            or snapshot.workspace_id != workspace_id
+            or snapshot.provider != provider
+            or snapshot.model != model
+            or snapshot.effective_at > effective_before
+            or snapshot.content_hash != _pricing_snapshot_content_hash(snapshot)
+        ):
             raise SummaryServiceError(
                 "SUMMARY_PRICING_UNAVAILABLE",
                 "No reviewed immutable price matches the frozen summary model.",

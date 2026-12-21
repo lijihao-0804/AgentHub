@@ -15,7 +15,11 @@ from packages.agent_runtime import runtime_service
 from packages.agent_runtime.completed_action_recovery import ResumeCheckpoint
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.core.config.settings import Settings
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.online.terminal import enqueue_terminal
+from packages.evaluation.pricing_adapter import SnapshotPricing
+from packages.evaluation.run_adapter import RunGovernance
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.knowledge.composition import RetrievalComponents
 from packages.mcp.client import McpCallStatus
 from packages.mcp.runtime import McpToolExecutor
@@ -42,6 +46,11 @@ def ordinary(request, monkeypatch):
     else:
         service = agent_runs._build_service(settings, factory)
     assert service.session_factory is factory
+    assert isinstance(service.run_governance, RunGovernance)
+    assert isinstance(service.snapshot_pricing, SnapshotPricing)
+    assert isinstance(service.approval_service.approval_evidence, ApprovalEvidence)
+    assert isinstance(service.tool_runtime.tool_policy, ToolPolicy)
+    assert service.action_runtime.tool_policy is service.tool_runtime.tool_policy
     assert service.terminal_observer.func is enqueue_terminal
     assert service.terminal_observer.args == (service.memory_writer.celery_app,)
     return service, settings, factory
@@ -156,6 +165,7 @@ async def test_ordinary_graph_invocation(ordinary, resume, monkeypatch):
     invoke.assert_awaited_once()
     graph = invoke.await_args.args[0]
     assert graph.service is service
+    assert graph._summary_job_service({})._require_pricing() is service.snapshot_pricing
     assert graph.context is context
     assert graph.run is run
     assert graph.execution_owner_token == "owner"

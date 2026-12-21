@@ -27,6 +27,7 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus, ApprovalService
 from packages.approvals.delegation import read_preferences, write_preferences
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["approvals"])
 context_dependency = Depends(get_workspace_context)
@@ -64,7 +65,9 @@ def _approval_service(request: Request) -> ApprovalService:
         from packages.core.errors.exceptions import AgentHubError
 
         raise AgentHubError("DATABASE_NOT_CONFIGURED", "Database access is not configured.", 503)
-    return ApprovalService(factory, settings=request.app.state.settings)
+    return ApprovalService(
+        factory, settings=request.app.state.settings, approval_evidence=ApprovalEvidence()
+    )
 
 
 def _agent_run_service(request: Request) -> AgentRunService:

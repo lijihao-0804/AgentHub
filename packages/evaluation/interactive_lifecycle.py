@@ -13,12 +13,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID, uuid5
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from packages.agent_runtime.interactive_transitions import InteractiveRunTransitions
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
 from packages.approvals.contracts import (
@@ -360,14 +361,35 @@ def _terminal_status(value: Any) -> str | None:
     return None
 
 
+class InteractiveRunOperations(Protocol):
+    """Use the caller's transaction and locked observations. Never commit here."""
+
+    async def mark_unknown(
+        self, session: AsyncSession, *, workspace_id: UUID, run: AgentRun, now: datetime
+    ) -> bool: ...
+
+    async def fence_expired(
+        self, session: AsyncSession, *, workspace_id: UUID, run: AgentRun, now: datetime
+    ) -> bool: ...
+
+    async def cancel_drafts(
+        self, session: AsyncSession, *, workspace_id: UUID, run_ids: Sequence[UUID], now: datetime
+    ) -> set[UUID]: ...
+
+
 class InteractiveLifecycle:
     """Persisted, fenced lifecycle service used by the interactive driver."""
 
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
+        *,
+        run_transitions: InteractiveRunOperations | None = None,
     ) -> None:
         self.session_factory = session_factory
+        self.run_transitions = (
+            InteractiveRunTransitions() if run_transitions is None else run_transitions
+        )
 
     async def reserve(
         self,
@@ -889,6 +911,7 @@ class InteractiveLifecycle:
         *,
         turn_index: int,
         evidence: dict[str, Any],
+        blocked_approval_id: UUID | None = None,
     ) -> None:
         normalized = _safe_turn_evidence(evidence)
         evidence_hash = canonical_json_hash(normalized)
@@ -963,10 +986,39 @@ class InteractiveLifecycle:
                 run_id=agent_run.id,
             )
             effective_terminal_status = "NEEDS_ATTENTION" if unknown_execution else terminal_status
-            if unknown_execution:
-                agent_run.status = "NEEDS_ATTENTION"
-                agent_run.failure_code = agent_run.failure_code or "INTERACTIVE_UNKNOWN_OUTCOME"
             now = _now()
+            if unknown_execution and not await self.run_transitions.mark_unknown(
+                session, workspace_id=identity.workspace_id, run=agent_run, now=now
+            ):
+                raise _error(
+                    "INTERACTIVE_TURN_STATUS_CONFLICT",
+                    "The AgentRun is owned or changed during evidence recording.",
+                )
+            if blocked_approval_id is not None and effective_terminal_status != "NEEDS_ATTENTION":
+                # A cancelled Run alone does not prove that this proposal never ran.
+                blocked = await session.scalar(
+                    select(Approval)
+                    .where(
+                        Approval.workspace_id == identity.workspace_id,
+                        Approval.run_id == agent_run.id,
+                        Approval.id == blocked_approval_id,
+                    )
+                    .with_for_update()
+                )
+                if (
+                    terminal_status != "CANCELLED"
+                    or blocked is None
+                    or blocked.decision_status != ApprovalDecisionStatus.CANCELLED
+                    or blocked.execution_status != ApprovalExecutionStatus.NOT_STARTED
+                    or blocked.execution_attempt_count != 0
+                    or blocked.claimed_at is not None
+                    or blocked.dispatch_started_at is not None
+                    or blocked.executed_at is not None
+                ):
+                    raise _error(
+                        "EVALUATION_INTERACTIVE_RECOVERY_REQUIRED",
+                        "The blocked proposal has no confirmed pre-execution cancellation.",
+                    )
             turn.evidence = normalized
             turn.evidence_hash = evidence_hash
             turn.terminal_status = effective_terminal_status
@@ -2081,15 +2133,14 @@ class InteractiveLifecycle:
                     run.execution_lease_expires_at is None or run.execution_lease_expires_at <= now
                 )
             ):
-                uncertain_run_ids.append(run.id)
-                if run.status not in {"CANCELLED"}:
-                    run.status = "NEEDS_ATTENTION"
-                    run.failure_code = (
-                        run.failure_code or "EVALUATION_INTERACTIVE_RECOVERY_REQUIRED"
+                if not await self.run_transitions.fence_expired(
+                    session, workspace_id=episode.workspace_id, run=run, now=now
+                ):
+                    raise _error(
+                        "INTERACTIVE_TURN_STATUS_CONFLICT",
+                        "The AgentRun changed during lease recovery.",
                     )
-                    run.execution_owner = None
-                    run.execution_lease_expires_at = None
-                    run.completed_at = run.completed_at or now
+                uncertain_run_ids.append(run.id)
                 if turn is not None and turn.dispatch_status == "DISPATCH_INTENT":
                     turn.dispatch_status = "UNKNOWN_OUTCOME"
                     turn.terminal_status = "NEEDS_ATTENTION"
@@ -2121,26 +2172,12 @@ class InteractiveLifecycle:
                 workspace_id=episode.workspace_id,
                 run_ids=tuple(uncertain_run_ids),
             )
-        await self._cancel_pending_approvals(
-            session,
-            workspace_id=episode.workspace_id,
-            run_ids=tuple(safe_run_ids),
+        cancelled = await self.run_transitions.cancel_drafts(
+            session, workspace_id=episode.workspace_id, run_ids=safe_run_ids, now=now
         )
-        if safe_run_ids:
-            await session.execute(
-                update(AgentRun)
-                .where(
-                    AgentRun.workspace_id == episode.workspace_id,
-                    AgentRun.id.in_(safe_run_ids),
-                    AgentRun.status.in_(_ACTIVE_AGENT_STATUSES),
-                    AgentRun.execution_owner.is_(None),
-                )
-                .values(
-                    status="CANCELLED",
-                    execution_lease_expires_at=None,
-                    completed_at=now,
-                )
-            )
+        await self._cancel_pending_approvals(
+            session, workspace_id=episode.workspace_id, run_ids=tuple(cancelled)
+        )
 
     async def _cancel_pending_for_cleanup(
         self,
@@ -2455,23 +2492,27 @@ class InteractiveLifecycle:
             for turn in turns
             if turn.dispatch_status in {"RESERVED", "BOUND"} and turn.agent_run_id is not None
         }
-        await self._cancel_pending_approvals(
-            session,
-            workspace_id=workspace_id,
-            run_ids=tuple(safe_run_ids),
+        # _recovery_uncertainty already checked the locked Runs for unknown outcomes.
+        drafts = [
+            run.id
+            for run in agent_runs
+            if run.id in safe_run_ids
+            and run.status in _ACTIVE_AGENT_STATUSES
+            and run.execution_owner is None
+        ]
+        cancelled = await self.run_transitions.cancel_drafts(
+            session, workspace_id=workspace_id, run_ids=drafts, now=now
         )
-        for run in agent_runs:
-            if run.id not in safe_run_ids:
-                continue
-            if run.execution_owner is not None and (
-                run.execution_lease_expires_at is None or run.execution_lease_expires_at > now
-            ):
-                continue
-            if run.status in {"RUNNING", "CANCEL_REQUESTED", "WAITING_APPROVAL"}:
-                run.status = "CANCELLED"
-                run.execution_owner = None
-                run.execution_lease_expires_at = None
-                run.completed_at = now
+        settled = {
+            run.id
+            for run in agent_runs
+            if run.id in safe_run_ids
+            and run.status in _FINAL_AGENT_STATUSES
+            and run.execution_owner is None
+        }
+        await self._cancel_pending_approvals(
+            session, workspace_id=workspace_id, run_ids=tuple(settled | cancelled)
+        )
 
     async def _cancel_pending_approvals(
         self,

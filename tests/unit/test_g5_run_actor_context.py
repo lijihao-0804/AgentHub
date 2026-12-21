@@ -60,7 +60,6 @@ def case(monkeypatch):
 
     monkeypatch.setattr(runtime.TenantService, "get_workspace_access", staticmethod(access))
     origin = AsyncMock(return_value="API")
-    monkeypatch.setattr(runtime, "restore_run_origin", origin)
 
     async def scalar(statement):
         entity = statement.column_descriptions[0]["entity"]
@@ -90,7 +89,10 @@ def case(monkeypatch):
     monkeypatch.setattr(runtime, "RunEventRecorder", Mock(return_value=recorder))
     tool = AsyncMock()
     service = runtime.AgentRunService(
-        factory, tool_runtime=SimpleNamespace(execute=tool), summary_request_counter=None
+        factory,
+        run_governance=SimpleNamespace(restore_origin=origin),
+        tool_runtime=SimpleNamespace(execute=tool),
+        summary_request_counter=None,
     )
     complete = AsyncMock(side_effect=lambda *args, **kwargs: SimpleNamespace(**kwargs))
     monkeypatch.setattr(service, "_complete_run", complete)

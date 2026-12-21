@@ -28,6 +28,7 @@ from mcp import Client
 from mcp.server.lowlevel.server import Server
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings, get_settings
@@ -286,6 +287,7 @@ async def test_published_remote_read_runs_once_and_feeds_the_graph(db_factory) -
             session_factory=db_factory, mcp_handler=remote.executor(db_factory).execute_read
         ),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
 
     result = await service.run(

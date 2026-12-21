@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.runtime import AgentRunService
 from packages.agent_runtime.runtime_projection import AgentRunExecutionOverrides
@@ -31,7 +32,9 @@ from packages.evaluation.models import (
     InteractiveEpisode,
     InteractiveEpisodeTurn,
 )
+from packages.evaluation.policy import EvaluationPolicyService
 from packages.evaluation.runner import ExperimentRunner
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.service import ThreadService
 from tests.integration.test_m4c_agent_runtime import _seed
@@ -116,6 +119,7 @@ async def create_interactive_driver_experiment(
     items: list[dict[str, object]] | None = None,
     split: str = "DEV",
     purpose: str = "DEVELOPMENT",
+    sandbox_writes: bool = False,
 ) -> InteractiveExperimentSetup:
     """Create one frozen interactive dataset and an unclaimed queued run."""
 
@@ -136,6 +140,20 @@ async def create_interactive_driver_experiment(
         pricing = await _pricing(session, base)
         context = _manager_context(base)
         experiments = ExperimentService(StaticBuildIdentityProvider("d" * 40))
+        policy_version_id = None
+        if sandbox_writes:
+            policies = EvaluationPolicyService(session)
+            draft = await policies.create_draft(
+                workspace_id=base["workspace_id"],
+                created_by=base["user"].id,
+                name=f"support-ticket-{uuid4().hex}",
+                mode="SANDBOX",
+                effect_allowlist=["READ", "WRITE"],
+            )
+            published = await policies.publish(
+                workspace_id=base["workspace_id"], version_id=draft.id
+            )
+            policy_version_id = published.id
         experiment = await experiments.create_experiment(
             session,
             context=context,
@@ -146,6 +164,7 @@ async def create_interactive_driver_experiment(
             purpose=purpose,
             repetitions=1,
             budget_policy={"holdout_max_exposures": 10},
+            execution_policy_version_id=policy_version_id,
         )
         require_interactive_protocol(experiment.evaluator_manifest)
         variant = await experiments.add_variant(
@@ -316,7 +335,7 @@ async def create_bound_episode_turn(
         turn_index=turn_index,
         input_hash=_text_hash(opening),
     )
-    threads = ThreadService(session_factory)
+    threads = ThreadService(session_factory, thread_protection=ThreadProtection())
     version = owned.base["version"]
     if not isinstance(version, AgentVersion):
         raise RuntimeError("AE6B_LIFECYCLE_AGENT_VERSION_MISSING")
@@ -333,7 +352,7 @@ async def create_bound_episode_turn(
         user_input=opening,
         client_token=reservation.client_token,
     )
-    prepared = await AgentRunService(session_factory).prepare_run(
+    prepared = await AgentRunService(session_factory, **run_policies()).prepare_run(
         owned.context,
         agent_version_id=owned.variant.agent_version_id,
         input_text=opening,

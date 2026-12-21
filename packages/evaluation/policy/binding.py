@@ -198,10 +198,19 @@ async def create_or_get_binding(
         )
     existing = await load_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
     if existing is not None:
-        if existing.policy_version_id != policy_version_id:
+        if (
+            existing.policy_version_id != policy_version_id
+            or existing.experiment_run_id != experiment_run_id
+            or (
+                case_result_id is not None
+                and existing.case_result_id not in (None, case_result_id)
+            )
+            or existing.environment_instance_id != environment_instance_id
+            or existing.principal_id != principal_id
+        ):
             raise AgentHubError(
                 "EVALUATION_BINDING_CONFLICT",
-                "The agent run is already bound to a different policy version.",
+                "The agent run is already bound to a different execution identity.",
                 409,
             )
         if lease_fence is not None:

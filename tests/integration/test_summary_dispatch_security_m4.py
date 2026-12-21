@@ -6,7 +6,7 @@ import asyncio
 import contextvars
 import json
 import os
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -19,7 +19,9 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
+from packages.agent_runtime.graph.execution_lease import run_execution_lease
 from packages.agent_runtime.model_budget_adapter import RunBudgetAttemptAdapter
 from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.run_budget_ledger import RunBudgetLedger
@@ -36,6 +38,9 @@ from packages.control_plane.models import OrganizationMembership
 from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.pricing_adapter import SnapshotPricing
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.threads.context import SqlAlchemyThreadContextProvider
@@ -141,9 +146,10 @@ async def _summary_thread(db_factory, *, label: str):
         db_factory,
         model_gateway_factory=model_gateway_factory,
         model_attempt_budget_factory=attempt_budget_factory,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
         thread_context_provider=source_provider,
+        **run_policies(),
     )
     execute_prepared_run = run_service.execute_prepared_run
 
@@ -160,7 +166,9 @@ async def _summary_thread(db_factory, *, label: str):
         return await execute_prepared_run(context, run_id=run_id)
 
     run_service.execute_prepared_run = execute_with_run_budget
-    thread_service = ThreadService(db_factory, run_service=run_service)
+    thread_service = ThreadService(
+        db_factory, run_service=run_service, thread_protection=ThreadProtection()
+    )
     async with db_factory() as session:
         context = (
             await TenantService().get_workspace_access(
@@ -317,7 +325,7 @@ async def _assert_terminal_unknown(db_factory, *, key, run_id, expected_failure:
         assert run.status == "NEEDS_ATTENTION"
         assert run.failure_code == expected_failure
 
-    jobs = SummaryJobService(db_factory)
+    jobs = SummaryJobService(db_factory, snapshot_pricing=SnapshotPricing())
     assert await jobs.claim(key) is None
     assert await jobs.claim_recovery(key) is None
 
@@ -327,7 +335,9 @@ async def _expire_dispatch_intent_to_unknown(db_factory, *, key):
     assert job.status == "DISPATCH_INTENT"
     assert dispatch.outcome == "INTENT_RECORDED"
     assert job.lease_expires_at is not None
-    recovered = await SummaryJobService(db_factory).recover_expired_leases(
+    recovered = await SummaryJobService(
+        db_factory, snapshot_pricing=SnapshotPricing()
+    ).recover_expired_leases(
         workspace_id=key.workspace_id,
         thread_id=key.thread_id,
         now=job.lease_expires_at + timedelta(seconds=1),
@@ -336,12 +346,20 @@ async def _expire_dispatch_intent_to_unknown(db_factory, *, key):
     assert recovered[0].current_status == "UNKNOWN_OUTCOME"
 
 
-async def _assert_run_failure(db_factory, *, run_id, failure_code: str):
-    async with db_factory() as session:
-        run = await session.get(AgentRun, run_id)
+async def _expire_replacement(db_factory, *, run_id, owner):
+    # The losing coroutine cannot finalize a Run that now has a different owner.
+    async with db_factory() as session, session.begin():
+        run = await session.get(AgentRun, run_id, with_for_update=True)
         assert run is not None
-        assert run.status == "NEEDS_ATTENTION"
-        assert run.failure_code == failure_code
+        assert run.execution_owner == owner
+        assert run.status == "RUNNING"
+        assert run.completed_at is None and run.failure_code is None
+        workspace_id = run.workspace_id
+        run.execution_lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    async with run_execution_lease(
+        db_factory, workspace_id, run_id, allowed_statuses={"RUNNING"}
+    ) as token:
+        assert token is None
 
 
 @pytest.mark.asyncio
@@ -434,6 +452,14 @@ async def test_real_run_owner_takeover_never_sends_or_retries_summary(
     run_context = await _summary_thread(db_factory, label=takeover_stage)
     original = SummaryJobService.mark_dispatched
     injected: dict[str, object] = {}
+    complete = AgentRunService._complete_run
+
+    async def record_attempt(self, context, run_id, **kwargs):
+        if run_id == injected.get("run_id"):
+            injected["attempted_failure"] = kwargs.get("failure_code")
+        return await complete(self, context, run_id, **kwargs)
+
+    monkeypatch.setattr(AgentRunService, "_complete_run", record_attempt)
 
     async def take_over(service, key, *, lease_token, now=None):
         injected["hook_calls"] = int(injected.get("hook_calls", 0)) + 1
@@ -482,12 +508,11 @@ async def test_real_run_owner_takeover_never_sends_or_retries_summary(
     assert injected["hook_calls"] == 1
     assert not provider.summary_requests
     assert len(provider.main_requests) == 3
+    assert injected["attempted_failure"] == expected_run_failure
+    await _expire_replacement(
+        db_factory, run_id=submitted.run_id, owner=injected["new_owner"]
+    )
     if takeover_stage == "before_dispatch_fence":
-        await _assert_run_failure(
-            db_factory,
-            run_id=submitted.run_id,
-            failure_code=expected_run_failure,
-        )
         async with db_factory() as session:
             job = await session.scalar(
                 select(ThreadSummaryJob).where(ThreadSummaryJob.trigger_run_id == submitted.run_id)
@@ -505,7 +530,7 @@ async def test_real_run_owner_takeover_never_sends_or_retries_summary(
         db_factory,
         key=key,
         run_id=submitted.run_id,
-        expected_failure=expected_run_failure,
+        expected_failure="RUN_EXECUTION_LEASE_EXPIRED",
     )
 
 

@@ -9,10 +9,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, update
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.approvals.contracts import ApprovalDecisionStatus, ApprovalExecutionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.support.ticket_cancellation import (
     TicketCancellationService,
     VerifiedCancelledIntent,
@@ -327,11 +330,11 @@ async def test_governed_saga_creates_cancels_then_accepts_an_explicit_new_intent
         customer = await session.scalar(select(Customer).where(Customer.workspace_id == workspace))
         customer_id = customer.id
         await session.commit()
-    threads = ThreadService(db_factory)
+    threads = ThreadService(db_factory, thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         context, agent_id=base["version"].agent_id, title="Governed Saga"
     )
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     cancellation = TicketCancellationService(db_factory)
     cancellation_target = None
 
@@ -371,6 +374,7 @@ async def test_governed_saga_creates_cancels_then_accepts_an_explicit_new_intent
                 cancel_ticket_executor=CancelTicketActionExecutor(db_factory, cancellation),
             ),
             cancelled_intent_provider=intent_provider,
+            **run_policies(),
         )
         turn = await threads.open_turn(
             context, thread.id, user_input=text, agent_version_id=version_id

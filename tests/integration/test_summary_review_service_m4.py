@@ -41,6 +41,7 @@ from packages.control_plane.models import (
 )
 from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.pricing_adapter import SnapshotPricing
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.summary_review_manifest import SummaryProtectedExcerptRequest
@@ -372,6 +373,7 @@ async def _create_job(
     )
     created = await SummaryJobService(
         factory,
+        snapshot_pricing=SnapshotPricing(),
         checkpoint_adapter=fixture.checkpoint_adapter,
     ).create_job(command)
     async with factory() as session:

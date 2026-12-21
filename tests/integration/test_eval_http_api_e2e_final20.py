@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from apps.api.app import create_app
+from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
 from packages.evaluation.metrics_service import EvaluationMetricsService
@@ -89,6 +90,7 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
     app.state.agent_run_service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 4),
+        **run_policies(),
     )
     prefix = f"/api/v1/workspaces/{ws}/evaluation"
     async with _client(app, user, settings) as client:
@@ -156,7 +158,9 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
 
     driver = AgentRuntimeEvaluationDriver(
         AgentRunService(
-            db_factory, model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 4)
+            db_factory,
+            model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 4),
+            **run_policies(),
         ),
         context_factory,
     )
@@ -232,7 +236,9 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     app.state.agent_run_service = AgentRunService(
-        db_factory, model_gateway_factory=lambda _s: ScriptedGateway([_CALL, _FINAL])
+        db_factory,
+        model_gateway_factory=lambda _s: ScriptedGateway([_CALL, _FINAL]),
+        **run_policies(),
     )
     prefix = f"/api/v1/workspaces/{ws}/evaluation"
     async with _client(app, user, settings) as client:
@@ -286,7 +292,9 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
     await ExperimentRunner(
         db_factory,
         driver=AgentRuntimeEvaluationDriver(
-            AgentRunService(db_factory, model_gateway_factory=lambda _s: _Gateway()),
+            AgentRunService(
+                db_factory, model_gateway_factory=lambda _s: _Gateway(), **run_policies()
+            ),
             context_factory,
         ),
     ).execute(run_id=__import__("uuid").UUID(run_id), owner="http20t", settings=settings)
@@ -357,7 +365,9 @@ async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> 
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     app.state.agent_run_service = AgentRunService(
-        db_factory, model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 10)
+        db_factory,
+        model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 10),
+        **run_policies(),
     )
     prefix = f"/api/v1/workspaces/{ws}/evaluation"
     async with _client(app, user, settings) as client:
@@ -409,7 +419,9 @@ async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> 
             return customer.id
 
     runtime = AgentRunService(
-        db_factory, model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 10)
+        db_factory,
+        model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 10),
+        **run_policies(),
     )
     await ExperimentRunner(
         db_factory,

@@ -17,6 +17,7 @@ from packages.evaluation.policy import (
     create_or_get_binding,
     policy_version_hash,
 )
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.tools.runtime import ToolRuntime
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
@@ -196,7 +197,7 @@ async def test_tool_runtime_consumes_permit(db_factory) -> None:
     }
     async with db_factory() as session:
         base, _version, run_id = await _setup(session, tool_spec=spec)
-    runtime = ToolRuntime(session_factory=db_factory)
+    runtime = ToolRuntime(tool_policy=ToolPolicy(), session_factory=db_factory)
 
     async def handler(*_args):
         return {"value": 4}

@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.graph.execution_lease import run_execution_lease
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.read_budget import read_budget
@@ -27,7 +28,7 @@ async def test_lost_checkpoint_and_late_owner_cannot_reset_read_limit(db_factory
     base = await _seed(db_factory)
     ctx = base["context"]
     ctx = ctx.model_copy(update={"permissions": ctx.permissions | {"workspace_read"}})
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
     run = await service.prepare_run(ctx, agent_version_id=base["version"].id, input_text="q")
     spent = []
 

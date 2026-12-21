@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
 from packages.evaluation.drivers import AgentRuntimeEvaluationDriver
@@ -39,7 +40,7 @@ async def _runtime(db_factory):
         seed = await base._seed(session, label=f"r8-{uuid4().hex}")
         run = await base._ready_run(session, seed, category="KNOWLEDGE_QA", case_count=1)
         driver = AgentRuntimeEvaluationDriver(
-            AgentRunService(db_factory, model_gateway_factory=lambda _: gateway),
+            AgentRunService(db_factory, model_gateway_factory=lambda _: gateway, **run_policies()),
             AsyncMock(return_value=base._manager_context(seed)),
         )
         runner = ExperimentRunner(db_factory, driver=driver)

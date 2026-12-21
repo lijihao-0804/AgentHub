@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from packages.approvals import ApprovalDecisionStatus, ApprovalService
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.policy import (
     EvaluationExecutionPolicy,
@@ -44,7 +45,7 @@ async def test_approval_decision_records_evidence(db_factory) -> None:
     )
     result = await runtime.execute_prepared_run(ctx, run_id=prepared.id)
     assert result.status == "WAITING_APPROVAL"
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     rows = await approvals.list_for_run(ctx, prepared.id)
     approval = rows[0]
 

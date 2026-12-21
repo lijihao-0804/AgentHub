@@ -5,8 +5,13 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 
-import packages.agent_runtime.runtime_graph as runtime_graph_module
+from packages.agent_runtime.adapters.langgraph import (
+    compile_agent_graph,
+    interrupt_payloads,
+    resume_command,
+)
 from packages.agent_runtime.context_budget import (
     ApproxTokenEstimator,
     ContextBudgetConfig,
@@ -21,6 +26,7 @@ from packages.agent_runtime.runtime_projection import (
 )
 from packages.approvals.contracts import ApprovalDecisionStatus, ApprovalExecutionStatus
 from packages.model_gateway.contracts import ModelMessage, ModelToolCall
+from packages.observability.noop import NoopTraceSink
 from packages.tools.actions import ActionExecutionResult
 from packages.tools.contracts import (
     ToolApprovalPolicy,
@@ -147,7 +153,7 @@ def _action_graph(approval: SimpleNamespace, action_result: ActionExecutionResul
     graph.service = SimpleNamespace(
         action_runtime=ActionRuntime(),
         approval_service=ApprovalService(),
-        trace_sink=None,
+        trace_sink=NoopTraceSink(),
         _load_resume_approval=load_resume_approval,
         _authoritative_run_context=authoritative_context,
     )
@@ -169,17 +175,6 @@ def _action_state() -> dict:
             }
         ],
     }
-
-
-def _patch_spans(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def start_span(*_args, **_kwargs):
-        return object()
-
-    async def end_span(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(runtime_graph_module, "_safe_start_span", start_span)
-    monkeypatch.setattr(runtime_graph_module, "_safe_end_span", end_span)
 
 
 async def _observe_result(
@@ -276,11 +271,11 @@ def test_approval_result_projects_both_real_state_dimensions(
 
 
 @pytest.mark.asyncio
-async def test_denied_action_exposes_decision_and_not_started_execution(monkeypatch) -> None:
+async def test_denied_action_exposes_decision_and_not_started_execution() -> None:
     graph = _graph()
     graph.service = SimpleNamespace(
         checkpoint_adapter=object(),
-        trace_sink=None,
+        trace_sink=NoopTraceSink(),
         approval_service=SimpleNamespace(),
     )
     pending = _approval(
@@ -304,7 +299,7 @@ async def test_denied_action_exposes_decision_and_not_started_execution(monkeypa
 
     graph.service.approval_service.create_or_get = create_or_get
     graph.service._load_resume_approval = load_resume_approval
-    monkeypatch.setattr(runtime_graph_module, "approval_interrupt", lambda payload: payload)
+    denied.id = pending.id
 
     state = {
         "tool_definitions": {"create_ticket": definition},
@@ -318,7 +313,24 @@ async def test_denied_action_exposes_decision_and_not_started_execution(monkeypa
         ],
         "model_round_count": 0,
     }
-    update = await graph.policy(state)
+
+    # Keep only primitive input in the in-memory checkpoint. The node uses
+    # the same frozen definition on the first invocation and on resume.
+    async def policy_node(_input):
+        return await graph.policy(state)
+
+    workflow = compile_agent_graph(
+        dict,
+        nodes={"policy": policy_node},
+        edges=[("__START__", "policy"), ("policy", "__END__")],
+        conditional_edges={},
+        checkpointer=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": str(graph.run.id)}}
+    interrupted = await workflow.ainvoke({}, config)
+    (payload,) = interrupt_payloads(interrupted)
+    assert payload["approval_id"] == str(pending.id)
+    update = await workflow.ainvoke(resume_command(payload), config)
     result = update["pre_observations"]["call-1"]
 
     assert result.error_code == "TOOL_APPROVAL_DENIED"
@@ -335,10 +347,7 @@ async def test_denied_action_exposes_decision_and_not_started_execution(monkeypa
         ApprovalExecutionStatus.UNKNOWN_OUTCOME.value,
     ],
 )
-async def test_persisted_terminal_replay_exposes_facts_without_execution(
-    monkeypatch, execution: str
-) -> None:
-    _patch_spans(monkeypatch)
+async def test_persisted_terminal_replay_exposes_facts_without_execution(execution: str) -> None:
     approval = _approval(
         ApprovalDecisionStatus.APPROVED.value,
         execution,
@@ -376,12 +385,10 @@ async def test_persisted_terminal_replay_exposes_facts_without_execution(
     ],
 )
 async def test_fresh_execution_uses_server_completion_for_model_facts(
-    monkeypatch,
     action_result: ActionExecutionResult,
     execution: str,
     status: ToolResultStatus,
 ) -> None:
-    _patch_spans(monkeypatch)
     approval = _approval(
         ApprovalDecisionStatus.APPROVED.value,
         ApprovalExecutionStatus.NOT_STARTED.value,
@@ -399,8 +406,7 @@ async def test_fresh_execution_uses_server_completion_for_model_facts(
 
 
 @pytest.mark.asyncio
-async def test_unknown_fresh_execution_is_terminal_and_not_retried(monkeypatch) -> None:
-    _patch_spans(monkeypatch)
+async def test_unknown_fresh_execution_is_terminal_and_not_retried() -> None:
     approval = _approval(
         ApprovalDecisionStatus.APPROVED.value,
         ApprovalExecutionStatus.NOT_STARTED.value,

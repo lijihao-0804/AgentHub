@@ -12,6 +12,7 @@ from apps.literature_mcp.server import (
     _search,
     bind_research_profile,
 )
+from apps.run_policies import run_policies
 from apps.worker.tasks import agent_runs as worker
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.models import AgentRun
@@ -20,6 +21,7 @@ from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus, 
 from packages.approvals.models import Approval
 from packages.control_plane.models import OrganizationMembership, WorkspaceMembership
 from packages.core.config.settings import Settings
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.mcp.client import DispatchState, McpCallOutcome, McpCallStatus
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.mcp.runtime import McpToolExecutor
@@ -168,9 +170,10 @@ async def test_persisted_profile_reaches_literature_under_current_grants(
             factory,
             model_gateway_factory=lambda _: gateway,
             tool_runtime=ToolRuntime(session_factory=factory, mcp_handler=executor.execute_read),
-            approval_service=ApprovalService(factory),
+            approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
             action_runtime=ActionRuntime(session_factory=factory),
             checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL) if approval else None,
+            **run_policies(),
         )
 
     # Each delivery gets a new service. Neither the builder nor the queue payload
@@ -218,7 +221,7 @@ async def test_persisted_profile_reaches_literature_under_current_grants(
         approver = base["context"].model_copy(
             update={"permissions": frozenset({"workspace_read", "approve_action"})}
         )
-        await ApprovalService(db_factory).decide(
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
             approver, approval_id, decision=ApprovalDecisionStatus.APPROVED
         )
         if revoke:

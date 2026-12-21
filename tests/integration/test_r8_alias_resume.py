@@ -2,11 +2,13 @@
 
 import pytest
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalDecisionStatus, ApprovalService
 from packages.core.config.settings import Settings
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.mcp.runtime import McpToolExecutor
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.tools.actions import ActionRuntime
@@ -42,7 +44,7 @@ async def test_approved_mcp_alias_uses_remote_grants(db_factory, monkeypatch, na
         tool_calls=(ModelToolCall(name, dict(literature.ARGUMENTS)),),
     )
     gateway = ScriptedStreamGateway([], sync_responses=[proposal])
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda _: gateway,
@@ -50,6 +52,7 @@ async def test_approved_mcp_alias_uses_remote_grants(db_factory, monkeypatch, na
         approval_service=approvals,
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
     actor = service._authoritative_run_context
 

@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import func, select
 
 from apps.api.app import create_app
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.models import AgentVersion, Tool, ToolRevision
 from packages.agent_runtime.runtime import AgentRunExecutionOverrides, AgentRunService
@@ -23,6 +24,8 @@ from packages.control_plane.services import TenantService
 from packages.core.auth.security import issue_access_token
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.tools.actions import ActionExecutionResult, ActionRegistry, ActionRuntime
 from packages.tools.models import Customer, Ticket
@@ -102,9 +105,15 @@ def _service(factory, *, identity="create_ticket", arguments=None, approvals=Non
     return AgentRunService(
         factory,
         model_gateway_factory=lambda _: gateway,
-        approval_service=approvals or ApprovalService(factory),
-        action_runtime=ActionRuntime(session_factory=factory, registry=registry),
+        approval_service=approvals
+        or ApprovalService(factory, approval_evidence=ApprovalEvidence()),
+        action_runtime=ActionRuntime(
+            tool_policy=ToolPolicy(),
+            session_factory=factory,
+            registry=registry,
+        ),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
 
 
@@ -113,7 +122,9 @@ async def _propose(factory, base, ctx, **kwargs):
     result = await runtime.run(
         ctx, agent_version_id=base["version"].id, input_text="Synthetic request"
     )
-    rows = await ApprovalService(factory).list_for_run(ctx, result.run_id)
+    rows = await ApprovalService(factory, approval_evidence=ApprovalEvidence()).list_for_run(
+        ctx, result.run_id
+    )
     assert len(rows) == 1, (result.status, result.failure_code, rows)
     return runtime, result, rows[0]
 
@@ -148,7 +159,7 @@ async def test_write_is_never_delegated_and_a_human_approves_it(db_factory):
     ) == ("WAITING_APPROVAL", "PENDING", "NOT_STARTED", 0)
     assert row.routing_reason == "SENSITIVE_OPERATION" and row.decision_source is None
     # A human with approval authority decides, then execution proceeds exactly once.
-    decided = await ApprovalService(db_factory).decide(
+    decided = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         ctx, row.id, decision=ApprovalDecisionStatus.APPROVED
     )
     assert decided.decision_source == "HUMAN"
@@ -196,7 +207,7 @@ async def test_concurrent_refusals_escalate_and_a_human_resets_only_that_streak(
     assert (
         await _propose(db_factory, base, ctx, identity="calculator", arguments=other)
     )[2].decision_status == "DENIED"
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     decided = await approvals.decide(ctx, waiting.id, decision=ApprovalDecisionStatus.APPROVED)
     assert decided.decision_source == "HUMAN"
     resumed = await decisions["PENDING"][0].resume(
@@ -241,11 +252,13 @@ async def test_governed_read_requires_its_exact_claim_then_returns_real_data(
         assert (
             await direct.execute(**request, approval_claim=(row.run_id, row.id))
         ).error_code == "TOOL_APPROVAL_NOT_AVAILABLE"
-        await ApprovalService(db_factory).decide(
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
             ctx, row.id, decision=ApprovalDecisionStatus.APPROVED
         )
         result = await runtime.resume(ctx, run_id=row.run_id, approval_id=row.id)
-    stored = await ApprovalService(db_factory).get(ctx, row.id)
+    stored = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).get(
+        ctx, row.id
+    )
     assert (result.status, stored.execution_status, stored.safe_result["value"]) == (
         "SUCCEEDED",
         "SUCCEEDED",
@@ -320,10 +333,12 @@ async def test_batch_with_write_and_read_waits_for_human_on_the_write(db_factory
     result = await service.run(ctx, agent_version_id=version.id, input_text="Synthetic batch")
     # The read may auto-execute, but the write must wait for a human decision.
     assert result.status == "WAITING_APPROVAL"
-    rows = await ApprovalService(db_factory).list_for_run(ctx, result.run_id)
+    rows = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list_for_run(
+        ctx, result.run_id
+    )
     assert len(rows) == 1 and rows[0].tool_identity == "create_ticket"
     assert rows[0].decision_status == "PENDING" and rows[0].routing_reason == "SENSITIVE_OPERATION"
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         ctx, rows[0].id, decision=ApprovalDecisionStatus.APPROVED
     )
     assert (
@@ -358,7 +373,7 @@ async def test_failed_decision_transaction_and_concurrent_replay_do_not_consume_
             agent_version_id=run.agent_version_id,
             tool_identity="calculator",
         )
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     params = dict(
         run_id=run.id,
         agent_version_id=run.agent_version_id,
@@ -429,7 +444,7 @@ async def test_demoted_actor_cannot_delegate_or_approve(db_factory):
     _, result, pending = await _propose(db_factory, base, ctx)
     assert (result.status, pending.routing_reason) == ("WAITING_APPROVAL", "SENSITIVE_OPERATION")
     with pytest.raises(AgentHubError, match="permission"):
-        await ApprovalService(db_factory).decide(
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
             ctx, pending.id, decision=ApprovalDecisionStatus.APPROVED
         )
 
@@ -447,7 +462,7 @@ async def test_unknown_outcome_never_retries(db_factory):
     executor = Unconfirmed()
     runtime, result, row = await _propose(db_factory, base, ctx, executor=executor)
     assert result.status == "WAITING_APPROVAL"
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         ctx, row.id, decision=ApprovalDecisionStatus.APPROVED
     )
     resumed = await runtime.resume(ctx, run_id=row.run_id, approval_id=row.id)
@@ -455,7 +470,9 @@ async def test_unknown_outcome_never_retries(db_factory):
         "NEEDS_ATTENTION",
         "ACTION_RECONCILIATION_REQUIRED",
     )
-    stored = await ApprovalService(db_factory).get(ctx, row.id)
+    stored = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).get(
+        ctx, row.id
+    )
     assert stored.execution_status == "UNKNOWN_OUTCOME"
     assert (
         await runtime.resume(ctx, run_id=row.run_id, approval_id=row.id)

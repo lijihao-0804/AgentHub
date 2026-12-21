@@ -12,6 +12,7 @@ import pytest_asyncio
 from qdrant_client import QdrantClient
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import (
     Agent,
     AgentRun,
@@ -253,6 +254,7 @@ async def test_agent_run_calls_query_wiki_end_to_end(db_factory) -> None:
         db_factory,
         model_gateway_factory=lambda _session: gateway,
         tool_runtime=tool_runtime,
+        **run_policies(),
     )
     result = await run_service.run(
         context, agent_version_id=version.id, input_text="What is the retention period?"
@@ -306,7 +308,9 @@ async def test_new_run_refused_after_source_revocation(db_factory) -> None:
     wiki = WikiService()
     async with db_factory() as session:
         await wiki.revoke_source(session, context, kb_id, revisions[0])
-    run_service = AgentRunService(db_factory, model_gateway_factory=lambda _session: None)
+    run_service = AgentRunService(
+        db_factory, model_gateway_factory=lambda _session: None, **run_policies()
+    )
     with pytest.raises(Exception) as error:
         await run_service.run(context, agent_version_id=version.id, input_text="post revocation")
     assert getattr(error.value, "code", "") == "WIKI_PUBLICATION_REVOKED"

@@ -11,11 +11,13 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunExecutionOverrides, AgentRunService
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.threads.service import ThreadService
 from tests.integration.test_m4c_agent_runtime import _seed
@@ -63,7 +65,7 @@ async def test_explicit_thread_identity_reuses_only_an_exact_creation_identity(d
         base = await _seed(session, label=f"s2-thread-{uuid4().hex}")
         other = await _seed(session, label=f"s2-thread-other-{uuid4().hex}")
 
-    service = ThreadService(db_factory)
+    service = ThreadService(db_factory, thread_protection=ThreadProtection())
     thread_id = uuid4()
     first = await service.create_thread(
         base["context"],
@@ -156,7 +158,7 @@ def _racing_thread_service(db_factory) -> ThreadService:
                 await asyncio.wait_for(both_prechecked.wait(), timeout=5)
             return existing
 
-    return _RacingThreadService(db_factory)
+    return _RacingThreadService(db_factory, thread_protection=ThreadProtection())
 
 
 @pytest.mark.asyncio
@@ -245,7 +247,7 @@ async def test_unrelated_integrity_error_is_raised_unchanged(db_factory, monkeyp
 
     monkeypatch.setattr(AsyncSession, "commit", fail_commit)
     with pytest.raises(IntegrityError) as raised:
-        await ThreadService(db_factory).create_thread(
+        await ThreadService(db_factory, thread_protection=ThreadProtection()).create_thread(
             base["context"],
             agent_id=base["version"].agent_id,
             title="unrelated failure",
@@ -265,8 +267,8 @@ async def test_prepare_first_recovers_an_unbound_turn_run_from_reserved_identity
     instance_id = case_id.hex
     thread_id = uuid4()
     first_input = "opening question"
-    runtime = AgentRunService(db_factory)
-    threads = ThreadService(db_factory, run_service=runtime)
+    runtime = AgentRunService(db_factory, **run_policies())
+    threads = ThreadService(db_factory, run_service=runtime, thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         context,
         agent_id=base["version"].agent_id,
@@ -317,7 +319,9 @@ async def test_prepare_first_is_concurrently_idempotent_and_rejects_changed_inpu
     case_id = uuid4()
     instance_id = case_id.hex
     thread_id = uuid4()
-    driver = ScriptedScenarioDriver(AgentRunService(db_factory), driver_kind="controlled")
+    driver = ScriptedScenarioDriver(
+        AgentRunService(db_factory, **run_policies()), driver_kind="controlled"
+    )
 
     async def prepare():
         return await driver.prepare_first(
@@ -370,7 +374,9 @@ async def test_prepare_first_requires_complete_stable_identity(db_factory):
     async with db_factory() as session:
         base = await _seed(session, label=f"s2-partial-{uuid4().hex}")
 
-    driver = ScriptedScenarioDriver(AgentRunService(db_factory), driver_kind="controlled")
+    driver = ScriptedScenarioDriver(
+        AgentRunService(db_factory, **run_policies()), driver_kind="controlled"
+    )
     invalid = (
         ({"instance_id": uuid4().hex}, "SCENARIO_STABLE_IDENTITY_INCOMPLETE"),
         ({"thread_id": uuid4()}, "SCENARIO_STABLE_IDENTITY_INCOMPLETE"),
@@ -395,7 +401,9 @@ async def test_prepare_first_legacy_call_keeps_generated_identity_convention(db_
     async with db_factory() as session:
         base = await _seed(session, label=f"s2-legacy-{uuid4().hex}")
 
-    driver = ScriptedScenarioDriver(AgentRunService(db_factory), driver_kind="controlled")
+    driver = ScriptedScenarioDriver(
+        AgentRunService(db_factory, **run_policies()), driver_kind="controlled"
+    )
     prepared = await driver.prepare_first(
         _evaluation_context(base),
         agent_version_id=base["version"].id,
@@ -413,7 +421,7 @@ async def test_prepare_first_legacy_call_keeps_generated_identity_convention(db_
 
 class _CapturingFrozenRuntime(AgentRunService):
     def __init__(self, session_factory):
-        super().__init__(session_factory)
+        super().__init__(session_factory, **run_policies())
         self.prepare_calls: list[dict[str, object]] = []
 
     async def prepare_run(
@@ -568,7 +576,7 @@ async def test_prepare_first_persists_a_live_frozen_wiki_publication(db_factory)
     ]
 
     prepared = await ScriptedScenarioDriver(
-        AgentRunService(db_factory), driver_kind="controlled"
+        AgentRunService(db_factory, **run_policies()), driver_kind="controlled"
     ).prepare_first(
         frozen_context,
         agent_version_id=version.id,

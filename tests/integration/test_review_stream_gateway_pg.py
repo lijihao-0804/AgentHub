@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun, AgentRunEvent, AgentVersion
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -186,6 +187,7 @@ async def test_run_stream_commits_only_proven_completion(db_factory, mode):
         db_factory,
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter),
         tool_runtime=ToolRuntime(session_factory=db_factory),
+        **run_policies(),
     )
     events = [
         event

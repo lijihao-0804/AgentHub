@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import Agent
 from packages.agent_runtime.release import AgentReleaseService
 from packages.agent_runtime.runtime import AgentRunService
@@ -18,7 +19,8 @@ from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 from packages.evaluation.evidence.service import EvidenceService
 from packages.evaluation.evidence.verifier import VERIFIER_VERSION
 from packages.evaluation.metrics_service import EvaluationMetricsService
-from packages.evaluation.models import EvaluationReleaseGateDecision
+from packages.evaluation.models import EvaluationReleaseGateDecision, PricingSnapshot
+from packages.evaluation.release_adapter import ReleaseQualification
 from packages.evaluation.release_gate import EvaluationReleaseGateService, _decision_hash_payload
 from packages.evaluation.runner import AgentRuntimeEvaluationDriver, ExperimentRunner
 from packages.evaluation.scoring import EvaluationProfileService, get_template
@@ -74,6 +76,7 @@ async def _prepare(db_factory, base):
         AgentRunService(
             db_factory,
             model_gateway_factory=lambda _s: ScriptedGateway([_RESPONSE] * 6),
+            **run_policies(),
         ),
         context_factory,
     )
@@ -130,7 +133,7 @@ async def test_activation_requires_policy_binding(db_factory) -> None:
         db_run.execution_policy_version_id = None
         await session.commit()
         with pytest.raises(AgentHubError) as exc:
-            await AgentReleaseService().activate(
+            await AgentReleaseService(release_qualification=ReleaseQualification()).activate(
                 session,
                 manager,
                 agent.id,
@@ -188,7 +191,7 @@ async def test_activation_requires_current_intact_assessment(db_factory, fault, 
             assessment.coverage = {**assessment.coverage, "verified_trials": 0}
         await session.commit()
         with pytest.raises(AgentHubError) as exc:
-            await AgentReleaseService().activate(
+            await AgentReleaseService(release_qualification=ReleaseQualification()).activate(
                 session,
                 manager,
                 agent.id,
@@ -228,7 +231,7 @@ async def test_legacy_gate_pass_remains_readable_but_cannot_activate(db_factory)
         )
         assert read.status == "PASS"
         with pytest.raises(AgentHubError) as blocked:
-            await AgentReleaseService().activate(
+            await AgentReleaseService(release_qualification=ReleaseQualification()).activate(
                 session,
                 context,
                 agent.id,
@@ -241,3 +244,41 @@ async def test_legacy_gate_pass_remains_readable_but_cannot_activate(db_factory)
                 reason="Historical gate method.",
             )
     assert blocked.value.code == "AGENT_RELEASE_GATE_METHOD_UNSUPPORTED"
+
+
+@pytest.mark.parametrize(
+    ("fault", "error_code"),
+    [
+        ("build", "EVALUATION_EXPERIMENT_INTEGRITY_ERROR"),
+        ("currency", "EVALUATION_PRICING_INTEGRITY_ERROR"),
+    ],
+)
+async def test_activation_rechecks_frozen_build_and_currency(db_factory, fault, error_code):
+    async with db_factory() as session:
+        base = await _seed(session, label=f"negfreeze-{uuid4().hex}")
+    run, baseline, candidate, decision, agent, ctx = await _prepare(db_factory, base)
+    manager = ctx.model_copy(update={"permissions": ctx.permissions | {WORKSPACE_ADMIN}})
+    async with db_factory() as session:
+        if fault == "build":
+            stored_run = await session.get(type(run), run.id)
+            stored_run.git_commit = "f" * 40
+        else:
+            pricing = await session.get(PricingSnapshot, candidate.pricing_snapshot_id)
+            pricing.currency = "CNY" if pricing.currency != "CNY" else "USD"
+        await session.flush()
+        with pytest.raises(AgentHubError) as exc:
+            await AgentReleaseService(release_qualification=ReleaseQualification()).activate(
+                session,
+                manager,
+                agent.id,
+                operation_id=uuid4(),
+                expected_active_version_id=baseline.agent_version_id,
+                candidate_version_id=candidate.agent_version_id,
+                run_id=run.id,
+                comparison_id=decision.comparison_id,
+                decision_id=decision.id,
+                reason="Reject a change to the frozen experiment.",
+            )
+        assert exc.value.code == error_code
+        assert session.in_transaction()
+        assert (await session.get(Agent, agent.id)).active_version_id == baseline.agent_version_id

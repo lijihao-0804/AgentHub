@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRunEvent, RunStep
 from packages.agent_runtime.research_runtime import execute_research_subagents
 from packages.agent_runtime.runtime_service import AgentRunService
@@ -75,7 +76,7 @@ async def test_parent_finish_without_observation(db_factory, scenario, parent_st
 
     failure = "AGENT_MAX_STEPS_EXCEEDED" if parent_status == "FAILED" else None
     output = "parent answer" if parent_status == "SUCCEEDED" else None
-    result = await AgentRunService(db_factory)._complete_run(
+    result = await AgentRunService(db_factory, **run_policies())._complete_run(
         base["context"],
         run.id,
         status=parent_status,

@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash as digest
@@ -50,6 +51,7 @@ from packages.evaluation.statistics.methods import (
     summarize_reliability,
 )
 from packages.evaluation.statistics_service import EvaluationStatisticsService
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.knowledge.adapters.fakes import (
     DeterministicFakeDenseEmbedder,
     DeterministicFakeReranker,
@@ -490,11 +492,13 @@ async def _factorial(db_factory, *, closed):
         db_factory,
         model_gateway_factory=lambda _: _Script(),
         tool_runtime=ToolRuntime(
+            tool_policy=ToolPolicy(),
             session_factory=db_factory,
             registry=ToolRegistry(handler_overrides={"search_knowledge": observe}),
             audit_sink=SqlAlchemyToolAuditSink(db_factory),
         ),
         thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
+        **run_policies(),
     )
 
     async def actor(_run):

@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from apps.api.app import create_app
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.release import AgentReleaseService
 from packages.agent_runtime.runtime import AgentRunService
@@ -19,9 +20,11 @@ from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence.service import EvidenceService
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import EvaluationDatasetItem
+from packages.evaluation.release_adapter import ReleaseQualification
 from packages.evaluation.release_gate import EvaluationReleaseGateService
 from packages.evaluation.runner import ExperimentRunner, PreparedCaseExecution
 from packages.evaluation.service import EvaluationDatasetService
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.threads.service import ThreadService
 from tests.integration.test_ae10_evidence_view import _client
@@ -74,6 +77,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
     runtime = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: SqlAlchemyModelGateway(session, adapter=adapter),
+        **run_policies(),
     )
     app = create_app(settings)
     app.state.db_session_factory = db_factory
@@ -219,7 +223,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
 
         assert await streamed_version("before-sse") == before.id
         # Simulate submission stopping after the Turn is durable and before the Run exists.
-        await ThreadService(db_factory).open_turn(
+        await ThreadService(db_factory, thread_protection=ThreadProtection()).open_turn(
             context,
             thread_id,
             user_input=payload["input_text"],
@@ -287,7 +291,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
         )
         async with db_factory() as session:
             with pytest.raises(AgentHubError) as denied:
-                await AgentReleaseService().activate(
+                await AgentReleaseService(release_qualification=ReleaseQualification()).activate(
                     session,
                     developer,
                     before.agent_id,
@@ -311,7 +315,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
 
             session.commit = fail_commit
             with pytest.raises(CommitFailure):
-                await AgentReleaseService().activate(
+                await AgentReleaseService(release_qualification=ReleaseQualification()).activate(
                     session,
                     manager,
                     before.agent_id,
@@ -440,7 +444,7 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
 )
 async def test_holdout_without_formal_pass_keeps_baseline(db_factory, rules, status, error_code):
     gate = EvaluationReleaseGateService()
-    releases = AgentReleaseService()
+    releases = AgentReleaseService(release_qualification=ReleaseQualification())
     async with db_factory() as session:
         base = await _seed(session, label=f"gate-{status}-{uuid4().hex}")
         before = base["version"]

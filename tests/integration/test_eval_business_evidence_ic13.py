@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, update
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.evaluation.business import SupportPostcondition, inspect_support_outcome
@@ -59,7 +60,7 @@ async def test_business_assertion_records_evidence(db_factory) -> None:
             metadata_json={},
         )
         session.add(ticket)
-        run = await AgentRunService(db_factory).prepare_run(
+        run = await AgentRunService(db_factory, **run_policies()).prepare_run(
             base["context"], agent_version_id=base["version"].id, input_text="support"
         )
         run.status = "SUCCEEDED"

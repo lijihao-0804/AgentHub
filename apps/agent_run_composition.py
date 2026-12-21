@@ -6,6 +6,7 @@ import asyncio
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.deepseek_v41_counter import load_configured_deepseek_v41_counter
 from packages.agent_runtime.event_wakeup import RedisRunEventWakeup
@@ -14,6 +15,8 @@ from packages.approvals import ApprovalService
 from packages.artifacts.recorder import ToolResultArtifactRecorder
 from packages.core.config.settings import Settings
 from packages.core.http.quota import QuotaError, workspace
+from packages.evaluation.approval_adapter import ApprovalEvidence
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
 from packages.knowledge.blob_store import LocalBlobStore
 from packages.knowledge.composition import (
@@ -152,11 +155,14 @@ def build_agent_run_service(
     mcp_executor = McpToolExecutor(session_factory, settings=settings)
     if settings.workspace_quotas is not None and quotas is None:
         raise QuotaError()
+    tool_policy = ToolPolicy()
     service_type = AgentRunService if quotas is None else partial(QuotaRunService, quotas=quotas)
     return service_type(
         session_factory,
         credential_cipher=ProviderCredentialCipher.from_settings(settings),
+        **run_policies(tool_policy=tool_policy),
         tool_runtime=ToolRuntime(
+            tool_policy=tool_policy,
             session_factory=session_factory,
             registry=ToolRegistry(
                 retriever=retriever,
@@ -168,9 +174,13 @@ def build_agent_run_service(
         ),
         trace_sink=trace_sink,
         approval_service=ApprovalService(
-            session_factory, ttl_seconds=settings.approval_ttl_seconds, settings=settings
+            session_factory,
+            ttl_seconds=settings.approval_ttl_seconds,
+            settings=settings,
+            approval_evidence=ApprovalEvidence(),
         ),
         action_runtime=ActionRuntime(
+            tool_policy=tool_policy,
             session_factory=session_factory,
             mcp_executor=McpActionExecutor(mcp_executor),
             cancel_ticket_executor=(

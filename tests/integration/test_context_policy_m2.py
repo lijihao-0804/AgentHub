@@ -11,6 +11,7 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.models import Agent, AgentKnowledgeBinding, AgentRun, AgentVersion
 from packages.agent_runtime.publish import AgentPublishService
@@ -548,6 +549,7 @@ async def test_i_only_exact_catalog_hit_is_frozen_after_catalog_drift(
     recovered_run = await AgentRunService(
         db_factory,
         model_gateway_factory=model_factory,
+        **run_policies(),
     ).prepare_run(
         context,
         agent_version_id=version_id,
@@ -622,6 +624,7 @@ async def test_total_window_catalog_miss_remains_declared_and_unknown(
     recovered_run = await AgentRunService(
         db_factory,
         model_gateway_factory=model_factory,
+        **run_policies(),
     ).prepare_run(
         context,
         agent_version_id=version_id,
@@ -682,6 +685,7 @@ async def test_publish_and_recover_freeze_catalog_proof_and_pinned_snapshot_afte
         first_run = await AgentRunService(
             db_factory,
             model_gateway_factory=_NoNetworkModelFactory(),
+            **run_policies(),
         ).prepare_run(
             context,
             agent_version_id=version_a.id,
@@ -761,6 +765,7 @@ async def test_publish_and_recover_freeze_catalog_proof_and_pinned_snapshot_afte
     recovered_run = await AgentRunService(
         db_factory,
         model_gateway_factory=model_factory,
+        **run_policies(),
     ).prepare_run(
         context,
         agent_version_id=fresh_version_id,
@@ -894,7 +899,7 @@ async def test_latest_publish_freezes_b_then_recovery_keeps_b_after_source_drift
         ),
     )
     model_factory = _NoNetworkModelFactory()
-    service = AgentRunService(db_factory, model_gateway_factory=model_factory)
+    service = AgentRunService(db_factory, model_gateway_factory=model_factory, **run_policies())
     recovered_a = await service.prepare_run(
         context,
         agent_version_id=version_a_id,
@@ -1055,7 +1060,7 @@ async def test_pinned_snapshot_survives_revision_retirement_and_latest_advances(
         ),
     )
     model_factory = _NoNetworkModelFactory()
-    service = AgentRunService(db_factory, model_gateway_factory=model_factory)
+    service = AgentRunService(db_factory, model_gateway_factory=model_factory, **run_policies())
     pinned_run = await service.prepare_run(
         context,
         agent_version_id=pinned_version_id,

@@ -12,6 +12,7 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from benchmarks.observability.schema import load_dataset
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.models import AgentRun, RunStep
@@ -25,6 +26,7 @@ from packages.approvals import (
 from packages.control_plane.models import AuditLog
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.model_gateway.contracts import (
     ModelResponse,
     ModelStreamEvent,
@@ -240,13 +242,16 @@ async def _start_waiting_approval(
     service = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=db_factory),
         checkpoint_adapter=adapter,
+        **run_policies(),
     )
     result = await service.run(context, agent_version_id=base["version"].id, input_text="synthetic")
     assert result.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(admin_context))[0]
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(admin_context)
+    )[0]
     return base, service, admin_context, approval
 
 
@@ -261,7 +266,7 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
     async with db_factory() as session:
         base = await _seed(session, label=uuid4().hex)
     model_failure = await AgentRunService(
-        db_factory, model_gateway_factory=lambda session: _FailingModelGateway()
+        db_factory, model_gateway_factory=lambda session: _FailingModelGateway(), **run_policies()
     ).run(base["context"], agent_version_id=base["version"].id, input_text="synthetic")
     assert model_failure.status == "FAILED"
     assert model_failure.failure_code == "MODEL_PROVIDER_UNAVAILABLE"
@@ -284,7 +289,9 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
         version.resolved_spec_hash = canonical_json_hash(resolved)
         await session.commit()
     stream = AgentRunService(
-        db_factory, model_gateway_factory=lambda session: _InterruptedStreamGateway()
+        db_factory,
+        model_gateway_factory=lambda session: _InterruptedStreamGateway(),
+        **run_policies(),
     ).stream(base["context"], agent_version_id=base["version"].id, input_text="synthetic")
     events = [event async for event in stream]
     stream_run_id = UUID(events[0].run_id)
@@ -323,6 +330,7 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
         db_factory,
         model_gateway_factory=lambda session: tool_gateway,
         tool_runtime=tool_runtime,
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="synthetic")
     assert tool_result.status == "SUCCEEDED"
     tool_evidence = await _read_runtime_evidence(db_factory, tool_result.run_id)
@@ -350,6 +358,7 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
         db_factory,
         model_gateway_factory=lambda session: knowledge_gateway,
         tool_runtime=knowledge_runtime,
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="synthetic")
     assert knowledge_result.status == "SUCCEEDED"
     knowledge_evidence = await _read_runtime_evidence(db_factory, knowledge_result.run_id)
@@ -372,12 +381,13 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
     loop_result = await AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: ScriptedGateway([repeated]),
+        **run_policies(),
     ).run(base["context"], agent_version_id=base["version"].id, input_text="synthetic")
     assert loop_result.failure_code == "AGENT_IDENTICAL_TOOL_CALL_LIMIT"
     results["loop-guard"] = await _read_runtime_evidence(db_factory, loop_result.run_id)
 
     base, service, admin_context, approval = await _start_waiting_approval(db_factory)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         admin_context, approval.id, decision=ApprovalDecisionStatus.DENIED
     )
     denied = await service.resume(
@@ -387,7 +397,7 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
     assert results["approval-denied"]["approval_decisions"] == ["DENIED"]
 
     base, service, admin_context, approval = await _start_waiting_approval(db_factory)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         admin_context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     failing_action = ActionRuntime(
@@ -406,7 +416,7 @@ async def test_m6b_failure_dataset_is_generated_by_real_runtime(
     results["action-execution-failed"] = action_evidence
 
     base, service, admin_context, approval = await _start_waiting_approval(db_factory)
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         admin_context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     unknown_action = ActionRuntime(

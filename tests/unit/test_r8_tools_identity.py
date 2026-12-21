@@ -10,6 +10,7 @@ import pytest
 from packages.agent_runtime.publish import AgentPublishService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.tools.audit import SqlAlchemyToolAuditSink
 from packages.tools.contracts import ToolSourceKind
 from packages.tools.registry import ToolRegistry
@@ -52,6 +53,7 @@ async def test_published_source_controls_handler_audit_and_knowledge_facts(monke
 
     remote, builtin = AsyncMock(return_value={}), AsyncMock(return_value={})
     runtime = ToolRuntime(
+        tool_policy=ToolPolicy(),
         session_factory=factory,
         registry=ToolRegistry(handler_overrides={name: builtin}),
         mcp_handler=remote,

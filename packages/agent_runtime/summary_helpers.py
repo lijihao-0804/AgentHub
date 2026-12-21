@@ -51,6 +51,7 @@ from packages.agent_runtime.summary_models import (
     ThreadSummaryJobSource,
     ThreadSummaryResponse,
 )
+from packages.agent_runtime.summary_pricing import SummaryPrice
 from packages.agent_runtime.summary_prompt import (
     SummaryInputContext,
     build_summary_prompt,
@@ -66,7 +67,6 @@ from packages.agent_runtime.summary_validation import (
 from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1_ELIGIBLE_REASON
 from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.models import PricingSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -920,7 +920,7 @@ def _verified_request_spec(
 
 
 def _reservation_cost(
-    pricing: PricingSnapshot,
+    pricing: SummaryPrice,
     *,
     input_tokens: int,
     output_tokens: int,
@@ -959,7 +959,7 @@ def _price_component(value: Any, field: str) -> Decimal:
     return component
 
 
-def _pricing_snapshot_content_hash(snapshot: PricingSnapshot) -> str:
+def _pricing_snapshot_content_hash(snapshot: SummaryPrice) -> str:
     """Recompute the pricing identity without importing evaluation package services."""
 
     def decimal_text(value: Decimal | None) -> str | None:

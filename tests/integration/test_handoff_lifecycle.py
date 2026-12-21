@@ -20,6 +20,7 @@ from packages.control_plane.models import (
 from packages.core.auth.security import issue_access_token
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.handoffs.service import HandoffService, source_hash
 from packages.threads.models import AgentThread
 from packages.threads.service import ThreadService
@@ -134,7 +135,9 @@ async def test_handoff_lifecycle_retains_source_and_idempotent_close(db_factory)
             await method(ctx, source.id, **args)
         assert error.value.code == "HANDOFF_EVIDENCE_RETAINED"
     with pytest.raises(AgentHubError) as error:
-        await ThreadService(db_factory).delete_thread(ctx, thread.id)
+        await ThreadService(db_factory, thread_protection=ThreadProtection()).delete_thread(
+            ctx, thread.id
+        )
     assert error.value.code == "HANDOFF_EVIDENCE_RETAINED"
 
 

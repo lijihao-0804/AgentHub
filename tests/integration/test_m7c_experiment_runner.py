@@ -13,6 +13,7 @@ from alembic.config import Config
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
@@ -342,7 +343,9 @@ async def test_failed_runtime_qa_without_output_has_no_answer_evidence(db_factor
         return _manager_context(base)
 
     driver = AgentRuntimeEvaluationDriver(
-        AgentRunService(db_factory, model_gateway_factory=lambda _session: FailingGateway()),
+        AgentRunService(
+            db_factory, model_gateway_factory=lambda _session: FailingGateway(), **run_policies()
+        ),
         context_factory,
     )
     await ExperimentRunner(
@@ -398,6 +401,7 @@ async def test_m7c_runtime_primary_retry_uses_frozen_limit_for_receipt_completen
                         )
                     ]
                 ),
+                **run_policies(),
             ),
             context_factory=context_factory,
         )

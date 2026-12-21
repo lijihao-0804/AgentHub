@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.tools.actions import ActionExecutionResult, ActionRuntime
 from packages.tools.contracts import ToolSourceKind
 
@@ -45,7 +46,11 @@ def _definition():
 @pytest.mark.asyncio
 async def test_evaluation_action_without_binding_is_denied() -> None:
     executor = _Executor()
-    runtime = ActionRuntime(session_factory=None, registry=_Registry(executor))
+    runtime = ActionRuntime(
+        tool_policy=ToolPolicy(),
+        session_factory=None,
+        registry=_Registry(executor),
+    )
     context = SimpleNamespace(workspace_id=str(uuid4()), execution_origin="EVALUATION")
     result = await runtime.execute(
         context, _definition(), {"a": 1}, idempotency_key="k", evaluation_agent_run_id=None

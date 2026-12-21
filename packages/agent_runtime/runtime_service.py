@@ -56,6 +56,7 @@ from packages.agent_runtime.history_transcript import MAX_ENCODED_BYTES, build_t
 from packages.agent_runtime.local_summary_experiment import LocalSummaryExperimentPermit
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
+from packages.agent_runtime.run_governance import RunGovernancePort, require_governance
 from packages.agent_runtime.runtime_domains import RuntimeDomainPolicies
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.agent_runtime.runtime_projection import (
@@ -77,6 +78,7 @@ from packages.agent_runtime.runtime_projection import (
     _safe_start_span,
 )
 from packages.agent_runtime.stream_hub import RunStreamHub, RunStreamRegistry
+from packages.agent_runtime.summary_pricing import SnapshotPricingReader
 from packages.agent_runtime.work_layer import (
     RunArtifactRecorder,
     ThreadContextProvider,
@@ -95,8 +97,6 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
-from packages.evaluation.policy.binding import restore_run_origin
-from packages.evaluation.support_pilot_dev import bind_ordinary_support_run
 from packages.knowledge.blob_store import BlobStore, LocalBlobStore
 from packages.knowledge.models import KnowledgeSnapshot
 from packages.knowledge.snapshots import KnowledgeSnapshotService
@@ -120,6 +120,7 @@ from packages.support.ticket_cancellation import CancelledIntentProvider
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.tools.actions import ActionRuntime
 from packages.tools.contracts import ToolSourceKind
+from packages.tools.dispatch_policy import ToolDispatchPolicy
 from packages.tools.runtime import PublishedToolResolver, ToolRuntime
 from packages.wiki.models import WikiCompilation
 
@@ -145,6 +146,9 @@ class AgentRunService:
         *,
         model_gateway_factory: Callable[[AsyncSession], ModelGateway] | None = None,
         model_attempt_budget_factory: Callable[[AgentRun, int], ModelAttemptBudget] | None = None,
+        run_governance: RunGovernancePort | None = None,
+        snapshot_pricing: SnapshotPricingReader | None = None,
+        tool_policy: ToolDispatchPolicy | None = None,
         tool_runtime: ToolRuntime | None = None,
         trace_sink: TraceSink | None = None,
         credential_cipher: ProviderCredentialCipher | None = None,
@@ -178,7 +182,11 @@ class AgentRunService:
         )
         # Explicit composition only; existing Agents keep their current policy.
         self.model_attempt_budget_factory = model_attempt_budget_factory
-        self.tool_runtime = tool_runtime or ToolRuntime(session_factory=session_factory)
+        self.run_governance = run_governance
+        self.snapshot_pricing = snapshot_pricing
+        self.tool_runtime = tool_runtime or ToolRuntime(
+            session_factory=session_factory, tool_policy=tool_policy
+        )
         self.approval_service = approval_service
         self.action_runtime = action_runtime
         self.checkpoint_adapter = checkpoint_adapter
@@ -1100,12 +1108,11 @@ class AgentRunService:
             await session.refresh(run)
             return _run_result(run)
 
-    @staticmethod
     async def _restore_origin(
-        session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
+        self, session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
     ) -> WorkspaceExecutionContext:
         try:
-            origin = await restore_run_origin(
+            origin = await require_governance(self.run_governance).restore_origin(
                 session, workspace_id=run.workspace_id, agent_run_id=run.id, actor_id=run.created_by
             )
         except AgentHubError:
@@ -1114,6 +1121,8 @@ class AgentRunService:
             raise AgentHubError(
                 "EVALUATION_BINDING_UNAVAILABLE", "Cannot verify run execution origin.", 503
             ) from exc
+        if origin not in {"API", "EVALUATION"}:
+            raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Invalid run execution origin.", 409)
         if context.execution_origin == origin:
             return context
         return context.model_copy(update={"execution_origin": origin})
@@ -1167,7 +1176,17 @@ class AgentRunService:
                     "RUN_ACTOR_ACCESS_REVOKED", "The original run actor lost access.", 403
                 )
             access = with_run_research_profile(access, run)
-            return await self._restore_origin(session, access, run)
+            restored = await self._restore_origin(session, access, run)
+            # A declared evaluation is never sufficient to grant rights. It can
+            # veto an unsafe downgrade before PREPARE has written its marker.
+            if (
+                request_context.execution_origin == "EVALUATION"
+                and restored.execution_origin != "EVALUATION"
+            ):
+                raise AgentHubError(
+                    "EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409
+                )
+            return restored
 
     async def _allow_online_effects(
         self, session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
@@ -2129,7 +2148,7 @@ class AgentRunService:
                     and await session.get(SupportPilotBudget, workspace_id) is not None
                 ):
                     await session.flush()
-                    await bind_ordinary_support_run(session, run, spec)
+                    await require_governance(self.run_governance).bind_pilot(session, run, spec)
                 # Formal experiments and pre-existing runs never adopt a user's
                 # mutable preference. Opt-in belongs to a new ordinary run.
                 if execution_overrides is None:
@@ -2564,40 +2583,26 @@ class AgentRunService:
                 kind in {"MODEL", "AUXILIARY_MODEL"}
                 and getattr(context, "execution_origin", "API") == "EVALUATION"
             ):
-                from packages.evaluation.evidence.service import EvidenceService
-                from packages.evaluation.policy.binding import load_binding
-
-                workspace_id = UUID(context.workspace_id)
-                binding = await load_binding(
-                    session, workspace_id=workspace_id, agent_run_id=run_id
+                metadata = dict(safe_metadata or {})
+                provider = str(metadata.get("provider") or "").lower()
+                inference_origin = metadata.get("inference_origin")
+                if not inference_origin:
+                    if provider in {"fake", "scripted", "mock", "deterministic"}:
+                        inference_origin = "MOCK"
+                    elif provider:
+                        inference_origin = "REAL_REMOTE"
+                    else:
+                        inference_origin = "UNKNOWN"
+                await require_governance(self.run_governance).record_model_attempt(
+                    session,
+                    workspace_id=UUID(context.workspace_id),
+                    run_id=run_id,
+                    sequence_number=sequence_number,
+                    kind=kind,
+                    status=status,
+                    actor_role=metadata.get("actor_role", "AGENT"),
+                    inference_origin=inference_origin,
                 )
-                if binding is not None:
-                    metadata = dict(safe_metadata or {})
-                    provider = str(metadata.get("provider") or "").lower()
-                    inference_origin = metadata.get("inference_origin")
-                    if not inference_origin:
-                        if provider in {"fake", "scripted", "mock", "deterministic"}:
-                            inference_origin = "MOCK"
-                        elif provider:
-                            inference_origin = "REAL_REMOTE"
-                        else:
-                            inference_origin = "UNKNOWN"
-                    await EvidenceService(session).record_fact(
-                        workspace_id=workspace_id,
-                        experiment_run_id=binding.experiment_run_id,
-                        kind="MODEL_ATTEMPT",
-                        payload_safe_json={
-                            "actor_role": metadata.get("actor_role", "AGENT"),
-                            "inference_origin": inference_origin,
-                            "status": status,
-                            "trial_key": str(binding.case_result_id or run_id),
-                        },
-                        dedup_key=f"MODEL_ATTEMPT:{run_id}:{sequence_number}:{kind}",
-                        source_service="agent_runtime",
-                        case_result_id=binding.case_result_id,
-                        agent_run_id=run_id,
-                        trust_domain="MODEL_GATEWAY",
-                    )
             await session.commit()
 
     async def _complete_run(

@@ -10,6 +10,7 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
     configure_windows_asyncio_policy,
@@ -24,6 +25,7 @@ from packages.approvals import (
 from packages.approvals.models import Approval
 from packages.approvals.receipt_connector import HttpReceiptConnector
 from packages.approvals.reconciliation import ApprovalReconciliationService
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.tools.actions import (
     ActionExecutionResult,
     ActionRegistry,
@@ -91,9 +93,10 @@ def _service(factory, gateway, biz_url: str) -> AgentRunService:
     return AgentRunService(
         factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(factory),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(session_factory=factory, registry=registry),
         checkpoint_adapter=LangGraphCheckpointAdapter(TEST_DATABASE_URL),
+        **run_policies(),
     )
 
 
@@ -109,7 +112,9 @@ async def _begin(factory, biz_url: str, capability: str, fault: str | None = Non
         context, agent_version_id=base["version"].id, input_text="controlled action"
     )
     assert first.status == "WAITING_APPROVAL", (first.status, first.failure_code)
-    approval = (await ApprovalService(factory).list(context))[0]
+    approval = (await ApprovalService(factory, approval_evidence=ApprovalEvidence()).list(context))[
+        0
+    ]
     return base, context, service, first, approval
 
 
@@ -143,7 +148,7 @@ async def _approval_count(factory, run_id) -> int:
 
 async def _case_f3(factory, biz_url: str, capability: str, rep: int) -> dict:
     base, context, service, first, approval = await _begin(factory, biz_url, capability, "F3")
-    svc = ApprovalService(factory)
+    svc = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     result = await service.resume(context, run_id=first.run_id, approval_id=approval.id)
     assert result.status == "NEEDS_ATTENTION"
@@ -193,7 +198,7 @@ async def _case_f3(factory, biz_url: str, capability: str, rep: int) -> dict:
 
 async def _case_f5(factory, biz_url: str, capability: str, rep: int) -> dict:
     base, context, service, first, approval = await _begin(factory, biz_url, capability, "F5")
-    svc = ApprovalService(factory)
+    svc = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     claimed = await svc.claim_execution(context, approval.id)
     assert claimed is not None and claimed.execution_status == "CLAIMED"
@@ -226,7 +231,7 @@ async def _case_f5(factory, biz_url: str, capability: str, rep: int) -> dict:
 
 async def _case_f6(factory, biz_url: str, capability: str, rep: int) -> dict:
     base, context, service, first, approval = await _begin(factory, biz_url, capability)
-    svc = ApprovalService(factory)
+    svc = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     outcomes = await asyncio.gather(
         svc.claim_execution(context, approval.id),
@@ -248,7 +253,7 @@ async def _case_f6(factory, biz_url: str, capability: str, rep: int) -> dict:
 
 async def _case_f7(factory, biz_url: str, capability: str, rep: int) -> dict:
     base, context, service, first, approval = await _begin(factory, biz_url, capability)
-    svc = ApprovalService(factory)
+    svc = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     # worker interrupted before resume: simply do not call resume here, then a fresh worker resumes.
     res = await service.resume(context, run_id=first.run_id, approval_id=approval.id)

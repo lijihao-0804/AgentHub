@@ -10,6 +10,7 @@ from sqlalchemy import event
 from sqlalchemy.orm.attributes import set_committed_value
 
 from apps.literature_mcp.server import GET_PAPER, GET_PAPER_INPUT_SCHEMA
+from apps.run_policies import run_policies
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.models import AgentRun, AgentTool, AgentVersion, Tool, ToolRevision
 from packages.agent_runtime.publish import AgentPublishService
@@ -229,6 +230,7 @@ async def test_published_parent_and_workers(db_factory, monkeypatch, scenario):
             model_gateway_factory=lambda session, model=model: SqlAlchemyModelGateway(
                 session, adapter=model, credential_cipher=cipher
             ),
+            **run_policies(),
         )
         corruptions = []
 

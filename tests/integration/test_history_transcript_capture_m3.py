@@ -12,6 +12,7 @@ import pytest_asyncio
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import (
     Agent,
     AgentRun,
@@ -35,6 +36,7 @@ from packages.core.execution_context.models import (
     PrincipalContext,
     WorkspaceExecutionContext,
 )
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.model_gateway.contracts import ModelRequest, ModelResponse, ModelToolCall
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 from packages.threads.context import SqlAlchemyThreadContextProvider
@@ -308,8 +310,9 @@ async def test_actual_parallel_tool_exchange_is_captured_and_replayed(
             registry=ToolRegistry(handler_overrides={"query_customer": parallel_handler}),
         ),
         thread_context_provider=SqlAlchemyThreadContextProvider(factory),
+        **run_policies(),
     )
-    threads = ThreadService(factory, run_service=service)
+    threads = ThreadService(factory, run_service=service, thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         base["context"],
         agent_id=base["agent_id"],
@@ -432,8 +435,9 @@ async def test_revoked_membership_stops_the_next_model_dispatch(factory):
             registry=ToolRegistry(handler_overrides={"query_customer": gated_handler}),
         ),
         thread_context_provider=SqlAlchemyThreadContextProvider(factory),
+        **run_policies(),
     )
-    threads = ThreadService(factory, run_service=service)
+    threads = ThreadService(factory, run_service=service, thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         base["context"], agent_id=base["agent_id"], title="revocation"
     )
@@ -490,8 +494,9 @@ async def test_missing_legacy_tool_sidecar_fails_closed_before_model(
         model_gateway_factory=lambda session: gateway,
         tool_runtime=ToolRuntime(session_factory=factory),
         thread_context_provider=SqlAlchemyThreadContextProvider(factory),
+        **run_policies(),
     )
-    threads = ThreadService(factory, run_service=service)
+    threads = ThreadService(factory, run_service=service, thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         base["context"],
         agent_id=base["agent_id"],

@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime, worker_gateway_options, worker_quotas
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
@@ -17,6 +18,7 @@ from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.build_identity import EnvironmentBuildIdentityProvider
 from packages.evaluation.case_budget_config import load_case_budget_registry
 from packages.evaluation.case_budget_pricing import (
@@ -50,6 +52,7 @@ from packages.evaluation.runner import (
 )
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.evaluation.scenario_runner import ScenarioEvaluationDriver
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.knowledge.composition import (
     onyx_section_selector_from_settings,
     production_retrieval_components,
@@ -253,7 +256,9 @@ async def _build_driver(
         superseded_rank_penalty=settings.knowledge_superseded_rank_penalty,
         trace_sink=trace_sink,
     )
-    approval_service = ApprovalService(factory, ttl_seconds=settings.approval_ttl_seconds)
+    approval_service = ApprovalService(
+        factory, ttl_seconds=settings.approval_ttl_seconds, approval_evidence=ApprovalEvidence()
+    )
     approval_actor_provider = EvaluationApprovalActorProvider(factory)
     # An evaluation run executes the same published agent the API does, so it
     # has to be able to reach the same remote tools, under the same governance.
@@ -261,6 +266,7 @@ async def _build_driver(
     from apps.agent_run_composition import QuotaRunService, runtime_context_dependencies
 
     quotas = worker_quotas(settings)
+    tool_policy = ToolPolicy()
     service_type = QuotaRunService if quotas is not None else AgentRunService
     service = service_type(
         factory,
@@ -270,7 +276,9 @@ async def _build_driver(
             settings=settings,
             trace_sink=trace_sink,
         ),
+        **run_policies(tool_policy=tool_policy),
         tool_runtime=ToolRuntime(
+            tool_policy=tool_policy,
             session_factory=factory,
             registry=ToolRegistry(
                 retriever=retriever,
@@ -283,7 +291,9 @@ async def _build_driver(
         trace_sink=trace_sink,
         approval_service=approval_service,
         action_runtime=ActionRuntime(
-            session_factory=factory, mcp_executor=McpActionExecutor(mcp_executor)
+            tool_policy=tool_policy,
+            session_factory=factory,
+            mcp_executor=McpActionExecutor(mcp_executor),
         ),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
         # Keep runtime bindings identical to the API, without touching user

@@ -7,13 +7,16 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import func, select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.evaluation.scenario_runner import ScenarioEvaluationDriver
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.model_gateway.contracts import ModelResponse, ModelToolCall
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.actions import ActionRuntime
@@ -51,6 +54,7 @@ async def test_scenarios_use_real_turn_history_pinned_identity_and_independent_t
         db_factory,
         model_gateway_factory=lambda session: gateway,
         thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
+        **run_policies(),
     )
     driver = ScriptedScenarioDriver(runtime, driver_kind="controlled")
     arguments = dict(
@@ -83,7 +87,9 @@ async def test_scenarios_use_real_turn_history_pinned_identity_and_independent_t
 async def test_scenario_does_not_elevate_permissions_or_accept_another_workspace(db_factory):
     async with db_factory() as session:
         base = await _seed(session, label=f"scenario-auth-{uuid4().hex}")
-    driver = ScriptedScenarioDriver(AgentRunService(db_factory), driver_kind="controlled")
+    driver = ScriptedScenarioDriver(
+        AgentRunService(db_factory, **run_policies()), driver_kind="controlled"
+    )
     arguments = dict(
         case_id="scope",
         agent_version_id=base["version"].id,
@@ -145,9 +151,10 @@ async def test_scripted_approval_uses_persisted_decision_and_never_infers_consen
     runtime = AgentRunService(
         db_factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(db_factory),
-        action_runtime=ActionRuntime(session_factory=db_factory),
+        approval_service=ApprovalService(db_factory, approval_evidence=ApprovalEvidence()),
+        action_runtime=ActionRuntime(tool_policy=ToolPolicy(), session_factory=db_factory),
         checkpoint_adapter=LangGraphCheckpointAdapter(os.environ["AGENTHUB_TEST_DATABASE_URL"]),
+        **run_policies(),
     )
     observation = await ScriptedScenarioDriver(runtime, driver_kind="controlled").execute(
         context,
@@ -183,7 +190,9 @@ async def test_formal_scenario_links_first_run_before_model_and_checks_persisted
     gateway = ScriptedGateway(
         [ModelResponse(content="fixture final", provider="fake", model="fake")]
     )
-    runtime = AgentRunService(db_factory, model_gateway_factory=lambda session: gateway)
+    runtime = AgentRunService(
+        db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+    )
     scenarios = ScriptedScenarioDriver(runtime, driver_kind="controlled")
 
     async def context_factory(run):
@@ -226,7 +235,9 @@ async def test_prepared_scenario_rejects_changed_input_without_model_call(db_fac
     )
     gateway = ScriptedGateway([])
     driver = ScriptedScenarioDriver(
-        AgentRunService(db_factory, model_gateway_factory=lambda session: gateway),
+        AgentRunService(
+            db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+        ),
         driver_kind="controlled",
     )
     handle = await driver.prepare_first(
@@ -297,7 +308,9 @@ async def test_formal_dataset_freezes_driver_and_recovery_does_not_infer_whole_s
         run, _ = await service.create_run(session, context=context, experiment_id=experiment.id)
     gateway = ScriptedGateway([ModelResponse(content="controlled", provider="fake", model="fake")])
     driver = ScriptedScenarioDriver(
-        AgentRunService(db_factory, model_gateway_factory=lambda session: gateway),
+        AgentRunService(
+            db_factory, model_gateway_factory=lambda session: gateway, **run_policies()
+        ),
         driver_kind="controlled",
     )
     observed = await driver.execute(

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from tests.integration.test_m4c_agent_runtime import _seed
@@ -32,7 +33,7 @@ pytestmark = [
 async def test_research_profile_persists_and_survives_worker_rebuild(db_factory) -> None:
     async with db_factory() as session:
         base = await _seed(session, label="rp-" + uuid4().hex)
-    service = AgentRunService(db_factory)
+    service = AgentRunService(db_factory, **run_policies())
 
     ctx = base["context"].model_copy(update={"research_profile": "biomed"})
     run = await service.prepare_run(

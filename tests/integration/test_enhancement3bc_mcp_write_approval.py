@@ -31,6 +31,7 @@ from mcp.server.lowlevel.server import Server
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
@@ -42,6 +43,7 @@ from packages.approvals import (
 from packages.control_plane.audit import AuditLog
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
+from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.mcp.client import McpClientAdapter, McpConnectionTarget
 from packages.mcp.models import McpAuthType, McpConnection
 from packages.mcp.runtime import McpActionExecutor, McpToolExecutor
@@ -298,11 +300,12 @@ def service(
     return AgentRunService(
         factory,
         model_gateway_factory=lambda session: gateway,
-        approval_service=ApprovalService(factory),
+        approval_service=ApprovalService(factory, approval_evidence=ApprovalEvidence()),
         action_runtime=ActionRuntime(
             session_factory=factory, mcp_executor=remote.action_executor(factory)
         ),
         checkpoint_adapter=adapter,
+        **run_policies(),
     )
 
 
@@ -320,10 +323,12 @@ async def test_remote_write_waits_for_approval_then_acts_exactly_once(db_factory
     # Nothing may have reached the remote before a human said yes.
     assert remote.call_count == 0
 
-    approval = (await ApprovalService(db_factory).list(context))[0]
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
     assert approval.decision_status == ApprovalDecisionStatus.PENDING
     assert approval.tool_identity == TOOL_IDENTITY
-    await ApprovalService(db_factory).decide(
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
 
@@ -359,8 +364,10 @@ async def test_denied_remote_write_never_reaches_the_remote(db_factory, remote) 
     )
     assert first.status == "WAITING_APPROVAL"
 
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    decided = await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    decided = await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.DENIED
     )
     assert decided.decision_status == ApprovalDecisionStatus.DENIED
@@ -390,8 +397,10 @@ async def test_lost_answer_is_unknown_and_resuming_never_calls_twice(db_factory,
         context, agent_version_id=base["version"].id, input_text="Refund them"
     )
     assert first.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
 
@@ -441,8 +450,10 @@ async def test_cancellation_after_dispatch_is_unknown_and_never_calls_twice(
         context, agent_version_id=base["version"].id, input_text="Refund them"
     )
     assert first.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
 
@@ -510,8 +521,10 @@ async def test_disabled_connection_fails_definitely_without_dispatching(db_facto
         context, agent_version_id=base["version"].id, input_text="Refund them"
     )
     assert first.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
 
@@ -588,8 +601,10 @@ async def test_builtin_write_is_unchanged_when_a_remote_executor_is_present(
         context, agent_version_id=base["version"].id, input_text="Open ticket"
     )
     assert first.status == "WAITING_APPROVAL"
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context, approval.id, decision=ApprovalDecisionStatus.APPROVED
     )
     resumed = await service(db_factory, gateway, remote, adapter).resume(
@@ -615,7 +630,7 @@ async def test_approval_inbox_listing_filters_and_paginates(db_factory, remote) 
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     base = await published(db_factory)
     context = base["context"]
-    approvals = ApprovalService(db_factory)
+    approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
 
     first = await service(db_factory, gateway, remote, adapter).run(
         context, agent_version_id=base["version"].id, input_text="Refund them"
@@ -652,8 +667,10 @@ async def test_denial_reason_is_recorded_in_the_audit_log(db_factory, remote) ->
     await service(db_factory, gateway, remote, adapter).run(
         context, agent_version_id=base["version"].id, input_text="Refund them"
     )
-    approval = (await ApprovalService(db_factory).list(context))[0]
-    await ApprovalService(db_factory).decide(
+    approval = (
+        await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).list(context)
+    )[0]
+    await ApprovalService(db_factory, approval_evidence=ApprovalEvidence()).decide(
         context,
         approval.id,
         decision=ApprovalDecisionStatus.DENIED,

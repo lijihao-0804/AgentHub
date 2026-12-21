@@ -9,12 +9,14 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.history_evidence import validate_history_evidence
 from packages.agent_runtime.history_transcript import transcript_from_payload
 from packages.agent_runtime.models import AgentRun, AgentVersion, ToolRevision
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.database import create_database
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.knowledge.contracts import (
     RetrievalResult,
     RetrievalTrace,
@@ -230,8 +232,9 @@ async def _rag_case(factory, mode="compact_v1", *, mixed=False):
             registry=ToolRegistry(retriever=Retriever(), section_selector=Selector()),
         ),
         thread_context_provider=SqlAlchemyThreadContextProvider(factory),
+        **run_policies(),
     )
-    threads = ThreadService(factory, run_service=service)
+    threads = ThreadService(factory, run_service=service, thread_protection=ThreadProtection())
     thread = await threads.create_thread(
         context, agent_id=base["agent_id"], title="historical evidence"
     )

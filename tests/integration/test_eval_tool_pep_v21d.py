@@ -12,6 +12,7 @@ from packages.evaluation.policy import (
     create_or_get_binding,
     policy_version_hash,
 )
+from packages.evaluation.tool_adapter import ToolPolicy
 from packages.tools.runtime import ToolRuntime
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m5a_approval_runtime import (  # noqa: F401
@@ -93,7 +94,7 @@ def _instrument(runtime):
 async def test_read_allowed_reaches_handler(db_factory) -> None:
     async with db_factory() as session:
         base, _version, run_id = await _seed_case(session, "READ")
-    runtime = ToolRuntime(session_factory=db_factory)
+    runtime = ToolRuntime(tool_policy=ToolPolicy(), session_factory=db_factory)
     calls = _instrument(runtime)
     ctx = base["context"].model_copy(update={"execution_origin": "EVALUATION"})
     result = await runtime.execute(
@@ -111,7 +112,7 @@ async def test_read_allowed_reaches_handler(db_factory) -> None:
 async def test_write_denied_zero_dispatch(db_factory) -> None:
     async with db_factory() as session:
         base, version, run_id = await _seed_case(session, "WRITE")
-    runtime = ToolRuntime(session_factory=db_factory)
+    runtime = ToolRuntime(tool_policy=ToolPolicy(), session_factory=db_factory)
     calls = _instrument(runtime)
     ctx = base["context"].model_copy(update={"execution_origin": "EVALUATION"})
     result = await runtime.execute(
@@ -129,7 +130,7 @@ async def test_write_denied_zero_dispatch(db_factory) -> None:
 async def test_evaluation_origin_without_binding_is_denied(db_factory) -> None:
     async with db_factory() as session:
         base, _version, _run_id = await _seed_case(session, "READ")
-    runtime = ToolRuntime(session_factory=db_factory)
+    runtime = ToolRuntime(tool_policy=ToolPolicy(), session_factory=db_factory)
     calls = _instrument(runtime)
     ctx = base["context"].model_copy(update={"execution_origin": "EVALUATION"})
     result = await runtime.execute(

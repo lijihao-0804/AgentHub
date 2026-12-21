@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from time import perf_counter
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.runtime import AgentRunExecutionOverrides, AgentRunService
@@ -18,7 +18,14 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.models import (
+    EvaluationExperimentCaseResult,
+    EvaluationExperimentRun,
+    InteractiveEpisode,
+)
 from packages.evaluation.observations import observation_identity
+from packages.evaluation.policy.models import EvaluationExecutionPolicyVersion
+from packages.evaluation.thread_adapter import ThreadProtection
 from packages.observability.timing import capture_timings
 from packages.threads.models import ThreadTurn
 from packages.threads.service import ThreadService
@@ -48,7 +55,9 @@ class ScriptedScenarioDriver:
         if driver_kind not in {"runtime", "controlled"}:
             raise ValueError("SCENARIO_DRIVER_IDENTITY_REQUIRED")
         self.runtime = runtime
-        self.threads = ThreadService(runtime.session_factory, run_service=runtime)
+        self.threads = ThreadService(
+            runtime.session_factory, run_service=runtime, thread_protection=ThreadProtection()
+        )
         self.driver_kind = driver_kind
 
     async def prepare_first(
@@ -149,9 +158,53 @@ class ScriptedScenarioDriver:
         from packages.evaluation.policy.binding import create_or_get_binding
 
         async with self.runtime.session_factory() as session:
+            workspace_id = UUID(context.workspace_id)
+            instance = None
+            if case_result_id is not None and lease_fence is not None:
+                # Never use an instance ID supplied by a client or simulator. A
+                # sandbox gets authority only from a live isolated case and its
+                # reserved thread. Ordinary and historical policies stay unchanged.
+                case = EvaluationExperimentCaseResult
+                experiment = EvaluationExperimentRun
+                episode = InteractiveEpisode
+                policy = EvaluationExecutionPolicyVersion
+                instance = await session.scalar(
+                    select(episode.instance_id)
+                    .select_from(episode)
+                    .join(case, case.id == episode.case_id)
+                    .join(experiment, experiment.id == case.experiment_run_id)
+                    .join(policy, policy.id == experiment.execution_policy_version_id)
+                    .join(AgentRun, AgentRun.thread_id == episode.reserved_thread_id)
+                    .where(
+                        policy.workspace_id == workspace_id,
+                        policy.id == policy_version_id,
+                        policy.mode == "SANDBOX",
+                        experiment.id == experiment_run_id,
+                        experiment.workspace_id == workspace_id,
+                        experiment.status == "RUNNING",
+                        experiment.lease_generation == lease_fence,
+                        experiment.lease_expires_at > func.clock_timestamp(),
+                        case.id == case_result_id,
+                        case.workspace_id == workspace_id,
+                        case.status == "RUNNING",
+                        case.lease_owner == experiment.lease_owner,
+                        case.lease_generation == lease_fence,
+                        episode.workspace_id == workspace_id,
+                        episode.fixture_ref == "support_customer",
+                        episode.env_kind == "support_fixture",
+                        episode.customer_id.is_not(None),
+                        episode.customer_ref.is_not(None),
+                        episode.fixture_created_at.is_not(None),
+                        AgentRun.id == agent_run_id,
+                        AgentRun.workspace_id == workspace_id,
+                        AgentRun.created_by == UUID(context.user_id),
+                    )
+                )
             await create_or_get_binding(
                 session,
-                workspace_id=UUID(context.workspace_id),
+                environment_instance_id=instance,
+                principal_id=UUID(context.user_id) if instance is not None else None,
+                workspace_id=workspace_id,
                 experiment_run_id=experiment_run_id,
                 agent_run_id=agent_run_id,
                 policy_version_id=policy_version_id,

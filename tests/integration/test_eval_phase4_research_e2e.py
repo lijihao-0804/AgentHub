@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from apps.run_policies import run_policies
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
 from packages.evaluation.build_identity import StaticBuildIdentityProvider
@@ -70,6 +71,7 @@ async def test_research_qa_formal_e2e(db_factory) -> None:
             model_gateway_factory=lambda _session: ScriptedGateway(
                 [_RESPONSE, _RESPONSE, _RESPONSE, _RESPONSE]
             ),
+            **run_policies(),
         ),
         context_factory,
     )

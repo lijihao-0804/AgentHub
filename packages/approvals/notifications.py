@@ -15,6 +15,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.models import AgentRun
+from packages.approvals.evidence import ApprovalEvidencePort, require_evidence
 from packages.approvals.models import Approval
 from packages.core.config.settings import Settings
 from packages.mcp.security import McpEndpoint, McpTargetError, parse_endpoint_url
@@ -86,7 +87,7 @@ async def _send(hook: ApprovalWebhook, body: bytes, event_id: UUID) -> str:
 
 
 async def _claim(
-    factory: async_sessionmaker[AsyncSession], workspace: UUID
+    factory: async_sessionmaker[AsyncSession], workspace: UUID, evidence: ApprovalEvidencePort
 ) -> tuple[UUID, bytes] | None:
     async with factory() as session:
         row = await session.scalar(
@@ -97,6 +98,7 @@ async def _claim(
             )
             .where(
                 Approval.workspace_id == workspace,
+                AgentRun.created_by == Approval.requested_by,
                 AgentRun.status == "WAITING_APPROVAL",
                 AgentRun.waiting_approval_id == Approval.id,
                 Approval.decision_status == "PENDING",
@@ -108,6 +110,14 @@ async def _claim(
             .with_for_update(of=Approval, skip_locked=True)
         )
         if row is None:
+            return None
+        # A case can become bound after the original approval was queued.
+        scope = await evidence.resolve(
+            session, workspace_id=workspace, run_id=row.run_id, actor_id=row.requested_by
+        )
+        if scope.origin != "API":
+            row.notification_status = None
+            await session.commit()
             return None
         event_id = row.id
         body = json.dumps(
@@ -128,10 +138,14 @@ async def _claim(
 
 
 async def deliver_notifications(
-    factory: async_sessionmaker[AsyncSession], hook: ApprovalWebhook
+    factory: async_sessionmaker[AsyncSession],
+    hook: ApprovalWebhook,
+    *,
+    approval_evidence: ApprovalEvidencePort | None = None,
 ) -> None:
+    evidence = require_evidence(approval_evidence)
     for _ in range(10):
-        claimed = await _claim(factory, hook.workspace_id)
+        claimed = await _claim(factory, hook.workspace_id, evidence)
         if claimed is None:
             break
         event_id, body = claimed
