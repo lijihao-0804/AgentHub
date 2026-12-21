@@ -25,6 +25,7 @@ from packages.agent_runtime.runtime_projection import (
     _TERMINAL_TOOL_ERRORS,
     AgentRunState,
     _bounded_tool_result,
+    _checkpoint_tool_result,
 )
 from packages.agent_runtime.support_facts import support_observation
 from packages.agent_runtime.work_layer import RecordedToolCall
@@ -44,6 +45,27 @@ logger = logging.getLogger(__name__)
 
 
 class _RuntimeGraphObservationMixin:
+    def _table_candidate(self, state, call, result: ToolResult) -> dict[str, Any] | None:
+        definition = state.get("tool_definitions", {}).get(call["name"])
+        if (
+            result.status is not ToolResultStatus.SUCCESS
+            or not isinstance(definition, ToolDefinition)
+            or definition.effect is not ToolEffect.READ
+            or not isinstance(result.data, dict)
+        ):
+            return None
+        return table_evidence(
+            RecordedToolCall(
+                call["name"],
+                call["tool_call_id"],
+                self.sequence,
+                dict(call.get("arguments") or {}),
+                result.data,
+            ),
+            self.run.id,
+            v2=state["runtime"]["analysis_answer_policy"] == "grounded_table_v2",
+        )
+
     async def observation(self, state: AgentRunState) -> dict[str, Any]:
         pre = state.get("pre_observations", {})
         executed = state.get("executed_observations", {})
@@ -64,9 +86,9 @@ class _RuntimeGraphObservationMixin:
         table_sources = list(state.get("analysis_table_sources", []))
         table_blocked = state.get("analysis_table_blocked", False)
         for call in state.get("proposed_tool_calls", []):
-            result = pre.get(call["tool_call_id"], executed.get(call["tool_call_id"]))
-            if result is None:
-                result = ToolResult.failure("TOOL_EXECUTION_FAILED", "The tool execution failed.")
+            result = _checkpoint_tool_result(
+                pre.get(call["tool_call_id"], executed.get(call["tool_call_id"]))
+            )
             if (
                 call["name"] == RESEARCH_TOOL
                 and result.error_code == "UNKNOWN_OUTCOME"
@@ -81,23 +103,12 @@ class _RuntimeGraphObservationMixin:
             if table_only:
                 if result.status is not ToolResultStatus.SUCCESS:
                     table_blocked = True
-                elif (
-                    isinstance(definition, ToolDefinition)
-                    and definition.effect is ToolEffect.READ
-                    and isinstance(result.data, dict)
-                ):
-                    recorded = RecordedToolCall(
-                        call["name"],
-                        call["tool_call_id"],
-                        self.sequence,
-                        dict(call.get("arguments") or {}),
-                        result.data,
-                    )
-                    candidate = table_evidence(
-                        recorded,
-                        self.run.id,
-                        v2=state["runtime"]["analysis_answer_policy"] == "grounded_table_v2",
-                    )
+                else:
+                    call_id = call["tool_call_id"]
+                    if call_id in staged and call_id not in pre:
+                        candidate = state.get("staged_table_evidence", {}).get(call_id)
+                    else:
+                        candidate = self._table_candidate(state, call, result)
                     if candidate is not None and candidate not in table_sources:
                         table_sources.append(candidate)
             configured_bytes = (
@@ -338,6 +349,7 @@ class _RuntimeGraphObservationMixin:
             ),
             "tool_observations": observations,
             "staged_tool_artifacts": {},
+            "staged_table_evidence": {},
             **({"offloaded_tool_outputs": offloaded_outputs} if offloaded_outputs else {}),
             "pending_tool_calls": [],
             "proposed_tool_calls": [],

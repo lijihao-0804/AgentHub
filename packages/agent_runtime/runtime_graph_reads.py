@@ -18,7 +18,11 @@ from packages.agent_runtime.mcp_hooks import mcp_call_scope
 from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
 from packages.agent_runtime.research_subagents import DELEGATE_RESEARCH_SUBTASKS
 from packages.agent_runtime.runtime_domains import domain_policies
-from packages.agent_runtime.runtime_projection import AgentRunState, _bounded_tool_result
+from packages.agent_runtime.runtime_projection import (
+    AgentRunState,
+    _bounded_tool_result,
+    _checkpoint_tool_result,
+)
 from packages.agent_runtime.tool_artifacts import READERS, RunToolArtifacts
 from packages.agent_runtime.tool_offload import read_tool_artifact_definition
 from packages.agent_runtime.work_layer import RecordedToolCall
@@ -136,16 +140,30 @@ class _RuntimeGraphReadsMixin:
             return {}
         staged = dict(state.get("staged_tool_artifacts", {}))
         manifests = dict(state.get("offloaded_tool_outputs", {}))
+        table_only = self._wants_warehouse_table(state)
+        tables = dict(state.get("staged_table_evidence", {}))
         for call in calls:
             call_id = call["tool_call_id"]
             if call_id not in observations:
                 continue
-            result = observations[call_id]
+            result = _checkpoint_tool_result(observations[call_id])
+            # The action node may revisit reads already staged in this batch.
+            if call_id in staged and result.data is None:
+                continue
+            # Only a validated projection of the original read may ground a table.
+            # Never reconstruct it from an artifact preview or remote metadata.
+            candidate = self._table_candidate(state, call, result) if table_only else None
             payload = await self._stage_observation(state, call["name"], result, manifests)
             if payload is not None:
+                if candidate is not None:
+                    tables[call_id] = candidate
                 staged[call_id] = payload
                 observations[call_id] = replace(result, data=None)
-        return {"staged_tool_artifacts": staged, "offloaded_tool_outputs": manifests}
+        return {
+            "staged_tool_artifacts": staged,
+            "offloaded_tool_outputs": manifests,
+            **({"staged_table_evidence": tables} if tables else {}),
+        }
 
     async def read_execute(self, state: AgentRunState) -> dict[str, Any]:
         stopped = await self._stop_if_requested()
@@ -341,12 +359,7 @@ class _RuntimeGraphReadsMixin:
         await self._record_artifacts(
             calls, observations, model_round=state.get("model_round_count", 0)
         )
-        # Table evidence is computed from the original rows in observation().
-        staged = (
-            {}
-            if self._wants_warehouse_table(state)
-            else await self._stage_results(state, calls, observations)
-        )
+        staged = await self._stage_results(state, calls, observations)
         return {
             **staged,
             **notes_update,
