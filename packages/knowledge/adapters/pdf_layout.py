@@ -68,6 +68,12 @@ def layout_blocks(content: bytes, max_pages: int, language: str | None) -> Itera
                     if len(renderer) > max_pages:
                         raise structure_limit()
                     engine = stack.enter_context(PyTessBaseAPI(lang=language))
+                    # Tesseract can initialize successfully with only a subset
+                    # of the requested models. Do not silently lose a language.
+                    if not set(language.split("+")).issubset(engine.GetLoadedLanguages()):
+                        raise DocumentParseError(
+                            "PARSE_FAILED", "A configured OCR language is unavailable."
+                        )
                 with closing(renderer[number - 1]) as raster_page:
                     text = _ocr_page(raster_page, engine)
                 if text:

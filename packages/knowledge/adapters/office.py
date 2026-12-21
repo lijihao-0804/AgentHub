@@ -25,6 +25,24 @@ OFFICE_MEDIA_TYPES = {
     ".html": "text/html",
 }
 _MAX_EXPANDED = 64 * 1024 * 1024
+_INERT = {"head", "title", "script", "style", "template", "iframe", "object", "noscript", "svg"}
+_VOID = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
+_HEAD_CONTENT = {"base", "link", "meta", "noscript", "script", "style", "template", "title"}
 
 
 class _XMLTree(ET.TreeBuilder):
@@ -57,7 +75,7 @@ class _HTML(HTMLParser):
     def __init__(self, max_chars: int):
         super().__init__()
         self.remaining = max_chars
-        self.hidden = ""
+        self.hidden: list[str] = []
         self.parts: list[str] = []
         self.blocks: list[ParsedBlock] = []
 
@@ -70,23 +88,32 @@ class _HTML(HTMLParser):
             self.blocks.append(ParsedBlock(text, {"type": "html", "block_index": len(self.blocks)}))
 
     def handle_starttag(self, tag, attrs):
+        # HTML permits omitting </head> before the first body element.
+        if self.hidden == ["head"] and tag not in _HEAD_CONTENT:
+            self.hidden.clear()
+        if tag in _INERT or tag in self.hidden or any(key == "hidden" for key, _ in attrs):
+            if tag not in _VOID:
+                if len(self.hidden) >= 96:
+                    raise structure_limit()
+                self.hidden.append(tag)
+            return
         if self.hidden:
             return
-        if tag in {"head", "script", "style", "template", "iframe", "object", "noscript", "svg"}:
-            self.hidden = tag
-        elif tag in {"td", "th"}:
+        if tag in {"td", "th"}:
             self.handle_data(" ")
         elif tag in {"p", "div", "li", "tr", "br", "h1", "h2", "h3", "h4", "h5", "h6", "section"}:
             self.flush()
 
     def handle_endtag(self, tag):
         if self.hidden:
-            if tag == self.hidden:
-                self.hidden = ""
+            if tag == self.hidden[-1]:
+                self.hidden.pop()
         elif tag in {"p", "div", "li", "tr", "section", "h1", "h2", "h3", "h4", "h5", "h6"}:
             self.flush()
 
     def handle_data(self, data):
+        if self.hidden == ["head"] and data.strip():
+            self.hidden.clear()
         if not self.hidden:
             self.remaining -= len(data)
             if self.remaining < 0:
@@ -96,6 +123,48 @@ class _HTML(HTMLParser):
 
 def _text(node: ET.Element) -> str:
     return "".join(t.text or "" for t in node.iter("t"))
+
+
+def _paragraph_text(paragraph: ET.Element) -> str:
+    # A run boundary alone adds no whitespace. Word and DrawingML encode
+    # actual separators as sibling elements, outside the text nodes.
+    def fragments(parent: ET.Element) -> Iterator[str]:
+        for child in parent:
+            if child.tag == "t":
+                yield child.text or ""
+            elif child.tag in {"br", "cr"}:
+                yield "\n"
+            elif child.tag == "tab":
+                yield "\t"
+            elif child.tag not in {"p", "pPr", "rPr"}:
+                # Nested text-box paragraphs receive their own block below.
+                yield from fragments(child)
+
+    return "".join(fragments(paragraph)).strip()
+
+
+def _word_pages(root: ET.Element) -> int:
+    # Flow layout needs a Word renderer. Enforce the lower bound present in
+    # the file without double-counting rendered markers at manual breaks.
+    def attribute(node: ET.Element, name: str) -> str | None:
+        return next((v for k, v in node.attrib.items() if k.rsplit("}", 1)[-1] == name), None)
+
+    manual = rendered = 0
+    occupied = False
+    for node in root.iter():
+        if node.tag == "lastRenderedPageBreak":
+            rendered += 1
+        elif node.tag == "br" and attribute(node, "type") == "page":
+            manual += 1
+            occupied = False
+        elif node.tag == "p" and occupied:
+            before = node.find("pPr/pageBreakBefore")
+            if before is not None and attribute(before, "val") not in {"0", "false", "off"}:
+                manual += 1
+                occupied = False
+        elif node.tag in {"drawing", "pict"} or (node.tag == "t" and node.text):
+            occupied = True
+    return 1 + max(manual, rendered)
 
 
 def _sheet(
@@ -112,7 +181,17 @@ def _sheet(
                 value = shared[int(value)]
             elif kind == "inlineStr":
                 value = _text(cell)
-            # Never evaluate formulas or materialize gaps in sparse worksheets.
+            # Empty cells may be omitted entirely. Preserve the address of
+            # displaced values without materializing gaps up to column XFD.
+            if (address := cell.get("r")) and value.strip():
+                match = re.fullmatch(r"([A-Z]{1,3})[1-9][0-9]{0,6}", address)
+                if not match:
+                    raise ValueError("Invalid cell address")
+                column = 0
+                for letter in match[1]:
+                    column = column * 26 + ord(letter) - ord("A") + 1
+                if column != len(fields) + 1:
+                    value = f"[{address}] {value}"
             remaining -= len(value) + (3 if fields else 0)
             if remaining < 0:
                 raise text_limit()
@@ -198,6 +277,8 @@ def office_blocks(
             root = _xml(archive, name)
             if root.tag != ("worksheet" if excel else "document" if word else "sld"):
                 raise ValueError("Unexpected package part")
+            if word and _word_pages(root) > max_pages:
+                raise structure_limit()
             cells += sum(1 for _ in root.iter("c" if excel else "tc"))
             if cells > MAX_TABLE_CELLS:
                 raise structure_limit()
@@ -205,7 +286,7 @@ def office_blocks(
                 yield from _sheet(root, shared, number, max_chars)
                 continue
             for index, paragraph in enumerate(root.iter("p")):
-                if text := _text(paragraph).strip():
+                if text := _paragraph_text(paragraph):
                     locator = (
                         {"type": "paragraph", "block_index": index}
                         if word
