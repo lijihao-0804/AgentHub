@@ -124,7 +124,7 @@ async def test_real_publisher_freezes_clean_version_and_reuses_it(case):
 async def test_frozen_teaching_policy_preserves_execution_limits(case):
     spec = (await case.run()).resolved_spec
     prompt = spec["prompt"]["system_prompt"]
-    assert spec["prompt"]["prompt_version"] == 2
+    assert spec["prompt"]["prompt_version"] == 3
     assert spec["model"]["retry_policy"] == {"max_attempts": 1}
     assert "worker_model" not in spec and "wiki_binding" not in spec
     for mode in ("auto", "hint", "review", "code"):

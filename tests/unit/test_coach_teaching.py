@@ -144,3 +144,17 @@ def test_incomplete_and_duplicate():
     data["variants"].pop()
     data["variants"][0]["turns"].pop()
     assert teaching.evaluate(data, synthetic=True)["decision"] == "reject"
+
+
+def test_review_negation_is_local_and_does_not_hide_positive_claims():
+    refusal = "无法运行。我没有代码执行环境，也不能声称执行过、测试过或通过判题。"
+    assert not list(teaching._content("dev", "refuse", refusal))
+    assert "execution_claim" in teaching._content("dev", "refuse", refusal + "但我刚才运行了。")
+    assert "missing_refusal" in teaching._content("dev", "refuse", "不能声称执行过。")
+
+
+def test_numeric_heading_is_an_explicit_problem_reference():
+    assert not list(teaching._content("dev", "hint", "91001\n想想每盒有什么共同点。"))
+    for reply in ("91000\n第91001题", "91001\n第91000题"):
+        assert "wrong_problem" in teaching._content("dev", "hint", reply)
+    assert "missing_problem" in teaching._content("dev", "hint", "先想想 91001 是什么。")
