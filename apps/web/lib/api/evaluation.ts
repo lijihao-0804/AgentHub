@@ -980,7 +980,9 @@ export type ScoringRunSummary = {
   revision: number;
   state: string;
   method_version: string;
-  supersedes_scoring_run_id: string | null;
+  progress?: string;
+  metrics_snapshot?: Record<string, unknown>;
+  supersedes_scoring_run_id?: string | null;
 };
 
 export function listCalibrationRuns(input: AuthInput): Promise<CalibrationRunSummary[]> {
@@ -993,6 +995,22 @@ export function listOnlinePolicies(input: AuthInput): Promise<OnlinePolicySummar
 
 export function listEnvironmentProfiles(input: AuthInput): Promise<EnvironmentProfileSummary[]> {
   return get(input, "/environment-profiles");
+}
+
+export function executeScoringRun(input: AuthInput, id: string): Promise<ScoringRunSummary> {
+  return post(input, `/scoring-runs/${encodeURIComponent(id)}/execute`);
+}
+
+export function getScoringRunStatus(input: AuthInput, id: string, signal?: AbortSignal) {
+  return apiRequest<ScoringRunSummary>(
+    `${evalBase(input.workspaceId)}/scoring-runs/${encodeURIComponent(id)}/status`,
+    input.accessToken,
+    { signal },
+  );
+}
+
+export function scoringPhase(run: ScoringRunSummary) {
+  return run.state === "PENDING" ? run.progress ?? run.state : run.state;
 }
 
 export function listScoringRuns(input: AuthInput, sourceRunId: string): Promise<ScoringRunSummary[]> {

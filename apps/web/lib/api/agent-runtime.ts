@@ -102,6 +102,8 @@ export const AGENT_EVENT_TYPES = [
   "rerank.completed",
   "tool.requested",
   "tool.started",
+  "tool.progress",
+  "subagent.progress",
   "tool.completed",
   "tool.failed",
   "approval.required",
@@ -126,6 +128,27 @@ export type AgentEvent = {
   sequence: number;
   agent_version_id: string;
 };
+
+export function progressLabel(event: AgentEvent, zh: boolean): string | null {
+  const { progress, total, status, slot } = event.payload;
+  if (event.type === "tool.progress" && typeof progress === "number" &&
+      Number.isFinite(progress) && progress >= 0) {
+    const count = typeof total === "number" && Number.isFinite(total) && total > 0 && progress <= total
+      ? `${progress} / ${total}` : String(progress);
+    return `${zh ? "工具进度" : "Tool progress"} · ${count}`;
+  }
+  if (event.type === "subagent.progress" && typeof slot === "number" &&
+      Number.isInteger(slot) && slot >= 0 && slot < 3 && typeof status === "string") {
+    const labels = new Map([
+      ["STARTED", zh ? "已开始" : "Started"], ["SUCCEEDED", zh ? "已完成" : "Completed"],
+      ["FAILED", zh ? "失败" : "Failed"], ["CANCELLED", zh ? "已取消" : "Cancelled"],
+      ["TIMED_OUT", zh ? "超时" : "Timed out"], ["UNKNOWN_OUTCOME", zh ? "结果未知" : "Outcome unknown"],
+    ]);
+    const label = labels.get(status);
+    if (label) return `${zh ? "子代理" : "Subagent"} ${slot + 1} · ${label}`;
+  }
+  return null;
+}
 
 /** Raised for any frame the runtime contract cannot explain. */
 export function streamProtocolError(message: string): ApiError {

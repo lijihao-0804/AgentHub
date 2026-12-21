@@ -26,6 +26,7 @@ import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
 import RunWorkflow from "@/app/evaluations/runs/[runId]/workflow-sections";
 import RunEvidenceTrail from "@/components/evaluation/run-evidence-trail";
+import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
 import RunStatistics from "@/components/evaluation/run-statistics";
 import RunCaseEvidence from "@/components/evaluation/run-case-evidence";
 
@@ -133,7 +134,7 @@ function RunDetailSession({ runId }: { runId: string }) {
   }, [connected, run, workspaceId, accessToken, sessionId]);
 
   async function requestRescore() {
-    if (!canManage || !run) return;
+    if (!canManage || !run || rescoring || rescoreResult?.state === "PENDING") return;
     setRescoreError(null);
     const requestSessionId = sessionId;
     setRescoring(true);
@@ -357,9 +358,9 @@ function RunDetailSession({ runId }: { runId: string }) {
                     type="button"
                     className="button button-ghost button-sm"
                     onClick={() => void requestRescore()}
-                    disabled={rescoring}
+                    disabled={rescoring || rescoreResult?.state === "PENDING"}
                   >
-                    {rescoring
+                    {rescoring || rescoreResult?.state === "PENDING"
                       ? locale === "zh-CN"
                         ? "重评分中…"
                         : "Re-scoring…"
@@ -386,10 +387,11 @@ function RunDetailSession({ runId }: { runId: string }) {
                   </strong>
                 </span>
                 {rescoreResult && (
-                  <span>
+                  <div>
                     {locale === "zh-CN" ? "最新重评分" : "Latest re-score"}
-                    <strong>{`v${rescoreResult.revision} · ${rescoreResult.state}`}</strong>
-                  </span>
+                    <strong>v{rescoreResult.revision}</strong>
+                    <ScoringRunStatus key={rescoreResult.id} run={rescoreResult} onChange={setRescoreResult} />
+                  </div>
                 )}
               </div>
               <InlineError error={rescoreError} fallback={t("errors.requestFailed")} />

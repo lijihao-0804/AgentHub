@@ -15,7 +15,8 @@ import {
 import { toolLabel } from "@/components/approvals/tool-label";
 import TechnicalDetails from "@/components/ui/technical-details";
 import { ApiError, errorHintKey, toApiError } from "@/lib/api/client";
-import { Approval, decideApproval, listApprovals } from "@/lib/api/approvals";
+import { Approval, decideApproval, decideApprovalBatch, listApprovals, sameApprovalRound, voteProgress } from "@/lib/api/approvals";
+import { useApprovalVotes } from "@/hooks/use-approval-votes";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
 
@@ -38,10 +39,13 @@ function countSummary(approvals: Approval[]) {
 export default function ApprovalsPage() {
   const { t, locale, errorText, statusLabel, formatCount, formatDateTime, formatDurationMs } = useI18n();
   const { workspaceId, accessToken, connected, permissions, sessionId } = useFrontendSession();
+  const { approvalBlock, rememberVotes } = useApprovalVotes();
   const cannotDecide = !permissions?.includes("approve_action");
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const [decisionError, setDecisionError] = useState<{ approvalId: string; error: ApiError } | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [batchReason, setBatchReason] = useState("");
   const [decisionState, setDecisionState] = useState<DecisionState>(null);
   const [lastDecisionId, setLastDecisionId] = useState<string | null>(null);
   /** The approval currently showing its deny-reason prompt, if any. */
@@ -62,6 +66,8 @@ export default function ApprovalsPage() {
   useEffect(() => {
     generationRef.current += 1;
     pagedRef.current = false;
+    setSelected([]);
+    setBatchReason("");
     setApprovals([]);
     setTotal(null);
     setLoaded(false);
@@ -180,7 +186,11 @@ export default function ApprovalsPage() {
   function switchDecisionTab(tab: "PENDING" | "ALL") {
     if (tab === decisionTab) return;
     pagedRef.current = false;
+    setDenyPromptId(null);
+    setDenyReason("");
     setDecisionTab(tab);
+    setSelected([]);
+    setBatchReason("");
     setApprovals([]);
     setTotal(null);
     setLoaded(false);
@@ -213,23 +223,29 @@ export default function ApprovalsPage() {
     };
   }, [connected, refresh]);
 
-  async function decide(approvalId: string, decision: "approve" | "deny", reason?: string) {
+  async function decide(approvalId: string, decision: "approve" | "deny", reason?: string, batch?: Approval[]) {
     if (cannotDecide || decisionState) return;
+    const targets = batch ?? approvals.filter(row => row.id === approvalId);
+    if (decision === "approve" && targets.some(approvalBlock)) return;
     setDecisionError(null);
     setLastDecisionId(null);
     setDecisionState({ approvalId, decision });
     const requestWorkspace = workspaceRef.current;
     const requestSessionId = sessionId;
     try {
-      const result = await decideApproval(workspaceId, approvalId, decision, accessToken, { reason });
+      const items = batch
+        ? (await decideApprovalBatch(workspaceId, batch, decision, accessToken, reason)).items
+        : [(await decideApproval(workspaceId, approvalId, decision, accessToken, { reason })).approval];
       if (workspaceRef.current !== requestWorkspace || activeSessionRef.current !== requestSessionId) return;
       // An inbox poll that started before this decision must not overwrite its
       // result with the old PENDING row.
       generationRef.current += 1;
       setLoading(false);
-      setApprovals((current) =>
-        current.map((approval) => (approval.id === approvalId ? result.approval : approval)),
-      );
+      if (decision === "approve") rememberVotes(items);
+      const changes = new Map(items.map(row => [row.id, row]));
+      setApprovals(current => current.map(row => changes.get(row.id) ?? row));
+      setSelected([]);
+      setBatchReason("");
       setLastDecisionId(approvalId);
     } catch (caught) {
       if (workspaceRef.current !== requestWorkspace || activeSessionRef.current !== requestSessionId) return;
@@ -268,6 +284,13 @@ export default function ApprovalsPage() {
         ].some((value) => value.toLocaleLowerCase(locale).includes(normalizedSearch)),
       )
     : approvals;
+  const batchRows = filteredApprovals.filter(row =>
+    selected.includes(row.id) && row.decision_status === "PENDING" &&
+    !(row.expires_at && Date.parse(row.expires_at) <= clockNowMs),
+  );
+  const canBatch = search === deferredSearch && batchRows.length >= 2 && batchRows.length === selected.length &&
+    batchRows.every(row => sameApprovalRound(batchRows[0], row)) && !decisionState && !cannotDecide;
+  const zh = locale === "zh-CN";
 
   return (
     <div className="page operations-page operations-approvals">
@@ -368,6 +391,29 @@ export default function ApprovalsPage() {
             <CatalogEmptyNotice title={copy.noMatch} hint={copy.noMatchHint} />
           )}
 
+          {!cannotDecide && selected.length > 0 && (
+            <div className="approval-actions">
+              <span role="status">
+                {zh ? `已选 ${batchRows.length} 条 · 请选择同一运行、同一轮次的待审批动作，包含当前等待的动作。`
+                    : `${batchRows.length} selected · Include the waiting action and select pending actions from one run and round.`}
+              </span>
+              <button type="button" className="button button-primary" disabled={!canBatch || batchRows.some(approvalBlock)}
+                onClick={() => void decide(batchRows[0].id, "approve", undefined, batchRows)}>
+                {zh ? "同意所选" : "Approve selected"}
+              </button>
+              <input value={batchReason} maxLength={500} disabled={!!decisionState}
+                aria-label={t("approvals.denyReasonTitle")} placeholder={t("approvals.denyReasonPlaceholder")}
+                onChange={event => setBatchReason(event.target.value)} />
+              <button type="button" className="button button-danger" disabled={!canBatch || !batchReason.trim()}
+                onClick={() => void decide(batchRows[0].id, "deny", batchReason.trim(), batchRows)}>
+                {zh ? "拒绝所选" : "Deny selected"}
+              </button>
+              <button type="button" className="button button-ghost" disabled={!!decisionState}
+                onClick={() => { setSelected([]); setBatchReason(""); }}>
+                {t("common.cancel")}
+              </button>
+            </div>
+          )}
           <div className="approval-list">
             {filteredApprovals.map((approval) => {
               const deciding = decisionState?.approvalId === approval.id ? decisionState.decision : null;
@@ -413,6 +459,10 @@ export default function ApprovalsPage() {
                     <div className="approval-state-block">
                       <h4 className="approval-state-label">{t("approvals.card.decision")}</h4>
                       <StatusBadge status={approval.decision_status} />
+                      {approvalBlock(approval) && <span className="approval-state-meta">{approvalBlock(approval)}</span>}
+                      {voteProgress(approval, zh) && (
+                        <span className="approval-state-meta" role="status">{voteProgress(approval, zh)}</span>
+                      )}
                       {approval.decision_source === "DELEGATED" && (
                         <span className="approval-state-meta">{t("approvalPreference.delegated")}</span>
                       )}
@@ -488,6 +538,23 @@ export default function ApprovalsPage() {
 
                   {approval.decision_status === "PENDING" ? (
                     <div className="approval-actions">
+                      {!cannotDecide && approval.proposal_round != null &&
+                        (selected.includes(approval.id) || filteredApprovals.some(other =>
+                          other.id !== approval.id && sameApprovalRound(approval, other))) && (
+                        <label className="checkbox-label">
+                          <input type="checkbox" checked={selected.includes(approval.id)}
+                            disabled={!!decisionState || (!selected.includes(approval.id) &&
+                              (expiryElapsed || selected.length >= 50 ||
+                                (!!batchRows.length && !sameApprovalRound(batchRows[0], approval))))}
+                            onChange={event => {
+                              setDenyPromptId(null);
+                              setBatchReason("");
+                              setSelected(event.target.checked ? [...selected, approval.id] :
+                                selected.filter(id => id !== approval.id));
+                            }} />
+                          {zh ? `选择 · 第 ${approval.proposal_round} 轮` : `Select · Round ${approval.proposal_round}`}
+                        </label>
+                      )}
                       {cannotDecide && <p className="state-hint" role="note">{t("approvals.noPermissionHint")}</p>}
                       {denyPromptId === approval.id ? (
                         <div className="inline-confirm" role="alertdialog" aria-label={t("approvals.denyReasonTitle")}>
@@ -506,7 +573,7 @@ export default function ApprovalsPage() {
                             <button
                               type="button"
                               className="button button-danger"
-                              disabled={deciding !== null || denyReason.trim().length === 0}
+                              disabled={!!decisionState || cannotDecide || expiryElapsed || denyReason.trim().length === 0}
                               onClick={() => {
                                 const reason = denyReason.trim();
                                 setDenyPromptId(null);
@@ -537,7 +604,7 @@ export default function ApprovalsPage() {
                             setDenyPromptId(approval.id);
                             setDenyReason("");
                           }}
-                          disabled={deciding !== null || cannotDecide || expiryElapsed}
+                          disabled={!!decisionState || selected.length > 0 || cannotDecide || expiryElapsed}
                           title={expiryElapsed ? t("approvals.card.expiryElapsed") : cannotDecide ? t("approvals.noPermissionHint") : undefined}
                         >
                           {deciding === "deny" ? t("approvals.card.denying") : t("approvals.card.deny")}
@@ -547,7 +614,7 @@ export default function ApprovalsPage() {
                         type="button"
                         className="button button-primary"
                         onClick={() => void decide(approval.id, "approve")}
-                        disabled={deciding !== null || cannotDecide || expiryElapsed}
+                        disabled={!!approvalBlock(approval) || !!decisionState || selected.length > 0 || cannotDecide || expiryElapsed}
                         title={expiryElapsed ? t("approvals.card.expiryElapsed") : cannotDecide ? t("approvals.noPermissionHint") : undefined}
                       >
                         {deciding === "approve" ? t("approvals.card.approving") : t("approvals.card.approve")}

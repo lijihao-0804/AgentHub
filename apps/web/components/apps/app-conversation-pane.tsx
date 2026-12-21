@@ -12,8 +12,10 @@ import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceMutation, type WorkspaceQuery } from "@/hooks/use-workspace-data";
 import { errorHintKey } from "@/lib/api/client";
 import {
+  type AgentEvent,
   cancelAgentRun,
   payloadString,
+  progressLabel,
   streamThreadTurn,
 } from "@/lib/api/agent-runtime";
 import type { ThreadTurn } from "@/lib/api/threads";
@@ -85,6 +87,7 @@ export default function AppConversationPane({
   }, [draft]);
   const [pendingInput, setPendingInput] = useState<string | null>(null);
   /** Live answer text from message.delta events, shown inside the pending bubble. */
+  const [progress, setProgress] = useState<string | null>(null);
   const [streamText, setStreamText] = useState<string | null>(null);
   const [streamRunId, setStreamRunId] = useState<string | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
@@ -150,6 +153,39 @@ export default function AppConversationPane({
     }
   }, [pendingInput, mutation.pending, pendingVisible]);
 
+  function streamHandler(controller: AbortController) {
+    // This state belongs to one stream. Sibling workers and tools finish independently.
+    const active = new Map<string, string>();
+    return (event: AgentEvent) => {
+      if (streamAbortRef.current !== controller) return;
+      const { type, payload } = event;
+      if (type === "message.delta") {
+        const delta = payloadString(payload, "delta");
+        if (delta !== null) setStreamText(current => (current ?? "") + delta);
+        if (!active.size) setProgress(null);
+        return;
+      }
+      if (type === "run.started") setStreamRunId(event.run_id);
+      if (type === "subagent.progress" || type === "tool.progress") {
+        const label = progressLabel(event, locale === "zh-CN");
+        const child = type === "subagent.progress";
+        const id = payloadString(payload, child ? "delegation_id" : "tool_call_id");
+        if (!id || !label) return;
+        const key = child ? "child:" + id : "tool:" + id;
+        if (!child || payload.status === "STARTED") active.set(key, label);
+        else active.delete(key);
+        setProgress([...active.values()].join(" · ") || label);
+      } else if (type === "tool.completed" || type === "tool.failed") {
+        const id = payloadString(payload, "tool_call_id");
+        if (id) active.delete("tool:" + id);
+        setProgress([...active.values()].join(" · ") || null);
+      } else if (type === "run.completed" || type === "run.failed" || type === "run.cancelled") {
+        active.clear();
+        setProgress(null);
+      }
+    };
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = draft.trim();
@@ -162,6 +198,7 @@ export default function AppConversationPane({
     );
     submissionRef.current = { ...submissionRef.current, draft: submission };
     setPendingInput(text);
+    setProgress(null);
     setStreamText("");
     setStreamRunId(null);
     const controller = new AbortController();
@@ -177,20 +214,13 @@ export default function AppConversationPane({
           onStarted: (runId) => {
             if (streamAbortRef.current === controller) setStreamRunId(runId);
           },
-          onEvent: (event) => {
-            if (streamAbortRef.current !== controller) return;
-            if (event.type === "message.delta") {
-              const delta = payloadString(event.payload, "delta");
-              if (delta !== null) setStreamText((current) => (current ?? "") + delta);
-            } else if (event.type === "run.started") {
-              setStreamRunId(event.run_id);
-            }
-          },
+          onEvent: streamHandler(controller),
         },
       ),
     );
     if (streamAbortRef.current !== controller) return;
     streamAbortRef.current = null;
+    setProgress(null);
     if (result) {
       // The stream closed (completed, paused for approval or cancelled): the
       // reloaded turn list now carries the authoritative answer. If this was
@@ -228,6 +258,7 @@ export default function AppConversationPane({
     submissionRef.current = { ...submissionRef.current, draft: recovery };
     setDraft(recovery.input);
     setPendingInput(recovery.input);
+    setProgress(null);
     setStreamText("");
     setStreamRunId(null);
     const controller = new AbortController();
@@ -243,20 +274,13 @@ export default function AppConversationPane({
           onStarted: (runId) => {
             if (streamAbortRef.current === controller) setStreamRunId(runId);
           },
-          onEvent: (event) => {
-            if (streamAbortRef.current !== controller) return;
-            if (event.type === "message.delta") {
-              const delta = payloadString(event.payload, "delta");
-              if (delta !== null) setStreamText((current) => (current ?? "") + delta);
-            } else if (event.type === "run.started") {
-              setStreamRunId(event.run_id);
-            }
-          },
+          onEvent: streamHandler(controller),
         },
       ),
     );
     if (streamAbortRef.current !== controller) return;
     streamAbortRef.current = null;
+    setProgress(null);
     if (result) {
       const stillEditing =
         submissionRef.current.draft?.token !== recovery.token &&
@@ -434,7 +458,7 @@ export default function AppConversationPane({
                     {t("appThread.conversation.pending")}
                   </p>
                 )}
-                <p className="conversation-meta">{t("appThread.conversation.pendingHint")}</p>
+                <p className="conversation-meta">{progress ?? t("appThread.conversation.pendingHint")}</p>
                 {streamRunId && (
                   <button
                     type="button"

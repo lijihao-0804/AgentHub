@@ -34,6 +34,10 @@ export type Approval = {
   canonical_arguments: Record<string, unknown>;
   canonical_args_hash: string;
   decision_status: string;
+  // Only inbox/detail responses carry voting metadata. Run history is frozen.
+  proposal_round?: number | null;
+  required_approvals?: 1 | 2;
+  first_approved_at?: string | null;
   decision_source?: "HUMAN" | "DELEGATED" | null;
   routing_reason?: string | null;
   execution_status: string;
@@ -102,6 +106,45 @@ export function listRunApprovals(
   return apiRequest<Approval[]>(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/agent-runs/${encodeURIComponent(runId)}/approvals`,
     accessToken,
+  );
+}
+
+export function voteProgress(item: Approval, zh: boolean): string | null {
+  if (item.decision_status !== "PENDING" || item.required_approvals !== 2) return null;
+  if (item.first_approved_at) return zh ? "已同意 1/2 · 等待另一位审批人" : "1/2 votes · Waiting for another approver";
+  return zh ? "已同意 0/2 · 需要两位审批人" : "0/2 votes · Two approvers required";
+}
+
+export async function pendingRunApprovals(workspaceId: string, runId: string, accessToken: string) {
+  const history = await listRunApprovals(workspaceId, runId, accessToken);
+  const pending = history.filter(row => row.decision_status === "PENDING");
+  const details = await Promise.all(pending.map(row => apiRequest<Approval>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/approvals/${encodeURIComponent(row.id)}`,
+    accessToken,
+  )));
+  return details.filter(row => row.run_id === runId && row.decision_status === "PENDING");
+}
+
+export function sameApprovalRound(first: Approval, row: Approval): boolean {
+  return first.decision_status === "PENDING" && row.decision_status === "PENDING" &&
+    first.workspace_id === row.workspace_id && first.run_id === row.run_id &&
+    first.proposal_round != null && first.proposal_round === row.proposal_round;
+}
+
+export async function decideApprovalBatch(
+  workspaceId: string, rows: Approval[], decision: "approve" | "deny", accessToken: string, reason?: string,
+) {
+  const ids = rows.map(row => row.id);
+  if (rows.length < 2 || rows.length > 50 || new Set(ids).size !== rows.length ||
+      rows.some(row => row.workspace_id !== workspaceId || !sameApprovalRound(rows[0], row))) {
+    throw new ApiError("INVALID_APPROVAL_BATCH", "Select pending actions from the same run and round.", 409);
+  }
+  return apiRequest<{ items: Approval[]; run_id: string; run_status: string }>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/approvals/batch`, accessToken,
+    { method: "POST", body: {
+      approval_ids: ids, decision: decision === "approve" ? "APPROVED" : "DENIED",
+      ...(decision === "deny" && reason ? { reason } : {}),
+    } },
   );
 }
 

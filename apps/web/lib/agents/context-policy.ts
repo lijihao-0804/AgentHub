@@ -6,6 +6,7 @@ import type {
   ContextPreset,
   FrozenContextPolicyProjection,
   MemoryConfig,
+  MemorySelectionPolicy,
   RuntimeConfig,
 } from "@/lib/api/agents";
 
@@ -66,7 +67,7 @@ export type MemoryDraft = {
   thread_history_search: boolean;
   long_term_memory: boolean;
   scope?: "USER" | "AGENT";
-  selection_policy: "" | "lexical_overlap_v1";
+  selection_policy: "" | MemorySelectionPolicy;
 };
 
 export type MemoryDraftValidation = {
@@ -134,15 +135,12 @@ export function memoryDraftFromConfig(
     thread_history_search: memory?.thread_history_search === true,
     long_term_memory: memory?.long_term_memory === true,
     scope: memory?.scope ?? (memory?.long_term_memory ? "AGENT" : "USER"),
-    selection_policy:
-      memory?.selection_policy === "lexical_overlap_v1"
-        ? "lexical_overlap_v1"
-        : "",
+    selection_policy: memory?.selection_policy ?? "",
   };
 }
 
 export function validateMemoryDraft(draft: MemoryDraft): MemoryDraftValidation {
-  if (draft.selection_policy === "lexical_overlap_v1" && !draft.long_term_memory) {
+  if (draft.selection_policy && !draft.long_term_memory) {
     return { valid: false, issue: "LONG_TERM_MEMORY_REQUIRED" };
   }
   return { valid: true, issue: null };
@@ -399,7 +397,7 @@ export function mergeRuntimeConfigDraft({
   const memoryValidation = validateMemoryDraft(memoryDraft);
   if (!memoryValidation.valid) {
     throw new RangeError(
-      "lexical_overlap_v1 requires long_term_memory to be enabled",
+      "A selection policy requires long_term_memory to be enabled",
     );
   }
 
@@ -442,33 +440,39 @@ export function mergeRuntimeConfigDraft({
     delete next.context_budget_sources;
   }
 
-  if (memoryDraft.thread_history_search || memoryDraft.long_term_memory) {
+  // An unrelated limit edit must not fill in omitted defaults or clear opt-ins.
+  const previousMemory = memoryDraftFromConfig(currentRuntime.memory);
+  const memoryChanged = (Object.keys(previousMemory) as (keyof MemoryDraft)[])
+    .some(key => previousMemory[key] !== memoryDraft[key]);
+  if (memoryChanged && (memoryDraft.thread_history_search || memoryDraft.long_term_memory)) {
     const memory: MemoryConfig = {
       ...(currentRuntime.memory ?? {}),
       thread_history_search: memoryDraft.thread_history_search,
       long_term_memory: memoryDraft.long_term_memory,
     };
-    if (
-      memoryDraft.long_term_memory &&
-      memoryDraft.selection_policy === "lexical_overlap_v1"
-    ) {
-      memory.selection_policy = "lexical_overlap_v1";
+    if (memoryDraft.long_term_memory && memoryDraft.selection_policy) {
+      memory.selection_policy = memoryDraft.selection_policy;
     } else {
       delete memory.selection_policy;
     }
     if (memoryDraft.long_term_memory && memoryDraft.scope) memory.scope = memoryDraft.scope;
     if (!memoryDraft.long_term_memory) {
+      delete memory.active_scope_tags;
+      delete memory.extractor_model_profile_id;
       delete memory.scope;
       delete memory.max_memory_tokens;
       delete memory.max_memory_tokens_source;
     }
     next.memory = memory;
-  } else {
+  } else if (memoryChanged) {
     delete next.memory;
   }
 
-  const validation = validateContextPolicyDraft(contextDraft);
-  next.context_policy = validation.policy;
+  const previousContext = contextPolicyDraftFromPolicy(currentRuntime.context_policy);
+  if ((Object.keys(previousContext) as (keyof ContextPolicyDraft)[])
+    .some(key => previousContext[key] !== contextDraft[key])) {
+    next.context_policy = validateContextPolicyDraft(contextDraft).policy;
+  }
   return next;
 }
 

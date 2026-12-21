@@ -117,7 +117,7 @@ const MEMORY_SELECTION_COPY = {
     legacy: "默认原策略",
     lexical: "词面过滤实验策略",
     hint: "词面过滤只按词面重叠召回，可能漏掉同义词或跨语言表达；这只是一个实验候选，不代表语义质量已验证。",
-    requiresLongTerm: "显式选择词面过滤策略时，必须同时启用长时记忆。",
+    requiresLongTerm: "选择召回策略时，必须同时启用长时记忆。",
   },
   "en-US": {
     label: "Long-term memory retrieval strategy",
@@ -125,7 +125,7 @@ const MEMORY_SELECTION_COPY = {
     lexical: "Lexical-overlap experiment",
     hint: "Lexical filtering uses word overlap only. It can miss synonyms and cross-language wording; this is an experiment candidate, not evidence that semantic quality has been validated.",
     requiresLongTerm:
-      "The explicit lexical-overlap strategy requires long-term memory to be enabled.",
+      "Selecting a retrieval strategy requires long-term memory to be enabled.",
   },
 } as const;
 
@@ -1093,19 +1093,20 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                   setMemory((current) => ({
                     ...current,
                     selection_policy:
-                      value === "lexical_overlap_v1" ? value : "",
+                      value === "lexical_overlap_v1" || value === "hybrid_v1" ? value : "",
                   }))
                 }
                 disabled={agentMutation.pending || cannotPublish}
                 options={[
                   { value: "", label: memorySelectionCopy.legacy },
+                  { value: "hybrid_v1", label: locale === "zh-CN" ? "混合召回" : "Hybrid retrieval" },
                   {
                     value: "lexical_overlap_v1",
                     label: memorySelectionCopy.lexical,
                   },
                 ]}
               />
-              <span className="state-hint">{memorySelectionCopy.hint}</span>
+              {memory.selection_policy !== "hybrid_v1" && <span className="state-hint">{memorySelectionCopy.hint}</span>}
             </label>
             {!memoryDraftValidation.valid && (
               <p className="inline-error" role="alert">
