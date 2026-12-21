@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from packages.agent_runtime.context_allocation import fixed_input_limit, new_publish_budget
 from packages.agent_runtime.context_policy import validate_frozen_context_policy
 from packages.agent_runtime.runtime_config import (
     DEFAULT_CONTEXT_BUDGET,
@@ -15,6 +16,9 @@ from packages.agent_runtime.runtime_config import (
     DEFAULT_RUNTIME_LIMITS,
     MAX_RUN_COST_LIMIT_MICRO_USD,
     MAX_RUNTIME_LIMITS,
+    MEMORY_EXTRACTOR_VERSION,
+    active_memory_tags,
+    extractor_profile_id,
     normalize_runtime_opt_ins,
 )
 from packages.core.errors.exceptions import AgentHubError
@@ -119,6 +123,12 @@ class FrozenWikiBinding:
 
 
 @dataclass(frozen=True, slots=True)
+class FrozenMemoryExtractor:
+    model_plan: ResolvedModelExecutionPlan
+    runtime: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
 class FrozenAgentSpec:
     model_plan: ResolvedModelExecutionPlan
     system_prompt: str
@@ -126,6 +136,10 @@ class FrozenAgentSpec:
     runtime: dict[str, Any]
     knowledge_bindings: tuple[FrozenKnowledgeBinding, ...] = ()
     wiki_binding: FrozenWikiBinding | None = None
+    worker_model_plan: ResolvedModelExecutionPlan | None = None
+    worker_context_policy: dict[str, Any] | None = None
+    worker_context_budget: dict[str, int] | None = None
+    memory_extractor: FrozenMemoryExtractor | None = None
 
 
 def parse_frozen_agent_spec(
@@ -219,8 +233,15 @@ def parse_frozen_agent_spec(
     memory_value = runtime_value.get("memory", _DEFAULT_MEMORY)
     if not isinstance(memory_value, Mapping):
         raise _invalid_binding()
-    allowed_memory_keys = set(_DEFAULT_MEMORY) | {"max_memory_tokens", "selection_policy", "scope"}
-    if schema_version in {3, 4, 5}:
+    allowed_memory_keys = set(_DEFAULT_MEMORY) | {
+        "extractor_model_profile_id",
+        "max_memory_tokens",
+        "selection_policy",
+        "scope",
+        "active_scope_tags",
+    }
+    profiled = "allocation_profile" in runtime
+    if schema_version in {3, 4, 5} or profiled:
         allowed_memory_keys.add("max_memory_tokens_source")
     if not set(memory_value).issubset(allowed_memory_keys):
         raise _invalid_binding()
@@ -230,6 +251,13 @@ def parse_frozen_agent_spec(
         if not isinstance(value, bool):
             raise _invalid_binding()
         memory[key] = value
+    if "extractor_model_profile_id" in memory_value:
+        try:
+            memory["extractor_model_profile_id"] = extractor_profile_id(
+                memory_value["extractor_model_profile_id"], enabled=memory["long_term_memory"]
+            )
+        except ValueError:
+            raise _invalid_binding() from None
     if "scope" in memory_value:
         if memory_value["scope"] not in ("USER", "AGENT") or not memory["long_term_memory"]:
             raise _invalid_binding()
@@ -246,7 +274,7 @@ def parse_frozen_agent_spec(
     if max_memory_tokens is not None:
         memory["max_memory_tokens"] = max_memory_tokens
     memory_source = memory_value.get("max_memory_tokens_source")
-    if schema_version in {3, 4, 5} and memory["long_term_memory"]:
+    if (schema_version in {3, 4, 5} or profiled) and memory["long_term_memory"]:
         if (
             not isinstance(memory_source, str)
             or memory_source not in {"UNSET", "DEFAULT", "CUSTOM"}
@@ -256,6 +284,13 @@ def parse_frozen_agent_spec(
         memory["max_memory_tokens_source"] = memory_source
     elif memory_source is not None:
         raise _invalid_binding()
+    if "active_scope_tags" in memory_value:
+        try:
+            memory["active_scope_tags"] = active_memory_tags(
+                memory_value["active_scope_tags"], enabled=memory["long_term_memory"]
+            )
+        except ValueError as exc:
+            raise _invalid_binding() from exc
     if "selection_policy" in memory_value:
         selection_policy = memory_value["selection_policy"]
         if (
@@ -267,7 +302,7 @@ def parse_frozen_agent_spec(
         memory["selection_policy"] = selection_policy
     runtime["memory"] = memory
     policy_value = runtime_value.get("context_policy")
-    if schema_version in {3, 4, 5}:
+    if schema_version in {3, 4, 5} or profiled:
         sources = runtime_value.get("context_budget_sources")
         if (
             not isinstance(sources, Mapping)
@@ -278,6 +313,8 @@ def parse_frozen_agent_spec(
             )
         ):
             raise _invalid_binding()
+        runtime["context_budget_sources"] = dict(sources)
+    if schema_version in {3, 4, 5}:
         try:
             runtime["context_policy"] = validate_frozen_context_policy(
                 policy_value,
@@ -286,7 +323,6 @@ def parse_frozen_agent_spec(
             )
         except (TypeError, ValueError):
             raise _invalid_binding() from None
-        runtime["context_budget_sources"] = dict(sources)
     elif policy_value is not None:
         raise _invalid_binding()
     if "analysis_answer_policy" in runtime_value:
@@ -312,7 +348,93 @@ def parse_frozen_agent_spec(
         runtime["summary_policy"] = _parse_summary_policy(summary_policy, primary=primary)
     elif summary_policy is not None:
         raise _invalid_binding()
+    delegation = runtime.get("subagents") or runtime.get("research_subagents", {})
+    worker_id = delegation.get("worker_model_profile_id")
+    worker_plan = None
+    worker_policy = None
+    if worker_id:
+        worker = resolved_spec.get("worker_model")
+        if not isinstance(worker, Mapping) or worker.get("profile_id") != worker_id:
+            raise _invalid_binding()
+        profiles = worker.get("fallback_profiles")
+        if not isinstance(profiles, list) or worker.get("retry_policy") != {"max_attempts": 1}:
+            raise _invalid_binding()
+        worker_plan = ResolvedModelExecutionPlan(
+            primary=_parse_profile(worker, workspace_id=workspace_id, primary=True),
+            fallbacks=tuple(
+                _parse_profile(item, workspace_id=workspace_id, primary=False) for item in profiles
+            ),
+            retry_policy=RetryPolicy(max_attempts=1),
+        )
+        if not all(item.capabilities.tool_calling for item in worker_plan.chain) or worker.get(
+            "fallback_chain"
+        ) != [str(item.id) for item in worker_plan.fallbacks]:
+            raise _invalid_binding()
+        if "context_policy" in runtime:
+            try:
+                worker_policy = validate_frozen_context_policy(
+                    resolved_spec.get("worker_context_policy"),
+                    [worker, *profiles],
+                    reserved_output_tokens=context_budget["reserved_output_tokens"],
+                )
+            except (TypeError, ValueError):
+                raise _invalid_binding() from None
+    elif "worker_model" in resolved_spec:
+        raise _invalid_binding()
+    if worker_policy is None and "worker_context_policy" in resolved_spec:
+        raise _invalid_binding()
+    worker_budget = None
+    if profiled:
+        # Validate derived fields against the frozen chain, without consulting
+        # live model metadata or silently repairing a corrupted snapshot.
+        def expected_budget(chain, policy, recall):
+            expected = dict(context_budget)
+            try:
+                limit = (
+                    policy["input_limit_tokens"]
+                    if policy
+                    else fixed_input_limit(chain, expected["reserved_output_tokens"])
+                )
+                new_publish_budget(
+                    expected,
+                    runtime["context_budget_sources"],
+                    limit,
+                    runtime["allocation_profile"],
+                    recall,
+                )
+            except ValueError:
+                raise _invalid_binding() from None
+            return expected
+
+        recall = dict(memory)
+        expected = expected_budget([primary, *fallbacks], runtime.get("context_policy"), recall)
+        if expected != context_budget or recall != memory:
+            raise _invalid_binding()
+        if worker_plan:
+            worker_budget = expected_budget(worker_plan.chain, worker_policy, None)
+            supplied = resolved_spec.get("worker_context_budget")
+            if (
+                not isinstance(supplied, Mapping)
+                or any(type(value) is not int for value in supplied.values())
+                or supplied != worker_budget
+            ):
+                raise _invalid_binding()
+    if worker_budget is None and "worker_context_budget" in resolved_spec:
+        raise _invalid_binding()
+    extractor = None
+    if "extractor_model_profile_id" in memory:
+        extractor = _parse_extractor(resolved_spec.get("memory_extractor"), runtime, workspace_id)
+        if profiled and extractor.runtime["context_budget"] != expected_budget(
+            extractor.model_plan.chain, extractor.runtime.get("context_policy"), None
+        ):
+            raise _invalid_binding()
+    elif "memory_extractor" in resolved_spec:
+        raise _invalid_binding()
     return FrozenAgentSpec(
+        memory_extractor=extractor,
+        worker_context_budget=worker_budget,
+        worker_model_plan=worker_plan,
+        worker_context_policy=worker_policy,
         model_plan=ResolvedModelExecutionPlan(
             primary=primary,
             fallbacks=fallbacks,
@@ -447,8 +569,7 @@ def frozen_summary_request_identity(policy: Any) -> dict[str, Any]:
             "request_mode": "provider_default",
         }
     if candidate_fields != _SUMMARY_NON_THINKING_KEYS or any(
-        policy.get(key) != value
-        or type(policy.get(key)) is not type(value)
+        policy.get(key) != value or type(policy.get(key)) is not type(value)
         for key, value in _SUMMARY_NON_THINKING_VALUES.items()
     ):
         raise _invalid_binding()
@@ -478,6 +599,69 @@ def _parse_wiki_binding(resolved_spec: Mapping[str, Any]) -> FrozenWikiBinding |
         wiki_publication_id=wiki_publication_id,
         publication_hash=str(value["publication_hash"]),
     )
+
+
+def _parse_extractor(
+    value: Any, runtime: dict[str, Any], workspace_id: UUID
+) -> FrozenMemoryExtractor:
+    keys = {"version", "model", "context_budget"}
+    if "context_policy" in runtime:
+        keys.add("context_policy")
+    if (
+        not isinstance(value, Mapping)
+        or set(value) != keys
+        or value["version"] != MEMORY_EXTRACTOR_VERSION
+    ):
+        raise _invalid_binding()
+    model = value["model"]
+    budget = value["context_budget"]
+    if (
+        not isinstance(model, Mapping)
+        or model.get("profile_id") != runtime["memory"]["extractor_model_profile_id"]
+        or model.get("retry_policy") != {"max_attempts": 1}
+        or type(model["retry_policy"]["max_attempts"]) is not int
+        or not isinstance(model.get("fallback_profiles"), list)
+        or not isinstance(budget, Mapping)
+        or set(budget) != set(_DEFAULT_CONTEXT_BUDGET)
+        or any(type(n) is not int or n <= 0 for n in budget.values())
+        or budget["reserved_output_tokens"] != runtime["context_budget"]["reserved_output_tokens"]
+    ):
+        raise _invalid_binding()
+    profiles = model["fallback_profiles"]
+    plan = ResolvedModelExecutionPlan(
+        primary=_parse_profile(model, workspace_id=workspace_id, primary=True),
+        fallbacks=tuple(
+            _parse_profile(p, workspace_id=workspace_id, primary=False) for p in profiles
+        ),
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
+    if (
+        model.get("fallback_chain") != [str(p.id) for p in plan.fallbacks]
+        or len({p.id for p in plan.chain}) != len(plan.chain)
+        or any(
+            p.capabilities.max_context_tokens is not None
+            and max(budget.values()) >= p.capabilities.max_context_tokens
+            for p in plan.chain
+        )
+    ):
+        raise _invalid_binding()
+    # Only the extractor's context contract is inherited. There are no agent
+    # tools, history or independent recall calls inside the extraction prompt.
+    config: dict[str, Any] = {"context_budget": dict(budget)}
+    if "allocation_profile" in runtime:
+        config["allocation_profile"] = runtime["allocation_profile"]
+    try:
+        if "context_policy" in runtime:
+            config["context_policy"] = validate_frozen_context_policy(
+                value["context_policy"],
+                [model, *profiles],
+                reserved_output_tokens=budget["reserved_output_tokens"],
+            )
+        else:
+            fixed_input_limit(plan.chain, budget["reserved_output_tokens"])
+    except (TypeError, ValueError):
+        raise _invalid_binding() from None
+    return FrozenMemoryExtractor(plan, config)
 
 
 def _parse_profile(
@@ -560,6 +744,7 @@ def _invalid_binding() -> AgentHubError:
 
 __all__ = [
     "FrozenAgentSpec",
+    "FrozenMemoryExtractor",
     "FrozenKnowledgeBinding",
     "FrozenWikiBinding",
     "SUMMARY_NON_THINKING_COUNTER_ID",

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
@@ -13,8 +13,11 @@ from packages.agent_runtime.runtime_config import (
     MAX_OFFLOAD_THRESHOLD_BYTES,
     MAX_RUN_COST_LIMIT_MICRO_USD,
     MAX_RUNTIME_LIMITS,
+    ResearchSubagentsConfig,
+    SubagentsConfig,
+    extractor_profile_id,
 )
-from packages.knowledge.contracts import RetrievalStrategy
+from packages.knowledge.contracts import EvidenceSelector, QueryRewrite, RetrievalStrategy
 
 
 class AgentReleaseEnableRequest(BaseModel):
@@ -82,9 +85,9 @@ class RetrievalConfigRequest(BaseModel):
     paper_answer_policy: (
         Literal["verified_quotes_v1", "sentence_ids_v1", "sentence_ids_v2"] | None
     ) = None
-    query_rewrite: Literal["paper_comparison_v1", "paper_comparison_v2"] | None = None
+    query_rewrite: QueryRewrite | None = None
     rerank_method: Literal["sentence_evidence_v1"] | None = None
-    evidence_set_selector: Literal["onyx_v1", "complementary_v1"] | None = None
+    evidence_set_selector: EvidenceSelector | None = None
 
 
 class ContextBudgetRequest(BaseModel):
@@ -107,15 +110,29 @@ class MemoryConfigRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    active_scope_tags: (
+        Annotated[list[str], Field(max_length=16, strict=True)] | SkipJsonSchema[None]
+    ) = Field(default_factory=lambda: None)
     thread_history_search: bool = False
     scope: Literal["USER", "AGENT"] | None = None
     long_term_memory: bool = False
+    extractor_model_profile_id: str | SkipJsonSchema[None] = Field(default_factory=lambda: None)
     max_memory_tokens: int | None = Field(default=None, ge=1, strict=True)
     max_memory_tokens_source: Literal["UNSET", "DEFAULT", "CUSTOM"] | None = None
-    selection_policy: Literal["lexical_overlap_v1"] | None = None
+    selection_policy: Literal["lexical_overlap_v1", "hybrid_v1"] | None = None
 
     @model_validator(mode="after")
     def validate_budget_intent(self) -> MemoryConfigRequest:
+        if "extractor_model_profile_id" in self.model_fields_set:
+            self.extractor_model_profile_id = extractor_profile_id(
+                self.extractor_model_profile_id, enabled=self.long_term_memory
+            )
+        if "active_scope_tags" in self.model_fields_set:
+            from packages.agent_runtime.runtime_config import active_memory_tags
+
+            self.active_scope_tags = active_memory_tags(
+                self.active_scope_tags, enabled=self.long_term_memory
+            )
         source = self.max_memory_tokens_source
         if source is None:
             source = "CUSTOM" if self.max_memory_tokens is not None else "UNSET"
@@ -214,6 +231,9 @@ class RuntimeConfigRequest(BaseModel):
     # field existed has.
     max_cost_micro_usd: int | None = Field(default=None, ge=1, le=MAX_RUN_COST_LIMIT_MICRO_USD)
     context_budget: ContextBudgetRequest | None = None
+    allocation_profile: Literal["legacy", "chat_v1", "rag_v1", "tool_v1"] | SkipJsonSchema[None] = (
+        Field(default_factory=lambda: None)
+    )
     context_budget_sources: (
         dict[
             Literal["reserved_output_tokens", "max_retrieval_tokens", "max_tool_result_tokens"],
@@ -225,6 +245,20 @@ class RuntimeConfigRequest(BaseModel):
     tool_output_offload: ToolOutputOffloadRequest | SkipJsonSchema[None] = Field(
         default_factory=lambda: None
     )
+    deferred_tool_threshold: (
+        Annotated[int, Field(strict=True, ge=1, le=256)] | SkipJsonSchema[None]
+    ) = Field(default_factory=lambda: None)
+    max_wall_seconds: Annotated[int, Field(strict=True, ge=1, le=86400)] | SkipJsonSchema[None] = (
+        Field(default_factory=lambda: None)
+    )
+    tool_loop_repetitions: Annotated[int, Field(strict=True, ge=2, le=8)] | SkipJsonSchema[None] = (
+        Field(default_factory=lambda: None)
+    )
+    working_state_enabled: StrictBool | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+    subagents: SubagentsConfig | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+    research_subagents: ResearchSubagentsConfig | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None
+    )
     token_calibration_enabled: StrictBool | SkipJsonSchema[None] = Field(
         default_factory=lambda: None
     )
@@ -234,7 +268,17 @@ class RuntimeConfigRequest(BaseModel):
     analysis_answer_policy: Literal["grounded_table_v1", "grounded_table_v2"] | None = None
     support_answer_policy: Literal["support_facts_v1"] | None = None
 
-    @field_validator("tool_output_offload", "token_calibration_enabled")
+    @field_validator(
+        "allocation_profile",
+        "tool_output_offload",
+        "token_calibration_enabled",
+        "deferred_tool_threshold",
+        "max_wall_seconds",
+        "tool_loop_repetitions",
+        "working_state_enabled",
+        "research_subagents",
+        "subagents",
+    )
     @classmethod
     def reject_null_opt_ins(cls, value: Any) -> Any:
         if value is None:
@@ -243,6 +287,12 @@ class RuntimeConfigRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_summary_prerequisites(self) -> RuntimeConfigRequest:
+        if (
+            self.research_subagents is not None
+            and self.research_subagents.enabled
+            and self.support_answer_policy is not None
+        ):
+            raise ValueError("Research delegation is unavailable for Support")
         if self.summary_policy is not None and (
             self.context_policy is None or self.history_policy != "deterministic_history_v1"
         ):
@@ -361,11 +411,8 @@ class AgentPublishResponse(BaseModel):
 class AgentMemoryResponse(BaseModel):
     """What an agent remembers, as a human is allowed to see it.
 
-    ``provenance`` is included on purpose: the first question anyone asks about
-    a memory is "where did this come from", and answering it from the run and
-    thread ids is the difference between a feature people trust and one they
-    turn off. Nothing here is a secret -- the content is a sentence the agent
-    was told, not a credential.
+    Private entries include the caller's provenance. Shared entries omit the
+    source conversation identifiers and evidence.
     """
 
     model_config = ConfigDict(extra="forbid", from_attributes=True)
@@ -379,6 +426,8 @@ class AgentMemoryResponse(BaseModel):
     kind: Literal["FACT", "PREFERENCE", "DECISION", "CONSTRAINT"]
     status: Literal["ACTIVE", "SUPERSEDED", "INVALIDATED"]
     owner_user_id: UUID | None = None
+    condition: str | None = None
+    scope_tags: list[str] | None = None
     superseded_by_id: UUID | None
     salience: int
     provenance: dict[str, Any]
@@ -394,6 +443,8 @@ class AgentMemoryCreateRequest(BaseModel):
     content: str = Field(min_length=1, max_length=400)
     kind: Literal["FACT", "PREFERENCE", "DECISION", "CONSTRAINT"] = "FACT"
     expires_at: datetime | None = None
+    condition: str | None = Field(default=None, max_length=200)
+    scope_tags: list[str] | None = Field(default=None, max_length=16)
     supersedes_memory_id: UUID | None = None
 
 
