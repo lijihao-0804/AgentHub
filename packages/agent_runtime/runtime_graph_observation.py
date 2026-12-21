@@ -20,6 +20,7 @@ from packages.agent_runtime.evidence_registry import (
     visible_evidence_registry,
 )
 from packages.agent_runtime.history_checkpoint import summary_boundary_marker
+from packages.agent_runtime.history_rag_projection import history_search_view
 from packages.agent_runtime.rag_evidence import project_rag_evidence_payload
 from packages.agent_runtime.runtime_domains import is_research_delegate
 from packages.agent_runtime.runtime_projection import (
@@ -122,6 +123,7 @@ class _RuntimeGraphObservationMixin:
                 else None
             )
             payload = None
+            history_records = False
             nested = (
                 call["name"] == RESEARCH_TOOL
                 and isinstance(result.data, Mapping)
@@ -256,6 +258,7 @@ class _RuntimeGraphObservationMixin:
                         evidence_budget,
                         ApproxTokenEstimator(),
                     )
+                    history_records = projected is not None and call["name"] == "search_knowledge"
                 if projected is not None:
                     payload = projected
                 else:
@@ -305,6 +308,21 @@ class _RuntimeGraphObservationMixin:
                 )
             )
             if "turn_transcript" in state:
+                if history_records:
+                    try:
+                        view, entries = history_search_view(
+                            messages[-1], payload, run_id=self.run.id, ordinal=len(transcript)
+                        )
+                        if entries.keys() & turn_registry.keys():
+                            raise ValueError("Duplicate historical citation")
+                    except ValueError:
+                        # Keep the current request unchanged. An incomplete exchange
+                        # must block replay, never become a successful empty search.
+                        view = replace(messages[-1], content='{"truncated":true}')
+                    else:
+                        turn_registry.update(entries)
+                    transcript.append(view)
+                    continue
                 # History reauthorizes direct RAG calls only. Preserve the tool
                 # exchange but never replay delegated snippets or their handles.
                 transcript.append(
@@ -337,7 +355,7 @@ class _RuntimeGraphObservationMixin:
             **({"turn_transcript": transcript} if "turn_transcript" in state else {}),
             **(
                 {"turn_evidence_registry": turn_registry}
-                if "turn_transcript" in state and compact_updated
+                if "turn_transcript" in state and (compact_updated or turn_registry)
                 else {}
             ),
             **(

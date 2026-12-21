@@ -300,6 +300,15 @@ class _RuntimeGraphPreparationMixin:
                 "tool_definitions": tool_definitions,
                 **scratchpad,
                 "memory_message_count": len(memory_messages),
+                **(
+                    {
+                        "planned_memory_hash": canonical_json_hash(
+                            [message.content for message in source_memory_messages]
+                        )
+                    }
+                    if history_conversation is not None and memory_messages
+                    else {}
+                ),
                 "memory_ids": tuple(
                     UUID(value)
                     for value in (

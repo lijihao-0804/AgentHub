@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from packages.core.errors.exceptions import AgentHubError
 from packages.knowledge.contracts import EvidenceOrigin
 from packages.knowledge.evidence_records import EvidenceAdmission
 
@@ -55,18 +56,46 @@ _LOCATOR_POSITIONS = {
 }
 
 
+# Office offsets are local to a parsed block. Sheet and slide numbers follow
+# workbook/presentation order, never the underlying ZIP member name.
+_BLOCK_POSITIONS = {"block_index", "char_start", "char_end"}
+_TYPED_POSITIONS = {
+    "page": _LOCATOR_POSITIONS,
+    "text_range": _LOCATOR_POSITIONS,
+    "table_row": _LOCATOR_POSITIONS,
+    "html": _BLOCK_POSITIONS,
+    "paragraph": _BLOCK_POSITIONS,
+    "slide": _BLOCK_POSITIONS | {"slide"},
+    "worksheet": _BLOCK_POSITIONS | {"sheet", "row"},
+}
+
+
+class EvidenceProjectionError(AgentHubError):
+    def __init__(self) -> None:
+        super().__init__(
+            "RAG_EVIDENCE_PROJECTION_FAILED", "The evidence could not be projected.", 500
+        )
+
+
 def model_evidence_locator(value: Mapping) -> dict:
     """Project positional data, keeping arbitrary source metadata private."""
     result = {}
-    for key in _LOCATOR_POSITIONS:
+    positions = _LOCATOR_POSITIONS
+    if "type" in value:
+        kind = value["type"]
+        if not isinstance(kind, str) or kind not in _TYPED_POSITIONS:
+            raise ValueError("unsupported positional locator type")
+        positions = _TYPED_POSITIONS[kind]
+        result["type"] = kind
+    for key in positions:
         if key in value:
-            if type(value[key]) is not int or value[key] < 0:
+            one_based = key in {"sheet", "slide"} or (
+                key == "row" and value.get("type") == "worksheet"
+            )
+            minimum = 1 if one_based else 0
+            if type(value[key]) is not int or value[key] < minimum:
                 raise ValueError("invalid evidence position")
             result[key] = value[key]
-    if "type" in value:
-        if value["type"] not in {"page", "text_range", "table_row"}:
-            raise ValueError("unsupported positional locator type")
-        result["type"] = value["type"]
     return result
 
 
@@ -380,6 +409,7 @@ def assemble_evidence_plan(
     allow_shared_references: bool = False,
     server_state: Mapping[str, Any] | None = None,
     evidence_admission: EvidenceAdmission | None = None,
+    raise_on_invalid: bool = False,
 ) -> EvidencePlan | None:
     """Assemble the model view and its private registry.
 
@@ -399,6 +429,12 @@ def assemble_evidence_plan(
     from them; reprojection preserves the same state.
     """
 
+    # Retrieval distinguishes invalid source data from an envelope that
+    # cannot fit. Existing validation callers still use None for either case.
+    def invalid() -> None:
+        if raise_on_invalid:
+            raise EvidenceProjectionError() from None
+
     _budget(budget)
     if (
         not isinstance(citation_prefix, str)
@@ -413,9 +449,9 @@ def assemble_evidence_plan(
         or len(records) > 100
         or len(records) != len(references)
     ):
-        return None
+        return invalid()
     if server_state is not None and not isinstance(server_state, Mapping):
-        return None
+        return invalid()
     indexed: dict[tuple, dict] = {}
     try:
         for ref in references:
@@ -424,17 +460,17 @@ def assemble_evidence_plan(
                 or set(ref) != _REF_FIELDS
                 or any(not isinstance(ref[key], str) or not ref[key] for key in _REF_FIELDS)
             ):
-                return None
+                return invalid()
             identity = (ref["chunk_id"], ref["document_revision_id"], ref["snapshot_id"])
             if identity in indexed and not allow_shared_references:
-                return None
+                return invalid()
             indexed.setdefault(identity, dict(ref))
         items, registry, seen = [], {}, set()
         for ordinal, record in enumerate(records, start=1):
             if not isinstance(record, Mapping):
-                return None
+                return invalid()
             if record_validator is not None and record_validator(record) is not None:
-                return None
+                return invalid()
             candidates = [
                 key
                 for key, ref in indexed.items()
@@ -447,28 +483,28 @@ def assemble_evidence_plan(
                 )
             ]
             if len(candidates) != 1:
-                return None
+                return invalid()
             identity = candidates[0]
             if not allow_shared_references and identity in seen:
-                return None
+                return invalid()
             seen.add(identity)
             identifier = f"{citation_prefix}{ordinal}"
             item = {"id": identifier, **{k: record[k] for k in _ITEM_FIELDS if k in record}}
             if "locator" in item:
                 if not isinstance(item["locator"], Mapping):
-                    return None
+                    return invalid()
                 item["locator"] = model_evidence_locator(item["locator"])
             if not _valid_item(item):
-                return None
+                return invalid()
             # Include non-model fields in validation, too: source records must
             # be JSON-safe even though their full identities leave the prompt.
             _json(record)
             items.append(item)
             registry[identifier] = {"reference": indexed[identity], "record": dict(record)}
         if not allow_shared_references and seen != set(indexed):
-            return None
+            return invalid()
     except (TypeError, ValueError):
-        return None
+        return invalid()
     payload, dropped, retained_ids = _select(
         items,
         budget=budget,

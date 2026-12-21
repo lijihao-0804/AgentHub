@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, tuple_, update
+from sqlalchemy import exists, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIES
@@ -32,7 +32,12 @@ from packages.agent_runtime.work_layer import (
     ThreadHistorySourceManifest,
 )
 from packages.core.errors.exceptions import AgentHubError
-from packages.knowledge.models import DocumentChunk, KnowledgeSnapshotItem
+from packages.knowledge.models import (
+    DocumentChunk,
+    DocumentRevision,
+    KnowledgeSnapshotItem,
+    RevisionLifecycleStatus,
+)
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.memory.contracts import (
     MAX_INJECTED_MEMORIES,
@@ -49,6 +54,7 @@ from packages.memory.selection_policy import (
 )
 from packages.model_gateway.contracts import ModelMessage
 from packages.tools.contracts import ToolResult
+from packages.wiki.models import WikiSourceRevocation
 
 logger = logging.getLogger(__name__)
 
@@ -419,7 +425,7 @@ class _RuntimeGraphHistoryMixin:
         # must be rebuilt whenever history validation is entered.
         wiki_publication_cache: dict[tuple[UUID, UUID, UUID, str], Any] = {}
         validated_pairs: dict[tuple[str, str], str] = {}
-        checks: list[tuple[str, str, str, str]] = []
+        checks: dict[tuple[UUID, UUID, UUID, str], list[Mapping]] = {}
         for turn in conversation.turns:
             rag_calls = {
                 call.name
@@ -549,7 +555,8 @@ class _RuntimeGraphHistoryMixin:
                         422,
                     )
                 validated_pairs[(kb, snapshot)] = source_hash
-                checks.append((kb, snapshot, revision, chunk))
+                key = (UUID(kb), UUID(snapshot), UUID(revision), chunk)
+                checks.setdefault(key, []).append(record)
             merged.update(registry)
         if not merged:
             return merged
@@ -564,11 +571,7 @@ class _RuntimeGraphHistoryMixin:
                     )
             # Check source membership in bounded batches rather than issuing a
             # database round trip for every historical evidence fragment.
-            expected = {
-                (UUID(kb), UUID(snapshot), UUID(revision), chunk)
-                for kb, snapshot, revision, chunk in checks
-            }
-            pending = sorted(expected, key=lambda item: tuple(map(str, item)))
+            pending = sorted(checks, key=lambda item: tuple(map(str, item)))
             found: set[tuple[Any, ...]] = set()
             for start in range(0, len(pending), 200):
                 rows = await session.execute(
@@ -577,10 +580,22 @@ class _RuntimeGraphHistoryMixin:
                         KnowledgeSnapshotItem.snapshot_id,
                         DocumentChunk.document_revision_id,
                         DocumentChunk.chunk_id,
+                        DocumentChunk.document_id,
+                        DocumentChunk.text,
+                        DocumentRevision.lifecycle_status,
+                        exists().where(
+                            WikiSourceRevocation.workspace_id == DocumentChunk.workspace_id,
+                            WikiSourceRevocation.knowledge_base_id
+                            == DocumentChunk.knowledge_base_id,
+                            WikiSourceRevocation.document_revision_id
+                            == DocumentChunk.document_revision_id,
+                        ),
                     )
+                    .select_from(DocumentChunk)
                     .join(
                         KnowledgeSnapshotItem,
                         (KnowledgeSnapshotItem.workspace_id == DocumentChunk.workspace_id)
+                        & (KnowledgeSnapshotItem.document_id == DocumentChunk.document_id)
                         & (
                             KnowledgeSnapshotItem.knowledge_base_id
                             == DocumentChunk.knowledge_base_id
@@ -589,6 +604,11 @@ class _RuntimeGraphHistoryMixin:
                             KnowledgeSnapshotItem.document_revision_id
                             == DocumentChunk.document_revision_id
                         ),
+                    )
+                    .join(
+                        DocumentRevision,
+                        (DocumentRevision.workspace_id == DocumentChunk.workspace_id)
+                        & (DocumentRevision.id == DocumentChunk.document_revision_id),
                     )
                     .where(
                         DocumentChunk.workspace_id == workspace_id,
@@ -600,8 +620,20 @@ class _RuntimeGraphHistoryMixin:
                         ).in_(pending[start : start + 200]),
                     )
                 )
-                found.update(tuple(row) for row in rows)
-            if found != expected:
+                for row in rows:
+                    key = tuple(row[:4])
+                    document_id, text, lifecycle, revoked = row[4:]
+                    if revoked or lifecycle != RevisionLifecycleStatus.ACTIVE:
+                        raise AgentHubError("FORBIDDEN", "Historical source is unavailable.", 403)
+                    # A legacy pair alone cannot establish that the stored
+                    # snippet actually came from the referenced document.
+                    if all(
+                        record.get("document_id", str(document_id)) == str(document_id)
+                        and record["snippet"] in text
+                        for record in checks[key]
+                    ):
+                        found.add(key)
+            if found != checks.keys():
                 raise AgentHubError(
                     "AGENT_HISTORY_SNAPSHOT_INVALID",
                     "Historical evidence source is unavailable.",

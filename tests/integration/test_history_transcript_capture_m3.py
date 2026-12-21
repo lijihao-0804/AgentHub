@@ -90,7 +90,9 @@ def _context(user_id: UUID, workspace_id: UUID, organization_id: UUID) -> Worksp
     )
 
 
-async def _seed(factory: async_sessionmaker[AsyncSession]) -> dict[str, UUID]:
+async def _seed(
+    factory: async_sessionmaker[AsyncSession], *, private_memory: bool = False
+) -> dict[str, UUID]:
     label = uuid4().hex
     async with factory() as session:
         user = User(
@@ -187,6 +189,17 @@ async def _seed(factory: async_sessionmaker[AsyncSession]) -> dict[str, UUID]:
             runtime_config={
                 "context_policy": {"policy_version": "adaptive_context_v1"},
                 "history_policy": "deterministic_history_v1",
+                **(
+                    {
+                        "memory": {
+                            "long_term_memory": True,
+                            "scope": "USER",
+                            "max_memory_tokens": 2048,
+                        }
+                    }
+                    if private_memory
+                    else {}
+                ),
             },
         )
         spec = _resolved_spec(

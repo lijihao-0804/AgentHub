@@ -24,6 +24,7 @@ from packages.agent_runtime.evidence_registry import (
     RAG_EVIDENCE_TOOL_IDENTITIES,
     visible_evidence_registry,
 )
+from packages.agent_runtime.history_rag_projection import history_search_view
 from packages.agent_runtime.history_transcript import transcript_from_payload
 from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.work_layer import (
@@ -226,13 +227,18 @@ def _source_identity(
 
 
 def _complete_transcript(turn: ThreadTurn, run: AgentRun):
+    return _transcript_with_registry(turn, run)[0]
+
+
+def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
     payload = run.thread_history_transcript
+    registry = getattr(run, "thread_history_evidence_registry", None)
     if payload is None:
         if (run.tool_call_count or 0) > 0:
             raise ThreadHistorySourceIncompleteError(
                 "Historical tool exchanges do not have a complete source transcript."
             )
-        return ()
+        return (), registry
     try:
         transcript = transcript_from_payload(payload)
         messages = transcript.model_messages
@@ -251,15 +257,32 @@ def _complete_transcript(turn: ThreadTurn, run: AgentRun):
             if call.name in RAG_EVIDENCE_TOOL_IDENTITIES
         }
         if rag_calls:
-            registry = getattr(run, "thread_history_evidence_registry", None)
             if not isinstance(registry, dict):
                 raise ThreadHistorySourceIncompleteError(
                     "Historical RAG references are unavailable."
                 )
-            for message in messages:
+            # Legacy successful turns stored a paired rag_records_v1 payload
+            # and an empty registry. Rebuild a detached view on both initial
+            # selection and frozen replay. Keep source hashes over original bytes.
+            registry = dict(registry)
+            restored = list(messages)
+            for index, message in enumerate(messages):
                 if message.role == "tool" and message.tool_call_id in rag_calls:
                     try:
                         payload = json.loads(message.content or "null")
+                        if (
+                            isinstance(payload, dict)
+                            and payload.get("evidence_format") == "rag_records_v1"
+                            and payload.get("truncated") is False
+                        ):
+                            view, entries = history_search_view(
+                                message, payload, run_id=run.id, ordinal=index
+                            )
+                            if registry.keys() & entries.keys():
+                                raise ValueError("Duplicate historical citation")
+                            restored[index] = view
+                            registry.update(entries)
+                            continue
                     except (TypeError, ValueError):
                         raise ThreadHistorySourceIncompleteError(
                             "Historical RAG evidence is invalid."
@@ -279,8 +302,12 @@ def _complete_transcript(turn: ThreadTurn, run: AgentRun):
                         raise ThreadHistorySourceIncompleteError(
                             "Historical RAG evidence is not compact."
                         )
+            messages = tuple(restored)
             try:
-                visible_evidence_registry(messages, registry)
+                if visible_evidence_registry(messages, registry) != registry:
+                    raise ThreadHistorySourceIncompleteError(
+                        "Historical RAG references do not match the transcript."
+                    )
             except AgentHubError:
                 raise ThreadHistorySourceIncompleteError(
                     "Historical RAG references are invalid."
@@ -304,25 +331,50 @@ def _complete_transcript(turn: ThreadTurn, run: AgentRun):
                 raise ThreadHistorySourceIncompleteError(
                     "A historical tool result was truncated and cannot be reconstructed."
                 )
-        return messages
+        return messages, registry
     except ThreadHistorySourceIncompleteError:
         raise
     except (TypeError, ValueError):
         raise ThreadHistorySourceIntegrityError("A stored thread transcript is invalid.") from None
 
 
-def _visible_transcript(turn: ThreadTurn, run: AgentRun, artifacts: tuple[Artifact, ...]):
-    messages = _complete_transcript(turn, run)
-    if not messages or not artifacts:
-        return messages
-    final = messages[-1]
-    return (
-        *messages[:-1],
-        replace(
-            final,
-            content="\n".join(
-                (final.content or "", *(_artifact_ref(artifact) for artifact in artifacts))
-            ),
+def _history_turn_context(
+    turn: ThreadTurn,
+    run: AgentRun,
+    artifacts: tuple[Artifact, ...],
+    *,
+    summary_source_policy,
+    approval_run_ids,
+    action_run_ids,
+) -> ThreadTurnContext:
+    messages, registry = _transcript_with_registry(turn, run)
+    refs = tuple(_artifact_ref(artifact) for artifact in artifacts)
+    if messages and refs:
+        final = messages[-1]
+        messages = (*messages[:-1], replace(final, content="\n".join((final.content or "", *refs))))
+    return ThreadTurnContext(
+        user_input=turn.user_input,
+        final_output=run.final_output or "",
+        turn_id=turn.id,
+        run_id=run.id,
+        sequence=turn.sequence,
+        artifact_ids=tuple(artifact.id for artifact in artifacts),
+        artifact_refs=refs,
+        messages=messages,
+        evidence_registry=registry,
+        source_knowledge_snapshots=tuple(run.effective_knowledge_snapshots or ()),
+        source_wiki_publications=tuple(run.effective_wiki_publications or ()),
+        plain_text_prefix_v1_proof=(
+            _plain_text_prefix_v1_proof(
+                turn,
+                run,
+                messages=messages,
+                artifacts=artifacts,
+                approval_run_ids=approval_run_ids,
+                action_run_ids=action_run_ids,
+            )
+            if summary_source_policy is not None
+            else None
         ),
     )
 
@@ -1250,32 +1302,13 @@ class SqlAlchemyThreadContextProvider:
             limit_reason=limit_reason,
         )
         turns = tuple(
-            ThreadTurnContext(
-                user_input=turn.user_input,
-                final_output=run.final_output or "",
-                turn_id=turn.id,
-                run_id=run.id,
-                sequence=turn.sequence,
-                artifact_ids=tuple(artifact.id for artifact in rows_artifacts.get(run.id, ())),
-                artifact_refs=tuple(
-                    _artifact_ref(artifact) for artifact in rows_artifacts.get(run.id, ())
-                ),
-                messages=_visible_transcript(turn, run, rows_artifacts.get(run.id, ())),
-                evidence_registry=run.thread_history_evidence_registry,
-                source_knowledge_snapshots=tuple(run.effective_knowledge_snapshots or ()),
-                source_wiki_publications=tuple(run.effective_wiki_publications or ()),
-                plain_text_prefix_v1_proof=(
-                    _plain_text_prefix_v1_proof(
-                        turn,
-                        run,
-                        messages=_visible_transcript(turn, run, rows_artifacts.get(run.id, ())),
-                        artifacts=rows_artifacts.get(run.id, ()),
-                        approval_run_ids=approval_run_ids,
-                        action_run_ids=action_run_ids,
-                    )
-                    if summary_source_policy is not None
-                    else None
-                ),
+            _history_turn_context(
+                turn,
+                run,
+                rows_artifacts.get(run.id, ()),
+                summary_source_policy=summary_source_policy,
+                approval_run_ids=approval_run_ids,
+                action_run_ids=action_run_ids,
             )
             for turn, run in rows
         )
@@ -1377,30 +1410,13 @@ class SqlAlchemyThreadContextProvider:
             if rebuilt != frozen:
                 raise ThreadHistorySourceIntegrityError("A frozen source identity has changed.")
             turns.append(
-                ThreadTurnContext(
-                    user_input=turn.user_input,
-                    final_output=run.final_output or "",
-                    turn_id=turn.id,
-                    run_id=run.id,
-                    sequence=turn.sequence,
-                    artifact_ids=tuple(artifact.id for artifact in run_artifacts),
-                    artifact_refs=tuple(_artifact_ref(artifact) for artifact in run_artifacts),
-                    messages=_visible_transcript(turn, run, run_artifacts),
-                    evidence_registry=run.thread_history_evidence_registry,
-                    source_knowledge_snapshots=tuple(run.effective_knowledge_snapshots or ()),
-                    source_wiki_publications=tuple(run.effective_wiki_publications or ()),
-                    plain_text_prefix_v1_proof=(
-                        _plain_text_prefix_v1_proof(
-                            turn,
-                            run,
-                            messages=_visible_transcript(turn, run, run_artifacts),
-                            artifacts=run_artifacts,
-                            approval_run_ids=approval_run_ids,
-                            action_run_ids=action_run_ids,
-                        )
-                        if summary_source_policy is not None
-                        else None
-                    ),
+                _history_turn_context(
+                    turn,
+                    run,
+                    run_artifacts,
+                    summary_source_policy=summary_source_policy,
+                    approval_run_ids=approval_run_ids,
+                    action_run_ids=action_run_ids,
                 )
             )
 

@@ -38,7 +38,7 @@ from packages.knowledge.contracts import (
     VectorScope,
     VectorSearchHit,
 )
-from packages.knowledge.evidence_plan import assemble_evidence_plan
+from packages.knowledge.evidence_plan import EvidenceProjectionError, assemble_evidence_plan
 from packages.knowledge.evidence_records import (
     EvidenceAdmission,
     EvidenceTextBudget,
@@ -852,6 +852,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                         budget=query.context_budget_bytes,
                         estimator=lambda text: len(text.encode("utf-8")),
                         citation_prefix="R00001E",
+                        raise_on_invalid=True,
                         max_items=query.final_top_k,
                         evidence_admission=admission,
                     )
@@ -979,7 +980,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     selection=selection_trace,
                 ),
             )
-        except KnowledgeProviderError as exc:
+        except (KnowledgeProviderError, EvidenceProjectionError) as exc:
             await _safe_span_end(
                 rerank_span,
                 attributes={"snapshot_id": query.knowledge_snapshot_id},
@@ -993,6 +994,8 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 status="error",
                 failure_code=exc.code,
             )
+            if isinstance(exc, EvidenceProjectionError):
+                raise
             raise AgentHubError(
                 "KNOWLEDGE_INDEX_UNAVAILABLE",
                 "The knowledge index is unavailable.",

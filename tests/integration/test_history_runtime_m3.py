@@ -101,6 +101,8 @@ def _blocked_summary_graph(factory, base, run, *, requests):
     graph = _model_graph(request_sink=requests)
     graph.run = run
     graph.context = SimpleNamespace(
+        execution_origin="API",
+        request_id="history-test",
         workspace_id=str(base["workspace_id"]),
         user_id=str(base["user_id"]),
         permissions=frozenset({"agent_run", "tool_run", "workspace_read"}),
@@ -282,6 +284,8 @@ async def test_frozen_history_is_planned_and_sent_to_fake_gateway(factory):
     graph = _model_graph(request_sink=requests)
     graph.run = run
     graph.context = SimpleNamespace(
+        execution_origin="API",
+        request_id="history-test",
         workspace_id=str(base["workspace_id"]),
         user_id=str(base["user_id"]),
         permissions=frozenset({"agent_run", "tool_run", "workspace_read"}),
@@ -496,7 +500,9 @@ async def test_completion_failure_does_not_publish_a_partial_transcript(factory,
     _, run_id = await _add_exchange(
         factory, base, thread_id=thread_id, sequence=1, status="RUNNING"
     )
-    context = SimpleNamespace(workspace_id=str(base["workspace_id"]))
+    context = SimpleNamespace(
+        workspace_id=str(base["workspace_id"]), execution_origin="API", request_id="history-test"
+    )
     transcript = [ModelMessage("user", "question 1"), ModelMessage("assistant", "answer")]
 
     async def fail_before_commit(self):

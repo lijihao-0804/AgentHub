@@ -614,6 +614,18 @@ class _MemoryPayload:
     truncated: bool
 
 
+def render_memory_content(
+    entries: list[dict[str, str]], *, note: str | None, truncated: bool = False
+) -> str:
+    """Use the same untrusted envelope for history planning and final admission."""
+    content: dict[str, Any] = {"memories": entries, "trust": "UNTRUSTED"}
+    if note is not None:
+        content["note"] = note
+    if truncated:
+        content["truncated"] = True
+    return _json_dumps(content)
+
+
 class ContextBudgetPolicy:
     """Admit explicitly categorized context against a frozen model chain."""
 
@@ -1226,14 +1238,12 @@ class ContextBudgetPolicy:
         include_note: bool,
         include_truncated: bool,
     ) -> tuple[ModelMessage, int] | None:
-        content: dict[str, Any] = {}
-        if include_note and payload.note is not None:
-            content["note"] = payload.note
-        content["memories"] = [candidate.as_payload() for candidate in selected]
-        content["trust"] = "UNTRUSTED"
-        if include_truncated:
-            content["truncated"] = True
-        projected_message = replace(message, content=_json_dumps(content))
+        content = render_memory_content(
+            [candidate.as_payload() for candidate in selected],
+            note=payload.note if include_note else None,
+            truncated=include_truncated,
+        )
+        projected_message = replace(message, content=content)
         estimated = self._estimate_message(projected_message)
         return projected_message, estimated
 
@@ -1435,7 +1445,7 @@ class ContextBudgetPolicy:
             total += self._estimate_text(message.tool_call_id)
         for call in message.tool_calls:
             total += self._estimate_text(call.name)
-            total += self._estimate_text(_json_dumps(dict(call.arguments)))
+            total += self._estimate_text(call.arguments_json())
             if call.provider_tool_call_id:
                 total += self._estimate_text(call.provider_tool_call_id)
         return total

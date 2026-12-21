@@ -1,5 +1,6 @@
 """Provider-neutral contracts for the AgentHub model gateway."""
 
+import json
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -55,6 +56,16 @@ class ModelToolCall:
     name: str
     arguments: Mapping[str, Any]
     provider_tool_call_id: str | None = None
+
+    def arguments_json(self) -> str:
+        """Use the same replay text for context admission and provider requests."""
+        return json.dumps(
+            dict(self.arguments),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
 
 
 @dataclass(frozen=True, slots=True)

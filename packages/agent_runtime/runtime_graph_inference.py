@@ -53,6 +53,7 @@ from packages.agent_runtime.runtime_projection import (
 )
 from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1
 from packages.agent_runtime.working_state import build_handoff, note_message, transcript_assistant
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.support_pilot_dev import ordinary_support_attempt
 from packages.model_gateway.contracts import (
@@ -1102,7 +1103,23 @@ class _RuntimeGraphInferenceMixin:
                 if category is not ContextCategory.CONVERSATION:
                     break
                 admitted_history.append(message)
-            if admitted_memory != expected_memory or tuple(admitted_history) != expected_history:
+            report = admission.memory_admission
+            frozen_ids = tuple(str(value) for value in state.get("memory_ids", ()))
+            snapshot = getattr(self.run, "effective_memory_snapshot", None) or {}
+            planned_hash = state.get("planned_memory_hash")
+            if (
+                admitted_memory != expected_memory
+                or len(admitted_memory) != memory_count
+                or any(m != ModelMessage("system", m.content) for m in admitted_memory)
+                or not isinstance(snapshot, Mapping)
+                or snapshot.get("memory_ids", list(frozen_ids)) != list(frozen_ids)
+                or (report.admitted_ids if report else ()) != frozen_ids
+                or (
+                    planned_hash is not None
+                    and canonical_json_hash([m.content for m in admitted_memory]) != planned_hash
+                )
+                or tuple(admitted_history) != expected_history
+            ):
                 raise AgentHubError(
                     "AGENT_HISTORY_CONTEXT_INSUFFICIENT",
                     "The planned thread context could not be admitted intact.",

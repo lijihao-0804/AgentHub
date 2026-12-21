@@ -146,15 +146,6 @@ def _canonicalize_json(value: Any) -> Any:
     return value
 
 
-def _tool_arguments_payload(arguments: Mapping[str, Any]) -> str:
-    try:
-        return json.dumps(arguments, separators=(",", ":"), sort_keys=True)
-    except TypeError:
-        # Preserve the existing serializer for unusual mappings with mixed
-        # non-string keys; the provider may still reject such arguments.
-        return json.dumps(arguments, separators=(",", ":"))
-
-
 def _message_payload(message: ModelMessage) -> dict[str, Any]:
     payload: dict[str, Any] = {"role": message.role, "content": message.content}
     if message.name is not None:
@@ -174,7 +165,7 @@ def _message_payload(message: ModelMessage) -> dict[str, Any]:
                     "name": call.name,
                     # JSON object key order is not meaningful to the tool, but
                     # must be stable when a past call is replayed in a prefix.
-                    "arguments": _tool_arguments_payload(call.arguments),
+                    "arguments": call.arguments_json(),
                 },
             }
             for call in message.tool_calls
