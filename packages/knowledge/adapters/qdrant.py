@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from itertools import batched
 from typing import Any
+from uuid import UUID
 
 from qdrant_client import QdrantClient, models
 
@@ -17,6 +18,7 @@ from packages.knowledge.contracts import (
     VectorScope,
     VectorSearchHit,
 )
+from packages.knowledge.vector_gc import PAGE_SIZE, Cursor, VectorIdentity, VectorPage
 from packages.observability.instrumentation import qdrant_span
 
 _REVISION_BATCH_SIZE = 512
@@ -183,6 +185,86 @@ class QdrantVectorIndex:
                 "QDRANT_UNAVAILABLE",
                 "The knowledge vector index is unavailable.",
             ) from exc
+
+    def gc_page(self, workspace: UUID, offset: Cursor = None) -> VectorPage:
+        fields = (
+            "workspace_id",
+            "knowledge_base_id",
+            "document_id",
+            "document_revision_id",
+            "chunk_id",
+        )
+        try:
+            self._validate_schema(self._client.get_collection(self.collection_name))
+            rows, cursor = self._client.scroll(
+                collection_name=self.collection_name,
+                scroll_filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="workspace_id", match=models.MatchValue(value=str(workspace))
+                        )
+                    ]
+                ),
+                with_payload=list(fields),
+                with_vectors=False,
+                limit=PAGE_SIZE,
+                offset=offset,
+                consistency="all",
+            )
+        except KnowledgeProviderError:
+            raise
+        except Exception:
+            raise KnowledgeProviderError(
+                "QDRANT_UNAVAILABLE", "Vector inspection failed."
+            ) from None
+        points = []
+        for row in rows:
+            values = [(row.payload or {}).get(key) for key in fields]
+            if all(isinstance(value, str) for value in values):
+                point = VectorIdentity(*values, point_id=str(row.id))
+                if point.valid_for(workspace):
+                    points.append(point)
+        return VectorPage(len(rows), tuple(points), cursor)
+
+    def delete_gc_points(self, workspace: UUID, points: tuple[VectorIdentity, ...]) -> None:
+        if not 0 < len(points) <= PAGE_SIZE or any(not p.valid_for(workspace) for p in points):
+            raise ValueError("Invalid GC selection")
+        # Match each ID and its full ownership tuple atomically, never the
+        # Cartesian product of several independent MatchAny filters.
+        selector = models.Filter(
+            should=[
+                models.Filter(
+                    must=[
+                        models.HasIdCondition(has_id=[p.point_id]),
+                        *[
+                            models.FieldCondition(
+                                key=key, match=models.MatchValue(value=getattr(p, key))
+                            )
+                            for key in (
+                                "workspace_id",
+                                "knowledge_base_id",
+                                "document_id",
+                                "document_revision_id",
+                                "chunk_id",
+                            )
+                        ],
+                    ]
+                )
+                for p in points
+            ]
+        )
+        try:
+            result = self._client.delete(
+                collection_name=self.collection_name,
+                points_selector=selector,
+                wait=True,
+                ordering=models.WriteOrdering.STRONG,
+            )
+            if result.status == models.UpdateStatus.COMPLETED:
+                return
+        except Exception:
+            pass
+        raise KnowledgeProviderError("UNKNOWN_OUTCOME", "Vector GC outcome is unconfirmed.")
 
     @staticmethod
     def _scope_filter(scope: VectorScope) -> models.Filter:
