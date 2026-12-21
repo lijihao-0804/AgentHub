@@ -76,6 +76,7 @@ DEFAULT_STREAM_GRACE_SECONDS = 60.0
 STREAM_FOLLOW_STOP_STATUSES = frozenset(
     {"SUCCEEDED", "FAILED", "CANCELLED", "NEEDS_ATTENTION", "WAITING_APPROVAL"}
 )
+# Both direct reads and delegated workers must stop before another model turn.
 _TERMINAL_TOOL_ERRORS = frozenset(
     {
         "TOOL_APPROVAL_NOT_AVAILABLE",

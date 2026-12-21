@@ -472,7 +472,11 @@ async def execute_research_subagents(graph, state, arguments):
 
     async def _worker_tool_exec(tool_name, tool_args, call_id):
         definition = available[tool_name]
-        if definition.retrieval_config.get("evidence_set_selector") in EVIDENCE_SELECTORS:
+        if (
+            tool_name == definition.identity == "search_knowledge"
+            and definition.source_kind is ToolSourceKind.BUILTIN
+            and definition.retrieval_config.get("evidence_set_selector") in EVIDENCE_SELECTORS
+        ):
             return ToolResult.failure(
                 "RESEARCH_SELECTOR_DISABLED", "Nested model selection is unavailable."
             )

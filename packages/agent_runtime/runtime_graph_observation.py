@@ -28,6 +28,7 @@ from packages.agent_runtime.runtime_projection import (
     AgentRunState,
     _bounded_tool_result,
     _checkpoint_tool_result,
+    _is_uncertain_action_failure,
 )
 from packages.agent_runtime.support_facts import support_observation
 from packages.agent_runtime.work_layer import RecordedToolCall
@@ -82,8 +83,8 @@ class _RuntimeGraphObservationMixin:
         offloaded_outputs = dict(state.get("offloaded_tool_outputs", {}))
         staged = state.get("staged_tool_artifacts", {})
         compact_updated = False
-        terminal_code: str | None = None
-        uncertain = False
+        # Keep the first terminal failure unless a trusted delegation needs reconciliation.
+        terminal_code = state.get("failure_code")
         table_only = self._wants_warehouse_table(state)
         table_sources = list(state.get("analysis_table_sources", []))
         table_blocked = state.get("analysis_table_blocked", False)
@@ -101,8 +102,8 @@ class _RuntimeGraphObservationMixin:
                 )
             )
             if trusted_delegate and result.error_code == "UNKNOWN_OUTCOME":
-                uncertain = True
-            if result.error_code in _TERMINAL_TOOL_ERRORS:
+                terminal_code = result.error_code
+            elif terminal_code is None and result.error_code in _TERMINAL_TOOL_ERRORS:
                 terminal_code = result.error_code
             budget = ContextBudgetConfig(**state["runtime"]["context_budget"])
             definition = definitions.get(call["name"])
@@ -343,11 +344,11 @@ class _RuntimeGraphObservationMixin:
             rag_registry = visible_evidence_registry(messages, rag_registry)
         await self.step(
             "OBSERVATION",
-            "FAILED" if terminal_code or uncertain else "SUCCEEDED",
+            "FAILED" if terminal_code else "SUCCEEDED",
             {
                 "tool_count": len(observations),
                 "observations": observations,
-                "error_code": "UNKNOWN_OUTCOME" if uncertain else terminal_code,
+                "error_code": terminal_code,
             },
         )
         return {
@@ -371,19 +372,15 @@ class _RuntimeGraphObservationMixin:
             "proposed_tool_calls": [],
             "pre_observations": {},
             "executed_observations": {},
-            # A code the execution node already set outranks this one. Reaching
-            # here with one set means the run is already over — an unconfirmed
-            # action, a lost claim — and blanking it would turn a run that needs
-            # a human into a run that quietly looks fine.
-            "failure_code": "UNKNOWN_OUTCOME"
-            if uncertain
-            else terminal_code or state.get("failure_code"),
-            **({"run_status": "NEEDS_ATTENTION"} if uncertain else {}),
+            "failure_code": terminal_code,
+            **(
+                {"run_status": "NEEDS_ATTENTION"}
+                if _is_uncertain_action_failure(terminal_code)
+                else {}
+            ),
             **(
                 {"summary_boundary": summary_boundary_marker(state.get("model_round_count", 0))}
                 if terminal_code is None
-                and not uncertain
-                and not state.get("failure_code")
                 and state.get("history_checkpoint_binding") is not None
                 and state.get("runtime", {}).get("summary_policy", {}).get("enabled") is True
                 else {}

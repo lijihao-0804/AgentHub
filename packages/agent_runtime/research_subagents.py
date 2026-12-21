@@ -36,7 +36,7 @@ from packages.agent_runtime.research_sessions import (
     ResearchSessions,
     validate_report,
 )
-from packages.agent_runtime.runtime_projection import _categorize_messages
+from packages.agent_runtime.runtime_projection import _TERMINAL_TOOL_ERRORS, _categorize_messages
 from packages.agent_runtime.subagent_contract import (
     MAX_SUBAGENT_DEPTH,
     SubagentManager,
@@ -44,6 +44,7 @@ from packages.agent_runtime.subagent_contract import (
     worker_spend,
 )
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.text import search_terms
 from packages.model_gateway.contracts import (
     ModelMessage,
@@ -540,10 +541,26 @@ class ResearchSubagentOrchestrator:
                     fut.set_result(res)
                 return res
             except asyncio.CancelledError:
-                fut.cancel()
-                raise
+                # A worker deadline interrupts the shared read. Let current
+                # waiters fail independently and later follow-ups acquire
+                # a new budgeted read once this owner exits.
+                if tool_cache.get(cache_key) is fut:
+                    del tool_cache[cache_key]
+                if not fut.done():
+                    fut.set_exception(RuntimeError("Shared read interrupted"))
+                    fut.exception()
+                owner = asyncio.current_task()
+                if (owner is not None and owner.cancelling()) or (
+                    self._external_cancel and self._external_cancel.is_set()
+                ):
+                    raise
+                # A tool may itself await a cancelled Future.
+                raise RuntimeError("Read interrupted") from None
             except Exception as exc:
-                # A failed send may have reached the target. Keep the failed future.
+                # Keep ambiguous outcomes shared so another worker cannot
+                # repeat an unconfirmed dispatch.
+                if isinstance(exc, TimeoutError) and tool_cache.get(cache_key) is fut:
+                    del tool_cache[cache_key]
                 if not fut.done():
                     fut.set_exception(exc)
                     fut.exception()
@@ -680,6 +697,8 @@ class ResearchSubagentOrchestrator:
                             continue
                         tool_calls_used.append(tool_name)
                         result = await _cached_tool_exec(tool_name, dict(call.arguments), call_id)
+                        if result.error_code in _TERMINAL_TOOL_ERRORS:
+                            raise AgentHubError(result.error_code, "Research tool rejected.", 409)
                         if result.status is ToolResultStatus.SUCCESS:
                             if self._on_read:
                                 self._on_read(tool_name, result)
@@ -735,6 +754,7 @@ class ResearchSubagentOrchestrator:
 
             timed_out = False
             unknown = False
+            terminal_code = None
             try:
                 text = await asyncio.wait_for(_loop(), timeout=self._per_worker_timeout_seconds)
             except TimeoutError:
@@ -755,6 +775,8 @@ class ResearchSubagentOrchestrator:
                     or getattr(exc, "code", None) in _UNKNOWN_CODES
                 ):
                     unknown = True
+                elif isinstance(exc, AgentHubError) and exc.code in _TERMINAL_TOOL_ERRORS:
+                    terminal_code = exc.code
                 raise
             finally:
                 if unknown and sid:
@@ -767,6 +789,7 @@ class ResearchSubagentOrchestrator:
                     "worker_prompt_tool_bytes": compacted_bytes,
                     "timed_out": timed_out,
                     "unknown": unknown,
+                    **({"error_code": terminal_code} if terminal_code else {}),
                 }
             meta = worker_traces[slot]
             try:
@@ -801,21 +824,30 @@ class ResearchSubagentOrchestrator:
                         worker_traces[slot] = trace
                         if trace.get("failed"):
                             worker_spend.get().charged = charged
+                            if trace.get("cancelled"):
+                                raise asyncio.CancelledError
                             raise ValueError("Previously failed research task")
                         return trace["raw_output"], charged
                 try:
                     text, charged = await _run_isolated_worker(template, task, cancel_event, slot)
-                except Exception:
+                except (Exception, asyncio.CancelledError) as error:
                     trace = worker_traces.get(slot)
                     if (
                         self._checkpoint
                         and trace
-                        and (trace["unknown"] or self._checkpoint.receipts(slot))
+                        and (
+                            trace["unknown"]
+                            or trace.get("error_code") in _TERMINAL_TOOL_ERRORS
+                            or self._checkpoint.receipts(slot)
+                        )
                     ):
                         # A terminal failure after a paid step must not trigger
                         # another send. Never persist rejected model text.
                         trace["failed"] = True
                         trace["session_id"] = sid
+                        if isinstance(error, asyncio.CancelledError):
+                            trace["cancelled"] = True
+                            trace.pop("raw_output", None)
                         try:
                             await self._checkpoint.save(
                                 slot, trace, self._sessions, worker_spend.get().charged
@@ -823,6 +855,8 @@ class ResearchSubagentOrchestrator:
                         except Exception:
                             trace["unknown"] = True
                             self._sessions.entries.pop(sid, None)
+                            if isinstance(error, asyncio.CancelledError):
+                                raise error from None
                             raise UnknownResearchOutcome from None
                     raise
                 if self._checkpoint:
@@ -946,6 +980,7 @@ class ResearchSubagentOrchestrator:
                     "template_id": res.template_id,
                     "objective": json.loads(objective)["objective"],
                     "status": "UNKNOWN_OUTCOME" if meta.get("unknown") else res.status,
+                    **({"error_code": meta["error_code"]} if meta.get("error_code") else {}),
                     "summary": summary,
                     "steps": int(meta.get("steps", 0)),
                     "tool_calls": list(meta.get("tool_calls", ())),
@@ -1005,6 +1040,13 @@ class ResearchSubagentOrchestrator:
                 ),
                 data=output.data,
             )
+        # Use task order, independent of the order sibling workers finished in.
+        for row in rendered_results:
+            if row.get("error_code") in _TERMINAL_TOOL_ERRORS:
+                return replace(
+                    ToolResult.failure(row["error_code"], "Research tool rejected."),
+                    data=output.data,
+                )
         return output
 
 

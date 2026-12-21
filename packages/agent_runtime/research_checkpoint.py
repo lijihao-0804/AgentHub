@@ -60,13 +60,15 @@ class ResearchCheckpoint:
             and child["session"]["owner"] == owner
         )
 
-    def _filters(self):
+    def _filters(self, *, closing_cancelled=False):
         run = self.graph.run
         owner = self.graph.execution_owner_token
         return (
             AgentRun.workspace_id == run.workspace_id,
             AgentRun.id == run.id,
-            AgentRun.status == "RUNNING",
+            AgentRun.status.in_(("RUNNING", "CANCEL_REQUESTED"))
+            if closing_cancelled
+            else AgentRun.status == "RUNNING",
             AgentRun.execution_owner == owner,
             # now() is frozen at transaction start, including time waiting for a row lock.
             *([AgentRun.execution_lease_expires_at > func.clock_timestamp()] if owner else []),
@@ -176,6 +178,10 @@ class ResearchCheckpoint:
 
     async def _write(self, slot, child):
         key = self._key(slot)
+        # A committed parent cancellation may precede child cleanup. Only
+        # finish a cancelled slot under the same lease, never start a send.
+        closing = child["trace"].get("cancelled") is True and child["trace"].get("failed") is True
+        filters = self._filters(closing_cancelled=closing)
         raw = json.dumps(child, default=_encode, ensure_ascii=False, allow_nan=False)
         if len(raw.encode()) > _MAX_CHILD_BYTES:
             raise ValueError("Child checkpoint exceeds the storage limit")
@@ -183,18 +189,18 @@ class ResearchCheckpoint:
             async with session.begin():
                 payload = (
                     await session.execute(
-                        select(AgentRun.subtask_checkpoints)
-                        .where(*self._filters())
-                        .with_for_update()
+                        select(AgentRun.subtask_checkpoints).where(*filters).with_for_update()
                     )
                 ).scalar_one()
                 results = self._read(payload)
+                if closing and key not in results:
+                    raise ValueError("Missing pending child dispatch")
                 if key in results and results[key].get("writer") != self.writer:
                     raise ValueError("Concurrent child completion")
                 results = {**results, key: json.loads(raw)}
                 saved = await session.execute(
                     update(AgentRun)
-                    .where(*self._filters())
+                    .where(*filters)
                     .values(
                         subtask_checkpoints={
                             "step_sequence": self.round,
