@@ -1,5 +1,21 @@
 # AgentHub RAG 进度与成果入口
 
+## 2026-12-21 检索与上下文加固
+
+开发基线 `f91ccfb96d89e6499bf02c461088c92597d3e82a`。Dense 和 Sparse 并行召回，多快照有界并发。文档标题和排除的 chunk ID 在已授权快照内生效，补齐时保留 `already_seen_count`。无过滤条件时保留原查询对象，避免选择回执丢失。
+
+本地隔离 Qdrant 1.13.6 的 2 项集成测试验证五个 keyword 索引、租户与快照隔离，以及 1,025 个修订分批后的全局排序。测试发现入库时缺少文档标题，已把 Document.name 传递到新点位。旧点位需要另行重建索引，未改写线上数据。分片限制单个请求体积，仍需获取快照成员。未测生产规模吞吐量。
+
+通过 `evidence_set_selector=tier3_adaptive` 可选择 16-token 路由与首轮检索并行。生产默认策略保持不变。路由测试覆盖超时、无定价、重排失败、取消及跨租户拒绝。ASGI 和选择器回归合计 37 项通过。阿里云合成探针验证了通用工具回读，不能用于推断检索质量提升。
+
+### 检索、解析与回收复核
+
+- RAG-01 至 04 的实现可追溯至 `d635e1c5`、`8f767892` 和 `25bfee49`。全量单测暴露单快照 Onyx 排序变化和跨快照断言依赖原始分数的问题。单快照显式 Onyx 继续按原分数排序，跨库测试按修订与快照的真实对应关系核对出处。
+- RAG-05 见 `a2230998`。按 `AGENTHUB_VECTOR_GC` 中工作区的 `dry_run` 配置生成预览，逐页审核摘要。清理前以短事务和 NOWAIT 锁复查当前修订、历史快照、发布及实验引用。受保护、状态不明、缺少批准或锁冲突的候选不删除。隔离 PostgreSQL 回归和离线向量适配器测试通过。未清理现有向量库。
+- RAG-06 见 `51199460`、`ae8bc316`。按需启用 `AGENTHUB_KNOWLEDGE_OFFICE_ENABLED` 及 `AGENTHUB_KNOWLEDGE_PDF_MODE=layout` 或 `layout_ocr`。修复了省略头部结束标记时 HTML 正文丢失、XLSX 稀疏列错位、DOCX 文本框重复及 PPTX 软换行粘连。默认环境的解析专项 82 项通过，4 项因缺少可选依赖跳过。隔离安装完整依赖后 86 项通过，验证双栏顺序和扫描 PDF 英文 OCR，正确读出 `ORBIT 2026`。测试环境为 Tesseract 5.5.4、Leptonica 1.87.0、tesserocr 2.13.0。部署需要语言数据及 `TESSDATA_PREFIX`，缺语言模型会明确失败。未验证中文 OCR。DOCX 的分页上限只能依据文件内显式分页标记判断。
+- RAG-07 见 `51199460`。默认保留 log-TF，按需配置 `AGENTHUB_KNOWLEDGE_SPARSE_MODE=bm25`，长度归一化参数须和索引一致，需另行重建对应索引。覆盖版本隔离、权重与长度归一化测试。未回填现存集合。
+- RAG-08、09 见 `8f767892`。无共享重排模型时按查询和快照内局部名次轮转，保留每跳候选预算与重复项补齐。共享重排模型可全局重排。可选 `contextual_rewrite_v1` 仅查看获准进入当前上下文的用户历史。专项测试覆盖指代判断、跨快照重复片段、旧配置及发布冻结。启发式规则的生产命中率和跨语种收益未测。
+
 2026-12-20，Wave 8 在跨数据集公开语料 `2WikiMultiHopQA`（`Framolfese/2WikiMultihopQA` validation，SHA-256 `408e2dbb...`）构建严格零重叠 DEV 120（60 2-hop + 60 4-hop `bridge_comparison`）与独立确认集 120（ID / 规范化问句 / 支持段落连通组重叠均为 0），使用本地 BGE + Qwen3-Rerank + `deepseek-v4.1-flash-1214`（T=0）完成 240 题四路实模对照（1,680 次调用，总计 ¥4.157016 ≤ ¥15 上限）。在 DEV 120 上通过 5 折交叉验证拟合冻结无泄露 Router A（¥0 12 维检索+问句结构特征）与 Router B（16-token Flash 语义路由），在锁定独立 120 题上：`R1` F1 0.4984（¥0.5339）、`R3` F1 0.5213（¥0.6502，Recall 98.75%）、`R6b` F1 0.5208（¥0.8165）、`R_tier3_v2_A` F1 0.5212（¥0.7349，被 `R3` 轻微支配）、`R_tier3_v2_B` F1 **0.5248**（4-hop F1 0.6202，计入 ¥0.1022 路由费用后总成本 ¥0.7402，较 `R6b` 降本 9.3%、E2E P95 降 25.5%，严格站上 Pareto 前沿 `{R1, R3, R_tier3_v2_B}`；相对 `R3` 的 ΔF1 `+0.0035`，95% CI `[-0.0144, +0.0248]` 跨零，保持研究分支不改生产默认）。[2Wiki 三级路由报告](exp-e50-2wiki-tier3-router-report.md) · [隔离审计](evidence/exp-e50/2wiki_scope_audit.json) · [完整证据](evidence/exp-e50/2wiki_tier3_evidence.json)
 
 2026-12-18，Wave 6 在 MuSiQue-Ans train 隔离抽取 60 道 3-hop 与 60 道 4-hop，落盘选段顺序、正文哈希和生成上下文，完成 600 条五臂答题。R3→R6b 可见完整证据 16.67%→21.67%，总体 ΔF1 +3.06 pp，95% CI [−1.93,+5.99] pp。固定上下文下开放思考使 F1 下降 10.94 pp，CoT 臂 120 条缺少 evidence_chain。正式生成后发生客户端关闭错误，全部数据离线核对完成，修复后未重跑。[五臂结果](exp-e48-highhop-120-report.md) · [隔离审计](evidence/exp-e48/musique-train-scope.json)
