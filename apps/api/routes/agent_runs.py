@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -12,41 +11,22 @@ from apps.api.knowledge_dependencies import (
     get_agent_run_queue,
     get_agent_run_workspace_context,
 )
+from apps.api.run_stream_response import RunStreamResponse, run_admission
 from apps.api.schemas.agent_runs import (
     AgentRunCreateRequest,
     AgentRunResponse,
     RunStepResponse,
 )
 from apps.api.schemas.approvals import ApprovalResponse
-from packages.agent_runtime.events import AgentEvent
 from packages.agent_runtime.queue import AgentRunQueue
 from packages.agent_runtime.runtime import AgentRunService
-from packages.agent_runtime.sse import sse_frames
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.core.http.admission import AdmissionLease, InProcessAdmissionController
 from packages.observability.runs import safe_step_metadata
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["agent-runs"])
 
 
-async def _admit_agent_run_request(request: Request) -> AsyncIterator[AdmissionLease | None]:
-    """O(1) zero-IO admission guard evaluated BEFORE DB/auth dependencies."""
-    controller: InProcessAdmissionController | None = getattr(
-        request.app.state, "run_admission_controller", None
-    )
-    if controller is None:
-        yield None
-        return
-    lease = await controller.acquire()
-    try:
-        yield lease
-    finally:
-        if not lease.detached:
-            lease.release()
-
-
-admission_dependency = Depends(_admit_agent_run_request)
 run_context_dependency = Depends(admit_workspace_run, scope="request")
 context_dependency = Depends(get_agent_run_workspace_context)
 agent_run_queue_dependency = Depends(get_agent_run_queue)
@@ -74,26 +54,6 @@ def _run_response(context: WorkspaceExecutionContext, run: object) -> AgentRunRe
     return response.model_copy(update={"input_text": None, "final_output": None})
 
 
-def _sse_frames(
-    stream: AsyncIterator[AgentEvent],
-    request: Request,
-    *,
-    admission_lease: AdmissionLease | None = None,
-) -> AsyncIterator[str]:
-    frames = sse_frames(stream, heartbeat_seconds=request.app.state.settings.sse_heartbeat_seconds)
-    if admission_lease is None:
-        return frames
-
-    async def _managed_frames() -> AsyncIterator[str]:
-        try:
-            async for frame in frames:
-                yield frame
-        finally:
-            admission_lease.release()
-
-    return _managed_frames()
-
-
 def _approval_service(request: Request):
     service = _service(request)
     if service.approval_service is None:
@@ -103,6 +63,7 @@ def _approval_service(request: Request):
 
 @router.post(
     "/agent-versions/{agent_version_id}/runs",
+    dependencies=[run_admission],
     response_model=AgentRunResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -111,10 +72,9 @@ async def create_agent_run(
     agent_version_id: UUID,
     payload: AgentRunCreateRequest,
     request: Request,
-    _admission_lease: AdmissionLease | None = admission_dependency,
     context: WorkspaceExecutionContext = run_context_dependency,
 ) -> AgentRunResponse:
-    del workspace_id, _admission_lease
+    del workspace_id
     service = _service(request)
     run = await service.run(
         context,
@@ -126,6 +86,7 @@ async def create_agent_run(
 
 @router.post(
     "/agent-versions/{agent_version_id}/runs/stream",
+    dependencies=[run_admission],
     response_class=StreamingResponse,
 )
 async def stream_agent_run(
@@ -133,7 +94,6 @@ async def stream_agent_run(
     agent_version_id: UUID,
     payload: AgentRunCreateRequest,
     request: Request,
-    admission_lease: AdmissionLease | None = admission_dependency,
     context: WorkspaceExecutionContext = run_context_dependency,
     queue: AgentRunQueue = agent_run_queue_dependency,
 ) -> StreamingResponse:
@@ -143,6 +103,7 @@ async def stream_agent_run(
         context, agent_version_id=agent_version_id, input_text=payload.input_text
     )
 
+    on_unstarted = None
     if request.app.state.settings.run_execution_in_worker:
         # The run is handed to the worker and this request becomes just another
         # follower of it -- so the response it serves is the same replayable
@@ -161,13 +122,11 @@ async def stream_agent_run(
             prepared_run=prepared_run,
             graceful_disconnect=True,
         )
-    if admission_lease is not None:
-        admission_lease.detach()
-    return StreamingResponse(
-        _sse_frames(stream, request, admission_lease=admission_lease),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+
+        async def on_unstarted() -> None:
+            await service.close_unstarted_stream(context, run_id=prepared_run.id)
+
+    return RunStreamResponse(stream, request, on_unstarted=on_unstarted)
 
 
 @router.get(
@@ -195,11 +154,7 @@ async def follow_agent_run(
     stream = service.attach_stream(
         context, run_id=run_id, after_sequence=after_sequence, prepared_run=prepared_run
     )
-    return StreamingResponse(
-        _sse_frames(stream, request),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    return RunStreamResponse(stream, request)
 
 
 @router.get("/agent-runs/{run_id}", response_model=AgentRunResponse)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -11,6 +10,7 @@ from apps.api.knowledge_dependencies import (
     get_agent_run_queue,
     get_agent_run_workspace_context,
 )
+from apps.api.run_stream_response import RunStreamResponse, run_admission
 from apps.api.schemas.threads import (
     ThreadCreateRequest,
     ThreadListItem,
@@ -20,9 +20,7 @@ from apps.api.schemas.threads import (
     ThreadTurnDetailResponse,
     ThreadTurnSubmitResponse,
 )
-from packages.agent_runtime.events import AgentEvent
 from packages.agent_runtime.queue import AgentRunQueue
-from packages.agent_runtime.sse import sse_frames
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.threads.service import PreparedTurnRun, ThreadService
@@ -38,10 +36,6 @@ agent_id_query = Query(default=None)
 kind_query = Query(default=None, max_length=32)
 limit_query = Query(default=50, ge=1, le=200)
 offset_query = Query(default=0, ge=0)
-
-
-def _sse_frames(stream: AsyncIterator[AgentEvent], request: Request) -> AsyncIterator[str]:
-    return sse_frames(stream, heartbeat_seconds=request.app.state.settings.sse_heartbeat_seconds)
 
 
 def _service(request: Request) -> ThreadService:
@@ -170,6 +164,7 @@ async def list_turns(
 
 @router.post(
     "/threads/{thread_id}/turns",
+    dependencies=[run_admission],
     response_model=ThreadTurnSubmitResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -197,7 +192,11 @@ async def submit_turn(
     )
 
 
-@router.post("/threads/{thread_id}/turns/stream", response_class=StreamingResponse)
+@router.post(
+    "/threads/{thread_id}/turns/stream",
+    dependencies=[run_admission],
+    response_class=StreamingResponse,
+)
 async def stream_turn(
     workspace_id: UUID,
     thread_id: UUID,
@@ -235,6 +234,7 @@ async def stream_turn(
     # The service returns a Run only when it is a newly prepared Run or a
     # RUNNING Run with no owner, the two safe states for dispatch. Every other
     # existing Run is followed so an owner is never bypassed.
+    on_unstarted = None
     if _stream_mode(prepared_run) == "attach":
         stream = run_service.attach_stream(context, run_id=prepared_run.run_id)
     elif request.app.state.settings.run_execution_in_worker:
@@ -266,12 +266,14 @@ async def stream_turn(
             graceful_disconnect=True,
         )
 
-    return StreamingResponse(
-        _sse_frames(stream, request),
-        media_type="text/event-stream",
+        async def on_unstarted() -> None:
+            await run_service.close_unstarted_stream(context, run_id=prepared_run.run_id)
+
+    return RunStreamResponse(
+        stream,
+        request,
+        on_unstarted=on_unstarted,
         headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
             # The run id before the first frame, so the UI can offer
             # `View Run` while the answer is still streaming.
             "X-AgentHub-Run-Id": str(prepared_run.run_id),

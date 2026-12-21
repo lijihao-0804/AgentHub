@@ -1310,6 +1310,34 @@ class AgentRunService:
                 await _queue_event(event_queue, event)
             return _run_result(persisted)
 
+    async def close_unstarted_stream(
+        self, context: WorkspaceExecutionContext, *, run_id: UUID
+    ) -> None:
+        """Finish an abandoned local preparation only if no executor owns it."""
+        async with run_execution_lease(
+            self.session_factory,
+            UUID(context.workspace_id),
+            run_id,
+            allowed_statuses={"RUNNING", "CANCEL_REQUESTED"},
+        ) as owner:
+            if owner is not None:
+                await self._complete_run(
+                    context,
+                    run_id,
+                    execution_owner_token=owner,
+                    status="FAILED",
+                    failure_code="AGENT_STREAM_CANCELLED",
+                    final_output=None,
+                    model_step_count=0,
+                    tool_call_count=0,
+                    usage_records=[],
+                )
+                # No hub/writer was started. Validate the committed terminal
+                # event using the same segment-completion rules as a live hub.
+                await RunEventRecorder(
+                    self.session_factory, workspace_id=UUID(context.workspace_id), run_id=run_id
+                ).aclose()
+
     async def open_stream(
         self,
         context: WorkspaceExecutionContext,
@@ -2641,6 +2669,8 @@ class AgentRunService:
                         evidence = visible_evidence_registry(
                             transcript.messages, turn_evidence_registry or {}
                         )
+                        if evidence != (turn_evidence_registry or {}):
+                            raise ValueError("thread evidence does not match the turn")
                         if (
                             len(
                                 json.dumps(evidence, ensure_ascii=False, allow_nan=False).encode(

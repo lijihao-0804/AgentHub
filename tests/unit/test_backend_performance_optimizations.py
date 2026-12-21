@@ -61,6 +61,7 @@ def test_create_database_dialect_compatibility(monkeypatch) -> None:
     pg_url, pg_kwargs = captured[-1]
     assert pg_url == settings.database_url
     assert pg_kwargs["pool_pre_ping"] is True
+    assert pg_kwargs["hide_parameters"] is True
     assert pg_kwargs["pool_size"] == 12
     assert pg_kwargs["max_overflow"] == 24
     assert pg_kwargs["pool_timeout"] == 4.5
@@ -70,7 +71,7 @@ def test_create_database_dialect_compatibility(monkeypatch) -> None:
     create_database("sqlite+aiosqlite:///:memory:", settings=settings)
     sq_url, sq_kwargs = captured[-1]
     assert sq_url == "sqlite+aiosqlite:///:memory:"
-    assert sq_kwargs == {"pool_pre_ping": True}
+    assert sq_kwargs == {"pool_pre_ping": True, "hide_parameters": True}
 
 
 def test_worker_runtime_reuses_persistent_loop_and_pool(monkeypatch) -> None:

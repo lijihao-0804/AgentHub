@@ -1,12 +1,18 @@
-"""Small in-process circuit breakers for provider/model attempts."""
+"""Process-local route availability and workspace credential throttling."""
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import UUID
 from weakref import WeakValueDictionary
+
+from packages.model_gateway.egress import ProviderEgressError, effective_provider_base_url
+from packages.model_gateway.errors import ModelGatewayErrorCode
 
 
 class _ClosedGeneration:
@@ -20,11 +26,57 @@ class _CircuitState:
     probe: object | None = None
 
 
+@dataclass(frozen=True)
+class _Key:
+    provider: str
+    model: str
+    endpoint: bytes
+    workspace_id: str | None = None
+    credential_id: UUID | None = None
+
+
+def _route(provider: str, model: str, base_url: str | None = None) -> _Key:
+    provider = provider.strip().lower()
+    try:
+        endpoint = effective_provider_base_url(provider, base_url)
+    except ProviderEgressError:
+        # Custom adapters may have no builtin default. Leave validation to
+        # the transport and keep even malformed URLs out of diagnostic keys.
+        endpoint = base_url or ""
+    return _Key(provider, model.strip(), hashlib.sha256(endpoint.encode()).digest())
+
+
 _UNTRACKED = object()
 
 
+@dataclass(frozen=True)
+class CircuitAttempt:
+    breaker: ModelCircuitBreaker
+    route: _Key
+    route_ticket: object
+    quota: _Key
+    quota_ticket: object
+
+    def success(self) -> None:
+        self.breaker._settle(self.route, self.route_ticket, True)
+        self.breaker._settle(self.quota, self.quota_ticket, True)
+
+    def release(self) -> None:
+        self.breaker._settle(self.route, self.route_ticket, None)
+        self.breaker._settle(self.quota, self.quota_ticket, None)
+
+    def failure(self, code: ModelGatewayErrorCode) -> None:
+        # Only explicit route failures may suppress other tenants' sends.
+        route_failure = code in {
+            ModelGatewayErrorCode.MODEL_TIMEOUT,
+            ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
+        }
+        self.breaker._settle(self.route, self.route_ticket, False if route_failure else None)
+        self.breaker._settle(self.quota, self.quota_ticket, None if route_failure else False)
+
+
 class ModelCircuitBreaker:
-    """A per-provider/model circuit breaker with a single half-open probe."""
+    """Each open scope admits one probe. Healthy scopes retain no idle state."""
 
     def __init__(
         self,
@@ -32,77 +84,103 @@ class ModelCircuitBreaker:
         failure_threshold: int = 3,
         recovery_timeout_seconds: float = 30.0,
         clock: Callable[[], float] | None = None,
+        max_states: int = 4096,
     ) -> None:
-        if failure_threshold < 1:
-            raise ValueError("failure_threshold must be at least 1")
+        if failure_threshold < 1 or max_states < 1:
+            raise ValueError("failure_threshold and max_states must be at least 1")
         if recovery_timeout_seconds < 0:
             raise ValueError("recovery_timeout_seconds must be non-negative")
         self.failure_threshold = failure_threshold
         self.recovery_timeout_seconds = recovery_timeout_seconds
         self._clock = clock or time.monotonic
-        self._states: dict[tuple[str, str], _CircuitState] = {}
-        self._closed: WeakValueDictionary[tuple[str, str], _ClosedGeneration] = (
-            WeakValueDictionary()
-        )
+        self._max_states = max_states
+        self._states: OrderedDict[_Key, _CircuitState] = OrderedDict()
+        self._closed: WeakValueDictionary[_Key, _ClosedGeneration] = WeakValueDictionary()
         self._lock = threading.Lock()
 
-    @staticmethod
-    def _key(provider: str, model: str) -> tuple[str, str]:
-        return provider.strip().lower(), model.strip()
+    def acquire_attempt(
+        self,
+        provider: str,
+        model: str,
+        *,
+        base_url: str | None,
+        workspace_id: str,
+        credential_id: UUID,
+    ) -> CircuitAttempt | None:
+        route = _route(provider, model, base_url)
+        quota = _Key(route.provider, route.model, route.endpoint, workspace_id, credential_id)
+        now = self._clock()
+        with self._lock:
+            # Check both before claiming either probe so a blocked credential
+            # cannot strand the shared route in half-open state.
+            if not self._available(quota, now) or not self._available(route, now):
+                return None
+            return CircuitAttempt(self, route, self._claim(route), quota, self._claim(quota))
+
+    def _available(self, key: _Key, now: float) -> bool:
+        state = self._states.get(key)
+        return (
+            state is None
+            or state.opened_at is None
+            or (state.probe is None and now - state.opened_at >= self.recovery_timeout_seconds)
+        )
+
+    def _claim(self, key: _Key) -> object:
+        state = self._states.get(key)
+        if state is None or state.opened_at is None:
+            return self._closed.setdefault(key, _ClosedGeneration())
+        state.probe = object()
+        return state.probe
 
     def allow(self, provider: str, model: str) -> bool:
-        """Return whether an adapter call may start for this provider/model."""
-
         return self.acquire(provider, model) is not None
 
-    def acquire(self, provider: str, model: str) -> tuple[str, str, object | None] | None:
-        """Only the attempt holding the current probe may settle an open circuit."""
-        key = self._key(provider, model)
+    def acquire(self, provider: str, model: str) -> tuple[str, str, object] | None:
+        """Single-scope API for the provider's default endpoint."""
+        key = _route(provider, model)
         now = self._clock()
         with self._lock:
-            state = self._states.get(key)
-            if state is None or state.opened_at is None:
-                generation = self._closed.setdefault(key, _ClosedGeneration())
-                return provider, model, generation
-            if now - state.opened_at < self.recovery_timeout_seconds or state.probe is not None:
+            if not self._available(key, now):
                 return None
-            state.probe = object()
-            return provider, model, state.probe
-
-    def _owns(self, key: tuple[str, str], state: _CircuitState, ticket: object) -> bool:
-        if ticket is _UNTRACKED:
-            return True
-        if state.opened_at is None:
-            return ticket is not None and ticket is self._closed.get(key)
-        return ticket is not None and ticket is state.probe
+            return provider, model, self._claim(key)
 
     def record_success(self, provider: str, model: str, ticket: object = _UNTRACKED) -> None:
-        key = self._key(provider, model)
-        with self._lock:
-            state = self._states.get(key)
-            if state is not None and self._owns(key, state, ticket):
-                self._states.pop(key)
+        self._settle(_route(provider, model), ticket, True)
 
     def release_probe(self, provider: str, model: str, ticket: object = _UNTRACKED) -> None:
-        key = self._key(provider, model)
-        with self._lock:
-            state = self._states.get(key)
-            if state is not None and self._owns(key, state, ticket):
-                state.probe = None
+        self._settle(_route(provider, model), ticket, None)
 
     def record_failure(self, provider: str, model: str, ticket: object = _UNTRACKED) -> None:
-        key = self._key(provider, model)
-        now = self._clock()
+        self._settle(_route(provider, model), ticket, False)
+
+    def _settle(self, key: _Key, ticket: object, success: bool | None) -> None:
         with self._lock:
-            state = self._states.get(key) or _CircuitState()
-            if not self._owns(key, state, ticket):
+            state = self._states.get(key)
+            owner = state.probe if state and state.opened_at is not None else self._closed.get(key)
+            if ticket is not _UNTRACKED and (ticket is None or ticket is not owner):
                 return
-            self._states[key] = state
+            if success is None:
+                if state:
+                    state.probe = None
+                return
+            if success:
+                self._states.pop(key, None)
+                return
+            if state is None:
+                if len(self._states) >= self._max_states:
+                    # Evict the oldest failure, never an in-flight probe.
+                    victim = next((k for k, v in self._states.items() if v.probe is None), None)
+                    if victim is None:
+                        return
+                    self._states.pop(victim)
+                    self._closed.pop(victim, None)
+                state = self._states[key] = _CircuitState()
+            self._states.move_to_end(key)
             state.consecutive_failures += 1
             state.probe = None
             if state.opened_at is not None or state.consecutive_failures >= self.failure_threshold:
                 self._closed.pop(key, None)
-                state.opened_at = now
+                state.opened_at = self._clock()
 
 
-__all__ = ["ModelCircuitBreaker"]
+__all__ = ["CircuitAttempt", "ModelCircuitBreaker"]

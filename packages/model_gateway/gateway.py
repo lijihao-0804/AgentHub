@@ -25,7 +25,7 @@ from packages.model_gateway.capabilities import (
     effective_capability_requirements,
     validate_capabilities,
 )
-from packages.model_gateway.circuit_breaker import ModelCircuitBreaker
+from packages.model_gateway.circuit_breaker import CircuitAttempt, ModelCircuitBreaker
 from packages.model_gateway.contracts import (
     ModelCapabilities,
     ModelGateway,
@@ -297,7 +297,7 @@ class ModelGatewayService(ModelGateway):
         fallback_used = False
         provider: str | None = None
         model: str | None = None
-        pending_attempt: tuple[str, str, object | None] | None = None
+        pending_attempt: CircuitAttempt | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
         try:
@@ -325,7 +325,13 @@ class ModelGatewayService(ModelGateway):
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
                     )
                 for attempt in range(request.retry_policy.max_attempts):
-                    pending_attempt = self.circuit_breaker.acquire(provider, profile.model)
+                    pending_attempt = self.circuit_breaker.acquire_attempt(
+                        credential.provider,
+                        profile.model,
+                        base_url=credential.base_url,
+                        workspace_id=context.workspace_id,
+                        credential_id=credential.id,
+                    )
                     if pending_attempt is None:
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
@@ -374,7 +380,7 @@ class ModelGatewayService(ModelGateway):
                             active_budget_reservation = None
                             raise
                         active_budget_reservation = None
-                        self.circuit_breaker.record_success(*pending_attempt)
+                        pending_attempt.success()
                         pending_attempt = None
                         await _end_trace_span(
                             span,
@@ -393,7 +399,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.record_failure(*pending_attempt)
+                        pending_attempt.failure(ModelGatewayErrorCode.MODEL_TIMEOUT)
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -409,9 +415,9 @@ class ModelGatewayService(ModelGateway):
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         if error.retryable:
-                            self.circuit_breaker.record_failure(*pending_attempt)
+                            pending_attempt.failure(error.code)
                         else:
-                            self.circuit_breaker.release_probe(*pending_attempt)
+                            pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None and _ambiguous(error):
                             raise _unknown_dispatch() from None
@@ -427,7 +433,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.release_probe(*pending_attempt)
+                        pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -509,7 +515,7 @@ class ModelGatewayService(ModelGateway):
         finally:
             # Only an admitted, unsettled attempt can owe a probe release.
             if pending_attempt is not None:
-                self.circuit_breaker.release_probe(*pending_attempt)
+                pending_attempt.release()
 
     def stream(
         self,
@@ -562,7 +568,7 @@ class ModelGatewayService(ModelGateway):
         fallback_used = False
         provider: str | None = None
         model: str | None = None
-        pending_attempt: tuple[str, str, object | None] | None = None
+        pending_attempt: CircuitAttempt | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
         try:
@@ -605,7 +611,13 @@ class ModelGatewayService(ModelGateway):
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
                     )
                 for attempt in range(request.retry_policy.max_attempts):
-                    pending_attempt = self.circuit_breaker.acquire(provider, profile.model)
+                    pending_attempt = self.circuit_breaker.acquire_attempt(
+                        credential.provider,
+                        profile.model,
+                        base_url=credential.base_url,
+                        workspace_id=context.workspace_id,
+                        credential_id=credential.id,
+                    )
                     if pending_attempt is None:
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
@@ -691,7 +703,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.record_failure(*pending_attempt)
+                        pending_attempt.failure(ModelGatewayErrorCode.MODEL_TIMEOUT)
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -713,9 +725,9 @@ class ModelGatewayService(ModelGateway):
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         if error.retryable:
-                            self.circuit_breaker.record_failure(*pending_attempt)
+                            pending_attempt.failure(error.code)
                         else:
-                            self.circuit_breaker.release_probe(*pending_attempt)
+                            pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None and _ambiguous(error):
                             raise _unknown_dispatch() from None
@@ -736,7 +748,7 @@ class ModelGatewayService(ModelGateway):
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
-                        self.circuit_breaker.release_probe(*pending_attempt)
+                        pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None:
                             raise _unknown_dispatch() from None
@@ -748,7 +760,7 @@ class ModelGatewayService(ModelGateway):
                         break
                     for buffered_event in buffered:
                         yield buffered_event
-                    self.circuit_breaker.record_success(*pending_attempt)
+                    pending_attempt.success()
                     pending_attempt = None
                     await _end_trace_span(
                         span,
@@ -841,7 +853,7 @@ class ModelGatewayService(ModelGateway):
         finally:
             # Only an admitted, unsettled attempt can owe a probe release.
             if pending_attempt is not None:
-                self.circuit_breaker.release_probe(*pending_attempt)
+                pending_attempt.release()
 
     async def _trace_empty_before_fallback(
         self,
@@ -957,7 +969,13 @@ class ModelGatewayService(ModelGateway):
                 await self._generate_chain(context, model_profile_id, (profile,), ping)
             else:
                 credential = await self._enabled_credential(context, profile.provider_credential_id)
-                ticket = self.circuit_breaker.acquire(credential.provider, profile.model)
+                ticket = self.circuit_breaker.acquire_attempt(
+                    credential.provider,
+                    profile.model,
+                    base_url=credential.base_url,
+                    workspace_id=context.workspace_id,
+                    credential_id=credential.id,
+                )
                 if ticket is None:
                     raise ModelGatewayError(ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE)
                 try:
@@ -965,16 +983,16 @@ class ModelGatewayService(ModelGateway):
                     async with asyncio.timeout(float(profile.timeout_seconds)):
                         await self.adapter.health(profile, credential)
                 except TimeoutError:
-                    self.circuit_breaker.record_failure(*ticket)
+                    ticket.failure(ModelGatewayErrorCode.MODEL_TIMEOUT)
                     raise ModelGatewayError(ModelGatewayErrorCode.MODEL_TIMEOUT) from None
                 except ModelGatewayError as error:
                     if error.retryable:
-                        self.circuit_breaker.record_failure(*ticket)
+                        ticket.failure(error.code)
                     raise
                 else:
-                    self.circuit_breaker.record_success(*ticket)
+                    ticket.success()
                 finally:
-                    self.circuit_breaker.release_probe(*ticket)
+                    ticket.release()
         except ModelAttemptBudgetError as error:
             return ModelHealthResult(status=ModelHealthStatus.UNAVAILABLE, failure_code=error.code)
         except ModelGatewayError as error:

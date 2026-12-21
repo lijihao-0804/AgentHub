@@ -7,7 +7,7 @@ from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -45,6 +45,28 @@ RESPONSE = ModelResponse(
 )
 
 
+def _prepare_fake_execution(context, plan, request=None, *, operation="generate"):
+    # PG fixtures replace the run and context after harness construction.
+    # Bind the selected worker/fallback chain without mutating its frozen plan.
+    workspace_id = UUID(context.workspace_id)
+    chain = tuple(
+        profile
+        if profile.workspace_id == workspace_id
+        else NS(**{**vars(profile), "workspace_id": workspace_id})
+        for profile in plan.chain
+    )
+    credentials = {
+        profile.id: NS(
+            id=profile.provider_credential_id,
+            workspace_id=workspace_id,
+            provider=profile.provider,
+            base_url=None,
+        )
+        for profile in chain
+    }
+    return chain, credentials
+
+
 def harness():
     workspace = uuid4()
     run = NS(id=uuid4(), workspace_id=workspace)
@@ -55,6 +77,8 @@ def harness():
     )
     profile = NS(
         id=uuid4(),
+        workspace_id=workspace,
+        provider_credential_id=uuid4(),
         provider="fake",
         model="fake",
         timeout_seconds=2,
@@ -80,14 +104,16 @@ def harness():
     adapter = NS(complete=AsyncMock(return_value=RESPONSE))
     gateway = ModelGatewayService(object(), adapter)
     gateway._prepare_frozen_execution = AsyncMock(
-        return_value=((profile,), {profile.id: NS(provider="fake")})
+        # Keep the initial binding inspectable for fixtures that read return_value.
+        return_value=_prepare_fake_execution(context, plan),
+        side_effect=_prepare_fake_execution,
     )
     gateway._wait_for_retry = AsyncMock()
 
     async def reserve(ctx, profile, request, **kw):
         return ModelAttemptBudgetReservation(
-            workspace,
-            run.id,
+            UUID(ctx.workspace_id),
+            graph.run.id,
             str(uuid4()),
             kw["attempt_kind"],
             AttemptCostUpperBound(Decimal("0.05"), "USD", "test"),
@@ -108,6 +134,23 @@ def harness():
         run=run, service=service, context=context, _stop_if_requested=AsyncMock(return_value=None)
     )
     return graph, state, adapter.complete, budget
+
+
+async def test_harness_binds_credentials_to_replaced_run_workspace():
+    graph, state, send, _ = harness()
+    original = state["spec"].model_plan.primary
+    graph.run = NS(id=uuid4(), workspace_id=uuid4())
+    graph.context.workspace_id = str(graph.run.workspace_id)
+
+    result = await execute_research_subagents(graph, state, ARGS)
+
+    assert result.data["subagent_results"][0]["status"] == "SUCCEEDED"
+    send.assert_awaited_once()
+    profile, credential, _ = send.await_args.args
+    assert profile.workspace_id == credential.workspace_id == graph.run.workspace_id
+    assert profile.provider_credential_id == credential.id == original.provider_credential_id
+    assert credential.base_url is None
+    assert original.workspace_id != graph.run.workspace_id
 
 
 async def test_retry_and_failed_attempt_are_charged():
@@ -243,6 +286,8 @@ async def test_rejected_response_before_fallback_and_unpriced_success():
     plan = state["spec"].model_plan
     fallback = NS(
         id=uuid4(),
+        workspace_id=graph.run.workspace_id,
+        provider_credential_id=uuid4(),
         provider="fake",
         model="fallback",
         timeout_seconds=2,
@@ -250,11 +295,6 @@ async def test_rejected_response_before_fallback_and_unpriced_success():
         max_tokens=300,
     )
     plan.chain = (plan.primary, fallback)
-    gateway = graph.service.model_gateway_factory(None)
-    gateway._prepare_frozen_execution.return_value = (
-        plan.chain,
-        {p.id: NS(provider="fake") for p in plan.chain},
-    )
     send.side_effect = [replace(RESPONSE, content=""), replace(RESPONSE, cost_estimate=None)]
     result = await execute_research_subagents(graph, state, ARGS)
     assert budget.reserve_attempt.await_count == 2
