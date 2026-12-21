@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from apps.api.app import create_app
+from apps.api.receipt_connectors import configure_receipt_connectors
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.approvals import (
     ApprovalDecisionStatus,
@@ -484,7 +485,7 @@ async def test_http_reconcile_permissions_are_separate_and_tenant_scoped(db_fact
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     connector = _ReceiptConnector()
-    app.state.receipt_connector = connector
+    configure_receipt_connectors(app, mcp_readers={approval.workspace_id: connector})
     prefix = f"/api/v1/workspaces/{base['workspace_id']}/approvals/{approval.id}"
     approver_client = _client(app, approver.id, settings)
     reconciler_client = _client(app, reconciler.id, settings)
@@ -602,7 +603,7 @@ async def test_http_receipt_read_only_and_reconcile_endpoints(db_factory) -> Non
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     connector = _ReceiptConnector()
-    app.state.receipt_connector = connector
+    configure_receipt_connectors(app, mcp_readers={approval.workspace_id: connector})
     async with db_factory() as session:
         run = await session.get(AgentRun, waiting.id)
         run.final_output = "Previously persisted graph output."

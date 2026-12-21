@@ -17,6 +17,7 @@ Two implementations ship here:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -60,6 +61,65 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+class WorkspaceReceiptConnector:
+    """Select exactly one explicitly registered reader. Never try a second ledger."""
+
+    def __init__(self, readers: Mapping[UUID, ReceiptConnector]) -> None:
+        self._readers = dict(readers)
+
+    async def query(
+        self, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
+    ) -> ReceiptEvidence:
+        return await query_action_receipt(
+            self._readers.get(workspace_id),
+            workspace_id=workspace_id,
+            logical_action_id=logical_action_id,
+            idempotency_key=idempotency_key,
+        )
+
+
+def ledger_evidence(
+    body: dict[str, Any] | None, *, workspace_id: UUID, logical_action_id: str, idempotency_key: str
+) -> ReceiptEvidence:
+    """A 404 (None) means absence of evidence, never proof of non-execution."""
+    if body is None:
+        return ReceiptEvidence(
+            logical_action_id, idempotency_key, False, "NOT_FOUND", None, "https-ledger", _now()
+        )
+    if (
+        body.get("workspace_id") != str(workspace_id)
+        or body.get("logical_action_id") != logical_action_id
+        or body.get("idempotency_key") != idempotency_key
+    ):
+        raise ValueError("Receipt identity mismatch")
+    if (
+        body.get("found") is False
+        and body.get("status") == "NOT_FOUND"
+        and body.get("receipt") is None
+    ):
+        return ReceiptEvidence(
+            logical_action_id, idempotency_key, False, "NOT_FOUND", None, "https-ledger", _now()
+        )
+    receipt = body.get("receipt")
+    if (
+        body.get("found") is not True
+        or body.get("status") not in ("SUCCEEDED", "NOT_EXECUTED")
+        or not isinstance(receipt, dict)
+        or not receipt
+    ):
+        raise ValueError("Invalid receipt")
+    return ReceiptEvidence(
+        logical_action_id,
+        idempotency_key,
+        True,
+        body["status"],
+        receipt,
+        "https-ledger",
+        _now(),
+        authoritative=True,
+    )
+
+
 async def query_action_receipt(
     connector: ReceiptConnector | None,
     *,
@@ -75,7 +135,12 @@ async def query_action_receipt(
                 idempotency_key=idempotency_key,
             )
             if (
-                evidence.logical_action_id == logical_action_id
+                isinstance(evidence, ReceiptEvidence)
+                and type(evidence.authoritative) is bool
+                and type(evidence.found) is bool
+                and isinstance(evidence.external_status, str)
+                and isinstance(evidence.source, str)
+                and evidence.logical_action_id == logical_action_id
                 and evidence.idempotency_key == idempotency_key
                 and datetime.fromisoformat(evidence.retrieved_at).utcoffset() is not None
                 and (evidence.receipt is None or isinstance(evidence.receipt, dict))
@@ -211,6 +276,8 @@ demo_receipt_connector = LocalMcpReceiptConnector()
 __all__ = [
     "ReceiptEvidence",
     "ReceiptConnector",
+    "WorkspaceReceiptConnector",
+    "ledger_evidence",
     "LocalMcpReceiptConnector",
     "HttpReceiptConnector",
     "demo_receipt_connector",
