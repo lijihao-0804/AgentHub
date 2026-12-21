@@ -436,7 +436,11 @@ async def execute_research_subagents(graph, state, arguments):
         estimator=ModelFamilyTokenEstimator.for_model(
             primary.provider,
             primary.model,
-            calibration_scale=float(state.get("token_calibration_scale", 1.0)),
+            # A dedicated worker profile has no observations from its own calls yet.
+            # The parent scale was learned from a different frozen model plan.
+            calibration_scale=(
+                1.0 if plan is not None else float(state.get("token_calibration_scale", 1.0))
+            ),
         ),
     )
     evidence = []

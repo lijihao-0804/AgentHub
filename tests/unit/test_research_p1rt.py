@@ -201,3 +201,36 @@ async def test_invalid_report_storage_failure_does_not_fabricate_ref():
     assert row["artifact_error"] == "ARTIFACT_UNAVAILABLE"
     assert row["artifact_ref"] is None
     assert not state["research_sessions"]
+
+
+@pytest.mark.parametrize("separate", [True, False])
+async def test_worker_only_inherits_calibration_on_the_parent_plan(monkeypatch, separate):
+    from packages.agent_runtime.context_budget import ApproxTokenEstimator, ContextBudgetPolicy
+
+    graph, state, _, _ = harness()
+    state["runtime"]["token_calibration_enabled"] = True
+    state["token_calibration_scale"] = 2.0
+    parent = state["spec"].model_plan
+    if separate:
+        profile = NS(**{**vars(parent.primary), "model": "different", "id": uuid4()})
+        worker = NS(primary=profile, chain=(profile,), retry_policy=parent.retry_policy)
+        state["spec"].worker_model_plan = worker
+        gateway = graph.service.model_gateway_factory(None)
+        gateway._prepare_frozen_execution.return_value = (
+            (profile,),
+            {profile.id: NS(provider="fake")},
+        )
+
+    counts = []
+    sample = "sample" * 100
+
+    def policy(*args, **kwargs):
+        admitted = ContextBudgetPolicy(*args, **kwargs)
+        counts.append(admitted.estimator.estimate(sample))
+        return admitted
+
+    monkeypatch.setattr("packages.agent_runtime.research_runtime.ContextBudgetPolicy", policy)
+    assert child(await execute_research_subagents(graph, state, ARGS))["status"] == "SUCCEEDED"
+    raw = ApproxTokenEstimator().estimate(sample)
+    assert counts == [raw if separate else 2 * raw]
+    assert state["token_calibration_scale"] == 2.0

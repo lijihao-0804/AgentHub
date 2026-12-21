@@ -226,3 +226,51 @@ async def test_context_overflow_retry_is_bounded_to_one_attempt() -> None:
 
     assert attempts == 2
     assert result["failure_code"] == ModelGatewayErrorCode.MODEL_BAD_RESPONSE.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("cached", [0, 3712])
+async def test_dense_input_calibration_uses_total_usage_even_on_cache_hits(enabled, cached):
+    from contextlib import nullcontext
+    from unittest.mock import AsyncMock
+
+    from packages.model_gateway.contracts import ModelUsage
+
+    fixture = _fixture()
+    graph, state = fixture.graph, fixture.state
+    state["runtime"]["token_calibration_enabled"] = enabled
+    # Synthetic dense records. The observed prefix cache saves repeated work
+    # but cached input still consumes the context window.
+    rows = [f'{{"at":{i},"ref":"SYN-{i:04x}","counts":[7,2,0],"x":true}}' for i in range(144)]
+    state["messages"] = [
+        ModelMessage("system", "Synthetic exercise."),
+        ModelMessage("system", "\n".join(rows)),
+        ModelMessage("user", "Reply OK."),
+    ]
+    gateway = AsyncMock(
+        return_value=ModelResponse(
+            content="OK",
+            provider="test",
+            model="test-model",
+            usage=ModelUsage(3780, 2, 3782, cached_tokens=cached),
+        )
+    )
+    graph.service = SimpleNamespace(
+        session_factory=nullcontext,
+        model_gateway_factory=lambda _: SimpleNamespace(generate_resolved=gateway),
+        trace_sink=None,
+    )
+    estimates = []
+    for _ in range(4):
+        estimates.append(graph._admit_context(state).usage.estimated_input_after)
+        result = await graph.model(state)
+        assert result["final_output"] == "OK"
+        assert ("token_calibration_scale" in result) == enabled
+        if enabled:
+            state["token_calibration_scale"] = result["token_calibration_scale"]
+    if enabled:
+        assert estimates[0] < estimates[1] < estimates[2] < estimates[3]
+        assert abs(estimates[-1] - 3780) < 0.05 * 3780
+    else:
+        assert len(set(estimates)) == 1
