@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -11,7 +12,11 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.agent_runtime.context_allocation import fixed_input_limit, new_publish_budget
+from packages.agent_runtime.context_allocation import (
+    fixed_input_limit,
+    new_publish_budget,
+    resolve_allocation,
+)
 from packages.agent_runtime.context_policy import (
     normalize_context_policy_request,
     resolve_context_policy,
@@ -41,7 +46,11 @@ from packages.agent_runtime.runtime_config import (
     extractor_profile_id,
     normalize_runtime_opt_ins,
 )
-from packages.agent_runtime.tool_offload import READ_ARTIFACT, READ_TOOL_ARTIFACT
+from packages.agent_runtime.tool_offload import (
+    READ_ARTIFACT,
+    READ_TOOL_ARTIFACT,
+    read_tool_artifact_definition,
+)
 from packages.agent_runtime.tool_revisions import validate_tool_spec
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
@@ -482,7 +491,9 @@ class AgentPublishService:
             knowledge_binding_mode=agent.knowledge_binding_mode,
         )
         resolved_model = await self._resolve_model(session, context, agent)
-        resolved_runtime = _resolved_runtime_config(agent.runtime_config, resolved_model)
+        resolved_runtime = _resolved_runtime_config(
+            agent.runtime_config, resolved_model, system_prompt=agent.system_prompt
+        )
         if resolved_runtime.get("summary_policy") is not None:
             # The only evaluated candidate did not produce a usable summary.
             # Preserve the versioned contract for research and historical reads,
@@ -515,7 +526,7 @@ class AgentPublishService:
         worker_id = delegation.get("worker_model_profile_id")
         if worker_id:
             worker = await self._resolve_model(session, context, agent, profile_id=UUID(worker_id))
-            worker_runtime = _resolved_runtime_config(agent.runtime_config, worker)
+            worker_runtime = _resolve_runtime_limits(agent.runtime_config, worker)
             _validate_published_context_budget(worker_runtime, worker)
             resolved_spec["worker_model"] = _model_snapshot(
                 worker, {"max_attempts": 1}, adaptive="context_policy" in worker_runtime
@@ -529,7 +540,7 @@ class AgentPublishService:
             extractor = await self._resolve_model(
                 session, context, agent, profile_id=UUID(extractor_id), extraction=True
             )
-            extraction_runtime = _resolved_runtime_config(agent.runtime_config, extractor)
+            extraction_runtime = _resolve_runtime_limits(agent.runtime_config, extractor)
             _validate_published_context_budget(extraction_runtime, extractor)
             adaptive = "context_policy" in extraction_runtime
             if not adaptive:
@@ -1108,7 +1119,7 @@ def _resolved_spec(
     resolved_runtime: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     runtime = (
-        _resolved_runtime_config(agent.runtime_config, model)
+        _resolved_runtime_config(agent.runtime_config, model, system_prompt=agent.system_prompt)
         if resolved_runtime is None
         else dict(resolved_runtime)
     )
@@ -1614,7 +1625,82 @@ def _validate_runtime_config(
     return result
 
 
+# read_offloaded_slice charges the UTF-8 JSON page plus 128 envelope units.
+# Leave 384 bytes for an unfiltered character page including the scoped ref,
+# tool identity, counters and a complete UTF-8 scalar. Long filters and whole
+# lines can still need larger budgets.
+MIN_OFFLOAD_TOOL_TOKENS = 512
+
+
+def _offload_mandatory_tokens(system_prompt: str, policy: Mapping[str, Any] | None) -> int:
+    """Price the known prefix and reader schema without assuming a future task or tool set."""
+    from packages.agent_runtime.context_budget import ApproxTokenEstimator
+    from packages.agent_runtime.runtime_projection import _RUNTIME_POLICY
+
+    reader = read_tool_artifact_definition(identity=READ_ARTIFACT)
+    schema = json.dumps(
+        reader.input_schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    estimate = ApproxTokenEstimator().estimate
+    total = sum(
+        estimate(text)
+        for text in (_RUNTIME_POLICY, system_prompt, reader.identity, reader.description, schema)
+    )
+    if policy and not policy["counter"]["includes_protocol_overhead"]:
+        counter = policy["counter"]
+        total += (
+            counter["request_overhead_tokens"]
+            + 2 * counter["message_overhead_tokens"]
+            + counter["tool_overhead_tokens"]
+        )
+    return total
+
+
 def _resolved_runtime_config(
+    runtime_config: Mapping[str, Any],
+    resolved_model: _PublicationModel | _PublicationModelResolution,
+    *,
+    system_prompt: str = "",
+) -> dict[str, Any]:
+    """Only the parent publishes read_artifact. Never revalidate historical snapshots."""
+    runtime = _resolve_runtime_limits(runtime_config, resolved_model)
+    if not runtime.get("tool_output_offload", {}).get("enabled"):
+        return runtime
+    budget = runtime["context_budget"]
+    policy = runtime.get("context_policy")
+    try:
+        available = (
+            policy["input_limit_tokens"]
+            if policy is not None
+            else fixed_input_limit(resolved_model[0], budget["reserved_output_tokens"])
+        )
+    except ValueError:
+        raise AgentHubError(
+            "INVALID_AGENT_CONFIG", "Tool offload requires a known effective input window.", 422
+        ) from None
+    caps = resolve_allocation(available, runtime.get("allocation_profile", "legacy"))
+    mandatory = _offload_mandatory_tokens(system_prompt, policy)
+    effective = min(available - mandatory, budget["max_tool_result_tokens"])
+    if caps is not None:
+        if caps.mandatory < mandatory:
+            raise AgentHubError(
+                "INVALID_AGENT_CONFIG",
+                "Tool offload requires the mandatory budget to fit the prompt and read_artifact.",
+                422,
+            )
+        effective = min(effective, caps.tool)
+    if effective < MIN_OFFLOAD_TOOL_TOKENS:
+        raise AgentHubError(
+            "INVALID_AGENT_CONFIG",
+            f"Tool offload requires at least {MIN_OFFLOAD_TOOL_TOKENS} effective "
+            "tool result tokens for read_artifact. Check max_tool_result_tokens, "
+            "the allocation profile and the effective input window.",
+            422,
+        )
+    return runtime
+
+
+def _resolve_runtime_limits(
     runtime_config: Mapping[str, Any],
     resolved_model: _PublicationModel | _PublicationModelResolution,
 ) -> dict[str, Any]:

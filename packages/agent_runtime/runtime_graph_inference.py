@@ -117,16 +117,29 @@ def _with_support_state_prompt(state, prompt):
     return {**state, "messages": messages}
 
 
+def _persistent_messages(state, admission):
+    """Strip only the synthetic note that admission actually delivered."""
+    messages = list(admission.messages)
+    if not state.get("working_state") or not messages:
+        return messages
+    categories = getattr(admission, "message_categories", ())
+    if categories and categories[-1] is ContextCategory.WORKING_STATE:
+        messages.pop()
+    elif (
+        state.get("runtime", {}).get("allocation_profile", "legacy") == "legacy"
+        and (not categories or categories[-1] is ContextCategory.CURRENT_USER_TASK)
+        and messages[-1] == note_message(state["working_state"])
+    ):
+        # Legacy notes are mandatory user messages. A profiled task with
+        # identical text must survive when its separate notes were dropped.
+        messages.pop()
+    return messages
+
+
 def _retain_admission(state, admission):
     """Keep position metadata in the same checkpoint update as its messages."""
-    state["messages"] = list(admission.messages)
+    state["messages"] = _persistent_messages(state, admission)
     categories = getattr(admission, "message_categories", ())
-    if state.get("working_state") and state["messages"]:
-        if state.get("runtime", {}).get("allocation_profile"):
-            if categories and categories[-1] is ContextCategory.WORKING_STATE:
-                state["messages"].pop()
-        elif state["messages"][-1] == note_message(state["working_state"]):
-            state["messages"].pop()
     if categories:
         memory_count = sum(c is ContextCategory.MEMORY for c in categories)
         history_count = 0
@@ -331,10 +344,12 @@ class _RuntimeGraphInferenceMixin:
                     content=(base_system.content or "") + "\n\n" + selection_instruction(quotes),
                 )
                 try:
-                    candidate_state = {
-                        **state,
-                        "messages": [augmented, *state["messages"][1:]],
-                    }
+                    candidate_state = dict(state)
+                    if handoff is not None:
+                        # Do not reintroduce evicted exchanges when pricing the
+                        # optional quotation instructions after compaction.
+                        _retain_admission(candidate_state, admission)
+                    candidate_state["messages"] = [augmented, *candidate_state["messages"][1:]]
                     candidate = self._admit_context(
                         _with_support_state_prompt(candidate_state, support_prompt)
                     )
@@ -992,9 +1007,7 @@ class _RuntimeGraphInferenceMixin:
 
     def _emergency_admission(self, state, admission):
         """Re-admit a strictly smaller prompt without mutating the frozen policy."""
-        messages = list(admission.messages)
-        if state.get("working_state"):
-            messages.pop()
+        messages = _persistent_messages(state, admission)
         # A frozen history prefix is immutable even when it contains tool turns.
         prefix = 2 + state.get("history_message_count", 0) + state.get("memory_message_count", 0)
         compacted, report = micro_compact_tool_observations(
