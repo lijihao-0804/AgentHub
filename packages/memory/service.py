@@ -36,8 +36,11 @@ from packages.memory.store import (
     _CONFLICT_CHECK_KINDS,
     ACTIVE,
     INVALIDATED,
+    MAX_ACTIVE_MEMORIES_PER_OWNER,
     SUPERSEDED,
+    SqlAlchemyMemoryStore,
     _detect_conflicting_ids,
+    _lock_partition,
     content_hash,
 )
 
@@ -200,6 +203,7 @@ class MemoryAdminService:
             raise AgentHubError("MEMORY_SECRET_REJECTED", "Unsafe memory metadata.", 422)
         scope_tags = sorted(set(tags)) or None
         digest = content_hash(normalized_content)
+        await _lock_partition(session, workspace_id, agent_id, owner_user_id)
         existing = await session.scalar(
             select(WorkspaceMemory).where(
                 WorkspaceMemory.workspace_id == workspace_id,
@@ -291,6 +295,14 @@ class MemoryAdminService:
                 .values(status=SUPERSEDED, superseded_by_id=row.id)
             )
 
+        await SqlAlchemyMemoryStore._govern_active_memories(
+            session,
+            workspace_id=workspace_id,
+            agent_id=agent_id,
+            owner_user_id=owner_user_id,
+            max_active=MAX_ACTIVE_MEMORIES_PER_OWNER,
+            now=now,
+        )
         await session.commit()
         await session.refresh(row)
         return row

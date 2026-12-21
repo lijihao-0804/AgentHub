@@ -89,14 +89,34 @@ def _partition(owner: UUID | None, include_shared_constraints: bool):
     )
 
 
-def _snapshot_hash(row: WorkspaceMemory, *, mixed: bool) -> str:
-    # Keep legacy hashes stable. Bind the additional rendered fields for new notes.
+async def _lock_partition(
+    session: AsyncSession, workspace_id: UUID, agent_id: UUID, owner_user_id: UUID | None
+) -> None:
+    """Serialize decisions over the active set, including absent rows, until commit."""
+    if isinstance(session, AsyncSession) and session.get_bind().dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"memory-partition:{workspace_id}:{agent_id}:{owner_user_id}"},
+        )
+
+
+def _snapshot_hash(row: WorkspaceMemory, *, mixed: bool, legacy: bool = False) -> str:
     if not (
         getattr(row, "condition", None)
         or getattr(row, "scope_tags", None)
         or (mixed and row.owner_user_id is None)
     ):
-        return row.content_hash
+        # The old dedup key folds case and whitespace. New snapshots bind
+        # the exact rendered statement without changing row identity.
+        if legacy:
+            return row.content_hash
+        plain = [
+            "memory_plain_v2",
+            row.kind,
+            row.content,
+            getattr(row, "owner_user_id", None) is None,
+        ]
+        return hashlib.sha256(json.dumps(plain, separators=(",", ":")).encode()).hexdigest()
     expiry = _utc_datetime(getattr(row, "expires_at", None))
     payload = [
         "memory_note_v1",
@@ -398,7 +418,9 @@ class SqlAlchemyMemoryStore:
                 "The frozen memory snapshot references a missing or duplicate memory."
             )
         expected_keys = {str(key) for key in memory_content_hashes}
-        if expected_keys != {str(key) for key in memory_ids}:
+        if len(memory_content_hashes) != len(memory_ids) or expected_keys != {
+            str(key) for key in memory_ids
+        }:
             raise MemorySnapshotIntegrityError(
                 "The frozen memory snapshot hash set does not match its memory ids."
             )
@@ -410,7 +432,10 @@ class SqlAlchemyMemoryStore:
                 row is None
                 or not isinstance(expected, str)
                 or content_hash(row.content) != row.content_hash
-                or _snapshot_hash(row, mixed=mixed) != expected
+                or (
+                    _snapshot_hash(row, mixed=mixed) != expected
+                    and _snapshot_hash(row, mixed=mixed, legacy=True) != expected
+                )
             ):
                 raise MemorySnapshotIntegrityError(
                     "The frozen memory snapshot does not match the stored memory."
@@ -514,6 +539,7 @@ class SqlAlchemyMemoryStore:
             raise ValueError("max_active must be non-negative")
         current_time = _utc_datetime(now) or datetime.now(UTC)
         async with self.session_factory() as session:
+            await _lock_partition(session, workspace_id, agent_id, owner_user_id)
             archived = await self._govern_active_memories(
                 session,
                 workspace_id=workspace_id,
@@ -581,6 +607,7 @@ class SqlAlchemyMemoryStore:
                     text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                     {"key": f"memory:{workspace_id}:{source_run_id}"},
                 )
+            await _lock_partition(session, workspace_id, agent_id, owner_user_id)
             contributed: set[str] = set()
             if source_run_id is not None:
                 contributed = set(
@@ -737,8 +764,8 @@ class SqlAlchemyMemoryStore:
             await session.commit()
         return tuple(created)
 
+    @staticmethod
     async def _govern_active_memories(
-        self,
         session: AsyncSession,
         *,
         workspace_id: UUID,
@@ -749,12 +776,15 @@ class SqlAlchemyMemoryStore:
     ) -> int:
         rows = (
             await session.scalars(
-                select(WorkspaceMemory).where(
+                select(WorkspaceMemory)
+                .where(
                     WorkspaceMemory.workspace_id == workspace_id,
                     WorkspaceMemory.agent_id == agent_id,
                     WorkspaceMemory.owner_user_id == owner_user_id,
                     WorkspaceMemory.status == ACTIVE,
                 )
+                .order_by(WorkspaceMemory.id)
+                .with_for_update()
             )
         ).all()
         if not rows:
