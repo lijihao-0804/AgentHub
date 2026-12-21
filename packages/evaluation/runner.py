@@ -76,6 +76,7 @@ from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink, TraceSpan
 
 logger = logging.getLogger(__name__)
+_TERMINAL_AGENT_STATUSES = frozenset({"SUCCEEDED", "FAILED", "NEEDS_ATTENTION", "CANCELLED"})
 
 
 @dataclass(frozen=True)
@@ -388,7 +389,6 @@ class ExperimentRunner:
                 .with_for_update()
             )
         )
-        terminal_statuses = {"SUCCEEDED", "FAILED", "NEEDS_ATTENTION", "CANCELLED"}
         for case in cases:
             item = await session.scalar(
                 select(EvaluationDatasetItem).where(
@@ -456,7 +456,7 @@ class ExperimentRunner:
                 case.safe_failure_message = "The linked AgentRun was not found."
                 case.completed_at = _now()
                 continue
-            if agent_run.status not in terminal_statuses:
+            if agent_run.status not in _TERMINAL_AGENT_STATUSES:
                 case.status = EvaluationCaseResultStatus.FAILED
                 case.failure_code = "EVALUATION_AGENT_RUN_RECOVERY_REQUIRED"
                 case.safe_failure_message = (
@@ -607,6 +607,28 @@ class ExperimentRunner:
         owner: str | None = None,
         generation: int | None = None,
     ) -> bool:
+        settled = await self._settle_case(
+            session,
+            case_id=case_id,
+            observation=observation,
+            run_id=run_id,
+            owner=owner,
+            generation=generation,
+        )
+        await session.commit()
+        return settled
+
+    @staticmethod
+    async def _settle_case(
+        session: AsyncSession,
+        *,
+        case_id: UUID,
+        observation: CaseExecutionObservation,
+        run_id: UUID | None = None,
+        owner: str | None = None,
+        generation: int | None = None,
+    ) -> bool:
+        """Caller holds the run and case locks or supplies a live lease fence."""
         variant_id = await session.scalar(
             select(EvaluationExperimentCaseResult.experiment_variant_id).where(
                 EvaluationExperimentCaseResult.id == case_id
@@ -705,12 +727,23 @@ class ExperimentRunner:
             EvaluationExperimentCaseResult.status == EvaluationCaseResultStatus.RUNNING,
         ]
         if run_id is not None:
+            terminal_runtime = (
+                observation.observation.get("driver_kind") == "runtime"
+                and observation.observation.get("observed_agent_status") in _TERMINAL_AGENT_STATUSES
+            )
             predicates.extend(
                 [
                     EvaluationExperimentCaseResult.experiment_run_id == run_id,
                     EvaluationExperimentCaseResult.lease_owner == owner,
                     EvaluationExperimentCaseResult.lease_generation == generation,
-                    _current_run_fence(run_id, owner, generation),
+                    _current_run_fence(
+                        run_id,
+                        owner,
+                        generation,
+                        settling_agent_run_id=observation.agent_run_id
+                        if terminal_runtime
+                        else None,
+                    ),
                 ]
             )
         result = await session.execute(
@@ -738,7 +771,6 @@ class ExperimentRunner:
                 completed_at=_now(),
             )
         )
-        await session.commit()
         return result.rowcount == 1
 
     async def fail_case(
@@ -1426,6 +1458,11 @@ class ExperimentRunner:
         await ExperimentService().verify_ready_bindings(
             session, experiment, variants=variants, run=run
         )
+        for variant in variants:
+            await self._validate_variant(session, run.workspace_id, variant)
+        if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
+            # Settlement needs frozen identities, but never admits another dispatch.
+            return
         capped_items = list(
             await session.scalars(
                 select(EvaluationDatasetItem).where(
@@ -1446,7 +1483,6 @@ class ExperimentRunner:
         if capped_items and preflight is None:
             raise reservation_unavailable()
         for variant in variants:
-            await self._validate_variant(session, run.workspace_id, variant)
             for item in capped_items:
                 attested = await preflight(
                     session,
@@ -1665,6 +1701,52 @@ class ExperimentRunner:
         await session.commit()
         return result.rowcount == 1
 
+    async def _settle_cancelled_links(
+        self,
+        session: AsyncSession,
+        run: EvaluationExperimentRun,
+        linked: list[tuple[EvaluationExperimentCaseResult, EvaluationDatasetItem | None]],
+        *,
+        stale: bool,
+    ) -> None:
+        """Both callers hold the parent and case locks until cancellation commits."""
+        plan_checked = False
+        plan_error = None
+        for case, item in linked:
+            agent_run = await session.scalar(
+                select(AgentRun).where(
+                    AgentRun.workspace_id == case.workspace_id,
+                    AgentRun.id == case.agent_run_id,
+                )
+            )
+            if agent_run is None or agent_run.status not in _TERMINAL_AGENT_STATUSES:
+                if not stale:
+                    # Still in flight at cancellation. The caller cancels these in bulk.
+                    continue
+                case.safe_failure_message = (
+                    "The linked AgentRun remained non-terminal during cancellation."
+                )
+            else:
+                if not plan_checked:
+                    try:
+                        await self._validate_execution_plan(session, run_id=run.id)
+                    except AgentHubError as error:
+                        plan_error = error.code
+                    plan_checked = True
+                if not plan_error and item is not None:
+                    projected = await recover_runtime_case(
+                        session, run=run, case=case, item=item, agent_run=agent_run
+                    )
+                    if projected is not None and await self._settle_case(
+                        session, case_id=case.id, observation=projected
+                    ):
+                        continue
+                case.safe_failure_message = "The cancelled execution could not be verified."
+            case.status = EvaluationCaseResultStatus.FAILED
+            case.failure_code = plan_error or "EVALUATION_CANCEL_RECOVERY_REQUIRED"
+            case.completed_at = _now()
+        await session.flush()
+
     async def _finish_run(
         self,
         session: AsyncSession,
@@ -1710,6 +1792,38 @@ class ExperimentRunner:
             if foreign is not None:
                 await session.rollback()
                 return False
+            # The monitor can interrupt the worker between AgentRun commit and
+            # complete_case. Lock first so a concurrent settlement wins only once.
+            linked_ids = await session.execute(
+                select(case.id)
+                .where(
+                    case.experiment_run_id == run_id,
+                    case.status == EvaluationCaseResultStatus.RUNNING,
+                    case.agent_run_id.is_not(None),
+                    case.lease_owner == owner,
+                    case.lease_generation == run.lease_generation,
+                )
+                .with_for_update()
+            )
+            linked = []
+            for case_id in linked_ids.scalars():
+                row = await session.get(case, case_id)
+                if row.workspace_id != run.workspace_id:
+                    continue
+                item = await session.scalar(
+                    select(EvaluationDatasetItem).where(
+                        EvaluationDatasetItem.workspace_id == run.workspace_id,
+                        EvaluationDatasetItem.id == row.dataset_item_id,
+                    )
+                )
+                if item is not None and (
+                    item.category == "INTERACTIVE"
+                    or (item.category == "MULTI_STEP" and "scenario" in item.input)
+                ):
+                    continue
+                linked.append((row, item))
+            if linked:
+                await self._settle_cancelled_links(session, run, linked, stale=False)
             await session.execute(
                 update(EvaluationExperimentCaseResult)
                 .where(_unfinished_cases(run_id, owner, run.lease_generation))
@@ -1841,6 +1955,7 @@ async def reconcile_experiment_runs(
                             .with_for_update()
                         )
                     )
+                    linked = []
                     for case in inflight:
                         item = await session.scalar(
                             select(EvaluationDatasetItem).where(
@@ -1886,33 +2001,11 @@ async def reconcile_experiment_runs(
                             case.status = EvaluationCaseResultStatus.CANCELLED
                             case.completed_at = now
                         else:
-                            agent_run = await session.scalar(
-                                select(AgentRun).where(
-                                    AgentRun.workspace_id == case.workspace_id,
-                                    AgentRun.id == case.agent_run_id,
-                                )
-                            )
-                            if agent_run is not None and agent_run.status in {
-                                "SUCCEEDED",
-                                "FAILED",
-                                "NEEDS_ATTENTION",
-                                "CANCELLED",
-                            }:
-                                case.status = EvaluationCaseResultStatus.SUCCEEDED
-                                case.observed_agent_status = agent_run.status
-                                case.observed_agent_failure_code = agent_run.failure_code
-                                case.observation = {
-                                    "agent_run_id": str(agent_run.id),
-                                    "observed_agent_status": agent_run.status,
-                                    "observed_agent_failure_code": agent_run.failure_code,
-                                }
-                            else:
-                                case.status = EvaluationCaseResultStatus.FAILED
-                                case.failure_code = "EVALUATION_CANCEL_RECOVERY_REQUIRED"
-                                case.safe_failure_message = (
-                                    "The linked AgentRun remained non-terminal during cancellation."
-                                )
-                            case.completed_at = now
+                            linked.append((case, item))
+                    if linked:
+                        await ExperimentRunner(session_factory)._settle_cancelled_links(
+                            session, run, linked, stale=True
+                        )
                 await session.execute(
                     update(EvaluationExperimentCaseResult)
                     .where(
@@ -1965,14 +2058,30 @@ def _unfinished_cases(run_id: UUID, owner: str, generation: int):
     )
 
 
-def _current_run_fence(run_id: UUID, owner: str | None, generation: int | None):
+def _current_run_fence(
+    run_id: UUID,
+    owner: str | None,
+    generation: int | None,
+    *,
+    settling_agent_run_id: UUID | None = None,
+):
+    allowed = EvaluationExperimentRun.status == EvaluationExperimentRunStatus.RUNNING
+    if settling_agent_run_id is not None:
+        # Cancellation closes dispatch, but an already linked result may still settle.
+        allowed = or_(
+            allowed,
+            and_(
+                EvaluationExperimentRun.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED,
+                EvaluationExperimentCaseResult.agent_run_id == settling_agent_run_id,
+            ),
+        )
     return (
         select(EvaluationExperimentRun.id)
         .where(
             EvaluationExperimentRun.id == run_id,
             EvaluationExperimentRun.lease_owner == owner,
             EvaluationExperimentRun.lease_generation == generation,
-            EvaluationExperimentRun.status == EvaluationExperimentRunStatus.RUNNING,
+            allowed,
             EvaluationExperimentRun.lease_expires_at > _now(),
         )
         .exists()
