@@ -62,7 +62,7 @@ def _safe_value(value: Any, *, depth: int = 0) -> Any:
 
 
 def _is_redacted_key(key: Any) -> bool:
-    normalized = key.lower().replace("-", "").replace("_", "")
+    normalized = "".join(char for char in key.lower() if char.isalnum())
     if _redact_value(key) != key:
         return True
     return normalized in _COMPACT_TOKEN_KEYS or any(

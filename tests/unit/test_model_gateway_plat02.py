@@ -126,3 +126,50 @@ def test_litellm_retry_after_header_is_carried_without_exposing_error_text() -> 
     assert normalized.code is ModelGatewayErrorCode.MODEL_RATE_LIMITED
     assert normalized.retry_after_seconds == 3.0
     assert "secret-value" not in str(normalized)
+
+
+def test_old_failure_cannot_reopen_recovered_circuit():
+    breaker = ModelCircuitBreaker(failure_threshold=1, recovery_timeout_seconds=0)
+    stale = breaker.acquire("provider", "model")
+    breaker.record_failure(*breaker.acquire("provider", "model"))
+    breaker.record_success(*breaker.acquire("provider", "model"))
+    breaker.record_failure(*stale)
+    # Both callers should enter a healthy circuit, with no half-open contention.
+    assert breaker.acquire("provider", "model") is not None
+    assert breaker.acquire("provider", "model") is not None
+
+
+@pytest.mark.asyncio
+async def test_half_open_burst_admits_one_primary_and_falls_back_for_peers():
+    import asyncio
+
+    context, profiles, credential = setup_chain()
+    breaker = ModelCircuitBreaker(failure_threshold=1, recovery_timeout_seconds=0)
+    breaker.record_failure(credential.provider, profiles[0].model)
+    entered, release = asyncio.Event(), asyncio.Event()
+    adapter = FakeAdapter()
+
+    async def complete(profile, cred, req):
+        if profile.id == profiles[0].id:
+            entered.set()
+            await release.wait()
+            return response("primary")
+        return response("fallback")
+
+    adapter.complete = complete
+    gateway = ModelGatewayService(
+        FakeRepository(profiles, [credential]), adapter, circuit_breaker=breaker
+    )
+
+    async def call():
+        return (await gateway.generate(context, profiles[0].id, request())).content
+
+    async with asyncio.timeout(5):
+        probe = asyncio.create_task(call())
+        try:
+            await entered.wait()
+            assert await asyncio.gather(*(call() for _ in range(64))) == ["fallback"] * 64
+        finally:
+            release.set()
+            assert await probe == "primary"
+        assert await call() == "primary"

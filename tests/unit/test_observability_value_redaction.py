@@ -132,3 +132,9 @@ def test_untrusted_object_never_stringified_as_trace_key():
             raise AssertionError("must not stringify")
 
     assert _safe_attributes({Unsafe(): "no", "nested": {Unsafe(): "no"}}) == {"nested": {}}
+
+
+def test_trace_key_separators_do_not_expose_short_credentials():
+    assert _safe_attributes(
+        {"API Key": "private", "details": {"access.token": "private", "token_count": 2}}
+    ) == {"details": {"token_count": 2}}
