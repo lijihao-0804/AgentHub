@@ -272,9 +272,15 @@ export function getExperiment(input: AuthInput, experimentId: string): Promise<E
   return get(input, `/experiments/${encodeURIComponent(experimentId)}`);
 }
 
+export type JudgeRubric = "answer-quality" | "answer-quality-veto";
+
+export type ExperimentJudge =
+  | { judge_rubric?: never; judge_model_profile_id?: never; judge_pricing_ids?: never }
+  | { judge_rubric: JudgeRubric; judge_model_profile_id: string; judge_pricing_ids?: [string] };
+
 export function createExperiment(
   input: AuthInput,
-  payload: {
+  payload: ExperimentJudge & {
     name: string;
     description: string | null;
     dataset_version_id: string;
