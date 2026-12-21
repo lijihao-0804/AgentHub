@@ -74,6 +74,7 @@ def _definition() -> ToolDefinition:
 
 def _graph() -> _AgentRunGraph:
     graph = object.__new__(_AgentRunGraph)
+    graph.execution_owner_token = "test-owner"
     graph.sequence = 0
     graph.mode = "sync"
     graph.context = SimpleNamespace(
@@ -108,6 +109,9 @@ def _action_graph(approval: SimpleNamespace, action_result: ActionExecutionResul
     calls = {"claimed": 0, "executed": 0, "completed": 0}
 
     class ApprovalService:
+        async def authorize_dispatch(self, *args, **kwargs):
+            return True
+
         async def claim_execution(self, _context, approval_id):
             calls["claimed"] += 1
             return SimpleNamespace(

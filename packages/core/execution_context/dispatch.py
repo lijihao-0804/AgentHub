@@ -16,11 +16,27 @@ class DispatchFence:
     deadline: float | None
     parent_stopped: asyncio.Event | None = None
     lost: bool = False
+    consume: Callable[[], Awaitable[bool]] | None = None
+    parent: DispatchFence | None = None
+
+    async def take(self) -> bool:
+        """A write is consumed at the executor or transport, never at a handshake."""
+        if self.consume is None:
+            return self.live()
+        if not self.live():
+            return False
+        try:
+            if not await self.consume():
+                self.lost = True
+        except Exception:
+            self.lost = True
+        return self.live()
 
     def live(self) -> bool:
         return (
             not self.stopped.is_set()
             and not self.lost
+            and (self.parent is None or self.parent.live())
             and not (self.parent_stopped and self.parent_stopped.is_set())
             and (self.deadline is None or asyncio.get_running_loop().time() < self.deadline)
         )
@@ -41,7 +57,7 @@ _current: ContextVar[DispatchFence | None] = ContextVar("dispatch_fence", defaul
 
 
 @contextmanager
-def bind_dispatch_fence(fence: DispatchFence) -> Iterator[None]:
+def bind_dispatch_fence(fence: DispatchFence | None) -> Iterator[None]:
     token = _current.set(fence)
     try:
         yield

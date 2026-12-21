@@ -21,10 +21,13 @@ import contextlib
 import contextvars
 import hashlib
 import hmac
+import json
 import logging
 import os
+import re
 from collections.abc import Iterator
 from typing import Any
+from uuid import uuid4
 
 import mcp_types
 from mcp.server.context import ServerRequestContext
@@ -63,6 +66,7 @@ from packages.knowledge.literature_library import (
     ALLOWED_READING_STATUSES,
     LiteratureLibraryStore,
     ReadingStatus,
+    SaveOutcomeUnknown,
 )
 
 logger = logging.getLogger(__name__)
@@ -701,7 +705,24 @@ def build_server(
                 payload = await _search_europepmc(sources, arguments)
             elif params.name == SAVE_PAPER_TO_LIBRARY:
                 _reject_unknown(arguments, SAVE_LIBRARY_INPUT_SCHEMA)
-                payload = await _save_to_library(client, sources, inst_cfg, library, arguments)
+                operation_id = _SAVE_OPERATION_ID.get()
+                if operation_id is None:
+                    operation_id = uuid4().hex
+                if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", operation_id):
+                    raise OpenAlexError("Invalid save operation ID.")
+                try:
+                    payload = await _save_to_library(
+                        client, sources, inst_cfg, library, arguments, operation_id
+                    )
+                except SaveOutcomeUnknown:
+                    return mcp_types.CallToolResult(
+                        content=[mcp_types.TextContent(text="Save outcome unknown.")],
+                        structuredContent={
+                            "dispatch_state": "UNKNOWN_OUTCOME",
+                            "operation_id": operation_id,
+                        },
+                        isError=True,
+                    )
             elif params.name == LIST_LIBRARY_PAPERS:
                 _reject_unknown(arguments, LIST_LIBRARY_INPUT_SCHEMA)
                 payload = _list_library(library, arguments)
@@ -1096,6 +1117,9 @@ async def _search_europepmc(sources: Any, arguments: dict[str, Any]) -> dict[str
     }
 
 
+_SAVE_OPERATION_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "literature_save_operation_id", default=None
+)
 WORKSPACE_CONTEXT_HEADER = "x-agenthub-workspace-id"
 WORKSPACE_CONTEXT_SIGNATURE_HEADER = "x-agenthub-context-signature"
 _TRUSTED_WORKSPACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
@@ -1182,11 +1206,25 @@ async def _save_to_library(
     inst_cfg: InstitutionalAccessConfig,
     library: LiteratureLibraryStore,
     arguments: dict[str, Any],
+    operation_id: str | None = None,
 ) -> dict[str, Any]:
+    operation_id = operation_id or uuid4().hex
     paper_id = arguments.get("paper_id")
     if not isinstance(paper_id, str) or not paper_id.strip():
         raise OpenAlexError("paper_id is required and must be a string.")
     ws = _resolve_trusted_workspace(arguments)
+    request_hash = hashlib.sha256(
+        json.dumps([arguments, _trusted_research_profile()], sort_keys=True).encode()
+    ).hexdigest()
+    key = dict(workspace_id=ws, operation_id=operation_id, request_hash=request_hash)
+    try:
+        previous = library.get_save_receipt(**key)
+    except ValueError as exc:
+        raise OpenAlexError(str(exc)) from None
+    except Exception as exc:
+        raise SaveOutcomeUnknown from exc
+    if previous is not None:
+        return {"status": "SAVED", "paper": previous.to_dict(), "operation_id": operation_id}
     record = await _resolve_any_paper(client, sources, paper_id.strip())
     sections: list[dict[str, str]] = []
     if arguments.get("fetch_sections", True):
@@ -1196,7 +1234,7 @@ async def _save_to_library(
         sections = list(sec_res.get("sections") or [])
     try:
         saved = library.save_paper(
-            workspace_id=ws,
+            **key,
             paper=record,
             collection=arguments.get("collection"),
             method_category=arguments.get("method_category"),
@@ -1208,7 +1246,12 @@ async def _save_to_library(
         )
     except ValueError as exc:
         raise OpenAlexError(str(exc)) from None
-    return {"status": "SAVED", "paper": saved.to_dict()}
+    except Exception as exc:
+        raise SaveOutcomeUnknown from exc
+    try:
+        return {"status": "SAVED", "paper": saved.to_dict(), "operation_id": operation_id}
+    except Exception as exc:
+        raise SaveOutcomeUnknown from exc
 
 
 def _list_library(library: LiteratureLibraryStore, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1423,6 +1466,7 @@ class _TrustedWorkspaceMiddleware:
             return
         raw_ws: str | None = None
         raw_sig: str | None = None
+        operation_id = None
         raw_profile: str | None = None
         for raw_name, raw_value in scope.get("headers") or ():
             name = raw_name.decode("latin-1").lower()
@@ -1430,6 +1474,8 @@ class _TrustedWorkspaceMiddleware:
                 raw_ws = raw_value.decode("latin-1").strip() or None
             elif name == WORKSPACE_CONTEXT_SIGNATURE_HEADER:
                 raw_sig = raw_value.decode("latin-1").strip() or None
+            elif name == "x-agenthub-idempotency-key":
+                operation_id = raw_value.decode("latin-1") if operation_id is None else ""
             elif name == RESEARCH_PROFILE_HEADER:
                 raw_profile = raw_value.decode("latin-1").strip() or None
 
@@ -1444,7 +1490,11 @@ class _TrustedWorkspaceMiddleware:
         profile = raw_profile if verified_ws else None
         with bind_trusted_workspace(verified_ws):
             with bind_research_profile(profile):
-                await self._app(scope, receive, send)
+                token = _SAVE_OPERATION_ID.set(operation_id if verified_ws else None)
+                try:
+                    await self._app(scope, receive, send)
+                finally:
+                    _SAVE_OPERATION_ID.reset(token)
 
 
 def create_app(

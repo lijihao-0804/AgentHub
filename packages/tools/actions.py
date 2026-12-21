@@ -14,7 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.execution_context.dispatch import check_dispatch
+from packages.core.execution_context.dispatch import (
+    bind_dispatch_fence,
+    check_dispatch,
+    current_dispatch_fence,
+)
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolDefinition, ToolSourceKind
 from packages.tools.models import Customer, Ticket
@@ -318,6 +322,9 @@ class ActionRuntime:
             return await self._execute_remote(
                 executor, context, definition, arguments, idempotency_key
             )
+        fence = current_dispatch_fence()
+        if fence is not None and not await fence.take():
+            return ActionExecutionResult.failed("ACTION_NOT_DISPATCHED", "Dispatch denied.")
         try:
             async with asyncio.timeout(definition.timeout_seconds):
                 return await executor.execute(
@@ -481,13 +488,19 @@ class ActionRuntime:
             lookup = getattr(executor, "reconcile_remote", None)
             if lookup is not None:
                 try:
-                    async with asyncio.timeout(5):
-                        confirmed = await lookup(
-                            context,
-                            definition,
-                            result.reconcile_revision_id,
-                            idempotency_key=idempotency_key,
-                        )
+                    # Receipt lookup is a separate read. It is still subject
+                    # to the enclosing experiment fence, never a second WRITE.
+                    fence = current_dispatch_fence()
+                    if fence is not None and fence.consume is not None:
+                        fence = fence.parent
+                    with bind_dispatch_fence(fence):
+                        async with asyncio.timeout(5):
+                            confirmed = await lookup(
+                                context,
+                                definition,
+                                result.reconcile_revision_id,
+                                idempotency_key=idempotency_key,
+                            )
                     if confirmed.status is ActionExecutionStatus.SUCCEEDED:
                         return confirmed
                 except Exception:

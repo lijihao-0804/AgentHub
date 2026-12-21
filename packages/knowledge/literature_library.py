@@ -13,6 +13,7 @@ Architectural guarantees (AGENTS.md):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -22,9 +23,11 @@ from collections.abc import AsyncIterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import wraps
 from pathlib import Path
+from threading import RLock
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from packages.core.config.settings import Settings
 from packages.core.execution_context.models import WorkspaceExecutionContext
@@ -197,10 +200,25 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[a-z0-9\^]+|[\u4e00-\u9fff]+", text.lower())
 
 
+class SaveOutcomeUnknown(RuntimeError):
+    """No committed receipt could be verified after a save attempt."""
+
+
+def _serialized(method):
+    # All operations share one SQLite connection, including chunk commits.
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return locked
+
+
 class LiteratureLibraryStore:
     """Workspace-scoped SQLite store for curated papers and section-level RAG chunks."""
 
     def __init__(self, db_path: str | Path = ":memory:") -> None:
+        self._lock = RLock()
         self._db_path = str(db_path)
         if self._db_path != ":memory:":
             Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -211,6 +229,13 @@ class LiteratureLibraryStore:
     def _init_schema(self) -> None:
         self._conn.executescript(
             """
+            CREATE TABLE IF NOT EXISTS paper_save_receipts (
+                workspace_id TEXT NOT NULL,
+                operation_id TEXT NOT NULL,
+                request_hash TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, operation_id)
+            );
             CREATE TABLE IF NOT EXISTS saved_papers (
                 workspace_id TEXT NOT NULL,
                 paper_id TEXT NOT NULL,
@@ -249,9 +274,40 @@ class LiteratureLibraryStore:
         )
         self._conn.commit()
 
+    @_serialized
     def close(self) -> None:
         self._conn.close()
 
+    @_serialized
+    def get_save_receipt(
+        self, *, workspace_id: str, operation_id: str, request_hash: str | None = None
+    ) -> SavedPaperRecord | None:
+        """Read the original committed result without touching the current paper."""
+        if self._conn.in_transaction:
+            raise SaveOutcomeUnknown("Cannot verify an uncommitted receipt.")
+        return self._lookup_receipt(workspace_id, operation_id, request_hash)
+
+    def _lookup_receipt(
+        self, workspace_id: str, operation_id: str, request_hash: str | None
+    ) -> SavedPaperRecord | None:
+        row = self._conn.execute(
+            "SELECT request_hash, snapshot_json FROM paper_save_receipts "
+            "WHERE workspace_id = ? AND operation_id = ?",
+            (workspace_id, operation_id),
+        ).fetchone()
+        if row is None:
+            return None
+        if request_hash is not None and row["request_hash"] != request_hash:
+            raise ValueError("Operation ID already used for a different save.")
+        try:
+            record = self._row_to_record(json.loads(row["snapshot_json"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SaveOutcomeUnknown("Invalid save receipt.") from exc
+        if record.workspace_id != workspace_id:
+            raise SaveOutcomeUnknown("Receipt workspace mismatch.")
+        return record
+
+    @_serialized
     def save_paper(
         self,
         *,
@@ -264,6 +320,8 @@ class LiteratureLibraryStore:
         notes: str = "",
         sections: Sequence[Mapping[str, str]] | None = None,
         research_profile: str | None = None,
+        operation_id: str | None = None,
+        request_hash: str | None = None,
     ) -> SavedPaperRecord:
         if reading_status not in ALLOWED_READING_STATUSES:
             raise ValueError(
@@ -290,62 +348,103 @@ class LiteratureLibraryStore:
             if str(s.get("text") or "").strip()
         ]
 
-        existing = self.get_paper(workspace_id=workspace_id, paper_id=paper_id)
-        if not clean_sections and existing is not None:
-            clean_sections = list(existing.sections)
-        final_notes = notes.strip() if notes.strip() else (existing.notes if existing else "")
+        if operation_id is None:
+            operation_id = uuid4().hex
+            request_hash = operation_id
+        if request_hash is None:
+            inputs = [
+                dict(paper), collection, method_category, tags, reading_status,
+                notes, clean_sections, research_profile,
+            ]
+            request_hash = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+        if self._conn.in_transaction:
+            raise SaveOutcomeUnknown("Library connection has an outstanding transaction.")
+        committing = False
+        try:
+            with self._conn:
+                self._conn.execute("BEGIN IMMEDIATE")
+                previous = self._lookup_receipt(workspace_id, operation_id, request_hash)
+                if previous is not None:
+                    return previous
 
-        now = datetime.now(UTC).isoformat()
-        self._conn.execute(
-            """
-            INSERT INTO saved_papers (
-                workspace_id, paper_id, title, authors_json, year, venue, doi, url,
-                abstract, collection, method_category, tags_json, reading_status, notes,
-                sections_json, rag_indexed, rag_document_id, rag_knowledge_base_id, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(workspace_id, paper_id) DO UPDATE SET
-                title=excluded.title,
-                authors_json=excluded.authors_json,
-                year=excluded.year,
-                venue=excluded.venue,
-                doi=excluded.doi,
-                url=excluded.url,
-                abstract=excluded.abstract,
-                collection=excluded.collection,
-                method_category=excluded.method_category,
-                tags_json=excluded.tags_json,
-                reading_status=excluded.reading_status,
-                notes=excluded.notes,
-                sections_json=excluded.sections_json,
-                updated_at=excluded.updated_at
-            """,
-            (
-                workspace_id,
-                paper_id,
-                title,
-                json.dumps(list(paper.get("authors") or []), ensure_ascii=False),
-                paper.get("year") if isinstance(paper.get("year"), int) else None,
-                paper.get("venue"),
-                paper.get("doi"),
-                paper.get("url"),
-                paper.get("abstract"),
-                final_collection,
-                final_method,
-                json.dumps(final_tags, ensure_ascii=False),
-                reading_status,
-                final_notes,
-                json.dumps(clean_sections, ensure_ascii=False),
-                1 if (existing and existing.rag_indexed) else 0,
-                existing.rag_document_id if existing else None,
-                existing.rag_knowledge_base_id if existing else None,
-                now,
-            ),
-        )
-        self._conn.commit()
-        saved = self.get_paper(workspace_id=workspace_id, paper_id=paper_id)
-        assert saved is not None
-        return saved
+                existing = self.get_paper(workspace_id=workspace_id, paper_id=paper_id)
+                if not clean_sections and existing is not None:
+                    clean_sections = list(existing.sections)
+                final_notes = notes.strip() or (existing.notes if existing else "")
 
+                now = datetime.now(UTC).isoformat()
+                row = self._conn.execute(
+                    """
+                    INSERT INTO saved_papers (
+                        workspace_id, paper_id, title, authors_json, year, venue, doi, url,
+                        abstract, collection, method_category, tags_json, reading_status, notes,
+                        sections_json, rag_indexed, rag_document_id, rag_knowledge_base_id,
+                        updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(workspace_id, paper_id) DO UPDATE SET
+                        title=excluded.title,
+                        authors_json=excluded.authors_json,
+                        year=excluded.year,
+                        venue=excluded.venue,
+                        doi=excluded.doi,
+                        url=excluded.url,
+                        abstract=excluded.abstract,
+                        collection=excluded.collection,
+                        method_category=excluded.method_category,
+                        tags_json=excluded.tags_json,
+                        reading_status=excluded.reading_status,
+                        notes=excluded.notes,
+                        sections_json=excluded.sections_json,
+                        updated_at=excluded.updated_at
+                    RETURNING *
+                    """,
+                    (
+                        workspace_id,
+                        paper_id,
+                        title,
+                        json.dumps(list(paper.get("authors") or []), ensure_ascii=False),
+                        paper.get("year") if isinstance(paper.get("year"), int) else None,
+                        paper.get("venue"),
+                        paper.get("doi"),
+                        paper.get("url"),
+                        paper.get("abstract"),
+                        final_collection,
+                        final_method,
+                        json.dumps(final_tags, ensure_ascii=False),
+                        reading_status,
+                        final_notes,
+                        json.dumps(clean_sections, ensure_ascii=False),
+                        1 if (existing and existing.rag_indexed) else 0,
+                        existing.rag_document_id if existing else None,
+                        existing.rag_knowledge_base_id if existing else None,
+                        now,
+                    ),
+                ).fetchone()
+                snapshot = self._row_to_record(row)
+                self._conn.execute(
+                    "INSERT INTO paper_save_receipts VALUES (?, ?, ?, ?)",
+                    (workspace_id, operation_id, request_hash, json.dumps(dict(row))),
+                )
+                committing = True
+            saved = self.get_paper(workspace_id=workspace_id, paper_id=paper_id)
+            if saved == snapshot:
+                return snapshot
+        except Exception:
+            if not committing:
+                raise
+
+        # A lost commit acknowledgement or a later edit cannot justify another write.
+        try:
+            receipt = self.get_save_receipt(
+                workspace_id=workspace_id, operation_id=operation_id, request_hash=request_hash
+            )
+        except Exception as exc:
+            raise SaveOutcomeUnknown("Save receipt unavailable.") from exc
+        if receipt != snapshot:
+            raise SaveOutcomeUnknown("Save receipt could not be verified.")
+        return snapshot
+
+    @_serialized
     def get_paper(self, *, workspace_id: str, paper_id: str) -> SavedPaperRecord | None:
         row = self._conn.execute(
             "SELECT * FROM saved_papers WHERE workspace_id = ? AND paper_id = ?",
@@ -353,6 +452,7 @@ class LiteratureLibraryStore:
         ).fetchone()
         return self._row_to_record(row) if row is not None else None
 
+    @_serialized
     def list_papers(
         self,
         *,
@@ -386,6 +486,7 @@ class LiteratureLibraryStore:
             records = [r for r in records if t_low in r.tags]
         return records
 
+    @_serialized
     def index_paper_chunks(
         self,
         *,
@@ -468,6 +569,7 @@ class LiteratureLibraryStore:
             "rag_knowledge_base_id": rag_knowledge_base_id or record.rag_knowledge_base_id,
         }
 
+    @_serialized
     def query_rag(
         self,
         *,
@@ -641,6 +743,7 @@ __all__ = [
     "ALLOWED_READING_STATUSES",
     "LiteratureLibraryStore",
     "ReadingStatus",
+    "SaveOutcomeUnknown",
     "SavedPaperRecord",
     "classify_paper_taxonomy",
     "compile_paper_markdown",

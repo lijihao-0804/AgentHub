@@ -187,8 +187,8 @@ class _Writer(ObjectSendStream[SessionMessage]):
             if getattr(item.message, "method", None) == "tools/call":
                 if not self.obs.in_call_phase or self.obs.call_dispatched or self.obs.blocked_code:
                     raise anyio.BrokenResourceError
+                await self.obs.authorize_call()
                 self.reader.pending_call = item.message.id
-                self.obs.mark_dispatched()
             await self.pipe.send(data)
 
     async def aclose(self) -> None:

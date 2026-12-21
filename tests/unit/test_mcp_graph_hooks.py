@@ -303,7 +303,9 @@ async def test_approved_write_stages_once_and_recovers_across_checkpoint_gap(tmp
         action_runtime=NS(execute=execute),
         tool_artifact_store=LocalBlobStore(tmp_path),
         approval_service=NS(
-            claim_execution=AsyncMock(return_value=approval), complete_execution=complete
+            claim_execution=AsyncMock(return_value=approval),
+            complete_execution=complete,
+            authorize_dispatch=AsyncMock(return_value=True),
         ),
         _load_resume_approval=AsyncMock(return_value=approval),
         _authoritative_run_context=AsyncMock(return_value=ctx),

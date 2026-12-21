@@ -570,6 +570,79 @@ class ApprovalService:
             await session.commit()
             return claimed
 
+    async def authorize_dispatch(
+        self,
+        context: WorkspaceExecutionContext,
+        claimed: Approval,
+        *,
+        run_id: UUID,
+        owner: str | None,
+        consume: bool,
+    ) -> bool:
+        """Check the live owner and consume a single dispatch at the write boundary.
+
+        Lock order matches cancellation and reconciliation. Never keep a transaction
+        open across remote I/O. Once consumed, absence of a receipt proves nothing.
+        """
+        if not owner:
+            return False
+        workspace_id = _workspace_uuid(context)
+        async with self.session_factory() as session:
+            run = await _lock_action_run(session, workspace_id, claimed.id)
+            if run is None or run.id != run_id or run.execution_owner != owner:
+                return False
+            row = await session.scalar(
+                select(Approval)
+                .where(
+                    Approval.workspace_id == workspace_id,
+                    Approval.id == claimed.id,
+                    Approval.run_id == run_id,
+                    Approval.agent_version_id == run.agent_version_id,
+                    Approval.logical_action_id == claimed.logical_action_id,
+                    Approval.tool_revision_id == claimed.tool_revision_id,
+                    Approval.canonical_args_hash == claimed.canonical_args_hash,
+                    Approval.idempotency_key == claimed.idempotency_key,
+                    Approval.claimed_at == claimed.claimed_at,
+                    Approval.decision_status == ApprovalDecisionStatus.APPROVED,
+                    Approval.execution_status == ApprovalExecutionStatus.CLAIMED,
+                    Approval.dispatch_started_at.is_(None),
+                )
+                .with_for_update()
+            )
+            if (
+                row is None
+                or canonical_json_hash(claimed.canonical_arguments) != row.canonical_args_hash
+            ):
+                return False
+            if run.status == "CANCEL_REQUESTED":
+                row.execution_status = ApprovalExecutionStatus.FAILED
+                row.failure_code = "ACTION_NOT_DISPATCHED"
+                row.safe_failure_message = "The action stopped before dispatch."
+                row.executed_at = datetime.now(UTC)
+                await session.commit()
+                return False
+            if (
+                run.status != "RUNNING"
+                or await session.scalar(
+                    select(Approval.id)
+                    .where(
+                        Approval.workspace_id == workspace_id,
+                        Approval.run_id == run_id,
+                        Approval.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME,
+                    )
+                    .limit(1)
+                )
+                is not None
+            ):
+                return False
+            now = datetime.now(UTC)
+            if not run.execution_lease_expires_at or run.execution_lease_expires_at <= now:
+                return False
+            if consume:
+                row.dispatch_started_at = now
+                await session.commit()
+            return True
+
     async def complete_execution(
         self,
         context: WorkspaceExecutionContext,

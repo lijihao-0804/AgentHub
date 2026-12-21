@@ -56,6 +56,7 @@ from packages.tools.contracts import (
 from packages.tools.errors import ToolHandlerError
 
 MCP_CONNECTION_NOT_FOUND = "MCP_CONNECTION_NOT_FOUND"
+MCP_CONNECTION_RESOLUTION_FAILED = "MCP_CONNECTION_RESOLUTION_FAILED"
 MCP_CONNECTION_DISABLED = "MCP_CONNECTION_DISABLED"
 MCP_AUTH_NOT_CONFIGURED = "MCP_AUTH_NOT_CONFIGURED"
 MCP_SECRET_DECRYPTION_FAILED = "MCP_SECRET_DECRYPTION_FAILED"
@@ -148,9 +149,10 @@ class McpToolExecutor:
         )
         if outcome.status is McpCallStatus.OK:
             return ActionExecutionResult.succeeded(outcome.data or {})
-        if outcome.status is McpCallStatus.TOOL_ERROR:
-            # The server said the tool failed. That is a definite answer about a
-            # completed round trip, so it is a failure, not a mystery.
+        if (
+            outcome.status is McpCallStatus.TOOL_ERROR
+            and outcome.dispatch is DispatchState.DEFINITE_RESPONSE
+        ):
             return ActionExecutionResult.failed(
                 outcome.failure_code or "MCP_TOOL_CALL_FAILED",
                 "The remote MCP tool reported a failure.",
@@ -251,6 +253,10 @@ class McpToolExecutor:
             )
         except _ResolutionRefused as refusal:
             return _not_dispatched(refusal.failure_code), None
+        except Exception:
+            # Local lookup and credential resolution precede any adapter call.
+            # Keep database and credential details out of the action result.
+            return _not_dispatched(MCP_CONNECTION_RESOLUTION_FAILED), None
 
         settings = self.settings
         ctx_headers: dict[str, str] | None = None
@@ -471,6 +477,7 @@ __all__ = [
     "MCP_AUTH_NOT_CONFIGURED",
     "MCP_CONNECTION_DISABLED",
     "MCP_CONNECTION_NOT_FOUND",
+    "MCP_CONNECTION_RESOLUTION_FAILED",
     "MCP_SECRET_DECRYPTION_FAILED",
     "MCP_TOOL_NOT_PUBLISHED",
     "McpActionExecutor",

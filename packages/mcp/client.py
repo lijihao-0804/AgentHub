@@ -245,6 +245,16 @@ class _Observation:
     response_limit_failure_code: str = MCP_DISCOVERY_PAYLOAD_TOO_LARGE
     call_response_limit_failure_code: str = MCP_TOOL_RESULT_TOO_LARGE
 
+    async def authorize_call(self) -> None:
+        # The SDK may send from a pooled writer task after a wait. The borrower's
+        # own context (including its Run owner) must authorize this physical call.
+        fence = self.dispatch_fence
+        if fence is not None and not await fence.take():
+            raise McpRemoteError(MCP_CALL_ABANDONED)
+        if not self.in_call_phase or fence is not self.dispatch_fence:
+            raise McpRemoteError(MCP_CALL_ABANDONED)
+        self.mark_dispatched()
+
     def mark_dispatched(self) -> None:
         """Record that a request is about to be handed to the network.
 
@@ -372,7 +382,7 @@ class GuardedAsyncTransport(httpx2.AsyncBaseTransport):
                 request.headers["X-AgentHub-Idempotency-Key"] = self._observation.idempotency_key
         already_dispatched = self._observation.call_dispatched
         if is_call:
-            self._observation.mark_dispatched()
+            await self._observation.authorize_call()
         try:
             response = await self._inner.handle_async_request(request)
         except McpRemoteError as exc:
@@ -959,8 +969,18 @@ class McpClientAdapter:
                 failure_code=exc.failure_code,
             )
         if getattr(result, "is_error", False):
-            # The server explicitly reported that the tool failed. That is an
-            # answer, not an absence of one.
+            structured = data["structured_content"]
+            # Older literature servers also used this catch-all after commit.
+            # A definite response in either format leaves the effect unknown.
+            if (
+                isinstance(structured, Mapping)
+                and structured.get("dispatch_state") == "UNKNOWN_OUTCOME"
+            ) or "The literature server failed to complete this call." in data["content"]:
+                return McpCallOutcome(
+                    McpCallStatus.INDETERMINATE,
+                    DispatchState.DEFINITE_RESPONSE,
+                    failure_code=MCP_TOOL_CALL_FAILED,
+                )
             return McpCallOutcome(
                 McpCallStatus.TOOL_ERROR,
                 DispatchState.DEFINITE_RESPONSE,

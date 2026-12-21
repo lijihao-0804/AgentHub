@@ -85,6 +85,11 @@ from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
+from packages.core.execution_context.dispatch import (
+    DispatchFence,
+    bind_dispatch_fence,
+    current_dispatch_fence,
+)
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.model_gateway.contracts import (
     ModelStreamEvent,
@@ -771,6 +776,7 @@ class _AgentRunGraph(
             span_failure_code: str | None = None
             span_execution_status = str(approval.execution_status)
             undispatched = False
+            write_fence = None
             try:
                 if approval.execution_status in {
                     ApprovalExecutionStatus.SUCCEEDED,
@@ -867,6 +873,10 @@ class _AgentRunGraph(
                                 "failure_code": "ACTION_RECONCILIATION_REQUIRED",
                             }
                         continue
+                    if current.execution_status == ApprovalExecutionStatus.NOT_STARTED:
+                        stopped = await self._stop_if_requested()
+                        if stopped is not None:
+                            return {**stopped, "executed_observations": executed}
                     span_status = "error"
                     span_failure_code = "ACTION_CLAIM_LOST"
                     return {
@@ -936,9 +946,17 @@ class _AgentRunGraph(
                             span_failure_code = decision.failure_code
                             span_execution_status = ApprovalExecutionStatus.FAILED.value
                             continue
+                parent = current_dispatch_fence()
+                if definition.effect is ToolEffect.WRITE:
+                    write_fence = self._write_dispatch_fence(claimed, parent)
+                    if not await write_fence.allowed():
+                        return await self._dispatch_refused(executed)
                 undispatched = False
                 self._active_approval_id = approval_id
-                with mcp_call_scope(self, state, call) as attachments:
+                with (
+                    bind_dispatch_fence(write_fence or parent),
+                    mcp_call_scope(self, state, call) as attachments,
+                ):
                     if definition.effect is ToolEffect.READ:
                         read = await self._execute_published_read(
                             state,
@@ -954,8 +972,8 @@ class _AgentRunGraph(
                             )
                         )
                     else:
-                        # Writes: ActionRuntime enforces the evaluation PEP (single permit)
-                        # itself, so it is the sole dispatch gate for the action path.
+                        # The evaluation policy permit and the Run's write
+                        # authority are independent. Both must allow dispatch.
                         result = await self.service.action_runtime.execute(
                             self.context,
                             definition,
@@ -967,6 +985,13 @@ class _AgentRunGraph(
                                 else None
                             ),
                         )
+                if (
+                    write_fence is not None
+                    and write_fence.lost
+                    and result.status is ActionExecutionStatus.FAILED
+                ):
+                    self._active_approval_id = None
+                    return await self._dispatch_refused(executed)
                 if result.status is ActionExecutionStatus.UNKNOWN_OUTCOME:
                     completed = await self.service.approval_service.complete_execution(
                         self.context,
@@ -1031,6 +1056,13 @@ class _AgentRunGraph(
                     state, call, _approval_tool_result(completed)
                 )
             except asyncio.CancelledError:
+                if (
+                    write_fence is not None
+                    and write_fence.lost
+                    and not asyncio.current_task().cancelling()
+                ):
+                    self._active_approval_id = None
+                    return await self._dispatch_refused(executed)
                 # A deadline may interrupt the second permission check or
                 # domain guard after claim. No adapter has seen this action yet.
                 if undispatched:
@@ -1046,6 +1078,11 @@ class _AgentRunGraph(
                     span_execution_status = ApprovalExecutionStatus.FAILED.value
                 raise
             finally:
+                if write_fence is not None:
+                    write_fence.stopped.set()
+                    if write_fence.lost:
+                        span_status = "error"
+                        span_failure_code = "ACTION_DISPATCH_DENIED"
                 await _safe_end_span(
                     execution_span,
                     {
@@ -1076,6 +1113,33 @@ class _AgentRunGraph(
         )
         staged = await self._stage_results(state, state.get("proposed_tool_calls", []), executed)
         return {"executed_observations": executed, "action_calls": [], **staged}
+
+    def _write_dispatch_fence(self, claim: Approval, parent: DispatchFence | None) -> DispatchFence:
+        async def authorize(consume: bool) -> bool:
+            if parent is not None and not await parent.allowed():
+                return False
+            return await self.service.approval_service.authorize_dispatch(
+                self.context,
+                claim,
+                run_id=self.run.id,
+                owner=self.execution_owner_token,
+                consume=consume,
+            )
+
+        return DispatchFence(
+            active=lambda: authorize(False),
+            stopped=asyncio.Event(),
+            deadline=None,
+            consume=lambda: authorize(True),
+            parent=parent,
+        )
+
+    async def _dispatch_refused(self, executed):
+        stopped = await self._stop_if_requested()
+        return {
+            "executed_observations": executed,
+            **(stopped or {"run_status": "NEEDS_ATTENTION", "failure_code": "ACTION_CLAIM_LOST"}),
+        }
 
     def _reconcile_support_state_success(self, approval: Approval) -> None:
         domain_policies(self.service).support.reconcile(self, approval)
@@ -1170,9 +1234,12 @@ class _AgentRunGraph(
         return "read_execute"
 
     def after_actions(self, state: AgentRunState) -> str:
-        if state.get("pending_tool_calls") and not (
-            state.get("failure_code") or state.get("run_status")
-        ):
+        # A reconciler can already have persisted the terminal step while
+        # a former owner was suspended. Never append observations or call
+        # another model after a refused or cancelled dispatch.
+        if state.get("run_status"):
+            return "finish"
+        if state.get("pending_tool_calls") and not state.get("failure_code"):
             return "read_execute"
         return "observation"
 

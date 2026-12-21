@@ -159,6 +159,28 @@ async def test_transport_owner_uses_borrower_fence_before_send():
     assert not observation.call_dispatched
 
 
+async def test_transport_authorizes_only_the_original_borrower_at_physical_dispatch():
+    consume = AsyncMock(return_value=False)
+    fence = DispatchFence(AsyncMock(return_value=True), asyncio.Event(), None, consume=consume)
+    observation = _Observation(in_call_phase=True, dispatch_fence=fence)
+    assert await fence.allowed()
+    with pytest.raises(McpRemoteError):
+        await observation.authorize_call()
+    consume.assert_awaited_once()
+    assert not observation.call_dispatched and fence.lost
+
+    async def switched():
+        observation.dispatch_fence = None
+        return True
+
+    observation.dispatch_fence = DispatchFence(
+        AsyncMock(return_value=True), asyncio.Event(), None, consume=switched
+    )
+    with pytest.raises(McpRemoteError):
+        await observation.authorize_call()
+    assert not observation.call_dispatched
+
+
 async def test_only_complete_nonnegative_turn_usage_is_known():
     assert _turn_total([{"n": 0}, {"n": 42}], "n") == 42
     for missing in [None, -1, False, 1.5]:
