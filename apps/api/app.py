@@ -12,6 +12,8 @@ from redis import asyncio as redis_asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from apps.api.observability import install_observability
+from apps.api.receipt_connectors import configure_receipt_connectors
 from apps.api.routes.agent_runs import router as agent_runs_router
 from apps.api.routes.agent_templates import router as agent_templates_router
 from apps.api.routes.agents import router as agents_router
@@ -23,6 +25,7 @@ from apps.api.routes.evaluation import router as evaluation_router
 from apps.api.routes.evaluation_v2 import v2_router as evaluation_v2_router
 from apps.api.routes.feedback import router as feedback_router
 from apps.api.routes.handoffs import router as handoffs_router
+from apps.api.routes.judge_calibration import router as judge_calibration_router
 from apps.api.routes.knowledge import router as knowledge_router
 from apps.api.routes.mcp_connections import router as mcp_connections_router
 from apps.api.routes.observability import router as observability_router
@@ -33,6 +36,7 @@ from apps.api.routes.tenancy import router as tenancy_router
 from apps.api.routes.threads import router as threads_router
 from apps.api.routes.wiki import router as wiki_router
 from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
+from packages.approvals.notifications import ApprovalWebhook
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.core.errors.handlers import install_error_handlers
@@ -43,6 +47,9 @@ from packages.knowledge.composition import (
     close_production_retrieval_components,
     warm_retrieval_components,
 )
+from packages.mcp.production import close_production_mcp_clients
+from packages.model_gateway.adapters.litellm.provider_http import close_provider_http_pools
+from packages.model_gateway.quota import WorkspaceQuotas
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +57,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
+    configure_receipt_connectors(app)
     configure_logging(settings.log_level)
     app.state.db_engine = None
     app.state.db_session_factory = None
@@ -57,7 +65,7 @@ async def lifespan(app: FastAPI):
 
     if not settings.testing:
         app.state.db_engine, app.state.db_session_factory = create_database(
-            settings.database_url, settings=settings
+            settings.database_url, settings=settings, workspace_rls=settings.workspace_rls_enabled
         )
         app.state.redis = redis_asyncio.from_url(settings.redis_url, decode_responses=True)
 
@@ -69,23 +77,53 @@ async def lifespan(app: FastAPI):
         # only 30 seconds of its own before the run gives up on the tool.
         warm_task = asyncio.create_task(asyncio.to_thread(warm_retrieval_components, settings))
 
+    quotas = None
     try:
+        if settings.workspace_quotas is not None:
+            if app.state.redis is None:
+                app.state.redis = redis_asyncio.from_url(settings.redis_url, decode_responses=True)
+            quotas = WorkspaceQuotas(app.state.redis, settings)
+            app.state.workspace_run_admission = quotas
+            app.state.workspace_model_quota = quotas
+        if settings.workspace_rls_enabled and not settings.testing:
+            async with app.state.db_session_factory() as session:
+                await session.execute(text("SELECT 1"))
+        if settings.mcp_receipt_workspaces and app.state.db_session_factory is not None:
+            from packages.mcp.receipts import McpReceiptConnector
+
+            reader = McpReceiptConnector(app.state.db_session_factory, settings=settings)
+            configure_receipt_connectors(
+                app, mcp_readers={ws: reader for ws in settings.mcp_receipt_workspaces}
+            )
         yield
     finally:
         if warm_task is not None and not warm_task.done():
             # Shutting down mid-load is legitimate; do not let the task outlive
             # the components it is warming.
             warm_task.cancel()
-        close_production_retrieval_components()
-        if app.state.db_engine is not None:
-            await app.state.db_engine.dispose()
-        if app.state.redis is not None:
-            await app.state.redis.aclose()
+        try:
+            if quotas is not None:
+                await quotas.aclose()
+                service = getattr(app.state, "agent_run_service", None)
+                if getattr(service, "quotas", None) is quotas:
+                    await service.stream_registry.aclose()
+                    app.state.agent_run_service = None
+                app.state.workspace_run_admission = None
+                app.state.workspace_model_quota = None
+            close_production_retrieval_components()
+            await close_production_mcp_clients()
+            await close_provider_http_pools()
+            if app.state.db_engine is not None:
+                await app.state.db_engine.dispose()
+        finally:
+            if app.state.redis is not None:
+                await app.state.redis.aclose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     configure_windows_asyncio_policy()
     app_settings = settings or get_settings()
+    ApprovalWebhook.from_settings(app_settings)
     app = FastAPI(
         title="AgentHub API",
         version="0.1.0",
@@ -93,6 +131,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = app_settings
+    if app_settings.workspace_rls_enabled:
+        from apps.api.workspace_rls import install_workspace_rls
+
+        install_workspace_rls(app)
     app.state.db_engine = None
     app.state.db_session_factory = None
     app.state.redis = None
@@ -110,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         RequestIdMiddleware,
         request_id_header=app_settings.request_id_header,
     )
+    install_observability(app, app_settings)
     install_error_handlers(app)
     app.include_router(auth_router)
     app.include_router(agents_router)
@@ -120,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(citation_qa_router)
     app.include_router(evaluation_router)
     app.include_router(evaluation_v2_router)
+    app.include_router(judge_calibration_router)
     app.include_router(feedback_router)
     app.include_router(handoffs_router)
     app.include_router(knowledge_router)

@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 from celery import Celery
-from celery.signals import worker_process_init, worker_process_shutdown
+from celery.signals import task_postrun, task_prerun, worker_process_init, worker_process_shutdown
 
 from apps.worker.runtime import init_worker_runtime, shutdown_worker_runtime
+from apps.worker.tasks.retention_policy import retention_days
+from apps.worker.tasks.vector_gc_policy import gc_policy
 from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
 from packages.core.config.settings import Settings, get_settings
 from packages.knowledge.composition import (
     close_production_retrieval_components,
     warm_retrieval_components,
+)
+from packages.observability.instrumentation import (
+    init_worker_telemetry,
+    shutdown_worker_telemetry,
+    task_finished,
+    task_started,
 )
 
 
@@ -21,8 +29,14 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         include=[
             "apps.worker.tasks.agent_runs",
             "apps.worker.tasks.knowledge",
+            "apps.worker.tasks.vector_gc",
             "apps.worker.tasks.approvals",
+            "apps.worker.tasks.approval_notifications",
+            "apps.worker.tasks.run_retention",
+            "apps.worker.tasks.run_metrics_hourly",
             "apps.worker.tasks.evaluation",
+            "apps.worker.tasks.evaluation_scoring",
+            "apps.worker.tasks.judge_calibration",
             "apps.worker.tasks.memories",
             "apps.worker.tasks.wiki",
         ],
@@ -36,6 +50,41 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         enable_utc=True,
         timezone="UTC",
         beat_schedule={
+            **{
+                f"run-metrics-hourly-{workspace}": {
+                    "task": "agenthub.refresh_run_metrics_hourly",
+                    "schedule": 60.0,
+                    "args": (str(workspace),),
+                    "options": {"expires": 60},
+                }
+                for workspace in app_settings.run_metrics_hourly_workspaces
+            },
+            "monitor-judge-drift": {
+                "task": "agenthub.monitor_judge_drift",
+                "schedule": 3600.0,
+            },
+            **{
+                f"preview-vector-gc-{workspace}": {
+                    "task": "agenthub.gc_knowledge_vectors",
+                    "schedule": 86400.0,
+                    "args": (str(workspace),),
+                    "options": {"expires": 3600},
+                }
+                for workspace in gc_policy()
+            },
+            "notify-pending-approvals": {
+                "task": "agenthub.notify_pending_approvals",
+                "schedule": 30.0,
+            },
+            **{
+                f"archive-run-history-{workspace}": {
+                    "task": "agenthub.archive_run_history",
+                    "schedule": 3600.0,
+                    "args": (str(workspace),),
+                    "options": {"expires": 3600},
+                }
+                for workspace in retention_days()
+            },
             "reconcile-wiki": {"task": "agenthub.reconcile_wiki", "schedule": 60.0},
             "reconcile-memories": {"task": "agenthub.reconcile_memories", "schedule": 60.0},
             "reconcile-knowledge-ingestion": {
@@ -45,6 +94,10 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "reconcile-approval-runs": {
                 "task": "agenthub.reconcile_approval_runs",
                 "schedule": 30.0,
+            },
+            "reconcile-scoring-runs": {
+                "task": "agenthub.reconcile_scoring_runs",
+                "schedule": 60.0,
             },
             "reconcile-evaluation-runs": {
                 "task": "agenthub.reconcile_evaluation_runs",
@@ -56,6 +109,8 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
 
 
 celery_app = create_celery_app()
+task_prerun.connect(task_started, dispatch_uid="agenthub.telemetry.start")
+task_postrun.connect(task_finished, dispatch_uid="agenthub.telemetry.end")
 
 
 @worker_process_init.connect
@@ -69,6 +124,7 @@ def _warm_worker_retrieval_components(**_kwargs) -> None:
     """
 
     settings = get_settings()
+    init_worker_telemetry(settings)
     if not settings.testing:
         init_worker_runtime(settings)
     if not settings.knowledge_warm_models_on_start or settings.testing:
@@ -78,6 +134,7 @@ def _warm_worker_retrieval_components(**_kwargs) -> None:
 
 @worker_process_shutdown.connect
 def _close_worker_retrieval_components(**_kwargs) -> None:
+    shutdown_worker_telemetry()
     close_production_retrieval_components()
     shutdown_worker_runtime()
 

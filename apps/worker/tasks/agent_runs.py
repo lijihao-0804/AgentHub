@@ -32,7 +32,7 @@ from sqlalchemy import select
 
 from apps.agent_run_composition import build_agent_run_service
 from apps.worker.celery_app import celery_app
-from apps.worker.runtime import run_in_worker_runtime
+from apps.worker.runtime import run_in_worker_runtime, worker_quotas
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals.models import Approval
@@ -227,7 +227,10 @@ async def _execute_agent_run(
 
 def _build_service(settings: Settings, factory) -> AgentRunService:
     return build_agent_run_service(
-        settings, factory, memory_writer=CeleryMemoryWriteQueue(celery_app)
+        settings,
+        factory,
+        memory_writer=CeleryMemoryWriteQueue(celery_app),
+        quotas=worker_quotas(settings),
     )
 
 
