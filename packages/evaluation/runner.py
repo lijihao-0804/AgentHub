@@ -7,7 +7,6 @@ workers rebuild the frozen execution plan from the persisted M7-B records.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import inspect
 import logging
 from dataclasses import dataclass
@@ -62,6 +61,7 @@ from packages.evaluation.pricing import (
     validate_frozen_pricing_chain,
 )
 from packages.evaluation.reproducibility import (
+    case_execution_key,
     experiment_spec_hash,
     normalize_knowledge_snapshots,
     variant_hash,
@@ -167,11 +167,6 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _execution_key(run_id: UUID, variant_id: UUID, item_id: UUID, repetition_index: int) -> str:
-    raw = f"{run_id}:{variant_id}:{item_id}:{repetition_index}".encode()
-    return hashlib.sha256(raw).hexdigest()
-
-
 _detached_drivers: set[asyncio.Task] = set()
 
 
@@ -257,7 +252,9 @@ class ExperimentRunner:
                 "experiment_variant_id": variant.id,
                 "dataset_item_id": item.id,
                 "repetition_index": repetition_index,
-                "case_execution_key": _execution_key(run.id, variant.id, item.id, repetition_index),
+                "case_execution_key": case_execution_key(
+                    run.id, variant.id, item.id, repetition_index
+                ),
                 "status": EvaluationCaseResultStatus.PENDING,
                 "observation": {},
             }

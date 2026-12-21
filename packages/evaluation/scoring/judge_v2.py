@@ -215,6 +215,33 @@ def _valid(profile, verdict, item):
     )
 
 
+def observed_non_veto(item, observation, manifest):
+    """Binary audit of an explicit frozen veto, without thresholding continuous scores."""
+    try:
+        profile = _profile(manifest)
+        verdict = observation[JUDGE_OBSERVATION_KEY]
+        if not profile.rubric.veto_checks or not _valid(profile, verdict, item):
+            return None
+        if type(verdict.get("vetoed")) is not bool or not isinstance(
+            verdict.get("veto_triggered"), list
+        ):
+            return None
+        if KEY in manifest or "required_facts" in item.expected:
+            rubric_hash = canonical_json_hash(profile.rubric.projection())
+            if KEY in manifest:
+                _verified_marker(manifest, profile)
+                if observation[KEY]["rubric_hash"] != rubric_hash:
+                    return None
+                binding = observation[KEY]["binding"]
+            else:
+                binding = verdict["fact_binding"]
+            if binding != _binding(item, observation["output_hash"], verdict, rubric_hash):
+                return None
+        return not verdict["vetoed"]
+    except (AgentHubError, KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
+        return None
+
+
 async def score_profile_judge(
     *,
     item,

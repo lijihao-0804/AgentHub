@@ -20,6 +20,7 @@ from apps.api.routes.agents import router as agents_router
 from apps.api.routes.approvals import router as approvals_router
 from apps.api.routes.artifacts import router as artifacts_router
 from apps.api.routes.auth import router as auth_router
+from apps.api.routes.blind_reviews import router as blind_reviews_router
 from apps.api.routes.citation_qa import router as citation_qa_router
 from apps.api.routes.evaluation import router as evaluation_router
 from apps.api.routes.evaluation_v2 import v2_router as evaluation_v2_router
@@ -164,6 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(evaluation_router)
     app.include_router(evaluation_v2_router)
     app.include_router(judge_calibration_router)
+    app.include_router(blind_reviews_router)
     app.include_router(feedback_router)
     app.include_router(handoffs_router)
     app.include_router(knowledge_router)

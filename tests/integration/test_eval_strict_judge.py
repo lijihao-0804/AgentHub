@@ -38,6 +38,18 @@ pytestmark = api.pytestmark
 async def test_veto_reaches_production_worker_and_frozen_receipt(
     db_factory, monkeypatch, rubric, reason
 ):
+    _, _, _, _, row, calls = await execute_judged_case(db_factory, monkeypatch, rubric, reason)
+    verdict = row.observation[JUDGE_OBSERVATION_KEY]
+    assert verdict["score"] == 0 and verdict["vetoed"] is True
+    assert verdict["veto_triggered"] == [reason]
+    if rubric == REQUIRED_FACTS_RUBRIC:
+        assert verdict["fact_checks"] == {"step": "MISSING"}
+        assert "Check the label." not in json.dumps(row.observation)
+    assert row.observation[KEY][0]["status"] == "PRICED"
+    assert len(calls) == 2
+
+
+async def execute_judged_case(db_factory, monkeypatch, rubric, reason):
     from unittest.mock import AsyncMock
 
     from packages.evaluation import contamination
@@ -52,6 +64,7 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
         service = EvaluationDatasetService()
         dataset = await service.create_dataset(session, context=context, name=f"veto-{uuid4().hex}")
         case = api._item("veto", split="DEV", ordinal=0, category="KNOWLEDGE_QA")
+        case["source_provenance"]["family_id"] = "private-stationery"
         case["expected"]["open_ended"] = True
         case["expected"]["answer"] = "The marker is blue."
         case["input"]["question"] = "What colour is the marker?"
@@ -124,7 +137,7 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
             if annotated:
                 assert ("Check the label." in str(request.messages)) == is_judge
                 if not is_judge:
-                    text = "The marker is blue."
+                    text = "The marker is blue. Contact worker@example.test."
             if is_judge:
                 text = json.dumps(
                     {
@@ -132,7 +145,11 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
                         "veto": {
                             v.name: not annotated and v.name == reason for v in rubric.veto_checks
                         },
-                        **({"fact_checks": {"step": "MISSING"}} if annotated else {}),
+                        **(
+                            {"fact_checks": {"step": "MISSING" if reason else "SATISFIED"}}
+                            if annotated
+                            else {}
+                        ),
                     }
                 )
             return ModelResponse(
@@ -153,11 +170,4 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
             )
         )
         assert row.status == "SUCCEEDED", (row.failure_code, len(calls))
-        verdict = row.observation[JUDGE_OBSERVATION_KEY]
-        assert verdict["score"] == 0 and verdict["vetoed"] is True
-        assert verdict["veto_triggered"] == [reason]
-        if annotated:
-            assert verdict["fact_checks"] == {"step": "MISSING"}
-            assert "Check the label." not in json.dumps(row.observation)
-        assert row.observation[KEY][0]["status"] == "PRICED"
-        assert len(calls) == 2
+        return app, settings, base, run_id, row, calls

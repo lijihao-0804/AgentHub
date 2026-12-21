@@ -56,6 +56,8 @@ HARDENING_SUITES = [
         "eval_http_api_e2e_final20",
         "eval_strict_judge",
         "eval_contamination_preflight",
+        "eval_semantic_preflight",
+        "eval_run_blind_review",
         "eval_retrieval_interventions",
         "eval_gate_frozen_plan",
         "eval_safe_reliability",
@@ -247,6 +249,7 @@ def main():
     stress = "--stress" in sys.argv[1:]
     recovery = "--recovery" in sys.argv[1:]
     controls = "--evaluation-controls" in sys.argv[1:]
+    review = "--evaluation-review" in sys.argv[1:]
     interactive_queue = "--interactive-queue" in sys.argv[1:]
     beat = "--beat" in sys.argv[1:]
     real_visibility = "--real-visibility" in sys.argv[1:]
@@ -315,6 +318,26 @@ def main():
             command.downgrade(config, "0084_eval_gate_partial_identity")
             command.upgrade(config, "head")
         bootstrap(url)
+        if review:
+            # Round-trip only this migration, on a freshly bootstrapped disposable DB.
+            command.downgrade(config, "0097_eval_case_agent_run")
+            command.upgrade(config, "head")
+            return pytest.main(
+                [
+                    "-o",
+                    "addopts=",
+                    "-ra",
+                    "--tb=short",
+                    "-p",
+                    "no:cacheprovider",
+                    "tests/integration/test_eval_run_blind_review.py",
+                    "tests/integration/test_eval_strict_judge.py",
+                    "tests/integration/test_eval_semantic_preflight.py",
+                    "tests/integration/test_m7b_experiments.py::test_semantic_chunk_coverage_is_frozen_before_run",
+                    "tests/integration/test_m7b_experiments.py::test_m7b_latest_knowledge_is_frozen_at_variant_creation",
+                    "tests/integration/test_eval_contamination_preflight.py",
+                ]
+            )
         # EVAL-07 owns its own independent Docker fixture and migration.
         suites = (
             []

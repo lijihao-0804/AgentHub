@@ -561,6 +561,75 @@ class EvaluationExperimentRun(Base):
     )
 
 
+class EvaluationRunBlindReview(Base):
+    """Store structured votes and aggregates only. Keep source text in the original run."""
+
+    __tablename__ = "evaluation_run_blind_reviews"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "experiment_run_id"],
+            ["evaluation_experiment_runs.workspace_id", "evaluation_experiment_runs.id"],
+            name="fk_eval_blind_reviews_run_workspace",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["submitter_id"],
+            ["users.id"],
+            name="fk_eval_blind_reviews_submitter",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["reviewer_a_id"],
+            ["users.id"],
+            name="fk_eval_blind_reviews_reviewer_a",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["reviewer_b_id"],
+            ["users.id"],
+            name="fk_eval_blind_reviews_reviewer_b",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["adjudicator_id"],
+            ["users.id"],
+            name="fk_eval_blind_reviews_adjudicator",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("workspace_id", "experiment_run_id", name="uq_eval_blind_reviews_run"),
+        CheckConstraint(
+            "status IN ('REVIEWING', 'ADJUDICATING', 'COMPLETED')",
+            name="ck_eval_blind_reviews_status",
+        ),
+        CheckConstraint(
+            "submitter_id <> reviewer_a_id AND submitter_id <> reviewer_b_id "
+            "AND submitter_id <> adjudicator_id AND reviewer_a_id <> reviewer_b_id "
+            "AND reviewer_a_id <> adjudicator_id AND reviewer_b_id <> adjudicator_id",
+            name="ck_eval_blind_reviews_distinct_people",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    experiment_run_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    submitter_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    reviewer_a_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    reviewer_b_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    adjudicator_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    nonce: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False, default=uuid4)
+    plan_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="REVIEWING")
+    reviews: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=sql_text("'{}'::jsonb")
+    )
+    adjudication: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class EvaluationExperimentCaseResult(Base):
     __tablename__ = "evaluation_experiment_case_results"
     __table_args__ = (
@@ -1413,6 +1482,7 @@ __all__ = [
     "EvaluationExperimentHoldoutExposure",
     "EvaluationExperimentPurpose",
     "EvaluationExperimentRun",
+    "EvaluationRunBlindReview",
     "EvaluationExperimentRunStatus",
     "EvaluationExperimentStatus",
     "EvaluationExperimentVariant",
