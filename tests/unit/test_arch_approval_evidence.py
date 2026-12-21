@@ -1,6 +1,6 @@
 """Approval boundary checks with synthetic sessions only."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 from uuid import uuid4
@@ -88,11 +88,16 @@ def case():
 
 
 async def propose(case, port):
+    case.run.status = "RUNNING"
+    case.run.waiting_approval_id = None
+    case.run.execution_owner = uuid4().hex
+    case.run.execution_lease_expires_at = datetime.now(UTC) + timedelta(minutes=1)
     return await ApprovalService(
         case.factory, settings=case.settings, approval_evidence=port
     ).create_or_get(
         case.ctx,
         run_id=case.run.id,
+        owner=case.run.execution_owner,
         agent_version_id=uuid4(),
         tool_revision_id=uuid4(),
         tool_identity="tool",
@@ -148,10 +153,12 @@ async def test_invalid_binding_never_queues(case, fault):
 async def test_only_online_run_can_queue(case, origin):
     if origin == "LEGACY":
         case.session.execute.return_value.all.return_value = [(uuid4(), uuid4(), None, None)]
-    lookups = (
-        [case.binding, case.binding, case.version] if origin == "FROZEN" else [None, None, None]
-    )
-    case.session.scalar.side_effect = [case.run, None, *lookups, None]
+    lookups = {
+        "FROZEN": [case.binding, case.binding, case.version],
+        "LEGACY": [None, None],
+        "API": [None, None, None],
+    }[origin]
+    case.session.scalar.side_effect = [case.run, None, *lookups, None, datetime.now(UTC)]
     row = await propose(case, ApprovalEvidence())
     assert row.notification_status == ("QUEUED" if origin == "API" else None)
     case.session.commit.assert_awaited_once()

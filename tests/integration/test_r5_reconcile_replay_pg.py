@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
 from sqlalchemy import select
@@ -6,8 +7,9 @@ from sqlalchemy import select
 from packages.agent_runtime.graph.execution_lease import _mark_interrupted, run_execution_lease
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.approvals import ApprovalDecisionStatus, ApprovalExecutionStatus
+from packages.control_plane.rbac import RECONCILE_ACTION
+from packages.core.execution_context.dispatch import bind_action_claim
 from tests.integration.test_approval_reconcile import (
-    _claimed_action,
     _read,
     _recover_expired_worker,
     _tool_spec,
@@ -21,6 +23,10 @@ from tests.integration.test_approval_reconcile import (
 )
 from tests.integration.test_approval_reconcile import (
     pytestmark as pytestmark,
+)
+from tests.integration.test_approval_resume_and_binding_safety import (
+    _seed_approval,
+    _waiting_approval,
 )
 
 
@@ -54,17 +60,29 @@ async def _assert_one_failure(factory, base, action, run_id):
         assert len(events) == 1 and events[0].event_type == "run.failed"
 
 
-@pytest.mark.asyncio
-async def test_replay_across_actual_owner_release(db_factory):
-    base, ctx, svc, run_id, action = await _claimed_action(db_factory)
-    async with db_factory() as session:
-        run = await session.get(AgentRun, run_id)
-        run.status = "RUNNING"
-        await session.commit()
+@asynccontextmanager
+async def _leased_claim(db_factory):
+    base, gateway = await _seed_approval(db_factory)
+    ctx, runtime, waiting, action = await _waiting_approval(db_factory, base, gateway)
+    ctx = ctx.model_copy(update={"permissions": ctx.permissions | {RECONCILE_ACTION}})
+    svc = runtime.approval_service
+    run_id = waiting.run_id
+    await svc.decide(ctx, action.id, decision=ApprovalDecisionStatus.APPROVED)
     async with run_execution_lease(
-        db_factory, base["workspace_id"], run_id, allowed_statuses={"RUNNING"}
+        db_factory, base["workspace_id"], run_id, allowed_statuses={"WAITING_APPROVAL"}
     ) as owner:
         assert owner
+        run = await runtime.get_run(ctx, run_id)
+        assert run.waiting_approval_id == action.id
+        assert await runtime._transition_resume_to_running(run, owner)
+        with bind_action_claim(run_id, owner, action.logical_action_id):
+            assert await svc.claim_execution(ctx, action.id) is not None
+        yield base, ctx, svc, run_id, action, owner
+
+
+@pytest.mark.asyncio
+async def test_replay_across_actual_owner_release(db_factory):
+    async with _leased_claim(db_factory) as (base, ctx, svc, run_id, action, owner):
         async with db_factory() as session:
             run = await session.get(AgentRun, run_id, with_for_update=True)
             await _mark_interrupted(session, run, "RUN_EXECUTION_INTERRUPTED")
@@ -93,27 +111,32 @@ async def test_reconcile_historical_lease_reason(db_factory):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sibling", [False, True])
 async def test_expiry_after_committed_unknown_outcome(db_factory, sibling):
-    base, ctx, svc, run_id, action = await _claimed_action(db_factory)
-    if sibling:
-        other = await svc.create_or_get(
-            ctx,
-            run_id=run_id,
-            agent_version_id=action.agent_version_id,
-            tool_revision_id=action.tool_revision_id,
-            tool_identity=action.tool_identity,
-            arguments=action.canonical_arguments,
-            input_schema=_tool_spec()["input_schema"],
-            proposal_ordinal=2,
-        )
-        await svc.decide(ctx, other.id, decision=ApprovalDecisionStatus.APPROVED)
-        assert await svc.claim_execution(ctx, other.id) is not None
-    await svc.complete_execution(
-        ctx,
-        action.id,
-        status=ApprovalExecutionStatus.UNKNOWN_OUTCOME,
-        failure_code="ACTION_OUTCOME_UNKNOWN",
-    )
-    await _recover_expired_worker(db_factory, ctx, run_id)
+    async with _leased_claim(db_factory) as (base, ctx, svc, run_id, action, owner):
+        if sibling:
+            other = await svc.create_or_get(
+                ctx,
+                run_id=run_id,
+                agent_version_id=action.agent_version_id,
+                tool_revision_id=action.tool_revision_id,
+                tool_identity=action.tool_identity,
+                arguments=action.canonical_arguments,
+                input_schema=_tool_spec()["input_schema"],
+                proposal_ordinal=2,
+                owner=owner,
+            )
+            assert other.id != action.id
+            await svc.decide(ctx, other.id, decision=ApprovalDecisionStatus.APPROVED)
+            with bind_action_claim(run_id, owner, other.logical_action_id):
+                assert await svc.claim_execution(ctx, other.id) is not None
+        with bind_action_claim(run_id, owner, action.logical_action_id):
+            await svc.complete_execution(
+                ctx,
+                action.id,
+                status=ApprovalExecutionStatus.UNKNOWN_OUTCOME,
+                failure_code="ACTION_OUTCOME_UNKNOWN",
+            )
+        # Inject expiry while the lease is held, before normal release can fence it.
+        await _recover_expired_worker(db_factory, ctx, run_id)
     await _declare(svc, ctx, action)
     await _declare(svc, ctx, action, "duplicate")
     if sibling:

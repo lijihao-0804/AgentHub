@@ -50,6 +50,7 @@ from tests.integration.test_m5a_approval_runtime import (
 from tests.integration.test_m5a_approval_runtime import (
     migrated_database as _migrated_database_fixture,
 )
+from tests.support.approval_lease import approval_lease
 
 # Re-export the shared fixtures under their canonical names for pytest discovery.
 db_factory = _db_factory_fixture
@@ -62,14 +63,19 @@ pytestmark = [
 ]
 
 
-async def _claimed_action(factory):
+async def _approved_action(factory):
     base, gateway = await _seed_approval(factory)
     context, _service, waiting, approval = await _waiting_approval(factory, base, gateway)
     context = context.model_copy(update={"permissions": context.permissions | {RECONCILE_ACTION}})
     svc = ApprovalService(factory, approval_evidence=ApprovalEvidence())
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
-    assert await svc.claim_execution(context, approval.id) is not None
     return base, context, svc, waiting.run_id, approval
+
+
+async def _claimed_action(factory):
+    base, context, svc, run_id, approval = await _approved_action(factory)
+    assert await svc.claim_execution(context, approval.id) is not None
+    return base, context, svc, run_id, approval
 
 
 async def _recover_expired_worker(factory, context, run_id):
@@ -675,19 +681,22 @@ async def test_unverified_or_conflicting_receipt_stays_pending(db_factory, varia
 @pytest.mark.asyncio
 @pytest.mark.parametrize("concurrent", [False, True])
 async def test_reconcile_aggregates_two_uncertain_actions(db_factory, concurrent) -> None:
-    base, context, svc, run_id, first = await _claimed_action(db_factory)
-    second = await svc.create_or_get(
-        context,
-        run_id=run_id,
-        agent_version_id=first.agent_version_id,
-        tool_revision_id=first.tool_revision_id,
-        tool_identity=first.tool_identity,
-        arguments=first.canonical_arguments,
-        input_schema=_tool_spec()["input_schema"],
-        proposal_ordinal=2,
-    )
+    base, context, svc, run_id, first = await _approved_action(db_factory)
+    async with approval_lease(db_factory, run_id, resume_approval_id=first.id) as owner:
+        second = await svc.create_or_get(
+            context,
+            run_id=run_id,
+            owner=owner,
+            agent_version_id=first.agent_version_id,
+            tool_revision_id=first.tool_revision_id,
+            tool_identity=first.tool_identity,
+            arguments=first.canonical_arguments,
+            input_schema=_tool_spec()["input_schema"],
+            proposal_ordinal=2,
+        )
     assert second.id != first.id
     await svc.decide(context, second.id, decision=ApprovalDecisionStatus.APPROVED)
+    assert await svc.claim_execution(context, first.id) is not None
     assert await svc.claim_execution(context, second.id) is not None
     waiting = await _recover_expired_worker(db_factory, context, run_id)
 

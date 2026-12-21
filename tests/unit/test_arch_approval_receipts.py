@@ -193,11 +193,53 @@ async def test_reconciliation_preserves_unresolved_child(case, conclusion, unkno
     run.subtask_checkpoints = {"results": {"child": {"trace": {"unknown": unknown}}}}
     case.row.execution_status = conclusion
     case.session.scalars.return_value = [case.row]
-    await _close_reconciled_run(case.session, run, case.now)
+    case.session.scalar.side_effect = [None]  # No prior terminal event.
+    assert await _close_reconciled_run(case.session, run, case.now)
+    assert run.completed_at == case.now
     if unknown:
         assert run.status == "NEEDS_ATTENTION" and run.failure_code == "UNKNOWN_OUTCOME"
+        assert run.final_output == "done"
     else:
         assert run.status == ("SUCCEEDED" if conclusion == "CONFIRMED_SUCCEEDED" else "FAILED")
+
+
+@pytest.mark.parametrize("existing_event", [True, False])
+async def test_replay_with_unknown_child_records_only_missing_terminal_event(case, existing_event):
+    run, session = case.run, case.session
+    run.status = "NEEDS_ATTENTION"
+    run.execution_owner = run.execution_lease_expires_at = None
+    run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
+    run.subtask_checkpoints = {"results": {"child": {"trace": {"unknown": True}}}}
+    run.model_step_count = run.tool_call_count = 1
+    case.row.execution_status = "CONFIRMED_NOT_EXECUTED"
+    session.scalars.return_value = [case.row]
+    reads = [run, case.row, "OWNER", case.now]
+    if existing_event:
+        session.scalar.side_effect = [*reads, uuid4()]
+    else:
+        # Terminal lookup, then event store's latest-sequence lookup.
+        session.scalar.side_effect = [*reads, None, None, *reads]
+
+    async def replay():
+        return await case.svc.reconcile(
+            case.ctx, case.row.id, conclusion=Status.CONFIRMED_NOT_EXECUTED,
+            manual=True, note="checked",
+        )
+
+    assert await replay() is case.row
+    assert run.status == "NEEDS_ATTENTION" and run.final_output == "done"
+    if existing_event:
+        assert run.failure_code == "ACTION_RECONCILIATION_REQUIRED" and run.completed_at is None
+        session.add.assert_not_called()
+        session.commit.assert_not_awaited()
+        return
+    assert await replay() is case.row
+    session.add.assert_called_once()
+    event = session.add.call_args.args[0]
+    assert event.event_type == "run.failed" and event.payload["status"] == run.status
+    assert event.payload["failure_code"] == run.failure_code == "UNKNOWN_OUTCOME"
+    assert run.completed_at == case.now
+    session.commit.assert_awaited_once()
 
 
 async def test_reconciliation_locks_with_child_evidence(case):

@@ -36,6 +36,7 @@ from tests.integration.test_m5a_approval_runtime import (
 )
 from tests.integration.test_m5a_approval_runtime import db_factory as db_factory
 from tests.integration.test_m5a_approval_runtime import migrated_database as migrated_database
+from tests.support.approval_lease import approval_lease
 
 pytestmark = [
     pytest.mark.integration,
@@ -362,21 +363,28 @@ async def test_interrupted_owner_does_not_leave_runnable_orphan(db_factory):
 
 @pytest.mark.asyncio
 async def test_decision_commit_recovers_without_http_resume_and_fences_claim(db_factory):
-    base, run = await seed_run(db_factory, approval=True, status="WAITING_APPROVAL")
+    base, run = await seed_run(db_factory, approval=True)
     context = base["context"].model_copy(
         update={"permissions": frozenset({"agent_run", "approve_action"})}
     )
     service = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
-    approval = await service.create_or_get(
-        context,
-        run_id=run.id,
-        agent_version_id=base["version"].id,
-        tool_revision_id=base["revision"].id,
-        tool_identity="create_ticket",
-        arguments={"customer_ref": "cust", "subject": "recovery"},
-        input_schema=TOOL_SPEC["input_schema"],
-        proposal_ordinal=0,
-    )
+    async with approval_lease(db_factory, run.id) as owner:
+        approval = await service.create_or_get(
+            context,
+            run_id=run.id,
+            owner=owner,
+            agent_version_id=base["version"].id,
+            tool_revision_id=base["revision"].id,
+            tool_identity="create_ticket",
+            arguments={"customer_ref": "cust", "subject": "recovery"},
+            input_schema=TOOL_SPEC["input_schema"],
+            proposal_ordinal=0,
+        )
+        async with db_factory() as session:
+            stored = await session.get(AgentRun, run.id, with_for_update=True)
+            stored.status = "WAITING_APPROVAL"
+            stored.waiting_approval_id = approval.id
+            await session.commit()
     await service.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     async with db_factory() as session:
         assert (await session.get(AgentRun, run.id)).resume_pending is True

@@ -87,6 +87,24 @@ def _renew_locked(run: AgentRun, token: str, now: datetime) -> bool:
     return True
 
 
+async def _has_blocking_action(session: AsyncSession, run: AgentRun) -> bool:
+    from packages.approvals.models import Approval
+
+    # Claims and completions take the same Run lock first. A committed SUCCEEDED
+    # receipt can still be consumed by a checkpoint replay without another send.
+    blocker_id = await session.scalar(
+        select(Approval.id)
+        .where(
+            Approval.workspace_id == run.workspace_id,
+            Approval.run_id == run.id,
+            Approval.execution_status.in_(RECOVERY_BLOCKERS),
+        )
+        .limit(1)
+        .with_for_update()
+    )
+    return blocker_id is not None
+
+
 async def _mark_interrupted(
     session: AsyncSession, run: AgentRun, failure_code: str, *, original_wait: UUID | None = None
 ) -> None:
@@ -199,16 +217,17 @@ async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses
                     await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_EXPIRED")
                     run.execution_owner = None
                     run.execution_lease_expires_at = None
-            elif has_unknown_delegation(run):
-                # A redelivery cannot resolve a persisted child send. Fence it
-                # before starting a graph or consuming the approval interrupt.
+            elif has_unknown_delegation(run) or await _has_blocking_action(session, run):
+                # Fence unresolved sends before starting or resuming the graph.
                 await _mark_interrupted(session, run, "UNKNOWN_OUTCOME")
                 run.execution_lease_expires_at = None
             else:
                 if run.status == "WAITING_APPROVAL":
                     original_wait = run.waiting_approval_id
                 run.execution_owner = token
-                run.execution_lease_expires_at = now + timedelta(seconds=LEASE_SECONDS)
+                run.execution_lease_expires_at = datetime.now(UTC) + timedelta(
+                    seconds=LEASE_SECONDS
+                )
                 claimed = True
         await session.commit()
     if not claimed:

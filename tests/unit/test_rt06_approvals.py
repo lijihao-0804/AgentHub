@@ -59,6 +59,16 @@ def approval_evidence(origin="API"):
     return SimpleNamespace(resolve=AsyncMock(return_value=scope))
 
 
+def leased_run(ctx):
+    return SimpleNamespace(
+        id=uuid4(),
+        created_by=UUID(ctx.user_id),
+        status="RUNNING",
+        execution_owner=uuid4().hex,
+        execution_lease_expires_at=datetime.now(UTC) + timedelta(minutes=1),
+    )
+
+
 def proposal():
     return Approval(
         id=uuid4(),
@@ -87,8 +97,8 @@ async def test_frozen_risk_and_evaluation_isolation(monkeypatch, risk, required,
     config = settings()
     factory, session = session_factory()
     ctx = context(config.approval_webhook_workspace_id)
-    run = SimpleNamespace(id=uuid4(), created_by=UUID(ctx.user_id), status="RUNNING")
-    session.scalar.side_effect = [run, None]
+    run = leased_run(ctx)
+    session.scalar.side_effect = [run, None, datetime.now(UTC), datetime.now(UTC)]
     evidence = approval_evidence("FROZEN" if bound else "API")
     frozen = SimpleNamespace(
         identity="synthetic", revision_id=uuid4(), risk_level=risk, input_schema={}
@@ -99,6 +109,7 @@ async def test_frozen_risk_and_evaluation_isolation(monkeypatch, risk, required,
     ).create_or_get(
         ctx,
         run_id=run.id,
+        owner=run.execution_owner,
         agent_version_id=uuid4(),
         tool_revision_id=frozen.revision_id,
         tool_identity=frozen.identity,
@@ -344,13 +355,14 @@ async def test_off_or_nonmatching_workspace_stays_local():
     config.approval_dual_high_risk = False
     factory, session = session_factory()
     ctx = context(uuid4())
-    run = SimpleNamespace(id=uuid4(), created_by=UUID(ctx.user_id), status="RUNNING")
-    session.scalar.side_effect = [run, None]
+    run = leased_run(ctx)
+    session.scalar.side_effect = [run, None, datetime.now(UTC)]
     row = await service.ApprovalService(
         factory, settings=config, approval_evidence=approval_evidence()
     ).create_or_get(
         ctx,
         run_id=run.id,
+        owner=run.execution_owner,
         agent_version_id=uuid4(),
         tool_revision_id=uuid4(),
         tool_identity="synthetic",

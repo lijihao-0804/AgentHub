@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 from uuid import UUID
@@ -11,9 +11,22 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.execution_context.dispatch import check_dispatch
+from packages.core.execution_context.dispatch import DispatchFence, check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolDefinition
+
+
+@dataclass(slots=True, kw_only=True)
+class ClaimedReadFence(DispatchFence):
+    claim: tuple[UUID, UUID]
+    restore_context: Callable[
+        [AsyncSession, WorkspaceExecutionContext], Awaitable[WorkspaceExecutionContext]
+    ]
+
+    async def take(self) -> bool:
+        # Pooled transports may send long after handler admission. A read
+        # rechecks ownership each time without consuming a write permit.
+        return await self.allowed()
 
 
 @dataclass(frozen=True)

@@ -34,6 +34,7 @@ from tests.integration.test_m4c_agent_runtime import ScriptedGateway, _seed
 from tests.integration.test_m5a_approval_runtime import TEST_DATABASE_URL
 from tests.integration.test_m5a_approval_runtime import db_factory as db_factory
 from tests.integration.test_m5a_approval_runtime import migrated_database as migrated_database
+from tests.support.approval_lease import approval_lease
 from tests.support.settings import declared_settings
 
 pytestmark = [
@@ -390,13 +391,15 @@ async def test_failed_decision_transaction_and_concurrent_replay_do_not_consume_
         await original(*args)
         raise RuntimeError("rollback proposal and audit together")
 
-    with monkeypatch.context() as patch:
-        patch.setattr(approval_module, "route_new_approval", fail_before_commit)
-        with pytest.raises(RuntimeError, match="rollback proposal"):
-            await approvals.create_or_get(ctx, **params)
-    first, replay = await asyncio.gather(
-        approvals.create_or_get(ctx, **params), approvals.create_or_get(ctx, **params)
-    )
+    async with approval_lease(db_factory, run.id) as owner:
+        params["owner"] = owner
+        with monkeypatch.context() as patch:
+            patch.setattr(approval_module, "route_new_approval", fail_before_commit)
+            with pytest.raises(RuntimeError, match="rollback proposal"):
+                await approvals.create_or_get(ctx, **params)
+        first, replay = await asyncio.gather(
+            approvals.create_or_get(ctx, **params), approvals.create_or_get(ctx, **params)
+        )
     assert first.id == replay.id and first.decision_status == "DENIED"
     async with db_factory() as session:
         assert list(
@@ -412,7 +415,10 @@ async def test_failed_decision_transaction_and_concurrent_replay_do_not_consume_
             )
             == 1
         )
-    later = await approvals.create_or_get(ctx, **{**params, "proposal_ordinal": 2})
+    async with approval_lease(db_factory, run.id) as owner:
+        later = await approvals.create_or_get(
+            ctx, **{**params, "owner": owner, "proposal_ordinal": 2}
+        )
     assert later.decision_status == "PENDING" and later.routing_reason == "DENIAL_LIMIT_REACHED"
     async with db_factory() as session:
         event = await session.scalar(

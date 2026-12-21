@@ -25,7 +25,7 @@ from packages.control_plane.audit import assert_safe_metadata
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import execution_deadline, remaining_call_seconds
-from packages.core.execution_context.dispatch import check_dispatch
+from packages.core.execution_context.dispatch import check_dispatch, current_dispatch_fence
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink, TraceSpan
@@ -42,7 +42,12 @@ from packages.tools.contracts import (
     ToolRisk,
     ToolSourceKind,
 )
-from packages.tools.dispatch_policy import DispatchEnforcement, DispatchRequest, ToolDispatchPolicy
+from packages.tools.dispatch_policy import (
+    ClaimedReadFence,
+    DispatchEnforcement,
+    DispatchRequest,
+    ToolDispatchPolicy,
+)
 from packages.tools.error_hints import format_validation_hint
 from packages.tools.errors import ToolHandlerError
 from packages.tools.policy import ToolPolicy, ToolPolicyDecision
@@ -572,6 +577,26 @@ class ToolRuntime(DispatchEnforcement):
                                     Approval.execution_status == "CLAIMED",
                                 )
                             )
+                            fence = current_dispatch_fence()
+                            if (
+                                not claimed_read_key
+                                or not isinstance(fence, ClaimedReadFence)
+                                or fence.claim != approval_claim
+                            ):
+                                raise AgentHubError(
+                                    "TOOL_APPROVAL_NOT_AVAILABLE", "Read claim unavailable.", 409
+                                )
+                            restored = await fence.restore_context(session, context)
+                            if restored.execution_origin == "EVALUATION":
+                                context = restored
+                                evaluation_agent_run_id = run_id
+                            elif (
+                                context.execution_origin == "EVALUATION"
+                                or evaluation_agent_run_id is not None
+                            ):
+                                raise AgentHubError(
+                                    "EVALUATION_BINDING_CORRUPT", "Approval origin mismatch.", 409
+                                )
                     except (Unresolvable, RecursionError):
                         result = ToolResult.failure("TOOL_REVISION_INVALID", "Invalid tool schema.")
                     except (ValidationError, SchemaError) as exc:

@@ -9,7 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.run_transitions import request_cancel
-from packages.approvals.claim_state import cancel_locked_decisions
+from packages.approvals.claim_state import (
+    UNRESOLVED_ACTIONS,
+    cancel_locked_decisions,
+    never_claimed,
+)
 from packages.approvals.models import Approval
 
 
@@ -39,7 +43,14 @@ async def cancel_locked_wait(
     now = datetime.now(UTC)
     # Never infer an action outcome from its approval decision. Preserve both
     # claimed and unknown receipts for reconciliation and retire the resume outbox.
-    claimed = any(row.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for row in approvals)
+    claimed = any(
+        row.execution_status in UNRESOLVED_ACTIONS
+        or (
+            (row.decision_status == "PENDING" or row.execution_status == "NOT_STARTED")
+            and not never_claimed(row)
+        )
+        for row in approvals
+    )
     request_cancel(agent_run, claimed=claimed, force=True, now=now)
     cancel_locked_decisions(approvals, now)
     await append_run_terminal_event(session, agent_run, request_id=request_id)

@@ -39,6 +39,7 @@ from packages.tools.contracts import (
 )
 from packages.tools.models import Customer, Ticket
 from tests.integration.test_m4c_agent_runtime import _seed
+from tests.support.approval_lease import approval_lease
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
 pytestmark = [
@@ -298,16 +299,18 @@ async def test_concurrent_claim_has_one_winner_and_ticket_is_effectively_once(db
         session.add(run)
         await session.commit()
     approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
-    approval = await approvals.create_or_get(
-        context,
-        run_id=run.id,
-        agent_version_id=base["version"].id,
-        tool_revision_id=base["revision"].id,
-        tool_identity="create_ticket",
-        arguments={"customer_ref": "cust-claim", "subject": "Claim me"},
-        input_schema=tool_spec["input_schema"],
-        proposal_ordinal=0,
-    )
+    async with approval_lease(db_factory, run.id) as owner:
+        approval = await approvals.create_or_get(
+            context,
+            run_id=run.id,
+            owner=owner,
+            agent_version_id=base["version"].id,
+            tool_revision_id=base["revision"].id,
+            tool_identity="create_ticket",
+            arguments={"customer_ref": "cust-claim", "subject": "Claim me"},
+            input_schema=tool_spec["input_schema"],
+            proposal_ordinal=0,
+        )
     await approvals.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     claimed = await asyncio.gather(
         approvals.claim_execution(context, approval.id),
@@ -736,16 +739,18 @@ async def test_approval_without_checkpoint_reconciles_once_to_needs_attention(db
         session.add(run)
         await session.commit()
     approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
-    approval = await approvals.create_or_get(
-        base["context"],
-        run_id=run.id,
-        agent_version_id=base["version"].id,
-        tool_revision_id=None,
-        tool_identity="create_ticket",
-        arguments={},
-        input_schema={"type": "object", "additionalProperties": False},
-        proposal_ordinal=0,
-    )
+    async with approval_lease(db_factory, run.id) as owner:
+        approval = await approvals.create_or_get(
+            base["context"],
+            run_id=run.id,
+            owner=owner,
+            agent_version_id=base["version"].id,
+            tool_revision_id=None,
+            tool_identity="create_ticket",
+            arguments={},
+            input_schema={"type": "object", "additionalProperties": False},
+            proposal_ordinal=0,
+        )
     reconciler = ApprovalReconciliationService(db_factory)
     first = await reconciler.reconcile_run(
         base["context"], run.id, checkpoint_exists=False
@@ -836,17 +841,19 @@ async def test_expired_approval_and_developer_decision_are_fail_closed(db_factor
         session.add(run)
         await session.commit()
     approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
-    approval = await approvals.create_or_get(
-        base["context"],
-        run_id=run.id,
-        agent_version_id=base["version"].id,
-        tool_revision_id=None,
-        tool_identity="create_ticket",
-        arguments={},
-        input_schema={"type": "object", "additionalProperties": False},
-        proposal_ordinal=0,
-        expires_at=datetime.now(UTC) - timedelta(seconds=1),
-    )
+    async with approval_lease(db_factory, run.id) as owner:
+        approval = await approvals.create_or_get(
+            base["context"],
+            run_id=run.id,
+            owner=owner,
+            agent_version_id=base["version"].id,
+            tool_revision_id=None,
+            tool_identity="create_ticket",
+            arguments={},
+            input_schema={"type": "object", "additionalProperties": False},
+            proposal_ordinal=0,
+            expires_at=datetime.now(UTC) - timedelta(seconds=1),
+        )
     with pytest.raises(AgentHubError, match="permission") as denied:
         await approvals.decide(
             base["context"], approval.id, decision=ApprovalDecisionStatus.APPROVED

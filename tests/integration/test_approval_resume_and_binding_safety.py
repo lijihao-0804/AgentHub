@@ -1066,7 +1066,10 @@ async def test_checkpoint_missing_interrupt_fails_closed(db_factory) -> None:
 async def test_finish_metadata_uses_effective_attention_outcome(db_factory) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    await service.approval_service.claim_execution(context, approval.id)
+    await service.approval_service.decide(
+        context, approval.id, decision=ApprovalDecisionStatus.APPROVED
+    )
+    assert await service.approval_service.claim_execution(context, approval.id) is not None
     await service.approval_service.complete_execution(
         context,
         approval.id,

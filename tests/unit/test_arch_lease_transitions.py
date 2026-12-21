@@ -42,6 +42,10 @@ class _Session:
     async def scalar(self, query):
         if query.column_descriptions[0]["entity"] is AgentRunEvent:
             return self.events[-1] if self.events else None
+        if query.column_descriptions[0]["name"] == "id":
+            assert "FOR UPDATE" in str(query)
+            statuses = query.compile().params["execution_status_1"]
+            return self.action.id if self.action.execution_status in statuses else None
         self.queries.append(str(query))
         owner = query.compile().params.get("execution_owner_1", self.run.execution_owner)
         if owner != self.run.execution_owner:
@@ -115,8 +119,9 @@ async def test_replaced_owner_cannot_be_released_by_old_worker():
 
 async def test_lease_loss_and_finally_fence_claimed_action_once():
     db = _Session()
-    db.action.execution_status = "CLAIMED"
     async with db.acquire() as token:
+        assert token
+        db.action.execution_status = "CLAIMED"
         await lease._release_locked(db, db.run, token, "RUN_EXECUTION_LEASE_LOST")
     assert db.action.execution_status == "UNKNOWN_OUTCOME"
     assert db.run.failure_code == "ACTION_RECONCILIATION_REQUIRED"

@@ -147,6 +147,8 @@ async def test_cancelled_approval_uses_frozen_price_and_time_bound_facts(
         agent_version_id=version.id,
         decision_status="APPROVED",
         execution_status=execution,
+        # The in-memory row does not receive the database's zero default.
+        execution_attempt_count=0 if execution == "NOT_STARTED" else 1,
         updated_at=now + timedelta(seconds=1 if late else -1),
         logical_action_id="action-1",
         tool_identity="synthetic",

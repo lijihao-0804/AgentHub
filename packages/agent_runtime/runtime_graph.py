@@ -106,6 +106,7 @@ from packages.tools.contracts import (
     ToolResultStatus,
     ToolSourceKind,
 )
+from packages.tools.dispatch_policy import ClaimedReadFence
 from packages.tools.policy import ToolPolicy, ToolPolicyDecision
 from packages.tools.projections import argument_summary
 
@@ -471,6 +472,7 @@ class _AgentRunGraph(
                     approval = await self.service.approval_service.create_or_get(
                         self.context,
                         run_id=self.run.id,
+                        owner=getattr(self, "execution_owner_token", None),
                         agent_version_id=self.run.agent_version_id,
                         tool_revision_id=definition.revision_id,
                         tool_identity=definition.identity,
@@ -780,6 +782,7 @@ class _AgentRunGraph(
             span_execution_status = str(approval.execution_status)
             undispatched = False
             write_fence = None
+            read_fence = None
             try:
                 if approval.execution_status in {
                     ApprovalExecutionStatus.SUCCEEDED,
@@ -996,19 +999,27 @@ class _AgentRunGraph(
                     write_fence = self._write_dispatch_fence(claimed, parent)
                     if not await write_fence.allowed():
                         return await self._dispatch_refused(executed)
+                else:
+                    read_fence = self._read_dispatch_fence(claimed, parent)
                 undispatched = False
                 self._active_approval_id = approval_id
                 self._active_logical_action_id = approval.logical_action_id
                 with (
-                    bind_dispatch_fence(write_fence or parent),
+                    bind_dispatch_fence(write_fence or read_fence),
                     mcp_call_scope(self, state, call) as attachments,
                 ):
                     if definition.effect is ToolEffect.READ:
-                        read = await self._execute_published_read(
-                            state,
-                            {**call, "arguments": claimed.canonical_arguments},
-                            approval_claim=(self.run.id, approval_id),
-                        )
+                        try:
+                            read = await self._execute_published_read(
+                                state,
+                                {**call, "arguments": claimed.canonical_arguments},
+                                approval_claim=(self.run.id, approval_id),
+                            )
+                        finally:
+                            read_fence.stopped.set()
+                        if read_fence.lost:
+                            self._active_approval_id = None
+                            return await self._dispatch_refused(executed)
                         result = (
                             ActionExecutionResult.succeeded(read.data)
                             if read.status is ToolResultStatus.SUCCESS
@@ -1084,8 +1095,10 @@ class _AgentRunGraph(
                         }
             except asyncio.CancelledError:
                 if (
-                    write_fence is not None
-                    and write_fence.refused
+                    (
+                        (write_fence is not None and write_fence.refused)
+                        or (read_fence is not None and read_fence.lost)
+                    )
                     and not asyncio.current_task().cancelling()
                 ):
                     self._active_approval_id = None
@@ -1161,6 +1174,27 @@ class _AgentRunGraph(
             return await self.service.approval_service.complete_execution(
                 self.context, approval_id, **outcome
             )
+
+    def _read_dispatch_fence(
+        self, claim: Approval, parent: DispatchFence | None
+    ) -> ClaimedReadFence:
+        run, owner, context = self.run, self.execution_owner_token, self.context
+
+        async def active() -> bool:
+            if parent is not None and not await parent.allowed():
+                return False
+            return await self.service.approval_service.authorize_dispatch(
+                context, claim, run_id=run.id, owner=owner, consume=False
+            )
+
+        return ClaimedReadFence(
+            active=active,
+            stopped=asyncio.Event(),
+            deadline=None,
+            parent=parent,
+            claim=(run.id, claim.id),
+            restore_context=lambda db, actor: self.service._restore_origin(db, actor, run),
+        )
 
     def _write_dispatch_fence(
         self, claim: Approval, parent: DispatchFence | None

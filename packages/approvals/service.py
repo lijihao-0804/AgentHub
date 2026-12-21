@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
 from packages.agent_runtime.event_store import append_run_terminal_event
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.events import AgentEventType
+from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.agent_runtime.run_transitions import (
     apply_approval_state,
     has_unknown_delegation,
@@ -90,6 +91,7 @@ class ApprovalService:
         arguments: Mapping[str, Any],
         input_schema: Mapping[str, Any],
         proposal_ordinal: int,
+        owner: str | None = None,
         expires_at: datetime | None = None,
         definition: ToolDefinition | None = None,
     ) -> Approval:
@@ -133,6 +135,7 @@ class ApprovalService:
                 return existing
             if run.status in {"CANCEL_REQUESTED", "CANCELLED"}:
                 raise AgentHubError("RUN_CANCELLED", "The run was cancelled.", 409)
+            await _require_proposal_owner(session, run, owner)
             approval = Approval(
                 id=uuid4(),
                 workspace_id=workspace_id,
@@ -185,6 +188,9 @@ class ApprovalService:
                     approval.routing_reason = "DUAL_CONTROL"
                 elif personal and expires_at > datetime.now(UTC) and run.status == "RUNNING":
                     await route_new_approval(session, context, approval, frozen)
+            if dual or definition is not None:
+                # Binding lookups and delegation locks can outlast the lease.
+                await _require_proposal_owner(session, run, owner)
             if (
                 approval.decision_source is None
                 and scope.origin == "API"
@@ -1067,6 +1073,17 @@ def _has_claim_evidence(run: AgentRun, row: Approval, workspace_id: UUID) -> boo
     )
 
 
+async def _require_proposal_owner(
+    session: AsyncSession, run: AgentRun, owner: str | None
+) -> None:
+    if (
+        run.status != "RUNNING"
+        or not owner
+        or not owns_execution(run, owner, await session.scalar(select(func.clock_timestamp())))
+    ):
+        raise AgentHubError("RUN_EXECUTION_LEASE_LOST", "Run ownership was lost.", 409)
+
+
 def _can_claim(run: AgentRun, claim: tuple[UUID, str | None, str] | None) -> bool:
     if claim is None:
         # Direct reservation is not authority to dispatch or report success.
@@ -1097,6 +1114,7 @@ async def _lock_action_run(
 
 
 async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datetime) -> bool:
+    """Return whether the caller must persist a new Run boundary and its event."""
     if (
         run.status != "NEEDS_ATTENTION"
         or run.failure_code
@@ -1147,6 +1165,31 @@ async def _close_reconciled_run(session: AsyncSession, run: AgentRun, now: datet
             or not _has_claim_evidence(run, action, run.workspace_id)
         ):
             return False
+
+    if has_unknown_delegation(run):
+        # A legacy attention state may still lack its first terminal event.
+        # Never replace an existing boundary while the child is unresolved.
+        if run.completed_at is not None:
+            return False
+        terminal = await session.scalar(
+            select(AgentRunEvent.id)
+            .where(
+                AgentRunEvent.workspace_id == run.workspace_id,
+                AgentRunEvent.agent_run_id == run.id,
+                AgentRunEvent.event_type.in_(
+                    (
+                        AgentEventType.RUN_FAILED,
+                        AgentEventType.RUN_COMPLETED,
+                        AgentEventType.RUN_CANCELLED,
+                    )
+                ),
+            )
+            .limit(1)
+        )
+        if terminal is not None:
+            return False
+        mark_terminal(run, "NEEDS_ATTENTION", "UNKNOWN_OUTCOME", now)
+        return True
 
     outcomes = {action.execution_status for action in approvals}
     if ApprovalExecutionStatus.CONFIRMED_NOT_EXECUTED in outcomes:

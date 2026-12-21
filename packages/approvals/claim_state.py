@@ -11,7 +11,8 @@ if TYPE_CHECKING:
     from packages.approvals.models import Approval
 
 MANUAL_OUTCOMES = frozenset({"CONFIRMED_NOT_EXECUTED", "CONFIRMED_SUCCEEDED"})
-RECOVERY_BLOCKERS = MANUAL_OUTCOMES | {"CLAIMED", "UNKNOWN_OUTCOME"}
+UNRESOLVED_ACTIONS = frozenset({"CLAIMED", "UNKNOWN_OUTCOME"})
+RECOVERY_BLOCKERS = MANUAL_OUTCOMES | UNRESOLVED_ACTIONS
 
 
 def never_claimed(action: Approval) -> bool:
@@ -77,6 +78,6 @@ def interrupt_claim(action: Approval) -> None:
 def cancel_locked_decisions(rows: list[Approval], now: datetime) -> None:
     """Close only undecided proposals, without changing execution receipts."""
     for row in rows:
-        if row.decision_status == "PENDING":
+        if row.decision_status == "PENDING" and never_claimed(row):
             row.decision_status = "CANCELLED"
             row.decided_at = now
