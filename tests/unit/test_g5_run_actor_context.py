@@ -9,7 +9,7 @@ import pytest
 
 from apps.worker.tasks import agent_runs as worker
 from packages.agent_runtime import runtime_service as runtime
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.core.execution_context.models import (
     OrganizationContext,
     PrincipalContext,
@@ -68,12 +68,13 @@ def case(monkeypatch):
             return run
         if entity is runtime.User:
             return current.active
-        assert entity is runtime.Approval
+        assert entity in (runtime.Approval, AgentRunEvent)
         return None
 
     session = AsyncMock()
     session.scalar.side_effect = scalar
     session.expunge = Mock()
+    session.add = Mock()
     session.__aenter__.return_value = session
     factory = Mock(return_value=session)
     leases = []

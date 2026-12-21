@@ -196,7 +196,12 @@ async def test_resume_refuses_conflicting_evidence(monkeypatch, change):
             case.version.resolved_spec
         )
     elif change == "owner":
-        case.run.execution_owner = "different"
+        # Replace the owner *after* the guarded transition. A prior takeover
+        # is rejected before verify_completed_action reaches this read.
+        replaced = copy(case.run)
+        replaced.status = "RUNNING"
+        replaced.execution_owner = "different"
+        case.session.get.side_effect = [replaced, case.version]
     elif change == "unarmed":
         case.run.resume_pending = False
     elif change == "arguments":

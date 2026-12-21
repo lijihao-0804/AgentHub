@@ -1,11 +1,16 @@
-"""Identify the precise post-commit, pre-checkpoint window of an approved write."""
+"""Validate pending approval interrupts and already committed writes."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 from uuid import UUID
 
-from packages.agent_runtime.adapters.langgraph import PostgresCheckpointProbe, checkpoint_thread_id
+from packages.agent_runtime.adapters.langgraph import (
+    PostgresCheckpointProbe,
+    checkpoint_thread_id,
+    interrupt_payloads,
+)
 from packages.agent_runtime.models import AgentRun
 from packages.approvals.contracts import compute_logical_action_id
 from packages.approvals.models import Approval
@@ -13,6 +18,85 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.tools.contracts import ToolDefinition, ToolEffect
 
 _ACTION = "branch:to:action_execute"
+_GLOBAL_TASK = str(UUID(int=0))
+
+
+def branch_pending(data, node: str) -> bool:
+    """LangGraph schedules a branch only for a newer channel version."""
+    channel = f"branch:to:{node}"
+    version = data["channel_versions"][channel]
+    seen = data["versions_seen"].get(node, {}).get(channel)
+    return bool(version) and (seen is None or seen < version)
+
+
+def pending_approval_writes_valid(checkpoint: Any) -> bool:
+    """Check the policy task on both reads. The caller checks Approval identity."""
+    return pending_approval_payload(checkpoint) is not None
+
+
+def pending_approval_payload(checkpoint: Any) -> dict[str, Any] | None:
+    """Reject mixed node outputs without discarding prior positional resumes."""
+    try:
+        head = checkpoint.checkpoint
+        channels = head["channel_values"]
+        if (
+            {k for k in channels if k.startswith("branch:to:")} != {"branch:to:policy"}
+            or not branch_pending(head, "policy")
+            or channels.get("run_status")
+            or channels.get("failure_code")
+            or channels.get("final_output") is not None
+        ):
+            return None
+        writes = checkpoint.pending_writes
+        if not isinstance(writes, (list, tuple)) or not all(
+            isinstance(write, (list, tuple)) and len(write) == 3 for write in writes
+        ):
+            return None
+        ((task, _, value),) = [w for w in writes if w[1] == "__interrupt__"]
+        if not isinstance(task, str) or not task or task == _GLOBAL_TASK:
+            return None
+        pending = value if isinstance(value, (list, tuple)) else (value,)
+        if len(pending) != 1:
+            return None
+        (payload,) = interrupt_payloads({"__interrupt__": pending})
+        if not payload:
+            return None
+        slots = {}
+        for owner, channel, item in writes:
+            # A retried policy can leave its own previous error slot behind.
+            if (owner, channel) in slots or not (
+                (owner == task and channel in {"__interrupt__", "__resume__", "__error__"})
+                or (owner == _GLOBAL_TASK and channel == "__resume__")
+            ):
+                return None
+            slots[owner, channel] = item
+
+        # Both legacy serial waits and partial batches replay the task's list
+        # positionally. The global slot mirrors only the most recent command.
+        history = slots.get((task, "__resume__"), ())
+        if isinstance(history, Mapping):
+            history = [history]
+        if not isinstance(history, (list, tuple)):
+            return None
+        seen = set()
+        for command in history:
+            key = command["approval_id"]
+            if (
+                not isinstance(key, str)
+                or not key
+                or key in seen
+                or key == payload.get("approval_id")
+                or payload.get("approval_id") in command.get("decided_approval_ids", [])
+            ):
+                return None
+            seen.add(key)
+        if (_GLOBAL_TASK, "__resume__") in slots and (
+            not history or slots[_GLOBAL_TASK, "__resume__"] != history[-1]
+        ):
+            return None
+        return payload
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return None
 
 
 def completed_action_matches(run: AgentRun, approval: Approval, checkpoint) -> bool:
@@ -23,15 +107,12 @@ def completed_action_matches(run: AgentRun, approval: Approval, checkpoint) -> b
         config = checkpoint.config["configurable"]
         data = checkpoint.checkpoint
         state = data["channel_values"]
-        version = data["channel_versions"][_ACTION]
-        seen = data["versions_seen"].get("action_execute", {}).get(_ACTION)
         if (
             not data["id"]
             or config["checkpoint_id"] != data["id"]
             or config["checkpoint_ns"] != ""
             or config["thread_id"] != checkpoint_thread_id(run.workspace_id, run.id)
-            or not version
-            or seen == version
+            or not branch_pending(data, "action_execute")
             or {k for k in state if k.startswith("branch:to:")} != {_ACTION}
             or state["run_id"] != str(run.id)
             or state["agent_version_id"] != str(run.agent_version_id)

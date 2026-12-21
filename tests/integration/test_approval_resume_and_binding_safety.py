@@ -329,7 +329,10 @@ async def test_permission_change_during_resume_is_checked_before_claim(
 
 
 @pytest.mark.asyncio
-async def test_permission_revoked_after_claim_prevents_action_execution(db_factory, monkeypatch):
+@pytest.mark.parametrize("case", ["permission", "forbidden", "consumed"])
+async def test_permission_revoked_after_claim_prevents_action_execution(
+    db_factory, monkeypatch, case
+):
     base, gateway = await _seed_approval(db_factory)
     context, service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
     await ApprovalService(db_factory).decide(
@@ -342,23 +345,38 @@ async def test_permission_revoked_after_claim_prevents_action_execution(db_facto
         nonlocal claimed
         result = await original_claim(*args, **kwargs)
         claimed = result is not None
+        if case == "consumed":
+            async with db_factory() as session:
+                run = await session.get(AgentRun, waiting.run_id)
+                owner = run.execution_owner
+            assert await service.approval_service.authorize_dispatch(
+                context, result, run_id=waiting.run_id, owner=owner, consume=True
+            )
         return result
 
     async def current_context(_request_context, _run):
         if claimed:
+            if case == "forbidden":
+                raise AgentHubError("FORBIDDEN", "Access revoked.", 403)
             return context.model_copy(update={"permissions": context.permissions - {"tool_run"}})
         return context
 
     monkeypatch.setattr(service.approval_service, "claim_execution", claim_then_revoke)
     monkeypatch.setattr(service, "_authoritative_run_context", current_context)
     result = await service.resume(context, run_id=waiting.run_id, approval_id=approval.id)
-    assert result.status == "NEEDS_ATTENTION"
+    assert (result.status, result.failure_code) == ("NEEDS_ATTENTION", "RUN_ACTOR_ACCESS_REVOKED")
     async with db_factory() as session:
         stored = await session.get(type(approval), approval.id)
         tickets = list(
             await session.scalars(select(Ticket).where(Ticket.workspace_id == base["workspace_id"]))
         )
-    assert claimed and stored is not None and stored.execution_status == "CLAIMED"
+    assert claimed and stored is not None and stored.execution_attempt_count == 1
+    if case == "consumed":
+        assert stored.dispatch_started_at is not None and stored.execution_status == "CLAIMED"
+        assert stored.executed_at is None and stored.failure_code is None
+    else:
+        assert stored.dispatch_started_at is None and stored.executed_at is not None
+        assert (stored.execution_status, stored.failure_code) == ("FAILED", "ACTION_NOT_DISPATCHED")
     assert tickets == []
     assert gateway.calls == 1
 

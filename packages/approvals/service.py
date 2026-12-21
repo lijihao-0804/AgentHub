@@ -38,6 +38,7 @@ from packages.control_plane.rbac import APPROVE_ACTION, RECONCILE_ACTION
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import current_action_claim
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolDefinition, ToolRisk
 from packages.tools.runtime import PublishedToolResolver
@@ -531,12 +532,27 @@ class ApprovalService:
         """Atomically claim one approved action; loser receives no execution lease."""
 
         workspace_id = _workspace_uuid(context)
-        now = datetime.now(UTC)
         async with self.session_factory() as session:
             # Serialize with cancellation, reconciliation and the completion of a
             # sibling action. A lost response fences the whole Run, in either order.
             run = await _lock_action_run(session, workspace_id, approval_id)
             if run is None or run.status not in {"WAITING_APPROVAL", "RUNNING"}:
+                return None
+            now = datetime.now(UTC)
+            # An old graph may wake after recovery reinstalled the same wait.
+            # It must not claim the new owner's action even if dispatch would fail.
+            claim = current_action_claim()
+            if (claim is None and run.execution_owner is not None) or (
+                claim is not None
+                and (
+                    claim[0] != run.id
+                    or not claim[1]
+                    or claim[1] != run.execution_owner
+                    or run.status != "RUNNING"
+                    or not run.execution_lease_expires_at
+                    or run.execution_lease_expires_at <= now
+                )
+            ):
                 return None
             if (
                 await session.scalar(
@@ -558,6 +574,11 @@ class ApprovalService:
                     Approval.id == approval_id,
                     Approval.decision_status == ApprovalDecisionStatus.APPROVED,
                     Approval.execution_status == ApprovalExecutionStatus.NOT_STARTED,
+                    Approval.execution_attempt_count == 0,
+                    Approval.claimed_at.is_(None),
+                    Approval.dispatch_started_at.is_(None),
+                    Approval.executed_at.is_(None),
+                    Approval.logical_action_id == claim[2] if claim else True,
                 )
                 .values(
                     execution_status=ApprovalExecutionStatus.CLAIMED,
@@ -578,13 +599,21 @@ class ApprovalService:
         run_id: UUID,
         owner: str | None,
         consume: bool,
+        access_revoked: bool = False,
     ) -> bool:
         """Check the live owner and consume a single dispatch at the write boundary.
 
         Lock order matches cancellation and reconciliation. Never keep a transaction
         open across remote I/O. Once consumed, absence of a receipt proves nothing.
         """
-        if not owner:
+        if (
+            not owner
+            or not claimed.claimed_at
+            or claimed.execution_attempt_count != 1
+            or claimed.dispatch_started_at is not None
+            or claimed.run_id != run_id
+            or (consume and access_revoked)
+        ):
             return False
         workspace_id = _workspace_uuid(context)
         async with self.session_factory() as session:
@@ -598,11 +627,14 @@ class ApprovalService:
                     Approval.id == claimed.id,
                     Approval.run_id == run_id,
                     Approval.agent_version_id == run.agent_version_id,
+                    Approval.agent_version_id == claimed.agent_version_id,
                     Approval.logical_action_id == claimed.logical_action_id,
                     Approval.tool_revision_id == claimed.tool_revision_id,
                     Approval.canonical_args_hash == claimed.canonical_args_hash,
                     Approval.idempotency_key == claimed.idempotency_key,
                     Approval.claimed_at == claimed.claimed_at,
+                    Approval.execution_attempt_count == claimed.execution_attempt_count,
+                    Approval.executed_at.is_(None),
                     Approval.decision_status == ApprovalDecisionStatus.APPROVED,
                     Approval.execution_status == ApprovalExecutionStatus.CLAIMED,
                     Approval.dispatch_started_at.is_(None),
@@ -611,14 +643,20 @@ class ApprovalService:
             )
             if (
                 row is None
+                or row.idempotency_key != row.logical_action_id
+                or row.tool_identity != claimed.tool_identity
+                or canonical_json_hash(row.canonical_arguments) != row.canonical_args_hash
                 or canonical_json_hash(claimed.canonical_arguments) != row.canonical_args_hash
             ):
                 return False
-            if run.status == "CANCEL_REQUESTED":
+            now = datetime.now(UTC)
+            if not run.execution_lease_expires_at or run.execution_lease_expires_at <= now:
+                return False
+            if run.status == "CANCEL_REQUESTED" or (access_revoked and run.status == "RUNNING"):
                 row.execution_status = ApprovalExecutionStatus.FAILED
                 row.failure_code = "ACTION_NOT_DISPATCHED"
                 row.safe_failure_message = "The action stopped before dispatch."
-                row.executed_at = datetime.now(UTC)
+                row.executed_at = now
                 await session.commit()
                 return False
             if (

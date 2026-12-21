@@ -87,6 +87,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import capture_auxiliary_model_calls
 from packages.core.execution_context.dispatch import (
     DispatchFence,
+    bind_action_claim,
     bind_dispatch_fence,
     current_dispatch_fence,
 )
@@ -103,6 +104,7 @@ from packages.tools.contracts import (
     ToolEffect,
     ToolResult,
     ToolResultStatus,
+    ToolSourceKind,
 )
 from packages.tools.policy import ToolPolicy, ToolPolicyDecision
 from packages.tools.projections import argument_summary
@@ -849,9 +851,14 @@ class _AgentRunGraph(
                         "run_status": "NEEDS_ATTENTION",
                         "failure_code": span_failure_code,
                     }
-                claimed = await self.service.approval_service.claim_execution(
-                    self.context, approval_id
-                )
+                with bind_action_claim(
+                    self.run.id,
+                    getattr(self, "execution_owner_token", None),
+                    approval.logical_action_id,
+                ):
+                    claimed = await self.service.approval_service.claim_execution(
+                        self.context, approval_id
+                    )
                 if claimed is None:
                     current = await self.service.approval_service.get(self.context, approval_id)
                     span_execution_status = str(current.execution_status)
@@ -891,16 +898,23 @@ class _AgentRunGraph(
                 except AgentHubError as error:
                     if error.status_code not in {403, 404}:
                         raise
+                    revoked = True
+                else:
+                    revoked = not self._action_permissions_intact(definition, approval)
+                if revoked:
                     span_status = "error"
                     span_failure_code = "RUN_ACTOR_ACCESS_REVOKED"
-                    return {
-                        "executed_observations": executed,
-                        "run_status": "NEEDS_ATTENTION",
-                        "failure_code": span_failure_code,
-                    }
-                if not self._action_permissions_intact(definition, approval):
-                    span_status = "error"
-                    span_failure_code = "RUN_ACTOR_ACCESS_REVOKED"
+                    # Only the locked dispatch check may close this claim. A
+                    # cancellation during that check must not bypass its guards.
+                    undispatched = False
+                    await self.service.approval_service.authorize_dispatch(
+                        self.context,
+                        claimed,
+                        run_id=self.run.id,
+                        owner=self.execution_owner_token,
+                        consume=False,
+                        access_revoked=True,
+                    )
                     return {
                         "executed_observations": executed,
                         "run_status": "NEEDS_ATTENTION",
@@ -1152,7 +1166,10 @@ class _AgentRunGraph(
             required.add("approve_action")
             if definition.effect.value == "WRITE":
                 required.add("run_action")
-        if definition.identity in RAG_EVIDENCE_TOOL_IDENTITIES:
+        if (
+            definition.source_kind is ToolSourceKind.BUILTIN
+            and definition.identity in RAG_EVIDENCE_TOOL_IDENTITIES
+        ):
             required.add("knowledge_run")
         return required.issubset(self.context.permissions)
 

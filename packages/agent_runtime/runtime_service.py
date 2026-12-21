@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import undefer
 
 from packages.agent_runtime.adapters.langgraph import (
     LangGraphCheckpointAdapter,
@@ -44,7 +45,10 @@ from packages.agent_runtime.event_wakeup import (
     WakeupDisconnectedError,
 )
 from packages.agent_runtime.events import AgentEvent, AgentEventEmitter, AgentEventType
-from packages.agent_runtime.evidence_registry import visible_evidence_registry
+from packages.agent_runtime.evidence_registry import (
+    RAG_EVIDENCE_TOOL_IDENTITIES,
+    visible_evidence_registry,
+)
 from packages.agent_runtime.execution_lease import run_execution_lease
 from packages.agent_runtime.frozen import FrozenAgentSpec, parse_frozen_agent_spec
 from packages.agent_runtime.history_checkpoint import verify_history_checkpoint_binding
@@ -78,7 +82,10 @@ from packages.agent_runtime.work_layer import (
     ThreadContextProvider,
 )
 from packages.approvals import ApprovalExecutionStatus, ApprovalService
-from packages.approvals.completed_checkpoint import completed_action_matches
+from packages.approvals.completed_checkpoint import (
+    completed_action_matches,
+    pending_approval_writes_valid,
+)
 from packages.approvals.models import Approval, ApprovalPreference, PersonalApprovalRun
 from packages.approvals.service import cancel_pending_in_session
 from packages.control_plane.models import User
@@ -112,7 +119,8 @@ from packages.support.reply_scope_runtime import ReplyScopeProvider
 from packages.support.ticket_cancellation import CancelledIntentProvider
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.tools.actions import ActionRuntime
-from packages.tools.runtime import ToolRuntime
+from packages.tools.contracts import ToolSourceKind
+from packages.tools.runtime import PublishedToolResolver, ToolRuntime
 from packages.wiki.models import WikiCompilation
 
 logger = logging.getLogger(__name__)
@@ -389,6 +397,7 @@ class AgentRunService:
                     tool_call_count=int(state.get("tool_call_count", 0)),
                     usage_records=state.get("usage_records", []),
                     approval_payload=approval_payload,
+                    execution_owner_token=execution_owner_token,
                 )
                 await _safe_end_span(
                     span,
@@ -511,6 +520,12 @@ class AgentRunService:
         result: AgentRunResult | None = None
         raised = False
         normal_return = False
+
+        async def fail_resume(actor, failed_run_id, code):
+            return await self._fail_resume_safely(
+                actor, failed_run_id, code, execution_owner_token=execution_owner_token
+            )
+
         inactive_approval_request = False
         try:
             async with self.session_factory() as session:
@@ -532,14 +547,13 @@ class AgentRunService:
             except AgentHubError as error:
                 if not error.code.startswith("EVALUATION_"):
                     raise
-                return await self._fail_resume_safely(context, run.id, error.code)
+                return await fail_resume(context, run.id, error.code)
             if self.approval_service is None or self.checkpoint_adapter is None:
                 raise AgentHubError(
                     "CHECKPOINT_NOT_CONFIGURED",
                     "Durable approval resume is not configured.",
                     503,
                 )
-            approval = await self._load_resume_approval(runtime_context, run, approval_id)
             if run.waiting_approval_id is not None and run.waiting_approval_id != approval_id:
                 inactive_approval_request = True
                 raise AgentHubError(
@@ -547,6 +561,7 @@ class AgentRunService:
                     "The approval is not the active durable interrupt.",
                     409,
                 )
+            approval = await self._load_resume_approval(runtime_context, run, approval_id)
             # The interrupt can point at a different approval than the one
             # whose dispatch lost its receipt. Never start a sibling first.
             async with self.session_factory() as session:
@@ -560,9 +575,7 @@ class AgentRunService:
                     .limit(1)
                 )
             if uncertain is not None:
-                return await self._fail_resume_safely(
-                    runtime_context, run.id, "ACTION_RECONCILIATION_REQUIRED"
-                )
+                return await fail_resume(runtime_context, run.id, "ACTION_RECONCILIATION_REQUIRED")
             # A first quorum vote, stale worker delivery or direct resume must
             # never consume a pending interrupt.
             if approval.decision_status == "PENDING":
@@ -583,7 +596,7 @@ class AgentRunService:
                 )
             required_permissions = await self._resume_required_permissions(run, approval)
             if not required_permissions.issubset(runtime_context.permissions):
-                return await self._fail_resume_safely(
+                return await fail_resume(
                     runtime_context,
                     run.id,
                     "RUN_ACTOR_ACCESS_REVOKED",
@@ -594,19 +607,19 @@ class AgentRunService:
                 except AgentHubError as error:
                     if error.status_code not in {403, 404}:
                         raise
-                    return await self._fail_resume_safely(
+                    return await fail_resume(
                         context,
                         run.id,
                         "RUN_ACTOR_ACCESS_REVOKED",
                     )
                 required_permissions = await self._resume_required_permissions(run, approval)
                 if not required_permissions.issubset(runtime_context.permissions):
-                    return await self._fail_resume_safely(
+                    return await fail_resume(
                         runtime_context,
                         run.id,
                         "RUN_ACTOR_ACCESS_REVOKED",
                     )
-            if not await self._transition_resume_to_running(run):
+            if not await self._transition_resume_to_running(run, execution_owner_token):
                 persisted = await self._load_run(runtime_context, run.id)
                 normal_return = True
                 return _run_result(persisted)
@@ -676,6 +689,7 @@ class AgentRunService:
                     tool_call_count=int(final_state.get("tool_call_count", 0)),
                     usage_records=final_state.get("usage_records", []),
                     approval_payload=approval_payload,
+                    execution_owner_token=execution_owner_token,
                 )
             else:
                 failure_code = final_state.get("failure_code")
@@ -718,7 +732,7 @@ class AgentRunService:
             )
             if runtime_context is None:
                 try:
-                    await asyncio.shield(self._fail_resume_safely(context, run.id, failure_code))
+                    await asyncio.shield(fail_resume(context, run.id, failure_code))
                 finally:
                     if recorder is not None:
                         await recorder.aclose()
@@ -729,9 +743,7 @@ class AgentRunService:
                     await recorder.aclose()
                 raise
             try:
-                await asyncio.shield(
-                    self._fail_resume_safely(runtime_context, run.id, failure_code)
-                )
+                await asyncio.shield(fail_resume(runtime_context, run.id, failure_code))
             finally:
                 if recorder is not None:
                     await recorder.aclose()
@@ -743,7 +755,7 @@ class AgentRunService:
             try:
                 if runtime_context is not None and run is not None:
                     await asyncio.shield(
-                        self._fail_resume_safely(
+                        fail_resume(
                             runtime_context,
                             run.id,
                             "RUN_EXECUTION_INTERRUPTED",
@@ -835,7 +847,9 @@ class AgentRunService:
         mismatch = AgentHubError(
             "APPROVAL_RESUME_MISMATCH", "The approval checkpoint bindings do not match.", 409
         )
-        if len(pending) != 1 or len(payloads) != 1:
+        # The checkpoint ID may be unchanged while pending writes have
+        # changed. Recheck the policy task after claiming the transition.
+        if len(pending) != 1 or len(payloads) != 1 or not pending_approval_writes_valid(checkpoint):
             raise mismatch
         payload = payloads[0]
         command: dict[str, Any] = {"approval_id": str(active.id)}
@@ -948,7 +962,7 @@ class AgentRunService:
         )
         if not isinstance(channels, Mapping):
             return "APPROVAL_CHECKPOINT_INVALID", None
-        if pending and "branch:to:action_execute" in channels:
+        if pending and not pending_approval_writes_valid(checkpoint):
             return "APPROVAL_CHECKPOINT_INVALID", None
         try:
             await verify_history_checkpoint_binding(self.session_factory, run=run, state=channels)
@@ -978,11 +992,26 @@ class AgentRunService:
         }:
             return frozenset(required)
         required.update({"workspace_read", "tool_run"})
-        if approval.tool_identity in {"search_knowledge", "query_wiki"}:
-            required.add("knowledge_run")
+        if approval.tool_identity in RAG_EVIDENCE_TOOL_IDENTITIES:
+            # An MCP alias may share the built-in name. Re-read the published
+            # revision rather than trusting a name or a checkpoint label.
+            async with self.session_factory() as session:
+                definition = await PublishedToolResolver(session).resolve(
+                    workspace_id=run.workspace_id,
+                    agent_version_id=run.agent_version_id,
+                    tool_identity=approval.tool_identity,
+                )
+            if definition.revision_id != approval.tool_revision_id:
+                raise AgentHubError(
+                    "APPROVAL_RESUME_MISMATCH", "The tool revision no longer matches.", 409
+                )
+            if definition.source_kind is ToolSourceKind.BUILTIN:
+                required.add("knowledge_run")
         return frozenset(required)
 
-    async def _transition_resume_to_running(self, run: AgentRun) -> bool:
+    async def _transition_resume_to_running(
+        self, run: AgentRun, execution_owner_token: str | None
+    ) -> bool:
         """Atomically consume WAITING_APPROVAL; return false after a racing transition."""
 
         async with self.session_factory() as session:
@@ -994,7 +1023,19 @@ class AgentRunService:
                 )
                 .with_for_update()
             )
-            if current is None or current.status != "WAITING_APPROVAL":
+            if (
+                current is None
+                or current.status != "WAITING_APPROVAL"
+                or current.execution_owner != execution_owner_token
+                or (
+                    execution_owner_token is not None
+                    and (
+                        current.execution_lease_expires_at is None
+                        or current.execution_lease_expires_at <= datetime.now(UTC)
+                    )
+                )
+                or current.waiting_approval_id != run.waiting_approval_id
+            ):
                 return False
             current.status = "RUNNING"
             current.event_log_complete = False
@@ -1006,6 +1047,8 @@ class AgentRunService:
         context: WorkspaceExecutionContext,
         run_id: UUID,
         failure_code: str,
+        *,
+        execution_owner_token: str | None,
     ) -> AgentRunResult:
         """Converge a failed resume without rewriting confirmed action state."""
 
@@ -1020,6 +1063,8 @@ class AgentRunService:
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            if run.execution_owner != execution_owner_token:
+                return _run_result(run)
             claimed_action = await session.scalar(
                 select(Approval.id)
                 .where(
@@ -1269,6 +1314,7 @@ class AgentRunService:
         tool_call_count: int,
         usage_records: list[dict[str, Any]],
         approval_payload: Mapping[str, Any],
+        execution_owner_token: str | None,
         event_queue: asyncio.Queue[AgentEvent | None] | None = None,
         after_sequence: int = 0,
     ) -> AgentRunResult:
@@ -1281,12 +1327,15 @@ class AgentRunService:
             )
             if persisted is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            if persisted.execution_owner != execution_owner_token:
+                return _run_result(persisted)
             if persisted.status == "CANCEL_REQUESTED":
                 run_id = persisted.id
                 await session.rollback()
                 return await self._complete_run(
                     context,
                     run_id,
+                    execution_owner_token=execution_owner_token,
                     status="CANCELLED",
                     final_output=None,
                     failure_code=None,
@@ -1769,6 +1818,12 @@ class AgentRunService:
                 ),
             )
             context = await self._initial_run_context(context, run)
+            if not await self._frozen_wiki_publications_intact(run):
+                raise AgentHubError(
+                    "WIKI_PUBLICATION_UNAVAILABLE",
+                    "The frozen Wiki publication is no longer available.",
+                    409,
+                )
             graph = _AgentRunGraph(
                 self,
                 context,
@@ -1789,6 +1844,7 @@ class AgentRunService:
                     tool_call_count=int(final_state.get("tool_call_count", 0)),
                     usage_records=final_state.get("usage_records", []),
                     approval_payload=approval_payload,
+                    execution_owner_token=execution_owner_token,
                     event_queue=queue,
                     after_sequence=emitter.sequence,
                 )
@@ -1802,7 +1858,11 @@ class AgentRunService:
             raise
         except AgentHubError as error:
             failure_code = error.code
-            status = "NEEDS_ATTENTION" if failure_code == "RUN_ACTOR_ACCESS_REVOKED" else "FAILED"
+            status = (
+                "NEEDS_ATTENTION"
+                if failure_code in {"RUN_ACTOR_ACCESS_REVOKED", "WIKI_PUBLICATION_UNAVAILABLE"}
+                else "FAILED"
+            )
             final_output = None
         except ModelGatewayError as error:
             failure_code = error.code.value
@@ -2561,6 +2621,7 @@ class AgentRunService:
         async with self.session_factory() as session:
             run = await session.scalar(
                 select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
                 .where(AgentRun.workspace_id == UUID(context.workspace_id), AgentRun.id == run_id)
                 .with_for_update()
             )
@@ -2586,9 +2647,17 @@ class AgentRunService:
             )
             # A parent deadline can bypass observation. A cancelled physical
             # child send still has an unknown outcome even without a budget ledger.
+            # A child may have published its checkpoint before the read node
+            # returned its usage patch (including a lost tool reply).
+            children = (getattr(run, "subtask_checkpoints", None) or {}).get("results", {})
             unknown_child = any(
+                child.get("trace", {}).get("unknown") is True for child in children.values()
+            ) or any(
                 row.get("source") == "research_subagent"
-                and row.get("attempt_status") in {"CANCELLED", "UNKNOWN"}
+                and (
+                    row.get("attempt_status") in {"CANCELLED", "UNKNOWN"}
+                    or row.get("dispatch_uncertain") is True
+                )
                 for row in usage_records
             )
             uncertain = (
@@ -2646,7 +2715,12 @@ class AgentRunService:
                     effective_output = None
                     effective_failure = None
             run.status = effective_status
-            run.subtask_checkpoints = None
+            # An uncertain child may still need its receipts after the parent
+            # stops. Do not erase them merely because the graph has returned.
+            if effective_status != "NEEDS_ATTENTION" or not (
+                unknown_child or _is_uncertain_action_failure(effective_failure)
+            ):
+                run.subtask_checkpoints = None
             if effective_status == "CANCELLED":
                 await cancel_pending_in_session(session, context, run.id)
             run.event_log_complete = False

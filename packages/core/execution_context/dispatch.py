@@ -7,6 +7,22 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from uuid import UUID
+
+_claim: ContextVar[tuple[UUID, str | None, str] | None] = ContextVar("action_claim", default=None)
+
+
+@contextmanager
+def bind_action_claim(run_id: UUID, owner: str | None, logical_id: str) -> Iterator[None]:
+    token = _claim.set((run_id, owner, logical_id))
+    try:
+        yield
+    finally:
+        _claim.reset(token)
+
+
+def current_action_claim() -> tuple[UUID, str | None, str] | None:
+    return _claim.get()
 
 
 @dataclass(slots=True)

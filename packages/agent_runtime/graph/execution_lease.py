@@ -27,12 +27,33 @@ FENCED_APPROVAL_STATES = {
 }
 
 
+def cancelled_before_claim(run: AgentRun, approvals) -> bool:
+    """Only infer cancellation for an intact, never-started approval wait."""
+    return (
+        run.status == "CANCEL_REQUESTED"
+        and not run.failure_code
+        and any(
+            a.id == run.waiting_approval_id and a.decision_status == "APPROVED" for a in approvals
+        )
+        and all(
+            a.decision_status != "PENDING"
+            and a.execution_status == "NOT_STARTED"
+            and a.execution_attempt_count == 0
+            and a.claimed_at is a.dispatch_started_at is a.executed_at is None
+            for a in approvals
+        )
+    )
+
+
 def fence_approval_recovery(run: AgentRun, approvals) -> bool:
     if (
         run.status not in FENCED_APPROVAL_STATES.values()
         or run.failure_code
         or not approvals
-        or any(a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for a in approvals)
+        or any(
+            a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME", "CONFIRMED_NOT_EXECUTED"}
+            for a in approvals
+        )
     ):
         return False
     run.execution_owner = None
@@ -67,16 +88,21 @@ async def _mark_interrupted(session: AsyncSession, run: AgentRun, failure_code: 
         # Beat verifies the interrupt after this transaction releases the lock.
         return
     for action in rows:
-        if action.execution_status not in {"CLAIMED", "UNKNOWN_OUTCOME"}:
+        if action.execution_status not in {"CLAIMED", "UNKNOWN_OUTCOME", "CONFIRMED_NOT_EXECUTED"}:
             continue
         if action.execution_status == "CLAIMED":
             action.execution_status = "UNKNOWN_OUTCOME"
             action.failure_code = "ACTION_OUTCOME_UNKNOWN"
         failure_code = "ACTION_RECONCILIATION_REQUIRED"
     run.resume_pending = False
-    run.status = "NEEDS_ATTENTION"
+    if cancelled_before_claim(run, rows):
+        run.status = "CANCELLED"
+        run.waiting_approval_id = None
+        run.failure_code = None
+    else:
+        run.status = "NEEDS_ATTENTION"
+        run.failure_code = failure_code
     run.event_log_complete = False
-    run.failure_code = failure_code
     run.completed_at = datetime.now(UTC)
     await append_run_terminal_event(session, run, request_id=f"execution-lease:{run.id}")
 

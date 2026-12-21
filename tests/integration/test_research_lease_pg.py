@@ -133,15 +133,20 @@ async def _prepare(factory, service, *, wall_limit=None):
 
 
 @pytest.mark.parametrize("mode", ["timeout", "success"])
-async def test_production_parent_ledger_and_finish(db_factory, mode):
+@pytest.mark.parametrize("with_ledger", [False, True])
+async def test_production_parent_ledger_and_finish(db_factory, mode, with_ledger):
     provider = Provider(mode)
     service = _service(db_factory, provider)
+    if not with_ledger:
+        service.model_attempt_budget_factory = None
     context, run = await _prepare(db_factory, service)
     result = await service.execute_prepared_run(context, run_id=run.id)
     assert result.status == ("NEEDS_ATTENTION" if mode == "timeout" else "SUCCEEDED"), result
     assert provider.workers == 2
     assert provider.calls == (3 if mode == "timeout" else 4)
-    assert result.total_cost_amount == Decimal("0.08")
+    assert result.total_cost_amount == (
+        Decimal("0.08") if with_ledger or mode == "success" else None
+    )
     if mode == "timeout":
         assert result.failure_code == "UNKNOWN_OUTCOME" and result.final_output is None
     else:
@@ -149,7 +154,19 @@ async def test_production_parent_ledger_and_finish(db_factory, mode):
     async with db_factory() as session:
         stored = await session.get(AgentRun, run.id)
         await session.refresh(stored, ["subtask_checkpoints"])
-        assert stored.execution_owner is None and stored.subtask_checkpoints is None
+        assert stored.execution_owner is None and stored.execution_lease_expires_at is None
+        checkpoint = stored.subtask_checkpoints
+        if mode == "timeout":
+            children = list(checkpoint["results"].values())
+            assert len(children) == 2
+            assert {child["receipts"][0]["worker_slot"] for child in children} == {0, 1}
+            for child in children:
+                assert child["trace"]["unknown"]
+                (receipt,) = child["receipts"]
+                assert receipt["attempt_status"] == "UNKNOWN"
+                assert receipt["dispatch_uncertain"] is True
+        else:
+            assert checkpoint is None
         assert (
             stored.status == result.status and stored.total_cost_amount == result.total_cost_amount
         )
@@ -164,11 +181,17 @@ async def test_production_parent_ledger_and_finish(db_factory, mode):
                 select(RunBudgetAttempt.status).where(RunBudgetAttempt.run_id == run.id)
             )
         ).all()
-        assert statuses.count("UNKNOWN_OUTCOME") == (2 if mode == "timeout" else 0)
-        assert len(statuses) == provider.calls
+        assert statuses.count("UNKNOWN_OUTCOME") == (2 if with_ledger and mode == "timeout" else 0)
+        assert len(statuses) == (provider.calls if with_ledger else 0)
+    calls = provider.calls
     duplicate = await service.execute_prepared_run(context, run_id=run.id)
     assert duplicate == result
-    assert provider.calls == len(statuses)
+    assert provider.calls == calls
+    async with db_factory() as session:
+        assert (
+            await session.scalar(select(AgentRun.subtask_checkpoints).where(AgentRun.id == run.id))
+            == checkpoint
+        )
 
 
 def _lost_owner(context, run_id, in_flight):

@@ -33,6 +33,7 @@ from sqlalchemy import select
 from apps.agent_run_composition import build_agent_run_service
 from apps.worker.celery_app import celery_app
 from apps.worker.runtime import run_in_worker_runtime, worker_quotas
+from packages.agent_runtime.event_store import append_run_terminal_event
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.agent_runtime.runtime_service import with_run_research_profile
@@ -105,12 +106,17 @@ async def _authorized_run_context(session, *, principal, run):
     return with_run_research_profile(context, run)
 
 
-async def _mark_run_access_revoked(session, run) -> None:
+async def _mark_run_access_revoked(session, run, *, request_id: str) -> None:
+    # A duplicate delivery holds the row lock, not the live execution lease.
+    # Only its owner (or lease recovery) may close an in-flight graph.
+    if run.execution_owner:
+        return
     run.status = "NEEDS_ATTENTION"
     run.failure_code = "RUN_ACTOR_ACCESS_REVOKED"
     run.resume_pending = False
     run.event_log_complete = False
     run.completed_at = datetime.now(UTC)
+    await append_run_terminal_event(session, run, request_id=request_id)
     await session.commit()
 
 
@@ -125,7 +131,11 @@ async def _resume_agent_run(settings, run_id, approval_id, *, session_factory=No
             run = await session.scalar(
                 select(AgentRun).where(AgentRun.id == run_id).with_for_update()
             )
-            if run is None or run.status != "WAITING_APPROVAL":
+            if (
+                run is None
+                or run.status != "WAITING_APPROVAL"
+                or run.waiting_approval_id not in (None, approval_id)
+            ):
                 return
             principal = PrincipalContext(
                 request_id=f"resume:{run_id}",
@@ -138,7 +148,7 @@ async def _resume_agent_run(settings, run_id, approval_id, *, session_factory=No
                 run=run,
             )
             if context is None:
-                await _mark_run_access_revoked(session, run)
+                await _mark_run_access_revoked(session, run, request_id=principal.request_id)
                 return
         await _build_service(settings, factory).resume(
             context, run_id=run_id, approval_id=approval_id
@@ -185,6 +195,7 @@ async def _execute_agent_run(
                         "ACTION_RECONCILIATION_REQUIRED" if isinstance(claim, UUID) else None
                     )
                     run.completed_at = datetime.now(UTC)
+                    await append_run_terminal_event(session, run, request_id=request_id)
                     await session.commit()
                 return
             if run is None or run.status != "RUNNING":
@@ -206,7 +217,7 @@ async def _execute_agent_run(
                 run=run,
             )
             if context is None:
-                await _mark_run_access_revoked(session, run)
+                await _mark_run_access_revoked(session, run, request_id=principal.request_id)
                 return
             # Detach with its attributes already loaded: the run object outlives
             # this session, and a lazy refresh on a closed session would fail.

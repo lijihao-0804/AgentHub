@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from apps.worker.tasks import agent_runs as worker
+from packages.agent_runtime.models import AgentRunEvent
 from packages.core.errors.exceptions import AgentHubError
 
 _REQUEST_ID = "worker-run-request"
@@ -29,8 +30,14 @@ class _Session:
         self.commit_calls = 0
         self.expunged = []
 
-    async def scalar(self, _statement):
+    async def scalar(self, statement):
+        if statement.column_descriptions[0]["entity"] is AgentRunEvent:
+            return None
         return self.run
+
+    def add(self, event):
+        assert isinstance(event, AgentRunEvent)
+        assert event.payload["status"] == self.run.status
 
     async def commit(self) -> None:
         self.commit_calls += 1
@@ -81,6 +88,9 @@ def _run(*, status: str):
         created_by=uuid4(),
         status=status,
         execution_owner=None,
+        waiting_approval_id=_APPROVAL_ID,
+        model_step_count=0,
+        tool_call_count=0,
         failure_code=None,
         resume_pending=True,
         event_log_complete=True,

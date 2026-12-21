@@ -13,15 +13,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from packages.agent_runtime.adapters.langgraph import (
     CheckpointProbe,
     PostgresCheckpointProbe,
-    interrupt_payloads,
 )
 from packages.agent_runtime.event_store import append_approval_wait_event, append_run_terminal_event
 from packages.agent_runtime.graph.execution_lease import (
     FENCED_APPROVAL_STATES,
+    cancelled_before_claim,
     fence_approval_recovery,
 )
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.run_limits import wall_budget
+from packages.approvals.completed_checkpoint import pending_approval_payload
 from packages.approvals.contracts import ApprovalDecisionStatus, compute_logical_action_id
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -97,30 +98,12 @@ async def _probe_approval_checkpoint(
             or actual["checkpoint_ns"] != expected["checkpoint_ns"]
         ):
             return True, invalid
-        writes = [w for w in checkpoint.pending_writes or () if w[1] == "__interrupt__"]
-        if not writes:
+        if not any(w[1] == "__interrupt__" for w in checkpoint.pending_writes or ()):
             return True, {}
-        # A partial batch can have prior positional resume commands. Outputs
-        # from an already-completed node must never act as a waiting policy.
-        # A policy node that failed before interrupt() and then re-entered
-        # leaves its old error slot alongside the new interrupt for that task.
-        errors = [w for w in checkpoint.pending_writes if w[1] == "__error__"]
-        if (
-            len(writes) != 1
-            or len(errors) > 1
-            or (errors and errors[0][0] != writes[0][0])
-            or any(
-                w[1] not in {"__interrupt__", "__resume__", "__error__"}
-                for w in checkpoint.pending_writes
-            )
-        ):
+        payload = pending_approval_payload(checkpoint)
+        if payload is None:
             return True, invalid
-        value = writes[0][2]
-        pending = value if isinstance(value, (list, tuple)) else (value,)
-        payloads = interrupt_payloads({"__interrupt__": pending})
-        if len(pending) != 1 or len(payloads) != 1 or not payloads[0]:
-            return True, invalid
-        return True, {**payloads[0], "_channels": head["channel_values"]}
+        return True, {**payload, "_channels": head["channel_values"]}
     except (AttributeError, IndexError, KeyError, TypeError):
         return True, invalid
 
@@ -668,7 +651,9 @@ def _apply_reconciliation_transition(
         # permanently exclude the Run from retention. Preserve that commit.
         run.execution_owner = None
         run.execution_lease_expires_at = None
-        if run.status in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}:
+        if run.status in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"} and not (
+            cancelled_before_claim(run, all_approvals)
+        ):
             run.status = "NEEDS_ATTENTION"
             run.event_log_complete = False
             run.failure_code = "RUN_EXECUTION_LEASE_EXPIRED"
@@ -684,7 +669,12 @@ def _apply_reconciliation_transition(
         run.event_log_complete = False
         return
     if (expired_owner or run.status in {"RUNNING", "WAITING_APPROVAL"}) and any(
-        row.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"} for row in all_approvals
+        row.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME"}
+        or (
+            row.execution_status == "CONFIRMED_NOT_EXECUTED"
+            and before_status in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}
+        )
+        for row in all_approvals
     ):
         run.status = "NEEDS_ATTENTION"
         run.failure_code = "ACTION_RECONCILIATION_REQUIRED"
