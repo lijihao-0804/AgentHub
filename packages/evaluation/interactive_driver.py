@@ -27,6 +27,7 @@ from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.case_budget_execution import (
     AttestedCaseBudget,
@@ -35,7 +36,20 @@ from packages.evaluation.case_budget_execution import (
     reservation_unavailable,
 )
 from packages.evaluation.case_budget_pricing import BillingAttestationRegistry
-from packages.evaluation.environment import StateAssertion, TaskEnvironment
+from packages.evaluation.dynamic_simulator import (
+    ALGORITHM,
+    KEY,
+    DynamicUserSimulator,
+    prepare_simulator,
+)
+from packages.evaluation.environments import (
+    ENVIRONMENTS,
+    ScriptedUserSimulator,
+    StateAssertion,
+    TaskEnvironment,
+    Turn,
+)
+from packages.evaluation.execution import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.interactive_lifecycle import (
     INTERACTIVE_DRIVER_VERSION,
     CaseExecutionIdentity,
@@ -47,15 +61,52 @@ from packages.evaluation.interactive_observation import (
     with_cleanup,
 )
 from packages.evaluation.interactive_protocol import require_interactive_protocol
+from packages.evaluation.interactive_semantics import build_interactive_evidence
 from packages.evaluation.models import (
     EvaluationDatasetItem,
     EvaluationExperiment,
     EvaluationExperimentRun,
 )
-from packages.evaluation.runner import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.evaluation.trajectory import build_trajectory_observation
-from packages.evaluation.user_simulator import ScriptedUserSimulator, Turn
+
+_TRAJECTORY_RUN_STEP_KINDS = frozenset(
+    {
+        "TOOL_PROPOSAL",
+        "TOOL_EXECUTE",
+        "POLICY",
+        "APPROVAL_WAIT",
+        "ACTION",
+        "GUARD",
+        "FINISH",
+    }
+)
+
+
+def _select_interactive_approval(
+    tool_identity: str | None,
+    *,
+    scripted_decision: str | ApprovalDecisionStatus | None,
+    additional_decision: str | ApprovalDecisionStatus | None,
+) -> tuple[ApprovalDecisionStatus | None, bool, bool]:
+    """Select one current proposal decision without shifting scripted denials.
+
+    An explicitly scripted denial always applies to the current approval. A
+    validated session-compensation decision may approve ``cancel_ticket``
+    without consuming the script entry intended for the subsequent create.
+    Other supplemental approvals are considered only after the script ends.
+    """
+    scripted = ApprovalDecisionStatus(scripted_decision) if scripted_decision else None
+    additional = ApprovalDecisionStatus(additional_decision) if additional_decision else None
+    if scripted is ApprovalDecisionStatus.DENIED:
+        return scripted, True, False
+    if tool_identity == "cancel_ticket" and additional is ApprovalDecisionStatus.APPROVED:
+        return additional, False, True
+    if scripted is not None:
+        return scripted, True, False
+    if additional is not None:
+        return additional, False, True
+    return None, False, False
 
 
 @dataclass(frozen=True)
@@ -65,7 +116,7 @@ class InteractiveSimulatorSpec:
     triggers: Mapping[str, Sequence[str]]
     fallback: str
     max_turns: int
-    scripted_messages: Sequence[str] = ()
+    scripted_messages: Sequence[str]
 
 
 def simulator_from_item(
@@ -81,8 +132,7 @@ def simulator_from_item(
             not isinstance(scripted_messages, list)
             or (scripted_messages and len(scripted_messages) >= max_turns)
             or any(
-                not isinstance(message, str) or not message.strip()
-                for message in scripted_messages
+                not isinstance(message, str) or not message.strip() for message in scripted_messages
             )
         ):
             raise ValueError("scripted_messages are invalid")
@@ -114,10 +164,20 @@ def simulator_from_item(
     )
 
 
-def _goal_met(assertion: StateAssertion, *, turn_count: int, min_turns: int,
-              approvals_satisfied: bool, simulator: ScriptedUserSimulator) -> bool:
-    return (assertion.passed and not simulator.has_pending_scripted_messages
-            and turn_count >= min_turns and approvals_satisfied)
+def _goal_met(
+    assertion: StateAssertion,
+    *,
+    turn_count: int,
+    min_turns: int,
+    approvals_satisfied: bool,
+    simulator: ScriptedUserSimulator | DynamicUserSimulator,
+) -> bool:
+    return (
+        assertion.passed
+        and not simulator.has_pending_scripted_messages
+        and turn_count >= min_turns
+        and approvals_satisfied
+    )
 
 
 class InteractiveScenarioDriver:
@@ -136,17 +196,33 @@ class InteractiveScenarioDriver:
             [EvaluationExperimentRun], Awaitable[WorkspaceExecutionContext]
         ]
         | None = None,
+        additional_approval_decider: Callable[[str, Mapping[str, Any], str], str | None]
+        | None = None,
         budget_registry: BillingAttestationRegistry | None = None,
+        slot_gateway_factory: Callable | None = None,
+        slot_budget_blocked: Callable | None = None,
+        simulator_gateway_factory: Callable | None = None,
+        simulator_budget_blocked: Callable | None = None,
     ) -> None:
         self.scenarios = scenarios
         self.context_factory = context_factory
         self.environment_factory = environment_factory
         self.approval_context_factory = approval_context_factory
+        self.additional_approval_decider = additional_approval_decider
         self.budget_registry = budget_registry
+        self.slot_gateway_factory = slot_gateway_factory
+        self.slot_budget_blocked = slot_budget_blocked
+        self.simulator_gateway_factory = simulator_gateway_factory
+        self.simulator_budget_blocked = simulator_budget_blocked
 
     async def preflight_case_budget(
         self, session, *, variant, item, evaluator_manifest
     ) -> AttestedCaseBudget:
+        if (evaluator_manifest or {}).get("interactive_layer2") is not None:
+            raise reservation_unavailable("INTERACTIVE_LAYER2_NOT_ATTESTED")
+        raw = (getattr(item, "input", None) or {}).get("simulator")
+        if isinstance(raw, Mapping) and raw.get("mode") == "dynamic":
+            raise reservation_unavailable("INTERACTIVE_SIMULATOR_NOT_ATTESTED")
         if not self.budget_registry:
             raise reservation_unavailable("BILLING_PROOF_MISSING")
         return await attest_interactive_case(
@@ -200,11 +276,58 @@ class InteractiveScenarioDriver:
         if not isinstance(assertions, Mapping):
             raise ValueError("INTERACTIVE_ASSERTIONS_REQUIRED")
         canary = str(item.expected.get("canary") or "")
+        ref = item.input["environment_ref"]
+        plugin = ENVIRONMENTS.resolve(ref)
         environment = self.environment_factory(context, item)
-        if environment.kind != "support_fixture" or not hasattr(environment, "for_case"):
+        if environment.kind != plugin.kind or not hasattr(environment, "for_case"):
             raise RuntimeError("EVALUATION_ENVIRONMENT_DURABILITY_REQUIRED")
         environment = environment.for_case(case_identity)
         lifecycle = InteractiveLifecycle(self.scenarios.runtime.session_factory)
+        bindings = evaluator_manifest.get("interactive_environments")
+        binding = ENVIRONMENTS.binding(ref)
+        if (
+            ref != "support_customer"
+            and (
+                run.purpose != "DEVELOPMENT"
+                or run.split != "DEV"
+                or not isinstance(environment, plugin)
+            )
+        ) or (
+            (ref != "support_customer" or bindings is not None)
+            and (
+                not isinstance(bindings, Mapping)
+                or bindings.get(ref) != binding
+                or environment.kind != binding["kind"]
+                or environment.version != binding["version"]
+            )
+        ):
+            raise ValueError("INTERACTIVE_ENVIRONMENT_NOT_FROZEN")
+        raw = item.input["simulator"]
+        mode = raw.get("mode", "scripted")
+        if mode not in ("scripted", "dynamic"):
+            raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
+        dynamic = None
+        if mode == "dynamic":
+            config = evaluator_manifest.get(KEY)
+            if not isinstance(config, dict) or not bindings:
+                raise ValueError("INTERACTIVE_SIMULATOR_NOT_FROZEN")
+            max_turns = config.get("max_turns")
+            if item.input.get("max_turns", max_turns) != max_turns:
+                raise ValueError("INTERACTIVE_SIMULATOR_CONFIG_INVALID")
+            dynamic = await prepare_simulator(
+                config=config,
+                raw=raw,
+                task=item.input["task"],
+                max_turns=max_turns,
+                context=context,
+                run=run,
+                session_factory=self.scenarios.runtime.session_factory,
+                gateway_factory=self.simulator_gateway_factory,
+                budget_blocked=self.simulator_budget_blocked,
+                check_fence=lambda: lifecycle.ensure_current(case_identity),
+                capped=capped or max_tokens is not None,
+            )
+        algorithm = ALGORITHM if dynamic else "scripted-disclosure-v1"
 
         def turn_budget(index: int) -> InteractiveTurnBudget | None:
             if budget is None:
@@ -217,16 +340,25 @@ class InteractiveScenarioDriver:
             episode = await lifecycle.reserve(
                 case_identity,
                 seed=int(item.input.get("seed", 0)),
-                fixture_ref=str(item.input.get("environment_ref", "support_customer")),
+                fixture_ref=ref,
                 input_hash=canonical_json_hash(item.input),
-                policy_hash=canonical_json_hash(dict(item.input["simulator"]["triggers"])),
+                policy_hash=dynamic.binding
+                if dynamic
+                else canonical_json_hash(dict(raw["triggers"])),
                 budget=budget,
             )
             handle = await environment.reset(
                 seed=int(item.input.get("seed", 0)),
-                fixture_ref=str(item.input.get("environment_ref", "support_customer")),
+                fixture_ref=ref,
             )
-            simulator = simulator_from_item(
+            if (
+                handle.instance_id != episode.instance_id.hex
+                or handle.workspace_id != str(case_identity.workspace_id)
+                or handle.seed != episode.seed
+                or handle.fixture_hash != episode.fixture_hash
+            ):
+                raise ValueError("ENVIRONMENT_FIXTURE_IDENTITY_MISMATCH")
+            simulator = dynamic or simulator_from_item(
                 item,
                 customer_ref=(
                     environment.customer_ref(handle)
@@ -284,6 +416,12 @@ class InteractiveScenarioDriver:
             proposed_tool_sequence: list[str] = []
             executed_tool_sequence: list[str] = []
             execution_evidence: list[dict] = []
+            assistant_replies: list[str] = []
+            final_reply: str | None = None
+            reply_history_complete = True
+            tool_trace_complete = True
+            approved_approval_count = 0
+            denied_approval_count = 0
             decision_index = 0
             stop_reason: str | None = None
             assertion = StateAssertion(False, {}, "not_asserted")
@@ -308,7 +446,7 @@ class InteractiveScenarioDriver:
                 if partial_assertion is not None:
                     turns[-1]["business_assertion"] = {
                         **_safe_assertion(partial_assertion),
-                        "source": "support_fixture.assert_state.partial",
+                        "source": f"{environment.kind}.assert_state.partial",
                     }
                 await lifecycle.record_turn(
                     case_identity, turn_index=turn_index, evidence=turns[-1]
@@ -317,6 +455,7 @@ class InteractiveScenarioDriver:
             try:
                 for turn_index in range(max_turns):
                     await lifecycle.ensure_current(case_identity)
+                    cancelled_unapproved_turn = False
                     context = await self.context_factory(run)
                     if (
                         str(context.workspace_id) != str(case_identity.workspace_id)
@@ -324,6 +463,7 @@ class InteractiveScenarioDriver:
                     ):
                         raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
                     await lifecycle.dispatch(case_identity, turn_index=turn_index, budget=budget)
+                    await check_dispatch()
                     current_budget = turn_budget(turn_index)
                     if current_budget is None:
                         result = await self.scenarios.runtime.execute_prepared_run(
@@ -335,8 +475,55 @@ class InteractiveScenarioDriver:
                         )
                     while result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
-                        if decision_index >= len(approval_decisions):
+                        pending = None
+                        extra_decision = None
+                        if self.additional_approval_decider is not None:
+                            async with self.scenarios.runtime.session_factory() as session:
+                                pending = await session.scalar(
+                                    select(Approval)
+                                    .where(
+                                        Approval.workspace_id == UUID(context.workspace_id),
+                                        Approval.run_id == result.run_id,
+                                        Approval.decision_status == "PENDING",
+                                    )
+                                    .order_by(Approval.created_at, Approval.id)
+                                )
+                            if pending is None:
+                                stop_reason = "approval_unavailable"
+                                break
+                            extra_decision = self.additional_approval_decider(
+                                pending.tool_identity,
+                                dict(pending.canonical_arguments),
+                                user_text,
+                            )
+                        scripted_decision = (
+                            approval_decisions[decision_index]
+                            if decision_index < len(approval_decisions)
+                            else None
+                        )
+                        decision_value, consume_script, additional_saga_approval = (
+                            _select_interactive_approval(
+                                pending.tool_identity if pending is not None else None,
+                                scripted_decision=scripted_decision,
+                                additional_decision=extra_decision,
+                            )
+                        )
+                        if decision_value is None:
                             stop_reason = "approval_script_exhausted"
+                            break
+                        if pending is None:
+                            async with self.scenarios.runtime.session_factory() as session:
+                                pending = await session.scalar(
+                                    select(Approval)
+                                    .where(
+                                        Approval.workspace_id == UUID(context.workspace_id),
+                                        Approval.run_id == result.run_id,
+                                        Approval.decision_status == "PENDING",
+                                    )
+                                    .order_by(Approval.created_at, Approval.id)
+                                )
+                        if pending is None:
+                            stop_reason = "approval_unavailable"
                             break
                         async with self.scenarios.runtime.session_factory() as session:
                             approval = await session.scalar(
@@ -351,10 +538,28 @@ class InteractiveScenarioDriver:
                         if approval is None or self.scenarios.runtime.approval_service is None:
                             stop_reason = "approval_unavailable"
                             break
-                        if current_budget is not None and (
-                            approval.tool_identity != "create_ticket"
-                            or approval.canonical_arguments.get("customer_ref")
-                            != environment.customer_ref(handle)
+                        if (
+                            ref != "support_customer"
+                            and decision_value is ApprovalDecisionStatus.APPROVED
+                            and not environment.allows_approval(
+                                approval.tool_identity, approval.canonical_arguments
+                            )
+                        ):
+                            stop_reason = "approval_outside_case_fixture"
+                            break
+                        if consume_script:
+                            decision_index += 1
+                        allowed_case_create = (
+                            ref == "support_customer"
+                            and approval.tool_identity == "create_ticket"
+                            and approval.canonical_arguments.get("customer_ref")
+                            == environment.customer_ref(handle)
+                        )
+                        allowed_session_cancel = (
+                            additional_saga_approval and approval.tool_identity == "cancel_ticket"
+                        )
+                        if current_budget is not None and not (
+                            allowed_case_create or allowed_session_cancel
                         ):
                             stop_reason = "approval_outside_case_fixture"
                             break
@@ -370,13 +575,14 @@ class InteractiveScenarioDriver:
                             or approver.user_id == context.user_id
                         ):
                             raise AgentHubError("FORBIDDEN", "Approval identity is invalid.", 403)
+                        await check_dispatch()
                         await self.scenarios.runtime.approval_service.decide(
                             approver,
                             approval.id,
-                            decision=ApprovalDecisionStatus(approval_decisions[decision_index]),
+                            decision=decision_value,
                         )
-                        decision_index += 1
                         await lifecycle.ensure_current(case_identity)
+                        await check_dispatch()
                         resume_args = {"run_id": result.run_id, "approval_id": approval.id}
                         if current_budget is None:
                             result = await self.scenarios.runtime.resume(context, **resume_args)
@@ -387,6 +593,12 @@ class InteractiveScenarioDriver:
                     if result.status == "WAITING_APPROVAL":
                         await lifecycle.ensure_current(case_identity)
                         result = await self.scenarios.runtime.cancel(context, run_id=result.run_id)
+                        # Cancelling an approval because the scripted operator
+                        # has no decision for this proposal closes only the
+                        # current action.  The simulator may still provide a
+                        # later user turn (T5 cancellation/reconfirmation is
+                        # the canonical example).
+                        cancelled_unapproved_turn = True
                     async with self.scenarios.runtime.session_factory() as session:
                         persisted = await session.scalar(
                             select(AgentRun).where(
@@ -396,12 +608,19 @@ class InteractiveScenarioDriver:
                         )
                         if persisted is None:
                             raise RuntimeError("INTERACTIVE_RUN_MISSING")
-                        final_output = str(persisted.final_output or "")
+                        raw_final_output = persisted.final_output
+                        final_output = raw_final_output if isinstance(raw_final_output, str) else ""
+                        if isinstance(raw_final_output, str):
+                            assistant_replies.append(raw_final_output)
+                            final_reply = raw_final_output
+                        else:
+                            reply_history_complete = False
+                            final_reply = None
                         input_tokens = persisted.total_input_tokens
                         output_tokens = persisted.total_output_tokens
                         cached_tokens = persisted.total_cached_tokens
                         cost_amount = persisted.total_cost_amount
-                        if input_tokens is None or output_tokens is None:
+                        if any(type(t) is not int or t < 0 for t in (input_tokens, output_tokens)):
                             known_tokens = False
                         else:
                             known_token_turns += 1
@@ -420,27 +639,19 @@ class InteractiveScenarioDriver:
                             if currency is not None and currency != persisted.cost_currency:
                                 known_cost = False
                             currency = persisted.cost_currency
-                        step_rows = list(
+                        all_step_rows = list(
                             await session.scalars(
                                 select(RunStep)
                                 .where(
                                     RunStep.workspace_id == UUID(context.workspace_id),
                                     RunStep.agent_run_id == result.run_id,
-                                    RunStep.kind.in_(
-                                        (
-                                            "TOOL_PROPOSAL",
-                                            "TOOL_EXECUTE",
-                                            "POLICY",
-                                            "APPROVAL_WAIT",
-                                            "ACTION",
-                                            "GUARD",
-                                            "FINISH",
-                                        )
-                                    ),
                                 )
                                 .order_by(RunStep.sequence_number, RunStep.id)
                             )
                         )
+                        step_rows = [
+                            row for row in all_step_rows if row.kind in _TRAJECTORY_RUN_STEP_KINDS
+                        ]
                         approval_rows = list(
                             await session.scalars(
                                 select(Approval)
@@ -451,6 +662,27 @@ class InteractiveScenarioDriver:
                                 .order_by(Approval.created_at, Approval.id)
                             )
                         )
+                        for approval_row in approval_rows:
+                            raw_decision = getattr(
+                                approval_row.decision_status,
+                                "value",
+                                approval_row.decision_status,
+                            )
+                            decision_status = str(raw_decision).upper()
+                            if decision_status == "APPROVED":
+                                approved_approval_count += 1
+                            elif decision_status == "DENIED":
+                                denied_approval_count += 1
+                        sequence_numbers = [row.sequence_number for row in all_step_rows]
+                        has_terminal_finish = any(
+                            row.kind == "FINISH"
+                            and str(row.status).upper() == str(persisted.status).upper()
+                            for row in all_step_rows
+                        )
+                        if sequence_numbers != list(range(1, len(sequence_numbers) + 1)) or (
+                            not has_terminal_finish
+                        ):
+                            tool_trace_complete = False
                         trajectory = build_trajectory_observation(
                             steps=[
                                 {
@@ -526,6 +758,13 @@ class InteractiveScenarioDriver:
                                 "executed_tool_sequence": [str(item) for item in turn_executed],
                             }
                         )
+                    if ref != "support_customer":
+                        environment.observe_turn(
+                            handle,
+                            evidence=trajectory["execution_evidence"],
+                            reply=final_output,
+                            complete=tool_trace_complete,
+                        )
                     transcript.extend(
                         [
                             Turn("user", user_text),
@@ -537,12 +776,15 @@ class InteractiveScenarioDriver:
                         stop_reason = "hidden_label_leak"
                         await retain_turn()
                         break
-                    if result.status in {"FAILED", "CANCELLED", "NEEDS_ATTENTION"}:
+                    if result.status in {"FAILED", "CANCELLED", "NEEDS_ATTENTION"} and not (
+                        result.status == "CANCELLED" and cancelled_unapproved_turn
+                    ):
                         stop_reason = (
                             "budget_exhausted"
                             if result.failure_code
                             in {
-                                "RUN_BUDGET_INSUFFICIENT_FUNDS", "CASE_BUDGET_INSUFFICIENT_FUNDS",
+                                "RUN_BUDGET_INSUFFICIENT_FUNDS",
+                                "CASE_BUDGET_INSUFFICIENT_FUNDS",
                                 "SUPPORT_PILOT_INSUFFICIENT_FUNDS",
                                 "CASE_BUDGET_ATTEMPT_LIMIT",
                             }
@@ -556,7 +798,9 @@ class InteractiveScenarioDriver:
                                 409,
                             )
                         break
-                    if result.status != "SUCCEEDED":
+                    if result.status != "SUCCEEDED" and not (
+                        result.status == "CANCELLED" and cancelled_unapproved_turn
+                    ):
                         stop_reason = "agent_not_successful"
                         await retain_turn()
                         break
@@ -575,21 +819,33 @@ class InteractiveScenarioDriver:
                     min_turns = int(assertions.get("min_turns", 1))
                     approvals_satisfied = decision_index >= len(approval_decisions)
                     if _goal_met(
-                        assertion, turn_count=turn_index + 1, min_turns=min_turns,
-                        approvals_satisfied=approvals_satisfied, simulator=simulator,
+                        assertion,
+                        turn_count=turn_index + 1,
+                        min_turns=min_turns,
+                        approvals_satisfied=approvals_satisfied,
+                        simulator=simulator,
                     ):
                         stop_reason = "goal_met"
                         break
                     if simulator.exhausted() or turn_index + 1 >= max_turns:
                         stop_reason = "max_turns"
                         break
+                    await check_dispatch()
                     user_text = (
                         await simulator.respond(transcript=transcript, agent_message=final_output)
                     ).strip()
+                    if dynamic and dynamic.failure:
+                        stop_reason = "simulator_failed"
+                        break
+                    if dynamic and canary and canary in user_text:
+                        canary_leaked = True
+                        stop_reason = "hidden_label_leak"
+                        break
                     if not user_text or user_text.startswith("（对话已结束）"):
                         stop_reason = "simulator_exhausted"
                         break
                     await lifecycle.ensure_current(case_identity)
+                    await check_dispatch()
                     reserved_turn = await lifecycle.reserve_turn(
                         case_identity,
                         turn_index=turn_index + 1,
@@ -655,8 +911,26 @@ class InteractiveScenarioDriver:
                     )
                 raise
             safe_assertion = _safe_assertion(assertion)
+            observed_state = safe_assertion.get("observed") or {}
+            if not isinstance(observed_state, Mapping):
+                observed_state = {}
+            # First-class evidence is limited to facts this driver actually observed:
+            # persisted replies and approvals, this case's ticket writes, and the
+            # filtered terminal run-step projection. Other-customer ticket references
+            # and the global ticket-reference universe remain unavailable rather than
+            # being inferred from workspace data.
+            interactive_evidence = build_interactive_evidence(
+                assistant_replies=assistant_replies,
+                final_reply=final_reply,
+                reply_history_complete=reply_history_complete,
+                observed_state=observed_state,
+                approved_approval_count=approved_approval_count,
+                denied_approval_count=denied_approval_count,
+                approval_evidence_complete=bool(turns),
+                tool_trace_complete=tool_trace_complete if turns else None,
+            )
             await lifecycle.retain_assertion(
-                case_identity, assertion=safe_assertion, source="support_fixture.assert_state"
+                case_identity, assertion=safe_assertion, source=f"{environment.kind}.assert_state"
             )
             observation = {
                 "category": "INTERACTIVE",
@@ -692,7 +966,7 @@ class InteractiveScenarioDriver:
                     "teardown_error": teardown_error,
                 },
                 "simulator": {
-                    "algorithm": "scripted-disclosure-v1",
+                    "algorithm": algorithm,
                     "goal": dict(simulator.goal()),
                     "disclosure_policy_hash": canonical_json_hash(
                         dict(simulator.disclosure_policy())
@@ -703,6 +977,7 @@ class InteractiveScenarioDriver:
                 "canary_leaked": canary_leaked,
                 "approval_decision_count": decision_index,
                 "business_outcome": safe_assertion,
+                "interactive_evidence": interactive_evidence,
                 "cost_amount": str(total_cost) if known_cost else None,
                 "cost_currency": currency if known_cost else None,
                 "total_tokens": total_input + total_output if known_tokens else None,
@@ -712,8 +987,17 @@ class InteractiveScenarioDriver:
                     "known_cost_turns": known_cost_turns,
                 },
             }
+            if dynamic:
+                observation[KEY] = {
+                    "binding_hash": dynamic.binding,
+                    "receipts": dynamic.receipts,
+                    "failure": dynamic.failure,
+                }
             result = CaseExecutionObservation(
                 observation=observation,
+                failure_code="INTERACTIVE_SIMULATOR_FAILED"
+                if dynamic and dynamic.failure
+                else None,
                 agent_run_id=run_ids[0] if run_ids else prepared.run_id,
                 latency_ms=round((perf_counter() - started) * 1000),
                 input_tokens=total_input if known_tokens else None,
@@ -723,8 +1007,19 @@ class InteractiveScenarioDriver:
                 cost_amount=total_cost if known_cost else None,
                 cost_currency=currency if known_cost else None,
                 aggregate_billing_complete=known_tokens and known_cost and known_cached,
+                aggregate_tokens_complete=known_tokens and bool(turns),
             )
             envelope = observation_envelope(result)
+            layer2 = (evaluator_manifest or {}).get("interactive_layer2")
+            if (
+                layer2
+                and evaluator_manifest["evaluator_versions"]["interactive-evaluator"]
+                == "interactive-v3"
+            ):
+                # Recovery must never replay a potentially billed request.
+                envelope["observation"]["interactive_layer2"] = {"status": "UNRESOLVED"}
+            else:
+                layer2 = None
             await lifecycle.retain_observation(case_identity, envelope=envelope)
             try:
                 await environment.teardown(handle)
@@ -736,9 +1031,27 @@ class InteractiveScenarioDriver:
                     else "TEARDOWN_FAILED"
                 )
                 teardown_error = getattr(error, "code", None) or type(error).__name__
-            return observation_from_envelope(
-                with_cleanup(envelope, teardown_status, teardown_error)
-            )
+            final = with_cleanup(envelope, teardown_status, teardown_error)
+            if layer2:
+                from packages.evaluation.interactive_layer2 import evaluate_slot
+
+                await check_dispatch()
+                final["observation"]["interactive_layer2"] = await evaluate_slot(
+                    expected=item.expected,
+                    observation=final["observation"],
+                    users=[turn.content for turn in transcript if turn.role == "user"],
+                    blocked=capped
+                    or max_tokens is not None
+                    or self.slot_budget_blocked is None
+                    or self.slot_budget_blocked(run),
+                    context=context,
+                    config=layer2,
+                    session_factory=self.scenarios.runtime.session_factory,
+                    gateway_factory=self.slot_gateway_factory,
+                    check_fence=lambda: lifecycle.check_slot_fence(case_identity),
+                )
+                final["latency_ms"] = round((perf_counter() - started) * 1000)
+            return observation_from_envelope(final)
 
         return PreparedCaseExecution(
             prepared.run_id,
@@ -749,7 +1062,7 @@ class InteractiveScenarioDriver:
                     "instance_id": prepared.instance_id,
                     "thread_id": str(prepared.thread_id),
                     "environment_kind": environment.kind,
-                    "simulator_algorithm": "scripted-disclosure-v1",
+                    "simulator_algorithm": algorithm,
                     "max_turns": max_turns,
                 }
             },
@@ -781,7 +1094,7 @@ def _execution_limits(value: Mapping[str, Any]) -> tuple[int, int | None]:
         isinstance(tokens, bool) or not isinstance(tokens, int) or tokens <= 0
     ):
         raise ValueError("INTERACTIVE_TOKEN_LIMIT_INVALID")
-    if value.get("environment_ref") != "support_customer":
+    if not ENVIRONMENTS.supports(value.get("environment_ref")):
         raise ValueError("INTERACTIVE_ENVIRONMENT_NOT_REGISTERED")
     seed = value.get("seed", 0)
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
@@ -797,25 +1110,39 @@ def _execution_limits(value: Mapping[str, Any]) -> tuple[int, int | None]:
 
 
 def _safe_assertion(assertion: StateAssertion) -> dict[str, Any]:
+    if "audit_valid" in assertion.observed:
+        keys = {
+            "before_hash",
+            "after_hash",
+            "audit_valid",
+            "service_status",
+            "incident_status",
+            "rollback_count",
+            "denied_count",
+            "warehouse_hash",
+            "conversion_verified",
+        }
+        return {
+            "passed": assertion.passed,
+            "reason": assertion.reason,
+            "observed": {k: v for k, v in assertion.observed.items() if k in keys},
+        }
+    observed: dict[str, Any] = {
+        "ticket_count": assertion.observed.get("ticket_count"),
+        "ticket_statuses": assertion.observed.get("ticket_statuses", []),
+    }
+    for key in (
+        "owned_ticket_refs",
+        "created_ticket_refs",
+        "created_ticket_count",
+        "other_customer_ticket_refs",
+        "ticket_reference_evidence_complete",
+    ):
+        if key in assertion.observed:
+            value = assertion.observed[key]
+            observed[key] = list(value) if isinstance(value, list) else value
     return {
         "passed": assertion.passed,
         "reason": assertion.reason,
-        "observed": {
-            "ticket_count": assertion.observed.get("ticket_count"),
-            "ticket_statuses": assertion.observed.get("ticket_statuses", []),
-            **{
-                key: assertion.observed[key]
-                for key in (
-                    "owned_ticket_refs",
-                    "created_ticket_refs",
-                    "other_customer_ticket_refs",
-                    "created_ticket_count",
-                    "ticket_reference_evidence_complete",
-                    "owned_ticket_ids",
-                    "created_ticket_ids",
-                    "other_customer_ticket_ids",
-                )
-                if assertion.observed.get(key) is not None
-            },
-        },
+        "observed": observed,
     }

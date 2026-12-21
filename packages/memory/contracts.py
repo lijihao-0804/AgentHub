@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -53,8 +54,13 @@ class SelectedMemory:
     content: str
     salience: int
     # The empty default keeps old test-only selectors source compatible. The
-    # production store always supplies the authoritative persisted hash.
+    # store binds rendered metadata as well for governed notes.
     content_hash: str = ""
+    condition: str | None = None
+    scope_tags: tuple[str, ...] = ()
+    expires_at: datetime | None = None
+    shared_constraint: bool = False
+    semantic_match: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +81,8 @@ class MemorySelector(Protocol):
         agent_id: UUID,
         query: str,
         limit: int,
+        active_scope_tags: tuple[str, ...] = (),
+        include_shared_constraints: bool = False,
         owner_user_id: UUID | None = None,
     ) -> tuple[SelectedMemory, ...]:
         """Rank the agent's active memories against the question being asked."""
@@ -84,6 +92,7 @@ class MemorySelector(Protocol):
         *,
         workspace_id: UUID,
         memory_ids: tuple[UUID, ...],
+        include_shared_constraints: bool = False,
         agent_id: UUID | None = None,
         owner_user_id: UUID | None = None,
         memory_content_hashes: Mapping[UUID | str, str] | None = None,

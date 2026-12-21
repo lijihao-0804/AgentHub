@@ -19,6 +19,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy import Uuid as SQLUuid
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from packages.core.database import Base
@@ -27,6 +28,8 @@ from packages.core.database import Base
 class McpAuthType(StrEnum):
     NONE = "NONE"
     BEARER = "BEARER"
+    OAUTH2 = "OAUTH2"
+    CUSTOM_HEADER = "CUSTOM_HEADER"
 
 
 class McpConnection(Base):
@@ -46,8 +49,13 @@ class McpConnection(Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     endpoint_url: Mapped[str] = mapped_column(Text, nullable=False)
     auth_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    auth_header: Mapped[str | None] = mapped_column(String(64))
+    context_policy: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     secret_ciphertext: Mapped[str | None] = mapped_column(Text)
     secret_version: Mapped[int | None] = mapped_column(Integer)
+    write_strategy: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
@@ -76,14 +84,18 @@ class McpConnection(Base):
         UniqueConstraint("workspace_id", "name", name="uq_mcp_connections_workspace_name"),
         Index("ix_mcp_connections_workspace_id", "workspace_id"),
         CheckConstraint(
-            "auth_type IN ('NONE', 'BEARER')",
+            "auth_type IN ('NONE', 'BEARER', 'OAUTH2', 'CUSTOM_HEADER')",
             name="ck_mcp_connections_auth_type",
         ),
-        # BEARER always carries a token; NONE never does. Stating the biconditional
+        CheckConstraint(
+            "(auth_type = 'CUSTOM_HEADER') = (auth_header IS NOT NULL)",
+            name="ck_mcp_connections_custom_header",
+        ),
+        # Authenticated connections always carry a token; NONE never does. Stating the biconditional
         # in the database keeps a half-applied write from producing a connection
         # that claims one auth model and stores another.
         CheckConstraint(
-            "(auth_type = 'BEARER') = (secret_ciphertext IS NOT NULL)",
+            "(auth_type <> 'NONE') = (secret_ciphertext IS NOT NULL)",
             name="ck_mcp_connections_secret_matches_auth_type",
         ),
     )

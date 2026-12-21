@@ -7,7 +7,7 @@ import pytest
 from qdrant_client import QdrantClient
 
 import packages.knowledge.adapters.qdrant as qdrant_module
-from apps.worker.tasks.knowledge import _indexing_components
+from apps.worker.tasks.knowledge import _assemble_records, _indexing_components
 from packages.core.config.settings import Settings
 from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
 from packages.knowledge.adapters.fakes import (
@@ -19,7 +19,6 @@ from packages.knowledge.adapters.qdrant import QdrantVectorIndex
 from packages.knowledge.contracts import (
     KnowledgeProviderError,
     RerankCandidate,
-    VectorRecord,
     VectorScope,
     provider_error_is_retryable,
 )
@@ -102,20 +101,16 @@ def test_qdrant_collection_is_idempotent_and_duplicate_upsert_is_safe() -> None:
     index.ensure_collection()
     dense = DeterministicFakeDenseEmbedder(dimension=8).embed_query("hello")
     sparse = DeterministicFakeSparseEncoder().encode_query("hello")
-    record = VectorRecord(
-        point_id=deterministic_point_id("chunk-1"),
-        chunk_id="chunk-1",
-        dense=dense,
-        sparse=sparse,
-        payload={
-            "workspace_id": "workspace-a",
-            "knowledge_base_id": "kb-a",
-            "document_id": "document-a",
-            "document_revision_id": "revision-a",
-            "chunk_id": "chunk-1",
-            "locator": {"type": "text_range", "char_start": 0, "char_end": 5},
-        },
+    claim = SimpleNamespace(
+        workspace_id="workspace-a", knowledge_base_id="kb-a", document_title="Policy_100%.pdf"
     )
+    chunk = SimpleNamespace(
+        document_id="document-a",
+        document_revision_id="revision-a",
+        chunk_id="chunk-1",
+        locator={"type": "text_range", "char_start": 0, "char_end": 5},
+    )
+    (record,) = _assemble_records(claim, [chunk], [dense], [sparse])
     index.upsert((record,))
     index.upsert((record,))
 
@@ -124,6 +119,7 @@ def test_qdrant_collection_is_idempotent_and_duplicate_upsert_is_safe() -> None:
         scope=VectorScope("workspace-a", "kb-a", ("revision-a",)),
         limit=30,
     )
+    assert hits[0].payload["document_title"] == claim.document_title
     assert [hit.payload["chunk_id"] for hit in hits] == ["chunk-1"]
     assert (
         index.dense_search(

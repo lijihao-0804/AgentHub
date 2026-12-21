@@ -202,14 +202,30 @@ class _RecordingSelector:
         self.select_calls = 0
         self.load_calls: list[tuple[UUID, ...]] = []
 
-    async def select(self, *, workspace_id, agent_id, query, limit, owner_user_id=None):  # noqa: ANN001
+    async def select(
+        self,
+        *,
+        workspace_id,
+        agent_id,
+        query,
+        limit,
+        owner_user_id=None,
+        active_scope_tags=(),
+        include_shared_constraints=False,
+    ):
         del workspace_id, agent_id, query
         self.select_calls += 1
         return self.memories[:limit]
 
     async def load(
-        self, *, workspace_id, memory_ids, memory_content_hashes=None,
-        agent_id=None, owner_user_id=None,
+        self,
+        *,
+        workspace_id,
+        memory_ids,
+        memory_content_hashes=None,
+        agent_id=None,
+        owner_user_id=None,
+        include_shared_constraints=False,
     ):  # noqa: ANN001
         del workspace_id, memory_content_hashes
         self.load_calls.append(tuple(memory_ids))
@@ -247,6 +263,11 @@ def _graph(
     graph = _AgentRunGraph.__new__(_AgentRunGraph)
     graph.service = service
     graph.run = run
+    run.workspace_id = uuid4()
+    run.created_by = uuid4()
+    graph.context = SimpleNamespace(
+        workspace_id=str(run.workspace_id), user_id=str(run.created_by), permissions={"agent_run"}
+    )
     return graph, run
 
 
@@ -254,7 +275,7 @@ async def _run_memory(graph, memory: dict[str, object]):
     return await _AgentRunGraph._memories(
         graph,
         SimpleNamespace(runtime={"memory": memory}),
-        workspace_id=uuid4(),
+        workspace_id=graph.run.workspace_id,
         agent_id=uuid4(),
     )
 

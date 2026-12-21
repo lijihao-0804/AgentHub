@@ -95,6 +95,17 @@ def test_only_explicit_marked_lines_are_sent_to_the_extractor() -> None:
     assert payload == {"user": marked}
 
 
+def test_extraction_request_keeps_the_late_part_of_a_long_turn() -> None:
+    assert MAX_PROMPT_INPUT > 2_000
+    suffix = " late durable decision"
+    user_input = ("x" * (MAX_PROMPT_INPUT - len(suffix))) + suffix
+
+    request = extraction_request(TurnForExtraction(user_input=user_input), private=True)
+    payload = json.loads(request.messages[1].content)
+
+    assert payload["user"].endswith("late durable decision")
+
+
 def test_empty_source_means_there_is_nothing_to_request() -> None:
     assert shared_candidate_source("My phone number is 13800138000.") == ""
     assert shared_candidate_source("") == ""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -88,6 +89,7 @@ class RunBudgetAttemptAdapter:
         profile_index: int,
         attempt_index: int,
         attempt_kind: ModelAttemptKind,
+        max_cost_usd: Decimal | None = None,
     ) -> ModelAttemptBudgetReservation:
         """Create and commit one fresh reservation before provider dispatch."""
 
@@ -130,6 +132,15 @@ class RunBudgetAttemptAdapter:
                         raise ModelAttemptBudgetError(
                             "RUN_BUDGET_UPPER_BOUND_INVALID",
                             "The trusted cost source returned an invalid upper bound.",
+                        )
+                    # Research allocation is independent of the durable account.
+                    # Reject inside the quote transaction, before any ledger write.
+                    if max_cost_usd is not None and (
+                        quote.currency != "USD" or quote.amount > max_cost_usd
+                    ):
+                        raise ModelAttemptBudgetError(
+                            "RUN_BUDGET_UPPER_BOUND_EXCEEDED",
+                            "The quote exceeds the available USD allocation.",
                         )
                     evidence = await self._reservation_evidence(
                         session,

@@ -5,11 +5,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import OrderedDict
 from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import replace
+from threading import RLock
 from typing import Any
 from uuid import UUID
 
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,6 +25,7 @@ from packages.control_plane.audit import assert_safe_metadata
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import execution_deadline, remaining_call_seconds
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink, TraceSpan
@@ -45,6 +52,12 @@ from packages.tools.validation import (
 )
 
 logger = logging.getLogger(__name__)
+
+_PUBLISHED_TOOL_CACHE_SIZE = 128
+_published_tool_cache: OrderedDict[tuple[UUID, UUID, str, bool], tuple[ToolDefinition, ...]] = (
+    OrderedDict()
+)
+_published_tool_cache_lock = RLock()
 
 _FORBIDDEN_ARGUMENT_KEYS = frozenset(
     {"workspace_id", "organization_id", "user_id", "tool_revision_id"}
@@ -161,12 +174,31 @@ class PublishedToolResolver:
                 "The published agent version is invalid.",
                 422,
             )
+        return deepcopy(await self._load(version, workspace_id, agent_version_id, strict=True))
+
+    async def _load(
+        self, version: AgentVersion, workspace_id: UUID, agent_version_id: UUID, *, strict: bool
+    ) -> tuple[ToolDefinition, ...]:
+        # Keep cached nested schemas private. Only strict entries may serve publication.
         entries = version.resolved_spec.get("tools", [])
         if not isinstance(entries, list):
             raise AgentHubError(
                 "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
             )
-        identities: list[str] = []
+
+        base = workspace_id, agent_version_id, version.resolved_spec_hash
+        if not strict:
+            published = self._cache_get((*base, True))
+            if published is not None:
+                return published
+        cache_key = (*base, strict)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
+
+        parsed_entries: list[tuple[Mapping[str, Any], UUID]] = []
+        revision_ids: list[UUID] = []
+        revision_id_set: set[UUID] = set()
         for entry in entries:
             if not isinstance(entry, Mapping):
                 raise AgentHubError(
@@ -174,33 +206,66 @@ class PublishedToolResolver:
                 )
             try:
                 revision_id = UUID(str(entry["tool_revision_id"]))
-                revision = await self.session.scalar(
-                    select(ToolRevision).where(
-                        ToolRevision.workspace_id == workspace_id,
-                        ToolRevision.id == revision_id,
-                    )
-                )
             except (KeyError, ValueError):
-                revision = None
+                raise AgentHubError(
+                    "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
+                ) from None
+            parsed_entries.append((entry, revision_id))
+            if revision_id not in revision_id_set:
+                revision_ids.append(revision_id)
+                revision_id_set.add(revision_id)
+
+        if not parsed_entries:
+            definitions = ()
+            self._cache_put(cache_key, definitions)
+            return definitions
+
+        revisions = await self.session.execute(
+            select(ToolRevision).where(
+                ToolRevision.workspace_id == workspace_id,
+                ToolRevision.id.in_(revision_ids),
+            )
+        )
+        revisions_by_id = {revision.id: revision for revision in revisions.scalars().all()}
+        normalized_by_revision: dict[UUID, dict[str, Any]] = {}
+        for entry, revision_id in parsed_entries:
+            revision = revisions_by_id.get(revision_id)
             if revision is None or revision.spec_hash != entry.get("tool_spec_hash"):
                 raise AgentHubError(
                     "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
                 )
-            if canonical_json_hash(revision.spec) != revision.spec_hash:
-                raise AgentHubError(
-                    "TOOL_REVISION_INTEGRITY_ERROR", "The tool revision is invalid.", 422
+            if revision_id not in normalized_by_revision:
+                if canonical_json_hash(revision.spec) != revision.spec_hash:
+                    raise AgentHubError(
+                        "TOOL_REVISION_INTEGRITY_ERROR", "The tool revision is invalid.", 422
+                    )
+                normalized_by_revision[revision_id] = validate_executable_tool_spec(
+                    revision.spec, enforce_write_governance=strict
                 )
-            identities.append(validate_executable_tool_spec(revision.spec)["identity"])
-        definitions = []
-        for identity in dict.fromkeys(identities):
-            definitions.append(
-                await self.resolve(
-                    workspace_id=workspace_id,
-                    agent_version_id=agent_version_id,
-                    tool_identity=identity,
-                )
+
+        definitions_by_identity: dict[str, ToolDefinition] = {}
+        ordered_identities: list[str] = []
+        retrieval = version.resolved_spec.get("retrieval", {})
+        if not isinstance(retrieval, Mapping):
+            raise AgentHubError(
+                "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
             )
-        return tuple(definitions)
+        for _entry, revision_id in parsed_entries:
+            spec = normalized_by_revision[revision_id]
+            identity = spec["identity"]
+            if identity in definitions_by_identity:
+                continue
+            definitions_by_identity[identity] = self._definition_from_spec(
+                version=version,
+                spec=spec,
+                revision_id=revision_id,
+                spec_hash=revisions_by_id[revision_id].spec_hash,
+                retrieval=retrieval,
+            )
+            ordered_identities.append(identity)
+        definitions = tuple(definitions_by_identity[identity] for identity in ordered_identities)
+        self._cache_put(cache_key, deepcopy(definitions))
+        return definitions
 
     async def resolve(
         self,
@@ -237,78 +302,94 @@ class PublishedToolResolver:
                 "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
             ) from None
 
-        for entry in tool_entries:
-            if not isinstance(entry, Mapping):
-                raise AgentHubError(
-                    "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
-                )
-            revision_id = entry.get("tool_revision_id")
-            frozen_hash = entry.get("tool_spec_hash")
-            try:
-                revision_uuid = UUID(str(revision_id))
-            except (AttributeError, ValueError):
-                raise AgentHubError(
-                    "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
-                ) from None
-            revision = await self.session.scalar(
-                select(ToolRevision).where(
-                    ToolRevision.workspace_id == workspace_id,
-                    ToolRevision.id == revision_uuid,
-                )
-            )
-            if revision is None or revision.spec_hash != frozen_hash:
-                raise AgentHubError(
-                    "TOOL_REVISION_INTEGRITY_ERROR", "The published tool binding is invalid.", 422
-                )
-            if canonical_json_hash(revision.spec) != revision.spec_hash:
-                raise AgentHubError(
-                    "TOOL_REVISION_INTEGRITY_ERROR", "The tool revision is invalid.", 422
-                )
-            spec = validate_executable_tool_spec(revision.spec, enforce_write_governance=False)
-            if spec["identity"] != tool_identity:
+        definitions = await self._load(version, workspace_id, agent_version_id, strict=False)
+        for definition in definitions:
+            if definition.identity != tool_identity:
                 continue
-            snapshots = (
-                list(effective_snapshot_refs)
-                if effective_snapshot_refs is not None
-                else retrieval.get("knowledge_snapshots", [])
-            )
-            if not isinstance(snapshots, list):
-                snapshots = []
-            snapshot_refs = tuple(
-                {
-                    "snapshot_id": str(item["snapshot_id"]),
-                    "snapshot_hash": str(item["snapshot_hash"]),
-                }
-                for item in snapshots
-                if isinstance(item, Mapping)
-                and item.get("snapshot_id")
-                and item.get("snapshot_hash")
-            )
-            retrieval_config = dict(retrieval)
+            selected = deepcopy(definition)
             if effective_snapshot_refs is not None:
-                retrieval_config.update(
-                    {
-                        "knowledge_binding_mode": "PINNED",
-                        "knowledge_snapshot_ids": [item["snapshot_id"] for item in snapshot_refs],
-                        "knowledge_snapshots": list(snapshot_refs),
-                    }
-                )
-            return ToolDefinition(
-                identity=spec["identity"],
-                revision_id=revision.id,
-                spec_hash=revision.spec_hash,
-                description=spec["description"],
-                input_schema=dict(spec["input_schema"]),
-                effect=ToolEffect(spec["effect"]),
-                risk_level=ToolRisk(spec["risk_level"]),
-                approval_policy=ToolApprovalPolicy(spec["approval_policy"]),
-                timeout_seconds=spec["timeout_seconds"],
-                snapshot_refs=snapshot_refs,
-                retrieval_config=retrieval_config,
-                wiki_binding=self._wiki_binding(version.resolved_spec, effective_wiki_publications),
-                **_source_projection(spec),
-            )
+                refs, config = self._retrieval_binding(retrieval, effective_snapshot_refs)
+                selected = replace(selected, snapshot_refs=refs, retrieval_config=deepcopy(config))
+            if effective_wiki_publications is not None:
+                binding = self._wiki_binding(version.resolved_spec, effective_wiki_publications)
+                selected = replace(selected, wiki_binding=binding)
+            return selected
         raise AgentHubError("UNKNOWN_TOOL", "The published tool was not found.", 404)
+
+    @staticmethod
+    def _cache_get(key: tuple[UUID, UUID, str, bool]) -> tuple[ToolDefinition, ...] | None:
+        with _published_tool_cache_lock:
+            definitions = _published_tool_cache.get(key)
+            if definitions is not None:
+                _published_tool_cache.move_to_end(key)
+            return definitions
+
+    @staticmethod
+    def _cache_put(
+        key: tuple[UUID, UUID, str, bool], definitions: tuple[ToolDefinition, ...]
+    ) -> None:
+        with _published_tool_cache_lock:
+            _published_tool_cache[key] = definitions
+            _published_tool_cache.move_to_end(key)
+            while len(_published_tool_cache) > _PUBLISHED_TOOL_CACHE_SIZE:
+                _published_tool_cache.popitem(last=False)
+
+    def _definition_from_spec(
+        self,
+        *,
+        version: AgentVersion,
+        spec: Mapping[str, Any],
+        revision_id: UUID,
+        spec_hash: str,
+        retrieval: Mapping[str, Any],
+    ) -> ToolDefinition:
+        snapshot_refs, retrieval_config = self._retrieval_binding(retrieval, None)
+        return ToolDefinition(
+            identity=spec["identity"],
+            revision_id=revision_id,
+            spec_hash=spec_hash,
+            description=spec["description"],
+            input_schema=dict(spec["input_schema"]),
+            effect=ToolEffect(spec["effect"]),
+            risk_level=ToolRisk(spec["risk_level"]),
+            approval_policy=ToolApprovalPolicy(spec["approval_policy"]),
+            timeout_seconds=spec["timeout_seconds"],
+            snapshot_refs=snapshot_refs,
+            retrieval_config=retrieval_config,
+            wiki_binding=self._wiki_binding(version.resolved_spec, None),
+            **_source_projection(spec),
+        )
+
+    @staticmethod
+    def _retrieval_binding(
+        retrieval: Mapping[str, Any],
+        effective_snapshot_refs: tuple[Mapping[str, Any], ...] | None,
+    ) -> tuple[tuple[dict[str, str], ...], dict[str, Any]]:
+        snapshots = (
+            list(effective_snapshot_refs)
+            if effective_snapshot_refs is not None
+            else retrieval.get("knowledge_snapshots", [])
+        )
+        if not isinstance(snapshots, list):
+            snapshots = []
+        snapshot_refs = tuple(
+            {
+                "snapshot_id": str(item["snapshot_id"]),
+                "snapshot_hash": str(item["snapshot_hash"]),
+            }
+            for item in snapshots
+            if isinstance(item, Mapping) and item.get("snapshot_id") and item.get("snapshot_hash")
+        )
+        retrieval_config = dict(retrieval)
+        if effective_snapshot_refs is not None:
+            retrieval_config.update(
+                {
+                    "knowledge_binding_mode": "PINNED",
+                    "knowledge_snapshot_ids": [item["snapshot_id"] for item in snapshot_refs],
+                    "knowledge_snapshots": list(snapshot_refs),
+                }
+            )
+        return snapshot_refs, retrieval_config
 
     @staticmethod
     def _wiki_binding(
@@ -411,12 +492,18 @@ class ToolRuntime:
         arguments: Mapping[str, Any],
         evaluation_agent_run_id: UUID | None,
         execution_id: str | None = None,
+        logical_action_id: str | None = None,
     ) -> ToolResult | None:
         """Evaluation PDP/PEP: deny before any handler dispatch; persist a decision receipt.
 
         Returns a failure ``ToolResult`` when denied (no handler runs), or ``None`` to allow.
         Only invoked when the context is an evaluation execution; ordinary API paths skip it.
         """
+        from packages.evaluation.policy.binding import (
+            linked_experiment,
+            load_binding,
+            logical_action_uuid,
+        )
         from packages.evaluation.policy.guard import (
             EvaluationDispatchGuard,
             consume_dispatch_permit,
@@ -429,16 +516,25 @@ class ToolRuntime:
         server_config: dict[str, Any] = {}
         environment_instance: dict[str, Any] | None = None
         if evaluation_agent_run_id is not None:
-            from packages.evaluation.policy.binding import load_binding
-
             async with self.session_factory() as config_session:
-                server_config = await server_config_for_definition(config_session, definition)
+                server_config = await server_config_for_definition(
+                    config_session, definition, workspace_id=UUID(str(context.workspace_id))
+                )
                 binding = await load_binding(
                     config_session,
                     workspace_id=_uuid(context.workspace_id, field="workspace_id"),
                     agent_run_id=evaluation_agent_run_id,
                 )
-                if binding is not None and binding.environment_instance_id is not None:
+                if binding is None:
+                    link = await linked_experiment(
+                        config_session,
+                        workspace_id=UUID(str(context.workspace_id)),
+                        agent_run_id=evaluation_agent_run_id,
+                    )
+                    if link is not None and link.policy_version_id is None:
+                        # Explicitly linked pre-policy cases retain legacy dispatch semantics.
+                        return None
+                elif binding.environment_instance_id is not None:
                     environment_instance = {
                         "environment_instance_id": str(binding.environment_instance_id)
                     }
@@ -448,41 +544,6 @@ class ToolRuntime:
             server_config=server_config,
             environment_instance=environment_instance,
         )
-
-        if evaluation_agent_run_id is not None:
-            from sqlalchemy import select
-
-            from packages.evaluation.models import (
-                EvaluationExperimentCaseResult,
-                EvaluationExperimentRun,
-            )
-            from packages.evaluation.policy.binding import load_binding
-
-            async with self.session_factory() as probe:
-                binding = await load_binding(
-                    probe,
-                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
-                    agent_run_id=evaluation_agent_run_id,
-                )
-                if binding is None:
-                    experiment_run_id = await probe.scalar(
-                        select(EvaluationExperimentCaseResult.experiment_run_id).where(
-                            EvaluationExperimentCaseResult.workspace_id
-                            == _uuid(context.workspace_id, field="workspace_id"),
-                            EvaluationExperimentCaseResult.agent_run_id == evaluation_agent_run_id,
-                        )
-                    )
-                    if experiment_run_id is not None:
-                        bound_policy = await probe.scalar(
-                            select(EvaluationExperimentRun.execution_policy_version_id).where(
-                                EvaluationExperimentRun.workspace_id
-                                == _uuid(context.workspace_id, field="workspace_id"),
-                                EvaluationExperimentRun.id == experiment_run_id,
-                            )
-                        )
-                        if bound_policy is None:
-                            # Historical (pre-policy) evaluation runs keep legacy Runtime semantics.
-                            return None
 
         if evaluation_agent_run_id is None:
             # Formal evaluation dispatch REQUIRES a trusted policy binding. Never fall back
@@ -502,8 +563,13 @@ class ToolRuntime:
                     validated_args=arguments,
                     tool_revision_id=definition.revision_id,
                     resolved_destination=destination,
+                    logical_action_id=logical_action_uuid(logical_action_id),
                 )
-                if decision.decision == "ALLOW" and decision.permit_id is not None:
+                if decision.decision == "ALLOW":
+                    if decision.permit_id is None:
+                        return ToolResult.failure(
+                            "EVALUATION_DISPATCH_DENIED", "Evaluation permit missing."
+                        )
                     await consume_dispatch_permit(session, permit_id=UUID(decision.permit_id))
                 from packages.evaluation.evidence.collector import (
                     dispatch_args_hash,
@@ -567,7 +633,7 @@ class ToolRuntime:
         definition: ToolDefinition | None = None
         decision: ToolPolicyDecision | None = None
         result: ToolResult | None = None
-        claimed_read = False
+        claimed_read_key = None
         try:
             if not isinstance(arguments, Mapping):
                 result = ToolResult.failure(
@@ -585,7 +651,7 @@ class ToolRuntime:
                         )
                         _reject_injected_keys(arguments)
                         validator = Draft202012Validator(
-                            _strict_input_schema(definition.input_schema)
+                            _strict_input_schema(definition.input_schema), registry=Registry()
                         )
                         validator.validate(dict(arguments))
                         if approval_claim is not None and definition.effect is ToolEffect.READ:
@@ -594,25 +660,25 @@ class ToolRuntime:
                             from packages.approvals.models import Approval
 
                             run_id, approval_id = approval_claim
-                            claimed_read = (
-                                await session.scalar(
-                                    select(Approval.id).where(
-                                        Approval.id == approval_id,
-                                        Approval.run_id == run_id,
-                                        Approval.workspace_id
-                                        == _uuid(context.workspace_id, field="workspace_id"),
-                                        Approval.requested_by
-                                        == _uuid(context.user_id, field="user_id"),
-                                        Approval.agent_version_id == version_uuid,
-                                        Approval.tool_revision_id == definition.revision_id,
-                                        Approval.tool_identity == tool_identity,
-                                        Approval.canonical_args_hash
-                                        == canonical_json_hash(dict(arguments)),
-                                        Approval.decision_status == "APPROVED",
-                                        Approval.execution_status == "CLAIMED",
-                                    )
+                            claimed_read_key = await session.scalar(
+                                select(Approval.logical_action_id).where(
+                                    Approval.id == approval_id,
+                                    Approval.run_id == run_id,
+                                    Approval.workspace_id
+                                    == _uuid(context.workspace_id, field="workspace_id"),
+                                    Approval.requested_by
+                                    == _uuid(context.user_id, field="user_id"),
+                                    Approval.agent_version_id == version_uuid,
+                                    Approval.tool_revision_id == definition.revision_id,
+                                    Approval.tool_identity == tool_identity,
+                                    Approval.canonical_args_hash
+                                    == canonical_json_hash(dict(arguments)),
+                                    Approval.decision_status == "APPROVED",
+                                    Approval.execution_status == "CLAIMED",
                                 )
-                            ) is not None
+                            )
+                    except (Unresolvable, RecursionError):
+                        result = ToolResult.failure("TOOL_REVISION_INVALID", "Invalid tool schema.")
                     except (ValidationError, SchemaError) as exc:
                         hint = format_validation_hint(
                             exc, definition.input_schema if definition is not None else None
@@ -623,20 +689,22 @@ class ToolRuntime:
 
                 if result is None and definition is not None:
                     if getattr(context, "execution_origin", "API") == "EVALUATION":
+                        await check_dispatch()
                         result = await self._evaluation_pep(
                             context,
                             definition,
                             tool_identity=tool_identity,
                             arguments=arguments,
                             evaluation_agent_run_id=evaluation_agent_run_id,
-                            execution_id=tool_call_id,
+                            execution_id=claimed_read_key or tool_call_id,
+                            logical_action_id=claimed_read_key,
                         )
                 if result is None and definition is not None:
                     decision = ToolPolicy.decide(definition)
                     if (
                         approval_claim is not None
                         or decision is ToolPolicyDecision.REQUIRE_APPROVAL
-                    ) and not claimed_read:
+                    ) and not claimed_read_key:
                         result = ToolResult.failure(
                             "TOOL_APPROVAL_NOT_AVAILABLE",
                             "This tool requires approval before execution.",
@@ -660,6 +728,7 @@ class ToolRuntime:
                             try:
                                 with execution_deadline(definition.timeout_seconds):
                                     async with asyncio.timeout(remaining_call_seconds()):
+                                        await check_dispatch()
                                         data = await handler(
                                             execution_context,
                                             definition,

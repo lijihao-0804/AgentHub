@@ -8,11 +8,12 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.approvals.models import Approval
+from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.observability.runs import _require_read, category_sql_prefixes, classify_failure
@@ -110,11 +111,228 @@ def _cost_currency(value: Any) -> str | None:
     return currency if currency in _CURRENCIES else currency[:3]
 
 
+# Same grouping for the worker and the uncovered slices of a dashboard window.
+# The outer join emits one zero-count row for a covered but empty hour.
+_HOUR_GROUP = """
+SELECT r.agent_version_id, r.cost_currency AS currency, r.failure_code,
+    count(r.id) AS runs,
+    count(*) FILTER (WHERE r.status='SUCCEEDED') AS succeeded,
+    count(*) FILTER (WHERE r.status='FAILED') AS failed,
+    count(*) FILTER (WHERE r.status='CANCELLED') AS cancelled,
+    count(*) FILTER (WHERE r.status='NEEDS_ATTENTION') AS needs_attention,
+    array_agg(extract(epoch FROM r.completed_at-r.started_at)*1000)
+        FILTER (WHERE r.completed_at IS NOT NULL) AS durations,
+    sum(r.total_tokens) AS tokens, count(r.total_tokens) AS token_count,
+    sum(r.total_input_tokens) AS input_tokens, count(r.total_input_tokens) AS input_count,
+    sum(r.total_output_tokens) AS output_tokens, count(r.total_output_tokens) AS output_count,
+    sum(r.total_cached_tokens) AS cached_tokens, count(r.total_cached_tokens) AS cached_count,
+    sum(r.total_cached_tokens) FILTER (WHERE {sample}) AS cache_hits,
+    sum(r.total_input_tokens) FILTER (WHERE {sample}) AS cache_prompt,
+    count(*) FILTER (WHERE {sample}) AS cache_samples,
+    sum(r.total_cost_amount) AS cost, count(r.total_cost_amount) AS cost_count,
+    sum(r.total_cost_amount) FILTER (WHERE r.status='SUCCEEDED') AS successful_cost,
+    count(r.total_cost_amount) FILTER (WHERE r.status='SUCCEEDED') AS successful_cost_count,
+    count(r.total_cost_amount) FILTER (WHERE r.cost_is_estimate) AS estimated_count,
+    count(r.total_cost_amount) FILTER (WHERE NOT r.cost_is_estimate) AS exact_count
+FROM (VALUES (1)) AS seed(n)
+LEFT JOIN agent_runs r ON r.workspace_id=:workspace
+    AND r.started_at >= slice.lo AND r.started_at < slice.hi
+    {version_filter}
+GROUP BY r.agent_version_id, r.cost_currency, r.failure_code
+"""
+_CACHE_SAMPLE = """r.model_step_count >= 2 AND r.total_input_tokens > 0
+    AND r.total_cached_tokens BETWEEN 0 AND r.total_input_tokens"""
+
+
+async def _dashboard_snapshot(session: AsyncSession) -> None:
+    # Pin all parts of a multi-query response before begin hooks issue RLS SQL.
+    # Refresh uses a separate READ COMMITTED transaction for lock visibility.
+    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+
+
+async def refresh_run_metrics(
+    session: AsyncSession,
+    workspace_id: UUID,
+    *,
+    start: datetime,
+    end: datetime,
+    batch_hours: int = 24,
+) -> int:
+    """Fill missing closed UTC hours inside the caller's READ COMMITTED transaction."""
+    start, end = normalize_window(start, end)
+    if not 1 <= batch_hours <= 168:
+        raise ValueError("Invalid hourly batch size")
+    # An older transaction snapshot can miss a writer that committed before
+    # we took the hour lock, leaving no later invalidation to repair the row.
+    if await session.scalar(text("SHOW transaction_isolation")) != "read committed":
+        raise RuntimeError("Hourly refresh requires READ COMMITTED")
+    params = dict(workspace=workspace_id, start=start, end=end, batch=batch_hours)
+    candidates = (
+        await session.scalars(
+            text("""
+        SELECT h FROM generate_series(
+            date_trunc('hour', CAST(:start AS timestamptz), 'UTC'),
+            least(CAST(:end AS timestamptz), statement_timestamp()) - interval '1 hour',
+            interval '1 hour') AS hours(h)
+        WHERE h >= :start AND NOT EXISTS (
+            SELECT FROM run_metrics_hourly WHERE workspace_id=:workspace AND hour_start=h
+        )
+        ORDER BY h DESC LIMIT :batch
+    """),
+            params,
+        )
+    ).all()
+    if not candidates:
+        return 0
+    # A fresh statement snapshot after taking the locks sees all prior commits.
+    locked = (
+        await session.scalars(
+            text("""
+        SELECT h FROM unnest(CAST(:hours AS timestamptz[])) AS hours(h)
+        WHERE pg_try_advisory_xact_lock(hashtext(CAST(:workspace AS text)),
+            CAST(extract(epoch FROM h)/3600 AS integer))
+    """),
+            dict(workspace=str(workspace_id), hours=candidates),
+        )
+    ).all()
+    if not locked:
+        return 0
+    group = _HOUR_GROUP.format(sample=_CACHE_SAMPLE, version_filter="")
+    result = await session.scalars(
+        text(f"""
+        WITH inserted AS (
+            INSERT INTO run_metrics_hourly
+            SELECT CAST(:workspace AS uuid), slice.lo, g.*
+            FROM (
+                SELECT h AS lo, h+interval '1 hour' AS hi
+                FROM unnest(CAST(:hours AS timestamptz[])) AS hours(h)
+                WHERE NOT EXISTS (
+                    SELECT FROM run_metrics_hourly
+                    WHERE workspace_id=:workspace AND hour_start=h
+                )
+            ) slice
+            CROSS JOIN LATERAL ({group}) g
+            RETURNING hour_start
+        )
+        SELECT DISTINCT hour_start FROM inserted
+    """),
+        dict(workspace=workspace_id, hours=locked),
+    )
+    return len(result.all())
+
+
+def _hourly_sql(
+    query: str, workspace_id: UUID, start: datetime, end: datetime, version: UUID | None = None
+):
+    """Use one snapshot for coverage, stored groups and raw gaps (including both edges)."""
+    group = _HOUR_GROUP.format(
+        sample=_CACHE_SAMPLE, version_filter="AND r.agent_version_id=:version" if version else ""
+    )
+    version_filter = "AND agent_version_id=:version" if version else ""
+    statement = text(f"""
+        WITH slices AS (
+            SELECT h, greatest(h,:start) AS lo, least(h+interval '1 hour',:end) AS hi
+            FROM generate_series(date_trunc('hour',CAST(:start AS timestamptz),'UTC'),
+                 CAST(:end AS timestamptz),interval '1 hour') AS hours(h)
+            WHERE h < :end
+        ), covered AS MATERIALIZED (
+            SELECT DISTINCT hour_start FROM run_metrics_hourly
+            WHERE workspace_id=:workspace AND hour_start >= :start
+            AND hour_start <= least(:end,statement_timestamp())-interval '1 hour'
+        ), gaps AS MATERIALIZED (
+            SELECT * FROM slices WHERE NOT EXISTS
+                (SELECT FROM covered WHERE hour_start=slices.h)
+        ), metrics AS (
+            SELECT m.* FROM run_metrics_hourly m JOIN covered USING(hour_start)
+            WHERE m.workspace_id=:workspace AND m.runs>0 {version_filter}
+            UNION ALL
+            SELECT CAST(:workspace AS uuid), slice.h, g.*
+            FROM gaps slice
+            CROSS JOIN LATERAL ({group}) g WHERE g.runs>0
+        )
+        {query}
+    """)
+    params = dict(workspace=workspace_id, start=start, end=end)
+    if version:
+        params["version"] = version
+    return statement.bindparams(**params)
+
+
+_SUMMARY = """
+SELECT sum(succeeded) AS succeeded, sum(failed) AS failed, sum(cancelled) AS cancelled,
+    sum(needs_attention) AS needs_attention,
+    sum(succeeded+failed+cancelled+needs_attention) AS finished,
+    sum(tokens)/nullif(sum(token_count),0) AS avg_tokens,
+    sum(input_tokens)/nullif(sum(input_count),0) AS avg_input_tokens,
+    sum(output_tokens)/nullif(sum(output_count),0) AS avg_output_tokens,
+    sum(cached_tokens)/nullif(sum(cached_count),0) AS avg_cached_tokens,
+    sum(cache_hits) AS cache_hits, sum(cache_prompt) AS cache_prompt,
+    sum(cache_samples) AS cache_samples, sum(tokens) AS total_tokens,
+    sum(token_count) AS known_usage_count, sum(runs-token_count) AS unknown_usage_count
+FROM metrics
+"""
+_LATENCY = """
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY ms) AS p50_duration,
+       percentile_cont(0.95) WITHIN GROUP (ORDER BY ms) AS p95_duration,
+       avg(ms) AS avg_duration, count(*) AS latency_sample_count
+FROM metrics CROSS JOIN LATERAL unnest(durations) AS samples(ms)
+"""
+_COSTS = """
+SELECT currency, sum(cost) AS total_cost, sum(cost)/sum(cost_count) AS avg_cost,
+       sum(cost_count) AS known_cost_count, sum(successful_cost) AS successful_cost,
+       sum(successful_cost_count) AS successful_cost_count,
+       sum(estimated_count) AS estimated_count, sum(exact_count) AS exact_count
+FROM metrics WHERE currency IS NOT NULL AND cost_count>0 GROUP BY currency ORDER BY currency
+"""
+
+
+_HOURLY_SUMMARY = f"""
+SELECT totals.*, latency.*, prices.*
+FROM ({_SUMMARY}) totals
+CROSS JOIN ({_LATENCY}) latency
+LEFT JOIN ({_COSTS}) prices ON true
+ORDER BY prices.currency
+"""
+
+
+_BREAKDOWN = """
+SELECT v.id, v.version_number, totals.*, latency.p95_latency, costs.cost_currency, costs.cost
+FROM (
+    SELECT agent_version_id, sum(runs) AS run_count, sum(succeeded) AS success_count,
+        sum(failed) AS failed_count, sum(needs_attention) AS needs_attention_count,
+        sum(tokens)/nullif(sum(token_count),0) AS avg_tokens
+    FROM metrics GROUP BY agent_version_id
+) totals
+JOIN agent_versions v ON v.id=totals.agent_version_id AND v.workspace_id=:workspace
+LEFT JOIN (
+    SELECT agent_version_id, percentile_cont(0.95) WITHIN GROUP (ORDER BY ms) AS p95_latency
+    FROM metrics CROSS JOIN LATERAL unnest(durations) AS samples(ms)
+    GROUP BY agent_version_id
+) latency ON latency.agent_version_id=v.id
+LEFT JOIN (
+    SELECT agent_version_id, currency AS cost_currency, sum(cost) AS cost
+    FROM metrics WHERE currency IS NOT NULL AND cost_count>0
+    GROUP BY agent_version_id,currency
+) costs ON costs.agent_version_id=v.id
+ORDER BY v.version_number,v.id,costs.cost_currency
+"""
+
+
 class MetricsQueryService:
     """Read-only, tenant-scoped aggregation service for M6-B."""
 
-    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        hourly_workspaces: tuple[UUID, ...] | None = None,
+    ) -> None:
         self.session_factory = session_factory
+        self.hourly_workspaces = frozenset(
+            get_settings().run_metrics_hourly_workspaces
+            if hourly_workspaces is None
+            else hourly_workspaces
+        )
 
     async def nav_counts(self, context: WorkspaceExecutionContext) -> dict[str, int]:
         """Lightweight operational badge counts for the persistent sidebar (1 DB roundtrip)."""
@@ -152,6 +370,13 @@ class MetricsQueryService:
         filters = _run_filters(workspace_id, window_start, window_end, agent_version_id)
         duration = _duration_ms_expr()
 
+        # Only comparable, complete multi-round receipts enter either sum.
+        cache_sample = (
+            AgentRun.model_step_count >= 2,
+            AgentRun.total_input_tokens > 0,
+            AgentRun.total_cached_tokens >= 0,
+            AgentRun.total_cached_tokens <= AgentRun.total_input_tokens,
+        )
         run_statement: Select[Any] = select(
             func.count(AgentRun.id).filter(AgentRun.status == "SUCCEEDED").label("succeeded"),
             func.count(AgentRun.id).filter(AgentRun.status == "FAILED").label("failed"),
@@ -184,6 +409,9 @@ class MetricsQueryService:
             func.avg(AgentRun.total_cached_tokens)
             .filter(AgentRun.total_cached_tokens.is_not(None))
             .label("avg_cached_tokens"),
+            func.sum(AgentRun.total_cached_tokens).filter(*cache_sample).label("cache_hits"),
+            func.sum(AgentRun.total_input_tokens).filter(*cache_sample).label("cache_prompt"),
+            func.count(AgentRun.id).filter(*cache_sample).label("cache_samples"),
             func.sum(AgentRun.total_tokens)
             .filter(AgentRun.total_tokens.is_not(None))
             .label("total_tokens"),
@@ -206,7 +434,12 @@ class MetricsQueryService:
             func.count(AgentRun.id)
             .filter(AgentRun.status == "NEEDS_ATTENTION")
             .label("needs_attention"),
-        ).where(AgentRun.workspace_id == workspace_id)
+        ).where(
+            AgentRun.workspace_id == workspace_id,
+            AgentRun.status.in_(
+                ("RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED", "NEEDS_ATTENTION")
+            ),
+        )
         if agent_version_id is not None:
             current_run_statement = current_run_statement.where(
                 AgentRun.agent_version_id == agent_version_id
@@ -239,6 +472,7 @@ class MetricsQueryService:
         approval_filters = [
             Approval.workspace_id == workspace_id,
             Approval.run_id == AgentRun.id,
+            AgentRun.workspace_id == workspace_id,
             AgentRun.started_at >= window_start,
             AgentRun.started_at < window_end,
         ]
@@ -315,9 +549,19 @@ class MetricsQueryService:
             )
 
         async with self.session_factory() as session:
-            run_row = (await session.execute(run_statement)).one()
+            await _dashboard_snapshot(session)
+            if workspace_id in self.hourly_workspaces:
+                scope = (workspace_id, window_start, window_end, agent_version_id)
+                # Share the materialized metrics CTE across totals, exact percentiles
+                # and currencies. Preserve one totals row even without priced runs.
+                combined = _hourly_sql(_HOURLY_SUMMARY, *scope)
+                rows = (await session.execute(combined)).all()
+                run_row = rows[0]
+                cost_rows = [row for row in rows if row.currency is not None]
+            else:
+                run_row = (await session.execute(run_statement)).one()
+                cost_rows = (await session.execute(cost_statement)).all()
             current_row = (await session.execute(current_run_statement)).one()
-            cost_rows = (await session.execute(cost_statement)).all()
             approval_row = (await session.execute(approval_statement)).one()
             unknown_count = int((await session.execute(unknown_statement)).scalar_one() or 0)
 
@@ -373,6 +617,12 @@ class MetricsQueryService:
                 "avg_input_tokens": _float(run_row.avg_input_tokens),
                 "avg_output_tokens": _float(run_row.avg_output_tokens),
                 "avg_cached_tokens": _float(run_row.avg_cached_tokens),
+                "multi_round_cache_sample_count": int(run_row.cache_samples or 0),
+                "multi_round_cache_hit_rate": (
+                    round(int(run_row.cache_hits) / int(run_row.cache_prompt), 6)
+                    if run_row.cache_prompt
+                    else None
+                ),
                 "total_tokens": int(run_row.total_tokens)
                 if run_row.total_tokens is not None
                 else None,
@@ -503,6 +753,19 @@ class MetricsQueryService:
                     )
                 )
         async with self.session_factory() as session:
+            await _dashboard_snapshot(session)
+            if workspace_id in self.hourly_workspaces:
+                code_statement = _hourly_sql(
+                    """
+                    SELECT failure_code,sum(runs) AS count FROM metrics
+                    WHERE failure_code IS NOT NULL GROUP BY failure_code
+                    ORDER BY count DESC,failure_code LIMIT 1000
+                """,
+                    workspace_id,
+                    window_start,
+                    window_end,
+                    agent_version_id,
+                )
             code_rows = (await session.execute(code_statement)).all()
             failure_rows = (await session.execute(failure_statement)).all()
 
@@ -579,46 +842,27 @@ class MetricsQueryService:
     ) -> dict[str, Any]:
         workspace_id = _require_read(context)
         window_start, window_end = normalize_window(start, end)
-        duration = _duration_ms_expr()
-        statement = (
-            select(
-                AgentVersion.id,
-                AgentVersion.version_number,
-                AgentRun.cost_currency,
-                func.count(AgentRun.id).label("run_count"),
-                func.count(AgentRun.id)
-                .filter(AgentRun.status == "SUCCEEDED")
-                .label("success_count"),
-                func.count(AgentRun.id).filter(AgentRun.status == "FAILED").label("failed_count"),
-                func.count(AgentRun.id)
-                .filter(AgentRun.status == "NEEDS_ATTENTION")
-                .label("needs_attention_count"),
-                func.percentile_cont(0.95)
-                .within_group(duration)
-                .filter(AgentRun.completed_at.is_not(None))
-                .label("p95_latency"),
-                func.avg(AgentRun.total_tokens)
-                .filter(AgentRun.total_tokens.is_not(None))
-                .label("avg_tokens"),
-                func.sum(AgentRun.total_cost_amount)
-                .filter(AgentRun.total_cost_amount.is_not(None))
-                .label("cost"),
-            )
-            .join(
-                AgentRun,
-                and_(
-                    AgentRun.workspace_id == AgentVersion.workspace_id,
-                    AgentRun.agent_version_id == AgentVersion.id,
-                ),
-            )
-            .where(
-                AgentVersion.workspace_id == workspace_id,
-                AgentRun.started_at >= window_start,
-                AgentRun.started_at < window_end,
-            )
-            .group_by(AgentVersion.id, AgentVersion.version_number, AgentRun.cost_currency)
-            .order_by(AgentVersion.version_number)
-        )
+        # Version totals and percentiles span *all* currencies. Grouping the
+        # full projection by currency used to keep only the first group's totals.
+        if workspace_id in self.hourly_workspaces:
+            statement = _hourly_sql(_BREAKDOWN, workspace_id, window_start, window_end)
+        else:
+            statement = text(f"""
+                WITH metrics AS (
+                    SELECT agent_version_id, cost_currency AS currency, count(*) AS runs,
+                        count(*) FILTER (WHERE status='SUCCEEDED') AS succeeded,
+                        count(*) FILTER (WHERE status='FAILED') AS failed,
+                        count(*) FILTER (WHERE status='NEEDS_ATTENTION') AS needs_attention,
+                        sum(total_tokens) AS tokens, count(total_tokens) AS token_count,
+                        sum(total_cost_amount) AS cost, count(total_cost_amount) AS cost_count,
+                        array_agg(extract(epoch FROM completed_at-started_at)*1000)
+                            FILTER (WHERE completed_at IS NOT NULL) AS durations
+                    FROM agent_runs WHERE workspace_id=:workspace
+                        AND started_at>=:start AND started_at<:end
+                    GROUP BY agent_version_id,cost_currency
+                )
+                {_BREAKDOWN}
+            """).bindparams(start=window_start, end=window_end, workspace=workspace_id)
         async with self.session_factory() as session:
             rows = (await session.execute(statement)).all()
         merged: dict[UUID, dict[str, Any]] = {}
@@ -662,7 +906,7 @@ class MetricsQueryService:
                 "INVALID_OBSERVABILITY_BUCKET", "Hourly data is limited to 48 hours.", 422
             )
         filters = _run_filters(workspace_id, window_start, window_end, agent_version_id)
-        bucket_expr = func.date_trunc(bucket, AgentRun.started_at).label("bucket")
+        bucket_expr = func.date_trunc(bucket, AgentRun.started_at, "UTC").label("bucket")
         statement = (
             select(
                 bucket_expr,
@@ -680,7 +924,7 @@ class MetricsQueryService:
             .group_by(bucket_expr)
             .order_by(bucket_expr)
         )
-        cost_bucket = func.date_trunc(bucket, AgentRun.started_at).label("bucket")
+        cost_bucket = func.date_trunc(bucket, AgentRun.started_at, "UTC").label("bucket")
         cost_statement = (
             select(
                 cost_bucket,
@@ -696,6 +940,28 @@ class MetricsQueryService:
             .order_by(cost_bucket, AgentRun.cost_currency)
         )
         async with self.session_factory() as session:
+            await _dashboard_snapshot(session)
+            if workspace_id in self.hourly_workspaces:
+                scope = (workspace_id, window_start, window_end, agent_version_id)
+                statement = _hourly_sql(
+                    """
+                    SELECT date_trunc(:grain,hour_start,'UTC') AS bucket,
+                        sum(runs) AS runs, sum(succeeded) AS succeeded,
+                        sum(failed) AS failed, sum(needs_attention) AS needs_attention,
+                        sum(tokens) AS tokens
+                    FROM metrics GROUP BY 1 ORDER BY 1
+                """,
+                    *scope,
+                ).bindparams(grain=bucket)
+                cost_statement = _hourly_sql(
+                    """
+                    SELECT date_trunc(:grain,hour_start,'UTC') AS bucket,
+                        currency AS cost_currency,sum(cost) AS cost
+                    FROM metrics WHERE currency IS NOT NULL AND cost_count>0
+                    GROUP BY 1,2 ORDER BY 1,2
+                """,
+                    *scope,
+                ).bindparams(grain=bucket)
             rows = (await session.execute(statement)).all()
             cost_rows = (await session.execute(cost_statement)).all()
         costs: dict[datetime, list[dict[str, Any]]] = defaultdict(list)
@@ -721,4 +987,4 @@ class MetricsQueryService:
         }
 
 
-__all__ = ["MetricsQueryService", "normalize_window"]
+__all__ = ["MetricsQueryService", "normalize_window", "refresh_run_metrics"]

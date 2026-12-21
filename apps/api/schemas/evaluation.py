@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 
 class EvaluationDatasetCreateRequest(BaseModel):
@@ -138,17 +138,53 @@ class EvaluationExperimentCreateRequest(BaseModel):
     # creation time into the evaluator manifest, so changing it afterwards is
     # impossible by construction -- a different judge is a different experiment.
     judge_model_profile_id: UUID | None = None
+    judge_rubric: (
+        Literal[
+            "answer-quality", "answer-quality-veto", "action-history-veto", "required-facts-veto"
+        ]
+        | None
+    ) = None
     # A multi-judge experiment: two to four frozen profiles plus an aggregation
     # strategy.  Mutually exclusive with the single-profile field above.
     judge_model_profile_ids: list[UUID] | None = Field(default=None, min_length=2, max_length=4)
     judge_strategy: str = "MAJORITY"
-    interactive_version: Literal[
-        "v2", "interactive-v2", "interactive-v2.1", "interactive-v3"
-    ] = "v2"
+    judge_pricing_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=4)
+    interactive_version: str = "v2"
+    interactive_slot_profile_id: UUID | None = None
+    interactive_slot_pricing_id: UUID | None = None
+    interactive_simulator_profile_id: UUID | None = None
+    interactive_simulator_pricing_id: UUID | None = None
+    interactive_simulator_seed: int | None = Field(default=None, strict=True, ge=0, lt=2**31)
+    interactive_simulator_max_turns: int | None = Field(default=None, strict=True, ge=2, le=10)
     execution_policy_version_id: UUID | None = None
     profile_version_id: UUID | None = None
     environment_profile_version_id: UUID | None = None
     budget_policy: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def validate_judge(self):
+        members = self.judge_model_profile_ids or []
+        if self.judge_rubric is not None and self.judge_model_profile_id is None and not members:
+            raise ValueError("Select a judge model before choosing a rubric.")
+        if self.judge_rubric == "required-facts-veto" and members:
+            raise ValueError("Required facts need a single judge profile.")
+        if len(set(members)) != len(members):
+            raise ValueError("Judge ensemble members must be distinct model profiles.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_simulator(self):
+        options = (
+            self.interactive_simulator_profile_id,
+            self.interactive_simulator_pricing_id,
+            self.interactive_simulator_seed,
+            self.interactive_simulator_max_turns,
+        )
+        if any(v is not None for v in options) and (
+            None in options or self.purpose != "DEVELOPMENT" or self.split != "DEV"
+        ):
+            raise ValueError("Provide all simulator fields for a DEVELOPMENT experiment on DEV.")
+        return self
 
 
 class EvaluationExperimentVariantCreateRequest(BaseModel):

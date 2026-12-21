@@ -37,6 +37,11 @@ class _ScalarSession:
     async def scalar(self, _statement: object) -> object:
         return next(self._results)
 
+    async def execute(self, _statement: object) -> list[tuple[dict[str, object], bool, bool]]:
+        inputs = next(self._results)
+        assert isinstance(inputs, list)
+        return [(item, False, False) for item in inputs]
+
     def add(self, value: object) -> None:
         self.added = value
 
@@ -134,7 +139,7 @@ async def test_create_experiment_leaves_ordinary_manifest_unchanged() -> None:
     workspace_id = uuid4()
     user_id = uuid4()
     dataset_version = _published_dataset_version()
-    session = _ScalarSession(dataset_version, 1, None, None)
+    session = _ScalarSession(dataset_version, 1, None, [])
 
     experiment = await ExperimentService(StaticBuildIdentityProvider("b" * 40)).create_experiment(
         session,  # type: ignore[arg-type]
@@ -160,7 +165,12 @@ async def test_create_experiment_adds_protocol_only_for_interactive_split() -> N
     user_id = uuid4()
     dataset_version = _published_dataset_version()
     default_manifest = default_evaluator_manifest()
-    session = _ScalarSession(dataset_version, 1, None, uuid4())
+    session = _ScalarSession(
+        dataset_version,
+        1,
+        None,
+        [{"environment_ref": "support_customer", "simulator": {"triggers": {}}}],
+    )
 
     experiment = await ExperimentService(StaticBuildIdentityProvider("c" * 40)).create_experiment(
         session,  # type: ignore[arg-type]
@@ -178,6 +188,12 @@ async def test_create_experiment_adds_protocol_only_for_interactive_split() -> N
     assert experiment.evaluator_manifest == {
         **default_manifest,
         INTERACTIVE_PROTOCOL_KEY: interactive_protocol_manifest(),
+        "interactive_environments": {
+            "support_customer": {
+                "kind": "support_fixture",
+                "version": INTERACTIVE_ENVIRONMENT_VERSION,
+            }
+        },
     }
     assert (
         experiment.evaluator_manifest["evaluator_versions"]

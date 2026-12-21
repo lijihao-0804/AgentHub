@@ -5,6 +5,7 @@ from packages.evaluation.build_identity import (
     EnvironmentBuildIdentityProvider,
     StaticBuildIdentityProvider,
 )
+from packages.evaluation.datasets import EvaluationDatasetService
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.judge import (
     DEFAULT_ANSWER_QUALITY_RUBRIC,
@@ -37,7 +38,6 @@ from packages.evaluation.models import (
     EvaluationMetricSnapshot,
     PricingSnapshot,
 )
-from packages.evaluation.service import EvaluationDatasetService
 
 __all__ = [
     "DEFAULT_ANSWER_QUALITY_RUBRIC",

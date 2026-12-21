@@ -18,6 +18,7 @@ from uuid import UUID
 
 from sqlalchemy import Text, and_, cast, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 
 from packages.agent_runtime.evidence_registry import (
     RAG_EVIDENCE_TOOL_IDENTITIES,
@@ -59,7 +60,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.semantic_scoring import SemanticTextScorer, TextEmbedder
 from packages.core.text import search_terms
-from packages.threads.models import ThreadTurn
+from packages.threads.models import AgentThread, ThreadTurn
 
 _SUCCEEDED = "SUCCEEDED"
 _PLAIN_TEXT_PREFIX_ALLOWED_STEP_KINDS = frozenset(
@@ -535,6 +536,51 @@ def _validate_summary_source_policy(value: str | None) -> None:
 
 _HISTORY_SEMANTIC_CANDIDATE_CAP = 256
 _HISTORY_SEMANTIC_MIN_SCORE = 0.25
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ScopedHistoryHit(ThreadHistoryHit):
+    run_id: UUID
+    agent_version_id: UUID
+
+
+def _search_candidates(workspace_id, thread_id, sequence, filters):
+    return (
+        select(ThreadTurn, AgentRun)
+        .join(
+            AgentRun,
+            (AgentRun.workspace_id == ThreadTurn.workspace_id)
+            & (AgentRun.thread_turn_id == ThreadTurn.id)
+            & (AgentRun.thread_id == ThreadTurn.thread_id),
+        )
+        .where(
+            ThreadTurn.workspace_id == workspace_id,
+            ThreadTurn.thread_id == thread_id,
+            ThreadTurn.sequence < sequence,
+            *filters,
+            AgentRun.status == _SUCCEEDED,
+            AgentRun.final_output.is_not(None),
+            AgentRun.input_text == ThreadTurn.user_input,
+            ThreadTurn.agent_run_id == AgentRun.id,
+            ThreadTurn.legacy_recovery_required.is_(False),
+        )
+        .options(
+            load_only(ThreadTurn.sequence, ThreadTurn.user_input),
+            load_only(AgentRun.final_output, AgentRun.agent_version_id),
+        )
+    )
+
+
+def _history_hit(turn, run, matched, scoped):
+    fields = dict(
+        sequence=turn.sequence,
+        user_input=_excerpt(turn.user_input, MAX_HIT_INPUT),
+        final_output=_excerpt(run.final_output or "", MAX_HIT_OUTPUT),
+        matched_terms=matched,
+    )
+    if scoped:
+        return ScopedHistoryHit(**fields, run_id=run.id, agent_version_id=run.agent_version_id)
+    return ThreadHistoryHit(**fields)
 
 
 class SqlAlchemyThreadContextProvider:
@@ -1222,9 +1268,7 @@ class SqlAlchemyThreadContextProvider:
                     _plain_text_prefix_v1_proof(
                         turn,
                         run,
-                        messages=_visible_transcript(
-                            turn, run, rows_artifacts.get(run.id, ())
-                        ),
+                        messages=_visible_transcript(turn, run, rows_artifacts.get(run.id, ())),
                         artifacts=rows_artifacts.get(run.id, ()),
                         approval_run_ids=approval_run_ids,
                         action_run_ids=action_run_ids,
@@ -1470,6 +1514,10 @@ class SqlAlchemyThreadContextProvider:
         before_run_id: UUID,
         query: str,
         limit: int,
+        actor_id: UUID | None = None,
+        turn_index_start: int | None = None,
+        turn_index_end: int | None = None,
+        mode: str = "auto",
     ) -> tuple[ThreadHistoryHit, ...]:
         """Find earlier turns of *this* thread that mention the query terms.
 
@@ -1479,21 +1527,53 @@ class SqlAlchemyThreadContextProvider:
         memory costume, and would need the governance that comes with one.
         """
 
-        terms = _terms(query)
-        if not terms or limit <= 0:
+        bounds = (turn_index_start, turn_index_end)
+        if (
+            any(v is not None and (type(v) is not int or not 1 <= v <= 2147483647) for v in bounds)
+            or (all(bounds) and turn_index_start > turn_index_end)
+            or mode not in ("auto", "keyword", "hybrid")
+            or (not query.strip() and not any(bounds))
+            or limit <= 0
+        ):
             return ()
+        # The legacy provider interface derives the principal from the bound run.
+        # Runtime calls additionally pin that principal to the live actor.
         async with self.session_factory() as session:
-            current_sequence = await self._current_sequence(
-                session, workspace_id=workspace_id, thread_id=thread_id, run_id=before_run_id
-            )
-            if current_sequence is None:
-                return ()
+            current = (
+                await session.execute(
+                    select(ThreadTurn.sequence, AgentRun.created_by)
+                    .join(AgentRun, AgentRun.thread_turn_id == ThreadTurn.id)
+                    .join(AgentThread, AgentThread.id == ThreadTurn.thread_id)
+                    .where(
+                        AgentThread.workspace_id == workspace_id,
+                        AgentThread.created_by == AgentRun.created_by,
+                        AgentRun.workspace_id == workspace_id,
+                        AgentRun.id == before_run_id,
+                        AgentRun.thread_id == thread_id,
+                        ThreadTurn.workspace_id == workspace_id,
+                        ThreadTurn.thread_id == thread_id,
+                        ThreadTurn.agent_run_id == AgentRun.id,
+                        ThreadTurn.user_input == AgentRun.input_text,
+                        ThreadTurn.legacy_recovery_required.is_(False),
+                    )
+                )
+            ).one_or_none()
+        if current is None or (actor_id is not None and actor_id != current.created_by):
+            return ()
+        filters = [AgentRun.created_by == current.created_by]
+        if turn_index_start is not None:
+            filters.append(ThreadTurn.sequence >= turn_index_start)
+        if turn_index_end is not None:
+            filters.append(ThreadTurn.sequence <= turn_index_end)
         return await self._search(
             workspace_id=workspace_id,
             thread_id=thread_id,
-            sequence=current_sequence,
+            sequence=current.sequence,
             query=query,
             limit=limit,
+            filters=tuple(filters),
+            scoped=actor_id is not None,
+            mode=mode,
         )
 
     async def _search(
@@ -1504,23 +1584,28 @@ class SqlAlchemyThreadContextProvider:
         sequence: int,
         query: str,
         limit: int,
+        filters: tuple = (),
+        scoped: bool = False,
+        mode: str = "auto",
     ) -> tuple[ThreadHistoryHit, ...]:
         terms = _terms(query)
-        if limit <= 0 or (not terms and not query.strip()):
+        window_only = bool(filters) and not query.strip()
+        if limit <= 0 or (not terms and not window_only):
             return ()
-        if self._semantic_scorer is not None and query.strip():
+        if mode != "keyword" and self._semantic_scorer is not None and query.strip():
             semantic_hits = await self._search_hybrid_semantic(
                 workspace_id=workspace_id,
                 thread_id=thread_id,
                 sequence=sequence,
                 query=query,
                 terms=terms,
+                full_lexical=mode == "hybrid",
+                filters=filters,
+                scoped=scoped,
                 limit=limit,
             )
             if semantic_hits is not None:
                 return semantic_hits
-        if not terms:
-            return ()
         conditions = [
             or_(
                 ThreadTurn.user_input.ilike(f"%{term}%"),
@@ -1531,43 +1616,25 @@ class SqlAlchemyThreadContextProvider:
         async with self.session_factory() as session:
             rows = (
                 await session.execute(
-                    select(ThreadTurn, AgentRun)
-                    .join(
-                        AgentRun,
-                        (AgentRun.workspace_id == ThreadTurn.workspace_id)
-                        & (AgentRun.thread_turn_id == ThreadTurn.id)
-                        & (AgentRun.thread_id == ThreadTurn.thread_id),
-                    )
+                    _search_candidates(workspace_id, thread_id, sequence, filters)
                     .where(
-                        ThreadTurn.workspace_id == workspace_id,
-                        ThreadTurn.thread_id == thread_id,
-                        ThreadTurn.sequence < sequence,
-                        AgentRun.status == _SUCCEEDED,
-                        AgentRun.final_output.is_not(None),
-                        AgentRun.input_text == ThreadTurn.user_input,
-                        ThreadTurn.agent_run_id == AgentRun.id,
-                        ThreadTurn.legacy_recovery_required.is_(False),
-                        or_(*conditions),
+                        or_(*conditions) if conditions else True,
                     )
-                    .order_by(ThreadTurn.sequence)
+                    .order_by(ThreadTurn.sequence.desc())
+                    .limit(limit if window_only else None)
                 )
             ).all()
         scored: list[tuple[int, int, ThreadHistoryHit]] = []
         for turn, run in rows:
             haystack = f"{turn.user_input}\n{run.final_output or ''}".lower()
             matched = tuple(term for term in terms if term in haystack)
-            if not matched:
+            if not matched and not window_only:
                 continue
             scored.append(
                 (
                     len(matched),
                     turn.sequence,
-                    ThreadHistoryHit(
-                        sequence=turn.sequence,
-                        user_input=_excerpt(turn.user_input, MAX_HIT_INPUT),
-                        final_output=_excerpt(run.final_output or "", MAX_HIT_OUTPUT),
-                        matched_terms=matched,
-                    ),
+                    _history_hit(turn, run, matched, scoped),
                 )
             )
         # Most terms matched wins; ties go to the more recent turn, because in a
@@ -1583,6 +1650,9 @@ class SqlAlchemyThreadContextProvider:
         sequence: int,
         query: str,
         terms: tuple[str, ...],
+        full_lexical: bool,
+        filters: tuple,
+        scoped: bool,
         limit: int,
     ) -> tuple[ThreadHistoryHit, ...] | None:
         """Hybrid dense+lexical recall strictly scoped to one thread before ``sequence``."""
@@ -1590,23 +1660,7 @@ class SqlAlchemyThreadContextProvider:
         async with self.session_factory() as session:
             rows = (
                 await session.execute(
-                    select(ThreadTurn, AgentRun)
-                    .join(
-                        AgentRun,
-                        (AgentRun.workspace_id == ThreadTurn.workspace_id)
-                        & (AgentRun.thread_turn_id == ThreadTurn.id)
-                        & (AgentRun.thread_id == ThreadTurn.thread_id),
-                    )
-                    .where(
-                        ThreadTurn.workspace_id == workspace_id,
-                        ThreadTurn.thread_id == thread_id,
-                        ThreadTurn.sequence < sequence,
-                        AgentRun.status == _SUCCEEDED,
-                        AgentRun.final_output.is_not(None),
-                        AgentRun.input_text == ThreadTurn.user_input,
-                        ThreadTurn.agent_run_id == AgentRun.id,
-                        ThreadTurn.legacy_recovery_required.is_(False),
-                    )
+                    _search_candidates(workspace_id, thread_id, sequence, filters)
                     .order_by(ThreadTurn.sequence.desc())
                     .limit(_HISTORY_SEMANTIC_CANDIDATE_CAP)
                 )
@@ -1630,14 +1684,23 @@ class SqlAlchemyThreadContextProvider:
                 (
                     hybrid_score,
                     turn.sequence,
-                    ThreadHistoryHit(
-                        sequence=turn.sequence,
-                        user_input=_excerpt(turn.user_input, MAX_HIT_INPUT),
-                        final_output=_excerpt(run.final_output or "", MAX_HIT_OUTPUT),
-                        matched_terms=matched,
-                    ),
+                    _history_hit(turn, run, matched, scoped),
                 )
             )
+        # Explicit hybrid keeps exact matches older than the embedding window.
+        # Auto retains the pre-MEM-07 candidate set and ranking.
+        if full_lexical and len(rows) == _HISTORY_SEMANTIC_CANDIDATE_CAP:
+            older = await self._search(
+                workspace_id=workspace_id,
+                thread_id=thread_id,
+                sequence=rows[-1][0].sequence,
+                query=query,
+                limit=limit,
+                filters=filters,
+                scoped=scoped,
+                mode="keyword",
+            )
+            scored.extend((len(hit.matched_terms), hit.sequence, hit) for hit in older)
         scored.sort(key=lambda item: (-item[0], -item[1]))
         return tuple(hit for _, _, hit in scored[:limit])
 

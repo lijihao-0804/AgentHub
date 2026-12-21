@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import combinations
 from time import perf_counter
+from typing import Any
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.knowledge.contracts import RerankCandidate, Reranker, RetrievedEvidence
 
 MULTIHOP_SELECTORS = frozenset({"adaptive_complementary", "per_hop_rerank"})
-MODEL_EVIDENCE_SELECTORS = MULTIHOP_SELECTORS | {"complementary_v1"}
+MODEL_EVIDENCE_SELECTORS = MULTIHOP_SELECTORS | {"complementary_v1", "tier3_adaptive"}
 _WORDS = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
     (
@@ -27,6 +30,7 @@ _STOP = frozenset(
     ).split()
 )
 _TIER_TO_ARM: dict[int, str] = {1: "R1", 2: "R3", 3: "R6b"}
+_TIER_RESPONSE = re.compile(r"(?:Tier\s+)?([123])", re.IGNORECASE)
 
 
 def retrieval_features(question: str, ranked: Sequence[RetrievedEvidence]) -> tuple[float, ...]:
@@ -81,6 +85,21 @@ def parse_subquestions(output: str) -> tuple[str, ...]:
     return tuple(item.strip() for item in value)
 
 
+def interleave_rankings[T](rankings: Sequence[Iterable[T]]) -> Iterator[T]:
+    """Take one local rank per nonempty source, without comparing score scales."""
+    active = [iter(rows) for rows in rankings]
+    while active:
+        remaining = []
+        for source in active:
+            try:
+                row = next(source)
+            except StopIteration:
+                continue
+            yield row
+            remaining.append(source)
+        active = remaining
+
+
 def round_robin_rerank(
     reranker: Reranker,
     questions: Sequence[str],
@@ -118,14 +137,19 @@ def round_robin_rerank(
             raise ValueError("reranker returned invalid scores")
         rankings.append(sorted(range(len(pool)), key=lambda i: (-scores[i], i))[:3])
     seen: set[int] = set()
-    selected = []
-    for position in zip(*rankings, strict=True):
-        for index in position:
+
+    def distinct(ranking):
+        # Skip shared hits within this hop's turn, retaining its top-three cap.
+        for index in ranking:
             if index not in seen:
                 seen.add(index)
-                selected.append(pool[index])
-                if len(selected) == limit:
-                    return tuple(selected)
+                yield index
+
+    selected = []
+    for index in interleave_rankings([distinct(ranking) for ranking in rankings]):
+        selected.append(pool[index])
+        if len(selected) == limit:
+            break
     return tuple(selected)
 
 
@@ -133,8 +157,8 @@ def parse_tier3_route(output: str | None) -> int:
     """Parse a 16-token semantic router response into Tier 1, 2, or 3 (fallback 2)."""
     if not isinstance(output, str):
         return 2
-    match = re.search(r"[123]", output)
-    return int(match.group(0)) if match else 2
+    match = _TIER_RESPONSE.fullmatch(output.strip())
+    return int(match.group(1)) if match else 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +167,10 @@ class Tier3RouteDecision:
     arm: str
     raw_output: str
     latency_ms: float
+
+    @property
+    def defaulted(self) -> bool:
+        return _TIER_RESPONSE.fullmatch(self.raw_output.strip()) is None
 
 
 class Tier3SemanticRouter:
@@ -160,15 +188,23 @@ class Tier3SemanticRouter:
     def __init__(self, complete_fn: Callable[[list[dict[str, str]]], str]) -> None:
         self._complete_fn = complete_fn
 
-    def route(self, question: str) -> Tier3RouteDecision:
+    @classmethod
+    def messages(cls, question: str) -> list[dict[str, str]]:
         if not isinstance(question, str) or not question.strip():
             raise ValueError("question must be a non-empty string")
-        messages = [
-            {"role": "system", "content": self.SYSTEM_PROMPT},
+        return [
+            {"role": "system", "content": cls.SYSTEM_PROMPT},
             {"role": "user", "content": f"Question: {question.strip()}"},
         ]
+
+    def route(self, question: str) -> Tier3RouteDecision:
+        messages = self.messages(question)
         started = perf_counter()
         raw = self._complete_fn(messages)
+        return self.decision(raw, started)
+
+    @staticmethod
+    def decision(raw: str, started: float) -> Tier3RouteDecision:
         elapsed_ms = (perf_counter() - started) * 1000.0
         tier = parse_tier3_route(raw)
         return Tier3RouteDecision(
@@ -179,13 +215,29 @@ class Tier3SemanticRouter:
         )
 
 
+async def gather_scoped[T](*calls: Coroutine[Any, Any, T]) -> tuple[T, ...]:
+    """Cancel and drain siblings on failure, including child or caller cancellation."""
+    tasks = [asyncio.create_task(call) for call in calls]
+    try:
+        return tuple(await asyncio.gather(*tasks))
+    except BaseException:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
 def parallel_route_and_retrieve[TRoute, TRetrieve](
     question: str,
     *,
     route_fn: Callable[[str], TRoute],
     retrieve_fn: Callable[[str], TRetrieve],
-) -> tuple[TRoute, TRetrieve]:
+) -> tuple[TRoute, TRetrieve] | Coroutine[Any, Any, tuple[Any, ...]]:
     """Run semantic routing and initial retrieval/rerank concurrently to hide routing latency."""
+    # Native async dispatch preserves the deadline, usage ledger and cancellation scope.
+    if inspect.iscoroutinefunction(route_fn) and inspect.iscoroutinefunction(retrieve_fn):
+        return gather_scoped(route_fn(question), retrieve_fn(question))
     with ThreadPoolExecutor(max_workers=2) as executor:
         route_future = executor.submit(route_fn, question)
         retrieve_future = executor.submit(retrieve_fn, question)
@@ -212,6 +264,8 @@ __all__ = [
     "Tier3RouteDecision",
     "Tier3SemanticRouter",
     "context_receipt",
+    "gather_scoped",
+    "interleave_rankings",
     "parallel_route_and_retrieve",
     "parse_subquestions",
     "parse_tier3_route",

@@ -13,20 +13,30 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.knowledge.adapters.encoder_identity import tokenizer_identity
 from packages.knowledge.contracts import KnowledgeProviderError, SparseEncoding
+from packages.knowledge.sparse_profile import BM25, SparseProfile
 
 
 class BgeM3SparseEncoder:
-    def __init__(self, *, model_name: str = "BAAI/bge-m3") -> None:
+    def __init__(self, *, model_name: str = "BAAI/bge-m3", bm25: BM25 | None = None) -> None:
+        self._bm25 = bm25
         self.model_name = model_name
         self._tokenizer: Any | None = None
         self._load_lock = Lock()
+
+    @property
+    def sparse_profile(self) -> SparseProfile:
+        return SparseProfile(self.model_name, self._bm25)
 
     @cached_property
     def _loaded_identity(self) -> str | None:
         try:
             return canonical_json_hash(
                 {
-                    "encoder": "bge-token-count-one-plus-ln-v1",
+                    **(
+                        self._bm25.identity()
+                        if self._bm25
+                        else {"encoder": "bge-token-count-one-plus-ln-v1"}
+                    ),
                     "tokenizer": tokenizer_identity(self._tokenizer),
                     "python": python_version(),
                     "add_special_tokens": True,
@@ -65,9 +75,12 @@ class BgeM3SparseEncoder:
             return self._tokenizer
 
     def encode_documents(self, texts: Sequence[str]) -> tuple[SparseEncoding, ...]:
-        return tuple(self.encode_query(text) for text in texts)
+        return tuple(self._encode(text, self._bm25) for text in texts)
 
     def encode_query(self, text: str) -> SparseEncoding:
+        return self._encode(text, None)
+
+    def _encode(self, text: str, bm25: BM25 | None) -> SparseEncoding:
         tokenizer = self._load_tokenizer()
         try:
             encoded = tokenizer(text, add_special_tokens=True, truncation=True)
@@ -82,7 +95,11 @@ class BgeM3SparseEncoder:
             int(token_id) for token_id in token_ids if int(token_id) not in special_ids
         )
         indices = tuple(sorted(counts))
-        values = tuple(1.0 + math.log(counts[index]) for index in indices)
+        if bm25:
+            norm = bm25.k1 * (1 - bm25.b + bm25.b * counts.total() / bm25.avgdl)
+            values = tuple(counts[i] * (bm25.k1 + 1) / (counts[i] + norm) for i in indices)
+        else:
+            values = tuple(1.0 + math.log(counts[index]) for index in indices)
         return SparseEncoding(indices=indices, values=values)
 
     def warm(self) -> None:
@@ -91,4 +108,4 @@ class BgeM3SparseEncoder:
         self._load_tokenizer()
 
 
-__all__ = ["BgeM3SparseEncoder"]
+__all__ = ["BM25", "BgeM3SparseEncoder"]

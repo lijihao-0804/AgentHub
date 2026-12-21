@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies import get_db_session
@@ -21,6 +21,9 @@ from apps.api.schemas.mcp_connections import (
     McpConnectionResponse,
     McpConnectionRotateSecretRequest,
     McpConnectionTestResponse,
+    McpSyncedTool,
+    McpSyncRequest,
+    McpToolDiff,
     McpToolImportRequest,
 )
 from apps.api.schemas.product_control_plane import ToolResponse
@@ -31,7 +34,13 @@ from packages.mcp.service import McpConnectionService
 router = APIRouter(tags=["mcp-connections"])
 db_session_dependency = Depends(get_db_session)
 context_dependency = Depends(get_workspace_context)
-service = McpConnectionService()
+
+
+def _connection_service(request: Request) -> McpConnectionService:
+    return McpConnectionService(settings=request.app.state.settings)
+
+
+service_dependency = Depends(_connection_service)
 
 PREFIX = "/api/v1/workspaces/{workspace_id}/mcp-connections"
 
@@ -41,6 +50,7 @@ async def list_mcp_connections(
     workspace_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> list[McpConnectionResponse]:
     del workspace_id
     return [
@@ -49,14 +59,13 @@ async def list_mcp_connections(
     ]
 
 
-@router.post(
-    PREFIX, response_model=McpConnectionResponse, status_code=status.HTTP_201_CREATED
-)
+@router.post(PREFIX, response_model=McpConnectionResponse, status_code=status.HTTP_201_CREATED)
 async def create_mcp_connection(
     workspace_id: UUID,
     payload: McpConnectionCreateRequest,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> McpConnectionResponse:
     del workspace_id
     item = await service.create_connection(
@@ -65,8 +74,11 @@ async def create_mcp_connection(
         name=payload.name,
         endpoint_url=payload.endpoint_url,
         auth_type=payload.auth_type,
+        auth_header=payload.auth_header,
+        context_policy=payload.context_policy,
         secret=payload.secret,
         enabled=payload.enabled,
+        write_strategy=payload.write_strategy,
     )
     return McpConnectionResponse.model_validate(item)
 
@@ -77,6 +89,7 @@ async def get_mcp_connection(
     connection_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> McpConnectionResponse:
     del workspace_id
     return McpConnectionResponse.model_validate(
@@ -91,6 +104,7 @@ async def patch_mcp_connection(
     payload: McpConnectionPatchRequest,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> McpConnectionResponse:
     del workspace_id
     item = await service.patch_connection(
@@ -106,6 +120,7 @@ async def rotate_mcp_connection_secret(
     payload: McpConnectionRotateSecretRequest,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> McpConnectionResponse:
     del workspace_id
     item = await service.rotate_secret(session, context, connection_id, payload.secret)
@@ -118,6 +133,7 @@ async def test_mcp_connection(
     connection_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> McpConnectionTestResponse:
     """Report whether the remote is reachable and speaks MCP.
 
@@ -142,6 +158,7 @@ async def discover_mcp_connection_tools(
     connection_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> McpConnectionDiscoveryResponse:
     """Read the remote tool catalog. Nothing is imported and nothing persisted."""
 
@@ -162,6 +179,7 @@ async def import_mcp_tool(
     payload: McpToolImportRequest,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
 ) -> ToolResponse:
     """Promote one remote tool into a governed AgentHub Tool at revision 1.
 
@@ -184,6 +202,38 @@ async def import_mcp_tool(
         timeout_seconds=payload.timeout_seconds,
     )
     return ToolResponse.model_validate(tool_projection(tool, revision))
+
+
+@router.post(PREFIX + "/{connection_id}/diff-tools")
+async def diff_discovered_tools(
+    workspace_id: UUID,
+    connection_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
+) -> list[McpToolDiff]:
+    rows = await service.diff_discovered_tools(session, context, connection_id)
+    return [McpToolDiff.model_validate(row) for row in rows]
+
+
+@router.post(PREFIX + "/{connection_id}/sync-tools")
+async def sync_discovered_tools(
+    workspace_id: UUID,
+    connection_id: UUID,
+    payload: McpSyncRequest,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+    service: McpConnectionService = service_dependency,
+) -> list[McpSyncedTool]:
+    rows = await service.sync_discovered_tools(
+        session,
+        context,
+        connection_id,
+        selections=[
+            (item.tool_id, item.revision_id, item.remote_hash) for item in payload.selections
+        ],
+    )
+    return [McpSyncedTool.model_validate(row) for row in rows]
 
 
 __all__ = ["router"]

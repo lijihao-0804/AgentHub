@@ -10,6 +10,8 @@ from typing import Any
 from uuid import UUID, uuid5
 
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 
 from packages.core.canonical.json_hash import canonical_json_hash
 
@@ -65,10 +67,12 @@ def canonicalize_arguments(
     _reject_reserved_keys(arguments)
     try:
         Draft202012Validator.check_schema(dict(input_schema))
-        validator = Draft202012Validator(dict(input_schema))
+        # Historical approvals may predate the MCP import checks. Resolve only
+        # within the frozen document, never through jsonschema's URL loader.
+        validator = Draft202012Validator(dict(input_schema), registry=Registry())
         validator.validate(arguments)
-    except (SchemaError, ValidationError) as exc:
-        raise ValueError("tool arguments do not match the published input schema") from exc
+    except (SchemaError, ValidationError, Unresolvable, RecursionError):
+        raise ValueError("tool arguments do not match the published input schema") from None
     normalized = deepcopy(dict(arguments))
     # Round-trip through JSON ensures that the persisted projection is JSON-safe and
     # removes custom Mapping implementations before hashing or persistence.

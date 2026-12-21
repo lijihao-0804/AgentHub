@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -224,6 +226,11 @@ def variant_hash(
     return canonical_json_hash(payload)
 
 
+def case_execution_key(run_id: UUID, variant_id: UUID, item_id: UUID, repetition_index: int) -> str:
+    raw = f"{run_id}:{variant_id}:{item_id}:{repetition_index}".encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
 def experiment_spec_hash(spec: Mapping[str, Any]) -> str:
     return canonical_json_hash(dict(spec))
 
@@ -236,6 +243,7 @@ __all__ = [
     "DEFAULT_EVALUATOR_VERSIONS",
     "EVALUATION_SCHEMA_VERSION",
     "OBSERVATION_SCHEMA_VERSION",
+    "case_execution_key",
     "default_evaluator_manifest",
     "experiment_spec_hash",
     "frozen_judge_version",

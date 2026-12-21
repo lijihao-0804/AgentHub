@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
+from math import comb, expm1, fsum, log
 
 
 def agreement(labels_a: Sequence[str], labels_b: Sequence[str]) -> float | None:
@@ -53,6 +54,13 @@ def error_pass_rate(
     human_labels: Sequence[str], judge_labels: Sequence[str], *, reject_label: str = "REJECT"
 ) -> float | None:
     """Critical error-pass rate: human says fail but judge passes."""
+    rejected, passed_wrongly = _error_counts(human_labels, judge_labels, reject_label)
+    return passed_wrongly / rejected if rejected else None
+
+
+def _error_counts(
+    human_labels: Sequence[str], judge_labels: Sequence[str], reject_label: str
+) -> tuple[int, int]:
     rejected = 0
     passed_wrongly = 0
     for human, judge in zip(human_labels, judge_labels, strict=True):
@@ -60,6 +68,49 @@ def error_pass_rate(
             rejected += 1
             if judge != reject_label:
                 passed_wrongly += 1
-    if rejected == 0:
+    return rejected, passed_wrongly
+
+
+def _upper_95(n: int, errors: int) -> float | None:
+    """One-sided Clopper-Pearson bound for a binary review set (at most 500 rows)."""
+    if n == 0:
         return None
-    return passed_wrongly / rejected
+    if errors == n:
+        return 1.0
+    if errors == 0:
+        return -expm1(log(0.05) / n)
+
+    # Invert P_p(X <= errors) = .05. Keep the upper endpoint of the bracket.
+    coefficients = [comb(n, i) for i in range(errors + 1)]
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        p = (lo + hi) / 2
+        cdf = fsum(c * p**i * (1 - p) ** (n - i) for i, c in enumerate(coefficients))
+        if cdf > 0.05:
+            lo = p
+        else:
+            hi = p
+    return hi
+
+
+def error_pass_diagnostics(
+    human_labels: Sequence[str], judge_labels: Sequence[str], *, limit: float
+) -> dict[str, str | float | int | None]:
+    """Describe precision under an IID model only. Never used for admission."""
+    n, errors = _error_counts(human_labels, judge_labels, "REJECT")
+    upper = _upper_95(n, errors)
+    if upper is None or upper > limit:
+        evidence = "INSUFFICIENT_SAMPLE"
+        if n and errors / n > limit:
+            evidence = "OBSERVED_RATE_ABOVE_LIMIT"
+    else:
+        evidence = "WITHIN_LIMIT_IF_IID"
+    return {
+        "reject_count": n,
+        "error_pass_count": errors,
+        "upper_95": upper,
+        "method": "clopper_pearson_one_sided",
+        "assumption": "IID_BERNOULLI_UNVERIFIED",
+        "reference_limit": limit,
+        "evidence": evidence,
+    }

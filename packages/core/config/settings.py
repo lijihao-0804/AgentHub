@@ -6,8 +6,10 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from packages.core.http.quota_policy import WorkspaceQuotaPolicy
 
 DEFAULT_AUTH_JWT_SECRET = "local-dev-only-change-me-32-characters"
 EXAMPLE_AUTH_JWT_SECRET = "replace-with-your-own-generated-local-secret"
@@ -25,11 +27,17 @@ class Settings(BaseSettings):
     app_name: str = "agenthub-api"
     environment: str = "local"
     log_level: str = "INFO"
+    otlp_traces_endpoint: str = ""
+    prometheus_enabled: bool = False
+    prometheus_bearer_token: SecretStr | None = None
     testing: bool = False
     process_role: Literal["api", "worker", "beat"] = "api"
     credential_master_key: str | None = None
     credential_allow_legacy_plaintext: bool = False
     database_url: str = "postgresql+asyncpg://agenthub:agenthub@localhost:5432/agenthub"
+    workspace_rls_enabled: bool = False
+    rls_control_database_url: SecretStr | None = None
+    rls_worker_database_url: SecretStr | None = None
     db_pool_size: int = Field(default=10, ge=1, le=200)
     db_max_overflow: int = Field(default=20, ge=0, le=500)
     db_pool_timeout: float = Field(default=3.0, gt=0, le=120.0)
@@ -49,6 +57,13 @@ class Settings(BaseSettings):
     # answers are accepted.
     model_provider_private_cidrs: tuple[str, ...] = ()
     knowledge_qdrant_collection: str = "agenthub_knowledge"
+    knowledge_office_enabled: bool = False
+    knowledge_pdf_mode: Literal["plain", "layout", "layout_ocr"] = "plain"
+    knowledge_ocr_language: str = Field(default="eng", pattern=r"^[a-zA-Z0-9_+]{1,64}$")
+    knowledge_sparse_mode: Literal["log_tf", "bm25"] = "log_tf"
+    knowledge_bm25_k1: float = Field(default=1.2, gt=0, le=100)
+    knowledge_bm25_b: float = Field(default=0.75, ge=0, le=1)
+    knowledge_bm25_avgdl: float = Field(default=256.0, ge=1, le=1e9)
     knowledge_dense_vector_size: int = Field(default=1024, ge=1, le=4096)
     knowledge_embedding_provider: str = "local"
     knowledge_embedding_model: str = "BAAI/bge-m3"
@@ -95,6 +110,8 @@ class Settings(BaseSettings):
     # ``superseded`` and ``effective_date`` fields on every search_knowledge
     # row answered 4/4 of these cases that the ranking layer could not.
     knowledge_superseded_rank_penalty: float = Field(default=0.0, ge=0, le=100)
+    receipt_endpoints: dict[UUID, str] = Field(default_factory=dict)
+    mcp_receipt_workspaces: frozenset[UUID] = frozenset()
     blob_root: str = "data/blobs"
     knowledge_max_upload_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     knowledge_ingestion_lease_seconds: int = Field(default=300, ge=5, le=86_400)
@@ -124,6 +141,19 @@ class Settings(BaseSettings):
     knowledge_onyx_selector_api_key: str | None = None
     knowledge_onyx_selector_model: str = "deepseek-v4.1-flash-1017"
     knowledge_onyx_selector_timeout_seconds: float = Field(default=30, gt=0, le=300)
+    mcp_tool_error_hints_enabled: bool = False
+    mcp_connection_qps: int = Field(default=0, ge=0, le=1000)
+    mcp_connection_qps_backend: Literal["local", "redis", "redis-guarded"] = "local"
+    # MEM-05: opt in on Beat and worker. One batch of shared/private scopes per workspace.
+    memory_governance_workspaces: frozenset[UUID] = frozenset()
+    memory_governance_batch_size: int = Field(default=50, ge=1, le=100)
+    memory_semantic_enabled: bool = False
+    thread_history_semantic_enabled: bool = False
+    approval_dual_high_risk: bool = False
+    approval_webhook_enabled: bool = False
+    approval_webhook_workspace_id: UUID | None = None
+    approval_webhook_url: SecretStr | None = None
+    approval_webhook_secret: SecretStr | None = None
     approval_ttl_seconds: int = Field(default=3_600, ge=60, le=31_536_000)
     approval_reconciliation_batch_size: int = Field(default=100, ge=1, le=10_000)
     approval_reconciliation_stale_seconds: int = Field(default=300, ge=30, le=86_400)
@@ -164,8 +194,14 @@ class Settings(BaseSettings):
     # Off by default: Playground runs are single-shot debugging and must keep
     # their current in-process latency and behaviour exactly.
     run_execution_in_worker: bool = False
+    # PLAT-07: shared API / Beat / worker allowlist. Empty keeps direct reads.
+    run_metrics_hourly_workspaces: tuple[UUID, ...] = ()
+    run_metrics_hourly_batch_hours: int = Field(default=24, ge=1, le=168)
     # Opt-in in-process O(1) zero-IO admission backpressure for run creation/streaming.
     # Off by default to preserve existing test and local development behaviour.
+    # AGENTHUB_WORKSPACE_QUOTAS is a JSON array. Only an absent policy disables it.
+    workspace_quotas: tuple[WorkspaceQuotaPolicy, ...] | None = None
+    workspace_quota_lease_ms: int = Field(default=30000, ge=300, le=86400000)
     run_admission_enabled: bool = False
     run_admission_max_inflight: int = Field(default=32, ge=1, le=10_000)
     run_admission_max_queue_depth: int = Field(default=64, ge=0, le=100_000)
@@ -196,6 +232,15 @@ class Settings(BaseSettings):
                 raise ValueError("model provider private CIDR is invalid") from None
             normalized.append(str(network))
         return tuple(normalized)
+
+    @field_validator("workspace_quotas")
+    @classmethod
+    def validate_workspace_quotas(cls, policies):
+        if policies is not None and (
+            not policies or len({p.workspace_id for p in policies}) != len(policies)
+        ):
+            raise ValueError("Workspace quotas must be non-empty and unique per workspace")
+        return policies
 
     @model_validator(mode="after")
     def validate_knowledge_ingestion_settings(self) -> Settings:
@@ -232,6 +277,40 @@ class Settings(BaseSettings):
                 "AGENTHUB_AUTH_JWT_SECRET must be explicitly configured outside "
                 "local/test/development"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_workspace_rls(self) -> Settings:
+        if not self.workspace_rls_enabled:
+            return self
+        from sqlalchemy.engine import make_url
+        from sqlalchemy.exc import ArgumentError
+
+        def endpoint(value: str, role: str) -> tuple[str, int, str]:
+            try:
+                url = make_url(value)
+                if (
+                    url.drivername == "postgresql+asyncpg"
+                    and url.username == role
+                    and url.host
+                    and url.database
+                    and not (set(url.query) - {"ssl"})
+                ):
+                    return url.host, url.port or 5432, url.database
+            except (ValueError, ArgumentError):
+                pass
+            raise ValueError(f"Workspace RLS requires an explicit asyncpg URL for {role}")
+
+        target = endpoint(self.database_url, "agenthub_workspace")
+        for role, secret in (
+            ("agenthub_control", self.rls_control_database_url),
+            ("agenthub_worker", self.rls_worker_database_url),
+        ):
+            if secret is None:
+                if self.process_role == "worker":
+                    raise ValueError(f"Missing worker database URL for {role}")
+            elif endpoint(secret.get_secret_value(), role) != target:
+                raise ValueError("RLS roles must target the same PostgreSQL database")
         return self
 
     @property

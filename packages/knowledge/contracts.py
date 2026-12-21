@@ -3,11 +3,17 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, get_args
 
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
 CitationOutputMode = Literal["JSON_SCHEMA", "PROMPT_JSON"]
+QueryRewrite = Literal["paper_comparison_v1", "paper_comparison_v2", "contextual_rewrite_v1"]
+QUERY_REWRITES = get_args(QueryRewrite)
+ModelEvidenceSelector = Literal["complementary_v1", "tier3_adaptive", "per_hop_rerank"]
+EvidenceSelector = Literal["onyx_v1", ModelEvidenceSelector]
+PRODUCT_MODEL_SELECTORS = get_args(ModelEvidenceSelector)
+EVIDENCE_SELECTORS = get_args(EvidenceSelector)
 
 
 class RetrievalStrategy(StrEnum):
@@ -58,6 +64,9 @@ class RetrievalQuery:
     # view; callers still receive full source records for citation resolution.
     evidence_projection: str | None = None
     rerank_method: Literal["sentence_evidence_v1"] | None = None
+    excluded_chunk_ids: tuple[str, ...] = ()
+    document_title: str | None = None
+    expected_snapshot_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +179,7 @@ class VectorScope:
     workspace_id: str
     knowledge_base_id: str
     document_revision_ids: tuple[str, ...]
+    excluded_chunk_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

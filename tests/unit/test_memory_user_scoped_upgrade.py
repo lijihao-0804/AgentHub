@@ -22,7 +22,11 @@ from packages.core.semantic_scoring import SemanticTextScorer
 from packages.memory.admission import contains_secret
 from packages.memory.contracts import MemoryCandidate
 from packages.memory.service import MemoryAdminService
-from packages.memory.store import _detect_conflicting_ids, normalize_candidate
+from packages.memory.store import (
+    SqlAlchemyMemoryStore,
+    _detect_conflicting_ids,
+    normalize_candidate,
+)
 
 _MEMORIES_PATH = "/api/v1/workspaces/{workspace_id}/agents/{agent_id}/memories"
 
@@ -81,6 +85,23 @@ def test_normalize_candidate_accepts_clean_user_preference() -> None:
     assert cand.kind == "PREFERENCE"
 
 
+@pytest.mark.asyncio
+async def test_record_runs_governance_when_all_candidates_are_rejected() -> None:
+    store = SqlAlchemyMemoryStore(AsyncMock())
+    store.govern_active_memories = AsyncMock(return_value=0)
+
+    created = await store.record(
+        workspace_id=uuid4(),
+        agent_id=uuid4(),
+        thread_id=None,
+        source_run_id=None,
+        candidates=(MemoryCandidate(content="Bearer token abcdefghijklmnop", kind="FACT"),),
+    )
+
+    assert created == ()
+    store.govern_active_memories.assert_awaited_once()
+
+
 def test_conflict_detection_via_semantic_similarity() -> None:
     old_pref = SimpleNamespace(
         id=uuid4(),
@@ -115,6 +136,37 @@ def test_conflict_detection_via_lexical_replacement_cue_without_embedder() -> No
     new_pref = "Switch to eu-west-1 instead of us-east-1 for staging pipelines."
     conflicts = _detect_conflicting_ids(new_pref, [old_pref, unrelated], semantic_scorer=None)
     assert conflicts == [old_pref.id]
+
+
+def test_extraction_context_window_exposes_ten_existing_private_memories() -> None:
+    import json
+
+    from packages.memory.contracts import SelectedMemory
+    from packages.memory.extraction import (
+        MAX_EXISTING_CONTEXT_MEMORIES,
+        TurnForExtraction,
+        extraction_request,
+    )
+
+    memories = tuple(
+        SelectedMemory(
+            id=uuid4(),
+            kind="FACT",
+            content=f"Durable fact number {index}.",
+            salience=1,
+        )
+        for index in range(MAX_EXISTING_CONTEXT_MEMORIES + 2)
+    )
+    request = extraction_request(
+        TurnForExtraction(user_input="The latest durable fact.", existing_memories=memories),
+        private=True,
+    )
+    payload = json.loads(request.messages[1].content)
+
+    assert MAX_EXISTING_CONTEXT_MEMORIES == 10
+    assert len(payload["existing_active_memories"]) == 10
+    assert payload["existing_active_memories"][0]["id"] == str(memories[0].id)
+    assert payload["existing_active_memories"][-1]["id"] == str(memories[9].id)
 
 
 def test_manual_create_route_registered_and_no_delete_route() -> None:
@@ -167,12 +219,30 @@ async def test_memory_admin_requires_user_identity() -> None:
     assert exc.value.status_code == 403
 
 
+@pytest.mark.parametrize(
+    "flags,expected",
+    [
+        ({}, (False, False)),
+        ({"memory_semantic_enabled": True}, (True, False)),
+        ({"thread_history_semantic_enabled": True}, (False, True)),
+        ({"memory_semantic_enabled": True, "thread_history_semantic_enabled": True}, (True, True)),
+    ],
+)
+@pytest.mark.parametrize("backend", ["local", "untrusted", "external", "base_url", "api_key"])
 def test_production_composition_wires_dense_embedder_into_memory_store(
     monkeypatch: pytest.MonkeyPatch,
+    flags,
+    expected,
+    backend,
 ) -> None:
     from apps import agent_run_composition
+    from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
 
-    sentinel_dense = _FakeEmbedder({})
+    monkeypatch.delenv("AGENTHUB_MEMORY_SEMANTIC_ENABLED", raising=False)
+    monkeypatch.delenv("AGENTHUB_THREAD_HISTORY_SEMANTIC_ENABLED", raising=False)
+    sentinel_dense = _FakeEmbedder({}) if backend == "untrusted" else BgeM3DenseEmbedder()
+    if backend in ("base_url", "api_key"):
+        monkeypatch.setattr(sentinel_dense, backend, "external", raising=False)
     fake_components = SimpleNamespace(
         dense=sentinel_dense,
         sparse=object(),
@@ -186,11 +256,22 @@ def test_production_composition_wires_dense_embedder_into_memory_store(
         agent_run_composition, "onyx_section_selector_from_settings", lambda _settings: None
     )
     service = agent_run_composition.build_agent_run_service(
-        Settings(testing=True),
+        Settings(
+            _env_file=None,
+            testing=True,
+            knowledge_embedding_provider="openai_compatible" if backend == "external" else "local",
+            **flags,
+        ),
         AsyncMock(),
         memory_writer=AsyncMock(),
     )
-    assert getattr(service.memory_selector, "_semantic_scorer", None) is not None
+    for component, enabled in zip(
+        (service.memory_selector, service.thread_context_provider), expected, strict=True
+    ):
+        if backend == "local" and enabled:
+            assert component._semantic_scorer._embedder is sentinel_dense
+        else:
+            assert component._semantic_scorer is None
 
 
 def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id() -> None:
@@ -206,9 +287,7 @@ def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id()
 
     beijing_id = uuid4()
     other_id = uuid4()
-    existing = (
-        SelectedMemory(id=beijing_id, kind="FACT", content="我目前住在北京", salience=1),
-    )
+    existing = (SelectedMemory(id=beijing_id, kind="FACT", content="我目前住在北京", salience=1),)
 
     user_msg = "我上周已经搬到上海定居了。"
     req = extraction_request(
@@ -249,7 +328,7 @@ def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id()
                 ]
             },
             ensure_ascii=False,
-        )
+        ),
     )
     parsed = parse_candidates(
         model_reply,
@@ -262,6 +341,6 @@ def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id()
 
     # JSONB crash-recovery round-trip preserves UUID
     serialized = json.loads(json.dumps(_serialize_private_candidates(parsed)))
-    restored = _deserialize_private_candidates(serialized)
+    restored = _deserialize_private_candidates(serialized, user_input=user_msg)
     assert restored[0].supersedes_id == beijing_id
     assert restored[1].supersedes_id is None

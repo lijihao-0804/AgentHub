@@ -30,14 +30,19 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
 from packages.evaluation.case_budget_models import CaseBudgetResponseObservation
+from packages.evaluation.environments import ENVIRONMENTS
 from packages.evaluation.models import (
     EvaluationDatasetItem,
+    EvaluationExperiment,
     EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
     EvaluationExperimentVariant,
     InteractiveEpisode,
     InteractiveEpisodeTurn,
 )
+from packages.evaluation.reproducibility import experiment_spec_hash
+from packages.knowledge.models import KnowledgeSnapshot
+from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.threads.models import AgentThread, ThreadTurn
 from packages.tools.models import Customer, Ticket
 
@@ -51,7 +56,6 @@ INTERACTIVE_LIFECYCLE_VERSION = "interactive-lifecycle-v1"
 
 _LIFECYCLE_NAMESPACE = UUID("f30af0f4-0d32-5df0-9c49-9343e8576a95")
 _FIXTURE_REF = "support_customer"
-_ENVIRONMENT_KIND = "support_fixture"
 _CLEANUP_RETRY_DELAY = timedelta(seconds=60)
 _PARTIAL_BUSINESS_ASSERTION_SOURCE = "support_fixture.assert_state.partial"
 _DISPATCHED_TURN_STATUSES = {
@@ -177,6 +181,53 @@ def _require_hash(value: str, field_name: str) -> str:
     return value
 
 
+def _frozen_snapshot_ids(binding: Any) -> tuple[UUID, UUID]:
+    if not isinstance(binding, Mapping) or set(binding) != {
+        "knowledge_base_id",
+        "snapshot_id",
+        "snapshot_content_hash",
+        "binding_mode",
+    }:
+        raise ValueError("Invalid knowledge snapshot fields")
+    if binding["binding_mode"] not in ("PINNED", "LATEST"):
+        raise ValueError("Invalid knowledge binding mode")
+    _require_hash(binding["snapshot_content_hash"], "snapshot_content_hash")
+    kb = UUID(binding["knowledge_base_id"])
+    snapshot = UUID(binding["snapshot_id"])
+    if str(kb) != binding["knowledge_base_id"] or str(snapshot) != binding["snapshot_id"]:
+        raise ValueError("Noncanonical snapshot identity")
+    return kb, snapshot
+
+
+def _snapshot_projection_matches(actual: Any, frozen: Any) -> bool:
+    """Compare the compact runtime view or historical full view in binding order.
+
+    The compact view omits binding_mode. _case_variant authenticates it against
+    the parent run's definition without ever resolving LATEST again.
+    """
+    if not isinstance(actual, list) or not isinstance(frozen, list) or len(actual) != len(frozen):
+        return False
+    seen_bases: set[UUID] = set()
+    seen_snapshots: set[UUID] = set()
+    for row, binding in zip(actual, frozen, strict=True):
+        try:
+            kb, snapshot = _frozen_snapshot_ids(binding)
+        except (ValueError, TypeError, AttributeError):
+            return False
+        if kb in seen_bases or snapshot in seen_snapshots:
+            return False
+        seen_bases.add(kb)
+        seen_snapshots.add(snapshot)
+        compact = {
+            "knowledge_base_id": str(kb),
+            "snapshot_id": str(snapshot),
+            "snapshot_hash": binding["snapshot_content_hash"],
+        }
+        if row not in (binding, compact, {**compact, "binding_mode": binding["binding_mode"]}):
+            return False
+    return True
+
+
 def _json_safe(value: Any) -> Any:
     if value is None or isinstance(value, (bool, int, str)):
         return value
@@ -232,6 +283,38 @@ def _validate_partial_business_assertion(value: Any) -> None:
         raise ValueError("business_assertion.passed must be boolean")
     if value["reason"] is not None and not isinstance(value["reason"], str):
         raise ValueError("business_assertion.reason must be string or null")
+    sandbox_fields = {
+        "ops_fixture.assert_state.partial": {
+            "service_status": str,
+            "incident_status": str,
+            "rollback_count": int,
+            "denied_count": int,
+        },
+        "analytics_fixture.assert_state.partial": {
+            "warehouse_hash": str,
+            "conversion_verified": bool,
+        },
+    }
+    if not isinstance(value["source"], str):
+        raise ValueError("business_assertion source is invalid")
+    if value["source"] in sandbox_fields:
+        fields = {
+            **sandbox_fields[value["source"]],
+            "before_hash": str,
+            "after_hash": str,
+            "audit_valid": bool,
+        }
+        observed = value["observed"]
+        if (
+            not isinstance(observed, dict)
+            or observed.keys() != fields.keys()
+            or any(type(observed[k]) is not t for k, t in fields.items())
+        ):
+            raise ValueError("Invalid sandbox assertion")
+        for key in fields:
+            if key.endswith("_hash"):
+                _require_hash(observed[key], key)
+        return
     if value["source"] != _PARTIAL_BUSINESS_ASSERTION_SOURCE:
         raise ValueError("business_assertion source is invalid")
     observed = value["observed"]
@@ -261,8 +344,9 @@ def _validate_partial_business_assertion(value: Any) -> None:
         type(observed["created_ticket_count"]) is not int or observed["created_ticket_count"] < 0
     ):
         raise ValueError("business_assertion created_ticket_count is invalid")
-    if "ticket_reference_evidence_complete" in observed and (
-        type(observed["ticket_reference_evidence_complete"]) is not bool
+    if (
+        "ticket_reference_evidence_complete" in observed
+        and type(observed["ticket_reference_evidence_complete"]) is not bool
     ):
         raise ValueError("business_assertion ticket_reference_evidence_complete is invalid")
 
@@ -297,8 +381,7 @@ class InteractiveLifecycle:
     ) -> InteractiveEpisode:
         if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
             raise ValueError("seed must be a non-negative integer")
-        if fixture_ref != _FIXTURE_REF:
-            raise ValueError("only support_customer fixtures are supported")
+        binding = ENVIRONMENTS.binding(fixture_ref)
         _require_hash(input_hash, "input_hash")
         _require_hash(policy_hash, "policy_hash")
         fixture_hash = canonical_json_hash(
@@ -310,10 +393,12 @@ class InteractiveLifecycle:
 
         async with self.session_factory() as session:
             run, case = await self._lock_current_parent(session, identity)
-            await self._validate_frozen_item_hashes(
+            simulator_version = await self._validate_frozen_item_hashes(
                 session,
                 case=case,
-                dataset_version_id=run.dataset_version_id,
+                run=run,
+                fixture_ref=fixture_ref,
+                seed=seed,
                 input_hash=input_hash,
                 policy_hash=policy_hash,
             )
@@ -330,6 +415,7 @@ class InteractiveLifecycle:
                     input_hash=input_hash,
                     policy_hash=policy_hash,
                     fixture_hash=fixture_hash,
+                    simulator_version=simulator_version,
                 )
                 if await self._has_dispatched_turn(session, episode):
                     raise _error(
@@ -354,9 +440,9 @@ class InteractiveLifecycle:
                     seed=seed,
                     fixture_ref=fixture_ref,
                     fixture_hash=fixture_hash,
-                    env_kind=_ENVIRONMENT_KIND,
-                    env_version=INTERACTIVE_ENVIRONMENT_VERSION,
-                    simulator_version=INTERACTIVE_SIMULATOR_VERSION,
+                    env_kind=binding["kind"],
+                    env_version=binding["version"],
+                    simulator_version=simulator_version,
                     driver_version=INTERACTIVE_DRIVER_VERSION,
                     input_hash=input_hash,
                     policy_hash=policy_hash,
@@ -384,7 +470,7 @@ class InteractiveLifecycle:
         async with self.session_factory() as session:
             _, _, episode = await self._lock_current_episode(session, identity)
             self._require_not_cleaned(episode)
-            if episode.customer_id is not None:
+            if episode.fixture_created_at is not None:
                 await session.commit()
                 await session.refresh(episode)
                 return episode
@@ -398,6 +484,13 @@ class InteractiveLifecycle:
                     "INTERACTIVE_EPISODE_ALREADY_DISPATCHED",
                     "A dispatched interactive episode cannot create another fixture.",
                 )
+
+            if episode.fixture_ref != _FIXTURE_REF:
+                episode.fixture_created_at = episode.updated_at = datetime.now(UTC)
+                episode.prepare_stage = "FIXTURE_READY"
+                await session.commit()
+                await session.refresh(episode)
+                return episode
 
             customer_id = uuid5(
                 _LIFECYCLE_NAMESPACE,
@@ -476,7 +569,7 @@ class InteractiveLifecycle:
                     "INTERACTIVE_THREAD_BINDING_STATE_INVALID",
                     "The Thread can only be bound while preparing.",
                 )
-            if episode.customer_id is None:
+            if episode.fixture_created_at is None:
                 raise _error(
                     "INTERACTIVE_FIXTURE_NOT_READY",
                     "The fixture must be created before binding its Thread.",
@@ -801,6 +894,9 @@ class InteractiveLifecycle:
         evidence_hash = canonical_json_hash(normalized)
         async with self.session_factory() as session:
             _, _, episode = await self._lock_current_episode(session, identity)
+            partial = normalized.get("business_assertion")
+            if partial and partial["source"] != f"{episode.env_kind}.assert_state.partial":
+                raise ValueError("Invalid assertion source for this fixture")
             self._require_not_cleaned(episode)
             if episode.execution_status not in {"PREPARING", "RUNNING"}:
                 raise _error(
@@ -934,6 +1030,11 @@ class InteractiveLifecycle:
             episode.updated_at = now
             await session.commit()
 
+    async def check_slot_fence(self, identity: CaseExecutionIdentity) -> None:
+        """Recheck cancellation and lease after teardown, before evaluator egress."""
+        async with self.session_factory() as session:
+            await self._lock_current_parent(session, identity)
+
     async def retain_observation(
         self,
         identity: CaseExecutionIdentity,
@@ -975,7 +1076,43 @@ class InteractiveLifecycle:
                     "INTERACTIVE_ASSERTION_EVIDENCE_MISSING",
                     "A terminal observation requires the retained business assertion.",
                 )
-            observed_environment = normalized["observation"].get("environment")
+            observation = normalized["observation"]
+            observed_environment = observation.get("environment")
+            dynamic = episode.simulator_version != INTERACTIVE_SIMULATOR_VERSION
+            if dynamic or episode.fixture_ref != _FIXTURE_REF:
+                handle = {
+                    "workspace_id": str(identity.workspace_id),
+                    "instance_id": episode.instance_id.hex,
+                    "seed": episode.seed,
+                    "fixture_hash": episode.fixture_hash,
+                }
+                simulator = observation.get("simulator")
+                if (
+                    not isinstance(observed_environment, dict)
+                    or observed_environment.get("handle") != handle
+                    or observed_environment.get("kind") != episode.env_kind
+                    or observed_environment.get("version") != episode.env_version
+                    or observed_environment.get("assertion") != episode.assertion
+                    or not isinstance(simulator, dict)
+                    or simulator.get("algorithm") != episode.simulator_version
+                ):
+                    raise _error(
+                        "INTERACTIVE_OBSERVATION_IDENTITY_MISMATCH",
+                        "Observation does not match the reserved episode.",
+                    )
+            receipt = observation.get("interactive_simulator")
+            if (
+                dynamic
+                and (
+                    not isinstance(receipt, dict)
+                    or receipt.get("binding_hash") != episode.policy_hash
+                    or not isinstance(receipt.get("receipts"), list)
+                )
+            ) or (not dynamic and receipt is not None):
+                raise _error(
+                    "INTERACTIVE_SIMULATOR_BINDING_MISMATCH",
+                    "Simulator receipt does not match the reserved policy.",
+                )
             if (
                 isinstance(observed_environment, dict)
                 and "assertion" in observed_environment
@@ -1436,7 +1573,9 @@ class InteractiveLifecycle:
         input_hash: str,
         policy_hash: str,
         fixture_hash: str,
+        simulator_version: str,
     ) -> None:
+        binding = ENVIRONMENTS.binding(fixture_ref)
         if (
             episode.cleanup_status == "TEARDOWN_COMPLETE"
             or episode.instance_id != episode.case_id
@@ -1445,10 +1584,10 @@ class InteractiveLifecycle:
             or episode.input_hash != input_hash
             or episode.policy_hash != policy_hash
             or episode.fixture_hash != fixture_hash
-            or episode.env_kind != _ENVIRONMENT_KIND
+            or episode.env_kind != binding["kind"]
             or episode.driver_version != INTERACTIVE_DRIVER_VERSION
-            or episode.env_version != INTERACTIVE_ENVIRONMENT_VERSION
-            or episode.simulator_version != INTERACTIVE_SIMULATOR_VERSION
+            or episode.env_version != binding["version"]
+            or episode.simulator_version != simulator_version
         ):
             raise _error(
                 "INTERACTIVE_EPISODE_CONFIGURATION_CONFLICT",
@@ -1460,10 +1599,12 @@ class InteractiveLifecycle:
         session: AsyncSession,
         *,
         case: EvaluationExperimentCaseResult,
-        dataset_version_id: UUID,
+        run: EvaluationExperimentRun,
+        fixture_ref: str,
+        seed: int,
         input_hash: str,
         policy_hash: str,
-    ) -> None:
+    ) -> str:
         item = await session.scalar(
             select(EvaluationDatasetItem).where(
                 EvaluationDatasetItem.workspace_id == case.workspace_id,
@@ -1472,7 +1613,7 @@ class InteractiveLifecycle:
         )
         if (
             item is None
-            or item.dataset_version_id != dataset_version_id
+            or item.dataset_version_id != run.dataset_version_id
             or item.category != "INTERACTIVE"
         ):
             raise _error(
@@ -1480,20 +1621,72 @@ class InteractiveLifecycle:
                 "The frozen interactive dataset item was not found.",
             )
         simulator = item.input.get("simulator")
-        triggers = simulator.get("triggers") if isinstance(simulator, Mapping) else None
-        if not isinstance(triggers, Mapping):
-            raise _error(
-                "INTERACTIVE_DATASET_POLICY_INVALID",
-                "The frozen interactive dataset policy is invalid.",
+        from packages.evaluation.dynamic_simulator import ALGORITHM, KEY, simulator_binding
+
+        manifest = await session.scalar(
+            select(EvaluationExperiment.evaluator_manifest).where(
+                EvaluationExperiment.workspace_id == case.workspace_id,
+                EvaluationExperiment.id == run.experiment_id,
+                EvaluationExperiment.dataset_version_id == run.dataset_version_id,
+                EvaluationExperiment.purpose == run.purpose,
+                EvaluationExperiment.split == item.split,
             )
+        )
+        if not isinstance(manifest, dict) or not isinstance(simulator, Mapping):
+            raise _error(
+                "INTERACTIVE_DATASET_POLICY_INVALID", "Missing frozen interactive configuration."
+            )
+        bindings = manifest.get("interactive_environments")
+        mode = simulator.get("mode", "scripted")
+        dynamic = mode == "dynamic"
         if (
-            canonical_json_hash(item.input) != input_hash
-            or canonical_json_hash(dict(triggers)) != policy_hash
+            fixture_ref != item.input.get("environment_ref")
+            or (
+                "seed" in item.input
+                and (type(item.input["seed"]) is not int or seed != item.input["seed"])
+            )
+            or canonical_json_hash(item.input) != input_hash
+            or (
+                (dynamic or fixture_ref != _FIXTURE_REF)
+                and (
+                    run.purpose != "DEVELOPMENT"
+                    or item.split != "DEV"
+                    or bindings is None
+                    or seed != item.input.get("seed", 0)
+                )
+            )
+            or (
+                bindings is not None
+                and (
+                    not isinstance(bindings, dict)
+                    or bindings.get(fixture_ref) != ENVIRONMENTS.binding(fixture_ref)
+                )
+            )
         ):
             raise _error(
                 "INTERACTIVE_EPISODE_CONFIGURATION_CONFLICT",
-                "The execution hashes do not match the frozen dataset item.",
+                "The fixture does not match the frozen dataset item.",
             )
+        try:
+            if dynamic:
+                config = manifest[KEY]
+                if not isinstance(config, dict) or config.get("algorithm") != ALGORITHM:
+                    raise ValueError
+                expected = simulator_binding(config, simulator)
+            elif mode == "scripted" and isinstance(simulator.get("triggers"), Mapping):
+                expected = canonical_json_hash(dict(simulator["triggers"]))
+            else:
+                raise ValueError
+        except (KeyError, TypeError, ValueError) as exc:
+            raise _error(
+                "INTERACTIVE_DATASET_POLICY_INVALID", "Invalid frozen simulator policy."
+            ) from exc
+        if expected != policy_hash:
+            raise _error(
+                "INTERACTIVE_EPISODE_CONFIGURATION_CONFLICT",
+                "The simulator does not match the frozen policy.",
+            )
+        return ALGORITHM if dynamic else INTERACTIVE_SIMULATOR_VERSION
 
     @staticmethod
     def _require_not_cleaned(episode: InteractiveEpisode) -> None:
@@ -1531,17 +1724,83 @@ class InteractiveLifecycle:
         workspace_id: UUID,
         case: EvaluationExperimentCaseResult,
     ) -> EvaluationExperimentVariant:
-        variant = await session.scalar(
-            select(EvaluationExperimentVariant).where(
-                EvaluationExperimentVariant.workspace_id == workspace_id,
-                EvaluationExperimentVariant.id == case.experiment_variant_id,
+        row = (
+            await session.execute(
+                select(
+                    EvaluationExperimentVariant,
+                    EvaluationExperiment.spec_json,
+                    EvaluationExperimentRun.experiment_spec_hash,
+                )
+                .join(
+                    EvaluationExperiment,
+                    EvaluationExperiment.id == EvaluationExperimentVariant.experiment_id,
+                )
+                .join(
+                    EvaluationExperimentRun,
+                    EvaluationExperimentRun.experiment_id == EvaluationExperiment.id,
+                )
+                .where(
+                    EvaluationExperimentVariant.workspace_id == workspace_id,
+                    EvaluationExperimentVariant.id == case.experiment_variant_id,
+                    EvaluationExperiment.workspace_id == workspace_id,
+                    EvaluationExperimentRun.workspace_id == workspace_id,
+                    EvaluationExperimentRun.id == case.experiment_run_id,
+                    EvaluationExperiment.spec_hash == EvaluationExperimentRun.experiment_spec_hash,
+                )
+                .execution_options(populate_existing=True)
             )
-        )
-        if variant is None:
+        ).one_or_none()
+        if row is None or case.workspace_id != workspace_id:
             raise _error(
                 "INTERACTIVE_CASE_VARIANT_MISSING",
                 "The evaluation case variant was not found.",
             )
+        variant, spec, spec_hash = row
+        # A runtime snapshot does not carry the binding mode. Bind the variant
+        # (including an empty list) to this run before comparing the two views.
+        entries = spec.get("variants") if isinstance(spec, Mapping) else None
+        if (
+            not isinstance(entries, list)
+            or not isinstance(variant.effective_knowledge_snapshots, list)
+            or experiment_spec_hash(spec) != spec_hash
+            or not any(
+                isinstance(entry, Mapping)
+                and entry.get("ordinal") == variant.ordinal
+                and entry.get("agent_version_id") == str(variant.agent_version_id)
+                and entry.get("resolved_spec_hash") == variant.resolved_spec_hash
+                and entry.get("variant_hash") == variant.variant_hash
+                and entry.get("knowledge_snapshots") == variant.effective_knowledge_snapshots
+                for entry in entries
+            )
+        ):
+            raise _error(
+                "INTERACTIVE_AGENT_RUN_BINDING_INVALID",
+                "The variant differs from the frozen experiment.",
+            )
+        for binding in variant.effective_knowledge_snapshots:
+            try:
+                kb_id, snapshot_id = _frozen_snapshot_ids(binding)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise _error(
+                    "INTERACTIVE_AGENT_RUN_BINDING_INVALID", "Invalid frozen knowledge identity."
+                ) from exc
+            snapshot = await session.scalar(
+                select(KnowledgeSnapshot)
+                .where(
+                    KnowledgeSnapshot.workspace_id == workspace_id,
+                    KnowledgeSnapshot.knowledge_base_id == kb_id,
+                    KnowledgeSnapshot.id == snapshot_id,
+                    KnowledgeSnapshot.content_hash == binding["snapshot_content_hash"],
+                )
+                .execution_options(populate_existing=True)
+            )
+            if snapshot is None:
+                raise _error(
+                    "INTERACTIVE_AGENT_RUN_BINDING_INVALID",
+                    "The frozen knowledge snapshot changed.",
+                )
+            # Recheck concrete membership, including during recovery after retirement.
+            await KnowledgeSnapshotService()._resolved(session, snapshot)
         return variant
 
     @staticmethod
@@ -1550,9 +1809,12 @@ class InteractiveLifecycle:
         variant: EvaluationExperimentVariant,
     ) -> bool:
         return (
-            agent_run.agent_version_id == variant.agent_version_id
+            agent_run.workspace_id == variant.workspace_id
+            and agent_run.agent_version_id == variant.agent_version_id
             and agent_run.resolved_spec_hash == variant.resolved_spec_hash
-            and agent_run.effective_knowledge_snapshots == variant.effective_knowledge_snapshots
+            and _snapshot_projection_matches(
+                agent_run.effective_knowledge_snapshots, variant.effective_knowledge_snapshots
+            )
             and agent_run.effective_wiki_publications == variant.effective_wiki_publications
         )
 
@@ -1619,11 +1881,15 @@ class InteractiveLifecycle:
         )
         if approvals or pending_actions:
             return True
-        observation_exists = select(CaseBudgetResponseObservation.id).where(
-            CaseBudgetResponseObservation.workspace_id == RunBudgetAttempt.workspace_id,
-            CaseBudgetResponseObservation.run_id == RunBudgetAttempt.run_id,
-            CaseBudgetResponseObservation.attempt_identity == RunBudgetAttempt.attempt_identity,
-        ).exists()
+        observation_exists = (
+            select(CaseBudgetResponseObservation.id)
+            .where(
+                CaseBudgetResponseObservation.workspace_id == RunBudgetAttempt.workspace_id,
+                CaseBudgetResponseObservation.run_id == RunBudgetAttempt.run_id,
+                CaseBudgetResponseObservation.attempt_identity == RunBudgetAttempt.attempt_identity,
+            )
+            .exists()
+        )
         unobserved_attempt = await session.scalar(
             select(RunBudgetAttempt.id)
             .where(
@@ -1771,7 +2037,9 @@ class InteractiveLifecycle:
             "observed": {
                 "ticket_count": len(ticket_statuses),
                 "ticket_statuses": ticket_statuses,
-            },
+            }
+            if episode.fixture_ref == _FIXTURE_REF
+            else {"audit_valid": False},
         }
         episode.assertion = assertion
         episode.assertion_hash = canonical_json_hash(assertion)

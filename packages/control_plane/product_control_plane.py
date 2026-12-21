@@ -111,6 +111,18 @@ BUILTIN_TOOL_CATALOG: dict[str, dict[str, Any]] = {
                         "governs how many complete records actually fit."
                     ),
                 },
+                "document_title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Restrict results to documents whose title contains this text.",
+                },
+                "exclude_chunk_ids": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 256},
+                    "description": "Exclude passages already delivered in an earlier turn.",
+                },
             },
             "required": ["query"],
             "additionalProperties": False,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
@@ -12,11 +13,79 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.history.models import EvaluationScoringRun
+from packages.evaluation.interactive_layer2 import persisted_observation
+from packages.evaluation.scoring.judge_v2 import historical_judge_observation
+
+
+def _requires_ledger(identity) -> bool:
+    return identity is not None and any(
+        scorer.type == "BUSINESS_POSTCONDITION" for scorer in identity.scorers
+    )
+
+
+def _scoring_input_hash(rows) -> str:
+    """Bind the actual scoring inputs separately from the evidence-record inventory."""
+    return canonical_json_hash(
+        {
+            "version": 1,
+            "trials": {
+                str(case.id): canonical_json_hash(
+                    {
+                        "item_id": str(item.id),
+                        "dataset_version_id": str(item.dataset_version_id),
+                        "split": item.split,
+                        "key": item.case_key,
+                        "category": item.category,
+                        "input": item.input,
+                        "expected": item.expected,
+                        "variant_id": str(case.experiment_variant_id),
+                        "repetition_index": case.repetition_index,
+                        "status": case.status,
+                        "failure_code": case.failure_code,
+                        "observation": case.observation,
+                    }
+                )
+                for case, item in rows
+            },
+        }
+    )
 
 
 class ScoringRunService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def _case_rows(self, workspace_id: UUID, run_id: UUID):
+        from packages.evaluation.models import EvaluationDatasetItem, EvaluationExperimentCaseResult
+
+        return list(
+            (
+                await self._session.execute(
+                    select(EvaluationExperimentCaseResult, EvaluationDatasetItem)
+                    .join(
+                        EvaluationDatasetItem,
+                        (
+                            EvaluationDatasetItem.workspace_id
+                            == EvaluationExperimentCaseResult.workspace_id
+                        )
+                        & (
+                            EvaluationDatasetItem.id
+                            == EvaluationExperimentCaseResult.dataset_item_id
+                        ),
+                    )
+                    .where(
+                        EvaluationExperimentCaseResult.workspace_id == workspace_id,
+                        EvaluationExperimentCaseResult.experiment_run_id == run_id,
+                    )
+                    .execution_options(populate_existing=True)
+                    .order_by(
+                        EvaluationExperimentCaseResult.experiment_variant_id,
+                        EvaluationExperimentCaseResult.dataset_item_id,
+                        EvaluationExperimentCaseResult.repetition_index,
+                    )
+                )
+            ).all()
+        )
 
     async def _profile_version(self, *, workspace_id: UUID, profile_id: UUID):
         from packages.evaluation.scoring.models import EvaluationProfileVersion
@@ -36,9 +105,14 @@ class ScoringRunService:
         return profile
 
     async def _frozen_profile(
-        self, *, workspace_id: UUID, profile_id: UUID, expected_hash: str | None
+        self,
+        *,
+        workspace_id: UUID,
+        profile_id: UUID,
+        expected_hash: str | None,
+        manifest: dict[str, Any] | None = None,
     ):
-        from packages.evaluation.scoring.identity import verify_profile_identity
+        from packages.evaluation.scoring.service import require_calibrated_scorers
 
         profile = await self._profile_version(
             workspace_id=workspace_id,
@@ -50,7 +124,7 @@ class ScoringRunService:
                 "The bound evaluation profile hash changed since the re-score was queued.",
                 409,
             )
-        return profile, verify_profile_identity(profile, require_published=True)
+        return profile, await require_calibrated_scorers(self._session, profile, manifest=manifest)
 
     async def create_rescore(
         self,
@@ -93,6 +167,12 @@ class ScoringRunService:
                     expected_hash=None,
                 )
 
+        # Lock the revision stream even when there is no first row to lock.
+        # Read the latest revision in a new READ COMMITTED statement after waiting.
+        stream = f"evaluation-rescore:{workspace_id}:{source_experiment_run_id}"
+        await self._session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(stream, 0)))
+        )
         previous = await self._session.scalar(
             select(EvaluationScoringRun)
             .where(
@@ -103,10 +183,16 @@ class ScoringRunService:
             .limit(1)
         )
         revision = (previous.revision + 1) if previous else 1
+        snapshot = {}
+        if frozen_profile and _requires_ledger(frozen_profile[1]):
+            snapshot["scoring_input_hash"] = _scoring_input_hash(
+                await self._case_rows(workspace_id, source_experiment_run_id)
+            )
         run = EvaluationScoringRun(
             workspace_id=workspace_id,
             source_experiment_run_id=source_experiment_run_id,
             revision=revision,
+            metrics_snapshot=snapshot,
             state="PENDING",
             profile_version_id=frozen_profile[0].id if frozen_profile else None,
             profile_hash=frozen_profile[1].profile_hash if frozen_profile else "",
@@ -125,9 +211,12 @@ class ScoringRunService:
         """Re-score persisted cases against the exact frozen profile identity."""
 
         from packages.evaluation.evidence.models import EvaluationEvidenceRecord
+        from packages.evaluation.interactive_semantics import (
+            NATIVE_INTERACTIVE_EVALUATOR_VERSIONS,
+        )
         from packages.evaluation.models import (
             EvaluationDatasetItem,
-            EvaluationExperimentCaseResult,
+            EvaluationExperiment,
             EvaluationExperimentRun,
             EvaluationExperimentVariant,
         )
@@ -161,6 +250,20 @@ class ScoringRunService:
             raise AgentHubError(
                 "EVALUATION_SOURCE_RUN_NOT_FOUND", "The source experiment run was not found.", 404
             )
+        experiment = await self._session.scalar(
+            select(EvaluationExperiment).where(
+                EvaluationExperiment.workspace_id == workspace_id,
+                EvaluationExperiment.id == source.experiment_id,
+            )
+        )
+        legacy_interactive_version: str | None = None
+        if experiment is not None and isinstance(experiment.evaluator_manifest, Mapping):
+            versions = experiment.evaluator_manifest.get("evaluator_versions")
+            if (
+                isinstance(versions, Mapping)
+                and versions.get("interactive-evaluator") in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
+            ):
+                legacy_interactive_version = str(versions["interactive-evaluator"])
 
         profile_version = None
         profile_identity = None
@@ -175,6 +278,7 @@ class ScoringRunService:
                 workspace_id=workspace_id,
                 profile_id=scoring_run.profile_version_id,
                 expected_hash=scoring_run.profile_hash,
+                manifest=experiment.evaluator_manifest if experiment is not None else {},
             )
         elif source.profile_version_id is not None:
             raise AgentHubError(
@@ -200,40 +304,36 @@ class ScoringRunService:
                 key=lambda entry: entry["id"],
             )
         )
-        if evidence_hash != scoring_run.evidence_snapshot_hash:
+        if evidence_hash != scoring_run.evidence_snapshot_hash or any(
+            canonical_json_hash(row.payload_safe_json) != row.payload_hash for row in evidence_rows
+        ):
             raise AgentHubError(
                 "EVALUATION_RESCORE_EVIDENCE_CHANGED",
                 "Saved evidence changed since the re-score was queued.",
                 409,
             )
 
-        rows = list(
-            (
-                await self._session.execute(
-                    select(EvaluationExperimentCaseResult, EvaluationDatasetItem)
-                    .join(
-                        EvaluationDatasetItem,
-                        (
-                            EvaluationDatasetItem.workspace_id
-                            == EvaluationExperimentCaseResult.workspace_id
-                        )
-                        & (
-                            EvaluationDatasetItem.id
-                            == EvaluationExperimentCaseResult.dataset_item_id
-                        ),
-                    )
-                    .where(
-                        EvaluationExperimentCaseResult.workspace_id == workspace_id,
-                        EvaluationExperimentCaseResult.experiment_run_id == source.id,
-                    )
-                    .order_by(
-                        EvaluationExperimentCaseResult.experiment_variant_id,
-                        EvaluationExperimentCaseResult.dataset_item_id,
-                        EvaluationExperimentCaseResult.repetition_index,
-                    )
-                )
-            ).all()
-        )
+        from packages.evaluation.scoring.identity import verify_run_manifest
+
+        verify_run_manifest(source, experiment)
+        if source.status not in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+            raise AgentHubError(
+                "EVALUATION_SOURCE_RUN_NOT_TERMINAL",
+                "Only a terminal experiment run can be re-scored.",
+                409,
+            )
+
+        rows = await self._case_rows(workspace_id, source.id)
+        input_hash = _scoring_input_hash(rows) if _requires_ledger(profile_identity) else None
+        if (
+            input_hash is not None
+            and scoring_run.metrics_snapshot.get("scoring_input_hash") != input_hash
+        ):
+            raise AgentHubError(
+                "EVALUATION_RESCORE_EVIDENCE_CHANGED",
+                "Scoring inputs changed or were not frozen when this revision was queued.",
+                409,
+            )
         planned_item_count = int(
             await self._session.scalar(
                 select(func.count(EvaluationDatasetItem.id)).where(
@@ -256,6 +356,19 @@ class ScoringRunService:
         )
         planned_trial_count = planned_item_count * len(variant_ids) * source.repetitions
         planned_variant_count = planned_item_count * source.repetitions
+        if (
+            profile_identity is not None
+            and experiment is not None
+            and any(item.category == "INTERACTIVE" for _case, item in rows)
+        ):
+            from packages.evaluation.scoring.legacy import (
+                validate_profile_interactive_manifest,
+            )
+
+            validate_profile_interactive_manifest(
+                profile_identity.config,
+                experiment.evaluator_manifest,
+            )
 
         successes = 0
         scored_trials = 0
@@ -300,14 +413,28 @@ class ScoringRunService:
             else:
                 execution_success += 1
                 variant_stat["execution_success_count"] += 1
+                observation = persisted_observation(
+                    case, item, experiment.evaluator_manifest if experiment is not None else None
+                )
                 if profile_identity is not None:
+                    observation = await historical_judge_observation(
+                        item,
+                        observation,
+                        experiment.evaluator_manifest if experiment is not None else {},
+                        profile_identity.config,
+                    )
                     result = evaluate_profile_case(
                         item,
-                        case.observation,
+                        observation,
                         profile_identity.config,
                     )
                 else:
-                    result = score_legacy_case(item.category, item.expected, case.observation)
+                    result = score_legacy_case(
+                        item.category,
+                        item.expected,
+                        observation,
+                        interactive_version=legacy_interactive_version,
+                    )
                 scored_trials += 1
                 variant_stat["scored_case_count"] += 1
                 if result.task_success == "PASS":
@@ -357,9 +484,7 @@ class ScoringRunService:
                 scored_trials / planned_trial_count if planned_trial_count else None
             ),
             "task_success_count": successes,
-            "task_success_rate": (
-                successes / planned_trial_count if planned_trial_count else None
-            ),
+            "task_success_rate": (successes / planned_trial_count if planned_trial_count else None),
             "execution_success_count": execution_success,
             "execution_coverage": (
                 execution_success / planned_trial_count if planned_trial_count else None
@@ -392,6 +517,7 @@ class ScoringRunService:
                 }
                 for scorer in (profile_identity.scorers if profile_identity else ())
             ],
+            **({"scoring_input_hash": input_hash} if input_hash else {}),
             "evidence_snapshot_hash": evidence_hash,
             "method_version": scoring_run.method_version,
         }

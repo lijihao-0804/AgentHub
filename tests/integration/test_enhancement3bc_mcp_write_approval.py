@@ -13,6 +13,7 @@ resumed.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from typing import Any
@@ -131,6 +132,9 @@ class Remote:
         self.lose_answer = lose_answer
         self.cancel_after_dispatch = cancel_after_dispatch
         self.call_count = 0
+        self.adapters: list[McpClientAdapter] = []
+        self.opened = 0
+        self.closed_by_owner = 0
         self.seen_arguments: list[dict[str, Any]] = []
 
     async def _on_call_tool(self, _ctx, params) -> mcp_types.CallToolResult:
@@ -159,22 +163,38 @@ class Remote:
 
         @asynccontextmanager
         async def client_factory(_target, _secret, observation):
+            owner = asyncio.current_task()
             async with Client(server, cache=None) as client:
+                self.opened += 1
                 if cancel_after_dispatch:
                     yield _CancelledAfterDispatch(client, observation)
                 elif lose_answer:
                     yield _LostAnswer(client, observation)
                 else:
                     yield client
+            if asyncio.current_task() is owner:
+                self.closed_by_owner += 1
 
         config = settings()
+        adapter = McpClientAdapter(settings=config, client_factory=client_factory)
+        self.adapters.append(adapter)
         return McpActionExecutor(
             McpToolExecutor(
                 factory,
                 settings=config,
-                adapter=McpClientAdapter(settings=config, client_factory=client_factory),
+                adapter=adapter,
             )
         )
+
+
+@pytest_asyncio.fixture
+async def remote():
+    server = Remote()
+    yield server
+    # Each service restart creates its own pool. Drain all owners before loop teardown.
+    async with asyncio.timeout(10):
+        await asyncio.gather(*(adapter.aclose() for adapter in server.adapters))
+    assert server.opened == server.closed_by_owner
 
 
 class _LostAnswer:
@@ -266,9 +286,7 @@ async def published(
     base["connection_id"] = connection_id
     base["context"] = base["context"].model_copy(
         update={
-            "permissions": frozenset(
-                {"agent_run", "tool_run", "workspace_read", "approve_action"}
-            )
+            "permissions": frozenset({"agent_run", "tool_run", "workspace_read", "approve_action"})
         }
     )
     return base
@@ -289,9 +307,8 @@ def service(
 
 
 @pytest.mark.asyncio
-async def test_remote_write_waits_for_approval_then_acts_exactly_once(db_factory) -> None:
+async def test_remote_write_waits_for_approval_then_acts_exactly_once(db_factory, remote) -> None:
     base = await published(db_factory)
-    remote = Remote()
     gateway = ScriptedGateway()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     context = base["context"]
@@ -331,9 +348,8 @@ async def test_remote_write_waits_for_approval_then_acts_exactly_once(db_factory
 
 
 @pytest.mark.asyncio
-async def test_denied_remote_write_never_reaches_the_remote(db_factory) -> None:
+async def test_denied_remote_write_never_reaches_the_remote(db_factory, remote) -> None:
     base = await published(db_factory)
-    remote = Remote()
     gateway = ScriptedGateway()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     context = base["context"]
@@ -361,11 +377,11 @@ async def test_denied_remote_write_never_reaches_the_remote(db_factory) -> None:
 
 
 @pytest.mark.asyncio
-async def test_lost_answer_is_unknown_and_resuming_never_calls_twice(db_factory) -> None:
+async def test_lost_answer_is_unknown_and_resuming_never_calls_twice(db_factory, remote) -> None:
     """The blocker case: the remote acted, we never heard, and we must not re-ask."""
 
     base = await published(db_factory)
-    remote = Remote(lose_answer=True)
+    remote.lose_answer = True
     gateway = ScriptedGateway()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     context = base["context"]
@@ -404,7 +420,9 @@ async def test_lost_answer_is_unknown_and_resuming_never_calls_twice(db_factory)
 
 
 @pytest.mark.asyncio
-async def test_cancellation_after_dispatch_is_unknown_and_never_calls_twice(db_factory) -> None:
+async def test_cancellation_after_dispatch_is_unknown_and_never_calls_twice(
+    db_factory, remote
+) -> None:
     """A cancelled task is not evidence the remote did nothing.
 
     Cancellation arrives as a BaseException, so it is the one failure that can
@@ -414,7 +432,7 @@ async def test_cancellation_after_dispatch_is_unknown_and_never_calls_twice(db_f
     """
 
     base = await published(db_factory)
-    remote = Remote(cancel_after_dispatch=True)
+    remote.cancel_after_dispatch = True
     gateway = ScriptedGateway()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     context = base["context"]
@@ -480,11 +498,10 @@ async def test_cancellation_before_dispatch_stays_a_cancellation(db_factory) -> 
 
 
 @pytest.mark.asyncio
-async def test_disabled_connection_fails_definitely_without_dispatching(db_factory) -> None:
+async def test_disabled_connection_fails_definitely_without_dispatching(db_factory, remote) -> None:
     """Refused before the transport: a definite no, not a maybe."""
 
     base = await published(db_factory, enabled=False)
-    remote = Remote()
     gateway = ScriptedGateway()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     context = base["context"]
@@ -512,7 +529,9 @@ async def test_disabled_connection_fails_definitely_without_dispatching(db_facto
 
 
 @pytest.mark.asyncio
-async def test_builtin_write_is_unchanged_when_a_remote_executor_is_present(db_factory) -> None:
+async def test_builtin_write_is_unchanged_when_a_remote_executor_is_present(
+    db_factory, remote
+) -> None:
     """Adding remote dispatch must not disturb the action that was already here."""
 
     tool_spec = {
@@ -537,16 +556,12 @@ async def test_builtin_write_is_unchanged_when_a_remote_executor_is_present(db_f
     async with db_factory() as session:
         base = await _seed(session, label=uuid4().hex, tool_spec=tool_spec)
         session.add(
-            Customer(
-                workspace_id=base["workspace_id"], customer_ref="cust-1", name="Customer One"
-            )
+            Customer(workspace_id=base["workspace_id"], customer_ref="cust-1", name="Customer One")
         )
         await session.commit()
     context = base["context"].model_copy(
         update={
-            "permissions": frozenset(
-                {"agent_run", "tool_run", "workspace_read", "approve_action"}
-            )
+            "permissions": frozenset({"agent_run", "tool_run", "workspace_read", "approve_action"})
         }
     )
 
@@ -566,7 +581,6 @@ async def test_builtin_write_is_unchanged_when_a_remote_executor_is_present(db_f
                 ),
             )
 
-    remote = Remote()
     gateway = TicketGateway()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
 
@@ -588,19 +602,16 @@ async def test_builtin_write_is_unchanged_when_a_remote_executor_is_present(db_f
 
     async with db_factory() as session:
         tickets = list(
-            await session.scalars(
-                select(Ticket).where(Ticket.workspace_id == base["workspace_id"])
-            )
+            await session.scalars(select(Ticket).where(Ticket.workspace_id == base["workspace_id"]))
         )
     assert len(tickets) == 1
 
 
 @pytest.mark.asyncio
-async def test_approval_inbox_listing_filters_and_paginates(db_factory) -> None:
+async def test_approval_inbox_listing_filters_and_paginates(db_factory, remote) -> None:
     """The paged inbox narrows by decision tab, counts every filtered row."""
 
     gateway = ScriptedGateway()
-    remote = Remote()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     base = await published(db_factory)
     context = base["context"]
@@ -630,11 +641,10 @@ async def test_approval_inbox_listing_filters_and_paginates(db_factory) -> None:
 
 
 @pytest.mark.asyncio
-async def test_denial_reason_is_recorded_in_the_audit_log(db_factory) -> None:
+async def test_denial_reason_is_recorded_in_the_audit_log(db_factory, remote) -> None:
     """A denial with a reason lands verbatim in the decision's audit entry."""
 
     gateway = ScriptedGateway()
-    remote = Remote()
     adapter = LangGraphCheckpointAdapter(TEST_DATABASE_URL)
     base = await published(db_factory)
     context = base["context"]

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
+import CalibrationDiagnostics from "@/components/evaluation/calibration-diagnostics";
 import { CatalogPageHeader } from "@/components/catalog/catalog-layout";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import Select from "@/components/ui/select";
@@ -112,6 +114,10 @@ export default function EvaluationPlatformPage() {
   const [envName, setEnvName] = useState("");
   const [envKind, setEnvKind] = useState("SANDBOX");
 
+  const scoringRequest = useRef(0);
+  const updateScoringRun = useCallback((next: ScoringRunSummary) => {
+    setScoringRuns(rows => rows?.map(row => row.id === next.id ? next : row) ?? null);
+  }, []);
   const [scoringRunId, setScoringRunId] = useState("");
   const [scoringRuns, setScoringRuns] = useState<ScoringRunSummary[] | null>(null);
   const [scoringError, setScoringError] = useState<ApiError | null>(null);
@@ -122,7 +128,9 @@ export default function EvaluationPlatformPage() {
     setData(null);
     setError(null);
     setActionError(null);
+    scoringRequest.current += 1;
     setScoringRuns(null);
+    setScoringRunId("");
     setScoringError(null);
   }, [sessionId]);
 
@@ -193,11 +201,14 @@ export default function EvaluationPlatformPage() {
   async function loadScoringRuns(event: FormEvent) {
     event.preventDefault();
     if (!scoringRunId.trim()) return;
+    const request = ++scoringRequest.current;
     setScoringError(null);
+    setScoringRuns(null);
     try {
-      setScoringRuns(await listScoringRuns({ workspaceId, accessToken }, scoringRunId.trim()));
+      const rows = await listScoringRuns({ workspaceId, accessToken }, scoringRunId.trim());
+      if (request === scoringRequest.current) setScoringRuns(rows);
     } catch (caught) {
-      setScoringError(toApiError(caught, ""));
+      if (request === scoringRequest.current) setScoringError(toApiError(caught, ""));
     }
   }
 
@@ -397,6 +408,9 @@ export default function EvaluationPlatformPage() {
                     <div className="clean-row-main">
                       <span className="clean-row-title">{copy.calibrationRecord} {index + 1}</span>
                       <TechnicalDetails value={{ calibration_run_id: row.id }} />
+                      {canManage && row.report_hash && (
+                        <CalibrationDiagnostics key={`${workspaceId}:${sessionId}:${row.report_hash}`} runId={row.id} />
+                      )}
                     </div>
                     <StatusBadge status={row.status} />
                   </li>
@@ -428,7 +442,7 @@ export default function EvaluationPlatformPage() {
                   <span className="clean-row-title">{`v${row.revision}`}</span>
                   <span className="clean-row-meta">{row.method_version}</span>
                 </div>
-                <StatusBadge status={row.state} />
+                <ScoringRunStatus run={row} onChange={updateScoringRun} />
               </li>
             ))}
           </ul>

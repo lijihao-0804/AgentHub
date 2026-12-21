@@ -15,17 +15,30 @@ provider-specific counter without changing admission semantics.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import math
+import os
+import re
+import tempfile
 import unicodedata
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import lru_cache
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, cast
 from uuid import UUID
 
+from packages.agent_runtime.context_allocation import (
+    Allocation,
+    resolve_allocation,
+    validate_profile,
+)
 from packages.agent_runtime.context_policy import validate_frozen_context_policy
+from packages.agent_runtime.evidence_registry import RESEARCH_TOOL
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.rag_evidence import (
     reproject_rag_evidence_payload,
@@ -50,6 +63,7 @@ class ContextCategory(StrEnum):
     RAG_EVIDENCE = "RAG_EVIDENCE"
     TOOL_RESULT = "TOOL_RESULT"
     CONVERSATION = "CONVERSATION"
+    WORKING_STATE = "WORKING_STATE"
     # Long-term memory injected from an earlier conversation.  Evidence, not
     # instruction: a preference recorded three months ago must never be able to
     # push the question being asked now out of the window, which is exactly
@@ -115,8 +129,21 @@ class ContextBudgetConfig:
     # Published versions created with long-term memory enabled carry this
     # server-owned independent cap explicitly.
     max_memory_tokens: int | None = None
+    allocation_profile: str = "legacy"
+
+    @classmethod
+    def from_runtime(cls, runtime: Mapping[str, Any]) -> ContextBudgetConfig:
+        memory = runtime.get("memory", {})
+        return cls(
+            **runtime.get("context_budget", {}),
+            allocation_profile=runtime.get("allocation_profile", "legacy"),
+            max_memory_tokens=(
+                0 if memory.get("long_term_memory") is False else memory.get("max_memory_tokens")
+            ),
+        )
 
     def __post_init__(self) -> None:
+        validate_profile(self.allocation_profile)
         for name in (
             "reserved_output_tokens",
             "max_retrieval_tokens",
@@ -164,6 +191,152 @@ class ApproxTokenEstimator:
             if unicodedata.east_asian_width(character) in ("W", "F"):
                 cjk += 1
         return math.ceil(cjk / 1.6 + (len(text) - cjk) / 4)
+
+
+@dataclass(frozen=True, slots=True)
+class ModelFamilyTokenEstimator:
+    """Use a locally available family tokenizer when its coverage is explicit.
+
+    Only use resident or locally verified OpenAI encodings. Counts cover text
+    fragments, not the provider's complete chat template.
+    Other providers, including DeepSeek and Qwen, retain the deterministic
+    approximation because the repository's verified DeepSeek tokenizer only
+    supports one frozen summary request shape and cannot safely count general
+    tool-bearing runtime messages.
+    """
+
+    provider: str
+    model: str
+    fallback: TokenEstimator = field(default_factory=ApproxTokenEstimator)
+    _encoder: Any = field(default=None, repr=False, compare=False)
+
+    @classmethod
+    def for_model(
+        cls,
+        provider: str,
+        model: str,
+        *,
+        fallback: TokenEstimator | None = None,
+        calibration_scale: float = 1.0,
+    ) -> ModelFamilyTokenEstimator:
+        """Apply a run-local provider usage scale only to approximate counts."""
+        fallback = fallback if fallback is not None else ApproxTokenEstimator()
+        if calibration_scale != 1.0:
+            # context_calibration imports the estimator protocol from this module.
+            from packages.agent_runtime.context_calibration import CalibratedTokenEstimator
+
+            fallback = CalibratedTokenEstimator(fallback, scale=calibration_scale)
+        provider_text = str(provider or "").strip().lower()
+        model_text = str(model or "").strip()
+        encoder = None
+        name = _encoding_name(provider_text, model_text.removeprefix("openai/"))
+        if name:
+            try:
+                from tiktoken.registry import ENCODINGS
+
+                # get_encoding / encoding_for_model may download on a cache
+                # miss or corruption, even after a successful preflight check.
+                encoder = ENCODINGS.get(name) or _disk_encoding(name)
+            except (ImportError, OSError, ValueError, RuntimeError, TypeError, AttributeError):
+                encoder = None
+        return cls(
+            provider=provider_text,
+            model=model_text,
+            fallback=fallback,
+            _encoder=encoder,
+        )
+
+    @property
+    def uses_local_tokenizer(self) -> bool:
+        return self._encoder is not None
+
+    def estimate(self, text: str) -> int:
+        if not isinstance(text, str):
+            raise TypeError("TokenEstimator.estimate expects text")
+        if self._encoder is None:
+            return self.fallback.estimate(text)
+        if not text:
+            return 0
+        try:
+            return len(self._encoder.encode(text, disallowed_special=()))
+        except (TypeError, ValueError, RuntimeError, AttributeError, OverflowError):
+            # A local encoder must never make admission less available than the
+            # provider-neutral estimator when it cannot encode a value.
+            return self.fallback.estimate(text)
+
+
+def _encoding_name(provider: str, model: str) -> str | None:
+    if provider not in {"openai", "openai-compatible"}:
+        return None
+    family = re.sub(r"-[0-9]{4}-[0-9]{2}-[0-9]{2}$", "", model)
+    if family in {
+        "gpt-4o",
+        "gpt-4o-mini",
+        "gpt-4.1",
+        "gpt-4.1-mini",
+        "gpt-4.1-nano",
+        "gpt-5",
+        "gpt-5-mini",
+        "gpt-5-nano",
+        "o1",
+        "o1-mini",
+        "o3",
+        "o3-mini",
+        "o4-mini",
+    }:
+        return "o200k_base"
+    if family in {"gpt-4", "gpt-4-turbo", "gpt-3.5-turbo"}:
+        return "cl100k_base"
+    return None
+
+
+# tiktoken_ext.openai_public (MIT), ordinary-text patterns and pinned rank
+# digests. Special tokens are always treated as literal user text.
+_LOCAL_BPE = {
+    "cl100k_base": (
+        "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7",
+        r"'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+|"
+        r" ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s",
+    ),
+    "o200k_base": (
+        "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d",
+        r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*"
+        r"[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?|"
+        r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+"
+        r"[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?|"
+        r"\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+",
+    ),
+}
+
+
+def _disk_encoding(name: str) -> Any:
+    directory = os.getenv("TIKTOKEN_CACHE_DIR", os.getenv("DATA_GYM_CACHE_DIR"))
+    if directory is None:
+        directory = os.path.join(tempfile.gettempdir(), "data-gym-cache")
+    if not directory or directory.startswith(("//", "\\\\")):
+        return None
+    url = f"https://openaipublic.blob.core.windows.net/encodings/{name}.tiktoken"
+    key = hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()
+    path = Path(directory) / key
+    if not path.is_file():
+        return None
+    return _read_encoding(name, path)
+
+
+@lru_cache(maxsize=2)
+def _read_encoding(name: str, path: Path) -> Any:
+    from tiktoken import Encoding
+
+    digest, pattern = _LOCAL_BPE[name]
+    with path.open("rb") as stream:
+        data = stream.read(5_000_000)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("Invalid local tokenizer ranks")
+    ranks = {}
+    for line in data.splitlines():
+        token, rank = line.split()
+        ranks[base64.b64decode(token)] = int(rank)
+    return Encoding(name, pat_str=pattern, mergeable_ranks=ranks, special_tokens={})
 
 
 # Deprecated alias: the old name described byte counting, which this no
@@ -231,6 +404,7 @@ class ContextBudgetUsage:
     window_utilization: float = 0.0
     context_policy_version: str | None = None
     model_available_input: int | None = None
+    allocation_profile: str = "legacy"
 
     def __post_init__(self) -> None:
         numeric = (
@@ -457,12 +631,48 @@ class ContextBudgetPolicy:
             raise TypeError("provide exactly one of frozen_spec, model_plan, or profiles")
         self._profile_source = supplied[0]
         runtime = getattr(self._profile_source, "runtime", {})
-        policy = runtime.get("context_policy") if isinstance(runtime, Mapping) else None
-        if config is None and policy is not None:
+        if not isinstance(runtime, Mapping):
+            runtime = {}
+        policy = runtime.get("context_policy")
+        profile = runtime.get("allocation_profile")
+        worker_budget = getattr(self._profile_source, "worker_context_budget", None)
+        if (
+            worker_budget is not None
+            and self._profile_source.model_plan is self._profile_source.worker_model_plan
+        ):
+            # Research dispatch replaces the parent plan with its frozen worker plan.
             config = ContextBudgetConfig(
-                **runtime.get("context_budget", {}),
-                max_memory_tokens=runtime.get("memory", {}).get("max_memory_tokens"),
+                **worker_budget, allocation_profile=profile, max_memory_tokens=0
             )
+        elif policy is not None or profile or runtime.get("memory", {}).get("max_memory_tokens"):
+            frozen = ContextBudgetConfig.from_runtime(runtime)
+            if config is None:
+                config = frozen
+            else:
+                # A retry can tighten caps. A caller passing only the numeric
+                # budget must never re-enable shared recall on a new version.
+                if frozen.max_memory_tokens is not None:
+                    config = replace(
+                        config,
+                        max_memory_tokens=min(
+                            frozen.max_memory_tokens,
+                            config.max_memory_tokens
+                            if config.max_memory_tokens is not None
+                            else frozen.max_memory_tokens,
+                        ),
+                    )
+                if profile:
+                    config = replace(
+                        config,
+                        allocation_profile=profile,
+                        reserved_output_tokens=frozen.reserved_output_tokens,
+                        max_retrieval_tokens=min(
+                            config.max_retrieval_tokens, frozen.max_retrieval_tokens
+                        ),
+                        max_tool_result_tokens=min(
+                            config.max_tool_result_tokens, frozen.max_tool_result_tokens
+                        ),
+                    )
         self.config = config or ContextBudgetConfig()
         self.estimator: TokenEstimator = estimator or Utf8ByteTokenEstimator()
         if not hasattr(self.estimator, "estimate"):
@@ -537,6 +747,8 @@ class ContextBudgetPolicy:
         categories: Sequence[ContextCategory] | Mapping[int, ContextCategory] | None = None,
         exchange_groups: Sequence[Hashable | None] | Mapping[int, Hashable | None] | None = None,
         tool_definitions: Sequence[ModelToolDefinition] = (),
+        *,
+        input_cap_tokens: int | None = None,
     ) -> ContextAdmissionResult:
         """Return the admitted messages and tools.
 
@@ -544,7 +756,10 @@ class ContextBudgetPolicy:
         optionally receive parallel ``exchange_groups``.  Alternatively,
         callers can pass ``ContextMessage`` values, which carry both pieces of
         metadata inline.  No category is inferred from message text, roles, or
-        tool names.
+        tool names. For overflow recovery pass the original categorized
+        inputs with a cap below the rejected estimated_input_after. This
+        tightens selection only. Frozen limits and usage denominators stay
+        intact, and mandatory or newest-exchange overflow still raises.
         """
 
         normalized = self._normalize_messages(messages, categories, exchange_groups)
@@ -552,7 +767,11 @@ class ContextBudgetPolicy:
         tools = tuple(tool_definitions)
         if any(not isinstance(tool, ModelToolDefinition) for tool in tools):
             raise TypeError("tool_definitions must contain ModelToolDefinition values")
-        return self._admit_normalized(normalized, tools, memory_payloads)
+        if input_cap_tokens is not None and (
+            type(input_cap_tokens) is not int or input_cap_tokens <= 0
+        ):
+            raise ValueError("input_cap_tokens must be a positive integer")
+        return self._admit_normalized(normalized, tools, memory_payloads, input_cap_tokens)
 
     def admit_context(
         self,
@@ -633,6 +852,7 @@ class ContextBudgetPolicy:
         messages: tuple[ContextMessage, ...],
         tools: tuple[ModelToolDefinition, ...],
         memory_payloads: Mapping[int, _MemoryPayload],
+        input_cap_tokens: int | None,
     ) -> ContextAdmissionResult:
         context_limit = self._effective_context_limit()
         reserved_output = self._effective_reserved_output()
@@ -644,6 +864,7 @@ class ContextBudgetPolicy:
             raise _budget_exceeded(
                 "Reserved output tokens must be smaller than the effective context limit."
             )
+        selection_limit = min(available_input, input_cap_tokens or available_input)
         request_overhead = self._protocol_overhead("request_overhead_tokens")
 
         tool_estimates = tuple(self._estimate_tool(tool) for tool in tools)
@@ -671,18 +892,21 @@ class ContextBudgetPolicy:
         mandatory_message_tokens = sum(item.raw_tokens for item in mandatory_items)
         mandatory_tool_tokens = sum(estimate.total for estimate in tool_estimates)
         mandatory_total = mandatory_message_tokens + mandatory_tool_tokens + request_overhead
-        if mandatory_total > available_input:
+        caps = resolve_allocation(available_input, self.config.allocation_profile)
+        mandatory_limit = min(selection_limit, caps.mandatory) if caps else selection_limit
+        if mandatory_total > mandatory_limit:
             raise _mandatory_overflow(
                 mandatory_total=mandatory_total,
-                available_input=available_input,
+                available_input=mandatory_limit,
                 tool_estimates=tool_estimates,
             )
 
-        projected = self._project_optional_items(raw_items, memory_payloads)
+        projected = self._project_optional_items(raw_items, memory_payloads, caps)
         selected, dropped_exchange_count = self._select_items(
             projected,
+            caps=caps,
             mandatory_total=mandatory_total,
-            available_input=available_input,
+            available_input=selection_limit,
         )
         selected_indices = {item.index for item in selected}
 
@@ -718,13 +942,14 @@ class ContextBudgetPolicy:
             + request_overhead
             + sum(item.admitted_tokens for item in selected)
         )
-        if estimated_input_after > available_input:
+        if estimated_input_after > selection_limit:
             raise _budget_exceeded(
                 "Context admission exceeded the available input budget after projection."
             )
 
         truncated = any(value > 0 for value in truncated_by_category.values())
         usage = ContextBudgetUsage(
+            allocation_profile=self.config.allocation_profile,
             context_limit=context_limit,
             reserved_output=reserved_output,
             available_input=available_input,
@@ -768,12 +993,18 @@ class ContextBudgetPolicy:
         self,
         items: tuple[_NormalizedMessage, ...],
         memory_payloads: Mapping[int, _MemoryPayload],
+        caps: Allocation | None,
     ) -> tuple[_NormalizedMessage, ...]:
         projected: list[_NormalizedMessage] = []
         # Old specs keep the shared evidence pool for hash and behaviour
         # compatibility. New memory-enabled specs carry an independent cap so
         # a large memory set cannot starve current retrieval evidence.
-        if self.config.max_memory_tokens is None:
+        memory_limit = self.config.max_memory_tokens
+        if caps:
+            memory_limit = min(
+                caps.memory, memory_limit if memory_limit is not None else caps.memory
+            )
+        if memory_limit is None:
             pools = {
                 "evidence": self.config.max_retrieval_tokens,
                 "tool_result": self.config.max_tool_result_tokens,
@@ -785,7 +1016,7 @@ class ContextBudgetPolicy:
             )
         else:
             pools = {
-                "memory": self.config.max_memory_tokens,
+                "memory": memory_limit,
                 "evidence": self.config.max_retrieval_tokens,
                 "tool_result": self.config.max_tool_result_tokens,
             }
@@ -794,6 +1025,9 @@ class ContextBudgetPolicy:
                 (ContextCategory.RAG_EVIDENCE, "evidence"),
                 (ContextCategory.TOOL_RESULT, "tool_result"),
             )
+        if caps:
+            pools["evidence"] = min(pools["evidence"], caps.retrieval)
+            pools["tool_result"] = min(pools["tool_result"], caps.tool)
         memory_group_truncated = False
         for category, pool in allocations:
             remaining = pools[pool]
@@ -807,6 +1041,18 @@ class ContextBudgetPolicy:
                 # and allocating old-first let a stale first search consume the
                 # shared evidence pool down to a bare truncation marker.
                 category_items.reverse()
+            siblings: dict[Hashable, int] = {}
+            if category is ContextCategory.TOOL_RESULT:
+                # Parallel replies are admitted atomically. Price smaller replies
+                # first within each newest-first exchange, sharing the residual
+                # among its remaining siblings. Output order follows item.index.
+                exchanges: dict[Hashable, list[_NormalizedMessage]] = {}
+                for item in category_items:
+                    exchanges.setdefault(item.group, []).append(item)
+                category_items = []
+                for group, replies in exchanges.items():
+                    siblings[group] = len(replies)
+                    category_items.extend(sorted(replies, key=lambda reply: reply.raw_tokens))
             for item in category_items:
                 if category is ContextCategory.MEMORY:
                     (
@@ -824,8 +1070,12 @@ class ContextBudgetPolicy:
                     if memory_truncated:
                         memory_group_truncated = True
                 else:
+                    share = remaining
+                    if category is ContextCategory.TOOL_RESULT:
+                        share //= siblings[item.group]
+                        siblings[item.group] -= 1
                     admitted_message, admitted_tokens = self._project_message(
-                        item.item, remaining, category
+                        item.item, share, category, evidence_budget=pools["evidence"]
                     )
                     memory_admitted_ids = ()
                     memory_pool_dropped_ids = ()
@@ -838,6 +1088,16 @@ class ContextBudgetPolicy:
                     was_projected = True
                 if admitted_message is not None:
                     remaining -= admitted_tokens
+                    if (
+                        category is ContextCategory.TOOL_RESULT
+                        and admitted_message.name == RESEARCH_TOOL
+                    ):
+                        wrapper = json.loads(admitted_message.content or "null")
+                        data = wrapper.get("data") if isinstance(wrapper, dict) else None
+                        if isinstance(data, dict) and "research_evidence" in data:
+                            pools["evidence"] -= _json_estimate(
+                                data["research_evidence"], self.estimator
+                            )
                 projected.append(
                     replace(
                         item,
@@ -981,6 +1241,7 @@ class ContextBudgetPolicy:
         self,
         items: tuple[_NormalizedMessage, ...],
         *,
+        caps: Allocation | None,
         mandatory_total: int,
         available_input: int,
     ) -> tuple[tuple[_NormalizedMessage, ...], int]:
@@ -1001,6 +1262,16 @@ class ContextBudgetPolicy:
         newest_group = max(conversation_groups, key=lambda group: first_index[group], default=None)
 
         selected_groups: set[Hashable] = set()
+        # Charge only actual dialogue, never the RAG/tool observations that
+        # must accompany an assistant call atomically.
+        dialogue = {
+            group: sum(
+                item.admitted_tokens
+                for item in groups[group]
+                if item.category is ContextCategory.CONVERSATION
+            )
+            for group in conversation_groups
+        }
 
         # The newest conversation exchange is the one user-visible continuity
         # guarantee.  It is selected first and can never be displaced by old
@@ -1012,7 +1283,7 @@ class ContextBudgetPolicy:
                     "The newest conversation exchange could not be admitted atomically."
                 )
             newest_tokens = sum(item.admitted_tokens for item in newest_items)
-            if newest_tokens > budget:
+            if newest_tokens > budget or (caps and dialogue[newest_group] > caps.conversation):
                 raise _budget_exceeded(
                     "The newest conversation exchange cannot fit in the available input budget."
                 )
@@ -1031,12 +1302,26 @@ class ContextBudgetPolicy:
             sum(item.admitted_tokens for item in groups[group])
             for group in selected_conversation_groups
         )
-        while conversation_tokens > budget and selected_conversation_groups:
+        dialogue_tokens = sum(dialogue[group] for group in selected_conversation_groups)
+        while selected_conversation_groups and (
+            conversation_tokens > budget or (caps and dialogue_tokens > caps.conversation)
+        ):
             oldest = min(selected_conversation_groups, key=lambda key: first_index[key])
             selected_conversation_groups.remove(oldest)
+            dialogue_tokens -= dialogue[oldest]
             conversation_tokens -= sum(item.admitted_tokens for item in groups[oldest])
         selected_groups.update(selected_conversation_groups)
         remaining = budget - conversation_tokens
+        working_remaining = caps.working if caps else budget
+        if caps:
+            working_remaining -= sum(
+                item.admitted_tokens
+                for group in selected_groups
+                for item in groups[group]
+                if item.category is ContextCategory.WORKING_STATE
+            )
+            if working_remaining < 0:
+                raise _budget_exceeded("Grouped working state exceeds its input budget.")
 
         # Standalone evidence/results use their original order.  They are
         # already bounded independently by _project_optional_items.
@@ -1046,9 +1331,15 @@ class ContextBudgetPolicy:
             if any(item.admitted_message is None for item in groups[group]):
                 continue
             group_tokens = sum(item.admitted_tokens for item in groups[group])
-            if group_tokens <= remaining:
+            working = sum(
+                item.admitted_tokens
+                for item in groups[group]
+                if item.category is ContextCategory.WORKING_STATE
+            )
+            if group_tokens <= remaining and working <= working_remaining:
                 selected_groups.add(group)
                 remaining -= group_tokens
+                working_remaining -= working
 
         selected = tuple(
             item
@@ -1065,6 +1356,8 @@ class ContextBudgetPolicy:
         item: ContextMessage,
         budget: int,
         category: ContextCategory,
+        *,
+        evidence_budget: int,
     ) -> tuple[ModelMessage | None, int]:
         if budget <= 0:
             return None, 0
@@ -1085,12 +1378,27 @@ class ContextBudgetPolicy:
         projection_budget = budget - metadata_tokens
         if projection_budget <= 0:
             return None, 0
-        projected, was_truncated = _project_json_value(
-            parsed,
-            budget=projection_budget,
-            category=category,
-            estimator=self.estimator,
-        )
+
+        def project(limit: int) -> tuple[Any, bool]:
+            if (
+                item.message.name == RESEARCH_TOOL
+                and category is ContextCategory.TOOL_RESULT
+                and isinstance(parsed, dict)
+                and isinstance(parsed.get("data"), dict)
+                and "research_evidence" in parsed["data"]
+            ):
+                result = project_research_result(
+                    parsed,
+                    limit,
+                    self.estimator,
+                    evidence_budget,
+                )
+                return (result if result is not None else _PROJECTION_UNAVAILABLE), True
+            return _project_json_value(
+                parsed, budget=limit, category=category, estimator=self.estimator
+            )
+
+        projected, was_truncated = project(projection_budget)
         if projected is _PROJECTION_UNAVAILABLE:
             return None, 0
         content = _json_dumps(projected)
@@ -1108,12 +1416,7 @@ class ContextBudgetPolicy:
             # projection itself. A legal, partially usable payload is better
             # than erasing a successful observation.
             residual = max(projection_budget - (estimated - budget), 0)
-            projected, was_truncated = _project_json_value(
-                parsed,
-                budget=residual,
-                category=category,
-                estimator=self.estimator,
-            )
+            projected, was_truncated = project(residual)
             if projected is _PROJECTION_UNAVAILABLE:
                 return None, 0
             message = replace(item.message, content=_json_dumps(projected))
@@ -1492,6 +1795,47 @@ def _json_estimate(value: Any, estimator: TokenEstimator) -> int:
     return result
 
 
+def project_research_result(
+    payload: dict[str, Any], budget: int, estimator: TokenEstimator, evidence_budget: int
+) -> dict[str, Any] | None:
+    """Spend both pools on complete, stable citation records before optional summaries."""
+    data = payload["data"]
+    view = data["research_evidence"]
+    envelope = {"status": "SUCCESS", "trust": "UNTRUSTED", "truncated": True}
+    if (
+        payload.get("status") == "SUCCESS"
+        and payload.get("trust") == "UNTRUSTED"
+        and isinstance(view, dict)
+        and view.get("status") == "SUCCESS"
+    ):
+        if (
+            _json_estimate(payload, estimator) <= budget
+            and _json_estimate(view, estimator) <= evidence_budget
+        ):
+            return payload
+
+        def cost(text: str) -> int:
+            # Account for the complete wrapper even with non-additive tokenizers.
+            if estimator.estimate(text) > evidence_budget:
+                return budget + 1
+            return _json_estimate(
+                {**envelope, "data": {"research_evidence": json.loads(text)}}, estimator
+            )
+
+        reduced = reproject_evidence_view(view, budget=budget, estimator=cost)
+        recovered = {"research_evidence": reduced} if reduced and reduced["results"] else {}
+        # Even when the retrieval pool is exhausted, a complete worker
+        # summary can still fit. Never recover loose refs as a substitute.
+        for key in ("subagent_results", "orchestration_metrics"):
+            if key in data:
+                candidate = {**recovered, key: data[key]}
+                if _json_estimate({**envelope, "data": candidate}, estimator) <= budget:
+                    recovered = candidate
+        if recovered:
+            return {**envelope, "data": recovered}
+    return envelope if _json_estimate(envelope, estimator) <= budget else None
+
+
 def _project_json_value(
     value: Any,
     *,
@@ -1569,6 +1913,47 @@ def _project_json_value(
                 candidate[key] = trust
             if _json_estimate(candidate, estimator) <= budget:
                 return candidate, False
+
+    if (
+        _root
+        and category is ContextCategory.TOOL_RESULT
+        and isinstance(normalized, Mapping)
+        and isinstance(ref := normalized.get("artifact_ref"), str)
+        and (
+            re.fullmatch(r"art-[0-9a-f]{32}", ref)
+            or (
+                (normalized.get("offloaded") is True or normalized.get("micro_compacted") is True)
+                and ref.startswith("offload-")
+                and ref.removeprefix("offload-").strip()
+            )
+        )
+    ):
+        # A shortened pointer could resolve to a different tool's output.
+        # Keep the flag and reference together or omit both.
+        stub = {"offloaded": True, "artifact_ref": ref, "truncated": True, **trust_fields}
+        if _json_estimate(stub, estimator) > budget:
+            marker = {"truncated": True, **trust_fields}
+            if _json_estimate(marker, estimator) <= budget:
+                return marker, True
+            return _PROJECTION_UNAVAILABLE, True
+        if approval_fields and _json_estimate({**stub, **approval_fields}, estimator) <= budget:
+            stub.update(approval_fields)
+        for key in (
+            "status",
+            "error_code",
+            "tool",
+            "total_chars",
+            "total_lines",
+            "original_bytes",
+            "hint",
+            "preview",
+        ):
+            if (
+                key in normalized
+                and _json_estimate({**stub, key: normalized[key]}, estimator) <= budget
+            ):
+                stub[key] = normalized[key]
+        return stub, True
 
     if _root:
         original_truncated = isinstance(normalized, Mapping) and normalized.get("truncated") is True
@@ -1832,6 +2217,7 @@ __all__ = [
     "MemoryAdmission",
     "TokenEstimator",
     "ApproxTokenEstimator",
+    "ModelFamilyTokenEstimator",
     "Utf8ByteTokenEstimator",
     "admit_context",
 ]

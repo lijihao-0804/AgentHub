@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 
 from packages.agent_runtime.tool_offload import (
+    READ_ARTIFACT,
     READ_TOOL_ARTIFACT,
+    bound_offloaded_outputs,
     maybe_offload_tool_output,
     read_offloaded_slice,
     read_tool_artifact_definition,
@@ -49,7 +51,7 @@ def test_large_tool_output_offloads_and_paginates_cleanly() -> None:
     assert stub["artifact_ref"] == "offload-call-42"
     assert stub["total_lines"] == 400
     assert len(stub["preview"]) == 120
-    assert READ_TOOL_ARTIFACT in stub["hint"]
+    assert READ_ARTIFACT in stub["hint"]
 
     store = {res.artifact_ref: res.stored_entry}
     page1 = read_offloaded_slice(
@@ -81,3 +83,59 @@ def test_read_offloaded_slice_validates_errors_and_tool_definition() -> None:
         {"artifact_ref": "offload-1", "offset": -5},
     )
     assert bad_offset["error_code"] == "INVALID_ARGUMENT"
+
+
+def test_read_offloaded_slice_supports_line_windows_and_literal_filtering() -> None:
+    store = {"ref": {"content": "alpha\nneedle one\nbeta\nneedle two\n", "tool": "run_sql"}}
+
+    filtered = read_offloaded_slice(
+        store,
+        {"artifact_ref": "ref", "unit": "lines", "pattern": "needle", "limit": 1},
+    )
+    assert filtered["content"] == "needle one\n"
+    assert filtered["total_units"] == 2
+    assert filtered["has_more"] is True
+    assert filtered["next_offset"] == 1
+
+    second = read_offloaded_slice(
+        store,
+        {
+            "artifact_ref": "ref",
+            "unit": "lines",
+            "pattern": "needle",
+            "offset": filtered["next_offset"],
+            "limit": 1,
+        },
+    )
+    assert second["content"] == "needle two\n"
+    assert second["has_more"] is False
+
+
+def test_read_offloaded_slice_byte_windows_are_utf8_safe() -> None:
+    store = {"ref": {"content": "甲乙丙", "tool": "run_sql"}}
+    first = read_offloaded_slice(store, {"artifact_ref": "ref", "unit": "bytes", "limit": 4})
+    assert first["content"] == "甲"
+    assert first["next_offset"] == len("甲".encode())
+
+    tiny = read_offloaded_slice(store, {"artifact_ref": "ref", "unit": "bytes", "limit": 1})
+    assert tiny["content"] == "甲"
+    assert tiny["next_offset"] == len("甲".encode())
+
+    continuation = read_offloaded_slice(
+        store, {"artifact_ref": "ref", "unit": "bytes", "offset": 1, "limit": 4}
+    )
+    assert continuation["content"] == "乙"
+    assert continuation["next_offset"] == len("甲乙".encode())
+
+
+def test_artifact_definition_supports_generic_identity_and_legacy_constant() -> None:
+    assert READ_TOOL_ARTIFACT == "read_tool_artifact"
+    assert read_tool_artifact_definition(identity=READ_ARTIFACT).identity == READ_ARTIFACT
+
+
+def test_bound_offloaded_outputs_keeps_recent_checkpoint_window() -> None:
+    outputs = {f"artifact-{index}": {"content": "x" * 4, "tool": "run_sql"} for index in range(4)}
+
+    bounded = bound_offloaded_outputs(outputs, max_artifacts=2, max_bytes=8)
+
+    assert tuple(bounded) == ("artifact-2", "artifact-3")

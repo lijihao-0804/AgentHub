@@ -94,3 +94,6 @@ class JudgeCalibrationRun(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_set: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    drift_checks: Mapped[list[Any] | None] = mapped_column(JSONB)
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)

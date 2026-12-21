@@ -5,13 +5,21 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.online.models import EvaluationOnlinePolicy, EvaluationOnlineSample
 from packages.evaluation.online.sampling import inclusion_bucket, is_included
 from packages.evaluation.online.scoring import score_online_observation
+from packages.evaluation.online.scoring import scorer_ids as resolve_scorers
+
+
+def _validate_publication(config: dict[str, Any]) -> None:
+    if not resolve_scorers(config):
+        raise AgentHubError(
+            "ONLINE_POLICY_INVALID_SCORERS", "Select at least one supported online scorer.", 422
+        )
 
 
 class OnlineEvaluationService:
@@ -29,6 +37,10 @@ class OnlineEvaluationService:
         scorers: dict[str, Any] | None = None,
         status: str = "DRAFT",
     ) -> EvaluationOnlinePolicy:
+        published_at = None
+        if status == "PUBLISHED":
+            _validate_publication(scorers or {})
+            published_at = await self._session.scalar(select(func.clock_timestamp()))
         policy = EvaluationOnlinePolicy(
             workspace_id=workspace_id,
             name=name,
@@ -36,6 +48,7 @@ class OnlineEvaluationService:
             salt=salt,
             scorers=scorers or {},
             status=status,
+            published_at=published_at,
             created_by=created_by,
         )
         self._session.add(policy)
@@ -46,14 +59,22 @@ class OnlineEvaluationService:
         self, *, workspace_id: UUID, policy_id: UUID
     ) -> EvaluationOnlinePolicy:
         policy = await self._session.scalar(
-            select(EvaluationOnlinePolicy).where(
+            select(EvaluationOnlinePolicy)
+            .where(
                 EvaluationOnlinePolicy.workspace_id == workspace_id,
                 EvaluationOnlinePolicy.id == policy_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if policy is None:
             raise AgentHubError("ONLINE_POLICY_NOT_FOUND", "The online policy was not found.", 404)
+        if policy.status == "PUBLISHED":
+            return policy
+        _validate_publication(policy.scorers)
         policy.status = "PUBLISHED"
+        # now() is the transaction start, potentially before a wait for the row lock.
+        policy.published_at = await self._session.scalar(select(func.clock_timestamp()))
         await self._session.flush()
         return policy
 
@@ -65,6 +86,17 @@ class OnlineEvaluationService:
         source_run_id: UUID,
         thread_id: str,
     ) -> EvaluationOnlineSample:
+        # Serialize concurrent deliveries before checking the unique sample key.
+        policy = await self._session.scalar(
+            select(EvaluationOnlinePolicy)
+            .where(
+                EvaluationOnlinePolicy.workspace_id == workspace_id,
+                EvaluationOnlinePolicy.id == policy_id,
+            )
+            .with_for_update()
+        )
+        if policy is None:
+            raise ValueError("ONLINE_POLICY_NOT_FOUND")
         existing = await self._session.scalar(
             select(EvaluationOnlineSample).where(
                 EvaluationOnlineSample.workspace_id == workspace_id,
@@ -74,14 +106,6 @@ class OnlineEvaluationService:
         )
         if existing is not None:
             return existing
-        policy = await self._session.scalar(
-            select(EvaluationOnlinePolicy).where(
-                EvaluationOnlinePolicy.workspace_id == workspace_id,
-                EvaluationOnlinePolicy.id == policy_id,
-            )
-        )
-        if policy is None:
-            raise ValueError("ONLINE_POLICY_NOT_FOUND")
         included = is_included(
             salt=policy.salt,
             workspace_id=str(workspace_id),
@@ -113,10 +137,13 @@ class OnlineEvaluationService:
     ) -> EvaluationOnlineSample:
         """Idempotent outbox step: score a sampled run once (replays are no-ops)."""
         sample = await self._session.scalar(
-            select(EvaluationOnlineSample).where(
+            select(EvaluationOnlineSample)
+            .where(
                 EvaluationOnlineSample.workspace_id == workspace_id,
                 EvaluationOnlineSample.id == sample_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if sample is None:
             raise ValueError("ONLINE_SAMPLE_NOT_FOUND")

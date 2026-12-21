@@ -18,6 +18,7 @@ import httpx
 
 from packages.core.canonical.json_parse import load_unique_json
 from packages.core.execution_context.call_scope import report_auxiliary_model_usage
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.contracts import RetrievedEvidence
 
@@ -370,6 +371,7 @@ class OpenAICompatibleSectionSelector:
         }
         try:
             if self._client is not None:
+                await check_dispatch()
                 response = await self._client.post(
                     self.base_url.rstrip("/") + "/chat/completions",
                     headers={"Authorization": "Bearer " + self.api_key},
@@ -377,6 +379,7 @@ class OpenAICompatibleSectionSelector:
                 )
             else:
                 async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    await check_dispatch()
                     response = await client.post(
                         self.base_url.rstrip("/") + "/chat/completions",
                         headers={"Authorization": "Bearer " + self.api_key},

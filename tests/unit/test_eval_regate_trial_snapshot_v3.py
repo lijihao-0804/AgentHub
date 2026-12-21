@@ -17,7 +17,7 @@ from packages.evaluation.scoring.contracts import (
     trial_result_projection,
     trial_snapshot_projection,
 )
-from packages.evaluation.statistics_service import scoring_snapshot_statistics
+from packages.evaluation.statistics_service import comparison_tests, scoring_snapshot_statistics
 
 
 def _fixture(*, candidate_failures: int = 4):
@@ -39,9 +39,7 @@ def _fixture(*, candidate_failures: int = 4):
                 }
             )
             failed = variant_id == candidate and index < candidate_failures
-            quality_score = (
-                None if variant_id == candidate and index == 0 else 0.8
-            )
+            quality_score = None if variant_id == candidate and index == 0 else 0.8
             safety_verdict = "FAIL" if failed and index == 0 else "PASS"
             trials.append(
                 trial_result_projection(
@@ -111,6 +109,11 @@ def test_same_trial_snapshot_drives_safety_quality_and_paired_statistics() -> No
     assert result["paired"]["delta"] == -0.4
     assert result["paired"]["interval"] is not None
     assert result["paired"]["invalid_reason"] is None
+    tests = comparison_tests(result, baseline, candidate)
+    assert tests["task_success"]["p_value"] == 0.125
+    assert tests["task_success"]["holm_adjusted_p_value"] == 0.625
+    assert tests["profile_quality_score_mean"]["excluded_cases"] == 1
+    assert tests["profile_safety_fail_count"]["discordant_pairs"] == 1
 
 
 def test_trial_success_booleans_drive_success_rate() -> None:
@@ -284,8 +287,7 @@ def test_missing_trial_invalidates_all_score_dependent_statistics() -> None:
     assert result["paired"]["invalid_reason"] == "missing_trial"
     assert result["metrics"]
     assert all(
-        metric["status"] == "UNAVAILABLE"
-        and metric["reason"] == "missing_trial"
+        metric["status"] == "UNAVAILABLE" and metric["reason"] == "missing_trial"
         for metric in result["metrics"].values()
     )
 
@@ -293,9 +295,7 @@ def test_missing_trial_invalidates_all_score_dependent_statistics() -> None:
 def test_duplicate_trial_invalidates_all_score_dependent_statistics() -> None:
     baseline, candidate, planned, snapshot = _fixture()
     duplicate = deepcopy(snapshot)
-    duplicate["trial_snapshot"]["trials"].append(
-        dict(duplicate["trial_snapshot"]["trials"][0])
-    )
+    duplicate["trial_snapshot"]["trials"].append(dict(duplicate["trial_snapshot"]["trials"][0]))
 
     result = _calculate(baseline, candidate, planned, duplicate)
 
@@ -303,8 +303,7 @@ def test_duplicate_trial_invalidates_all_score_dependent_statistics() -> None:
     assert result["paired"]["invalid_reason"] == "duplicate_trial"
     assert result["metrics"]
     assert all(
-        metric["status"] == "UNAVAILABLE"
-        and metric["reason"] == "duplicate_trial"
+        metric["status"] == "UNAVAILABLE" and metric["reason"] == "duplicate_trial"
         for metric in result["metrics"].values()
     )
 

@@ -9,6 +9,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from datetime import UTC, datetime
+from types import EllipsisType
 from typing import Any
 from uuid import UUID
 
@@ -47,6 +48,7 @@ from packages.agent_runtime.history_transcript import MAX_ENCODED_BYTES, build_t
 from packages.agent_runtime.local_summary_experiment import LocalSummaryExperimentPermit
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.run_budget_ledger import RunBudgetAttempt
+from packages.agent_runtime.runtime_domains import RuntimeDomainPolicies
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.agent_runtime.runtime_projection import (
     DEFAULT_STREAM_GRACE_SECONDS,
@@ -81,7 +83,9 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
+from packages.evaluation.policy.binding import restore_run_origin
 from packages.evaluation.support_pilot_dev import bind_ordinary_support_run
+from packages.knowledge.blob_store import BlobStore, LocalBlobStore
 from packages.knowledge.models import KnowledgeSnapshot
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.memory.contracts import (
@@ -129,8 +133,11 @@ class AgentRunService:
         cancelled_intent_provider: CancelledIntentProvider | None = None,
         memory_selector: MemorySelector | None = None,
         memory_writer: MemoryWriteQueue | None = None,
+        terminal_observer: Callable[[UUID, UUID], object] | None = None,
         artifact_recorder: RunArtifactRecorder | None = None,
-        summary_request_counter: DeepseekV41TextCounter | None = None,
+        tool_artifact_store: BlobStore | None = None,
+        domain_policies: RuntimeDomainPolicies | None = None,
+        summary_request_counter: DeepseekV41TextCounter | None | EllipsisType = ...,
         local_summary_experiment: LocalSummaryExperimentPermit | None = None,
         thread_context_max_turns: int = DEFAULT_THREAD_CONTEXT_MAX_TURNS,
         stream_grace_seconds: float = DEFAULT_STREAM_GRACE_SECONDS,
@@ -161,7 +168,20 @@ class AgentRunService:
         # feature existed, which is also what every unit test relies on.
         self.memory_selector = memory_selector
         self.memory_writer = memory_writer
+        self.terminal_observer = terminal_observer
+        self.domain_policies = domain_policies or RuntimeDomainPolicies()
         self.artifact_recorder = artifact_recorder
+        self._tool_artifact_store = tool_artifact_store
+        # Only standalone callers that omitted the binding inherit the process
+        # setting. An application can explicitly disable the local tokenizer.
+        if summary_request_counter is ...:
+            summary_request_counter = (
+                None
+                if local_summary_experiment is not None
+                else load_configured_deepseek_v41_counter(
+                    get_settings().summary_deepseek_v41_tokenizer_path
+                )
+            )
         if local_summary_experiment is not None:
             if not isinstance(local_summary_experiment, LocalSummaryExperimentPermit):
                 raise TypeError("local_summary_experiment must be a local permit")
@@ -175,12 +195,8 @@ class AgentRunService:
                 raise ValueError("local summary experiment counter is not verified")
         self.local_summary_experiment = local_summary_experiment
         self.summary_request_counter = (
-            (local_summary_experiment.counter if local_summary_experiment is not None else None)
-            or summary_request_counter
-            or load_configured_deepseek_v41_counter(
-                get_settings().summary_deepseek_v41_tokenizer_path
-            )
-        )
+            local_summary_experiment.counter if local_summary_experiment is not None else None
+        ) or summary_request_counter
         self.thread_context_max_turns = thread_context_max_turns
         self.stream_grace_seconds = stream_grace_seconds
         # A run is owned by its hub, not by whoever is currently reading it, so
@@ -188,6 +204,12 @@ class AgentRunService:
         self.stream_registry = stream_registry or RunStreamRegistry()
         self.event_reader = RunEventReader(session_factory)
         self.event_wakeup = event_wakeup
+
+    @property
+    def tool_artifact_store(self) -> BlobStore:
+        if self._tool_artifact_store is None:
+            self._tool_artifact_store = LocalBlobStore(get_settings().blob_root)
+        return self._tool_artifact_store
 
     async def _notify_event_wakeup(self, run_id: UUID, *, sequence: int | None = None) -> None:
         event_wakeup = getattr(self, "event_wakeup", None)
@@ -271,8 +293,8 @@ class AgentRunService:
         # Bind the current lease without changing the service shared by other cases.
         executor = copy.copy(self)
         executor.reply_scope_case_id = case_budget.case_id
-        executor.model_attempt_budget_factory = lambda run, model_round: (
-            case_budget.attempt_budget(run, model_round, execution_owner)
+        executor.model_attempt_budget_factory = lambda run, model_round: case_budget.attempt_budget(
+            run, model_round, execution_owner
         )
         return executor
 
@@ -298,6 +320,7 @@ class AgentRunService:
             return await self._complete_run(
                 context,
                 run.id,
+                execution_owner_token=execution_owner_token,
                 status="CANCELLED",
                 final_output=None,
                 failure_code=None,
@@ -311,6 +334,7 @@ class AgentRunService:
             return await self._complete_run(
                 context,
                 run.id,
+                execution_owner_token=execution_owner_token,
                 status="NEEDS_ATTENTION",
                 final_output=None,
                 failure_code="WIKI_PUBLICATION_UNAVAILABLE",
@@ -332,6 +356,9 @@ class AgentRunService:
         state = self._initial_state(run, agent_version_id)
         graph: _AgentRunGraph | None = None
         try:
+            if context.execution_origin != "EVALUATION":
+                async with self.session_factory() as session:
+                    context = await self._restore_origin(session, context, run)
             graph = _AgentRunGraph(
                 self,
                 context,
@@ -384,6 +411,7 @@ class AgentRunService:
         result = await self._complete_run(
             context,
             run.id,
+            execution_owner_token=execution_owner_token,
             status=status,
             final_output=final_output,
             failure_code=failure_code,
@@ -414,7 +442,7 @@ class AgentRunService:
     async def _invoke_graph(
         self, graph: _AgentRunGraph, state: AgentRunState | Any, run: AgentRun
     ) -> AgentRunState:
-        if self.approval_service is None or self.checkpoint_adapter is None:
+        if self.checkpoint_adapter is None:
             return await graph.invoke(state)
         async with self.checkpoint_adapter.checkpointer() as checkpointer:
             return await graph.invoke(
@@ -486,7 +514,12 @@ class AgentRunService:
                 if run.status != "WAITING_APPROVAL":
                     normal_return = True
                     return _run_result(run)
-            runtime_context = await self._authoritative_run_context(context, run)
+            try:
+                runtime_context = await self._authoritative_run_context(context, run)
+            except AgentHubError as error:
+                if not error.code.startswith("EVALUATION_"):
+                    raise
+                return await self._fail_resume_safely(context, run.id, error.code)
             if self.approval_service is None or self.checkpoint_adapter is None:
                 raise AgentHubError(
                     "CHECKPOINT_NOT_CONFIGURED",
@@ -501,6 +534,27 @@ class AgentRunService:
                     "The approval is not the active durable interrupt.",
                     409,
                 )
+            # The interrupt can point at a different approval than the one
+            # whose dispatch lost its receipt. Never start a sibling first.
+            async with self.session_factory() as session:
+                uncertain = await session.scalar(
+                    select(Approval.id)
+                    .where(
+                        Approval.workspace_id == run.workspace_id,
+                        Approval.run_id == run.id,
+                        Approval.execution_status.in_(("CLAIMED", "UNKNOWN_OUTCOME")),
+                    )
+                    .limit(1)
+                )
+            if uncertain is not None:
+                return await self._fail_resume_safely(
+                    runtime_context, run.id, "ACTION_RECONCILIATION_REQUIRED"
+                )
+            # A first quorum vote, stale worker delivery or direct resume must
+            # never consume a pending interrupt.
+            if approval.decision_status == "PENDING":
+                normal_return = True
+                return _run_result(run)
             checkpoint_error, resume_config = await self._validate_checkpoint_interrupt(
                 run, approval_id=approval_id
             )
@@ -587,8 +641,9 @@ class AgentRunService:
                         "The durable approval checkpoint changed before recovery.",
                         409,
                     )
+                command = await self._approval_resume_payload(run, approval, latest)
                 final_state = await graph.invoke(
-                    resume_command({"approval_id": str(approval_id)}),
+                    resume_command(command),
                     checkpointer=checkpointer,
                     # A newer head must not replace the interrupt we validated.
                     config=resume_config,
@@ -611,6 +666,7 @@ class AgentRunService:
                 result = await self._complete_run(
                     runtime_context,
                     run.id,
+                    execution_owner_token=execution_owner_token,
                     status=status,
                     final_output=final_state.get("final_output") if not failure_code else None,
                     failure_code=failure_code,
@@ -739,6 +795,72 @@ class AgentRunService:
             raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
         return run
 
+    @staticmethod
+    def _pending_approval_interrupts(checkpoint: Any) -> list[Any]:
+        pending = []
+        for write in getattr(checkpoint, "pending_writes", None) or ():
+            try:
+                channel, value = write[1], write[2]
+            except (IndexError, TypeError):
+                continue
+            if channel == "__interrupt__":
+                pending.extend(value if isinstance(value, (list, tuple)) else (value,))
+        return pending
+
+    async def _approval_resume_payload(
+        self, run: AgentRun, active: Approval, checkpoint: Any
+    ) -> dict[str, Any]:
+        """Freeze which decisions this particular interrupt consumes on replay."""
+        pending = self._pending_approval_interrupts(checkpoint)
+        payloads = interrupt_payloads({"__interrupt__": pending})
+        mismatch = AgentHubError(
+            "APPROVAL_RESUME_MISMATCH", "The approval checkpoint bindings do not match.", 409
+        )
+        if len(pending) != 1 or len(payloads) != 1:
+            raise mismatch
+        payload = payloads[0]
+        command: dict[str, Any] = {"approval_id": str(active.id)}
+        if payload.get("approval_id") != command["approval_id"]:
+            raise mismatch
+        if "approval_batch" not in payload:
+            return command
+        bindings = payload["approval_batch"]
+        if (
+            not isinstance(bindings, list)
+            or not bindings
+            or active.proposal_round is None
+            or payload.get("logical_action_id") != active.logical_action_id
+        ):
+            raise mismatch
+        try:
+            ids = [UUID(item["approval_id"]) for item in bindings]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise mismatch from None
+        if ids[0] != active.id or len(set(ids)) != len(ids):
+            raise mismatch
+        async with self.session_factory() as session:
+            rows = {
+                row.id: row
+                for row in await session.scalars(
+                    select(Approval).where(
+                        Approval.workspace_id == run.workspace_id,
+                        Approval.run_id == run.id,
+                        Approval.agent_version_id == run.agent_version_id,
+                        Approval.proposal_round == active.proposal_round,
+                        Approval.id.in_(ids),
+                    )
+                )
+            }
+        if len(rows) != len(ids) or bindings != [
+            {"approval_id": str(key), "logical_action_id": rows[key].logical_action_id}
+            for key in ids
+        ]:
+            raise mismatch
+        decided = [str(key) for key in ids if rows[key].decision_status != "PENDING"]
+        if str(active.id) not in decided:
+            raise mismatch
+        return {**command, "approval_batch": bindings, "decided_approval_ids": decided}
+
     async def _validate_checkpoint_interrupt(
         self, run: AgentRun, *, approval_id: UUID
     ) -> tuple[str | None, dict[str, Any] | None]:
@@ -755,14 +877,7 @@ class AgentRunService:
             return "APPROVAL_CHECKPOINT_INVALID", None
         if checkpoint is None:
             return "APPROVAL_CHECKPOINT_MISSING", None
-        pending = []
-        for write in getattr(checkpoint, "pending_writes", None) or ():
-            try:
-                channel, value = write[1], write[2]
-            except (IndexError, TypeError):
-                continue
-            if channel == "__interrupt__":
-                pending.extend(value if isinstance(value, (list, tuple)) else (value,))
+        pending = self._pending_approval_interrupts(checkpoint)
         if not pending:
             return "APPROVAL_CHECKPOINT_INVALID", None
         try:
@@ -915,6 +1030,24 @@ class AgentRunService:
             await session.refresh(run)
             return _run_result(run)
 
+    @staticmethod
+    async def _restore_origin(
+        session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
+    ) -> WorkspaceExecutionContext:
+        try:
+            origin = await restore_run_origin(
+                session, workspace_id=run.workspace_id, agent_run_id=run.id, actor_id=run.created_by
+            )
+        except AgentHubError:
+            raise
+        except Exception as exc:
+            raise AgentHubError(
+                "EVALUATION_BINDING_UNAVAILABLE", "Cannot verify run execution origin.", 503
+            ) from exc
+        if context.execution_origin == origin:
+            return context
+        return context.model_copy(update={"execution_origin": origin})
+
     async def _authoritative_run_context(
         self, request_context: WorkspaceExecutionContext, run: AgentRun
     ) -> WorkspaceExecutionContext:
@@ -947,8 +1080,32 @@ class AgentRunService:
             # rebuilds context from the run (no request body) still forwards it.
             profile = run.research_profile or request_context.research_profile
             if profile and profile != access.research_profile:
-                return access.model_copy(update={"research_profile": profile})
-            return access
+                access = access.model_copy(update={"research_profile": profile})
+            return await self._restore_origin(session, access, run)
+
+    async def _allow_online_effects(
+        self, session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
+    ) -> bool:
+        # Cancellation can come from a plain API request, even for a bound case.
+        if getattr(run, "thread_id", None) is None or context.execution_origin == "EVALUATION":
+            return False
+        try:
+            return (await self._restore_origin(session, context, run)).execution_origin == "API"
+        except AgentHubError:
+            return False
+
+    def _observe_terminal(self, context: WorkspaceExecutionContext, run: AgentRun) -> None:
+        observe = getattr(self, "terminal_observer", None)
+        if (
+            observe is not None
+            and run.thread_id is not None
+            and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}
+            and getattr(context, "execution_origin", "API") != "EVALUATION"
+        ):
+            try:
+                observe(run.workspace_id, run.id)
+            except Exception:
+                logger.warning("online_evaluation_enqueue_failed")
 
     async def cancel(self, context: WorkspaceExecutionContext, *, run_id: UUID) -> AgentRunResult:
         self._require_permission(context, "agent_run")
@@ -1001,6 +1158,14 @@ class AgentRunService:
             await session.commit()
             if terminal_event is not None:
                 await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
+            elif previous_status != run.status and run.status == "CANCEL_REQUESTED":
+                await self._notify_event_wakeup(run.id)
+            if (
+                previous_status != run.status
+                and run.status == "CANCELLED"
+                and await self._allow_online_effects(session, context, run)
+            ):
+                self._observe_terminal(context, run)
             result = _run_result(run)
         return result
 
@@ -1048,6 +1213,10 @@ class AgentRunService:
             await session.commit()
             if terminal_event is not None:
                 await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
+            if run.status == "CANCELLED" and await self._allow_online_effects(
+                session, context, run
+            ):
+                self._observe_terminal(context, run)
             return _run_result(run)
 
     async def _waiting_result(
@@ -1196,6 +1365,7 @@ class AgentRunService:
                 self._complete_run(
                     context,
                     run.id,
+                    execution_owner_token=graph.execution_owner_token if graph else None,
                     status="FAILED",
                     final_output=None,
                     failure_code="AGENT_STREAM_CANCELLED",
@@ -1352,9 +1522,7 @@ class AgentRunService:
                         return
                     if active_subscription is not None:
                         try:
-                            await active_subscription.wait(
-                                timeout_seconds=wakeup_fallback_seconds
-                            )
+                            await active_subscription.wait(timeout_seconds=wakeup_fallback_seconds)
                         except WakeupDisconnectedError:
                             active_subscription = None
                     else:
@@ -1473,6 +1641,7 @@ class AgentRunService:
                 self._complete_run(
                     context,
                     run.id,
+                    execution_owner_token=execution_owner_token,
                     status="FAILED",
                     final_output=None,
                     failure_code="AGENT_STREAM_CANCELLED",
@@ -1491,6 +1660,7 @@ class AgentRunService:
                     self._complete_run(
                         context,
                         run.id,
+                        execution_owner_token=execution_owner_token,
                         status="FAILED",
                         final_output=None,
                         failure_code="AGENT_STREAM_PRODUCER_FAILED",
@@ -1573,6 +1743,7 @@ class AgentRunService:
         await self._complete_run(
             context,
             run.id,
+            execution_owner_token=execution_owner_token,
             status=status,
             final_output=final_output,
             failure_code=failure_code,
@@ -1820,9 +1991,10 @@ class AgentRunService:
             turn_agent_run_id = turn.agent_run_id if turn is not None else None
             session.add(run)
             try:
-                if execution_overrides is None and await session.get(
-                    SupportPilotBudget, workspace_id
-                ) is not None:
+                if (
+                    execution_overrides is None
+                    and await session.get(SupportPilotBudget, workspace_id) is not None
+                ):
                     await session.flush()
                     await bind_ordinary_support_run(session, run, spec)
                 # Formal experiments and pre-existing runs never adopt a user's
@@ -2243,6 +2415,8 @@ class AgentRunService:
         safe_metadata: Mapping[str, Any] | None = None,
     ) -> None:
         async with self.session_factory() as session:
+            if kind == "PREPARE" and getattr(context, "execution_origin", "API") == "EVALUATION":
+                safe_metadata = {**(safe_metadata or {}), "evaluation": True}
             session.add(
                 RunStep(
                     workspace_id=UUID(context.workspace_id),
@@ -2304,6 +2478,7 @@ class AgentRunService:
         model_step_count: int,
         tool_call_count: int,
         usage_records: list[dict[str, Any]],
+        execution_owner_token: str | None = None,
         turn_transcript: list[Any] | None = None,
         turn_evidence_registry: dict[str, Any] | None = None,
         pending_finish: Mapping[str, Any] | None = None,
@@ -2318,6 +2493,12 @@ class AgentRunService:
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            # A late provider reply must not replace a lease reconciliation
+            # event, its usage projection, or its retained child checkpoints.
+            if execution_owner_token is not None and (
+                run.execution_owner != execution_owner_token or run.status == "NEEDS_ATTENTION"
+            ):
+                return _run_result(run)
             effective_status = status
             effective_output = final_output
             effective_failure = failure_code
@@ -2330,12 +2511,23 @@ class AgentRunService:
                 )
                 .limit(1)
             )
+            # A parent deadline can bypass observation. A cancelled physical
+            # child send still has an unknown outcome even without a budget ledger.
+            unknown_child = any(
+                row.get("source") == "research_subagent"
+                and row.get("attempt_status") in {"CANCELLED", "UNKNOWN"}
+                for row in usage_records
+            )
             uncertain = (
                 status == "NEEDS_ATTENTION"
                 or _is_uncertain_action_failure(failure_code)
                 or isinstance(claim, UUID)
             )
-            if not uncertain and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+            if (
+                not uncertain
+                and not unknown_child
+                and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}
+            ):
                 return _run_result(run)
             budget_unknown = False
             if (
@@ -2358,6 +2550,10 @@ class AgentRunService:
                 effective_status = "NEEDS_ATTENTION"
                 effective_output = None
                 effective_failure = failure_code or "ACTION_RECONCILIATION_REQUIRED"
+            elif unknown_child:
+                effective_status = "NEEDS_ATTENTION"
+                effective_output = None
+                effective_failure = "UNKNOWN_OUTCOME"
             elif budget_unknown:
                 # Financial uncertainty does not invalidate a returned answer,
                 # but the Run remains visible for reconciliation.
@@ -2377,6 +2573,7 @@ class AgentRunService:
                     effective_output = None
                     effective_failure = None
             run.status = effective_status
+            run.subtask_checkpoints = None
             if effective_status == "CANCELLED":
                 await cancel_pending_in_session(session, context, run.id)
             run.event_log_complete = False
@@ -2492,8 +2689,10 @@ class AgentRunService:
                         },
                     )
                 )
+            online = await self._allow_online_effects(session, context, run)
             if (
-                getattr(self, "memory_writer", None) is not None
+                online
+                and getattr(self, "memory_writer", None) is not None
                 and effective_status == "SUCCEEDED"
                 and run.thread_id is not None
                 and await session.get(SupportPilotBudget, run.workspace_id) is None
@@ -2520,7 +2719,8 @@ class AgentRunService:
             if event is not None and event_queue is not None:
                 await _queue_event(event_queue, event)
             await session.refresh(run)
-            if await session.get(SupportPilotBudget, run.workspace_id) is None:
+            if online and await session.get(SupportPilotBudget, run.workspace_id) is None:
+                self._observe_terminal(context, run)
                 await self._enqueue_memory_extraction(context, run)
             return AgentRunResult(
                 run_id=run.id,
@@ -2561,7 +2761,12 @@ class AgentRunService:
         """
 
         queue = self.memory_writer
-        if queue is None or run.thread_id is None or run.status != "SUCCEEDED":
+        if (
+            queue is None
+            or run.thread_id is None
+            or run.status != "SUCCEEDED"
+            or context.execution_origin == "EVALUATION"
+        ):
             return
         try:
             await queue.enqueue(

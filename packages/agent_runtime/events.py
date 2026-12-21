@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -23,6 +24,8 @@ class AgentEventType(StrEnum):
     RERANK_COMPLETED = "rerank.completed"
     TOOL_REQUESTED = "tool.requested"
     TOOL_STARTED = "tool.started"
+    SUBAGENT_PROGRESS = "subagent.progress"
+    TOOL_PROGRESS = "tool.progress"
     TOOL_COMPLETED = "tool.completed"
     TOOL_FAILED = "tool.failed"
     APPROVAL_REQUIRED = "approval.required"
@@ -67,7 +70,9 @@ _ALLOWED_FIELDS: dict[AgentEventType, frozenset[str]] = {
     AgentEventType.TOOL_REQUESTED: frozenset(
         {"tool_call_id", "tool_identity", "arguments_summary"}
     ),
+    AgentEventType.SUBAGENT_PROGRESS: frozenset({"delegation_id", "slot", "status"}),
     AgentEventType.TOOL_STARTED: frozenset({"tool_call_id", "tool_identity"}),
+    AgentEventType.TOOL_PROGRESS: frozenset({"tool_call_id", "tool_identity", "progress", "total"}),
     AgentEventType.TOOL_COMPLETED: frozenset(
         {"tool_call_id", "tool_identity", "status", "error_code", "duration_ms", "evidence_refs"}
     ),
@@ -102,6 +107,9 @@ _ALLOWED_FIELDS: dict[AgentEventType, frozenset[str]] = {
 
 _NUMERIC_FIELDS = frozenset(
     {
+        "slot",
+        "progress",
+        "total",
         "window_utilization",
         "available_input",
         "model_available_input",
@@ -135,6 +143,30 @@ def _validated_data(event_type: AgentEventType, data: Mapping[str, Any]) -> dict
     if unknown:
         raise ValueError(f"unsafe event fields: {', '.join(sorted(unknown))}")
     result = dict(data)
+    if event_type is AgentEventType.SUBAGENT_PROGRESS:
+        delegated = result.get("delegation_id")
+        if (
+            not isinstance(delegated, str)
+            or len(delegated) != 32
+            or any(c not in "0123456789abcdef" for c in delegated)
+            or type(result.get("slot")) is not int
+            or not 0 <= result["slot"] < 3
+            or result.get("status")
+            not in ("STARTED", "SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT", "UNKNOWN_OUTCOME")
+        ):
+            raise ValueError("invalid subagent progress")
+    if event_type is AgentEventType.TOOL_PROGRESS:
+        if not all(result.get(k) for k in ("tool_call_id", "tool_identity")):
+            raise ValueError("missing progress identity")
+        for number in (result.get("progress"), result.get("total", 2**53)):
+            if (
+                type(number) not in (int, float)
+                or not 0 <= number <= 2**53
+                or not math.isfinite(number)
+            ):
+                raise ValueError("invalid progress number")
+        if "total" in result and (result["total"] <= 0 or result["progress"] > result["total"]):
+            raise ValueError("invalid progress total")
     for key, value in result.items():
         if key == "arguments_summary":
             if not isinstance(value, str):

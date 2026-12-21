@@ -164,48 +164,67 @@ human has to decide whether to raise the budget or abandon the work) with one of
 
 ## Long-term memory: what a human may do to it
 
-Memory lives under the agent, never at workspace level: a memory belongs to one
-agent, and a workspace-level route would invite a caller to pass an `agent_id`
-nobody checked.
+Memory management requires a user identity and either `agent_run` or `agent_edit`
+in the requested workspace. Every operation checks the agent in that workspace.
 
-- `GET /api/v1/workspaces/{workspace_id}/agents/{agent_id}/memories`
-  — `status` (`ACTIVE` / `SUPERSEDED` / `INVALIDATED`), `kind` (`FACT` /
-  `PREFERENCE` / `DECISION` / `CONSTRAINT`), `q` (substring, ≤200 chars),
-  `limit` (≤ `MAX_PAGE_SIZE`), `offset`. Filters are ANDed. `q` is taken
-  literally: `%` and `_` are escaped, so a memory containing "50%" does not
-  match every row.
-- `POST .../memories/{memory_id}/invalidate` — the human override. Idempotent.
-- `POST .../memories/{memory_id}/reactivate` — `409 MEMORY_NOT_INVALIDATED`
-  when the row is already active.
+- `GET /api/v1/workspaces/{workspace_id}/agents/{agent_id}/memories` accepts
+  `scope=private` (the caller's entries, default), `scope=shared` (team entries),
+  or `scope=all` (the union). Both the page and `total` exclude other users'
+  private entries. Combine `status` (ACTIVE, SUPERSEDED, INVALIDATED), `kind`
+  (FACT, PREFERENCE, DECISION, CONSTRAINT), `q` (literal substring, up to 200
+  characters), `limit` (1–100) and `offset` (zero or greater).
+- `POST .../memories` creates a private entry. Supply `content` (8–400
+  characters after whitespace normalization) and optionally `kind`,
+  `expires_at` (future), `condition`, `scope_tags` and `supersedes_memory_id`.
+  A duplicate active statement with different scope returns
+  `409 MEMORY_SCOPE_CONFLICT`.
+- `POST .../memories/{memory_id}/invalidate` is idempotent for private entries.
+- `POST .../memories/{memory_id}/reactivate` returns `409 MEMORY_NOT_INVALIDATED`
+  when the entry is already active.
 
-**There is deliberately no delete route.** Deleting would take away the answer
-to "why did this run say that"; invalidating leaves the row and its provenance
-in place. No permission was added: reading and overriding an agent's memory is
-part of managing the agent.
+There is no delete route. Shared entries are read-only, including for editors.
+Attempts to invalidate or reactivate shared or another user's entries return
+404. Shared results have null `owner_user_id`, `thread_id` and `source_run_id`,
+and an empty `provenance` object. Responses omit `content_hash`.
 
-The response is exactly the table's own columns and `extra="forbid"` — not to
-reject input, but so that a column added to the table later cannot appear in the
-API without someone deciding it should. `content_hash` is not among them.
+Creating a new draft without `runtime_config.memory` enables user-scoped
+long-term memory. An explicit empty block disables both long-term memory and
+thread history search. Historical published versions keep their frozen settings.
+To change selection, include the desired settings under `runtime_config.memory`
+on create or PATCH and publish a new version. An example memory block follows.
 
-Selection is frozen per run into `agent_runs.effective_memory_snapshot`. A run
-that selected nothing and a run that has not selected yet are distinguishable,
-because "the agent knew nothing then" is a different fact from "we do not know".
-Invalidating a memory therefore does not rewrite what an earlier run saw.
+```json
+{
+  "long_term_memory": true,
+  "scope": "USER",
+  "active_scope_tags": ["work"],
+  "selection_policy": "hybrid_v1"
+}
+```
 
-Both memory behaviours are per-agent switches under `runtime_config.memory`
-(`thread_history_search`, `long_term_memory`), **default off**, frozen into the
-published `AgentVersion`. The worker re-checks `long_term_memory` before
-extracting: the API does not read the spec when enqueueing, so that check is the
-only place the switch is actually enforced.
+Expiration and scope checks precede embedding. One matching normalized tag
+suffices. Without tags, a condition must itself match an active tag. Query
+text cannot activate tags. For user-scoped recall, a relevant team
+`CONSTRAINT` takes priority over a conflicting private `PREFERENCE` without
+changing either stored entry. The conflict check uses shared query terms or
+high semantic similarity.
 
-New snapshots contain `selected_at`, `memory_ids`, and a `memory_content_hashes`
-map. Replay verifies that each stored memory still matches its frozen hash and
-fails closed on a missing or changed row; older ID-only snapshots remain readable
-for compatibility. `last_used_at` is updated only for memories that survive final
-context admission, not merely because they were selected. Newly published
-memory-enabled versions receive a separate `max_memory_tokens` budget (default
-1500); memory-off versions and legacy specs keep their historical shared evidence
-pool semantics.
+Semantic scoring is off by default. `AGENTHUB_MEMORY_SEMANTIC_ENABLED` and
+`AGENTHUB_THREAD_HISTORY_SEMANTIC_ENABLED` opt in independently and require
+the local BGE-M3 adapter. External knowledge embedding clients cannot receive
+private memory or history through these paths. `hybrid_v1` accepts lexical or
+semantic matches and falls back to lexical filtering without scores.
+`lexical_overlap_v1` requires a lexical match. Omitting the policy preserves
+the selector's ordering without an additional filter. History search also
+requires the agent's `thread_history_search` switch.
+
+Selection is frozen in `agent_runs.effective_memory_snapshot`. New snapshots
+include `selected_at`, `memory_ids` and `memory_content_hashes`. Replay fails
+closed on a missing or changed hashed row. Older ID-only snapshots remain
+readable. Invalidating a memory preserves previous selections. Only memories
+that survive final context admission update `last_used_at`. New memory-enabled
+versions receive an independent `max_memory_tokens` budget. Legacy snapshots
+without a limit keep their historical shared pool.
 
 ## MCP connection management
 

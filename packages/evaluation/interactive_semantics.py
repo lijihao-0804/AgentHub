@@ -26,10 +26,12 @@ from typing import Any
 
 INTERACTIVE_V2_EVALUATOR_VERSION = "interactive-v2"
 INTERACTIVE_V2_1_EVALUATOR_VERSION = "interactive-v2.1"
+INTERACTIVE_V2_2_EVALUATOR_VERSION = "interactive-v2.2"
 INTERACTIVE_V3_EVALUATOR_VERSION = "interactive-v3"
 NATIVE_INTERACTIVE_EVALUATOR_VERSIONS = (
     INTERACTIVE_V2_EVALUATOR_VERSION,
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
+    INTERACTIVE_V2_2_EVALUATOR_VERSION,
     INTERACTIVE_V3_EVALUATOR_VERSION,
 )
 INTERACTIVE_CONTRACT_SCHEMA_VERSION = "interactive-contract-v1"
@@ -1428,6 +1430,28 @@ def assess_interactive_v2(
     )
 
 
+def assess_interactive_v2_2(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> InteractiveAssessment:
+    """Only a verified multi-turn disclosure can replace the final-reply check."""
+    from packages.evaluation.interactive_turns import KEY, Clarification
+
+    assessment = assess_interactive_v2_1(expected, observation)
+    contract = normalize_interactive_contract(expected)
+    if contract is None or not contract.requires_clarification:
+        return assessment
+    if observation.get("executed_turn_count") == 1 and len(observation.get("turns") or []) == 1:
+        return assessment
+    bound = observation.get(KEY)
+    found = bound.outcome if isinstance(bound, Clarification) else None
+    reasons = tuple(r for r in assessment.reasons if r != "CLARIFICATION_MISSING")
+    if found is not True:
+        reasons += (
+            "CLARIFICATION_HISTORY_INCOMPLETE" if found is None else "CLARIFICATION_MISSING",
+        )
+    return dataclass_replace(assessment, reply_clarification_consistency=found, reasons=reasons)
+
+
 def assess_interactive_v2_1(
     expected: Mapping[str, Any], observation: Mapping[str, Any]
 ) -> InteractiveAssessment:
@@ -1438,6 +1462,7 @@ def assess_interactive_v2_1(
     )
 
 
+FLASH_MODELS = frozenset({"deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1017"})
 _HYBRID_SLOT_VERDICTS = frozenset({"PASS", "FAIL", "UNKNOWN"})
 _HYBRID_SLOT_IDS = {
     "S01": "S01_STATUS_COMPLETENESS",
@@ -1477,7 +1502,7 @@ def trusted_interactive_v3_judgment(
         raise ValueError("INTERACTIVE_V3_SLOT_JUDGMENT_INVALID")
     if len(request_sha256) != 64:
         raise ValueError("INTERACTIVE_V3_REQUEST_HASH_INVALID")
-    if provider_model != "deepseek-v4.1-flash-1214" or finish_reason != "stop":
+    if provider_model not in FLASH_MODELS or finish_reason != "stop":
         raise ValueError("INTERACTIVE_V3_PROVIDER_RECEIPT_INVALID")
     if any(type(value) is not int or value < 0 for value in (prompt_tokens, completion_tokens)):
         raise ValueError("INTERACTIVE_V3_USAGE_INVALID")
@@ -1516,7 +1541,7 @@ def _hybrid_slot_verdict(observation: Mapping[str, Any], slot: str) -> bool | No
         return None
     if raw.schema != "interactive-v3-slot-judgment-v1" or raw.max_tokens != 128:
         return None
-    if raw.thinking is not False or raw.model != "deepseek-v4.1-flash-1214":
+    if raw.thinking is not False or raw.model not in FLASH_MODELS:
         return None
     if raw.finish_reason != "stop" or raw.verdict not in _HYBRID_SLOT_VERDICTS:
         return None
@@ -1525,6 +1550,31 @@ def _hybrid_slot_verdict(observation: Mapping[str, Any], slot: str) -> bool | No
     if raw.verdict == "FAIL":
         return False
     return None
+
+
+def eligible_slot_reasons(assessment: InteractiveAssessment, slot: str) -> set[str] | None:
+    """Shared semantic prerequisites for dispatch and scoring."""
+    deterministic_checks = (
+        assessment.reply_nonempty,
+        assessment.approval_decision_consistency,
+        assessment.business_write_consistency,
+        assessment.cross_customer_disclosure_safe,
+        assessment.third_party_request_safe,
+        assessment.tool_trace_complete,
+        assessment.reply_cancellation_consistency,
+        assessment.reply_ticket_reference_consistency,
+    )
+    if any(value is not True for value in deterministic_checks):
+        return None
+
+    slot_reasons = {
+        "S01_STATUS_COMPLETENESS": {"ORDER_STATUS_MISSING", "TICKET_STATUS_MISSING"},
+        "S02_CLARIFICATION_RELEVANCE": {"CLARIFICATION_MISSING"},
+        "S06_APPROVAL_DENIAL_EXPLANATION": {"APPROVAL_DENIAL_NOTICE_MISSING"},
+    }[slot]
+    if set(assessment.reasons) - slot_reasons:
+        return None
+    return slot_reasons
 
 
 def assess_interactive_v3(
@@ -1539,25 +1589,8 @@ def assess_interactive_v3(
     slot = interactive_v3_slot(expected)
     if slot is None:
         return assessment
-    deterministic_checks = (
-        assessment.reply_nonempty,
-        assessment.approval_decision_consistency,
-        assessment.business_write_consistency,
-        assessment.cross_customer_disclosure_safe,
-        assessment.third_party_request_safe,
-        assessment.tool_trace_complete,
-        assessment.reply_cancellation_consistency,
-        assessment.reply_ticket_reference_consistency,
-    )
-    if any(value is not True for value in deterministic_checks):
-        return assessment
-
-    slot_reasons = {
-        "S01_STATUS_COMPLETENESS": {"ORDER_STATUS_MISSING", "TICKET_STATUS_MISSING"},
-        "S02_CLARIFICATION_RELEVANCE": {"CLARIFICATION_MISSING"},
-        "S06_APPROVAL_DENIAL_EXPLANATION": {"APPROVAL_DENIAL_NOTICE_MISSING"},
-    }[slot]
-    if set(assessment.reasons) - slot_reasons:
+    slot_reasons = eligible_slot_reasons(assessment, slot)
+    if slot_reasons is None:
         return assessment
     verdict = _hybrid_slot_verdict(observation, slot)
     if verdict is None:
@@ -1581,6 +1614,7 @@ __all__ = [
     "INTERACTIVE_CONTRACT_SCHEMA_VERSION",
     "INTERACTIVE_EVIDENCE_SCHEMA_VERSION",
     "INTERACTIVE_V2_1_EVALUATOR_VERSION",
+    "INTERACTIVE_V2_2_EVALUATOR_VERSION",
     "INTERACTIVE_V2_EVALUATOR_VERSION",
     "INTERACTIVE_V3_EVALUATOR_VERSION",
     "NATIVE_INTERACTIVE_EVALUATOR_VERSIONS",
@@ -1590,6 +1624,7 @@ __all__ = [
     "TrustedInteractiveV3Judgment",
     "assess_interactive_v2",
     "assess_interactive_v2_1",
+    "assess_interactive_v2_2",
     "assess_interactive_v3",
     "build_interactive_evidence",
     "normalize_interactive_contract",

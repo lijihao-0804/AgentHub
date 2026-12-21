@@ -220,7 +220,7 @@ def test_a_discovered_tool_carries_no_governance_verdict() -> None:
 # --- immutability -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("field", ["endpoint_url", "auth_type"])
+@pytest.mark.parametrize("field", ["endpoint_url", "auth_type", "auth_header"])
 def test_patch_cannot_repoint_a_connection(field: str) -> None:
     assert field not in McpConnectionPatchRequest.model_fields
 
@@ -228,8 +228,13 @@ def test_patch_cannot_repoint_a_connection(field: str) -> None:
         McpConnectionPatchRequest(**{field: "https://evil.example.com/mcp"})
 
 
-def test_patch_accepts_exactly_the_two_mutable_fields() -> None:
-    assert set(McpConnectionPatchRequest.model_fields) == {"name", "enabled"}
+def test_patch_accepts_exactly_the_mutable_fields() -> None:
+    assert set(McpConnectionPatchRequest.model_fields) == {
+        "name",
+        "enabled",
+        "write_strategy",
+        "context_policy",
+    }
 
 
 @pytest.mark.asyncio
@@ -261,6 +266,8 @@ def test_connections_are_not_exposed_as_tools() -> None:
         PREFIX + "/{connection_id}/test",
         PREFIX + "/{connection_id}/discover-tools",
         PREFIX + "/{connection_id}/import-tool",
+        PREFIX + "/{connection_id}/diff-tools",
+        PREFIX + "/{connection_id}/sync-tools",
     }
     assert not any("/tools" in path.removeprefix(PREFIX) for path in paths)
 

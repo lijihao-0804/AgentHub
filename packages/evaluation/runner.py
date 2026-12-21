@@ -7,16 +7,16 @@ workers rebuild the frozen execution plan from the persisted M7-B records.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import inspect
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from math import isfinite
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy import case as sql_case
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -26,6 +26,7 @@ from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import DispatchFence, bind_dispatch_fence
 from packages.evaluation.case_budget_execution import reservation_unavailable
 from packages.evaluation.drivers import (
     AgentRuntimeEvaluationDriver,
@@ -36,12 +37,15 @@ from packages.evaluation.drivers import (
     _model_attempt,
     _safe_model_attempt_projection,
 )
+from packages.evaluation.dynamic_simulator import combined_simulator_billing
+from packages.evaluation.interactive_layer2 import combined_case_billing
 from packages.evaluation.interactive_lifecycle import CaseExecutionIdentity, InteractiveLifecycle
 from packages.evaluation.interactive_observation import observation_from_envelope, with_cleanup
 from packages.evaluation.models import (
     EvaluationCaseResultStatus,
     EvaluationDatasetItem,
     EvaluationDatasetVersion,
+    EvaluationDatasetVersionStatus,
     EvaluationExperiment,
     EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
@@ -57,6 +61,7 @@ from packages.evaluation.pricing import (
     validate_frozen_pricing_chain,
 )
 from packages.evaluation.reproducibility import (
+    case_execution_key,
     experiment_spec_hash,
     normalize_knowledge_snapshots,
     variant_hash,
@@ -84,13 +89,112 @@ class RunProgress:
         )
 
 
+@dataclass(frozen=True)
+class _RunExecutionPolicy:
+    max_concurrency: int = 1
+    case_timeout_seconds: float | None = None
+    max_cost_amount: Decimal | None = None
+    max_tokens: int | None = None
+    max_wall_seconds: float | None = None
+
+
+def _parse_run_execution_policy(
+    raw: dict[str, Any] | None,
+    *,
+    settings: Settings,
+) -> _RunExecutionPolicy:
+    """Parse runner controls from the frozen run budget policy.
+
+    Empty policies retain the historical serial, unbounded runner behavior.  The
+    settings fallbacks are intentionally read dynamically so tests and deployments
+    can provide runner defaults without changing the persisted experiment contract.
+    """
+
+    if raw is not None and not isinstance(raw, dict):
+        raise ValueError("Invalid evaluation budget policy")
+    policy = raw or {}
+
+    def value(name: str, default: Any = None) -> Any:
+        if name in policy:
+            return policy[name]
+        return getattr(settings, f"evaluation_runner_{name}", default)
+
+    max_concurrency = value("max_concurrency", 1)
+    if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int):
+        raise ValueError("max_concurrency must be an integer between 1 and 32")
+    if not 1 <= max_concurrency <= 32:
+        raise ValueError("max_concurrency must be an integer between 1 and 32")
+
+    def finite_seconds(name: str) -> float | None:
+        raw_value = value(name)
+        if raw_value is None:
+            return None
+        if isinstance(raw_value, bool):
+            raise ValueError(f"{name} must be a non-negative finite number")
+        try:
+            parsed = float(raw_value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"{name} must be a non-negative finite number") from None
+        if not isfinite(parsed) or parsed < 0:
+            raise ValueError(f"{name} must be a non-negative finite number")
+        return parsed
+
+    max_cost_amount: Decimal | None = None
+    raw_cost = value("max_cost_amount")
+    if raw_cost is not None:
+        try:
+            max_cost_amount = Decimal(str(raw_cost))
+        except (InvalidOperation, ValueError):
+            raise ValueError("max_cost_amount must be a non-negative finite decimal") from None
+        if not max_cost_amount.is_finite() or max_cost_amount < 0:
+            raise ValueError("max_cost_amount must be a non-negative finite decimal")
+
+    max_tokens = value("max_tokens")
+    if max_tokens is not None:
+        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 0:
+            raise ValueError("max_tokens must be a non-negative integer")
+
+    return _RunExecutionPolicy(
+        max_concurrency=max_concurrency,
+        case_timeout_seconds=finite_seconds("case_timeout_seconds"),
+        max_cost_amount=max_cost_amount,
+        max_tokens=max_tokens,
+        max_wall_seconds=finite_seconds("max_wall_seconds"),
+    )
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _execution_key(run_id: UUID, variant_id: UUID, item_id: UUID, repetition_index: int) -> str:
-    raw = f"{run_id}:{variant_id}:{item_id}:{repetition_index}".encode()
-    return hashlib.sha256(raw).hexdigest()
+_detached_drivers: set[asyncio.Task] = set()
+
+
+def _discard_driver(task: asyncio.Task) -> None:
+    _detached_drivers.discard(task)
+    if not task.cancelled():
+        task.exception()
+
+
+def _stop_task(task: asyncio.Task) -> None:
+    """Forward cancellation now, then interrupt a swallowed cancellation after grace."""
+    task.cancel()
+    _detached_drivers.add(task)
+    retry = asyncio.get_running_loop().call_later(0.25, task.cancel)
+
+    def finished(done: asyncio.Task) -> None:
+        retry.cancel()
+        _discard_driver(done)
+
+    task.add_done_callback(finished)
+
+
+class _DriverStuck(Exception):
+    pass
+
+
+class _FenceLost(Exception):
+    pass
 
 
 class ExperimentRunner:
@@ -148,7 +252,9 @@ class ExperimentRunner:
                 "experiment_variant_id": variant.id,
                 "dataset_item_id": item.id,
                 "repetition_index": repetition_index,
-                "case_execution_key": _execution_key(run.id, variant.id, item.id, repetition_index),
+                "case_execution_key": case_execution_key(
+                    run.id, variant.id, item.id, repetition_index
+                ),
                 "status": EvaluationCaseResultStatus.PENDING,
                 "observation": {},
             }
@@ -241,12 +347,29 @@ class ExperimentRunner:
         await session.commit()
         return result.rowcount == 1
 
-    async def recover_inflight_cases(self, session: AsyncSession, *, run_id: UUID) -> None:
+    async def recover_inflight_cases(
+        self,
+        session: AsyncSession,
+        *,
+        run_id: UUID,
+        owner: str | None = None,
+        generation: int | None = None,
+    ) -> None:
         parent = await session.scalar(
             select(EvaluationExperimentRun)
             .where(EvaluationExperimentRun.id == run_id)
             .with_for_update()
         )
+        if owner is not None and (
+            parent is None
+            or parent.status != EvaluationExperimentRunStatus.RUNNING
+            or parent.lease_owner != owner
+            or parent.lease_generation != generation
+            or parent.lease_expires_at is None
+            or parent.lease_expires_at <= _now()
+        ):
+            await session.rollback()
+            return
         recovered_results = []
         cases = list(
             await session.scalars(
@@ -443,7 +566,9 @@ class ExperimentRunner:
                 EvaluationDatasetItem.ordinal,
                 EvaluationExperimentVariant.ordinal,
                 EvaluationExperimentCaseResult.repetition_index,
+                EvaluationExperimentCaseResult.id,
             )
+            .limit(1)
             .with_for_update(of=EvaluationExperimentCaseResult, skip_locked=True)
         )
         if row is None:
@@ -527,6 +652,19 @@ class ExperimentRunner:
             except (AgentHubError, PricingChainError, TypeError, ValueError):
                 pricing_status = "PRICING_CHAIN_UNAVAILABLE"
 
+        observation = combined_case_billing(
+            observation, cost_amount=cost_amount, cost_currency=cost_currency
+        )
+        if pricing_status == "KNOWN" and observation.cost_amount is None:
+            pricing_status = "INTERACTIVE_LAYER2_COST_UNAVAILABLE"
+        observation = combined_simulator_billing(observation)
+        if pricing_status == "KNOWN" and observation.cost_amount is None:
+            pricing_status = "INTERACTIVE_SIMULATOR_COST_UNAVAILABLE"
+        from packages.evaluation.judge_billing import combine_judge_billing
+
+        observation = combine_judge_billing(observation)
+        if pricing_status == "KNOWN" and observation.cost_amount is None:
+            pricing_status = "JUDGE_COST_UNAVAILABLE"
         observation_projection = {
             **observation.observation,
             "model_attempts": [
@@ -534,6 +672,14 @@ class ExperimentRunner:
             ],
             "model_attempt_collection_complete": observation.model_attempts_complete,
             "aggregate_billing_complete": observation.aggregate_billing_complete,
+            "aggregate_tokens_complete": (
+                observation.total_tokens is not None
+                and (
+                    observation.aggregate_tokens_complete
+                    if observation.aggregate_tokens_complete is not None
+                    else observation.aggregate_billing_complete
+                )
+            ),
             "cost_status": pricing_status,
         }
         predicates = [
@@ -560,8 +706,8 @@ class ExperimentRunner:
                 output_tokens=observation.output_tokens,
                 total_tokens=observation.total_tokens,
                 cached_tokens=observation.cached_tokens,
-                cost_amount=cost_amount,
-                cost_currency=cost_currency,
+                cost_amount=observation.cost_amount,
+                cost_currency=observation.cost_currency,
                 failure_code=None,
                 safe_failure_message=None,
                 observed_agent_status=observation.observation.get("observed_agent_status")
@@ -630,6 +776,86 @@ class ExperimentRunner:
             cancelled=counts.get(EvaluationCaseResultStatus.CANCELLED, 0),
         )
 
+    async def _run_usage(
+        self,
+        session: AsyncSession,
+        *,
+        run_id: UUID,
+        case_id: UUID | None = None,
+        currencies: set[str] | None = None,
+    ) -> tuple[Decimal | None, int | None]:
+        # Seed once after recovery. Subsequent reads are by primary key and use
+        # committed pricing, including failed attempts, never driver estimates.
+        case = EvaluationExperimentCaseResult
+        query = select(
+            case.cost_amount,
+            case.cost_currency,
+            case.total_tokens,
+            func.coalesce(
+                case.observation["aggregate_tokens_complete"].as_boolean(),
+                case.observation["aggregate_billing_complete"].as_boolean(),
+            ),
+        ).where(
+            case.experiment_run_id == run_id,
+            case.status.in_(
+                (EvaluationCaseResultStatus.SUCCEEDED, EvaluationCaseResultStatus.FAILED)
+            ),
+        )
+        if case_id is not None:
+            query = query.where(case.id == case_id)
+        rows = await session.execute(query)
+        cost: Decimal | None = Decimal(0)
+        tokens: int | None = 0
+        found = False
+        if currencies is None:
+            currencies = set()
+        for amount, currency, count, complete in rows:
+            if currency:
+                currencies.add(currency)
+            if not currency or len(currencies) > 1:
+                cost = None
+            found = True
+            if amount is None or not Decimal(amount).is_finite() or amount < 0:
+                cost = None
+            elif cost is not None:
+                cost += amount
+            if complete is False or count is None or count < 0:
+                tokens = None
+            elif tokens is not None:
+                tokens += count
+        if case_id is not None and not found:
+            return None, None
+        return cost, tokens
+
+    @staticmethod
+    def _budget_reason(
+        policy: _RunExecutionPolicy,
+        *,
+        started_at: datetime | None,
+        cost: Decimal | None,
+        tokens: int | None,
+        now: datetime,
+    ) -> str | None:
+        if policy.max_cost_amount is not None and cost is None:
+            return "EVALUATION_RUN_COST_UNKNOWN"
+        if policy.max_tokens is not None and tokens is None:
+            return "EVALUATION_RUN_TOKENS_UNKNOWN"
+        if (
+            policy.max_cost_amount is not None
+            and cost is not None
+            and cost >= policy.max_cost_amount
+        ):
+            return "EVALUATION_RUN_MAX_COST_AMOUNT"
+        if policy.max_tokens is not None and tokens is not None and tokens >= policy.max_tokens:
+            return "EVALUATION_RUN_MAX_TOKENS"
+        if policy.max_wall_seconds is not None and started_at is not None:
+            normalized_started_at = (
+                started_at.replace(tzinfo=UTC) if started_at.tzinfo is None else started_at
+            )
+            if (now - normalized_started_at).total_seconds() >= policy.max_wall_seconds:
+                return "EVALUATION_RUN_MAX_WALL_SECONDS"
+        return None
+
     async def execute(self, *, run_id: UUID, owner: str, settings: Settings) -> None:
         async with self.session_factory() as session:
             initial = await session.scalar(
@@ -656,230 +882,403 @@ class ExperimentRunner:
                 select(EvaluationExperimentRun).where(
                     EvaluationExperimentRun.id == run_id,
                     EvaluationExperimentRun.lease_owner == owner,
-                    EvaluationExperimentRun.status == EvaluationExperimentRunStatus.RUNNING,
+                    EvaluationExperimentRun.status.in_(
+                        (
+                            EvaluationExperimentRunStatus.RUNNING,
+                            EvaluationExperimentRunStatus.CANCEL_REQUESTED,
+                        )
+                    ),
+                    EvaluationExperimentRun.lease_expires_at > _now(),
                 )
             )
             if claimed_run is None:
                 return
             generation = claimed_run.lease_generation
-        async with self.session_factory() as session:
-            await self.recover_inflight_cases(session, run_id=run_id)
+            if claimed_run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
+                await self._finish_run(session, run_id=run_id, owner=owner, generation=generation)
+                return
+        fence = dict(run_id=run_id, owner=owner, generation=generation)
+        failure = None
+        run_span = None
         try:
             async with self.session_factory() as session:
-                await self._validate_execution_plan(session, run_id=run_id)
-        except AgentHubError as error:
-            message = (
-                error.message
-                if error.code == "INTERACTIVE_COST_RESERVATION_UNAVAILABLE"
-                else "The frozen evaluation plan failed reproducibility validation."
-            )
-            async with self.session_factory() as session:
-                await self._fail_run(
-                    session,
-                    run_id=run_id,
-                    owner=owner,
-                    generation=generation,
-                    failure_code=error.code,
-                    safe_message=message,
-                )
-            return
-        run_span = await _safe_start_span(
-            self.trace_sink,
-            "evaluation.experiment.run",
-            {
-                "workspace_id": str(claimed_run.workspace_id),
-                "experiment_id": str(claimed_run.experiment_id),
-                "run_id": str(run_id),
-                "attempt_count": claimed_run.attempt_count,
-            },
-        )
-        heartbeat_task = asyncio.create_task(
-            self._heartbeat_loop(
-                run_id=run_id,
-                owner=owner,
-                generation=generation,
-                settings=settings,
-                execution_task=asyncio.current_task(),
-            )
-        )
-        span_status, span_failure = "completed", None
-        try:
-            while True:
+                await self.recover_inflight_cases(session, **fence)
+            message = "The evaluation run stopped at its execution limit."
+            try:
                 async with self.session_factory() as session:
-                    run = await session.scalar(
-                        select(EvaluationExperimentRun).where(EvaluationExperimentRun.id == run_id)
-                    )
-                    if (
-                        run is None
-                        or run.status
-                        not in {
-                            EvaluationExperimentRunStatus.RUNNING,
-                            EvaluationExperimentRunStatus.CANCEL_REQUESTED,
-                        }
-                        or run.lease_owner != owner
-                        or run.lease_generation != generation
-                        or run.lease_expires_at is None
-                        or run.lease_expires_at <= _now()
-                    ):
-                        span_status, span_failure = "lease_lost", "EVALUATION_LEASE_LOST"
-                        return
-                    if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
-                        span_status, span_failure = (
-                            "cancel_requested",
-                            "EVALUATION_CANCEL_REQUESTED",
-                        )
-                        await self._finish_run(
-                            session, run_id=run_id, owner=owner, generation=generation
-                        )
-                        return
-                    case = await self.claim_case(
-                        session, run_id=run_id, owner=owner, generation=generation
-                    )
-                    if case is None:
-                        finished = await self._finish_run(
-                            session, run_id=run_id, owner=owner, generation=generation
-                        )
-                        if finished:
-                            return
-                        # A concurrent delivery may briefly hold a pending case.
-                        # Keep the current lease alive rather than interpreting
-                        # SKIP LOCKED as proof that all work has completed.
-                        await asyncio.sleep(0.05)
-                        continue
-                    variant = await session.scalar(
-                        select(EvaluationExperimentVariant).where(
-                            EvaluationExperimentVariant.workspace_id == run.workspace_id,
-                            EvaluationExperimentVariant.id == case.experiment_variant_id,
-                        )
-                    )
-                    item = await session.scalar(
-                        select(EvaluationDatasetItem).where(
-                            EvaluationDatasetItem.workspace_id == run.workspace_id,
-                            EvaluationDatasetItem.id == case.dataset_item_id,
-                        )
-                    )
-                if variant is None or item is None:
-                    async with self.session_factory() as session:
-                        await self.fail_case(
-                            session,
-                            case_id=case.id,
-                            run_id=run_id,
-                            owner=owner,
-                            generation=generation,
-                            failure_code="EVALUATION_PLAN_INVALID",
-                            safe_message="The persisted evaluation plan is invalid.",
-                        )
-                    continue
+                    await self._validate_execution_plan(session, run_id=run_id)
+            except AgentHubError as error:
+                failure = error.code
+                message = (
+                    error.message
+                    if error.code == "INTERACTIVE_COST_RESERVATION_UNAVAILABLE"
+                    else "The frozen evaluation plan failed reproducibility validation."
+                )
+            else:
+                run_span = await _safe_start_span(
+                    self.trace_sink,
+                    "evaluation.experiment.run",
+                    {
+                        "workspace_id": str(claimed_run.workspace_id),
+                        "experiment_id": str(claimed_run.experiment_id),
+                        "run_id": str(run_id),
+                        "attempt_count": claimed_run.attempt_count,
+                    },
+                )
                 try:
-                    prepared = await self._prepare_driver(
-                        run=run,
-                        variant=variant,
-                        item=item,
-                        case_identity=CaseExecutionIdentity(
-                            workspace_id=run.workspace_id,
-                            run_id=run.id,
-                            case_id=case.id,
-                            variant_id=variant.id,
-                            item_id=item.id,
-                            repetition_index=case.repetition_index,
-                            owner=owner,
-                            generation=generation,
-                        ),
+                    policy = _parse_run_execution_policy(
+                        claimed_run.budget_policy, settings=settings
                     )
-                    if prepared.agent_run_id is not None:
-                        async with self.session_factory() as session:
-                            linked = await self.bind_case_agent_run(
-                                session,
-                                case_id=case.id,
-                                run_id=run_id,
-                                agent_run_id=prepared.agent_run_id,
-                                owner=owner,
-                                generation=generation,
-                                preparation_observation=prepared.preparation_observation,
-                            )
-                        if not linked:
-                            return
-                    case_span = await _safe_start_span(
-                        self.trace_sink,
-                        "evaluation.case",
-                        {
-                            "workspace_id": str(run.workspace_id),
-                            "run_id": str(run.id),
-                            "case_id": str(case.id),
-                            "variant_id": str(variant.id),
-                            "dataset_item_id": str(item.id),
-                            "category": str(item.category),
-                        },
-                    )
-                    try:
-                        result = await prepared.execute()
-                    except BaseException as error:
-                        failure = (
-                            "EVALUATION_EXECUTION_INTERRUPTED"
-                            if isinstance(error, asyncio.CancelledError)
-                            else "EVALUATION_CASE_FAILED"
-                        )
-                        await _safe_end_span(
-                            case_span,
-                            {"status": "FAILED", "failure_code": failure},
-                            status="error",
-                            failure_code=failure,
-                        )
-                        raise
-                    await _safe_end_span(
-                        case_span,
-                        {
-                            "status": "SUCCEEDED",
-                            "latency_ms": result.latency_ms,
-                            "observed_agent_status": result.observation.get(
-                                "observed_agent_status"
-                            ),
-                            "observed_agent_failure_code": result.observation.get(
-                                "observed_agent_failure_code"
-                            ),
-                        },
-                        status="ok",
-                        failure_code=None,
-                    )
-                    async with self.session_factory() as session:
-                        await self.complete_case(
-                            session,
-                            case_id=case.id,
-                            observation=result,
-                            run_id=run_id,
-                            owner=owner,
-                            generation=generation,
-                        )
-                except Exception as exc:
-                    logger.warning(
-                        "evaluation_case_failed",
-                        extra={"case_id": str(case.id), "error_type": type(exc).__name__},
-                    )
-                    async with self.session_factory() as session:
-                        await self.fail_case(
-                            session,
-                            case_id=case.id,
-                            run_id=run_id,
-                            owner=owner,
-                            generation=generation,
-                            failure_code=(getattr(exc, "code", None) or "EVALUATION_CASE_FAILED"),
-                            safe_message="The evaluation case failed.",
-                        )
-        except asyncio.CancelledError:
-            span_status, span_failure = "interrupted", "EVALUATION_EXECUTION_INTERRUPTED"
-            raise
+                except ValueError as error:
+                    failure = "EVALUATION_BUDGET_POLICY_INVALID"
+                    message = str(error)
+                else:
+                    failure = await self._dispatch(claimed_run, policy, settings)
+                    if failure == "EVALUATION_LEASE_LOST":
+                        message = "The evaluation worker could not confirm ownership."
+            async with self.session_factory() as session:
+                if failure and failure != "EVALUATION_CANCEL_REQUESTED":
+                    if await self._fail_run(
+                        session, **fence, failure_code=failure, safe_message=message
+                    ):
+                        return
+                # Cancellation can win the race with a budget or heartbeat failure.
+                await self._finish_run(session, **fence)
         except BaseException:
-            span_status, span_failure = "failed", "EVALUATION_EXECUTION_INTERRUPTED"
+            failure = "EVALUATION_EXECUTION_INTERRUPTED"
+            try:
+                async with self.session_factory() as session:
+                    if not await self._fail_run(
+                        session,
+                        **fence,
+                        failure_code=failure,
+                        safe_message="The evaluation worker was interrupted.",
+                    ):
+                        await self._finish_run(session, **fence)
+            except Exception:
+                logger.warning("evaluation_cleanup_unavailable", extra={"run_id": str(run_id)})
             raise
         finally:
-            heartbeat_task.cancel()
-            await asyncio.gather(heartbeat_task, return_exceptions=True)
             await _safe_end_span(
                 run_span,
-                {"status": span_status},
-                status="error" if span_failure is not None else "ok",
-                failure_code=span_failure,
+                {"status": failure or "finished"},
+                status="error" if failure else "ok",
+                failure_code=failure,
             )
+
+    async def _dispatch(
+        self, run: EvaluationExperimentRun, policy: _RunExecutionPolicy, settings: Settings
+    ) -> str | None:
+        fence = dict(run_id=run.id, owner=run.lease_owner, generation=run.lease_generation)
+        metered = policy.max_cost_amount is not None or policy.max_tokens is not None
+        # No trustworthy per-case upper bound exists. Never speculate against
+        # the same remaining balance from two different workers.
+        concurrency = 1 if metered else policy.max_concurrency
+        started = run.started_at or _now()
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=UTC)
+        remaining = None
+        if policy.max_wall_seconds is not None:
+            remaining = max(0.0, policy.max_wall_seconds - (_now() - started).total_seconds())
+        run_stopped = asyncio.Event()
+        wall_deadline = (
+            asyncio.get_running_loop().time() + remaining if remaining is not None else None
+        )
+
+        async def watch() -> str:
+            while True:
+                await asyncio.sleep(min(1.0, settings.evaluation_runner_heartbeat_seconds))
+                async with self.session_factory() as session:
+                    current = await session.scalar(
+                        select(EvaluationExperimentRun).where(EvaluationExperimentRun.id == run.id)
+                    )
+                    if (
+                        current is None
+                        or current.lease_owner != run.lease_owner
+                        or current.lease_generation != run.lease_generation
+                        or current.lease_expires_at is None
+                        or current.lease_expires_at <= _now()
+                    ):
+                        return "EVALUATION_LEASE_LOST"
+                    if current.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
+                        return "EVALUATION_CANCEL_REQUESTED"
+                    if current.status != EvaluationExperimentRunStatus.RUNNING:
+                        return "EVALUATION_LEASE_LOST"
+
+        async def worker() -> str | None:
+            cost, tokens = Decimal(0), 0
+            currencies: set[str] = set()
+            if metered:
+                async with self.session_factory() as session:
+                    cost, tokens = await self._run_usage(
+                        session, run_id=run.id, currencies=currencies
+                    )
+            while True:
+                if run_stopped.is_set():
+                    return "EVALUATION_LEASE_LOST"
+                reason = self._budget_reason(
+                    policy, started_at=started, cost=cost, tokens=tokens, now=_now()
+                )
+                if reason:
+                    return reason
+                async with self.session_factory() as session:
+                    case = await self.claim_case(session, **fence)
+                    if case is None:
+                        counts = await self.progress(session, run_id=run.id)
+                        if not counts.pending:
+                            return None
+                if case is None:
+                    await asyncio.sleep(0.05)
+                    continue
+                try:
+                    result = await self._timed_case(
+                        run,
+                        case,
+                        policy.case_timeout_seconds,
+                        run_stopped=run_stopped,
+                        wall_deadline=wall_deadline,
+                    )
+                except _FenceLost:
+                    return "EVALUATION_LEASE_LOST"
+                except _DriverStuck:
+                    return "EVALUATION_CASE_TIMEOUT"
+                except Exception as exc:
+                    code = (
+                        "EVALUATION_CASE_TIMEOUT"
+                        if isinstance(exc, TimeoutError)
+                        else getattr(exc, "code", None) or "EVALUATION_CASE_FAILED"
+                    )
+                    async with self.session_factory() as session:
+                        written = await self.fail_case(
+                            session,
+                            **fence,
+                            case_id=case.id,
+                            failure_code=code,
+                            safe_message="The evaluation case exceeded its hard timeout."
+                            if isinstance(exc, TimeoutError)
+                            else "The evaluation case failed.",
+                        )
+                    if written:
+                        # Provider or driver exceptions may embed the full input.
+                        logger.warning(
+                            "evaluation_case_failed",
+                            extra={"run_id": str(run.id), "case_id": str(case.id)},
+                        )
+                else:
+                    async with self.session_factory() as session:
+                        written = await self.complete_case(
+                            session, **fence, case_id=case.id, observation=result
+                        )
+                if not written:
+                    return "EVALUATION_LEASE_LOST"
+                if metered:
+                    async with self.session_factory() as session:
+                        amount, count = await self._run_usage(
+                            session, run_id=run.id, case_id=case.id, currencies=currencies
+                        )
+                    cost = None if cost is None or amount is None else cost + amount
+                    tokens = None if tokens is None or count is None else tokens + count
+
+        monitors = [
+            asyncio.create_task(watch()),
+            asyncio.create_task(self._heartbeat_loop(**fence, settings=settings)),
+        ]
+        if remaining is not None:
+            monitors.append(
+                asyncio.create_task(
+                    asyncio.sleep(remaining, result="EVALUATION_RUN_MAX_WALL_SECONDS")
+                )
+            )
+        workers = [asyncio.create_task(worker()) for _ in range(concurrency)]
+        tasks = monitors + workers
+        pending = set(tasks)
+        try:
+            while pending.intersection(workers):
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in tasks:
+                    if task in done:
+                        reason = task.result()
+                        if reason:
+                            return reason
+            return None
+        finally:
+            run_stopped.set()
+            for task in tasks:
+                if not task.done():
+                    _stop_task(task)
+                else:
+                    _discard_driver(task)
+            await asyncio.wait(tasks, timeout=0.1)
+
+    async def _timed_case(
+        self,
+        run,
+        case,
+        timeout: float | None,
+        *,
+        run_stopped: asyncio.Event | None = None,
+        wall_deadline: float | None = None,
+    ) -> CaseExecutionObservation:
+        # Only the supervising worker may publish a result. A driver swallowing
+        # cancellation must neither block shutdown nor continue from prepare.
+        if timeout == 0:
+            raise TimeoutError
+        stopped = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        case_deadline = loop.time() + timeout if timeout is not None else None
+        deadline = case_deadline
+        if wall_deadline is not None:
+            deadline = min(deadline, wall_deadline) if deadline is not None else wall_deadline
+
+        async def active() -> bool:
+            async with self.session_factory() as session:
+                return await self._active_case(session, run, case) is not None
+
+        fence = DispatchFence(active, stopped, deadline, run_stopped)
+        if not fence.live():
+            raise TimeoutError
+        with bind_dispatch_fence(fence):
+            task = asyncio.create_task(self._drive_case(run, case, stopped))
+        try:
+            # asyncio may wake a timer one clock tick early. Always recheck the
+            # original case deadline; the run monitor owns wall-limit cancellation.
+            while not task.done():
+                remaining = case_deadline - loop.time() if case_deadline is not None else None
+                if remaining is not None and remaining <= 0:
+                    break
+                await asyncio.wait({task}, timeout=remaining)
+            if task.done():
+                if fence.lost:
+                    raise _FenceLost
+                if not fence.live():
+                    raise TimeoutError
+                if task.cancelled():
+                    raise RuntimeError("Driver cancelled itself")
+                return task.result()
+        finally:
+            stopped.set()
+            if not task.done():
+                _stop_task(task)
+                await asyncio.wait({task}, timeout=0.05)
+            else:
+                _discard_driver(task)
+        if not task.done():
+            # Do not refill this slot while uncooperative work is outstanding.
+            raise _DriverStuck
+        raise TimeoutError
+
+    @staticmethod
+    async def _active_case(
+        session: AsyncSession, run: EvaluationExperimentRun, case: EvaluationExperimentCaseResult
+    ) -> UUID | None:
+        return await session.scalar(
+            select(EvaluationExperimentCaseResult.id).where(
+                EvaluationExperimentCaseResult.id == case.id,
+                EvaluationExperimentCaseResult.experiment_run_id == run.id,
+                EvaluationExperimentCaseResult.status == EvaluationCaseResultStatus.RUNNING,
+                EvaluationExperimentCaseResult.lease_owner == run.lease_owner,
+                EvaluationExperimentCaseResult.lease_generation == run.lease_generation,
+                _current_run_fence(run.id, run.lease_owner, run.lease_generation),
+            )
+        )
+
+    async def _drive_case(self, run, case, stopped: asyncio.Event) -> CaseExecutionObservation:
+        async with self.session_factory() as session:
+            variant = await session.scalar(
+                select(EvaluationExperimentVariant).where(
+                    EvaluationExperimentVariant.workspace_id == run.workspace_id,
+                    EvaluationExperimentVariant.id == case.experiment_variant_id,
+                )
+            )
+            item = await session.scalar(
+                select(EvaluationDatasetItem).where(
+                    EvaluationDatasetItem.workspace_id == run.workspace_id,
+                    EvaluationDatasetItem.id == case.dataset_item_id,
+                )
+            )
+            if await self._active_case(session, run, case) is None:
+                raise _FenceLost
+        if variant is None or item is None:
+            raise AgentHubError(
+                "EVALUATION_PLAN_INVALID", "The persisted evaluation plan is invalid.", 409
+            )
+        if stopped.is_set():
+            raise _FenceLost
+        prepared = await self._prepare_driver(
+            run=run,
+            variant=variant,
+            item=item,
+            case_identity=CaseExecutionIdentity(
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                case_id=case.id,
+                variant_id=variant.id,
+                item_id=item.id,
+                repetition_index=case.repetition_index,
+                owner=run.lease_owner,
+                generation=run.lease_generation,
+            ),
+        )
+        if stopped.is_set():
+            raise _FenceLost
+        if prepared.agent_run_id is not None:
+            async with self.session_factory() as session:
+                linked = await self.bind_case_agent_run(
+                    session,
+                    case_id=case.id,
+                    run_id=run.id,
+                    agent_run_id=prepared.agent_run_id,
+                    owner=run.lease_owner,
+                    generation=run.lease_generation,
+                    preparation_observation=prepared.preparation_observation,
+                )
+            if not linked:
+                raise _FenceLost
+        span = await _safe_start_span(
+            self.trace_sink,
+            "evaluation.case",
+            {
+                "workspace_id": str(run.workspace_id),
+                "run_id": str(run.id),
+                "case_id": str(case.id),
+                "variant_id": str(variant.id),
+                "dataset_item_id": str(item.id),
+                "category": str(item.category),
+            },
+        )
+        try:
+            if stopped.is_set():
+                raise _FenceLost
+            # Preparation may have outlived the lease or a cancellation request.
+            async with self.session_factory() as session:
+                active = await self._active_case(session, run, case)
+            if active is None or stopped.is_set():
+                raise _FenceLost
+            result = await prepared.execute()
+        except BaseException as error:
+            code = (
+                "EVALUATION_EXECUTION_INTERRUPTED"
+                if isinstance(error, asyncio.CancelledError)
+                else "EVALUATION_CASE_FAILED"
+            )
+            await _safe_end_span(
+                span, {"status": "FAILED", "failure_code": code}, status="error", failure_code=code
+            )
+            raise
+        await _safe_end_span(
+            span,
+            {
+                "status": "SUCCEEDED",
+                "latency_ms": result.latency_ms,
+                "observed_agent_status": result.observation.get("observed_agent_status"),
+                "observed_agent_failure_code": result.observation.get(
+                    "observed_agent_failure_code"
+                ),
+            },
+            status="ok",
+            failure_code=None,
+        )
+        return result
 
     async def _prepare_driver(
         self,
@@ -916,7 +1315,7 @@ class ExperimentRunner:
         generation: int,
         settings: Settings,
         execution_task: asyncio.Task | None = None,
-    ) -> None:
+    ) -> str:
         while True:
             await asyncio.sleep(settings.evaluation_runner_heartbeat_seconds)
             try:
@@ -934,7 +1333,7 @@ class ExperimentRunner:
             if not owned:
                 if execution_task is not None:
                     execution_task.cancel()
-                return
+                return "EVALUATION_LEASE_LOST"
 
     async def _validate_execution_plan(self, session: AsyncSession, *, run_id: UUID) -> None:
         run = await session.scalar(
@@ -966,6 +1365,8 @@ class ExperimentRunner:
             or experiment.spec_hash != run.experiment_spec_hash
             or experiment_spec_hash(experiment.spec_json) != run.experiment_spec_hash
             or dataset_version is None
+            or dataset_version.status != EvaluationDatasetVersionStatus.PUBLISHED
+            or dataset_version.schema_version != experiment.dataset_schema_version
             or dataset_version.content_hash != run.dataset_hash
             or dataset_version.id != experiment.dataset_version_id
             or experiment.dataset_content_hash != run.dataset_hash
@@ -987,6 +1388,11 @@ class ExperimentRunner:
                 )
             )
         )
+        from packages.evaluation.experiments import ExperimentService
+
+        await ExperimentService().verify_ready_bindings(
+            session, experiment, variants=variants, run=run
+        )
         capped_items = list(
             await session.scalars(
                 select(EvaluationDatasetItem).where(
@@ -1002,8 +1408,6 @@ class ExperimentRunner:
 
         pilot = await session.get(SupportPilotBudget, run.workspace_id)
         if pilot is not None:
-            from packages.evaluation.experiments import ExperimentService
-
             await ExperimentService.check_support_pilot_plan(session, experiment)
         preflight = getattr(self.driver, "preflight_case_budget", None)
         if capped_items and preflight is None:
@@ -1125,7 +1529,8 @@ class ExperimentRunner:
         generation: int,
         failure_code: str,
         safe_message: str,
-    ) -> None:
+    ) -> bool:
+        now = _now()
         result = await session.execute(
             update(EvaluationExperimentRun)
             .where(
@@ -1133,26 +1538,25 @@ class ExperimentRunner:
                 EvaluationExperimentRun.status == EvaluationExperimentRunStatus.RUNNING,
                 EvaluationExperimentRun.lease_owner == owner,
                 EvaluationExperimentRun.lease_generation == generation,
+                EvaluationExperimentRun.lease_expires_at.is_not(None),
+                EvaluationExperimentRun.lease_expires_at > now,
             )
             .values(
                 status=EvaluationExperimentRunStatus.FAILED,
                 failure_code=failure_code,
                 safe_failure_message=safe_message,
-                completed_at=_now(),
+                completed_at=now,
                 lease_owner=None,
                 lease_expires_at=None,
                 heartbeat_at=None,
             )
         )
         if result.rowcount == 1:
-            # A plan-wide rejection dispatched none of the pending cases. Give
-            # each a terminal, inspectable outcome along with its parent.
+            # Parent CAS and all child transitions commit together. Include
+            # claims committed before their worker received the result.
             await session.execute(
                 update(EvaluationExperimentCaseResult)
-                .where(
-                    EvaluationExperimentCaseResult.experiment_run_id == run_id,
-                    EvaluationExperimentCaseResult.status == EvaluationCaseResultStatus.PENDING,
-                )
+                .where(_unfinished_cases(run_id, owner, generation))
                 .values(
                     status=EvaluationCaseResultStatus.FAILED,
                     failure_code=failure_code,
@@ -1161,11 +1565,30 @@ class ExperimentRunner:
                 )
             )
         await session.commit()
+        return result.rowcount == 1
 
     async def cancel(self, session: AsyncSession, *, run_id: UUID) -> bool:
         current_status = await session.scalar(
-            select(EvaluationExperimentRun.status).where(EvaluationExperimentRun.id == run_id)
+            select(EvaluationExperimentRun.status)
+            .where(EvaluationExperimentRun.id == run_id)
+            .with_for_update()
         )
+        # Reconciliation can requeue a crashed run with old claims still open.
+        # Keep it visible to cancellation recovery until those claims are settled.
+        immediate = current_status == EvaluationExperimentRunStatus.QUEUED
+        if immediate:
+            case = EvaluationExperimentCaseResult
+            immediate = (
+                await session.scalar(
+                    select(case.id)
+                    .where(
+                        case.experiment_run_id == run_id,
+                        case.status == EvaluationCaseResultStatus.RUNNING,
+                    )
+                    .limit(1)
+                )
+                is None
+            )
         result = await session.execute(
             update(EvaluationExperimentRun)
             .where(
@@ -1178,23 +1601,13 @@ class ExperimentRunner:
                 ),
             )
             .values(
-                status=sql_case(
-                    (
-                        EvaluationExperimentRun.status == EvaluationExperimentRunStatus.QUEUED,
-                        EvaluationExperimentRunStatus.CANCELLED,
-                    ),
-                    else_=EvaluationExperimentRunStatus.CANCEL_REQUESTED,
-                ),
-                completed_at=sql_case(
-                    (
-                        EvaluationExperimentRun.status == EvaluationExperimentRunStatus.QUEUED,
-                        _now(),
-                    ),
-                    else_=EvaluationExperimentRun.completed_at,
-                ),
+                status=EvaluationExperimentRunStatus.CANCELLED
+                if immediate
+                else EvaluationExperimentRunStatus.CANCEL_REQUESTED,
+                completed_at=_now() if immediate else EvaluationExperimentRun.completed_at,
             )
         )
-        if current_status == EvaluationExperimentRunStatus.QUEUED:
+        if immediate:
             await session.execute(
                 update(EvaluationExperimentCaseResult)
                 .where(
@@ -1232,26 +1645,41 @@ class ExperimentRunner:
         )
         if run is None:
             return False
-        counts = await self.progress(session, run_id=run_id)
-        if counts.running or (
-            counts.pending and run.status != EvaluationExperimentRunStatus.CANCEL_REQUESTED
-        ):
-            await session.rollback()
-            return False
         if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
+            # A cancellation before recovery can still have inflight work
+            # from a previous generation. Leave that to stale-run reconciliation.
+            case = EvaluationExperimentCaseResult
+            foreign = await session.scalar(
+                select(case.id)
+                .where(
+                    case.experiment_run_id == run_id,
+                    case.status == EvaluationCaseResultStatus.RUNNING,
+                    or_(
+                        case.lease_owner.is_distinct_from(owner),
+                        case.lease_generation.is_distinct_from(run.lease_generation),
+                    ),
+                )
+                .limit(1)
+            )
+            if foreign is not None:
+                await session.rollback()
+                return False
             await session.execute(
                 update(EvaluationExperimentCaseResult)
-                .where(
-                    EvaluationExperimentCaseResult.experiment_run_id == run_id,
-                    EvaluationExperimentCaseResult.status == EvaluationCaseResultStatus.PENDING,
-                )
+                .where(_unfinished_cases(run_id, owner, run.lease_generation))
                 .values(status=EvaluationCaseResultStatus.CANCELLED, completed_at=_now())
             )
             run.status = EvaluationExperimentRunStatus.CANCELLED
-        elif counts.failed:
-            run.status = EvaluationExperimentRunStatus.FAILED
         else:
-            run.status = EvaluationExperimentRunStatus.SUCCEEDED
+            counts = await self.progress(session, run_id=run_id)
+            if counts.running or counts.pending:
+                await session.rollback()
+                return False
+            run.status = (
+                EvaluationExperimentRunStatus.FAILED
+                if counts.failed
+                else EvaluationExperimentRunStatus.SUCCEEDED
+            )
         run.completed_at = _now()
         run.lease_owner = None
         run.lease_expires_at = None
@@ -1299,6 +1727,18 @@ async def reconcile_experiment_runs(
     now = _now()
     grace_cutoff = now - timedelta(seconds=settings.evaluation_enqueue_grace_seconds)
     requeued: list[UUID] = []
+    # A live worker still owns its in-flight cancellation. Exclude it before
+    # LIMIT so a full batch of such jobs cannot starve lost queue messages.
+    case = EvaluationExperimentCaseResult
+    has_inflight = (
+        select(case.id)
+        .where(
+            case.workspace_id == EvaluationExperimentRun.workspace_id,
+            case.experiment_run_id == EvaluationExperimentRun.id,
+            case.status == EvaluationCaseResultStatus.RUNNING,
+        )
+        .exists()
+    )
     async with session_factory() as session:
         runs = list(
             await session.scalars(
@@ -1314,8 +1754,15 @@ async def reconcile_experiment_runs(
                             EvaluationExperimentRun.lease_expires_at.is_not(None),
                             EvaluationExperimentRun.lease_expires_at <= now,
                         ),
-                        EvaluationExperimentRun.status
-                        == EvaluationExperimentRunStatus.CANCEL_REQUESTED,
+                        and_(
+                            EvaluationExperimentRun.status
+                            == EvaluationExperimentRunStatus.CANCEL_REQUESTED,
+                            or_(
+                                EvaluationExperimentRun.lease_expires_at.is_(None),
+                                EvaluationExperimentRun.lease_expires_at <= now,
+                                ~has_inflight,
+                            ),
+                        ),
                     )
                 )
                 .order_by(EvaluationExperimentRun.created_at, EvaluationExperimentRun.id)
@@ -1349,13 +1796,13 @@ async def reconcile_experiment_runs(
                         )
                     )
                     for case in inflight:
-                        category = await session.scalar(
-                            select(EvaluationDatasetItem.category).where(
+                        item = await session.scalar(
+                            select(EvaluationDatasetItem).where(
                                 EvaluationDatasetItem.workspace_id == case.workspace_id,
                                 EvaluationDatasetItem.id == case.dataset_item_id,
                             )
                         )
-                        if category == "INTERACTIVE":
+                        if item is not None and item.category == "INTERACTIVE":
                             recovered = await InteractiveLifecycle(session_factory).recover_case(
                                 session, case, cancelled=True
                             )
@@ -1384,7 +1831,12 @@ async def reconcile_experiment_runs(
                                 case.observation = _interactive_recovery_projection(recovered)
                             case.completed_at = now
                             continue
-                        if case.agent_run_id is None:
+                        if case.agent_run_id is None or (
+                            item is not None
+                            and item.category == "MULTI_STEP"
+                            and "scenario" in item.input
+                        ):
+                            # The first AgentRun cannot prove a full scripted episode.
                             case.status = EvaluationCaseResultStatus.CANCELLED
                             case.completed_at = now
                         else:
@@ -1452,6 +1904,21 @@ async def reconcile_experiment_runs(
     return tuple(requeued)
 
 
+def _unfinished_cases(run_id: UUID, owner: str, generation: int):
+    case = EvaluationExperimentCaseResult
+    return and_(
+        case.experiment_run_id == run_id,
+        or_(
+            case.status == EvaluationCaseResultStatus.PENDING,
+            and_(
+                case.status == EvaluationCaseResultStatus.RUNNING,
+                case.lease_owner == owner,
+                case.lease_generation == generation,
+            ),
+        ),
+    )
+
+
 def _current_run_fence(run_id: UUID, owner: str | None, generation: int | None):
     return (
         select(EvaluationExperimentRun.id)
@@ -1498,7 +1965,7 @@ async def _safe_start_span(
     try:
         return await sink.start_span(name, attributes)
     except Exception:
-        logger.warning("evaluation_trace_start_failed", exc_info=True)
+        logger.warning("evaluation_trace_start_failed")
         return None
 
 
@@ -1514,4 +1981,4 @@ async def _safe_end_span(
     try:
         await span.end(attributes=attributes, status=status, failure_code=failure_code)
     except Exception:
-        logger.warning("evaluation_trace_end_failed", exc_info=True)
+        logger.warning("evaluation_trace_end_failed")

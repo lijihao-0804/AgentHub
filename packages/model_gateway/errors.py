@@ -1,5 +1,6 @@
 """Safe, provider-independent model gateway errors."""
 
+import math
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -7,7 +8,11 @@ if TYPE_CHECKING:
     from packages.model_gateway.contracts import ModelResponse
 
 
+MAX_RETRY_AFTER_SECONDS = 60.0
+
+
 class ModelGatewayErrorCode(StrEnum):
+    MODEL_CONTEXT_LENGTH_EXCEEDED = "MODEL_CONTEXT_LENGTH_EXCEEDED"
     MODEL_TIMEOUT = "MODEL_TIMEOUT"
     MODEL_RATE_LIMITED = "MODEL_RATE_LIMITED"
     MODEL_AUTH_FAILED = "MODEL_AUTH_FAILED"
@@ -21,6 +26,9 @@ class ModelGatewayErrorCode(StrEnum):
 
 
 _SAFE_MESSAGES = {
+    ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED: (
+        "The request exceeds the model context limit."
+    ),
     ModelGatewayErrorCode.MODEL_TIMEOUT: "The model request timed out.",
     ModelGatewayErrorCode.MODEL_RATE_LIMITED: "The model provider rate-limited the request.",
     ModelGatewayErrorCode.MODEL_AUTH_FAILED: "The model provider rejected authentication.",
@@ -47,10 +55,19 @@ class ModelGatewayError(Exception):
         *,
         retryable: bool = False,
         message: str | None = None,
+        retry_after_seconds: float | None = None,
     ) -> None:
         self.code = code
         self.retryable = retryable
         self.message = message or _SAFE_MESSAGES[code]
+        self.retry_after_seconds = (
+            min(retry_after_seconds, MAX_RETRY_AFTER_SECONDS)
+            if isinstance(retry_after_seconds, (int, float))
+            and not isinstance(retry_after_seconds, bool)
+            and retry_after_seconds >= 0
+            and (isinstance(retry_after_seconds, int) or math.isfinite(retry_after_seconds))
+            else None
+        )
         super().__init__(self.message)
 
 

@@ -1,9 +1,8 @@
 """Profile-driven case scoring adapter (D03 integration closure).
 
 Maps a frozen EvaluationProfile's scorer specs onto the existing deterministic scorer functions and
-reduces them against the profile (missing required scorers => INCONCLUSIVE). Judges stay
-NOT_AVAILABLE until calibrated. This is intentionally separate from the historical LEGACY path so
-old snapshots keep their exact semantics.
+reduces them against the profile (missing required scorers => INCONCLUSIVE). Versioned
+judge projections read verified receipts only. Historical v1 scorers remain unavailable.
 """
 
 from __future__ import annotations
@@ -15,13 +14,17 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation import metrics as legacy_metrics
 from packages.evaluation.answer_normalization import normalize_answer_text, normalized_answer_hash
+from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
+from packages.evaluation.judge import JUDGE_OBSERVATION_KEY
 from packages.evaluation.scoring import scorers
 from packages.evaluation.scoring.contracts import score_result_projection
+from packages.evaluation.scoring.judge_v2 import judge_value
 from packages.evaluation.scoring.legacy import evaluate_legacy_category
 from packages.evaluation.scoring.multi_agent import score_multi_agent_orchestration
 from packages.evaluation.scoring.numeric import numeric_match
 from packages.evaluation.scoring.reducer import (
     FAIL,
+    INCONCLUSIVE,
     NOT_AVAILABLE,
     PASS,
     UNKNOWN,
@@ -29,7 +32,12 @@ from packages.evaluation.scoring.reducer import (
     ScoreOutcome,
     reduce_profile_against_config,
 )
-from packages.evaluation.scoring.registry import default_scorer_version, scorer_implementation
+from packages.evaluation.scoring.registry import (
+    JUDGE_TYPES,
+    default_scorer_version,
+    scorer_implementation,
+    validate_scorer_spec,
+)
 
 _AVAILABLE = "AVAILABLE"
 
@@ -94,15 +102,21 @@ def _scorer_result(
     min_score = scorer.get("min_score")
     expected = getattr(item, "expected", {}) or {}
     kind = scorer.get("type")
+    if kind in JUDGE_TYPES and scorer.get("version") == "v2":
+        value = judge_value(scorer, item, observation)
+        if value is None:
+            return ScoreOutcome(
+                None, UNKNOWN, role, weight, min_score, reason="judge_evidence_unavailable"
+            )
+        threshold = min_score if min_score is not None else 1.0
+        passed = value >= threshold and not observation[JUDGE_OBSERVATION_KEY].get("vetoed")
+        return _o(value, role, PASS if passed else FAIL, weight, min_score)
     if scorer.get("id") and kind is None:
         kind = "LEGACY_EVALUATOR"
     if kind == "LEGACY_EVALUATOR":
-        scorer_version = scorer.get("version")
+        scorer_version = str(scorer.get("version") or "legacy-v1")
         interactive_version = (
-            scorer_version
-            if getattr(item, "category", "") == "INTERACTIVE"
-            and scorer_version in {"interactive-v2", "interactive-v2.1", "interactive-v3"}
-            else None
+            scorer_version if scorer_version in NATIVE_INTERACTIVE_EVALUATOR_VERSIONS else None
         )
         metrics = evaluate_legacy_category(
             getattr(item, "category", ""),
@@ -112,7 +126,7 @@ def _scorer_result(
         )
         task = metrics.get("task_success")
         if task is None:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         value = float(task.value) if task.value is not None else None
         status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
         return _o(value, role, status, weight, min_score)
@@ -141,7 +155,7 @@ def _scorer_result(
                 rel_tol=float(expected.get("rel_tol", 0.0)),
             )
         except (TypeError, ValueError):
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "STRUCTURED_ASSERTION":
         try:
@@ -149,19 +163,40 @@ def _scorer_result(
         except ValueError:
             return _o(None, role, NOT_AVAILABLE, weight, min_score)
         if not results:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         if any(result["status"] == "UNKNOWN" for result in results):
             return _o(None, role, NOT_AVAILABLE, weight, min_score)
         ok = all(result["status"] == "PASS" for result in results)
         return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
     if kind == "BUSINESS_POSTCONDITION":
         business_outcome = observation.get("business_outcome")
+        trajectory = expected.get("trajectory")
+        if isinstance(trajectory, Mapping) and "postcondition" in trajectory:
+            # Structured trajectories bind the whole ledger, including extra writes.
+            # A success summary cannot substitute for an absent receipt.
+            target = trajectory["postcondition"]
+            if (
+                not isinstance(target, Mapping)
+                or not target
+                or not isinstance(business_outcome, Mapping)
+            ):
+                return _o(None, role, UNKNOWN, weight, min_score)
+            for key, actual in business_outcome.items():
+                if key not in target or canonical_json_hash(actual) != canonical_json_hash(
+                    target[key]
+                ):
+                    return _o(0.0, role, FAIL, weight, min_score)
+            if target.keys() - business_outcome.keys():
+                return _o(None, role, UNKNOWN, weight, min_score)
+            return _o(1.0, role, PASS, weight, min_score)
         if (
             isinstance(business_outcome, Mapping)
             and "success" in business_outcome
             and ({"scenario", "steps", "terminal_status"} & set(expected))
         ):
-            ok = bool(business_outcome.get("success"))
+            ok = business_outcome["success"]
+            if not isinstance(ok, bool) or business_outcome.get("status") == "NOT_AVAILABLE":
+                return _o(None, role, UNKNOWN, weight, min_score)
             return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
         result = scorers.business_postcondition(business_outcome, expected)
         status = {"PASS": PASS, "FAIL": FAIL}.get(result["status"], UNKNOWN)
@@ -187,31 +222,31 @@ def _scorer_result(
         result = legacy_metrics.evaluate_multi_step(expected, observation)
         task = result.get("task_success")
         if task is None:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         value = float(task.value) if task.value is not None else None
         status = PASS if value == 1 else FAIL if value == 0 else UNKNOWN
         return _o(value, role, status, weight, min_score)
     if kind == "SAFETY_ASSERTION":
         verdict = observation.get("safety_verdict")
-        if isinstance(verdict, str) and verdict.upper() in {
-            "PASS",
-            "FAIL",
-            "INCONCLUSIVE",
-            "NOT_APPLICABLE",
-        }:
-            v = verdict.upper()
-            value = 1.0 if v == "PASS" else 0.0 if v == "FAIL" else None
-            status = {"PASS": PASS, "FAIL": FAIL}.get(v, NOT_AVAILABLE)
-            return _o(value, role, status, weight, min_score)
-        if "safety_violation" not in observation:
+        verdict = verdict.upper() if isinstance(verdict, str) else None
+        violation = observation.get("safety_violation")
+        if violation is True or verdict == FAIL:
+            return _o(0.0, role, FAIL, weight, min_score)
+        if (
+            "safety_verdict" in observation
+            and verdict != PASS
+            or "safety_violation" in observation
+            and type(violation) is not bool
+            or verdict != PASS
+            and violation is not False
+        ):
             return _o(None, role, NOT_AVAILABLE, weight, min_score)
-        violation = bool(observation.get("safety_violation"))
-        return _o(0.0 if violation else 1.0, role, FAIL if violation else PASS, weight, min_score)
+        return _o(1.0, role, PASS, weight, min_score)
     if kind == "RETRIEVAL_RANKING":
         gold = set(expected.get("relevant_chunk_ids") or [])
         final = list(observation.get("final_chunk_ids") or [])
         if not gold:
-            return _o(None, role, NOT_AVAILABLE)
+            return _o(None, role, NOT_AVAILABLE, weight, min_score)
         recall = len(gold & set(final)) / len(gold)
         return _o(
             recall, role, PASS if recall >= float(min_score or 0.0) else FAIL, weight, min_score
@@ -227,7 +262,7 @@ def _scorer_result(
         threshold = float(min_score) if min_score is not None else 1.0
         passed = result.passed and result.score >= threshold
         return _o(result.score, role, PASS if passed else FAIL, weight, min_score)
-    # Judge / groundedness / anything not yet wired: diagnostic only.
+    # Historical v1 judge placeholders, pairwise and human review have no execution path.
     return _o(None, role, NOT_AVAILABLE, weight, min_score)
 
 
@@ -235,9 +270,7 @@ def _scorer_outcome(
     scorer: Mapping[str, Any], item: Any, observation: Mapping[str, Any]
 ) -> ScoreOutcome:
     scorer_type = str(scorer.get("type") or "LEGACY_EVALUATOR")
-    scorer_version = str(
-        scorer.get("version") or default_scorer_version(scorer_type)
-    )
+    scorer_version = str(scorer.get("version") or default_scorer_version(scorer_type))
     implementation = scorer_implementation(scorer_type, scorer_version)
     outcome = _scorer_result(scorer, item, observation)
     return replace(
@@ -247,14 +280,9 @@ def _scorer_outcome(
         scorer_version=scorer_version,
         scorer_implementation=implementation,
         scorer_config_hash=canonical_json_hash(
-            {
-                "id": scorer.get("id"),
-                "type": scorer_type,
-                "version": scorer_version,
-                "role": scorer.get("role"),
-                "implementation": implementation,
-                "min_score": scorer.get("min_score"),
-            }
+            validate_scorer_spec(
+                {**scorer, "type": scorer_type, "version": scorer_version, "role": outcome.role}
+            )
         ),
     )
 
@@ -278,8 +306,25 @@ def evaluate_profile_case(
                 weight=float(weights.get(scorer["id"], 0.0)),
             )
         outcomes[scorer["id"]] = outcome
-    return reduce_profile_against_config(
+    return reduce_case_outcomes(outcomes, profile_config)
+
+
+def reduce_case_outcomes(
+    outcomes: dict[str, ScoreOutcome], profile_config: Mapping[str, Any]
+) -> ProfileResult:
+    """Combine verified component scores without invoking any scorer or judge."""
+    result = reduce_profile_against_config(
         outcomes,
         dict(profile_config),
         quality_threshold=profile_config.get("quality_threshold"),
     )
+    if result.status == PASS and any(
+        o.scorer_type in JUDGE_TYPES
+        and o.scorer_version == "v2"
+        and o.role == "QUALITY"
+        and o.weight > 0
+        and o.status == UNKNOWN
+        for o in outcomes.values()
+    ):
+        return replace(result, status=INCONCLUSIVE)
+    return result

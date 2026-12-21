@@ -8,6 +8,7 @@ profiles keep their original hash instead of being silently rewritten.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
@@ -16,6 +17,7 @@ from packages.core.canonical.json_hash import canonical_json, canonical_json_has
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
+    INTERACTIVE_V2_2_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
     INTERACTIVE_V3_EVALUATOR_VERSION,
 )
@@ -64,6 +66,8 @@ SCORER_IMPLEMENTATIONS = MappingProxyType(
         ("RETRIEVAL_RANKING", "v1"): "retrieval-ranking-v1",
         ("GROUNDEDNESS", "v1"): "groundedness-unavailable-v1",
         ("SEMANTIC_JUDGE", "v1"): "semantic-judge-unavailable-v1",
+        ("SEMANTIC_JUDGE", "v2"): "answer-quality-semantic-v2",
+        ("GROUNDEDNESS", "v2"): "answer-quality-groundedness-v2",
         ("PAIRWISE_JUDGE", "v1"): "pairwise-judge-unavailable-v1",
         ("HUMAN_REVIEW", "v1"): "human-review-unavailable-v1",
         ("SAFETY_ASSERTION", "v1"): "safety-assertion-v1",
@@ -79,8 +83,24 @@ SCORER_IMPLEMENTATIONS = MappingProxyType(
         ): "legacy-evaluator-interactive-v2.1",
         (
             "LEGACY_EVALUATOR",
+            INTERACTIVE_V2_2_EVALUATOR_VERSION,
+        ): "legacy-evaluator-interactive-v2.2",
+        (
+            "LEGACY_EVALUATOR",
             INTERACTIVE_V3_EVALUATOR_VERSION,
         ): "legacy-evaluator-interactive-v3",
+    }
+)
+
+# Historical defaults remain v1. Availability is version-specific, so implicit
+# versions cannot start making requests after a registry upgrade.
+JUDGE_TYPES = frozenset({"SEMANTIC_JUDGE", "GROUNDEDNESS"})
+UNAVAILABLE_SCORER_TYPES = frozenset(
+    {
+        "GROUNDEDNESS",
+        "SEMANTIC_JUDGE",
+        "PAIRWISE_JUDGE",
+        "HUMAN_REVIEW",
     }
 )
 
@@ -104,6 +124,20 @@ def scorer_implementation(scorer_type: str, version: str) -> str:
             422,
         )
     return implementation
+
+
+def is_scorer_available(scorer_type: str, version: str | None = None) -> bool:
+    """Return whether a registered scorer has a local execution implementation.
+
+    Unavailable scorer identities remain valid registry entries for historical
+    profile reads and hash verification.  Callers must use this predicate before
+    treating a registered implementation as executable.
+    """
+
+    resolved_version = version or default_scorer_version(scorer_type)
+    if scorer_type in UNAVAILABLE_SCORER_TYPES and resolved_version == "v1":
+        return False
+    return (scorer_type, resolved_version) in SCORER_IMPLEMENTATIONS
 
 
 def validate_evidence_requirements(
@@ -162,6 +196,20 @@ def _validate_scorer_spec(
         normalized["implementation"] = implementation
     if min_score is not None:
         normalized["min_score"] = float(min_score)
+    if scorer_type in JUDGE_TYPES and version == "v2":
+        digest = spec.get("judge_identity_hash")
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise _invalid("v2 judge scorers require the full frozen judge_identity_hash")
+        normalized["judge_identity_hash"] = digest
+        dimension = spec.get("dimension")
+        if dimension is not None:
+            if not isinstance(dimension, str) or not dimension.strip():
+                raise _invalid("judge dimension must be a nonempty rubric dimension")
+            if scorer_type == "GROUNDEDNESS" and dimension != "evidence_grounding":
+                raise _invalid("groundedness requires evidence_grounding")
+            normalized["dimension"] = dimension
+        if include_implementation and spec.get("implementation", implementation) != implementation:
+            raise _invalid("judge implementation does not match the registered version")
     return normalized
 
 
@@ -193,6 +241,8 @@ def _validate_profile_config(
         for item in raw_scorers
     ]
     seen: set[str] = set()
+    if len({s["judge_identity_hash"] for s in scorers if "judge_identity_hash" in s}) > 1:
+        raise _invalid("all v2 scorers must bind the same frozen judge")
     for scorer in scorers:
         if scorer["id"] in seen:
             raise _invalid("duplicate scorer id")

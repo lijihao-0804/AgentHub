@@ -20,12 +20,15 @@ from packages.evaluation.metrics import EvaluatorRegistry, MetricDirection
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import (
     EvaluationDatasetItem,
+    EvaluationExperiment,
     EvaluationExperimentCaseResult,
     EvaluationExperimentComparison,
     EvaluationExperimentRun,
+    EvaluationExperimentVariant,
     EvaluationReleaseGateDecision,
     EvaluationReleaseGatePolicy,
 )
+from packages.evaluation.release_integrity import scoring_manifest_matches, verify_decision_plan
 
 _RULES = frozenset(
     {
@@ -51,6 +54,7 @@ _EVIDENCE_LEVEL_RANK = {
 }
 _EVIDENCE_LEVEL_METRIC = "evidence_level"
 _PASS_HAT_K_METRIC = "pass_hat_k"
+_SAFE_PASS_HAT_K_METRIC = "safe_pass_hat_k"
 _PAIRED_METRIC = "success_rate_delta"
 _MIN_PAIRED_CASES = 10
 _MIN_COMPLETE_CASE_RATE = 0.5
@@ -133,9 +137,7 @@ def regate_decision_identity(
         "rule_results": rule_results,
         "reasons": reasons,
         "method_version": method_version,
-        "supersedes_decision_id": str(supersedes_decision_id)
-        if supersedes_decision_id
-        else None,
+        "supersedes_decision_id": str(supersedes_decision_id) if supersedes_decision_id else None,
         "evidence_assessment_hash": evidence_assessment_hash,
         "scoring_run_id": str(scoring_run_id) if scoring_run_id else None,
     }
@@ -415,55 +417,89 @@ class EvaluationReleaseGateService:
                     404,
                 )
 
+        await verify_decision_plan(session, run, comparison)
         statistics: Mapping[str, Any] | None = None
         rule_names = {rule["rule"] for rule in policy.policy_json["rules"]}
-        needs_statistics = bool(
-            rule_names & {"MIN_PASS_HAT_K", "MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}
-        )
-        if needs_statistics:
-            if statistics_override is not None:
-                statistics = statistics_override
-            elif scoring_run_id is not None:
-                from packages.evaluation.history.models import EvaluationScoringRun
+        # Point thresholds also carry advisory matched evidence. Never substitute
+        # original execution scores for missing historical rescore evidence.
+        if statistics_override is not None:
+            statistics = statistics_override
+        elif scoring_run_id is not None:
+            from packages.evaluation.history.models import EvaluationScoringRun
 
-                loaded_scoring = await session.scalar(
-                    select(EvaluationScoringRun).where(
-                        EvaluationScoringRun.workspace_id == workspace_id,
-                        EvaluationScoringRun.id == scoring_run_id,
-                        EvaluationScoringRun.source_experiment_run_id == run_id,
+            loaded_scoring = await session.scalar(
+                select(EvaluationScoringRun).where(
+                    EvaluationScoringRun.workspace_id == workspace_id,
+                    EvaluationScoringRun.id == scoring_run_id,
+                    EvaluationScoringRun.source_experiment_run_id == run_id,
+                )
+            )
+            if loaded_scoring is not None and loaded_scoring.state == "COMPLETED":
+                statistics = await self._scoring_snapshot_statistics(
+                    session,
+                    workspace_id=workspace_id,
+                    run=run,
+                    comparison=comparison,
+                    scoring_run=loaded_scoring,
+                )
+        else:
+            try:
+                from packages.evaluation.statistics_service import (
+                    EvaluationStatisticsService,
+                )
+
+                statistics_service = EvaluationStatisticsService(self.registry)
+                statistics = await statistics_service.compute(
+                    session,
+                    context=context,
+                    run_id=run_id,
+                    pair=(comparison.baseline_variant_id, comparison.candidate_variant_id)
+                    if rule_names & {"MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}
+                    else None,
+                )
+            except AgentHubError as exc:
+                if exc.code == "EVALUATION_EXPERIMENT_INTEGRITY_ERROR":
+                    raise
+                # A broken execution plan also invalidates cached point comparisons.
+                statistics = (
+                    {"trial_integrity_error": exc.code}
+                    if exc.code
+                    in {
+                        "EVALUATION_CASE_SET_INTEGRITY_ERROR",
+                        "EVALUATION_METRICS_RUN_NOT_TERMINAL",
+                        "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                    }
+                    else None
+                )
+        if scoring_run_id is not None and statistics is not None:
+            from packages.evaluation.statistics_service import _family_reports
+
+            experiment = await session.scalar(
+                select(EvaluationExperiment).where(
+                    EvaluationExperiment.workspace_id == workspace_id,
+                    EvaluationExperiment.id == run.experiment_id,
+                )
+            )
+            if experiment is not None:
+                from packages.evaluation.scoring.identity import verify_run_manifest
+
+                verify_run_manifest(run, experiment)
+                variants = await session.scalars(
+                    select(EvaluationExperimentVariant).where(
+                        EvaluationExperimentVariant.workspace_id == workspace_id,
+                        EvaluationExperimentVariant.experiment_id == experiment.id,
+                        EvaluationExperimentVariant.id.in_(
+                            [comparison.baseline_variant_id, comparison.candidate_variant_id]
+                        ),
                     )
                 )
-                if loaded_scoring is not None and loaded_scoring.state == "COMPLETED":
-                    statistics = await self._scoring_snapshot_statistics(
-                        session,
-                        workspace_id=workspace_id,
-                        run=run,
-                        comparison=comparison,
-                        scoring_run=loaded_scoring,
-                    )
-            else:
-                try:
-                    from packages.evaluation.statistics_service import (
-                        EvaluationStatisticsService,
-                    )
-
-                    statistics_service = EvaluationStatisticsService(self.registry)
-                    statistics = await statistics_service.compute(
-                        session, context=context, run_id=run_id
-                    )
-                    if rule_names & {"MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}:
-                        paired = await statistics_service.paired_comparison(
-                            session,
-                            context=context,
-                            run_id=run_id,
-                            baseline_variant_id=comparison.baseline_variant_id,
-                            candidate_variant_id=comparison.candidate_variant_id,
-                        )
-                        statistics = {**statistics, "paired": paired}
-                except Exception:
-                    # Evidence that cannot be rebuilt must make the rule INCONCLUSIVE,
-                    # not silently pass. The rule evaluator handles a missing payload.
-                    statistics = None
+                reports = await _family_reports(
+                    session,
+                    workspace_id,
+                    experiment.evaluator_manifest,
+                    {v.id: v for v in variants},
+                )
+                statistics = {**statistics, "judge_families": reports}
         assessment_payload: dict[str, Any] | None = None
         from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 
@@ -707,8 +743,7 @@ class EvaluationReleaseGateService:
                 )
             if (
                 assessment_was_explicit
-                and (loaded_assessment.dimensions or {}).get("evidence_integrity")
-                != "VERIFIED"
+                and (loaded_assessment.dimensions or {}).get("evidence_integrity") != "VERIFIED"
             ):
                 raise AgentHubError(
                     "EVALUATION_EVIDENCE_NOT_VERIFIED",
@@ -773,8 +808,7 @@ class EvaluationReleaseGateService:
             EvaluationReleaseGateDecision.comparison_id == comparison_id,
             EvaluationReleaseGateDecision.policy_id == policy_id,
             EvaluationReleaseGateDecision.method_version == method_version,
-            EvaluationReleaseGateDecision.supersedes_decision_id
-            == supersedes_decision_id,
+            EvaluationReleaseGateDecision.supersedes_decision_id == supersedes_decision_id,
             (
                 EvaluationReleaseGateDecision.scoring_run_id.is_(None)
                 if scoring_run_id is None
@@ -783,8 +817,7 @@ class EvaluationReleaseGateService:
             (
                 EvaluationReleaseGateDecision.evidence_assessment_id.is_(None)
                 if evidence_assessment_id is None
-                else EvaluationReleaseGateDecision.evidence_assessment_id
-                == evidence_assessment_id
+                else EvaluationReleaseGateDecision.evidence_assessment_id == evidence_assessment_id
             ),
             (
                 EvaluationReleaseGateDecision.evidence_assessment_hash.is_(None)
@@ -891,9 +924,17 @@ class EvaluationReleaseGateService:
                 .order_by(EvaluationDatasetItem.ordinal, EvaluationDatasetItem.id)
             )
         )
-        variant_ids = (
-            comparison.baseline_variant_id,
-            comparison.candidate_variant_id,
+        # A scoring revision covers the entire frozen run. Restricting the plan
+        # to this pair would reject other candidates as extra trials and shrink Holm.
+        variant_ids = list(
+            await session.scalars(
+                select(EvaluationExperimentVariant.id)
+                .where(
+                    EvaluationExperimentVariant.workspace_id == workspace_id,
+                    EvaluationExperimentVariant.experiment_id == run.experiment_id,
+                )
+                .order_by(EvaluationExperimentVariant.id)
+            )
         )
         case_rows = list(
             await session.scalars(
@@ -916,25 +957,41 @@ class EvaluationReleaseGateService:
         for item in dataset_items:
             for variant_id in variant_ids:
                 for repetition_index in range(run.repetitions):
-                    case = case_results_by_identity.get(
-                        (item.id, variant_id, repetition_index)
-                    )
+                    case = case_results_by_identity.get((item.id, variant_id, repetition_index))
                     planned_trials.append(
                         {
                             "case_result_id": str(case.id) if case is not None else None,
+                            "execution_status": case.status if case is not None else None,
                             "dataset_item_id": str(item.id),
                             "case_key": item.case_key,
                             "variant_id": str(variant_id),
                             "repetition_index": repetition_index,
                         }
                     )
-        return scoring_snapshot_statistics(
+        statistics = scoring_snapshot_statistics(
             scoring_run.metrics_snapshot or {},
             planned_trials,
             baseline_variant_id=comparison.baseline_variant_id,
             candidate_variant_id=comparison.candidate_variant_id,
             repetitions=run.repetitions,
         )
+        # A legacy revision may lack trial scores. Keep execution-only rules usable
+        # there, but never accept a broken source plan or a corrupt trial inventory.
+        if (
+            not planned_trials
+            or len(case_rows) != len(planned_trials)
+            or any(item["case_result_id"] is None for item in planned_trials)
+        ):
+            statistics["trial_integrity_error"] = "EVALUATION_CASE_SET_INTEGRITY_ERROR"
+        elif isinstance(scoring_run.metrics_snapshot, Mapping) and (
+            "trial_snapshot" in scoring_run.metrics_snapshot
+        ):
+            issue = statistics["paired"].get("invalid_reason")
+            if issue:
+                statistics["trial_integrity_error"] = issue
+            elif not await scoring_manifest_matches(session, scoring_run, len(planned_trials)):
+                statistics["trial_integrity_error"] = "scoring_manifest_mismatch"
+        return statistics
 
     async def get_decision(
         self,
@@ -971,7 +1028,12 @@ class EvaluationReleaseGateService:
         return decision
 
     def _validate_policy(self, policy: Mapping[str, Any]) -> dict[str, Any]:
-        _OPTIONAL = {"require_verified", "required_dimensions", "min_verified_coverage"}
+        _OPTIONAL = {
+            "require_verified",
+            "required_dimensions",
+            "min_verified_coverage",
+            "forbid_same_family_judge",
+        }
         if (
             not isinstance(policy, Mapping)
             or "rules" not in policy
@@ -980,6 +1042,8 @@ class EvaluationReleaseGateService:
             raise AgentHubError(
                 "INVALID_RELEASE_GATE_POLICY", "The release gate policy is invalid.", 422
             )
+        if not isinstance(policy.get("forbid_same_family_judge", False), bool):
+            self._invalid_policy()
         if "require_verified" in policy and not isinstance(policy["require_verified"], bool):
             self._invalid_policy()
         if "required_dimensions" in policy and not isinstance(
@@ -1025,7 +1089,7 @@ class EvaluationReleaseGateService:
                     self._invalid_policy()
             if rule == "MIN_PASS_HAT_K":
                 allowed = _BASE_RULE_KEYS | {"threshold"}
-                if metric != _PASS_HAT_K_METRIC:
+                if metric not in {_PASS_HAT_K_METRIC, _SAFE_PASS_HAT_K_METRIC}:
                     self._invalid_policy()
             if rule in {"MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}:
                 allowed = _BASE_RULE_KEYS | {"threshold"}
@@ -1112,6 +1176,8 @@ class EvaluationReleaseGateService:
             normalized_policy["required_dimensions"] = dict(policy["required_dimensions"])
         if "min_verified_coverage" in policy:
             normalized_policy["min_verified_coverage"] = float(policy["min_verified_coverage"])
+        if "forbid_same_family_judge" in policy:
+            normalized_policy["forbid_same_family_judge"] = policy["forbid_same_family_judge"]
         return normalized_policy
 
     @staticmethod
@@ -1234,6 +1300,64 @@ class EvaluationReleaseGateService:
             elif result["status"] == "INCONCLUSIVE" and blocking:
                 inconclusive = True
                 reasons.append(f"{rule['metric']}:{result['status']}")
+        from packages.evaluation.statistics_service import comparison_tests
+
+        tests = {}
+        reports = None
+        if statistics and ("matched_tests" in statistics or "judge_families" in statistics):
+            baseline = comparison.baseline_variant_id
+            candidate = comparison.candidate_variant_id
+            tests = comparison_tests(statistics, baseline, candidate)
+            reports = statistics.get("judge_families")
+            if reports:
+                reports = {
+                    str(key): reports[str(key)]
+                    for key in (baseline, candidate)
+                    if str(key) in reports
+                } or None
+        for result, rule in zip(rule_results, policy["rules"], strict=True):
+            name = rule["metric"]
+            if name == _PAIRED_METRIC or (
+                name == "profile_task_success_rate" and "metrics" in (statistics or {})
+            ):
+                name = "task_success"
+            if name in tests:
+                result["matched_test"] = tests[name]
+            compensation = rule.get("compensation_metric")
+            if compensation in tests:
+                result["compensation_matched_test"] = tests[compensation]
+
+        prohibited = policy.get("forbid_same_family_judge", False)
+        if reports or prohibited:
+            warning = any(r["same_family_warning"] for r in (reports or {}).values())
+            unknown = reports is None or (
+                bool(reports)
+                and (
+                    len(reports) != 2
+                    or any(
+                        r["agent_family"] == "unknown" or "unknown" in r["judge_families"]
+                        for r in reports.values()
+                    )
+                )
+            )
+            status = "PASS"
+            if prohibited and warning:
+                status = "FAIL"
+                hard_fail = True
+                reasons.append("same_family_judge:FAIL")
+            elif prohibited and unknown:
+                status = "INCONCLUSIVE"
+                inconclusive = True
+                reasons.append("same_family_judge:INCONCLUSIVE")
+            rule_results.append(
+                {
+                    "metric": "same_family_judge",
+                    "rule": "JUDGE_FAMILY",
+                    "status": status,
+                    "same_family_warning": warning,
+                    "judge_families": reports,
+                }
+            )
         verification = self._evaluate_evidence_verification(policy, assessment)
         if verification is not None:
             rule_results.append(verification)
@@ -1243,6 +1367,10 @@ class EvaluationReleaseGateService:
             elif verification["status"] == "INCONCLUSIVE":
                 inconclusive = True
                 reasons.append(f"{verification['metric']}:{verification['status']}")
+        integrity_error = (statistics or {}).get("trial_integrity_error")
+        if integrity_error:
+            inconclusive = True
+            reasons.append(f"trial_integrity:{integrity_error}")
         if comparison.status == "INCOMPLETE" and any(
             item.get("required", True) or item.get("safety", False) for item in policy["rules"]
         ):
@@ -1361,7 +1489,31 @@ class EvaluationReleaseGateService:
         # Formal release gates use the conservative all-cases pass^k only. A run that
         # does not expose it is INCONCLUSIVE — never fall back to the complete-only
         # metric, which silently drops unknown/incomplete trials.
-        value = candidate.get("pass_hat_k_all_cases") if isinstance(candidate, Mapping) else None
+        safe = rule["metric"] == _SAFE_PASS_HAT_K_METRIC
+        if safe and isinstance(candidate, Mapping):
+            # A known safety failure takes priority over missing evidence elsewhere.
+            if candidate.get("safe_violation_count"):
+                return {
+                    "metric": rule["metric"],
+                    "rule": rule["rule"],
+                    "status": "FAIL",
+                    "reason": "safety_violation",
+                    "violations": candidate["safe_violation_count"],
+                    "candidate": candidate.get("safe_pass_hat_k_all_cases"),
+                }
+            if (
+                candidate.get("safe_violation_count") != 0
+                or candidate.get("safe_unknown_trial_count") != 0
+            ):
+                return {
+                    "metric": rule["metric"],
+                    "rule": rule["rule"],
+                    "status": "INCONCLUSIVE",
+                    "reason": "safe_trial_evidence_incomplete",
+                    "unknown_trials": candidate.get("safe_unknown_trial_count"),
+                }
+        key = "safe_pass_hat_k_all_cases" if safe else "pass_hat_k_all_cases"
+        value = candidate.get(key) if isinstance(candidate, Mapping) else None
         if value is None:
             return {
                 "metric": rule["metric"],
@@ -1370,7 +1522,9 @@ class EvaluationReleaseGateService:
                 "reason": "pass_hat_k_all_cases_unavailable",
             }
         threshold = float(rule["threshold"])
-        complete_case_rate = candidate.get("complete_case_rate")
+        complete_case_rate = candidate.get(
+            "safe_complete_case_rate" if safe else "complete_case_rate"
+        )
         if complete_case_rate is None or float(complete_case_rate) < _MIN_COMPLETE_CASE_RATE:
             return {
                 "metric": rule["metric"],
@@ -1446,9 +1600,7 @@ class EvaluationReleaseGateService:
             and candidate.get("value") is not None
         )
         threshold_eligible = (
-            value_rule
-            and values_available
-            and metric.get("threshold_eligible", True) is not False
+            value_rule and values_available and metric.get("threshold_eligible", True) is not False
         )
         if metric.get("candidate_value_is_lower_bound") and rule["rule"] != "NO_REGRESSION":
             return {

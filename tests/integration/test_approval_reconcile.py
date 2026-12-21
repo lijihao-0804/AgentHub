@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from apps.api.app import create_app
+from apps.api.receipt_connectors import configure_receipt_connectors
 from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.approvals import (
     ApprovalDecisionStatus,
@@ -63,9 +64,7 @@ pytestmark = [
 async def _claimed_action(factory):
     base, gateway = await _seed_approval(factory)
     context, _service, waiting, approval = await _waiting_approval(factory, base, gateway)
-    context = context.model_copy(
-        update={"permissions": context.permissions | {RECONCILE_ACTION}}
-    )
+    context = context.model_copy(update={"permissions": context.permissions | {RECONCILE_ACTION}})
     svc = ApprovalService(factory)
     await svc.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
     assert await svc.claim_execution(context, approval.id) is not None
@@ -263,9 +262,7 @@ async def test_reconcile_is_idempotent_and_rejects_conflicting_conclusion(db_fac
 async def test_reconcile_rejects_non_unknown_outcome(db_factory) -> None:
     base, gateway = await _seed_approval(db_factory)
     context, _service, _waiting, approval = await _waiting_approval(db_factory, base, gateway)
-    context = context.model_copy(
-        update={"permissions": context.permissions | {RECONCILE_ACTION}}
-    )
+    context = context.model_copy(update={"permissions": context.permissions | {RECONCILE_ACTION}})
     # Still NOT_STARTED — not reconcilable.
     svc = ApprovalService(db_factory)
     with pytest.raises(AgentHubError) as exc:
@@ -314,12 +311,8 @@ async def test_approval_and_reconciliation_permissions_remain_separate(db_factor
     )
     approver = await _add_workspace_member(db_factory, base, "APPROVER")
     reconciler = await _add_workspace_member(db_factory, base, "RECONCILER")
-    approver_context = await _workspace_context(
-        db_factory, approver.id, base["workspace_id"]
-    )
-    reconciler_context = await _workspace_context(
-        db_factory, reconciler.id, base["workspace_id"]
-    )
+    approver_context = await _workspace_context(db_factory, approver.id, base["workspace_id"])
+    reconciler_context = await _workspace_context(db_factory, reconciler.id, base["workspace_id"])
     assert APPROVE_ACTION in approver_context.permissions
     assert RECONCILE_ACTION not in approver_context.permissions
     assert RECONCILE_ACTION in reconciler_context.permissions
@@ -384,9 +377,7 @@ async def test_self_approval_exemption_uses_current_org_role(db_factory) -> None
     assert allowed.decision_status == ApprovalDecisionStatus.APPROVED
 
     base, gateway = await _seed_approval(db_factory)
-    context, _service, _waiting, approval = await _waiting_approval(
-        db_factory, base, gateway
-    )
+    context, _service, _waiting, approval = await _waiting_approval(db_factory, base, gateway)
     async with db_factory() as session:
         membership = await session.get(
             OrganizationMembership,
@@ -418,12 +409,8 @@ async def test_self_approval_exemption_uses_current_org_role(db_factory) -> None
 @pytest.mark.asyncio
 async def test_revoked_member_cannot_decide_reconcile_or_query_receipt(db_factory) -> None:
     base, gateway = await _seed_approval(db_factory)
-    context, _service, waiting, approval = await _waiting_approval(
-        db_factory, base, gateway
-    )
-    context = context.model_copy(
-        update={"permissions": context.permissions | {RECONCILE_ACTION}}
-    )
+    context, _service, waiting, approval = await _waiting_approval(db_factory, base, gateway)
+    context = context.model_copy(update={"permissions": context.permissions | {RECONCILE_ACTION}})
     svc = ApprovalService(db_factory)
     connector = _ReceiptConnector()
     await svc.query_external_receipt(
@@ -484,7 +471,7 @@ async def test_http_reconcile_permissions_are_separate_and_tenant_scoped(db_fact
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     connector = _ReceiptConnector()
-    app.state.receipt_connector = connector
+    configure_receipt_connectors(app, mcp_readers={approval.workspace_id: connector})
     prefix = f"/api/v1/workspaces/{base['workspace_id']}/approvals/{approval.id}"
     approver_client = _client(app, approver.id, settings)
     reconciler_client = _client(app, reconciler.id, settings)
@@ -583,9 +570,7 @@ async def test_independent_approver_resume_uses_original_run_actor(db_factory) -
         stored_approval = await session.get(ApprovalModel, approval.id)
         stored_run = await session.get(AgentRun, waiting.run_id)
         tickets = list(
-            await session.scalars(
-                select(Ticket).where(Ticket.workspace_id == base["workspace_id"])
-            )
+            await session.scalars(select(Ticket).where(Ticket.workspace_id == base["workspace_id"]))
         )
     assert stored_approval.decided_by == approver.id
     assert stored_approval.decided_by != base["user"].id
@@ -602,7 +587,7 @@ async def test_http_receipt_read_only_and_reconcile_endpoints(db_factory) -> Non
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     connector = _ReceiptConnector()
-    app.state.receipt_connector = connector
+    configure_receipt_connectors(app, mcp_readers={approval.workspace_id: connector})
     async with db_factory() as session:
         run = await session.get(AgentRun, waiting.id)
         run.final_output = "Previously persisted graph output."

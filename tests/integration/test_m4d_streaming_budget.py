@@ -12,7 +12,7 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import AgentRun, AgentRunEvent
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals.models import Approval
 from packages.control_plane.models import Organization, OrganizationMembership, User, Workspace
@@ -481,7 +481,24 @@ async def test_stream_cancellation_closes_provider_and_persists_terminal_failure
         assert run.status == ("NEEDS_ATTENTION" if action_state else "FAILED")
         assert run.failure_code == "AGENT_STREAM_CANCELLED"
         assert run.execution_owner is None
-        assert not run.event_log_complete
+        # Closing the subscriber cancels production, but the terminal event
+        # is committed with the Run. Reconnecting clients must be able to replay it.
+        events = (
+            await session.scalars(
+                select(AgentRunEvent)
+                .where(
+                    AgentRunEvent.agent_run_id == run.id,
+                    AgentRunEvent.workspace_id == run.workspace_id,
+                )
+                .order_by(AgentRunEvent.sequence)
+            )
+        ).all()
+        assert events[0].event_type == "run.started"
+        assert [e.event_type for e in events].count("run.failed") == 1
+        assert events[-1].event_type == "run.failed"
+        assert events[-1].payload["status"] == run.status
+        assert events[-1].payload["failure_code"] == "AGENT_STREAM_CANCELLED"
+        assert run.event_log_complete and not run.event_log_failed
 
 
 @pytest.mark.asyncio

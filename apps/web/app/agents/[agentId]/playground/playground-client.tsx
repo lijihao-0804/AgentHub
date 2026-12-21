@@ -7,6 +7,7 @@ import StatusBadge from "@/components/ui/status-badge";
 import Breadcrumbs from "@/components/layout/breadcrumbs";
 import { EmptyState, ErrorState, LoadingState, Panel, SessionRequired } from "@/components/ui/states";
 import TechnicalDetails, { KeyValues } from "@/components/ui/technical-details";
+import { useApprovalVotes } from "@/hooks/use-approval-votes";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
 import { ApiError, errorHintKey, toApiError, type AuthInput } from "@/lib/api/client";
@@ -17,11 +18,12 @@ import {
   getAgentRun,
   payloadNumber,
   payloadString,
+  progressLabel,
   streamAgentRun,
   type AgentEvent,
   type AgentRun,
 } from "@/lib/api/agent-runtime";
-import { decideApproval, listRunApprovals, type Approval } from "@/lib/api/approvals";
+import { decideApproval, pendingRunApprovals, voteProgress, type Approval } from "@/lib/api/approvals";
 import Select from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
 
@@ -62,8 +64,9 @@ function latestPublished(versions: AgentVersion[]): AgentVersion | null {
 }
 
 export default function AgentPlaygroundClient({ agentId }: { agentId: string }) {
-  const { t, formatDurationMs } = useI18n();
+  const { t, locale, formatDurationMs } = useI18n();
   const { connected, workspaceId, accessToken, sessionId, permissions } = useFrontendSession();
+  const { approvalBlock, rememberVotes } = useApprovalVotes();
 
   const loadVersions = useCallback((auth: AuthInput) => listAgentVersions(auth, agentId), [agentId]);
   const versions = useWorkspaceData<AgentVersion[]>(
@@ -195,7 +198,7 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
    */
   const loadPendingApproval = useCallback(
     async (currentRunId: string, generation: number) => {
-      const list = await listRunApprovals(workspaceId, currentRunId, accessToken);
+      const list = await pendingRunApprovals(workspaceId, currentRunId, accessToken);
       if (generationRef.current !== generation) return;
       const pending = [...list].reverse().find((item) => item.decision_status === "PENDING") ?? null;
       setApproval(pending);
@@ -292,6 +295,12 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
         case "tool.requested":
           pushActivity({ key, label: t("agents.playground.toolRequested"), meta: toolMeta() });
           break;
+        case "subagent.progress":
+        case "tool.progress": {
+          const label = progressLabel(event, locale === "zh-CN");
+          if (label) pushActivity({ key, label, meta: [] });
+          break;
+        }
         case "tool.started":
           pushActivity({ key, label: t("agents.playground.toolStarted"), meta: toolMeta() });
           break;
@@ -368,7 +377,7 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
           break;
       }
     },
-    [t, formatDurationMs, pushActivity, syncUrl],
+    [t, locale, formatDurationMs, pushActivity, syncUrl],
   );
 
   /**
@@ -518,7 +527,8 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
   }
 
   async function decide(decision: "approve" | "deny") {
-    if (!approval || !permissions?.includes("approve_action") || busy) return;
+    if (!approval || !permissions?.includes("approve_action") || busy || deciding) return;
+    if (decision === "approve" && approvalBlock(approval)) return;
     const generation = generationRef.current;
     setDeciding(decision);
     setError(null);
@@ -527,9 +537,10 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
       // is no resume stream to reconnect to.
       const result = await decideApproval(workspaceId, approval.id, decision, accessToken);
       if (generationRef.current !== generation) return;
+      if (decision === "approve") rememberVotes([result.approval]);
       setApproval(result.approval);
       setRunStatus(result.run_status);
-      await reconcile(result.run_id, generation);
+      if (result.approval.decision_status !== "PENDING") await reconcile(result.run_id, generation);
     } catch (caught) {
       if (generationRef.current === generation) setError(toApiError(caught, t("errors.requestFailed")));
     } finally {
@@ -832,6 +843,10 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
                   <div className="approval-state-block">
                     <span className="approval-state-label">{t("approvals.card.decision")}</span>
                     <StatusBadge status={approval.decision_status} />
+                    {approvalBlock(approval) && <span className="state-hint">{approvalBlock(approval)}</span>}
+                    {voteProgress(approval, locale === "zh-CN") && (
+                      <span role="status">{voteProgress(approval, locale === "zh-CN")}</span>
+                    )}
                   </div>
                   <div className="approval-state-block">
                     <span className="approval-state-label">{t("approvals.card.execution")}</span>
@@ -868,11 +883,13 @@ export default function AgentPlaygroundClient({ agentId }: { agentId: string }) 
                       type="button"
                       className="button button-primary"
                       onClick={() => void decide("approve")}
-                      disabled={deciding !== null || busy || !permissions?.includes("approve_action")}
+                      disabled={deciding !== null || busy || !!approvalBlock(approval) || !permissions?.includes("approve_action")}
                     >
                       {deciding === "approve" ? t("approvals.card.approving") : t("approvals.card.approve")}
                     </button>
-                    {deciding !== null && <p className="state-hint">{t("agents.playground.resuming")}</p>}
+                    {deciding !== null && approval.required_approvals !== 2 && (
+                      <p className="state-hint">{t("agents.playground.resuming")}</p>
+                    )}
                   </div>
                 )}
               </article>

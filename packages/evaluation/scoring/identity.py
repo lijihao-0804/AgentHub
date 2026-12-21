@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +17,26 @@ from packages.evaluation.scoring.registry import (
     validate_evidence_requirements,
     validate_profile_config,
 )
+
+
+def verify_run_manifest(run: Any, experiment: Any) -> None:
+    """Use the exact evaluator configuration frozen when this run was created."""
+    from packages.evaluation.reproducibility import experiment_spec_hash
+
+    if (
+        experiment is None
+        or not isinstance(experiment.spec_json, Mapping)
+        or experiment_spec_hash(experiment.spec_json) != run.experiment_spec_hash
+        or experiment.spec_hash != run.experiment_spec_hash
+        or not isinstance(experiment.evaluator_manifest, Mapping)
+        or canonical_json_hash(experiment.spec_json.get("evaluator_manifest"))
+        != canonical_json_hash(experiment.evaluator_manifest)
+    ):
+        raise AgentHubError(
+            "EVALUATION_EXPERIMENT_INTEGRITY_ERROR",
+            "The evaluator manifest differs from the source run's frozen specification.",
+            409,
+        )
 
 
 @dataclass(frozen=True)
@@ -71,9 +92,8 @@ def verify_profile_identity(
     v2_hash = profile_config_hash(raw_config, evidence_requirements)
     if version.profile_hash == v2_hash:
         hash_schema_version = PROFILE_HASH_SCHEMA_VERSION
-    elif (
-        not evidence_requirements
-        and version.profile_hash == legacy_profile_config_hash(raw_config)
+    elif not evidence_requirements and version.profile_hash == legacy_profile_config_hash(
+        raw_config
     ):
         hash_schema_version = LEGACY_PROFILE_HASH_SCHEMA_VERSION
     else:

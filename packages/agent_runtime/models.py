@@ -145,8 +145,10 @@ class AgentReleaseTransition(Base):
     __tablename__ = "agent_release_transitions"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["workspace_id", "agent_id"], ["agents.workspace_id", "agents.id"],
-            name="fk_agent_release_transitions_agent", ondelete="CASCADE",
+            ["workspace_id", "agent_id"],
+            ["agents.workspace_id", "agents.id"],
+            name="fk_agent_release_transitions_agent",
+            ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["workspace_id", "agent_id", "from_version_id"],
@@ -168,7 +170,9 @@ class AgentReleaseTransition(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["actor_user_id"], ["users.id"], name="fk_agent_release_transitions_actor",
+            ["actor_user_id"],
+            ["users.id"],
+            name="fk_agent_release_transitions_actor",
             ondelete="RESTRICT",
         ),
         CheckConstraint(
@@ -454,6 +458,9 @@ class AgentRun(Base):
     # AgentVersion contract or approval policy.
     thread_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
     thread_turn_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))
+    subtask_checkpoints: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True, deferred=True
+    )
     execution_owner: Mapped[str | None] = mapped_column(String(64))
     execution_lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     waiting_approval_id: Mapped[UUID | None] = mapped_column(SQLUuid(as_uuid=True))

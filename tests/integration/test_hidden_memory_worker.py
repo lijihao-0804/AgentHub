@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from dataclasses import asdict
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -25,7 +24,9 @@ from packages.control_plane.models import (
 from packages.control_plane.services import TenantService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
+from packages.memory.admission import shared_candidate_payload
 from packages.memory.contracts import MemoryCandidate
 from packages.memory.models import MemoryContribution, MemoryExtractionJob, WorkspaceMemory
 from packages.memory.service import MemoryAdminService
@@ -251,6 +252,7 @@ async def _recalled_memories(
         spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace_id)
     graph = _AgentRunGraph.__new__(_AgentRunGraph)
     graph.run = run
+    graph.context = await _workspace_context(factory, workspace_id, run.created_by)
     graph.service = SimpleNamespace(
         memory_selector=SqlAlchemyMemoryStore(factory),
         session_factory=factory,
@@ -441,7 +443,6 @@ async def test_running_job_with_candidates_records_without_model_call(
     candidate = MemoryCandidate(
         content="Release day is Friday",
         kind="PREFERENCE",
-        evidence="Release day is Friday",
     )
     async with db_factory() as session:
         session.add(
@@ -449,7 +450,7 @@ async def test_running_job_with_candidates_records_without_model_call(
                 workspace_id=workspace_id,
                 agent_run_id=run.id,
                 status="RUNNING",
-                candidate_payload=[asdict(candidate)],
+                candidate_payload=shared_candidate_payload((candidate,)),
             )
         )
         await session.commit()
@@ -686,22 +687,16 @@ async def test_worker_admits_explicit_team_memory_for_second_actor(
     assert {"agent_edit", "agent_run"} <= context.permissions
     admin = MemoryAdminService()
     async with db_factory() as session:
-        page = await admin.list_for_agent(session, context, agent_id=agent_id)
+        page = await admin.list_for_agent(session, context, agent_id=agent_id, scope="shared")
         assert [item.id for item in page.items] == [rows[0].id]
-        invalidated = await admin.invalidate(
-            session,
-            context,
-            agent_id=agent_id,
-            memory_id=rows[0].id,
-        )
-        assert invalidated.status == "INVALIDATED"
-        reactivated = await admin.reactivate(
-            session,
-            context,
-            agent_id=agent_id,
-            memory_id=rows[0].id,
-        )
-        assert reactivated.status == "ACTIVE"
+        # Shared entries are read-only even for editors. Both operations
+        # use the private lookup so they cannot reveal another user's IDs.
+        for change in (admin.invalidate, admin.reactivate):
+            with pytest.raises(AgentHubError) as denied:
+                await change(session, context, agent_id=agent_id, memory_id=rows[0].id)
+            assert denied.value.status_code == 404
+        await session.refresh(page.items[0])
+        assert page.items[0].status == "ACTIVE"
 
     later, _ = await _seed_run(
         db_factory,

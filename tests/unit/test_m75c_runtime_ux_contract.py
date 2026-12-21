@@ -135,6 +135,8 @@ async def test_event_emitter_is_local_monotonic_order_and_exposes_frozen_types()
         "rerank.completed",
         "tool.requested",
         "tool.started",
+        "subagent.progress",
+        "tool.progress",
         "tool.completed",
         "tool.failed",
         "approval.required",

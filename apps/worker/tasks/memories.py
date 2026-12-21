@@ -18,10 +18,8 @@ identifier, not an authorization.
 * Everything the model proposes goes through the write gate in
   ``packages.memory.store``, which is what decides length, kind and duplicates.
 
-Extraction uses the agent's own published model plan. Adding a separate model
-setting would be one more thing to configure, one more credential to resolve,
-and one more way for an agent's memory to be written by a model its owner never
-approved.
+Extraction defaults to the published agent plan. An explicitly bound extractor
+uses only its frozen model chain and admission contract after integrity checks.
 """
 
 from __future__ import annotations
@@ -37,7 +35,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from apps.worker.celery_app import celery_app
-from apps.worker.runtime import run_in_worker_runtime
+from apps.worker.runtime import run_in_worker_runtime, worker_gateway_options
 from packages.agent_runtime.context_budget import (
     ContextBudgetConfig,
     ContextBudgetPolicy,
@@ -47,10 +45,13 @@ from packages.agent_runtime.context_budget import (
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.control_plane.services import TenantService
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
+from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
+from packages.knowledge.composition import production_retrieval_components
 from packages.memory.admission import (
     admit_shared_candidates,
     recover_shared_candidates,
@@ -70,11 +71,30 @@ from packages.memory.store import SqlAlchemyMemoryStore
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.observability import ProductionTraceSink
+from packages.observability.instrumentation import (
+    memory_extraction_outcome,
+    memory_extraction_price,
+)
 
 logger = logging.getLogger(__name__)
 AGENT_RUN_PERMISSION = "agent_run"
 AGENT_EDIT_PERMISSION = "agent_edit"
 MEMORY_RECONCILE_STALE_AFTER = timedelta(minutes=5)
+
+
+def _conflict_store(factory, settings):
+    # Only recall uses embeddings. Similarity alone must not retire a memory.
+    if (
+        getattr(settings, "memory_semantic_enabled", False) is True
+        and getattr(settings, "knowledge_embedding_provider", None) == "local"
+    ):
+        try:
+            dense = production_retrieval_components(settings).dense
+            if isinstance(dense, BgeM3DenseEmbedder):
+                return SqlAlchemyMemoryStore(factory, embedder=dense)
+        except Exception:
+            logger.warning("memory_extraction_local_embedding_unavailable")
+    return SqlAlchemyMemoryStore(factory)
 
 
 class _ExtractionPhase(Enum):
@@ -96,9 +116,22 @@ def _serialize_private_candidates(candidates: tuple[MemoryCandidate, ...]) -> li
     return serialized
 
 
-def _deserialize_private_candidates(stored_payload: list[dict]) -> tuple[MemoryCandidate, ...]:
+def _deserialize_private_candidates(
+    stored_payload: list[dict], *, user_input: str
+) -> tuple[MemoryCandidate, ...]:
+    if not isinstance(stored_payload, list):
+        raise ValueError("Invalid memory payload")
     restored: list[MemoryCandidate] = []
     for item in stored_payload:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("content"), str)
+            or not isinstance(item.get("kind"), str)
+            or not isinstance(item.get("evidence"), str)
+            or not item["evidence"].strip()
+            or item["evidence"] not in user_input
+        ):
+            raise ValueError("Invalid memory candidate")
         raw_supersedes = item.get("supersedes_id")
         supersedes_id: UUID | None = None
         if isinstance(raw_supersedes, str) and raw_supersedes.strip():
@@ -196,6 +229,7 @@ async def _claim_extraction(
             job.completed_at = datetime.now(UTC)
             job.claimed_at = None
             await session.commit()
+            memory_extraction_outcome("unknown")
             return None
         if job.status == "PENDING" and job.candidate_payload is None:
             job.provider_call_possible = False
@@ -235,6 +269,7 @@ async def _finish_extraction(
     claim_token: UUID,
     status: str,
     failure_code: str | None = None,
+    empty: bool = False,
 ) -> None:
     async with factory() as session:
         values = {
@@ -243,7 +278,7 @@ async def _finish_extraction(
             "claimed_at": None,
             "failure_code": failure_code,
         }
-        await session.execute(
+        result = await session.execute(
             update(MemoryExtractionJob)
             .where(
                 MemoryExtractionJob.workspace_id == workspace_id,
@@ -254,6 +289,13 @@ async def _finish_extraction(
             .values(**values)
         )
         await session.commit()
+        if result.rowcount == 1 and status != "RUNNING":
+            if failure_code == "MEMORY_EXTRACTION_OUTCOME_UNKNOWN":
+                memory_extraction_outcome("unknown")
+            elif status == "COMPLETED" and empty:
+                memory_extraction_outcome("empty")
+            else:
+                memory_extraction_outcome(status.lower())
 
 
 async def _rewrite_shared_candidate_payload(
@@ -376,6 +418,23 @@ async def _extract_owned_memories(
                 await finish(status="SKIPPED")
                 return
             spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace_id)
+            extractor = getattr(spec, "memory_extractor", None)
+            if (
+                extractor is not None
+                or hasattr(version, "resolved_spec_hash")
+                or getattr(run, "resolved_spec_hash", None) is not None
+            ):
+                digest = canonical_json_hash(version.resolved_spec)
+                if (
+                    digest != getattr(version, "resolved_spec_hash", None)
+                    or getattr(run, "resolved_spec_hash", None) not in (None, digest)
+                    or getattr(
+                        version, "spec_schema_version", version.resolved_spec["spec_schema_version"]
+                    )
+                    != version.resolved_spec["spec_schema_version"]
+                ):
+                    await finish(status="FAILED", failure_code="AGENT_VERSION_INTEGRITY_ERROR")
+                    return
             if not spec.runtime.get("memory", {}).get("long_term_memory", False):
                 await finish(status="SKIPPED")
                 return
@@ -414,7 +473,8 @@ async def _extract_owned_memories(
             agent_id = version.agent_id
             thread_id = run.thread_id
             input_text = run.input_text
-            model_plan = spec.model_plan
+            extraction_spec = extractor or spec
+            model_plan = extraction_spec.model_plan
 
         async with factory() as session:
             persisted_job = await session.scalar(
@@ -439,7 +499,7 @@ async def _extract_owned_memories(
             existing_memories: tuple[SelectedMemory, ...] = ()
             if private and owner_user_id is not None:
                 try:
-                    existing_memories = await SqlAlchemyMemoryStore(factory).select(
+                    existing_memories = await _conflict_store(factory, settings).select(
                         workspace_id=workspace_id,
                         agent_id=agent_id,
                         query=request_input,
@@ -447,7 +507,7 @@ async def _extract_owned_memories(
                         owner_user_id=owner_user_id,
                     )
                 except Exception:
-                    logger.warning("memory_extraction_context_lookup_failed", exc_info=True)
+                    logger.warning("memory_extraction_context_lookup_failed")
                     existing_memories = ()
             request = extraction_request(
                 TurnForExtraction(
@@ -457,7 +517,7 @@ async def _extract_owned_memories(
                 private=owner_user_id is not None,
             )
             admitted = ContextBudgetPolicy(
-                spec, ContextBudgetConfig(**spec.runtime["context_budget"])
+                extraction_spec, ContextBudgetConfig.from_runtime(extraction_spec.runtime)
             ).admit(
                 tuple(
                     ContextMessage(
@@ -489,6 +549,7 @@ async def _extract_owned_memories(
                 gateway = SqlAlchemyModelGateway(
                     session,
                     credential_cipher=ProviderCredentialCipher.from_settings(settings),
+                    **worker_gateway_options(settings),
                     trace_sink=trace_sink,
                 )
                 prepared = await gateway.prepare_resolved(
@@ -507,9 +568,8 @@ async def _extract_owned_memories(
                 current_context, model_plan, request, before_provider_attempt=mark_handoff
             )
             phase = _ExtractionPhase.RESPONSE_RECEIVED
-            allowed_supersedes = (
-                {memory.id for memory in existing_memories} if private else set()
-            )
+            memory_extraction_price(response)
+            allowed_supersedes = {memory.id for memory in existing_memories} if private else set()
             candidates = parse_candidates(
                 response,
                 user_input=request_input,
@@ -546,11 +606,14 @@ async def _extract_owned_memories(
                     # Its late response must not revive the terminal job or write.
                     return
                 stored_payload = payload
-        else:
-            if private:
-                candidates = _deserialize_private_candidates(stored_payload)
+        elif private:
+            try:
+                candidates = _deserialize_private_candidates(stored_payload, user_input=input_text)
+            except ValueError:
+                await finish(status="FAILED", failure_code="MEMORY_EXTRACTION_INVALID_PAYLOAD")
+                return
         if private and not candidates:
-            await finish(status="COMPLETED")
+            await finish(status="COMPLETED", empty=True)
             return
         # Persisted candidates are evidence of a response, never authorization
         # to write after the actor's membership was revoked during extraction.
@@ -582,7 +645,7 @@ async def _extract_owned_memories(
                 await finish(status="SKIPPED")
                 return
             if not candidates:
-                await finish(status="COMPLETED")
+                await finish(status="COMPLETED", empty=True)
                 return
         elif write_context is None:
             await finish(status="SKIPPED", failure_code="AGENT_RUN_FORBIDDEN")
@@ -694,6 +757,8 @@ async def _reconcile_memory_jobs(factory, *, enqueue, now=None, limit=50, worksp
                 )
                 queued.append((job.workspace_id, job.agent_run_id))
         await session.commit()
+    if counts["unknown"]:
+        memory_extraction_outcome("unknown", counts["unknown"])
     for workspace_id, run_id in queued:
         try:
             await enqueue(

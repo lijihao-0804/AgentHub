@@ -54,6 +54,7 @@ from packages.knowledge.models import (
     KnowledgeSnapshot,
     KnowledgeSnapshotItem,
 )
+from packages.knowledge.snapshots import _content_hash
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink, TraceSpan
 
@@ -300,18 +301,61 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         )
         if snapshot is None:
             raise AgentHubError("SNAPSHOT_NOT_FOUND", "The knowledge snapshot was not found.", 404)
-        revision_ids = tuple(
-            str(item)
-            for item in await session.scalars(
-                select(KnowledgeSnapshotItem.document_revision_id)
-                .where(
-                    KnowledgeSnapshotItem.workspace_id == workspace_id,
-                    KnowledgeSnapshotItem.snapshot_id == snapshot_id,
-                    KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
-                )
-                .order_by(KnowledgeSnapshotItem.document_revision_id)
+        revision_query = (
+            select(KnowledgeSnapshotItem.document_revision_id)
+            .join(
+                Document,
+                (Document.id == KnowledgeSnapshotItem.document_id)
+                & (Document.workspace_id == KnowledgeSnapshotItem.workspace_id)
+                & (Document.knowledge_base_id == KnowledgeSnapshotItem.knowledge_base_id),
             )
+            .where(
+                KnowledgeSnapshotItem.workspace_id == workspace_id,
+                KnowledgeSnapshotItem.snapshot_id == snapshot_id,
+                KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
+            )
+            .order_by(KnowledgeSnapshotItem.document_id, KnowledgeSnapshotItem.document_revision_id)
         )
+        title_match = None
+        if query.document_title is not None:
+            title = (
+                query.document_title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            title_match = Document.name.ilike(f"%{title}%", escape="\\")
+        if query.expected_snapshot_hash is not None:
+            # Verify the exact membership used for recall, including nonmatching
+            # titles. A separate preflight read could observe a different set.
+            rows = list(
+                await session.execute(
+                    revision_query.with_only_columns(
+                        KnowledgeSnapshotItem.document_id,
+                        KnowledgeSnapshotItem.document_revision_id,
+                        title_match if title_match is not None else True,
+                    )
+                )
+            )
+            if (
+                snapshot.content_hash != query.expected_snapshot_hash
+                or _content_hash(
+                    knowledge_base_id,
+                    [(doc, rev) for doc, rev, _ in rows],
+                    schema_version=snapshot.snapshot_schema_version,
+                )
+                != query.expected_snapshot_hash
+            ):
+                raise AgentHubError(
+                    "KNOWLEDGE_SNAPSHOT_INCONSISTENT",
+                    "The knowledge snapshot membership is inconsistent.",
+                    500,
+                )
+            return (
+                workspace_id,
+                knowledge_base_id,
+                tuple(sorted(str(rev) for _, rev, matches in rows if matches)),
+            )
+        if title_match is not None:
+            revision_query = revision_query.where(title_match)
+        revision_ids = tuple(str(item) for item in await session.scalars(revision_query))
         return workspace_id, knowledge_base_id, revision_ids
 
     async def _load_chunks(
@@ -323,6 +367,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         knowledge_base_id: UUID,
         revision_ids: tuple[str, ...],
         chunk_ids: set[str],
+        excluded_chunk_ids: tuple[str, ...] = (),
     ) -> dict[str, tuple[DocumentChunk, Document, DocumentRevision]]:
         if not revision_ids or not chunk_ids:
             return {}
@@ -337,6 +382,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             .join(
                 DocumentRevision,
                 (DocumentRevision.id == DocumentChunk.document_revision_id)
+                & (DocumentRevision.document_id == DocumentChunk.document_id)
                 & (DocumentRevision.workspace_id == DocumentChunk.workspace_id)
                 & (DocumentRevision.knowledge_base_id == DocumentChunk.knowledge_base_id),
             )
@@ -353,12 +399,18 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 DocumentChunk.workspace_id == workspace_id,
                 DocumentChunk.knowledge_base_id == knowledge_base_id,
                 DocumentChunk.chunk_id.in_(chunk_ids),
+                (~DocumentChunk.chunk_id.in_(excluded_chunk_ids) if excluded_chunk_ids else True),
                 KnowledgeSnapshotItem.workspace_id == workspace_id,
                 KnowledgeSnapshotItem.knowledge_base_id == knowledge_base_id,
                 KnowledgeSnapshotItem.snapshot_id == snapshot_id,
             )
         )
-        return {chunk.chunk_id: (chunk, document, revision) for chunk, document, revision in result}
+        allowed = set(revision_ids)
+        return {
+            chunk.chunk_id: (chunk, document, revision)
+            for chunk, document, revision in result
+            if str(revision.id) in allowed
+        }
 
     def _fuse_candidates(
         self,
@@ -463,25 +515,58 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             workspace_id=str(workspace_id),
             knowledge_base_id=str(knowledge_base_id),
             document_revision_ids=revision_ids,
+            excluded_chunk_ids=query.excluded_chunk_ids,
+        )
+        # Keep the delivered search pushed down to the index while retaining a
+        # bounded receipt of matching excluded candidates. Both scopes carry
+        # the same tenant, knowledge-base, snapshot revision, and title
+        # constraints. The unfiltered scope is used only for the count and is
+        # never hydrated or returned.
+        receipt_scope = VectorScope(
+            workspace_id=scope.workspace_id,
+            knowledge_base_id=scope.knowledge_base_id,
+            document_revision_ids=scope.document_revision_ids,
         )
         rerank_span: TraceSpan | None = None
         stage = "dense"
         try:
-            dense_started = time.perf_counter()
-            dense_query = await asyncio.to_thread(self.dense_embedder.embed_query, query.text)
-            dense_hits = await asyncio.to_thread(
-                self.vector_index.dense_search,
-                dense_query,
-                scope=scope,
-                limit=query.dense_top_k,
-            )
-            dense_latency_ms = (time.perf_counter() - dense_started) * 1000
 
-            sparse_hits: tuple[VectorSearchHit, ...] = ()
-            sparse_latency_ms = 0.0
-            if strategy is not RetrievalStrategy.DENSE:
-                stage = "sparse"
-                sparse_started = time.perf_counter()
+            async def dense_recall() -> tuple[
+                tuple[float, ...],
+                tuple[VectorSearchHit, ...],
+                tuple[VectorSearchHit, ...],
+                float,
+            ]:
+                started_at = time.perf_counter()
+                dense_query = await asyncio.to_thread(self.dense_embedder.embed_query, query.text)
+                dense_hits = await asyncio.to_thread(
+                    self.vector_index.dense_search,
+                    dense_query,
+                    scope=scope,
+                    limit=query.dense_top_k,
+                )
+                receipt_hits = ()
+                if query.excluded_chunk_ids:
+                    receipt_hits = await asyncio.to_thread(
+                        self.vector_index.dense_search,
+                        dense_query,
+                        scope=receipt_scope,
+                        limit=query.dense_top_k,
+                    )
+                return (
+                    dense_query,
+                    dense_hits,
+                    receipt_hits,
+                    (time.perf_counter() - started_at) * 1000,
+                )
+
+            async def sparse_recall() -> tuple[
+                SparseEncoding,
+                tuple[VectorSearchHit, ...],
+                tuple[VectorSearchHit, ...],
+                float,
+            ]:
+                started_at = time.perf_counter()
                 sparse_query = await asyncio.to_thread(self.sparse_encoder.encode_query, query.text)
                 sparse_hits = await asyncio.to_thread(
                     self.vector_index.sparse_search,
@@ -489,7 +574,37 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     scope=scope,
                     limit=query.sparse_top_k,
                 )
-                sparse_latency_ms = (time.perf_counter() - sparse_started) * 1000
+                receipt_hits = ()
+                if query.excluded_chunk_ids:
+                    receipt_hits = await asyncio.to_thread(
+                        self.vector_index.sparse_search,
+                        sparse_query,
+                        scope=receipt_scope,
+                        limit=query.sparse_top_k,
+                    )
+                return (
+                    sparse_query,
+                    sparse_hits,
+                    receipt_hits,
+                    (time.perf_counter() - started_at) * 1000,
+                )
+
+            if strategy is RetrievalStrategy.DENSE:
+                dense_query, dense_hits, dense_receipt_hits, dense_latency_ms = await dense_recall()
+                sparse_query = SparseEncoding((), ())
+                sparse_hits = ()
+                sparse_receipt_hits = ()
+                sparse_latency_ms = 0.0
+            else:
+                dense_result, sparse_result = await asyncio.gather(
+                    dense_recall(), sparse_recall(), return_exceptions=True
+                )
+                for branch, recall_result in (("dense", dense_result), ("sparse", sparse_result)):
+                    if isinstance(recall_result, BaseException):
+                        stage = branch
+                        raise recall_result
+                dense_query, dense_hits, dense_receipt_hits, dense_latency_ms = dense_result
+                sparse_query, sparse_hits, sparse_receipt_hits, sparse_latency_ms = sparse_result
 
             fusion_latency_ms = 0.0
             fusion_trace_results: tuple[RetrievalTraceResult, ...] = ()
@@ -509,6 +624,29 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     RetrievalTraceResult(item.chunk_id, rank, item.retrieval_score)
                     for rank, item in enumerate(fused, start=1)
                 )
+            excluded_match_count = 0
+            if query.excluded_chunk_ids:
+                if strategy is RetrievalStrategy.DENSE:
+                    receipt_fused = tuple(
+                        _FusedCandidate(chunk_id, float(score), rank)
+                        for chunk_id, (rank, score) in _ranked_hits(dense_receipt_hits).items()
+                    )[: query.candidate_top_k]
+                else:
+                    receipt_fused = self._fuse_candidates(
+                        query,
+                        receipt_scope,
+                        dense_query,
+                        sparse_query,
+                        dense_receipt_hits,
+                        sparse_receipt_hits,
+                    )
+                excluded_match_count = len(
+                    {
+                        item.chunk_id
+                        for item in receipt_fused
+                        if item.chunk_id in query.excluded_chunk_ids
+                    }
+                )
             async with self._db_session() as session:
                 chunk_map = await self._load_chunks(
                     session,
@@ -517,6 +655,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     knowledge_base_id=knowledge_base_id,
                     revision_ids=revision_ids,
                     chunk_ids={item.chunk_id for item in fused},
+                    excluded_chunk_ids=query.excluded_chunk_ids,
                 )
             candidates = tuple(
                 RerankCandidate(item.chunk_id, chunk_map[item.chunk_id][0].text)
@@ -758,6 +897,9 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 }
                 if query.evidence_projection == "compact_v1":
                     context_selection_metadata["projection"] = "rag_view_v1"
+            retrieval_receipt_metadata = (
+                {"excluded_match_count": excluded_match_count} if query.excluded_chunk_ids else {}
+            )
             if rerank_span is not None:
                 await _safe_span_end(
                     rerank_span,
@@ -825,7 +967,11 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     rerank=RetrievalTraceStage(
                         latency_ms=round(rerank_latency_ms, 3),
                         results=rerank_trace_results,
-                        metadata={**(context_selection_metadata or {}), **sentence_metadata}
+                        metadata={
+                            **(context_selection_metadata or {}),
+                            **sentence_metadata,
+                            **retrieval_receipt_metadata,
+                        }
                         or None,
                     ),
                     total_latency_ms=round(total_latency_ms, 3),
@@ -853,7 +999,8 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                 503,
             ) from None
         except Exception:
-            logger.exception(
+            # Unexpected adapter exceptions can contain queries and document text.
+            logger.error(
                 "knowledge_retrieval_failed",
                 extra={
                     "snapshot_id": query.knowledge_snapshot_id,

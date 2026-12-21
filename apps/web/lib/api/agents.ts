@@ -70,8 +70,14 @@ export function setAgentRelease(
 export type ModelRetryPolicy = { max_attempts?: number };
 
 export type RetrievalConfig = {
+  retrieval_strategy?: "DENSE" | "HYBRID" | "HYBRID_RERANK" | null;
+  rerank_top_k?: number | null;
+  max_chunks_per_document?: number | null;
+  evidence_projection?: "compact_v1" | null;
   paper_answer_policy?: "verified_quotes_v1" | "sentence_ids_v1" | "sentence_ids_v2" | null;
-  query_rewrite?: "paper_comparison_v1" | "paper_comparison_v2" | null;
+  query_rewrite?: "paper_comparison_v1" | "paper_comparison_v2" | "contextual_rewrite_v1" | null;
+  evidence_set_selector?: "onyx_v1" | "complementary_v1" | "tier3_adaptive" | "per_hop_rerank" | null;
+  context_budget_bytes?: number | null;
   embedding_model?: string | null;
   reranker_model?: string | null;
   dense_top_k?: number | null;
@@ -168,9 +174,11 @@ export type FrozenContextPolicyProjection = {
  * Per-agent memory switches. Both default off, and an agent that turns
  * neither on publishes the same spec hash it published before memory existed.
  */
-export type MemorySelectionPolicy = "lexical_overlap_v1";
+export type MemorySelectionPolicy = "lexical_overlap_v1" | "hybrid_v1";
 
 export type MemoryConfig = {
+  active_scope_tags?: string[];
+  extractor_model_profile_id?: string;
   thread_history_search?: boolean;
   long_term_memory?: boolean;
   scope?: "USER" | "AGENT";
@@ -191,7 +199,31 @@ export type SummaryPolicy = {
   target_percent: number;
 };
 
+export type ResearchSubagentsConfig = {
+  enabled: boolean;
+  parent_budget_micro_usd?: number;
+  worker_attempt_upper_bound_micro_usd?: number;
+  worker_model_profile_id?: string;
+  max_steps_per_worker?: number;
+  per_worker_timeout_seconds?: number;
+  constraints?: string[];
+  must_include?: string[];
+  exclude?: string[];
+  scope?: string;
+};
+
 export type RuntimeConfig = {
+  research_subagents?: ResearchSubagentsConfig;
+  subagents?: ResearchSubagentsConfig & {
+    templates: { template_id: string; system_prompt: string; allowed_tools: string[] }[];
+  };
+  allocation_profile?: "legacy" | "chat_v1" | "rag_v1" | "tool_v1";
+  tool_output_offload?: { enabled: boolean; threshold_bytes?: number };
+  token_calibration_enabled?: boolean;
+  working_state_enabled?: boolean;
+  deferred_tool_threshold?: number;
+  max_wall_seconds?: number;
+  tool_loop_repetitions?: number;
   max_steps?: number | null;
   max_tool_calls?: number | null;
   max_identical_calls?: number | null;
@@ -602,11 +634,14 @@ export type AgentMemory = {
 };
 
 export type AgentMemoryPage = { items: AgentMemory[]; total: number };
+export type AgentMemoryScope = "private" | "shared" | "all";
 
 export async function listAgentMemories(
   input: AuthInput,
   agentId: string,
   options: {
+    scope?: AgentMemoryScope;
+    signal?: AbortSignal;
     status?: AgentMemoryStatus;
     kind?: AgentMemoryKind;
     q?: string;
@@ -615,6 +650,7 @@ export async function listAgentMemories(
   } = {},
 ): Promise<AgentMemoryPage> {
   const query = new URLSearchParams();
+  if (options.scope) query.set("scope", options.scope);
   if (options.status) query.set("status", options.status);
   if (options.kind) query.set("kind", options.kind);
   if (options.q) query.set("q", options.q);
@@ -625,6 +661,7 @@ export async function listAgentMemories(
   const payload = await apiRequest<AgentMemoryPage>(
     `${agentsBase(input.workspaceId)}/${encodeURIComponent(agentId)}/memories${suffix}`,
     input.accessToken,
+    { signal: options.signal },
   );
   return { items: payload.items ?? [], total: payload.total ?? 0 };
 }

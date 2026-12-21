@@ -2,7 +2,7 @@
 import WorkspaceAccessNotice from "@/components/apps/workspace-access-notice";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import ContextPolicyEditor from "@/components/agents/context-policy-editor";
 import AgentReleasePanel from "@/components/agents/agent-release-panel";
@@ -33,6 +33,7 @@ import {
   type Agent,
   type AgentMemoryKind,
   type AgentMemoryPage,
+  type AgentMemoryScope,
   type AgentMemoryStatus,
   type AgentPreflightResult,
   type AgentKnowledgeBinding,
@@ -117,7 +118,7 @@ const MEMORY_SELECTION_COPY = {
     legacy: "默认原策略",
     lexical: "词面过滤实验策略",
     hint: "词面过滤只按词面重叠召回，可能漏掉同义词或跨语言表达；这只是一个实验候选，不代表语义质量已验证。",
-    requiresLongTerm: "显式选择词面过滤策略时，必须同时启用长时记忆。",
+    requiresLongTerm: "选择召回策略时，必须同时启用长时记忆。",
   },
   "en-US": {
     label: "Long-term memory retrieval strategy",
@@ -125,7 +126,7 @@ const MEMORY_SELECTION_COPY = {
     lexical: "Lexical-overlap experiment",
     hint: "Lexical filtering uses word overlap only. It can miss synonyms and cross-language wording; this is an experiment candidate, not evidence that semantic quality has been validated.",
     requiresLongTerm:
-      "The explicit lexical-overlap strategy requires long-term memory to be enabled.",
+      "Selecting a retrieval strategy requires long-term memory to be enabled.",
   },
 } as const;
 
@@ -164,6 +165,9 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
    * is edited and submitted — the list is a view, and the two buttons act on
    * the server immediately.
    */
+  const reviewSession = `${sessionId}:${scope}`;
+  const [draftSession, setDraftSession] = useState(reviewSession);
+  const [reviewScope, setReviewScope] = useState<AgentMemoryScope>("private");
   const [memoryStatus, setMemoryStatus] = useState<AgentMemoryStatus | "">("");
   const [memoryKind, setMemoryKind] = useState<AgentMemoryKind | "">("");
   const [memoryOffset, setMemoryOffset] = useState(0);
@@ -200,27 +204,43 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
     [agentId],
   );
   const loadToolBindings = useCallback((auth: AuthInput) => getAgentToolBindings(auth, agentId), [agentId]);
+  const canReview = permissions?.some(p => p === "agent_run" || p === "agent_edit") === true;
+  // A session transition renders before the draft reset effect runs. Never
+  // display or send the previous user's filters with the new authorization.
+  const reviewing = connected && canReview && draftSession === reviewSession && tab === "memories";
+  const reviewKey = `agent-memories:${scope}:${sessionId}:${reviewScope}:${memoryStatus}:${memoryKind}:${memoryQuery}:${memoryOffset}`;
+  const memoryRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => memoryRequest.current?.abort(), [reviewKey, reviewing]);
   const loadMemories = useCallback(
-    (auth: AuthInput) =>
-      listAgentMemories(auth, agentId, {
+    async (auth: AuthInput) => {
+      // A → B → A must not join the first A's in-flight GET.
+      memoryRequest.current?.abort();
+      const controller = new AbortController();
+      memoryRequest.current = controller;
+      const page = await listAgentMemories(auth, agentId, {
+        signal: controller.signal,
+        scope: reviewScope,
         status: memoryStatus || undefined,
         kind: memoryKind || undefined,
         q: memoryQuery || undefined,
         limit: MEMORY_PAGE_SIZE,
         offset: memoryOffset,
-      }),
-    [agentId, memoryStatus, memoryKind, memoryQuery, memoryOffset],
+      });
+      return { ...page, reviewKey };
+    },
+    [agentId, reviewKey, reviewScope, memoryStatus, memoryKind, memoryQuery, memoryOffset],
   );
 
   // Typing settles before the server hears about it. Also resets to the first
   // page, because page 3 of the old search is not page 3 of the new one.
   useEffect(() => {
+    if (memoryQueryInput.trim() === memoryQuery) return;
     const timer = setTimeout(() => {
       setMemoryQuery(memoryQueryInput.trim());
       setMemoryOffset(0);
     }, MEMORY_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [memoryQueryInput]);
+  }, [memoryQueryInput, memoryQuery]);
 
   const agent = useWorkspaceData<Agent>(loadAgent, `agent:${scope}`);
   const versions = useWorkspaceData<AgentVersion[]>(loadVersions, `agent-versions:${scope}`);
@@ -238,14 +258,24 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
 
   // The key carries the filter and page so an in-flight load for the
   // previous filter cannot write itself back over the new one.
-  const memories = useWorkspaceData<AgentMemoryPage>(
+  const memoryMutation = useWorkspaceMutation(`${reviewKey}:${reviewing}`);
+  const writeDenied = memoryMutation.error?.status === 403 || memoryMutation.error?.status === 401;
+  const memories = useWorkspaceData<AgentMemoryPage & { reviewKey: string }>(
     loadMemories,
-    `agent-memories:${scope}:${memoryStatus || "ALL"}:${memoryKind || "ALL"}:${memoryQuery}:${memoryOffset}`,
-    { enabled: tab === "memories" },
+    reviewing && !writeDenied ? reviewKey : "agent-memories:inactive",
+    { enabled: reviewing && !writeDenied },
   );
+  // The workspace hook clears old data in an effect. Never paint that data
+  // under a new scope, session or page, even in the preceding render.
+  const page = reviewing && !writeDenied && memories.data?.reviewKey === reviewKey
+    ? memories.data : null;
+  useEffect(() => {
+    if (page && memoryOffset > 0 && page.total <= memoryOffset) {
+      setMemoryOffset(Math.floor(Math.max(0, page.total - 1) / MEMORY_PAGE_SIZE) * MEMORY_PAGE_SIZE);
+    }
+  }, [page, memoryOffset]);
 
   const agentMutation = useWorkspaceMutation(`agent:${mutationScope}`);
-  const memoryMutation = useWorkspaceMutation(`agent-memories:${mutationScope}`);
   const knowledgeMutation = useWorkspaceMutation(`agent-knowledge-bindings:${mutationScope}`);
   const toolMutation = useWorkspaceMutation(`agent-tool-bindings:${mutationScope}`);
   const preflightMutation = useWorkspaceMutation(`agent-preflight:${mutationScope}`);
@@ -296,12 +326,19 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
     setContextPolicy(defaultContextPolicyDraft());
     setKnowledgeDraft([]);
     setToolDraft([]);
+  }, [sessionId, agentId]);
+
+  useEffect(() => {
+    setDraftSession(reviewSession);
+    setReviewScope("private");
+    setNewMemoryContent("");
+    setNewMemoryKind("PREFERENCE");
     setMemoryStatus("");
     setMemoryKind("");
     setMemoryQueryInput("");
     setMemoryQuery("");
     setMemoryOffset(0);
-  }, [sessionId, agentId]);
+  }, [reviewSession, canReview]);
 
   const loadedAgent = agent.data;
   useEffect(() => {
@@ -365,12 +402,12 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
   const baseList = bases.data ?? [];
   const toolList = tools.data ?? [];
   const versionList = versions.data ?? [];
-  const memoryList = memories.data?.items ?? [];
-  const memoryTotal = memories.data?.total ?? 0;
+  const memoryList = page?.items ?? [];
+  const memoryTotal = page?.total ?? 0;
   // `memoryQueryInput` rather than `memoryQuery` so the button appears as soon
   // as there is something to clear, not a debounce later.
   const memoryFiltered =
-    memoryStatus !== "" || memoryKind !== "" || memoryQueryInput.trim() !== "";
+    reviewScope !== "private" || memoryStatus !== "" || memoryKind !== "" || memoryQueryInput.trim() !== "";
   const runtimeValuesValid = invalidRuntimeLimitFields(runtime).length === 0;
   const memoryDraftValidation = validateMemoryDraft(memory);
   const memorySelectionCopy =
@@ -540,7 +577,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
    */
   async function overrideMemory(memoryId: string, next: "INVALIDATE" | "REACTIVATE") {
     const entry = memoryList.find((item) => item.id === memoryId);
-    if (!entry || (cannotPublish && !entry.owner_user_id)) return;
+    if (!entry?.owner_user_id) return;
     setNotice(null);
     const result = await memoryMutation.run((auth) =>
       next === "INVALIDATE"
@@ -1093,19 +1130,20 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                   setMemory((current) => ({
                     ...current,
                     selection_policy:
-                      value === "lexical_overlap_v1" ? value : "",
+                      value === "lexical_overlap_v1" || value === "hybrid_v1" ? value : "",
                   }))
                 }
                 disabled={agentMutation.pending || cannotPublish}
                 options={[
                   { value: "", label: memorySelectionCopy.legacy },
+                  { value: "hybrid_v1", label: locale === "zh-CN" ? "混合召回" : "Hybrid retrieval" },
                   {
                     value: "lexical_overlap_v1",
                     label: memorySelectionCopy.lexical,
                   },
                 ]}
               />
-              <span className="state-hint">{memorySelectionCopy.hint}</span>
+              {memory.selection_policy !== "hybrid_v1" && <span className="state-hint">{memorySelectionCopy.hint}</span>}
             </label>
             {!memoryDraftValidation.valid && (
               <p className="inline-error" role="alert">
@@ -1148,17 +1186,19 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
         </Panel>
       )}
 
-      {tab === "memories" && (
+      {tab === "memories" && !canReview && <WorkspaceAccessNotice denied="agents.noPermissionHint" />}
+      {reviewing && (
         <Panel ariaLabel={t("agents.tab.memories")} title={t("agents.tab.memories")}>
           <p className="state-hint">{t("agents.memory.hint")}</p>
+          <p className="state-hint">{t("agents.memory.priority")}</p>
           {!memory.long_term_memory && <p className="state-hint">{t("agents.memory.disabledHint")}</p>}
 
-          <form
+          {reviewScope !== "shared" && <form
             className="eval-form"
             onSubmit={async (event) => {
               event.preventDefault();
               const trimmed = newMemoryContent.trim();
-              if (!trimmed || memoryMutation.pending) return;
+              if (trimmed.length < 8 || memoryMutation.pending) return;
               const created = await memoryMutation.run((auth) =>
                 createAgentMemory(auth, agentId, {
                   content: trimmed,
@@ -1204,14 +1244,29 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
               <button
                 type="submit"
                 className="button button-primary"
-                disabled={memoryMutation.pending || newMemoryContent.trim().length < 5}
+                disabled={memoryMutation.pending || newMemoryContent.trim().length < 8}
               >
                 {memoryMutation.pending ? t("agents.memory.adding") : t("agents.memory.addAction")}
               </button>
             </div>
-          </form>
+          </form>}
 
           <div className="form-grid">
+            <label>
+              {t("agents.memoryScope")}
+              <Select
+                value={reviewScope}
+                onChange={(next) => {
+                  setReviewScope(next as AgentMemoryScope);
+                  setMemoryOffset(0);
+                }}
+                options={[
+                  { value: "private", label: t("agents.memoryPrivate") },
+                  { value: "shared", label: t("agents.memoryShared") },
+                  { value: "all", label: t("agents.memory.allScopes") },
+                ]}
+              />
+            </label>
             <label>
               {t("agents.memory.search")}
               <input
@@ -1262,9 +1317,11 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                 type="button"
                 className="button button-ghost"
                 onClick={() => {
+                  setReviewScope("private");
                   setMemoryStatus("");
                   setMemoryKind("");
                   setMemoryQueryInput("");
+                  setMemoryQuery("");
                   setMemoryOffset(0);
                 }}
               >
@@ -1273,7 +1330,10 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
             </div>
           )}
 
-          <InlineError error={memoryMutation.error} fallback={t("errors.requestFailed")} />
+          {writeDenied && memoryMutation.error ? (
+            <ErrorState code={memoryMutation.error.code} message={memoryMutation.error.message}
+              onRetry={memoryMutation.clearError} />
+          ) : <InlineError error={memoryMutation.error} fallback={t("errors.requestFailed")} />}
           {memories.error && (
             <ErrorState
               code={memories.error.code}
@@ -1283,7 +1343,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
             />
           )}
           {memories.loading && !memories.error && <LoadingState />}
-          {memories.loaded && !memories.error && memoryList.length === 0 && (
+          {page && page.total === 0 && (
             // "Nothing matched" and "nothing learned yet" need different
             // answers: one is a filter to widen, the other is a run to make.
             <EmptyState
@@ -1331,7 +1391,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                         <td data-label={t("agents.memory.source")}>
                           {/* The run that taught it. This is the whole point of
                               keeping provenance: "why does it think that". */}
-                          {item.source_run_id ? (
+                          {!item.owner_user_id ? "—" : item.source_run_id ? (
                             <Link href={`/runs/${item.source_run_id}`}>
                               {t("agents.memory.viewRun")}
                             </Link>
@@ -1340,11 +1400,11 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                           )}
                         </td>
                         <td data-label={t("common.actions")}>
-                          {item.status === "INVALIDATED" ? (
+                          {!item.owner_user_id ? t("agents.memory.readOnly") : item.status === "INVALIDATED" ? (
                             <button
                               type="button"
                               className="button button-ghost"
-                              disabled={memoryMutation.pending || (!item.owner_user_id && cannotPublish)}
+                              disabled={memoryMutation.pending}
                               onClick={() => overrideMemory(item.id, "REACTIVATE")}
                             >
                               {t("agents.memory.reactivate")}
@@ -1353,7 +1413,7 @@ export default function AgentDetailClient({ agentId }: { agentId: string }) {
                             <button
                               type="button"
                               className="button button-ghost"
-                              disabled={memoryMutation.pending || (!item.owner_user_id && cannotPublish) || item.status === "SUPERSEDED"}
+                              disabled={memoryMutation.pending || item.status === "SUPERSEDED"}
                               onClick={() => overrideMemory(item.id, "INVALIDATE")}
                             >
                               {t("agents.memory.invalidate")}

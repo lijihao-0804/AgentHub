@@ -170,9 +170,7 @@ async def _prepare_initial_pass(db_factory) -> _PreparedInitialDecision:
             name=f"v3-repeat-policy-{uuid4().hex}",
             description=None,
             policy_json={
-                "rules": [
-                    {"metric": "task_success", "rule": "NO_REGRESSION", "safety": True}
-                ]
+                "rules": [{"metric": "task_success", "rule": "NO_REGRESSION", "safety": True}]
             },
         )
         initial = await gate.create_decision(
@@ -219,6 +217,8 @@ async def _prepare_initial_pass(db_factory) -> _PreparedInitialDecision:
 async def _prepare_failing_scoring_revision(
     db_factory,
     prepared: _PreparedInitialDecision,
+    *,
+    candidate_rate: float = 0.0,
 ) -> _ScoringRevision:
     async with db_factory() as session:
         case_rows = (
@@ -230,10 +230,7 @@ async def _prepare_failing_scoring_revision(
                         EvaluationDatasetItem.workspace_id
                         == EvaluationExperimentCaseResult.workspace_id
                     )
-                    & (
-                        EvaluationDatasetItem.id
-                        == EvaluationExperimentCaseResult.dataset_item_id
-                    ),
+                    & (EvaluationDatasetItem.id == EvaluationExperimentCaseResult.dataset_item_id),
                 )
                 .where(
                     EvaluationExperimentCaseResult.workspace_id == prepared.base["workspace_id"],
@@ -314,7 +311,9 @@ async def _prepare_failing_scoring_revision(
         )
         per_variant = scoring.metrics_snapshot["per_variant"]
         assert per_variant[str(prepared.baseline_variant_id)]["task_success_rate"] == 1.0
-        assert per_variant[str(prepared.candidate_variant_id)]["task_success_rate"] == 0.0
+        assert (
+            per_variant[str(prepared.candidate_variant_id)]["task_success_rate"] == candidate_rate
+        )
         await session.commit()
 
     return _ScoringRevision(
@@ -443,9 +442,7 @@ async def test_same_policy_v3_repeat_preserves_history_and_blocks_old_pass(
             await session.scalar(select(func.count()).select_from(AgentVersion.__table__)) or 0
         )
         transition_count = int(
-            await session.scalar(
-                select(func.count()).select_from(AgentReleaseTransition.__table__)
-            )
+            await session.scalar(select(func.count()).select_from(AgentReleaseTransition.__table__))
             or 0
         )
         with pytest.raises(AgentHubError) as blocked:
@@ -462,19 +459,24 @@ async def test_same_policy_v3_repeat_preserves_history_and_blocks_old_pass(
                 reason="The old PASS was superseded by a failing revision.",
             )
         assert blocked.value.code == "AGENT_RELEASE_GATE_DECISION_CHANGED"
-        assert int(
-            await session.scalar(select(func.count()).select_from(AgentVersion.__table__)) or 0
-        ) == agent_version_count
-        assert int(
-            await session.scalar(
-                select(func.count()).select_from(AgentReleaseTransition.__table__)
+        assert (
+            int(await session.scalar(select(func.count()).select_from(AgentVersion.__table__)) or 0)
+            == agent_version_count
+        )
+        assert (
+            int(
+                await session.scalar(
+                    select(func.count()).select_from(AgentReleaseTransition.__table__)
+                )
+                or 0
             )
-            or 0
-        ) == transition_count
+            == transition_count
+        )
 
-    evidence_only_assessment_id, evidence_only_assessment_hash = (
-        await _new_evidence_only_assessment(db_factory, prepared)
-    )
+    (
+        evidence_only_assessment_id,
+        evidence_only_assessment_hash,
+    ) = await _new_evidence_only_assessment(db_factory, prepared)
     async with db_factory() as session:
         evidence_only = await EvaluationReleaseGateService().regate(
             session,
@@ -535,9 +537,10 @@ async def test_same_policy_v3_repeat_preserves_history_and_blocks_old_pass(
 async def test_concurrent_identical_v3_regates_return_same_decision(db_factory) -> None:
     prepared = await _prepare_initial_pass(db_factory)
     revision = await _prepare_failing_scoring_revision(db_factory, prepared)
-    evidence_only_assessment_id, evidence_only_assessment_hash = (
-        await _new_evidence_only_assessment(db_factory, prepared)
-    )
+    (
+        evidence_only_assessment_id,
+        evidence_only_assessment_hash,
+    ) = await _new_evidence_only_assessment(db_factory, prepared)
 
     async with db_factory() as session:
         failing = await EvaluationReleaseGateService().regate(
@@ -583,19 +586,15 @@ async def test_concurrent_identical_v3_regates_return_same_decision(db_factory) 
     assert first.supersedes_decision_id == second.supersedes_decision_id == failing.id
     assert first.scoring_run_id == second.scoring_run_id == revision.scoring_run_id
     assert (
-        first.evidence_assessment_id
-        == second.evidence_assessment_id
-        == evidence_only_assessment_id
+        first.evidence_assessment_id == second.evidence_assessment_id == evidence_only_assessment_id
     )
 
     async with db_factory() as session:
         duplicate_rows = list(
             await session.scalars(
                 select(EvaluationReleaseGateDecision).where(
-                    EvaluationReleaseGateDecision.workspace_id
-                    == prepared.base["workspace_id"],
-                    EvaluationReleaseGateDecision.comparison_id
-                    == prepared.comparison_id,
+                    EvaluationReleaseGateDecision.workspace_id == prepared.base["workspace_id"],
+                    EvaluationReleaseGateDecision.comparison_id == prepared.comparison_id,
                     EvaluationReleaseGateDecision.policy_id == prepared.policy_id,
                     EvaluationReleaseGateDecision.supersedes_decision_id == failing.id,
                     EvaluationReleaseGateDecision.evidence_assessment_id

@@ -16,6 +16,11 @@ def get_db_session_factory(request: Request) -> async_sessionmaker[AsyncSession]
             "Database access is not configured.",
             status_code=503,
         )
+    if getattr(getattr(request.app.state, "settings", None), "workspace_rls_enabled", False):
+        from packages.core.workspace_rls import WorkspaceSession
+
+        if getattr(factory, "kw", {}).get("sync_session_class") is not WorkspaceSession:
+            raise AgentHubError("DATABASE_NOT_CONFIGURED", "Workspace isolation unavailable.", 503)
     return factory
 
 

@@ -10,7 +10,7 @@ Reading shared agent memory requires the existing ``agent_run`` or
 ``agent_edit`` permission. ``workspace_read`` alone is intentionally not
 enough because memory content is operational context, not general workspace
 metadata. Users can invalidate or reactivate their own private entries. Shared
-entries require ``agent_edit`` to modify.
+entries are read-only on this surface.
 
 Nothing here deletes. ``invalidate`` is how a human says "stop using this", and
 the row stays so that a run which already used it still explains itself.
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,8 +36,11 @@ from packages.memory.store import (
     _CONFLICT_CHECK_KINDS,
     ACTIVE,
     INVALIDATED,
+    MAX_ACTIVE_MEMORIES_PER_OWNER,
     SUPERSEDED,
+    SqlAlchemyMemoryStore,
     _detect_conflicting_ids,
+    _lock_partition,
     content_hash,
 )
 
@@ -78,6 +81,7 @@ class MemoryAdminService:
         context: WorkspaceExecutionContext,
         *,
         agent_id: UUID,
+        scope: str = "private",
         status: str | None = None,
         kind: str | None = None,
         search: str | None = None,
@@ -95,10 +99,15 @@ class MemoryAdminService:
         offset = max(0, offset)
 
         owner_user_id = self._require_user_id(context)
+        own = WorkspaceMemory.owner_user_id == owner_user_id
+        shared = WorkspaceMemory.owner_user_id.is_(None)
+        partitions = {"private": own, "shared": shared, "all": or_(own, shared)}
+        if scope not in partitions:
+            raise AgentHubError("VALIDATION_ERROR", "Invalid memory scope.", 422)
         conditions = [
             WorkspaceMemory.workspace_id == workspace_id,
             WorkspaceMemory.agent_id == agent_id,
-            WorkspaceMemory.owner_user_id == owner_user_id,
+            partitions[scope],
         ]
         if status is not None:
             conditions.append(WorkspaceMemory.status == status)
@@ -143,6 +152,8 @@ class MemoryAdminService:
         content: str,
         kind: str = "FACT",
         expires_at: datetime | None = None,
+        condition: str | None = None,
+        scope_tags: list[str] | None = None,
         supersedes_memory_id: UUID | None = None,
     ) -> WorkspaceMemory:
         """Create a strictly user-owned memory for (workspace, agent, user)."""
@@ -181,7 +192,18 @@ class MemoryAdminService:
                 )
             expires_at = aware_expires
 
+        if condition is not None:
+            condition = " ".join(condition.split())
+            if not condition or len(condition) > 200:
+                raise AgentHubError("VALIDATION_ERROR", "Invalid memory condition.", 422)
+        tags = [tag.strip().lower() for tag in scope_tags or ()]
+        if len(tags) > 16 or any(not tag or len(tag) > 64 or not tag.isprintable() for tag in tags):
+            raise AgentHubError("VALIDATION_ERROR", "Invalid memory scope tags.", 422)
+        if any(contains_secret(value) for value in [condition or "", *(scope_tags or ()), *tags]):
+            raise AgentHubError("MEMORY_SECRET_REJECTED", "Unsafe memory metadata.", 422)
+        scope_tags = sorted(set(tags)) or None
         digest = content_hash(normalized_content)
+        await _lock_partition(session, workspace_id, agent_id, owner_user_id)
         existing = await session.scalar(
             select(WorkspaceMemory).where(
                 WorkspaceMemory.workspace_id == workspace_id,
@@ -192,6 +214,18 @@ class MemoryAdminService:
             )
         )
         if existing is not None:
+            if (
+                existing.condition != condition
+                or existing.scope_tags != scope_tags
+                or (
+                    (condition or scope_tags)
+                    and expires_at is not None
+                    and existing.expires_at != expires_at
+                )
+            ):
+                raise AgentHubError(
+                    "MEMORY_SCOPE_CONFLICT", "Memory already has a different scope.", 409
+                )
             existing.salience += 1
             if expires_at is not None:
                 existing.expires_at = expires_at
@@ -217,6 +251,8 @@ class MemoryAdminService:
             kind=normalized_kind,
             status=ACTIVE,
             expires_at=expires_at,
+            condition=condition,
+            scope_tags=scope_tags,
             provenance={"source": "manual", "created_by": str(owner_user_id)},
         )
         session.add(row)
@@ -234,6 +270,8 @@ class MemoryAdminService:
                             WorkspaceMemory.agent_id == agent_id,
                             WorkspaceMemory.owner_user_id == owner_user_id,
                             WorkspaceMemory.status == ACTIVE,
+                            WorkspaceMemory.condition == condition,
+                            WorkspaceMemory.scope_tags == scope_tags,
                             WorkspaceMemory.kind == normalized_kind,
                             WorkspaceMemory.id != row.id,
                         )
@@ -257,6 +295,14 @@ class MemoryAdminService:
                 .values(status=SUPERSEDED, superseded_by_id=row.id)
             )
 
+        await SqlAlchemyMemoryStore._govern_active_memories(
+            session,
+            workspace_id=workspace_id,
+            agent_id=agent_id,
+            owner_user_id=owner_user_id,
+            max_active=MAX_ACTIVE_MEMORIES_PER_OWNER,
+            now=now,
+        )
         await session.commit()
         await session.refresh(row)
         return row
@@ -380,9 +426,7 @@ class MemoryAdminService:
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
 
     @staticmethod
-    def _require_any_permission(
-        context: WorkspaceExecutionContext, *permissions: str
-    ) -> None:
+    def _require_any_permission(context: WorkspaceExecutionContext, *permissions: str) -> None:
         if not any(permission in context.permissions for permission in permissions):
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
 

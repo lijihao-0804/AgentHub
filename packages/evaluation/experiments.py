@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,11 +22,13 @@ from packages.evaluation.build_identity import (
     BuildIdentityProvider,
     EnvironmentBuildIdentityProvider,
 )
+from packages.evaluation.datasets import validate_variant_metadata
 from packages.evaluation.interactive_protocol import (
     INTERACTIVE_PROTOCOL_KEY,
     interactive_protocol_manifest,
 )
-from packages.evaluation.judge import FrozenJudgeEnsemble, FrozenJudgeProfile
+from packages.evaluation.interactive_semantics import INTERACTIVE_V2_2_EVALUATOR_VERSION
+from packages.evaluation.judge import REQUIRED_FACTS_RUBRIC, FrozenJudgeEnsemble, FrozenJudgeProfile
 from packages.evaluation.models import (
     EVIDENCE_LEVELS,
     EvaluationDatasetItem,
@@ -59,11 +61,85 @@ from packages.evaluation.reproducibility import (
     normalize_wiki_publications,
     variant_hash,
 )
-from packages.evaluation.validation import validate_variant_metadata
 from packages.knowledge.models import KnowledgeSnapshot
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.wiki.models import WikiCompilation
 from packages.wiki.service import WikiService
+
+
+async def _freeze_interactive(
+    session,
+    manifest,
+    inputs,
+    *,
+    workspace_id,
+    purpose,
+    budget_policy,
+    profile,
+    pricing_id,
+    seed,
+    max_turns,
+):
+    from packages.evaluation.dynamic_simulator import KEY, freeze_simulator, validate_dynamic_input
+    from packages.evaluation.environments import ENVIRONMENTS
+
+    bindings = {}
+    dynamic = []
+    for value in inputs:
+        ref = value.get("environment_ref")
+        if not ENVIRONMENTS.supports(ref) or (
+            ref != "support_customer" and (purpose != "DEVELOPMENT" or "seed_open_ticket" in value)
+        ):
+            raise AgentHubError(
+                "INTERACTIVE_ENVIRONMENT_INVALID",
+                "Unsupported environment for this experiment.",
+                422,
+            )
+        bindings[ref] = ENVIRONMENTS.binding(ref)
+        mode = value["simulator"].get("mode", "scripted")
+        if mode == "dynamic":
+            dynamic.append(value)
+        elif mode != "scripted":
+            raise AgentHubError("INTERACTIVE_SIMULATOR_INVALID", "Unknown simulator mode.", 422)
+    if bindings:
+        manifest[INTERACTIVE_PROTOCOL_KEY] = interactive_protocol_manifest()
+        manifest["interactive_environments"] = bindings
+    if not dynamic and all(v is None for v in (profile, pricing_id, seed, max_turns)):
+        return
+    try:
+        if (
+            not dynamic
+            or purpose != "DEVELOPMENT"
+            or profile is None
+            or pricing_id is None
+            or any(
+                (budget_policy or {}).get(k) is not None for k in ("max_tokens", "max_cost_amount")
+            )
+        ):
+            raise ValueError
+        for value in dynamic:
+            validate_dynamic_input(value["simulator"], value["task"], max_turns)
+            if (
+                "max_cost_cny" in value
+                or value.get("max_tokens") is not None
+                or type(value.get("max_turns", max_turns)) is not int
+                or value.get("max_turns", max_turns) != max_turns
+            ):
+                raise ValueError
+        snapshot = await session.scalar(
+            select(PricingSnapshot).where(
+                PricingSnapshot.workspace_id == workspace_id, PricingSnapshot.id == pricing_id
+            )
+        )
+        if snapshot is None or snapshot.workspace_id != workspace_id or snapshot.id != pricing_id:
+            raise ValueError
+        manifest[KEY] = freeze_simulator(profile, snapshot, seed=seed, max_turns=max_turns)
+    except (TypeError, ValueError) as exc:
+        raise AgentHubError(
+            "INTERACTIVE_SIMULATOR_INVALID",
+            "Dynamic DEV cases require profile, pricing, seed, turn limit and no budget caps.",
+            422,
+        ) from exc
 
 
 class ExperimentService:
@@ -146,7 +222,14 @@ class ExperimentService:
         evidence_level: str = EvaluationEvidenceLevel.DETERMINISTIC_CONFORMANCE.value,
         judge_profile: FrozenJudgeProfile | None = None,
         judge_ensemble: FrozenJudgeEnsemble | None = None,
+        judge_pricing_ids: list[UUID] | None = None,
         interactive_version: str = "v2",
+        interactive_slot_profile: FrozenJudgeProfile | None = None,
+        interactive_slot_pricing_id: UUID | None = None,
+        interactive_simulator_profile: FrozenJudgeProfile | None = None,
+        interactive_simulator_pricing_id: UUID | None = None,
+        interactive_simulator_seed: int | None = None,
+        interactive_simulator_max_turns: int | None = None,
         execution_policy_version_id: UUID | None = None,
         profile_version_id: UUID | None = None,
         environment_profile_version_id: UUID | None = None,
@@ -157,16 +240,7 @@ class ExperimentService:
         normalized_name = self._required_text(name, "name", code="EVALUATION_EXPERIMENT_INVALID")
         self._validate_definition(split, purpose, repetitions)
         self._validate_evidence_level(evidence_level)
-        try:
-            evaluator_manifest = default_evaluator_manifest(
-                judge_profile, judge_ensemble, interactive_version=interactive_version
-            )
-        except ValueError:
-            raise AgentHubError(
-                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
-                "The evaluator configuration is invalid.",
-                422,
-            ) from None
+        self._validate_budget_policy(budget_policy)
         if split == "HOLDOUT":
             self._require_holdout_max_exposures(budget_policy)
         workspace_id = self._workspace_id(context)
@@ -212,6 +286,124 @@ class ExperimentService:
                 "A formal experiment requires a validated build identity.",
                 422,
             )
+        try:
+            evaluator_manifest = default_evaluator_manifest(
+                judge_profile,
+                judge_ensemble,
+                interactive_version=interactive_version,
+            )
+        except ValueError as exc:
+            raise AgentHubError(
+                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                "Unsupported interactive evaluator version.",
+                422,
+            ) from exc
+        members = (
+            judge_ensemble.members if judge_ensemble else ([judge_profile] if judge_profile else [])
+        )
+        if judge_pricing_ids is not None:
+            from packages.evaluation.judge_billing import judge_prices
+
+            _, refs = await judge_prices(session, workspace_id, members, ids=judge_pricing_ids)
+            evaluator_manifest["judge_pricing"] = refs
+        elif members and (budget_policy or {}).get("max_cost_amount") is not None:
+            raise AgentHubError(
+                "EVALUATION_JUDGE_PRICING_REQUIRED",
+                "Cost-capped experiments require frozen pricing for each judge.",
+                422,
+            )
+        if interactive_slot_profile is not None or interactive_slot_pricing_id is not None:
+            from packages.evaluation.interactive_layer2 import freeze_layer2
+
+            snapshot = await session.scalar(
+                select(PricingSnapshot).where(
+                    PricingSnapshot.workspace_id == workspace_id,
+                    PricingSnapshot.id == interactive_slot_pricing_id,
+                )
+            )
+            try:
+                if (
+                    interactive_version != "interactive-v3"
+                    or not snapshot
+                    or not interactive_slot_profile
+                ):
+                    raise ValueError
+                evaluator_manifest["interactive_layer2"] = freeze_layer2(
+                    interactive_slot_profile, snapshot
+                )
+            except (TypeError, ValueError) as exc:
+                raise AgentHubError(
+                    "INTERACTIVE_LAYER2_INVALID",
+                    "A supported frozen flash profile and matching pricing snapshot are required.",
+                    422,
+                ) from exc
+        if legacy_mode:
+            evaluator_manifest["legacy_runtime_semantics"] = True
+        scenario_item = await session.scalar(
+            select(EvaluationDatasetItem.id)
+            .where(
+                EvaluationDatasetItem.workspace_id == workspace_id,
+                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
+                EvaluationDatasetItem.split == split,
+                EvaluationDatasetItem.input.has_key("scenario"),
+                EvaluationDatasetItem.category == "MULTI_STEP",
+            )
+            .limit(1)
+        )
+        if scenario_item is not None:
+            evaluator_manifest["scenario"] = {
+                "input_schema_version": 1,
+                "driver_version": "scripted-scenario-v2",
+                "postcondition_version": "support-scenario-postcondition-v2",
+                "recovery_policy": "fail_closed_no_fixture_replay",
+            }
+        # Only read structural flags for judged rows, never their reference text.
+        interactive = EvaluationDatasetItem.category == "INTERACTIVE"
+        has_facts = EvaluationDatasetItem.expected.has_key("required_facts")
+        selected_items = await session.execute(
+            select(
+                case((interactive, EvaluationDatasetItem.input)),
+                EvaluationDatasetItem.expected.has_key("answer"),
+                has_facts,
+            ).where(
+                EvaluationDatasetItem.workspace_id == workspace_id,
+                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
+                EvaluationDatasetItem.split == split,
+                or_(interactive, has_facts),
+            )
+        )
+        inputs = []
+        fact_rows = 0
+        for raw, has_answer, annotated in selected_items:
+            if annotated:
+                fact_rows += 1
+                continue
+            if has_answer and interactive_version != INTERACTIVE_V2_2_EVALUATOR_VERSION:
+                raise AgentHubError(
+                    "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                    "A closed interactive answer requires interactive-v2.2.",
+                    409,
+                )
+            inputs.append(raw)
+        fact_rubric = judge_profile is not None and judge_profile.rubric == REQUIRED_FACTS_RUBRIC
+        if (fact_rubric and fact_rows != split_count) or (not fact_rubric and fact_rows):
+            raise AgentHubError(
+                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                "Use required-facts-veto with a split of annotated open-ended cases.",
+                409,
+            )
+        await _freeze_interactive(
+            session,
+            evaluator_manifest,
+            inputs,
+            workspace_id=workspace_id,
+            purpose=purpose,
+            budget_policy=budget_policy,
+            profile=interactive_simulator_profile,
+            pricing_id=interactive_simulator_pricing_id,
+            seed=interactive_simulator_seed,
+            max_turns=interactive_simulator_max_turns,
+        )
         experiment = EvaluationExperiment(
             workspace_id=workspace_id,
             name=normalized_name,
@@ -227,52 +419,24 @@ class ExperimentService:
             build_sha=build_sha,
             # The judge, when one is used, is frozen here with the deterministic
             # evaluators so it cannot be swapped underneath historical scores.
-            evaluator_manifest={
-                **evaluator_manifest,
-                **({"legacy_runtime_semantics": True} if legacy_mode else {}),
-            },
+            evaluator_manifest=evaluator_manifest,
             execution_policy_version_id=execution_policy_version_id,
             profile_version_id=profile_version_id,
             environment_profile_version_id=environment_profile_version_id,
             budget_policy=budget_policy or {},
             created_by=self._user_id(context),
         )
-        scenario_item = await session.scalar(
-            select(EvaluationDatasetItem.id)
-            .where(
-                EvaluationDatasetItem.workspace_id == workspace_id,
-                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
-                EvaluationDatasetItem.split == split,
-                EvaluationDatasetItem.input.has_key("scenario"),
-                EvaluationDatasetItem.category == "MULTI_STEP",
+        if experiment.profile_version_id is not None:
+            from packages.evaluation.scoring.judge_v2 import bind_profile_judge
+
+            _, identity = await self._admit_profile(session, experiment)
+            if inputs and interactive_version == INTERACTIVE_V2_2_EVALUATOR_VERSION:
+                from packages.evaluation.scoring.legacy import validate_profile_interactive_manifest
+
+                validate_profile_interactive_manifest(identity.config, evaluator_manifest)
+            experiment.evaluator_manifest = bind_profile_judge(
+                experiment.evaluator_manifest, identity.config
             )
-            .limit(1)
-        )
-        if scenario_item is not None:
-            experiment.evaluator_manifest = {
-                **experiment.evaluator_manifest,
-                "scenario": {
-                    "input_schema_version": 1,
-                    "driver_version": "scripted-scenario-v2",
-                    "postcondition_version": "support-scenario-postcondition-v2",
-                    "recovery_policy": "fail_closed_no_fixture_replay",
-                },
-            }
-        interactive_item = await session.scalar(
-            select(EvaluationDatasetItem.id)
-            .where(
-                EvaluationDatasetItem.workspace_id == workspace_id,
-                EvaluationDatasetItem.dataset_version_id == dataset_version.id,
-                EvaluationDatasetItem.split == split,
-                EvaluationDatasetItem.category == "INTERACTIVE",
-            )
-            .limit(1)
-        )
-        if interactive_item is not None:
-            experiment.evaluator_manifest = {
-                **experiment.evaluator_manifest,
-                INTERACTIVE_PROTOCOL_KEY: interactive_protocol_manifest(),
-            }
         session.add(experiment)
         try:
             await session.commit()
@@ -490,6 +654,15 @@ class ExperimentService:
             experiment.workspace_id,
             agent_version.resolved_spec,
         )
+        from packages.evaluation.judge import judge_family_report
+
+        metadata.pop("judge_family", None)
+        family = judge_family_report(
+            (agent_version.resolved_spec.get("model") or {}).get("model", ""),
+            experiment.evaluator_manifest or {},
+        )
+        if family["judge_families"]:
+            metadata = validate_variant_metadata({**metadata, "judge_family": family})
         frozen_variant_hash = variant_hash(
             agent_version_id=str(agent_version.id),
             resolved_spec_hash=agent_version.resolved_spec_hash,
@@ -525,6 +698,26 @@ class ExperimentService:
             ) from exc
         return variant
 
+    async def _admit_profile(self, session: AsyncSession, experiment: EvaluationExperiment):
+        from packages.evaluation.scoring.models import EvaluationProfileVersion
+        from packages.evaluation.scoring.service import require_calibrated_scorers
+
+        profile = await session.scalar(
+            select(EvaluationProfileVersion).where(
+                EvaluationProfileVersion.workspace_id == experiment.workspace_id,
+                EvaluationProfileVersion.id == experiment.profile_version_id,
+            )
+        )
+        if profile is None or profile.status != "PUBLISHED":
+            raise AgentHubError(
+                "EVALUATION_PROFILE_INTEGRITY_ERROR",
+                "The evaluation profile version is missing or not published.",
+                409,
+            )
+        return profile, await require_calibrated_scorers(
+            session, profile, manifest=getattr(experiment, "evaluator_manifest", None)
+        )
+
     async def _runtime_binding_spec(
         self, session: AsyncSession, experiment: EvaluationExperiment
     ) -> dict[str, Any]:
@@ -552,19 +745,26 @@ class ExperimentService:
                 "mode": version.mode,
             }
         if experiment.profile_version_id is not None:
-            from packages.evaluation.scoring.models import EvaluationProfileVersion
+            from packages.evaluation.scoring.legacy import (
+                validate_profile_interactive_manifest,
+            )
 
-            profile = await session.scalar(
-                select(EvaluationProfileVersion).where(
-                    EvaluationProfileVersion.workspace_id == experiment.workspace_id,
-                    EvaluationProfileVersion.id == experiment.profile_version_id,
+            profile, profile_identity = await self._admit_profile(session, experiment)
+            from packages.evaluation.scoring.judge_v2 import bind_profile_judge
+
+            bind_profile_judge(experiment.evaluator_manifest, profile_identity.config, verify=True)
+            has_interactive_item = await session.scalar(
+                select(func.count(EvaluationDatasetItem.id)).where(
+                    EvaluationDatasetItem.workspace_id == experiment.workspace_id,
+                    EvaluationDatasetItem.dataset_version_id == experiment.dataset_version_id,
+                    EvaluationDatasetItem.split == experiment.split,
+                    EvaluationDatasetItem.category == "INTERACTIVE",
                 )
             )
-            if profile is None or profile.status != "PUBLISHED":
-                raise AgentHubError(
-                    "EVALUATION_PROFILE_INTEGRITY_ERROR",
-                    "The evaluation profile version is missing or not published.",
-                    409,
+            if has_interactive_item:
+                validate_profile_interactive_manifest(
+                    profile_identity.config,
+                    experiment.evaluator_manifest,
                 )
             runtime["profile"] = {
                 "version_id": str(profile.id),
@@ -655,7 +855,33 @@ class ExperimentService:
                 variant,
                 experiment.workspace_id,
             )
-        spec = {
+        screen_hash = await self._check_knowledge_exclusions(session, experiment, variants)
+        spec = self._project_definition(
+            experiment, variants, await self._runtime_binding_spec(session, experiment)
+        )
+        if screen_hash is not None:
+            spec["semantic_screen_hash"] = screen_hash
+        experiment.spec_json = spec
+        experiment.spec_hash = experiment_spec_hash(spec)
+        experiment.status = EvaluationExperimentStatus.READY
+        await session.commit()
+        return experiment
+
+    @staticmethod
+    async def _check_knowledge_exclusions(session, experiment, variants) -> str | None:
+        from packages.evaluation.contamination import assert_clean_knowledge
+
+        return await assert_clean_knowledge(
+            session,
+            workspace_id=experiment.workspace_id,
+            dataset_version_id=experiment.dataset_version_id,
+            split=experiment.split,
+            variants=variants,
+        )
+
+    def _project_definition(self, experiment, variants, runtime) -> dict[str, Any]:
+        """Project persisted bindings without resolving LATEST a second time."""
+        return {
             "schema_version": EVALUATION_SCHEMA_VERSION,
             "dataset": {
                 "version_id": str(experiment.dataset_version_id),
@@ -669,13 +895,63 @@ class ExperimentService:
             "build_sha": experiment.build_sha,
             "variants": [self._variant_spec(variant) for variant in variants],
             "evaluator_manifest": experiment.evaluator_manifest,
-            "runtime": await self._runtime_binding_spec(session, experiment),
+            "runtime": runtime,
         }
-        experiment.spec_json = spec
-        experiment.spec_hash = experiment_spec_hash(spec)
-        experiment.status = EvaluationExperimentStatus.READY
-        await session.commit()
-        return experiment
+
+    async def verify_ready_bindings(
+        self,
+        session: AsyncSession,
+        experiment: EvaluationExperiment,
+        *,
+        variants: list[EvaluationExperimentVariant] | None = None,
+        run: EvaluationExperimentRun | None = None,
+    ) -> None:
+        """Check mutable columns against the frozen definition before exposure and dispatch."""
+        runtime = await self._runtime_binding_spec(session, experiment)
+        if variants is None:
+            variants = list(
+                await session.scalars(
+                    select(EvaluationExperimentVariant).where(
+                        EvaluationExperimentVariant.workspace_id == experiment.workspace_id,
+                        EvaluationExperimentVariant.experiment_id == experiment.id,
+                    )
+                )
+            )
+        ordered = sorted(variants, key=lambda item: (item.ordinal, item.id))
+        projection = self._project_definition(experiment, ordered, runtime)
+        if "semantic_screen_hash" in experiment.spec_json:
+            projection["semantic_screen_hash"] = experiment.spec_json["semantic_screen_hash"]
+        # Pre-policy experiments did not serialize an empty runtime binding.
+        if not runtime and "runtime" not in experiment.spec_json:
+            projection.pop("runtime")
+        if (
+            not ordered
+            or experiment_spec_hash(projection) != experiment.spec_hash
+            or (
+                run is not None
+                and (
+                    run.execution_policy_version_id != experiment.execution_policy_version_id
+                    or canonical_json_hash(run.budget_policy)
+                    != canonical_json_hash(experiment.budget_policy)
+                    or run.environment_profile_version_id
+                    != experiment.environment_profile_version_id
+                    or run.profile_version_id != experiment.profile_version_id
+                    or run.evidence_level != experiment.evidence_level
+                )
+            )
+        ):
+            raise AgentHubError(
+                "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
+                "Experiment bindings differ from the finalized specification.",
+                409,
+            )
+        screen_hash = await self._check_knowledge_exclusions(session, experiment, ordered)
+        if screen_hash != experiment.spec_json.get("semantic_screen_hash"):
+            raise AgentHubError(
+                "EVALUATION_KNOWLEDGE_UNVERIFIABLE",
+                "Semantic screening coverage changed after finalization.",
+                409,
+            )
 
     async def create_run(
         self,
@@ -713,6 +989,7 @@ class ExperimentService:
                 "The experiment specification hash is invalid.",
                 409,
             )
+        await self.verify_ready_bindings(session, experiment)
         await self.check_support_pilot_plan(session, experiment, check_available=True)
         run = EvaluationExperimentRun(
             workspace_id=experiment.workspace_id,
@@ -759,13 +1036,20 @@ class ExperimentService:
                     "The holdout dataset version is no longer published.",
                     409,
                 )
+            if (
+                dataset_version.content_hash != experiment.dataset_content_hash
+                or dataset_version.schema_version != experiment.dataset_schema_version
+            ):
+                raise AgentHubError(
+                    "EVALUATION_DATASET_INTEGRITY_ERROR",
+                    "The holdout dataset differs from the frozen experiment.",
+                    409,
+                )
             legacy_cap = await session.scalar(
                 select(func.min(EvaluationHoldoutBudget.max_exposures)).where(
                     EvaluationHoldoutBudget.workspace_id == experiment.workspace_id,
                     EvaluationHoldoutBudget.dataset_version_id == experiment.dataset_version_id,
-                    EvaluationHoldoutBudget.release_cycle.in_(
-                        LEGACY_HOLDOUT_RELEASE_CYCLES
-                    ),
+                    EvaluationHoldoutBudget.release_cycle.in_(LEGACY_HOLDOUT_RELEASE_CYCLES),
                 )
             )
             if legacy_cap is not None and max_exposures > int(legacy_cap):
@@ -1493,6 +1777,18 @@ class ExperimentService:
                 "repetitions must be between 1 and 5.",
                 422,
             )
+
+    @staticmethod
+    def _validate_budget_policy(budget_policy: dict[str, Any] | None) -> None:
+        # Import lazily because the runner also uses ExperimentService.
+        from packages.core.config.settings import get_settings
+        from packages.evaluation.runner import _parse_run_execution_policy
+
+        settings = get_settings()
+        try:
+            _parse_run_execution_policy(budget_policy, settings=settings)
+        except ValueError as exc:
+            raise AgentHubError("EVALUATION_BUDGET_POLICY_INVALID", str(exc), 422) from exc
 
     @staticmethod
     def _require_holdout_max_exposures(budget_policy: Mapping[str, Any] | None) -> int:

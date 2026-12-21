@@ -35,12 +35,10 @@ THREAD_HISTORY_SEARCH = "search_thread_history"
 MAX_SEARCH_RESULTS = 5
 
 _DESCRIPTION = (
-    "Search earlier turns of the current conversation that are no longer in "
-    "your context. Only the most recent turns are replayed to you; if the user "
-    "refers to something decided earlier, or you are about to say you do not "
-    "remember, call this first with the keywords you are looking for. Returns "
-    "the matching questions and answers verbatim, or an empty list if the "
-    "conversation never contained them."
+    "Search earlier finished turns by query (hybrid when available, otherwise keyword), "
+    "or fetch an inclusive 1-based turn_index window, newest first. Query within a "
+    "window to rank matches. Set include_tool_results to get authorized artifact_ref "
+    "values for read_artifact when enabled."
 )
 
 _INPUT_SCHEMA: dict[str, Any] = {
@@ -52,6 +50,10 @@ _INPUT_SCHEMA: dict[str, Any] = {
             "maxLength": 200,
             "description": "Keywords to look for in earlier turns.",
         },
+        "mode": {"type": "string", "enum": ["auto", "keyword", "hybrid"]},
+        "turn_index_start": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "turn_index_end": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "include_tool_results": {"type": "boolean"},
         "limit": {
             "type": "integer",
             "minimum": 1,
@@ -59,7 +61,7 @@ _INPUT_SCHEMA: dict[str, Any] = {
             "description": f"How many turns to return, at most {MAX_SEARCH_RESULTS}.",
         },
     },
-    "required": ["query"],
+    "anyOf": [{"required": [key]} for key in ("query", "turn_index_start", "turn_index_end")],
     "additionalProperties": False,
 }
 

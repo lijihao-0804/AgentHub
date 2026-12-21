@@ -10,7 +10,12 @@ from uuid import uuid4
 import pytest
 
 from packages.core.semantic_scoring import SemanticTextScorer
-from packages.memory.store import ACTIVE, SqlAlchemyMemoryStore
+from packages.memory.store import (
+    ACTIVE,
+    SUPERSEDED,
+    SqlAlchemyMemoryStore,
+    _recall_conflict_candidates,
+)
 from packages.threads.context import SqlAlchemyThreadContextProvider
 
 
@@ -124,6 +129,148 @@ async def test_memory_store_semantic_synonym_recall_isolation_and_fallback() -> 
         limit=2,
     )
     assert degraded[0].content == "Likes green tea in the afternoon."
+
+
+@pytest.mark.asyncio
+async def test_memory_selection_decays_by_last_used_at() -> None:
+    now = datetime.now(UTC)
+    stale = SimpleNamespace(
+        id=uuid4(),
+        kind="PREFERENCE",
+        content="Prefer concise answers.",
+        salience=10,
+        content_hash="stale",
+        created_at=now - timedelta(days=200),
+        last_used_at=now - timedelta(days=120),
+        status=ACTIVE,
+    )
+    recently_used = SimpleNamespace(
+        id=uuid4(),
+        kind="PREFERENCE",
+        content="Prefer detailed answers.",
+        salience=1,
+        content_hash="recent",
+        created_at=now - timedelta(days=200),
+        last_used_at=now - timedelta(minutes=1),
+        status=ACTIVE,
+    )
+
+    class _FakeScalarResult:
+        def all(self):
+            return [stale, recently_used]
+
+    class _FakeSession:
+        async def scalars(self, stmt):  # noqa: ANN001
+            return _FakeScalarResult()
+
+    @asynccontextmanager
+    async def sf():
+        yield _FakeSession()
+
+    selected = await SqlAlchemyMemoryStore(sf).select(
+        workspace_id=uuid4(),
+        agent_id=uuid4(),
+        query="",
+        limit=2,
+    )
+
+    assert [item.content for item in selected] == [
+        "Prefer detailed answers.",
+        "Prefer concise answers.",
+    ]
+
+
+def test_conflict_recall_uses_top_ten_semantic_candidates() -> None:
+    new_content = "Prefer window seats by default."
+    target = SimpleNamespace(
+        id=uuid4(),
+        content="Window seats are preferred.",
+        salience=1,
+        created_at=datetime.now(UTC),
+    )
+    irrelevant = [
+        SimpleNamespace(
+            id=uuid4(),
+            content=f"Unrelated memory {index}.",
+            salience=1,
+            created_at=datetime.now(UTC) - timedelta(days=index),
+        )
+        for index in range(10)
+    ]
+    peers = [*irrelevant, target]
+    scorer = SemanticTextScorer(_SemanticStubEmbedder())
+
+    recalled = _recall_conflict_candidates(
+        new_content,
+        peers,
+        semantic_scorer=scorer,
+    )
+
+    assert len(recalled) == 10
+    assert target.id in {item.id for item in recalled}
+    assert irrelevant[-1].id not in {item.id for item in recalled}
+
+
+@pytest.mark.asyncio
+async def test_active_memory_governance_archives_stale_low_value_and_overflow() -> None:
+    now = datetime.now(UTC)
+    stale = SimpleNamespace(
+        id=uuid4(),
+        content="Old low-value memory.",
+        salience=1,
+        created_at=now - timedelta(days=240),
+        last_used_at=now - timedelta(days=200),
+        status=ACTIVE,
+        superseded_by_id=None,
+        provenance={},
+    )
+    active_rows = [
+        stale,
+        *[
+            SimpleNamespace(
+                id=uuid4(),
+                content=f"Recent memory {index}.",
+                salience=index,
+                created_at=now - timedelta(days=index),
+                last_used_at=now - timedelta(days=index),
+                status=ACTIVE,
+                superseded_by_id=None,
+                provenance={},
+            )
+            for index in (1, 2, 3)
+        ],
+    ]
+
+    class _FakeScalarResult:
+        def all(self):
+            return active_rows
+
+    class _FakeSession:
+        async def scalars(self, stmt):  # noqa: ANN001
+            return _FakeScalarResult()
+
+        async def flush(self):
+            return None
+
+        async def commit(self):
+            return None
+
+    @asynccontextmanager
+    async def sf():
+        yield _FakeSession()
+
+    archived = await SqlAlchemyMemoryStore(sf).govern_active_memories(
+        workspace_id=uuid4(),
+        agent_id=uuid4(),
+        max_active=2,
+        now=now,
+    )
+
+    assert archived == 2
+    assert stale.status == SUPERSEDED
+    assert stale.provenance["archived_reason"] == "stale_low_value"
+    assert sum(row.status == ACTIVE for row in active_rows) == 2
+    assert sum(row.status == SUPERSEDED for row in active_rows) == 2
 
 
 @pytest.mark.asyncio

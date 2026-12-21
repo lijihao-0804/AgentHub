@@ -19,12 +19,13 @@ def main() -> None:
             media_type,
             max_pdf_pages=max_pdf_pages,
             max_parsed_chars=max_parsed_chars,
+            office_enabled=sys.argv[6] == "1",
+            pdf_mode=sys.argv[7],
+            ocr_language=sys.argv[8],
         )
         result = {
             "ok": True,
-            "blocks": [
-                {"text": block.text, "locator": block.locator} for block in parsed.blocks
-            ],
+            "blocks": [{"text": block.text, "locator": block.locator} for block in parsed.blocks],
         }
     except DocumentParseError as exc:
         result = {"ok": False, "code": exc.code, "message": exc.message}

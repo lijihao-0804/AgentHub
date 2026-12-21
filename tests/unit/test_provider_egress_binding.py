@@ -238,7 +238,9 @@ async def test_publish_resolution_freezes_normalized_primary_and_explicit_null_f
     monkeypatch.setattr(publish_module, "SqlAlchemyModelGatewayRepository", Repository)
     monkeypatch.setattr(publish_module, "ModelProfileResolver", Resolver)
     agent = _agent(workspace_id=workspace_id, model_profile_id=primary.id)
-    service = object.__new__(AgentPublishService)
+    service = AgentPublishService(
+        settings=publish_module.Settings(_env_file=None, testing=True, environment="test")
+    )
 
     resolution = await service._resolve_model(Session(), _context(workspace_id), agent)
 
@@ -289,9 +291,7 @@ async def test_publish_resolution_freezes_normalized_primary_and_explicit_null_f
     assert canonical_json_hash(resolved) != canonical_json_hash(changed)
 
     frozen = parse_frozen_agent_spec(resolved, workspace_id=workspace_id)
-    assert frozen.model_plan.primary.provider_egress == _egress(
-        "https://provider.example/v1"
-    )
+    assert frozen.model_plan.primary.provider_egress == _egress("https://provider.example/v1")
     assert frozen.model_plan.fallbacks[0].provider_egress == _egress(None)
 
 
@@ -374,9 +374,7 @@ def test_plan_serialization_omits_legacy_none_and_round_trips_new_egress() -> No
         "policy_version": "provider_egress_v1",
         "base_url": "https://offline.example/v1",
     }
-    assert thaw_plan(current).primary.provider_egress == _egress(
-        "https://offline.example/v1"
-    )
+    assert thaw_plan(current).primary.provider_egress == _egress("https://offline.example/v1")
 
 
 class _Repository:
@@ -534,9 +532,7 @@ async def test_equivalent_normalized_url_and_secret_rotation_are_allowed() -> No
     )
 
     assert response.content == "offline"
-    assert adapter.calls == [
-        ("offline", "rotated-secret", "https://PROVIDER.example:443/v1/")
-    ]
+    assert adapter.calls == [("offline", "rotated-secret", "https://PROVIDER.example:443/v1/")]
 
 
 @pytest.mark.asyncio

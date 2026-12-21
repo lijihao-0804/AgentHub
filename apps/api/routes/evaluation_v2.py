@@ -6,7 +6,7 @@ from datetime import datetime as _datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel
 from pydantic import Field as _Field
 from sqlalchemy import select
@@ -33,6 +33,7 @@ from packages.evaluation.release_gate import (
     EvaluationReleaseGateService,
 )
 from packages.evaluation.scoring import PROFILE_TEMPLATES, EvaluationProfileService
+from packages.evaluation.scoring.dispatch import dispatch, get_run, progress
 from packages.evaluation.scoring.models import EvaluationProfileVersion
 
 v2_router = APIRouter(
@@ -44,8 +45,6 @@ db_session_dependency = Depends(get_db_session)
 
 
 # --- V2-1h execution-policy management API (D01) --------------------------------
-
-
 
 
 class EvaluationPolicyVersionCreateRequest(BaseModel):
@@ -499,10 +498,9 @@ async def list_scoring_runs(
             "id": str(row.id),
             "revision": row.revision,
             "state": row.state,
+            "progress": progress(row),
             "method_version": row.method_version,
-            "profile_version_id": str(row.profile_version_id)
-            if row.profile_version_id
-            else None,
+            "profile_version_id": str(row.profile_version_id) if row.profile_version_id else None,
             "profile_hash": row.profile_hash,
             "evidence_snapshot_hash": row.evidence_snapshot_hash,
             "supersedes_scoring_run_id": str(row.supersedes_scoring_run_id)
@@ -529,9 +527,6 @@ class RegateRequest(BaseModel):
     method_version: str = RELEASE_GATE_METHOD_VERSION
 
 
-
-
-
 class OnlinePolicyCreateRequest(BaseModel):
     name: str
     sample_rate_bps: int = _Field(default=1000, ge=0, le=10000)
@@ -548,11 +543,22 @@ class EnvironmentProfileCreateRequest(BaseModel):
     resource_scope: dict[str, Any] = {}
 
 
+def _scoring_broker(request: Request):
+    broker = getattr(request.app.state, "scoring_broker", None)
+    if broker is None:
+        from apps.worker.celery_app import create_celery_app
+
+        broker = create_celery_app(request.app.state.settings)
+        request.app.state.scoring_broker = broker
+    return broker
+
+
 @v2_router.post(
     "/experiment-runs/{run_id}/scoring-runs",
     status_code=status.HTTP_201_CREATED,
 )
 async def create_and_optionally_execute_scoring_run(
+    request: Request,
     workspace_id: UUID,
     run_id: UUID,
     payload: ScoringRunCreateRequest,
@@ -564,8 +570,12 @@ async def create_and_optionally_execute_scoring_run(
     from packages.evaluation.history.service import ScoringRunService
 
     evidence_rows = list(
-        await session.scalars(
-            select(EvaluationEvidenceRecord).where(
+        await session.execute(
+            select(
+                EvaluationEvidenceRecord.id,
+                EvaluationEvidenceRecord.kind,
+                EvaluationEvidenceRecord.payload_hash,
+            ).where(
                 EvaluationEvidenceRecord.workspace_id == workspace_id,
                 EvaluationEvidenceRecord.experiment_run_id == run_id,
             )
@@ -610,12 +620,14 @@ async def create_and_optionally_execute_scoring_run(
         profile_hash=profile_hash,
     )
     if payload.execute:
-        scoring_run = await svc.execute_rescore(
-            workspace_id=workspace_id, scoring_run_id=scoring_run.id
+        scoring_run = await dispatch(
+            session, workspace_id, scoring_run.id, _scoring_broker(request)
         )
-    await session.commit()
+    else:
+        await session.commit()
     return {
         "id": str(scoring_run.id),
+        "progress": progress(scoring_run),
         "revision": scoring_run.revision,
         "state": scoring_run.state,
         "method_version": scoring_run.method_version,
@@ -624,29 +636,42 @@ async def create_and_optionally_execute_scoring_run(
         else None,
         "profile_hash": scoring_run.profile_hash,
         "evidence_snapshot_hash": scoring_run.evidence_snapshot_hash,
-        "metrics_snapshot": scoring_run.metrics_snapshot,
+        "metrics_snapshot": scoring_run.metrics_snapshot if scoring_run.state != "PENDING" else {},
         "supersedes_scoring_run_id": str(scoring_run.supersedes_scoring_run_id)
         if scoring_run.supersedes_scoring_run_id
         else None,
     }
 
 
-@v2_router.post("/scoring-runs/{scoring_run_id}/execute")
+@v2_router.get("/scoring-runs/{scoring_run_id}/status")
+async def scoring_run_status(
+    workspace_id: UUID,
+    scoring_run_id: UUID,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> dict[str, Any]:
+    if EVALUATION_READ not in context.permissions:
+        _require_policy_manage(context)
+    return _scoring_result(await get_run(session, workspace_id, scoring_run_id))
+
+
+@v2_router.post("/scoring-runs/{scoring_run_id}/execute", status_code=202)
 async def execute_scoring_run(
+    request: Request,
     workspace_id: UUID,
     scoring_run_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
 ) -> dict[str, Any]:
     _require_policy_manage(context)
-    from packages.evaluation.history.service import ScoringRunService
+    scoring_run = await dispatch(session, workspace_id, scoring_run_id, _scoring_broker(request))
+    return _scoring_result(scoring_run)
 
-    scoring_run = await ScoringRunService(session).execute_rescore(
-        workspace_id=workspace_id, scoring_run_id=scoring_run_id
-    )
-    await session.commit()
+
+def _scoring_result(scoring_run: EvaluationScoringRun) -> dict[str, Any]:
     return {
         "id": str(scoring_run.id),
+        "progress": progress(scoring_run),
         "revision": scoring_run.revision,
         "state": scoring_run.state,
         "method_version": scoring_run.method_version,
@@ -655,7 +680,7 @@ async def execute_scoring_run(
         else None,
         "profile_hash": scoring_run.profile_hash,
         "evidence_snapshot_hash": scoring_run.evidence_snapshot_hash,
-        "metrics_snapshot": scoring_run.metrics_snapshot,
+        "metrics_snapshot": scoring_run.metrics_snapshot if scoring_run.state != "PENDING" else {},
     }
 
 

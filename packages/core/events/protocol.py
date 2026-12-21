@@ -14,6 +14,8 @@ EventType = Literal[
     "rerank.completed",
     "tool.requested",
     "tool.started",
+    "subagent.progress",
+    "tool.progress",
     "tool.completed",
     "tool.failed",
     "approval.required",

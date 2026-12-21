@@ -49,6 +49,8 @@ class UsageMetric(BaseModel):
     avg_input_tokens: float | None
     avg_output_tokens: float | None
     avg_cached_tokens: float | None
+    multi_round_cache_hit_rate: float | None = None
+    multi_round_cache_sample_count: int = 0
     total_tokens: int | None
     known_usage_count: int
     unknown_usage_count: int

@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select, update
 
 from apps.worker.celery_app import celery_app
-from apps.worker.runtime import run_in_worker_runtime
+from apps.worker.runtime import run_in_worker_runtime, worker_gateway_options
 from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
@@ -119,7 +119,9 @@ async def run_wiki_job(job_id, *, settings=None, session_factory=None):
                     if not await renew_job(session, claim.id, token):
                         fail("WIKI_LEASE_LOST", "The compilation lease is no longer owned.")
                     # Resolve/decrypt in a short transaction; no DB connection spans LLM latency.
-                    gateway = SqlAlchemyModelGateway(session)
+                    gateway = SqlAlchemyModelGateway(
+                        session, **worker_gateway_options(app_settings)
+                    )
                     prepared = await gateway.prepare_resolved(
                         context, plan, request, operation="generate"
                     )

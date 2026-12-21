@@ -8,6 +8,8 @@ exercising the protocol rather than a hand-rolled stand-in for it.
 
 from __future__ import annotations
 
+import gzip
+import json
 import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,10 +20,12 @@ import httpx2
 import pytest
 from mcp import Client
 from mcp.server.lowlevel.server import Server
+from mcp.server.mcpserver import MCPServer
 from mcp_types import ListToolsResult, PaginatedRequestParams, Tool, ToolAnnotations
 
 from packages.core.config.settings import Settings
 from packages.mcp.client import (
+    MCP_AUTH_FAILED,
     MCP_CONNECT_FAILED,
     MCP_CONNECT_TIMEOUT,
     MCP_DISCOVERY_INVALID,
@@ -29,8 +33,11 @@ from packages.mcp.client import (
     MCP_DISCOVERY_PAYLOAD_TOO_LARGE,
     MCP_PROTOCOL_ERROR,
     MCP_TARGET_FORBIDDEN,
+    MCP_TOOL_RESULT_TOO_LARGE,
     MCP_TOOL_SCHEMA_TOO_LARGE,
+    DispatchState,
     GuardedAsyncTransport,
+    McpCallStatus,
     McpClientAdapter,
     McpConnectionTarget,
     McpRemoteError,
@@ -379,6 +386,82 @@ class _UnsafeInner(httpx2.AsyncBaseTransport):
         pass
 
 
+class _ResponseStream(httpx2.AsyncByteStream):
+    def __init__(self, chunks: list[bytes]) -> None:
+        self.chunks = chunks
+        self.closed = False
+        self.reads = 0
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            self.reads += 1
+            yield chunk
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class _ResponseInner(httpx2.AsyncBaseTransport):
+    def __init__(self, stream: _ResponseStream, *, headers: dict[str, str] | None = None) -> None:
+        self.stream = stream
+        self.headers = headers or {}
+
+    def authorize_request_peer(self) -> str:
+        return "93.184.216.34"
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers=self.headers, stream=self.stream, request=request)
+
+    async def aclose(self) -> None:
+        pass
+
+
+async def test_guard_bounds_a_chunked_response_before_the_sdk_reads_the_next_chunk() -> None:
+    stream = _ResponseStream([b"1234", b"5", b"unparsed tail"])
+    observation = _Observation(response_max_bytes=4)
+    guard = GuardedAsyncTransport(
+        _ResponseInner(stream),
+        allow_private_targets=False,
+        observation=observation,
+    )
+    try:
+        response = await guard.handle_async_request(
+            httpx2.Request("POST", "https://public.example/mcp")
+        )
+        with pytest.raises(McpRemoteError) as excinfo:
+            await response.aread()
+        assert excinfo.value.failure_code == MCP_DISCOVERY_PAYLOAD_TOO_LARGE
+        assert stream.closed is True
+        assert stream.reads == 2
+    finally:
+        await guard.aclose()
+
+
+async def test_guard_rejects_a_declared_oversized_tool_response_before_body_parsing() -> None:
+    stream = _ResponseStream([b"should not be read"])
+    observation = _Observation(
+        in_call_phase=True,
+        response_max_bytes=4096,
+        call_response_max_bytes=4,
+    )
+    inner = _ResponseInner(stream, headers={"Content-Length": "5"})
+    guard = GuardedAsyncTransport(
+        inner,
+        allow_private_targets=False,
+        observation=observation,
+    )
+    try:
+        with pytest.raises(McpRemoteError) as excinfo:
+            await guard.handle_async_request(
+                httpx2.Request("POST", "https://public.example/mcp", json={"method": "tools/call"})
+            )
+        assert excinfo.value.failure_code == MCP_TOOL_RESULT_TOO_LARGE
+        assert stream.closed is True
+        assert stream.reads == 0
+    finally:
+        await guard.aclose()
+
+
 async def test_guard_refuses_a_transport_without_presend_authorization() -> None:
     sentinel = "Bearer probe-secret-sentinel"
     inner = _UnsafeInner()
@@ -580,7 +663,10 @@ async def test_guard_keeps_workspace_context_on_the_fixed_endpoint() -> None:
         await guard.aclose()
 
 
-async def test_rebinding_to_a_forbidden_address_sends_no_request_or_bearer() -> None:
+@pytest.mark.parametrize("previous_dispatch", [False, True])
+async def test_rebinding_to_a_forbidden_address_sends_no_request_or_bearer(
+    previous_dispatch,
+) -> None:
     endpoint = parse_endpoint_url("https://mcp.example.com/mcp")
     delegate = _NetworkBackend("93.184.216.34")
     answers = iter(
@@ -613,8 +699,10 @@ async def test_rebinding_to_a_forbidden_address_sends_no_request_or_bearer() -> 
         )
         await first.aclose()
         observation.in_call_phase = True
-        observation.call_dispatched = False
-        second = httpx2.Request("POST", endpoint.url, headers=headers)
+        observation.call_dispatched = previous_dispatch
+        second = httpx2.Request(
+            "POST", endpoint.url, headers=headers, json={"method": "tools/call"}
+        )
         with pytest.raises(McpRemoteError) as excinfo:
             await guard.handle_async_request(second)
     finally:
@@ -624,4 +712,145 @@ async def test_rebinding_to_a_forbidden_address_sends_no_request_or_bearer() -> 
     assert delegate.connected == [("93.184.216.34", 443)]
     assert len(delegate.streams) == 1
     assert delegate.streams[0].tls_server_name == "mcp.example.com"
-    assert observation.call_dispatched is False
+    assert observation.call_dispatched is previous_dispatch
+
+
+class _LocalServerTransport(httpx2.ASGITransport):
+    """Substitute only the pinned socket layer, keeping the production SDK and guard."""
+
+    def __init__(self, app, override=None):
+        super().__init__(app=app)
+        self.override = override
+        self.methods = []
+
+    def authorize_request_peer(self):
+        return "127.0.0.1"
+
+    async def handle_async_request(self, request):
+        assert request.headers["accept-encoding"] == "identity"
+        method = (
+            json.loads(request.content)["method"] if request.method == "POST" else request.method
+        )
+        self.methods.append(method)
+        if self.override and self.override[0] == "initialize" and method == "server/discover":
+            # Force the SDK down its legacy handshake path.
+            return httpx2.Response(404)
+        if self.override and method == self.override[0]:
+            return self.override[1]
+        return await super().handle_async_request(request)
+
+
+_LARGE_TEXT = "x" * 24_000
+
+
+async def _http_call(monkeypatch, *, json_response=True, override=None, extra=0):
+    server = MCPServer("bounded")
+
+    @server.tool(structured_output=False)
+    async def large() -> str:
+        return _LARGE_TEXT
+
+    app = server.streamable_http_app(stateless_http=True, json_response=json_response)
+    transport = _LocalServerTransport(app, override)
+    monkeypatch.setattr("packages.mcp.client._PinnedAsyncHTTPTransport", lambda *a, **kw: transport)
+    adapter = McpClientAdapter(
+        settings(
+            mcp_allow_private_targets=True,
+            mcp_discovery_max_payload_bytes=4096,
+            mcp_discovery_max_schema_bytes=1024,
+        )
+    )
+    payload = {"content": [_LARGE_TEXT], "structured_content": None}
+    limit = len(json.dumps(payload, separators=(",", ":")).encode()) + extra
+    async with app.router.lifespan_context(app):
+        if override and override[0] == "tools/list":
+            with pytest.raises(McpRemoteError) as error:
+                await adapter.discover_tools(target("http://127.0.0.1:8000/mcp"), None)
+            return error.value, transport.methods
+        outcome = await adapter.call_tool(
+            target("http://127.0.0.1:8000/mcp"),
+            None,
+            tool_name="large",
+            arguments={},
+            timeout_seconds=5,
+            max_result_bytes=limit,
+        )
+    return outcome, transport.methods
+
+
+@pytest.mark.parametrize("json_response", [True, False])
+async def test_http_sdk_returns_full_over_context_result_at_logical_limit(
+    monkeypatch, json_response
+):
+    outcome, methods = await _http_call(monkeypatch, json_response=json_response)
+    assert outcome.status == McpCallStatus.OK, (outcome, methods)
+    assert outcome.data == {"content": [_LARGE_TEXT], "structured_content": None}
+    assert outcome.dispatch == DispatchState.DEFINITE_RESPONSE
+    assert methods.count("tools/call") == 1
+
+
+async def test_http_sdk_framing_allowance_does_not_raise_logical_limit(monkeypatch):
+    outcome, methods = await _http_call(monkeypatch, extra=-1)
+    assert outcome.failure_code == MCP_TOOL_RESULT_TOO_LARGE
+    assert outcome.dispatch == DispatchState.DEFINITE_RESPONSE
+    assert outcome.status == McpCallStatus.INDETERMINATE
+    assert methods.count("tools/call") == 1
+
+
+@pytest.mark.parametrize(
+    ("method", "status", "encoding", "code", "reads"),
+    [
+        ("server/discover", 200, "identity", MCP_DISCOVERY_PAYLOAD_TOO_LARGE, 1),
+        ("tools/list", 200, "identity", MCP_DISCOVERY_PAYLOAD_TOO_LARGE, 1),
+        ("tools/call", 200, "identity", MCP_TOOL_RESULT_TOO_LARGE, 1),
+        ("tools/call", 200, "gzip", MCP_PROTOCOL_ERROR, 0),
+        ("tools/call", 401, "gzip", MCP_AUTH_FAILED, 0),
+        ("tools/call", 500, "identity", MCP_PROTOCOL_ERROR, 0),
+    ],
+)
+async def test_http_sdk_limits_before_parsing(monkeypatch, method, status, encoding, code, reads):
+    body = b"x" * (5000 if method != "tools/call" else 100_000)
+    stream = _ResponseStream([gzip.compress(body) if encoding == "gzip" else body, b"tail"])
+    response = httpx2.Response(
+        status,
+        headers={
+            "content-type": "application/json",
+            "content-encoding": encoding,
+        },
+        stream=stream,
+    )
+    outcome, methods = await _http_call(monkeypatch, override=(method, response))
+    assert outcome.failure_code == code, (outcome, methods)
+    assert stream.closed and stream.reads == reads
+    if method == "tools/list":
+        assert methods.count("tools/list") == 1 and "tools/call" not in methods
+        return
+    assert outcome.transient_http is (status in (500, 503))
+    assert outcome.data is None
+    if method == "server/discover":
+        assert methods.count("tools/call") == 0
+        assert outcome.status == McpCallStatus.FAILED
+        assert outcome.dispatch == DispatchState.NOT_DISPATCHED
+    else:
+        assert methods.count("tools/call") == 1
+        assert outcome.status == McpCallStatus.INDETERMINATE
+        assert outcome.dispatch == DispatchState.MAYBE_DISPATCHED
+
+
+async def test_http_sdk_sse_limit_survives_sdk_reconnection_handling(monkeypatch):
+    stream = _ResponseStream([b"id: 1\nretry: 1\ndata: \n\n", b"x" * 100_000, b"tail"])
+    response = httpx2.Response(200, headers={"content-type": "text/event-stream"}, stream=stream)
+    outcome, methods = await _http_call(monkeypatch, override=("tools/call", response))
+    assert outcome.failure_code == MCP_TOOL_RESULT_TOO_LARGE
+    assert outcome.status == McpCallStatus.INDETERMINATE
+    assert outcome.dispatch == DispatchState.MAYBE_DISPATCHED
+    assert stream.closed and stream.reads == 2
+    assert methods.count("tools/call") == 1
+    assert "GET" not in methods
+
+
+async def test_handshake_503_is_transient_before_dispatch(monkeypatch):
+    outcome, methods = await _http_call(monkeypatch, override=("initialize", httpx2.Response(503)))
+    assert "tools/call" not in methods
+    assert outcome.dispatch == DispatchState.NOT_DISPATCHED
+    assert outcome.transient_http

@@ -30,11 +30,11 @@ from packages.model_gateway.contracts import ModelMessage, ModelRequest, ModelRe
 
 logger = logging.getLogger(__name__)
 
-# Long turns are truncated before extraction. A memory is a sentence about the
-# turn, not a compression of it, so the first part of each side is enough and
-# sending the whole thing would make a background job cost as much as the run.
-MAX_PROMPT_INPUT = 2_000
-MAX_EXISTING_CONTEXT_MEMORIES = 3
+# Keep enough of a long turn for a durable decision near its end to remain
+# visible. The shared admission filter still selects complete marked lines
+# within this budget.
+MAX_PROMPT_INPUT = 8_000
+MAX_EXISTING_CONTEXT_MEMORIES = 10
 
 SHARED_MEMORY_INSTRUCTIONS = (
     "You extract only explicitly shared team memories from one user's message.\n"
@@ -215,7 +215,7 @@ def parse_candidates(
         if (
             not isinstance(user_input, str)
             or not isinstance(evidence, str)
-            or not evidence
+            or not evidence.strip()
             or len(evidence) > MAX_EVIDENCE_LENGTH
             or evidence not in user_input
         ):

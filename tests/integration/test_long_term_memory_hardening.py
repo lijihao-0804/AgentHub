@@ -83,9 +83,7 @@ async def _seed_workspace(db_factory) -> tuple[object, object]:  # noqa: ANN001
         session.add(organization)
         await session.flush()
         session.add(
-            OrganizationMembership(
-                organization_id=organization.id, user_id=user.id, role="OWNER"
-            )
+            OrganizationMembership(organization_id=organization.id, user_id=user.id, role="OWNER")
         )
         workspace = Workspace(organization_id=organization.id, name="Memory hardening")
         session.add(workspace)
@@ -395,12 +393,12 @@ async def test_private_memory_isolation_replay_and_owner_cleanup(db_factory) -> 
         workspace_id=str(workspace_id), user_id=str(owner), permissions={"agent_run"}
     )
     async with db_factory() as session:
-        page = await admin.list_for_agent(session, context, agent_id=agent_id)
+        page = await admin.list_for_agent(session, context, agent_id=agent_id, scope="all")
         assert page.total == 2 and {row.id for row in page.items} == {own, shared}
-        for memory_id, status in ((other, 404), (shared, 403)):
+        for memory_id in (other, shared):
             with pytest.raises(AgentHubError) as denied:
                 await admin.invalidate(session, context, agent_id=agent_id, memory_id=memory_id)
-            assert denied.value.status_code == status
+            assert denied.value.status_code == 404
         await admin.invalidate(session, context, agent_id=agent_id, memory_id=own)
         assert not await store.select(**query, owner_user_id=owner)
         assert [

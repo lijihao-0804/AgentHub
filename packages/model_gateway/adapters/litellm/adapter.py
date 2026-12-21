@@ -5,7 +5,9 @@ from __future__ import annotations
 import inspect
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -38,7 +40,12 @@ logger = logging.getLogger(__name__)
 _MISSING = object()
 _ALIYUN_BEIJING_HOST_SUFFIX = ".cn-beijing.maas.aliyuncs.com"
 _ALIYUN_BEIJING_OPENAI_PATH = "/compatible-mode/v1"
-_ALIYUN_DEEPSEEK_NON_THINKING_MODEL = "deepseek-v4.1-flash-1017"
+_ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS = frozenset(
+    {
+        "deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
+    }
+)
 
 
 class LiteLLMClient(Protocol):
@@ -107,7 +114,10 @@ def _aliyun_deepseek_request_options(
         )
         if (
             provider != "openai-compatible"
-            or profile.model not in {"deepseek-v4.1-flash", _ALIYUN_DEEPSEEK_NON_THINKING_MODEL}
+            or (
+                profile.model != "deepseek-v4.1-flash"
+                and profile.model not in _ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS
+            )
             or not credential.base_url
             or not opted_in
         ):
@@ -115,7 +125,7 @@ def _aliyun_deepseek_request_options(
     elif (
         mode is not AliyunDeepSeekRequestMode.NON_THINKING
         or provider != "openai-compatible"
-        or profile.model != _ALIYUN_DEEPSEEK_NON_THINKING_MODEL
+        or profile.model not in _ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS
         or not _is_verified_aliyun_beijing_openai_endpoint(credential.base_url)
     ):
         raise ModelGatewayError(ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH)
@@ -294,20 +304,84 @@ def _request_payload(
     return payload
 
 
+_CONTEXT_CODES = frozenset(
+    {
+        "context_length_exceeded",
+        "context_window_exceeded",
+        "prompt_too_long",
+        "input_too_long",
+        "input_length_exceeded",
+    }
+)
+_CONTEXT_MESSAGE = re.compile(
+    r"\b(?:(?:context_length_exceeded|context_window_exceeded|prompt_too_long)\b"
+    r"|maximum context length (?:is [0-9]|exceeded)"
+    r"|(?:exceeds?|exceeded) (?:the |this )?(?:model['’]s )?(?:maximum )?"
+    r"context (?:window|length|limit)"
+    r"|(?:prompt|input) (?:is )?too long\b"
+    r"|context (?:window|length|limit) (?:has been |is )?exceeded"
+    r"|(?:prompt|input) length exceeds"
+    r"|(?:input|prompt|request|messages?) (?:tokens? )?exceeds? (?:the )?"
+    r"(?:maximum (?:number of )?(?:tokens|context length)|(?:model's )?context window)"
+    r"|input token count .{0,64}exceeds the maximum number of tokens)",
+    re.IGNORECASE,
+)
+
+
+def _explicit_context_overflow(error: Exception, response: Any, message: str) -> bool:
+    """Inspect only SDK error fields, never a request, URL or arbitrary body dump."""
+    if type(error).__name__ == "ContextWindowExceededError":
+        return True
+    body = _value(error, "body")
+    if body is None and isinstance(response, Mapping):
+        body = response
+    if body is None and callable(getattr(response, "json", None)):
+        try:
+            body = response.json()
+        except Exception:
+            # HTTP error responses can be non-JSON or unread streamed bodies.
+            body = None
+    for source in (error, _value(error, "error"), body, _value(body, "error")):
+        for field in ("code", "type"):
+            code = _value(source, field)
+            if isinstance(code, str) and code.strip().lower() in _CONTEXT_CODES:
+                return True
+        detail = _value(source, "message")
+        if isinstance(detail, str) and _CONTEXT_MESSAGE.search(detail[:8192]):
+            return True
+    # SDK stringification may include debug information after the message.
+    return bool(_CONTEXT_MESSAGE.search(message[:8192].split("litellm_debug_info", 1)[0]))
+
+
 def _normalize_error(error: Exception) -> ModelGatewayError:
     error_name = type(error).__name__.lower()
-    status_code = _value(error, "status_code")
+    response = _value(error, "response")
+    status_code = _value(error, "status_code") or _value(response, "status_code")
     try:
         status_number = int(status_code) if status_code is not None else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         status_number = None
+    retry_after_seconds = _retry_after_seconds(error)
     if "timeout" in error_name:
-        return ModelGatewayError(ModelGatewayErrorCode.MODEL_TIMEOUT, retryable=True)
+        return ModelGatewayError(
+            ModelGatewayErrorCode.MODEL_TIMEOUT,
+            retryable=True,
+            retry_after_seconds=retry_after_seconds,
+        )
     if status_number == 429 or "ratelimit" in error_name or "rate_limit" in error_name:
-        return ModelGatewayError(ModelGatewayErrorCode.MODEL_RATE_LIMITED, retryable=True)
+        return ModelGatewayError(
+            ModelGatewayErrorCode.MODEL_RATE_LIMITED,
+            retryable=True,
+            retry_after_seconds=retry_after_seconds,
+        )
     if status_number in {401, 403} or "auth" in error_name:
         return ModelGatewayError(ModelGatewayErrorCode.MODEL_AUTH_FAILED)
-    error_msg = str(error).lower()
+    try:
+        error_msg = str(error)[:8192].lower()
+    except Exception:
+        error_msg = ""
+    if status_number == 400 and _explicit_context_overflow(error, response, error_msg):
+        return ModelGatewayError(ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED)
     if status_number in {400, 422} and any(
         marker in error_msg
         for marker in ("response_format", "structured_output", "json_schema", "unavailable now")
@@ -320,13 +394,47 @@ def _normalize_error(error: Exception) -> ModelGatewayError:
         return ModelGatewayError(
             ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
             retryable=True,
+            retry_after_seconds=retry_after_seconds,
         )
     if any(marker in error_name for marker in ("connection", "unavailable", "service")):
         return ModelGatewayError(
             ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
             retryable=True,
+            retry_after_seconds=retry_after_seconds,
         )
     return ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+
+
+def _retry_after_seconds(error: Any) -> float | None:
+    """Read a sanitized Retry-After value from common SDK error shapes."""
+
+    for candidate in (error, _value(error, "response")):
+        headers = _value(candidate, "headers")
+        if not isinstance(headers, Mapping):
+            continue
+        raw = next(
+            (value for key, value in headers.items() if str(key).lower() == "retry-after"),
+            None,
+        )
+        if not isinstance(raw, (str, int, float)) or isinstance(raw, bool):
+            continue
+        if isinstance(raw, str) and len(raw) > 128:
+            continue
+        try:
+            value = float(raw)
+        except OverflowError:
+            continue
+        except (TypeError, ValueError):
+            try:
+                retry_at = datetime.strptime(str(raw).strip(), "%a, %d %b %Y %H:%M:%S GMT").replace(
+                    tzinfo=UTC
+                )
+            except ValueError:
+                continue
+            value = (retry_at - datetime.now(UTC)).total_seconds()
+        if value >= 0:
+            return value
+    return None
 
 
 def _token_count(value: Any) -> int | None:

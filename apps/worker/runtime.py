@@ -14,20 +14,60 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 
+from redis import asyncio as redis_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from apps.worker.workspace_rls import WorkerRoles
 from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
 from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
+from packages.core.http.quota import QuotaError
+from packages.model_gateway.quota import WorkspaceQuotas
 
-_PoolConfigKey = tuple[str, int, int, float, int, float]
+_PoolConfigKey = tuple[object, ...]
+
+_task_quotas: ContextVar[WorkspaceQuotas | None] = ContextVar("worker_quotas", default=None)
+
+
+def worker_quotas(settings: Settings) -> WorkspaceQuotas | None:
+    quotas = _task_quotas.get()
+    if quotas is None and getattr(settings, "workspace_quotas", None) is not None:
+        raise QuotaError()
+    return quotas
+
+
+def worker_gateway_options(settings: Settings):
+    quotas = worker_quotas(settings)
+    return {"workspace_quota": quotas} if quotas is not None else {}
+
+
+@asynccontextmanager
+async def _quota_scope(settings: Settings):
+    if settings.workspace_quotas is None:
+        yield
+        return
+    # Never carry a socket across a fork or event loop. All physical attempts
+    # within this job share one pool, including auxiliary model calls.
+    async with redis_asyncio.from_url(settings.redis_url, decode_responses=True) as redis:
+        quotas = WorkspaceQuotas(redis, settings)
+        token = _task_quotas.set(quotas)
+        try:
+            yield
+        finally:
+            _task_quotas.reset(token)
+            await quotas.aclose()
 
 
 def _pool_config_key(settings: Settings) -> _PoolConfigKey:
     return (
         settings.database_url,
+        settings.workspace_rls_enabled,
+        settings.process_role,
+        settings.rls_control_database_url,
+        settings.rls_worker_database_url,
         settings.db_pool_size,
         settings.db_max_overflow,
         settings.db_pool_timeout,
@@ -42,6 +82,7 @@ class WorkerRuntime:
     def __init__(self) -> None:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._engine: AsyncEngine | None = None
+        self._roles: WorkerRoles | None = None
         self._session_factory: async_sessionmaker[AsyncSession] | None = None
         self._pool_key: _PoolConfigKey | None = None
         self._engine_creations = 0
@@ -74,9 +115,7 @@ class WorkerRuntime:
             asyncio.set_event_loop(self._loop)
         return self._loop
 
-    async def _ensure_database_async(
-        self, settings: Settings
-    ) -> async_sessionmaker[AsyncSession]:
+    async def _ensure_database_async(self, settings: Settings) -> async_sessionmaker[AsyncSession]:
         key = _pool_config_key(settings)
         if self._engine is not None and self._session_factory is not None and self._pool_key == key:
             return self._session_factory
@@ -86,7 +125,25 @@ class WorkerRuntime:
             self._session_factory = None
             self._pool_key = None
             await old_engine.dispose()
-        engine, factory = create_database(settings.database_url, settings=settings)
+            if self._roles is not None:
+                await self._roles.close()
+                self._roles = None
+        if settings.workspace_rls_enabled:
+            roles = WorkerRoles(settings)
+            engine = None
+            try:
+                engine, factory = create_database(
+                    settings.database_url, settings=settings, workspace_rls=True
+                )
+                await roles.verify(factory)
+            except BaseException:
+                if engine is not None:
+                    await engine.dispose()
+                await roles.close()
+                raise
+            self._roles = roles
+        else:
+            engine, factory = create_database(settings.database_url, settings=settings)
         self._engine = engine
         self._session_factory = factory
         self._pool_key = key
@@ -109,9 +166,14 @@ class WorkerRuntime:
         app_settings = settings or get_settings()
         loop = self._ensure_loop()
 
+        @_quota_scope(app_settings)
         async def _runner() -> T:
             factory = await self._ensure_database_async(app_settings)
             self._tasks_executed += 1
+            if app_settings.workspace_rls_enabled:
+                if self._roles is None:
+                    raise RuntimeError("Missing RLS worker pools")
+                return await self._roles.run(coro_factory, factory)
             return await coro_factory(factory)
 
         return loop.run_until_complete(_runner())
@@ -120,11 +182,22 @@ class WorkerRuntime:
         """Dispose the pooled AsyncEngine and close the persistent event loop."""
         loop = self._loop
         engine = self._engine
+        roles, self._roles = self._roles, None
         self._engine = None
         self._session_factory = None
         self._pool_key = None
         if loop is not None and not loop.is_closed():
             try:
+                from packages.mcp.production import close_production_mcp_clients
+                from packages.model_gateway.adapters.litellm.provider_http import (
+                    close_provider_http_pools,
+                )
+
+                for close_pool in (close_production_mcp_clients, close_provider_http_pools):
+                    with suppress(Exception):
+                        loop.run_until_complete(close_pool())
+                if roles is not None:
+                    loop.run_until_complete(roles.close())
                 if engine is not None:
                     loop.run_until_complete(engine.dispose())
                 with suppress(Exception):

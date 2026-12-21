@@ -71,7 +71,10 @@ class CalibrationService:
         thresholds: dict[str, Any] | None = None,
     ) -> JudgeCalibrationRun:
         run = await self._session.scalar(
-            select(JudgeCalibrationRun).where(
+            select(JudgeCalibrationRun)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .where(
                 JudgeCalibrationRun.workspace_id == workspace_id,
                 JudgeCalibrationRun.id == run_id,
             )
@@ -79,6 +82,16 @@ class CalibrationService:
         if run is None:
             raise AgentHubError(
                 "EVALUATION_CALIBRATION_NOT_FOUND", "The calibration run was not found.", 404
+            )
+        if (
+            run.review_set is not None
+            or run.method_version != "judge-cal-v1"
+            or run.status != "LABELING"
+        ):
+            raise AgentHubError(
+                "EVALUATION_CALIBRATION_CONFLICT",
+                "Only open legacy runs accept imported metrics.",
+                409,
             )
         verdict = evaluate_admission(metrics, thresholds)
         run.metrics = {**metrics, "admission": verdict}

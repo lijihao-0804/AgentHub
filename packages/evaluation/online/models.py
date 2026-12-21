@@ -35,6 +35,10 @@ class EvaluationOnlinePolicy(Base):
             ondelete="CASCADE",
         ),
         CheckConstraint("status IN ('DRAFT','PUBLISHED')", name="ck_eval_online_policies_status"),
+        CheckConstraint(
+            "(status = 'PUBLISHED') = (published_at IS NOT NULL)",
+            name="ck_eval_online_policy_publication",
+        ),
         UniqueConstraint("workspace_id", "name", name="uq_eval_online_policies_name"),
         UniqueConstraint("workspace_id", "id", name="uq_eval_online_policies_workspace_id"),
     )
@@ -48,6 +52,7 @@ class EvaluationOnlinePolicy(Base):
         JSONB, nullable=False, default=dict, server_default=sql_text("'{}'::jsonb")
     )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="DRAFT")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

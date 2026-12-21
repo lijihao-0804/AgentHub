@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies import get_db_session
@@ -38,6 +38,13 @@ db_session_dependency = Depends(get_db_session)
 context_dependency = Depends(get_workspace_context)
 
 
+def _publisher(request: Request) -> AgentPublishService:
+    return AgentPublishService(settings=request.app.state.settings)
+
+
+publisher_dependency = Depends(_publisher)
+
+
 MemoryStatusFilter = Literal["ACTIVE", "SUPERSEDED", "INVALIDATED"]
 MemoryKindFilter = Literal["FACT", "PREFERENCE", "DECISION", "CONSTRAINT"]
 memory_status_query = Query(default=None, alias="status")
@@ -52,7 +59,13 @@ def _agent_response(agent: Agent) -> AgentResponse:
 
 
 def _memory_response(memory: WorkspaceMemory) -> AgentMemoryResponse:
-    return AgentMemoryResponse.model_validate(memory, from_attributes=True)
+    response = AgentMemoryResponse.model_validate(memory, from_attributes=True)
+    if memory.owner_user_id is None:
+        # Sharing a statement does not grant access to its originating conversation.
+        return response.model_copy(
+            update={"thread_id": None, "source_run_id": None, "provenance": {}}
+        )
+    return response
 
 
 def _release_response(
@@ -76,9 +89,10 @@ async def create_agent(
     payload: AgentCreateRequest,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> AgentResponse:
     del workspace_id
-    agent = await AgentPublishService().create_draft(
+    agent = await publisher.create_draft(
         session,
         context,
         name=payload.name,
@@ -100,11 +114,10 @@ async def list_agents(
     published_only: bool = False,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> list[AgentResponse]:
     del workspace_id
-    agents = await AgentPublishService().list_drafts(
-        session, context, published_only=published_only
-    )
+    agents = await publisher.list_drafts(session, context, published_only=published_only)
     return [_agent_response(agent) for agent in agents]
 
 
@@ -114,9 +127,10 @@ async def get_agent(
     agent_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> AgentResponse:
     del workspace_id
-    agent = await AgentPublishService().get_draft(session, context, agent_id)
+    agent = await publisher.get_draft(session, context, agent_id)
     return _agent_response(agent)
 
 
@@ -127,10 +141,11 @@ async def update_agent(
     payload: AgentPatchRequest,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> AgentResponse:
     del workspace_id
     values = payload.model_dump(exclude_unset=True)
-    agent = await AgentPublishService().update_draft(session, context, agent_id, values)
+    agent = await publisher.update_draft(session, context, agent_id, values)
     return _agent_response(agent)
 
 
@@ -140,9 +155,10 @@ async def publish_agent(
     agent_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> AgentPublishResponse:
     del workspace_id
-    published = await AgentPublishService().publish(session, context, agent_id)
+    published = await publisher.publish(session, context, agent_id)
     return AgentPublishResponse(
         agent_version_id=published.id,
         agent_id=published.agent_id,
@@ -158,10 +174,11 @@ async def preflight_agent(
     agent_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> AgentPreflightResponse:
     del workspace_id
     return AgentPreflightResponse.model_validate(
-        await AgentPublishService().preflight(session, context, agent_id)
+        await publisher.preflight(session, context, agent_id)
     )
 
 
@@ -171,9 +188,10 @@ async def list_agent_versions(
     agent_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> list[AgentVersionResponse]:
     del workspace_id
-    versions = await AgentPublishService().list_versions(session, context, agent_id)
+    versions = await publisher.list_versions(session, context, agent_id)
     return [
         AgentVersionResponse.model_validate(version, from_attributes=True) for version in versions
     ]
@@ -238,10 +256,11 @@ async def get_agent_version(
     version_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> AgentVersionResponse:
     del workspace_id
     return AgentVersionResponse.model_validate(
-        await AgentPublishService().get_version(session, context, agent_id, version_id),
+        await publisher.get_version(session, context, agent_id, version_id),
         from_attributes=True,
     )
 
@@ -256,10 +275,11 @@ async def derive_agent_draft(
     version_id: UUID,
     context: WorkspaceExecutionContext = context_dependency,
     session: AsyncSession = db_session_dependency,
+    publisher: AgentPublishService = publisher_dependency,
 ) -> AgentDeriveResponse:
     del workspace_id
     return AgentDeriveResponse.model_validate(
-        await AgentPublishService().derive_draft_values(session, context, agent_id, version_id)
+        await publisher.derive_draft_values(session, context, agent_id, version_id)
     )
 
 
@@ -270,6 +290,7 @@ __all__ = ["router"]
 async def list_agent_memories(
     workspace_id: UUID,
     agent_id: UUID,
+    scope: Literal["private", "shared", "all"] = "private",
     status_filter: MemoryStatusFilter | None = memory_status_query,
     kind_filter: MemoryKindFilter | None = memory_kind_query,
     search: str | None = memory_search_query,
@@ -283,6 +304,7 @@ async def list_agent_memories(
         session,
         context,
         agent_id=agent_id,
+        scope=scope,
         status=status_filter,
         kind=kind_filter,
         search=search,
@@ -316,6 +338,8 @@ async def create_agent_memory(
         content=payload.content,
         kind=payload.kind,
         expires_at=payload.expires_at,
+        condition=payload.condition,
+        scope_tags=payload.scope_tags,
         supersedes_memory_id=payload.supersedes_memory_id,
     )
     return _memory_response(memory)

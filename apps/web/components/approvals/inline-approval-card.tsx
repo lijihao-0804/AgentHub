@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useApprovalVotes } from "@/hooks/use-approval-votes";
 import { useFrontendSession } from "@/components/providers/session-provider";
 import { InlineError } from "@/components/ui/states";
 import { toolLabel } from "@/components/approvals/tool-label";
@@ -10,7 +11,8 @@ import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 import {
   decideApproval,
-  listRunApprovals,
+  pendingRunApprovals,
+  voteProgress,
   type Approval,
 } from "@/lib/api/approvals";
 import { toApiError, type ApiError } from "@/lib/api/client";
@@ -33,7 +35,8 @@ export default function InlineApprovalCard({
   onDecided: () => void;
 }) {
   const { t, locale } = useI18n();
-  const { workspaceId, accessToken, permissions } = useFrontendSession();
+  const { workspaceId, accessToken, permissions, sessionId } = useFrontendSession();
+  const { approvalBlock, rememberVotes } = useApprovalVotes();
   const canDecide = Boolean(permissions?.includes("approve_action"));
   const isZh = locale === "zh-CN";
 
@@ -42,6 +45,10 @@ export default function InlineApprovalCard({
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const requestSeqRef = useRef(0);
+  const decidingRef = useRef<string | null>(null);
+  const scope = JSON.stringify([sessionId, workspaceId, runId]);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
 
   const loadPendingApprovals = useCallback(async () => {
     if (!canDecide || !workspaceId || !accessToken || !runId) {
@@ -52,9 +59,9 @@ export default function InlineApprovalCard({
     setLoading(true);
     setError(null);
     try {
-      const items = await listRunApprovals(workspaceId, runId, accessToken);
+      const items = await pendingRunApprovals(workspaceId, runId, accessToken);
       if (requestSeqRef.current !== seq) return;
-      setPending(items.filter((a) => a.decision_status === "PENDING"));
+      setPending(items);
     } catch (err) {
       if (requestSeqRef.current !== seq) return;
       setError(toApiError(err, t("errors.decideApproval")));
@@ -64,26 +71,47 @@ export default function InlineApprovalCard({
   }, [canDecide, workspaceId, accessToken, runId, t]);
 
   useEffect(() => {
+    setPending([]);
+    setSubmittingId(null);
+    return () => { decidingRef.current = null; };
+  }, [scope]);
+
+  useEffect(() => {
+    if (decidingRef.current === scope) return;
     void loadPendingApprovals();
     return () => {
       requestSeqRef.current += 1;
     };
-  }, [loadPendingApprovals, refreshKey]);
+  }, [loadPendingApprovals, refreshKey, scope]);
 
   async function handleDecision(approvalId: string, decision: "approve" | "deny") {
-    if (!workspaceId || !accessToken) return;
+    const row = pending.find(item => item.id === approvalId);
+    if (!canDecide || !workspaceId || !accessToken || submittingId || !row) return;
+    if (decision === "approve" && approvalBlock(row)) return;
+    requestSeqRef.current += 1;
+    decidingRef.current = scope;
+    setLoading(false);
     setSubmittingId(approvalId);
     setError(null);
     try {
-      await decideApproval(workspaceId, approvalId, decision, accessToken);
+      const { approval } = await decideApproval(workspaceId, approvalId, decision, accessToken);
+      if (scopeRef.current !== scope || decidingRef.current !== scope) return;
+      if (decision === "approve") rememberVotes([approval]);
+      if (approval.decision_status === "PENDING") {
+        setPending(rows => rows.map(row => row.id === approvalId ? approval : row));
+        return;
+      }
       setPending((prev) => prev.filter((item) => item.id !== approvalId));
       onDecided();
-      // Re-validate approvals immediately in case the same run paused on a second approval
       await loadPendingApprovals();
     } catch (err) {
+      if (scopeRef.current !== scope || decidingRef.current !== scope) return;
       setError(toApiError(err, t("errors.decideApproval")));
     } finally {
-      setSubmittingId(null);
+      if (decidingRef.current === scope) {
+        decidingRef.current = null;
+        setSubmittingId(null);
+      }
     }
   }
 
@@ -123,6 +151,8 @@ export default function InlineApprovalCard({
               <p className="state-hint" style={{ overflowWrap: "anywhere" }}>
                 <strong>{toolLabel(item.tool_identity)}</strong>
               </p>
+              {voteProgress(item, isZh) && <p role="status">{voteProgress(item, isZh)}</p>}
+              {approvalBlock(item) && <p className="state-hint">{approvalBlock(item)}</p>}
               <TechnicalDetails
                 summary={Object.keys(item.canonical_arguments ?? {}).length > 0
                   ? t("approvals.card.technicalArguments")
@@ -138,21 +168,21 @@ export default function InlineApprovalCard({
                 <button
                   type="button"
                   className="button button-primary"
-                  disabled={busy}
+                  disabled={submittingId !== null || !!approvalBlock(item)}
                   onClick={() => void handleDecision(item.id, "approve")}
                 >
                   {busy
                     ? isZh
-                      ? "执行中…"
-                      : "Running…"
+                      ? "提交中…"
+                      : "Submitting…"
                     : isZh
-                      ? "批准执行"
+                      ? "同意"
                       : "Approve"}
                 </button>
                 <button
                   type="button"
                   className="button button-ghost"
-                  disabled={busy}
+                  disabled={submittingId !== null}
                   onClick={() => void handleDecision(item.id, "deny")}
                 >
                   {isZh ? "拒绝" : "Deny"}

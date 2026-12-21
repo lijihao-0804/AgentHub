@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -11,6 +12,11 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.agent_runtime.context_allocation import (
+    fixed_input_limit,
+    new_publish_budget,
+    resolve_allocation,
+)
 from packages.agent_runtime.context_policy import (
     normalize_context_policy_request,
     resolve_context_policy,
@@ -33,16 +39,26 @@ from packages.agent_runtime.runtime_config import (
     MAX_CONTEXT_BUDGET,
     MAX_RUN_COST_LIMIT_MICRO_USD,
     MAX_RUNTIME_LIMITS,
+    MEMORY_EXTRACTOR_VERSION,
+    active_memory_tags,
     derive_context_budget,
     derive_memory_tokens,
+    extractor_profile_id,
+    normalize_runtime_opt_ins,
+)
+from packages.agent_runtime.tool_offload import (
+    READ_ARTIFACT,
+    READ_TOOL_ARTIFACT,
+    read_tool_artifact_definition,
 )
 from packages.agent_runtime.tool_revisions import validate_tool_spec
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.knowledge.contracts import RetrievalStrategy
+from packages.knowledge.contracts import EVIDENCE_SELECTORS, QUERY_REWRITES, RetrievalStrategy
 from packages.knowledge.snapshots import KnowledgeSnapshotService, ResolvedKnowledgeSnapshot
+from packages.knowledge.sparse_profile import SPARSE_FIELDS, SparseProfile
 from packages.mcp.models import McpConnection
 from packages.memory.selection_policy import SUPPORTED_MEMORY_SELECTION_POLICIES
 from packages.model_gateway.adapters.local_context_catalog import (
@@ -105,6 +121,15 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
     "memory": DEFAULT_MEMORY_CONFIG.copy(),
 }
 _RUNTIME_KEYS = frozenset(DEFAULT_RUNTIME_CONFIG) | {
+    "allocation_profile",
+    "research_subagents",
+    "subagents",
+    "token_calibration_enabled",
+    "deferred_tool_threshold",
+    "max_wall_seconds",
+    "tool_loop_repetitions",
+    "working_state_enabled",
+    "tool_output_offload",
     "context_policy",
     "context_budget_sources",
     "history_policy",
@@ -116,6 +141,15 @@ _RUNTIME_KEYS = frozenset(DEFAULT_RUNTIME_CONFIG) | {
 # is the one runtime key that may be ``None``; ``memory`` is a block of booleans
 # with a ceiling that means nothing.
 _RUNTIME_SCALAR_KEYS = _RUNTIME_KEYS - {
+    "allocation_profile",
+    "research_subagents",
+    "subagents",
+    "token_calibration_enabled",
+    "deferred_tool_threshold",
+    "max_wall_seconds",
+    "tool_loop_repetitions",
+    "working_state_enabled",
+    "tool_output_offload",
     "context_budget",
     "context_budget_sources",
     "context_policy",
@@ -131,9 +165,11 @@ _MEMORY_KEYS = frozenset(
     (
         *DEFAULT_MEMORY_CONFIG,
         "scope",
+        "extractor_model_profile_id",
         "max_memory_tokens",
         "max_memory_tokens_source",
         "selection_policy",
+        "active_scope_tags",
     )
 )
 _CONFIGURATION_SOURCES = frozenset({"UNSET", "DEFAULT", "CUSTOM"})
@@ -156,6 +192,7 @@ _RETRIEVAL_OPTIONAL_KEYS = frozenset(
 _RETRIEVAL_KEYS = (
     frozenset(DEFAULT_RETRIEVAL_CONFIG)
     | _RETRIEVAL_OPTIONAL_KEYS
+    | SPARSE_FIELDS
     | {
         "evidence_projection",
         "evidence_set_selector",
@@ -457,7 +494,9 @@ class AgentPublishService:
             knowledge_binding_mode=agent.knowledge_binding_mode,
         )
         resolved_model = await self._resolve_model(session, context, agent)
-        resolved_runtime = _resolved_runtime_config(agent.runtime_config, resolved_model)
+        resolved_runtime = _resolved_runtime_config(
+            agent.runtime_config, resolved_model, system_prompt=agent.system_prompt
+        )
         if resolved_runtime.get("summary_policy") is not None:
             # The only evaluated candidate did not produce a usable summary.
             # Preserve the versioned contract for research and historical reads,
@@ -478,12 +517,51 @@ class AgentPublishService:
         )
         resolved_spec = _resolved_spec(
             agent=agent,
+            settings=self.settings,
             model=resolved_model,
             bindings=bindings,
             tools=tools,
             wiki_binding=wiki_binding,
             resolved_runtime=resolved_runtime,
         )
+        delegation = resolved_runtime.get("subagents") or resolved_runtime.get(
+            "research_subagents", {}
+        )
+        worker_id = delegation.get("worker_model_profile_id")
+        if worker_id:
+            worker = await self._resolve_model(session, context, agent, profile_id=UUID(worker_id))
+            worker_runtime = _resolve_runtime_limits(agent.runtime_config, worker)
+            _validate_published_context_budget(worker_runtime, worker)
+            resolved_spec["worker_model"] = _model_snapshot(
+                worker, {"max_attempts": 1}, adaptive="context_policy" in worker_runtime
+            )
+            if "context_policy" in worker_runtime:
+                resolved_spec["worker_context_policy"] = worker_runtime["context_policy"]
+            if "allocation_profile" in worker_runtime:
+                resolved_spec["worker_context_budget"] = worker_runtime["context_budget"]
+        extractor_id = resolved_runtime.get("memory", {}).get("extractor_model_profile_id")
+        if extractor_id:
+            extractor = await self._resolve_model(
+                session, context, agent, profile_id=UUID(extractor_id), extraction=True
+            )
+            extraction_runtime = _resolve_runtime_limits(agent.runtime_config, extractor)
+            _validate_published_context_budget(extraction_runtime, extractor)
+            adaptive = "context_policy" in extraction_runtime
+            if not adaptive:
+                try:
+                    fixed_input_limit(
+                        extractor[0], extraction_runtime["context_budget"]["reserved_output_tokens"]
+                    )
+                except ValueError:
+                    raise AgentHubError(
+                        "INVALID_AGENT_CONFIG", "No extractor input window.", 422
+                    ) from None
+            resolved_spec["memory_extractor"] = {
+                "version": MEMORY_EXTRACTOR_VERSION,
+                "model": _model_snapshot(extractor, {"max_attempts": 1}, adaptive=adaptive),
+                "context_budget": extraction_runtime["context_budget"],
+                **({"context_policy": extraction_runtime["context_policy"]} if adaptive else {}),
+            }
         return resolved_spec, canonical_json_hash(resolved_spec)
 
     async def list_versions(
@@ -522,23 +600,37 @@ class AgentPublishService:
         return version
 
     async def _resolve_model(
-        self, session: AsyncSession, context: WorkspaceExecutionContext, agent: Agent
+        self,
+        session: AsyncSession,
+        context: WorkspaceExecutionContext,
+        agent: Agent,
+        *,
+        profile_id: UUID | None = None,
+        extraction: bool = False,
     ) -> _PublicationModelResolution:
         repository = SqlAlchemyModelGatewayRepository(session)
         resolver = ModelProfileResolver(repository)
-        bindings = await session.scalars(
-            select(AgentTool).where(
-                AgentTool.workspace_id == agent.workspace_id,
-                AgentTool.agent_id == agent.id,
+        has_tools = False
+        if not extraction:
+            bindings = await session.scalars(
+                select(AgentTool).where(
+                    AgentTool.workspace_id == agent.workspace_id,
+                    AgentTool.agent_id == agent.id,
+                )
             )
-        )
+            has_tools = bool(
+                list(bindings)
+                or profile_id
+                or agent.runtime_config.get("working_state_enabled")
+                or (agent.runtime_config.get("tool_output_offload") or {}).get("enabled")
+            )
         required = CapabilityRequirements(
-            required=frozenset({"tool_calling"} if list(bindings) else set())
+            required=frozenset({"tool_calling"} if has_tools else set())
         )
         try:
             chain = await resolver.resolve_chain(
                 context,
-                agent.model_profile_id,
+                profile_id or agent.model_profile_id,
                 required_capabilities=required,
             )
         except ModelGatewayError as exc:
@@ -818,6 +910,7 @@ class AgentPublishService:
         )
         projections: list[dict[str, Any]] = []
         seen_identities: set[str] = set()
+        delegated_reads: set[str] = set()
         for binding in bindings:
             tool = await session.scalar(
                 select(Tool).where(
@@ -845,6 +938,30 @@ class AgentPublishService:
                 raise AgentHubError("TOOL_REVISION_INVALID", "The tool revision is invalid.", 422)
             executable_spec = validate_executable_tool_spec(safe_spec)
             identity = executable_spec["identity"]
+            # Tool projections retain only revision references, so check the
+            # validated identity here before freezing the draft.
+            if (
+                identity in {READ_ARTIFACT, READ_TOOL_ARTIFACT}
+                and agent.runtime_config.get("tool_output_offload", {}).get("enabled") is True
+            ):
+                raise AgentHubError(
+                    "DUPLICATE_TOOL_IDENTITY",
+                    "The tool identity is reserved for artifact readback.",
+                    422,
+                )
+            if identity == "delegate_research_subtasks":
+                raise AgentHubError(
+                    "DUPLICATE_TOOL_IDENTITY",
+                    "The tool identity is reserved for research delegation.",
+                    422,
+                )
+            if (
+                identity == "plan_task"
+                and agent.runtime_config.get("working_state_enabled") is True
+            ):
+                raise AgentHubError(
+                    "DUPLICATE_TOOL_IDENTITY", "The tool identity is reserved for planning.", 422
+                )
             if identity == "query_wiki" and not wiki_bound:
                 raise AgentHubError(
                     "WIKI_BINDING_REQUIRED",
@@ -862,6 +979,14 @@ class AgentPublishService:
                     "Two bound tools share the same identity.",
                     422,
                 )
+            if (
+                executable_spec["effect"] == "READ"
+                and executable_spec["approval_policy"] == "NEVER"
+                and executable_spec["risk_level"] in {"LOW", "MEDIUM"}
+            ):
+                delegated_reads.add(identity)
+            if identity == "search_tools" and agent.runtime_config.get("deferred_tool_threshold"):
+                raise AgentHubError("DUPLICATE_TOOL_IDENTITY", "Tool search name conflict.", 422)
             seen_identities.add(identity)
             projection = {
                 "tool_revision_id": str(revision.id),
@@ -878,6 +1003,11 @@ class AgentPublishService:
                     session, agent.workspace_id, executable_spec["mcp"]["connection_id"]
                 )
             projections.append(projection)
+        for template in agent.runtime_config.get("subagents", {}).get("templates", []):
+            if not set(template["allowed_tools"]) <= delegated_reads:
+                raise AgentHubError(
+                    "INVALID_AGENT_CONFIG", "Worker tools require authorized automatic reads.", 422
+                )
         return tuple(projections)
 
     @staticmethod
@@ -949,26 +1079,9 @@ class AgentPublishService:
             )
 
 
-def _resolved_spec(
-    *,
-    agent: Agent,
-    model: _PublicationModel | _PublicationModelResolution,
-    bindings: tuple[dict[str, Any], ...] | None = None,
-    snapshots: tuple[ResolvedKnowledgeSnapshot, ...] | None = None,
-    tools: tuple[dict[str, Any], ...],
-    wiki_binding: dict[str, Any] | None = None,
-    resolved_runtime: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+def _model_snapshot(model, retry_policy, *, adaptive):
     chain, providers, provider_egress = _publication_model_parts(model)
     primary = chain[0]
-    runtime = (
-        _resolved_runtime_config(agent.runtime_config, model)
-        if resolved_runtime is None
-        else dict(resolved_runtime)
-    )
-    adaptive = "context_policy" in runtime
-    summary = runtime.get("summary_policy")
-    retry_policy = _validate_retry_policy(agent.model_retry_policy)
     primary_projection = _profile_projection(
         primary,
         providers[primary.id],
@@ -996,6 +1109,29 @@ def _resolved_spec(
             ],
         }
     )
+    return primary_projection
+
+
+def _resolved_spec(
+    *,
+    agent: Agent,
+    settings: Settings | None = None,
+    model: _PublicationModel | _PublicationModelResolution,
+    bindings: tuple[dict[str, Any], ...] | None = None,
+    snapshots: tuple[ResolvedKnowledgeSnapshot, ...] | None = None,
+    tools: tuple[dict[str, Any], ...],
+    wiki_binding: dict[str, Any] | None = None,
+    resolved_runtime: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    runtime = (
+        _resolved_runtime_config(agent.runtime_config, model, system_prompt=agent.system_prompt)
+        if resolved_runtime is None
+        else dict(resolved_runtime)
+    )
+    adaptive = "context_policy" in runtime
+    summary = runtime.get("summary_policy")
+    retry_policy = _validate_retry_policy(agent.model_retry_policy)
+    primary_projection = _model_snapshot(model, retry_policy, adaptive=adaptive)
     if bindings is None:
         bindings = tuple(
             {
@@ -1014,7 +1150,12 @@ def _resolved_spec(
         for item in bindings
         if item["binding_mode"] == "PINNED"
     ]
-    retrieval = _validate_retrieval_config(agent.retrieval_config)
+    retrieval = _validate_retrieval_config(agent.retrieval_config, settings=settings)
+    if not bindings and wiki_binding is None:
+        # No index is reachable. Preserve the non-retrieval spec shape used
+        # by strict case-budget admission and avoid irrelevant hash changes.
+        for key in SPARSE_FIELDS:
+            retrieval.pop(key, None)
     retrieval.update(
         {
             "knowledge_binding_mode": agent.knowledge_binding_mode,
@@ -1133,6 +1274,17 @@ def _validate_retrieval_config(
     explicitly_none = {key for key, item in value.items() if item is None}
     result = {**DEFAULT_RETRIEVAL_CONFIG, **dict(value)}
     active_settings = settings or get_settings()
+    sparse = SparseProfile.from_settings(active_settings).projection()
+    for key in SPARSE_FIELDS:
+        requested = value.get(key)
+        if requested is not None and (isinstance(requested, bool) or requested != sparse.get(key)):
+            raise AgentHubError(
+                "INVALID_AGENT_CONFIG",
+                f"{key} is not supported by the deployed sparse encoder.",
+                422,
+            )
+        result.pop(key, None)
+    result.update(sparse)
     for key, configured in (
         ("embedding_model", active_settings.knowledge_embedding_model),
         ("reranker_model", active_settings.knowledge_reranker_model),
@@ -1178,7 +1330,7 @@ def _validate_retrieval_config(
         )
     if result.get("query_rewrite") is None:
         result.pop("query_rewrite", None)
-    elif result["query_rewrite"] not in ("paper_comparison_v1", "paper_comparison_v2"):
+    elif result["query_rewrite"] not in QUERY_REWRITES:
         raise AgentHubError("INVALID_AGENT_CONFIG", "The query rewrite is invalid.", 422)
     method = result.get("rerank_method")
     if method is None:
@@ -1191,7 +1343,11 @@ def _validate_retrieval_config(
         raise AgentHubError("INVALID_AGENT_CONFIG", "The reranking method is invalid.", 422)
     selector = result.get("evidence_set_selector")
     if selector is not None and (
-        selector not in ("onyx_v1", "complementary_v1", "adaptive_complementary", "per_hop_rerank")
+        selector not in EVIDENCE_SELECTORS
+        or (
+            selector in ("tier3_adaptive", "per_hop_rerank")
+            and result["retrieval_strategy"] != RetrievalStrategy.HYBRID_RERANK.value
+        )
         or result.get("context_budget_bytes") is None
         or projection is not None
         or result["final_top_k"] > 10
@@ -1307,6 +1463,16 @@ def _validate_runtime_config(
     if not isinstance(value, Mapping) or not set(value).issubset(_RUNTIME_KEYS):
         raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422)
     result = {**DEFAULT_RUNTIME_CONFIG, **dict(value)}
+    result.pop("allocation_profile", None)
+    result.pop("tool_output_offload", None)
+    result.pop("token_calibration_enabled", None)
+    result.pop("working_state_enabled", None)
+    result.pop("subagents", None)
+    result.pop("research_subagents", None)
+    try:
+        result.update(normalize_runtime_opt_ins(value))
+    except ValueError:
+        raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422) from None
     context_budget = result.get("context_budget")
     if not isinstance(context_budget, Mapping) or not set(context_budget).issubset(
         _CONTEXT_BUDGET_KEYS
@@ -1381,6 +1547,22 @@ def _validate_runtime_config(
         memory["scope"] not in ("USER", "AGENT") or not memory["long_term_memory"]
     ):
         raise AgentHubError("INVALID_AGENT_CONFIG", "The memory scope is invalid.", 422)
+    if "extractor_model_profile_id" in memory:
+        try:
+            memory["extractor_model_profile_id"] = extractor_profile_id(
+                memory["extractor_model_profile_id"], enabled=memory["long_term_memory"]
+            )
+        except ValueError:
+            raise AgentHubError("INVALID_AGENT_CONFIG", "Invalid memory extractor.", 422) from None
+    if "active_scope_tags" in memory:
+        try:
+            tags = active_memory_tags(
+                memory.pop("active_scope_tags"), enabled=memory["long_term_memory"]
+            )
+        except ValueError as exc:
+            raise AgentHubError("INVALID_AGENT_CONFIG", "Invalid memory scope tags.", 422) from exc
+        if tags:
+            memory["active_scope_tags"] = tags
     memory_tokens = memory.get("max_memory_tokens")
     if memory_tokens is not None and (
         isinstance(memory_tokens, bool) or not isinstance(memory_tokens, int) or memory_tokens < 1
@@ -1476,7 +1658,88 @@ def _validate_runtime_config(
     return result
 
 
+# read_offloaded_slice charges the UTF-8 JSON page plus 128 envelope units.
+# Leave 384 bytes for an unfiltered character page including the scoped ref,
+# tool identity, counters and a complete UTF-8 scalar. Long filters and whole
+# lines can still need larger budgets.
+MIN_OFFLOAD_TOOL_TOKENS = 512
+
+
+def _offload_mandatory_tokens(
+    system_prompt: str, policy: Mapping[str, Any] | None, *, working_state: bool = False
+) -> int:
+    """Price the known prefix and built-ins without assuming a future user task."""
+    from packages.agent_runtime.context_budget import ApproxTokenEstimator
+    from packages.agent_runtime.runtime_projection import _RUNTIME_POLICY
+    from packages.agent_runtime.working_state import working_state_definition
+
+    tools = [read_tool_artifact_definition(identity=READ_ARTIFACT)]
+    if working_state:
+        tools.append(working_state_definition())
+    estimate = ApproxTokenEstimator().estimate
+    total = estimate(_RUNTIME_POLICY) + estimate(system_prompt)
+    for tool in tools:
+        schema = json.dumps(
+            tool.input_schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        total += estimate(tool.identity) + estimate(tool.description) + estimate(schema)
+    if policy and not policy["counter"]["includes_protocol_overhead"]:
+        counter = policy["counter"]
+        total += (
+            counter["request_overhead_tokens"]
+            + 2 * counter["message_overhead_tokens"]
+            + len(tools) * counter["tool_overhead_tokens"]
+        )
+    return total
+
+
 def _resolved_runtime_config(
+    runtime_config: Mapping[str, Any],
+    resolved_model: _PublicationModel | _PublicationModelResolution,
+    *,
+    system_prompt: str = "",
+) -> dict[str, Any]:
+    """Only the parent publishes read_artifact. Never revalidate historical snapshots."""
+    runtime = _resolve_runtime_limits(runtime_config, resolved_model)
+    if not runtime.get("tool_output_offload", {}).get("enabled"):
+        return runtime
+    budget = runtime["context_budget"]
+    policy = runtime.get("context_policy")
+    try:
+        available = (
+            policy["input_limit_tokens"]
+            if policy is not None
+            else fixed_input_limit(resolved_model[0], budget["reserved_output_tokens"])
+        )
+    except ValueError:
+        raise AgentHubError(
+            "INVALID_AGENT_CONFIG", "Tool offload requires a known effective input window.", 422
+        ) from None
+    caps = resolve_allocation(available, runtime.get("allocation_profile", "legacy"))
+    mandatory = _offload_mandatory_tokens(
+        system_prompt, policy, working_state=runtime.get("working_state_enabled") is True
+    )
+    effective = min(available - mandatory, budget["max_tool_result_tokens"])
+    if caps is not None:
+        if caps.mandatory < mandatory:
+            raise AgentHubError(
+                "INVALID_AGENT_CONFIG",
+                "Tool offload requires the mandatory budget to fit the prompt and built-in tools.",
+                422,
+            )
+        effective = min(effective, caps.tool)
+    if effective < MIN_OFFLOAD_TOOL_TOKENS:
+        raise AgentHubError(
+            "INVALID_AGENT_CONFIG",
+            f"Tool offload requires at least {MIN_OFFLOAD_TOOL_TOKENS} effective "
+            "tool result tokens for read_artifact. Check max_tool_result_tokens, "
+            "the allocation profile and the effective input window.",
+            422,
+        )
+    return runtime
+
+
+def _resolve_runtime_limits(
     runtime_config: Mapping[str, Any],
     resolved_model: _PublicationModel | _PublicationModelResolution,
 ) -> dict[str, Any]:
@@ -1487,6 +1750,7 @@ def _resolved_runtime_config(
     """
     validated = _validate_runtime_config(runtime_config, legacy_stored=True)
     sources = validated["context_budget_sources"]
+    profile_name = validated.get("allocation_profile", "legacy")
     policy_request = validated.get("context_policy")
     summary_policy = validated.get("summary_policy")
     if summary_policy is not None:
@@ -1521,6 +1785,9 @@ def _resolved_runtime_config(
         if isinstance(memory, dict) and memory.get("long_term_memory"):
             if memory["max_memory_tokens_source"] != "CUSTOM":
                 memory["max_memory_tokens"] = min(4096, policy["input_limit_tokens"])
+        new_publish_budget(
+            validated["context_budget"], sources, policy["input_limit_tokens"], profile_name, memory
+        )
         return validated
     windows = [
         profile.capabilities.max_context_tokens
@@ -1532,10 +1799,20 @@ def _resolved_runtime_config(
         validated["context_budget"] = derive_context_budget(min(windows))
     memory = validated.get("memory")
     if isinstance(memory, dict) and memory.get("long_term_memory"):
-        if memory.pop("max_memory_tokens_source") != "CUSTOM":
+        if memory["max_memory_tokens_source"] != "CUSTOM":
             memory["max_memory_tokens"] = (
                 derive_memory_tokens(min(windows)) if windows else DEFAULT_MEMORY_TOKENS
             )
+    budget = validated["context_budget"]
+    if profile_name != "legacy":
+        try:
+            input_limit = fixed_input_limit(resolved_model[0], budget["reserved_output_tokens"])
+        except ValueError:
+            raise AgentHubError("INVALID_AGENT_CONFIG", "No effective input window.", 422) from None
+        new_publish_budget(budget, sources, input_limit, profile_name, memory)
+        return validated
+    if isinstance(memory, dict):
+        memory.pop("max_memory_tokens_source", None)
     # Schema 1/2 consumers keep their original runtime shape and default hash.
     validated.pop("context_budget_sources", None)
     return validated

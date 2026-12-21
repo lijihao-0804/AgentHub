@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -173,3 +174,61 @@ async def test_retrieval_strategy_controls_provider_calls_and_trace(
     if strategy is RetrievalStrategy.HYBRID:
         assert all(item.rerank_score is None for item in result.evidence)
 
+
+@pytest.mark.asyncio
+async def test_hybrid_dense_and_sparse_recall_runs_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dense = _Dense()
+    sparse = _Sparse()
+    rendezvous = threading.Barrier(2)
+
+    def dense_query(_text: str) -> tuple[float, ...]:
+        rendezvous.wait(timeout=2)
+        return (1.0,)
+
+    def sparse_query(_text: str) -> SparseEncoding:
+        rendezvous.wait(timeout=2)
+        return SparseEncoding((1,), (1.0,))
+
+    monkeypatch.setattr(dense, "embed_query", dense_query)
+    monkeypatch.setattr(sparse, "encode_query", sparse_query)
+    retriever = HybridKnowledgeRetriever(
+        session=object(),
+        dense_embedder=dense,
+        sparse_encoder=sparse,
+        reranker=_Reranker(),
+        vector_index=_Index(),
+    )
+
+    async def snapshot_scope(_session, _context, _query):
+        return uuid4(), uuid4(), (str(uuid4()),)
+
+    async def load_chunks(_session, **_kwargs):
+        return {
+            chunk_id: (
+                SimpleNamespace(
+                    chunk_id=chunk_id,
+                    text=f"text-{chunk_id}",
+                    locator={"page": 1},
+                    ordinal=1,
+                    normalized_content_hash="hash",
+                ),
+                SimpleNamespace(
+                    id=uuid4(),
+                    name=f"document-{chunk_id}.md",
+                    effective_date=None,
+                    superseded_by_document_id=None,
+                ),
+                SimpleNamespace(id=uuid4()),
+            )
+            for chunk_id in ("c1", "c2", "c3")
+        }
+
+    monkeypatch.setattr(retriever, "_snapshot_scope", snapshot_scope)
+    monkeypatch.setattr(retriever, "_load_chunks", load_chunks)
+
+    result = await retriever.retrieve_with_trace(_context(), _query(RetrievalStrategy.HYBRID))
+
+    assert result.trace.dense.results
+    assert result.trace.sparse.results

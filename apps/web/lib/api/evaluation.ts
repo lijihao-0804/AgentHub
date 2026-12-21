@@ -272,9 +272,16 @@ export function getExperiment(input: AuthInput, experimentId: string): Promise<E
   return get(input, `/experiments/${encodeURIComponent(experimentId)}`);
 }
 
+export type JudgeRubric = "answer-quality" | "answer-quality-veto" | "action-history-veto" | "required-facts-veto";
+
+export type ExperimentJudge =
+  | { judge_rubric?: never; judge_model_profile_id?: never; judge_pricing_ids?: never }
+  | { judge_rubric: JudgeRubric; judge_model_profile_id: string; judge_pricing_ids?: [string] };
+
 export function createExperiment(
   input: AuthInput,
-  payload: {
+  payload: ExperimentJudge & {
+    interactive_version?: "interactive-v2.2";
     name: string;
     description: string | null;
     dataset_version_id: string;
@@ -980,11 +987,38 @@ export type ScoringRunSummary = {
   revision: number;
   state: string;
   method_version: string;
-  supersedes_scoring_run_id: string | null;
+  progress?: string;
+  metrics_snapshot?: Record<string, unknown>;
+  supersedes_scoring_run_id?: string | null;
 };
 
 export function listCalibrationRuns(input: AuthInput): Promise<CalibrationRunSummary[]> {
   return get(input, "/calibration-runs");
+}
+
+type FalsePassDiagnostics = {
+  reject_count: number;
+  error_pass_count: number;
+  upper_95: number | null;
+  evidence: string;
+};
+
+type CalibrationMetrics = {
+  error_pass_diagnostics?: FalsePassDiagnostics | null;
+  family_error_pass_diagnostics?: FalsePassDiagnostics | null;
+};
+
+export async function getCalibrationDiagnostics(input: AuthInput, runId: string) {
+  const report = await get<{
+    metrics?: CalibrationMetrics | null;
+    drift?: { metrics?: CalibrationMetrics | null } | null;
+  }>(input, `/calibration-runs/${encodeURIComponent(runId)}/diagnostics`);
+  return {
+    baseline: report.metrics?.error_pass_diagnostics,
+    drift: report.drift?.metrics?.error_pass_diagnostics,
+    baselineFamilies: report.metrics?.family_error_pass_diagnostics,
+    driftFamilies: report.drift?.metrics?.family_error_pass_diagnostics,
+  };
 }
 
 export function listOnlinePolicies(input: AuthInput): Promise<OnlinePolicySummary[]> {
@@ -993,6 +1027,22 @@ export function listOnlinePolicies(input: AuthInput): Promise<OnlinePolicySummar
 
 export function listEnvironmentProfiles(input: AuthInput): Promise<EnvironmentProfileSummary[]> {
   return get(input, "/environment-profiles");
+}
+
+export function executeScoringRun(input: AuthInput, id: string): Promise<ScoringRunSummary> {
+  return post(input, `/scoring-runs/${encodeURIComponent(id)}/execute`);
+}
+
+export function getScoringRunStatus(input: AuthInput, id: string, signal?: AbortSignal) {
+  return apiRequest<ScoringRunSummary>(
+    `${evalBase(input.workspaceId)}/scoring-runs/${encodeURIComponent(id)}/status`,
+    input.accessToken,
+    { signal },
+  );
+}
+
+export function scoringPhase(run: ScoringRunSummary) {
+  return run.state === "PENDING" ? run.progress ?? run.state : run.state;
 }
 
 export function listScoringRuns(input: AuthInput, sourceRunId: string): Promise<ScoringRunSummary[]> {

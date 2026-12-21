@@ -1,0 +1,159 @@
+"""Workspace manager endpoints for offline judge calibration."""
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from pydantic import Field
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from apps.api.dependencies import get_db_session
+from apps.api.knowledge_dependencies import get_agent_run_workspace_context
+from packages.control_plane.rbac import EVALUATION_MANAGE
+from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.calibration.reviews import (
+    CalibrationSet,
+    Input,
+    Labels,
+    ReviewService,
+    conflict,
+    conflicts,
+    due_calibrations,
+    summary,
+)
+from packages.evaluation.calibration.service import CalibrationService
+
+router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/evaluation", tags=["evaluation"])
+Session = Annotated[AsyncSession, Depends(get_db_session)]
+
+
+def manager(
+    workspace_id: UUID,
+    context: Annotated[WorkspaceExecutionContext, Depends(get_agent_run_workspace_context)],
+) -> UUID:
+    if (
+        str(workspace_id) != context.workspace_id
+        or not context.user_id
+        or EVALUATION_MANAGE not in context.permissions
+    ):
+        raise AgentHubError(
+            "FORBIDDEN", "Workspace evaluation management permission required.", 403
+        )
+    return UUID(str(context.user_id))
+
+
+Actor = Annotated[UUID, Depends(manager)]
+
+
+class Rubric(Input):
+    name: str = Field(min_length=1, max_length=200)
+    version: str = Field(min_length=1, max_length=32)
+    dimensions: dict[str, str] = Field(min_length=1, max_length=64)
+    reference_required: bool = False
+
+
+@router.post("/calibration-rubrics", status_code=201)
+async def create_rubric(
+    workspace_id: UUID, payload: Rubric, actor: Actor, session: Session
+) -> dict:
+    try:
+        row = await CalibrationService(session).create_rubric(
+            workspace_id=workspace_id, created_by=actor, **payload.model_dump()
+        )
+        result = {"id": row.id}
+        await session.commit()
+        return result
+    except IntegrityError:
+        await session.rollback()
+        raise conflict("Rubric version already exists.") from None
+
+
+@router.post("/calibration-runs", status_code=201)
+async def create(
+    workspace_id: UUID, payload: CalibrationSet, actor: Actor, session: Session
+) -> dict:
+    result = summary(await ReviewService(session, workspace_id).create(actor, payload))
+    await session.commit()
+    return result
+
+
+@router.get("/calibration-runs/due")
+async def due(workspace_id: UUID, actor: Actor, session: Session) -> list[UUID]:
+    return await due_calibrations(session, workspace_id)
+
+
+@router.get("/calibration-runs/{run_id}/diagnostics")
+async def diagnostics(workspace_id: UUID, run_id: UUID, actor: Actor, session: Session) -> dict:
+    """The platform summary needs aggregate evidence only, never sample or actor data."""
+    run = await ReviewService(session, workspace_id).get(run_id)
+
+    def project(metrics):
+        return {
+            key: metrics[key]
+            for key in ("error_pass_diagnostics", "family_error_pass_diagnostics")
+            if isinstance(metrics, dict) and key in metrics
+        }
+
+    latest = run.drift_checks[-1] if run.drift_checks else None
+    return {
+        "metrics": project(run.metrics),
+        "drift": {"metrics": project(latest.get("metrics"))} if latest else None,
+    }
+
+
+@router.get("/calibration-runs/{run_id}")
+async def detail(
+    workspace_id: UUID, run_id: UUID, actor: Actor, session: Session
+) -> dict[str, Any]:
+    run = await ReviewService(session, workspace_id).get(run_id)
+    data = run.review_set
+    result = summary(run)
+    result.update(
+        rubric=data["rubric"],
+        reviewed=str(actor) in data["reviews"],
+        samples=[
+            {k: v for k, v in s.items() if k not in ("prediction", "split")}
+            for s in data["samples"]
+        ],
+    )
+    if len(data["reviews"]) == 2 and str(actor) not in data["reviews"]:
+        result["conflicts"] = conflicts(data)
+    if run.report_hash:
+        result.update(
+            judge_config=run.judge_config,
+            rubric_version_id=run.rubric_version_id,
+            human_labels_version=run.human_labels_version,
+            method_version=run.method_version,
+            drift_checks=run.drift_checks,
+            holdout_keys=[s["key"] for s in data["samples"] if s["split"] == "HOLDOUT"],
+        )
+    return result
+
+
+@router.post("/calibration-runs/{run_id}/reviews", status_code=201)
+async def review(
+    workspace_id: UUID, run_id: UUID, payload: Labels, actor: Actor, session: Session
+) -> dict:
+    result = summary(await ReviewService(session, workspace_id).review(run_id, actor, payload))
+    await session.commit()
+    return result
+
+
+@router.post("/calibration-runs/{run_id}/adjudicate")
+async def adjudicate(
+    workspace_id: UUID, run_id: UUID, payload: Labels, actor: Actor, session: Session
+) -> dict:
+    result = summary(await ReviewService(session, workspace_id).adjudicate(run_id, actor, payload))
+    await session.commit()
+    return result
+
+
+@router.post("/calibration-runs/{run_id}/drift-checks", status_code=201)
+async def drift(
+    workspace_id: UUID, run_id: UUID, payload: Labels, actor: Actor, session: Session
+) -> dict:
+    result = summary(await ReviewService(session, workspace_id).check_drift(run_id, actor, payload))
+    await session.commit()
+    return result

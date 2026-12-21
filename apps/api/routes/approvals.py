@@ -11,14 +11,16 @@ from apps.api.agent_runtime_dependencies import get_production_agent_run_service
 from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_workspace_context
 from apps.api.schemas.approvals import (
+    ApprovalBatchRequest,
+    ApprovalBatchResponse,
     ApprovalDecisionResponse,
     ApprovalDenyRequest,
+    ApprovalInboxResponse,
     ApprovalListResponse,
     ApprovalPreferencesRequest,
     ApprovalPreferencesResponse,
     ApprovalReceiptResponse,
     ApprovalReconcileRequest,
-    ApprovalResponse,
 )
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
@@ -62,7 +64,7 @@ def _approval_service(request: Request) -> ApprovalService:
         from packages.core.errors.exceptions import AgentHubError
 
         raise AgentHubError("DATABASE_NOT_CONFIGURED", "Database access is not configured.", 503)
-    return ApprovalService(factory)
+    return ApprovalService(factory, settings=request.app.state.settings)
 
 
 def _agent_run_service(request: Request) -> AgentRunService:
@@ -81,21 +83,51 @@ async def list_approvals(
     del workspace_id
     items, total = await _approval_service(request).list_page(context, decision, limit, offset)
     return ApprovalListResponse(
-        items=[ApprovalResponse.for_reader(approval, context) for approval in items],
+        items=[ApprovalInboxResponse.for_reader(approval, context) for approval in items],
         total=total,
     )
 
 
-@router.get("/approvals/{approval_id}", response_model=ApprovalResponse)
+@router.post("/approvals/batch", response_model=ApprovalBatchResponse)
+async def decide_approvals(
+    workspace_id: UUID,
+    payload: ApprovalBatchRequest,
+    request: Request,
+    context: WorkspaceExecutionContext = context_dependency,
+) -> ApprovalBatchResponse:
+    del workspace_id
+    approvals = _approval_service(request)
+    rows, active, run_status = await approvals.decide_batch(
+        context,
+        payload.approval_ids,
+        decision=ApprovalDecisionStatus(payload.decision),
+        reason=payload.reason,
+    )
+    run_id = rows[0].run_id
+    if active is not None:
+        result = await _agent_run_service(request).resume(
+            context, run_id=run_id, approval_id=active
+        )
+        run_status = result.status
+        refreshed = {row.id: row for row in await approvals.list_for_run(context, run_id)}
+        rows = [refreshed[row.id] for row in rows]
+    return ApprovalBatchResponse(
+        items=[ApprovalInboxResponse.for_reader(row, context) for row in rows],
+        run_id=run_id,
+        run_status=run_status,
+    )
+
+
+@router.get("/approvals/{approval_id}", response_model=ApprovalInboxResponse)
 async def get_approval(
     workspace_id: UUID,
     approval_id: UUID,
     request: Request,
     context: WorkspaceExecutionContext = context_dependency,
-) -> ApprovalResponse:
+) -> ApprovalInboxResponse:
     del workspace_id
     approval = await _approval_service(request).get(context, approval_id)
-    return ApprovalResponse.for_reader(approval, context)
+    return ApprovalInboxResponse.for_reader(approval, context)
 
 
 @router.post(
@@ -109,19 +141,16 @@ async def approve_approval(
     request: Request,
     context: WorkspaceExecutionContext = context_dependency,
 ) -> ApprovalDecisionResponse:
-    del workspace_id
-    approvals = _approval_service(request)
-    approval = await approvals.decide(
-        context, approval_id, decision=ApprovalDecisionStatus.APPROVED
+    result = await decide_approvals(
+        workspace_id,
+        ApprovalBatchRequest(approval_ids=[approval_id], decision="APPROVED", reason=None),
+        request,
+        context,
     )
-    result = await _agent_run_service(request).resume(
-        context, run_id=approval.run_id, approval_id=approval.id
-    )
-    approval = await approvals.get(context, approval.id)
     return ApprovalDecisionResponse(
-        approval=ApprovalResponse.for_reader(approval, context),
+        approval=result.items[0],
         run_id=result.run_id,
-        run_status=result.status,
+        run_status=result.run_status,
     )
 
 
@@ -137,22 +166,20 @@ async def deny_approval(
     payload: ApprovalDenyRequest | None = None,
     context: WorkspaceExecutionContext = context_dependency,
 ) -> ApprovalDecisionResponse:
-    del workspace_id
-    approvals = _approval_service(request)
-    approval = await approvals.decide(
+    result = await decide_approvals(
+        workspace_id,
+        ApprovalBatchRequest(
+            approval_ids=[approval_id],
+            decision="DENIED",
+            reason=payload.reason if payload is not None else None,
+        ),
+        request,
         context,
-        approval_id,
-        decision=ApprovalDecisionStatus.DENIED,
-        reason=payload.reason if payload is not None else None,
     )
-    result = await _agent_run_service(request).resume(
-        context, run_id=approval.run_id, approval_id=approval.id
-    )
-    approval = await approvals.get(context, approval.id)
     return ApprovalDecisionResponse(
-        approval=ApprovalResponse.for_reader(approval, context),
+        approval=result.items[0],
         run_id=result.run_id,
-        run_status=result.status,
+        run_status=result.run_status,
     )
 
 
@@ -187,7 +214,7 @@ async def reconcile_approval(
         )
     )
     return ApprovalDecisionResponse(
-        approval=ApprovalResponse.for_reader(approval, context),
+        approval=ApprovalInboxResponse.for_reader(approval, context),
         run_id=approval.run_id,
         run_status=run_status,
     )

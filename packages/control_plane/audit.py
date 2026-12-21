@@ -7,8 +7,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.control_plane.models import AuditLog
+from packages.core.redaction import redact_value
 
-_FORBIDDEN_METADATA_KEY = re.compile(r"(?:password|token|secret|credential)", re.IGNORECASE)
+_FORBIDDEN_METADATA_KEY = re.compile(
+    r"(?:password|token|secret|credential|api[-_ ]?key|private[-_ ]?key|authorization|cookie)",
+    re.IGNORECASE,
+)
 
 
 class UnsafeAuditMetadata(ValueError):
@@ -16,18 +20,27 @@ class UnsafeAuditMetadata(ValueError):
 
 
 def assert_safe_metadata(value: dict[str, Any]) -> dict[str, Any]:
-    def visit(node: Any) -> None:
+    def redact(node: Any) -> Any:
         if isinstance(node, dict):
+            result: dict[str, Any] = {}
             for key, child in node.items():
-                if _FORBIDDEN_METADATA_KEY.search(str(key)):
-                    raise UnsafeAuditMetadata(f"forbidden audit metadata key: {key}")
-                visit(child)
+                if not isinstance(key, str) or _FORBIDDEN_METADATA_KEY.search(key):
+                    raise UnsafeAuditMetadata("forbidden audit metadata key")
+                # Dynamic keys can themselves contain PII. Omit the whole pair:
+                # replacement keys would collide and retain the associated data.
+                if redact_value(key) != key:
+                    continue
+                result[key] = redact(child)
+            return result
         elif isinstance(node, list):
-            for child in node:
-                visit(child)
+            return [redact(child) for child in node]
+        elif isinstance(node, tuple):
+            return tuple(redact(child) for child in node)
+        elif isinstance(node, str):
+            return redact_value(node)
+        return node
 
-    visit(value)
-    return value
+    return redact(value)
 
 
 def append_audit(

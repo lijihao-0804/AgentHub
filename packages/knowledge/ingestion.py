@@ -17,6 +17,7 @@ from packages.core.config.settings import Settings, get_settings
 from packages.knowledge.chunking import ChunkCandidate
 from packages.knowledge.chunking_policy import ChunkingPolicy, ChunkingStrategy
 from packages.knowledge.models import (
+    Document,
     DocumentChunk,
     DocumentRevision,
     IngestionJob,
@@ -39,6 +40,7 @@ class ClaimedIngestionJob:
     workspace_id: UUID
     knowledge_base_id: UUID
     document_revision_id: UUID
+    document_title: str
     blob_key: str
     media_type: str
     lease_token: str
@@ -114,8 +116,11 @@ async def claim_ingestion_job(
         # Active owners (including the final legal attempt) remain undisturbed.
         exhausted = await session.scalar(
             select(IngestionJob)
-            .where(IngestionJob.id == job_id, claimable,
-                   IngestionJob.attempt_count >= settings.knowledge_ingestion_max_attempts)
+            .where(
+                IngestionJob.id == job_id,
+                claimable,
+                IngestionJob.attempt_count >= settings.knowledge_ingestion_max_attempts,
+            )
             .with_for_update()
         )
         if exhausted is not None:
@@ -125,24 +130,30 @@ async def claim_ingestion_job(
             await session.rollback()
         return None
 
-    revision = await session.scalar(
-        select(DocumentRevision)
-        .where(DocumentRevision.id == job.document_revision_id)
-        .with_for_update()
+    result = await session.execute(
+        select(DocumentRevision, Document.name)
+        .join(Document, Document.id == DocumentRevision.document_id)
+        .where(
+            DocumentRevision.id == job.document_revision_id,
+            Document.workspace_id == job.workspace_id,
+            Document.knowledge_base_id == job.knowledge_base_id,
+        )
+        .with_for_update(of=DocumentRevision)
     )
-    if revision is None:
+    row = result.one_or_none()
+    if row is None:
         await session.rollback()
         return None
+    revision, document_title = row
     revision.ingestion_status = RevisionIngestionStatus.PROCESSING
     if revision.chunking_strategy is None and job.stage in (
-        IngestionStage.PARSING, IngestionStage.CHUNKING
+        IngestionStage.PARSING,
+        IngestionStage.CHUNKING,
     ):
         # An upload queued before the migration used the worker's fixed window.
         # Freeze it on the first claim, before parsing can be retried. Never
         # infer parameters for historical chunks already being embedded/indexed.
-        legacy = ChunkingPolicy.resolve(
-            ChunkingStrategy.FIXED, revision.media_type, settings
-        )
+        legacy = ChunkingPolicy.resolve(ChunkingStrategy.FIXED, revision.media_type, settings)
         revision.chunking_strategy = legacy.strategy
         revision.chunk_size_chars = legacy.size_chars
         revision.chunk_overlap_chars = legacy.overlap_chars
@@ -159,6 +170,7 @@ async def claim_ingestion_job(
         workspace_id=job.workspace_id,
         knowledge_base_id=job.knowledge_base_id,
         document_revision_id=job.document_revision_id,
+        document_title=document_title,
         blob_key=revision.blob_key,
         media_type=revision.media_type,
         lease_token=lease_token,
@@ -224,9 +236,7 @@ async def persist_chunks_and_advance(
 ) -> bool:
     async with session.begin():
         job = await session.scalar(
-            select(IngestionJob)
-            .where(IngestionJob.id == claim.id)
-            .with_for_update()
+            select(IngestionJob).where(IngestionJob.id == claim.id).with_for_update()
         )
         now = _now()
         if job is None or not _lease_is_valid(job, claim.lease_token, now):
