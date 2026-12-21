@@ -26,9 +26,15 @@ SUITES = [
 ]
 
 
-HARDENING_SUITES = ["tests/unit/test_ae6b_interactive.py"] + [
+HARDENING_SUITES = [
+    "tests/unit/test_ae6b_interactive.py",
+    "tests/integration/test_audit_memory_store.py::test_postgres_relevance_owner_expiry_and_stale_digest",
+] + [
     f"tests/integration/test_{name}.py"
     for name in (
+        "audit_frozen_experiment",
+        "rt04_wait_deadline",
+        "eval_holdout_enforced_p3",
         "m6b_observability",
         "plat07_hourly",
         "rt06_approval_round",
