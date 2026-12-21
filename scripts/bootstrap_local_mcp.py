@@ -5,7 +5,7 @@ Usage (requires local PostgreSQL + the 4 MCP servers running via start-agenthub.
 
 Governance policy applied on import:
 - READ tools: effect=READ, risk_level=LOW, approval_policy=NEVER
-- WRITE tools (issue_refund, rollback_deployment):
+- WRITE tools (commerce, ops, literature):
   effect=WRITE, risk_level=HIGH, approval_policy=ALWAYS
 """
 
@@ -136,13 +136,13 @@ LOCAL_MCP_CATALOG: tuple[LocalMcpServerSpec, ...] = (
                 "query_library_rag", "lit_query_library_rag", "READ", "LOW", "NEVER"
             ),
             LocalMcpToolGovernance(
-                "save_paper_to_library", "lit_save_paper_to_library", "WRITE", "LOW", "ALWAYS"
+                "save_paper_to_library", "lit_save_paper_to_library", "WRITE", "HIGH", "ALWAYS"
             ),
             LocalMcpToolGovernance(
-                "ingest_paper_to_rag", "lit_ingest_paper_to_rag", "WRITE", "LOW", "ALWAYS"
+                "ingest_paper_to_rag", "lit_ingest_paper_to_rag", "WRITE", "HIGH", "ALWAYS"
             ),
             LocalMcpToolGovernance(
-                "download_paper_pdf", "lit_download_paper_pdf", "WRITE", "LOW", "ALWAYS", 60
+                "download_paper_pdf", "lit_download_paper_pdf", "WRITE", "HIGH", "ALWAYS", 60
             ),
             LocalMcpToolGovernance(
                 "list_research_profiles", "lit_list_research_profiles", "READ", "LOW", "NEVER"
@@ -251,7 +251,7 @@ async def _reconcile_existing_tool(
 
     from sqlalchemy import desc
 
-    from packages.tools.models import Tool, ToolRevision
+    from packages.agent_runtime.models import Tool, ToolRevision
 
     tool = await session.scalar(
         select(Tool).where(
@@ -267,6 +267,8 @@ async def _reconcile_existing_tool(
                 "reason": "CONFLICT_TOOL_NOT_FOUND",
             },
         )
+    if not tool.enabled:
+        return "FAILED", {"identity": expected.local_identity, "reason": "TOOL_DISABLED"}
     revision = await session.scalar(
         select(ToolRevision)
         .where(
@@ -286,11 +288,20 @@ async def _reconcile_existing_tool(
         )
     spec = revision.spec
     mismatches: dict[str, dict[str, Any]] = {}
-    actual_conn = str(spec.get("mcp_connection_id") or "")
+    binding = spec.get("mcp")
+    if not isinstance(binding, dict):
+        return "FAILED", {"identity": expected.local_identity, "reason": "INVALID_MCP_BINDING"}
+    actual_conn = str(binding.get("connection_id") or "")
     if actual_conn != str(connection_id):
         mismatches["mcp_connection_id"] = {"actual": actual_conn, "expected": str(connection_id)}
+    if binding.get("tool_name") != expected.remote_name:
+        mismatches["mcp_tool_name"] = {
+            "actual": binding.get("tool_name"),
+            "expected": expected.remote_name,
+        }
     checks = {
-        "mcp_tool_name": expected.remote_name,
+        "kind": "mcp",
+        "identity": expected.local_identity,
         "effect": expected.effect,
         "risk_level": expected.risk_level,
         "approval_policy": expected.approval_policy,
@@ -407,7 +418,9 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                         )
                         imported[spec.connection_name].append(tool.local_identity)
                     except Exception as exc:  # noqa: BLE001
-                        if getattr(exc, "status_code", None) != 409:
+                        # A changed discovery connection also returns 409. Only
+                        # a creation conflict can be reconciled by local identity.
+                        if getattr(exc, "code", None) != "TOOL_CREATE_FAILED":
                             failed[spec.connection_name].append(
                                 {
                                     "identity": tool.local_identity,
@@ -446,7 +459,24 @@ def main() -> int:
     parser.add_argument("--workspace-id", type=UUID, default=None)
     args = parser.parse_args()
     summary = asyncio.run(bootstrap_workspace(args.workspace_id))
+    # Every declared tool is required. A verified repeat import counts as
+    # present, while disabled connections and governance drift remain failures.
+    missing = {}
+    for spec in LOCAL_MCP_CATALOG:
+        name = spec.connection_name
+        present = set(summary.get("imported_tools", {}).get(name, ()))
+        present.update(summary.get("verified_tools", {}).get(name, ()))
+        absent = [tool.local_identity for tool in spec.tools if tool.local_identity not in present]
+        if absent:
+            missing[name] = absent
+    summary["missing_tools"] = missing
     print(summary)
+    if (
+        missing
+        or any(summary["failed_tools"].values())
+        or any(summary["governance_drift"].values())
+    ):
+        return 1
     return 0
 
 
