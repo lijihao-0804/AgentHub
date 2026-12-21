@@ -96,6 +96,30 @@ class ReleaseQualification:
                 "The frozen execution policy is missing, unpublished or tampered.",
                 409,
             )
+        experiment = await experiments.get_experiment(
+            session, context=context, experiment_id=run.experiment_id
+        )
+        runtime = (experiment.spec_json or {}).get("runtime")
+        # A published version can be intact yet belong to a different experiment.
+        # Check absent optional bindings too, before skipping their validation.
+        if (
+            not isinstance(runtime, Mapping)
+            or runtime.get("execution_policy")
+            != {
+                "version_id": str(policy_version.id),
+                "policy_hash": policy_version.policy_hash,
+                "mode": policy_version.mode,
+            }
+            or ("profile" in runtime) != (run.profile_version_id is not None)
+            or ("environment" in runtime) != (run.environment_profile_version_id is not None)
+            or canonical_json_hash(runtime.get("budget_policy", {}))
+            != canonical_json_hash(run.budget_policy)
+        ):
+            raise AgentHubError(
+                "AGENT_RELEASE_RUNTIME_BINDING_INVALID",
+                "The release run differs from the frozen experiment runtime.",
+                409,
+            )
         if run.profile_version_id is not None:
             profile = await session.scalar(
                 select(EvaluationProfileVersion).where(
@@ -110,11 +134,7 @@ class ReleaseQualification:
                     409,
                 )
             identity = verify_profile_identity(profile)
-            experiment = await experiments.get_experiment(
-                session, context=context, experiment_id=run.experiment_id
-            )
-            runtime = (experiment.spec_json or {}).get("runtime")
-            frozen_profile = runtime.get("profile") if isinstance(runtime, Mapping) else None
+            frozen_profile = runtime.get("profile")
             if (
                 not isinstance(frozen_profile, Mapping)
                 or frozen_profile.get("version_id") != str(run.profile_version_id)
@@ -132,10 +152,25 @@ class ReleaseQualification:
                     EvaluationEnvironmentProfile.id == run.environment_profile_version_id,
                 )
             )
-            if environment is None or environment.status != "PUBLISHED":
+            frozen_environment = runtime.get("environment")
+            if (
+                environment is None
+                or environment.status != "PUBLISHED"
+                or not isinstance(frozen_environment, Mapping)
+                or frozen_environment.get("version_id") != str(environment.id)
+                or frozen_environment.get("snapshot_hash")
+                != canonical_json_hash(
+                    {
+                        "kind": environment.kind,
+                        "version": environment.version,
+                        "capability_manifest": environment.capability_manifest,
+                        "resource_scope": environment.resource_scope,
+                    }
+                )
+            ):
                 raise AgentHubError(
                     "AGENT_RELEASE_ENV_BINDING_INVALID",
-                    "The frozen environment profile is missing or unpublished.",
+                    "The environment profile is missing, unpublished or differs from the snapshot.",
                     409,
                 )
         gates = EvaluationReleaseGateService()

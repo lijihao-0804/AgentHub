@@ -1182,6 +1182,11 @@ class SummaryJobService:
                         "SUMMARY_PRICING_NOT_FOUND",
                         "The pricing snapshot does not belong to the Workspace.",
                     )
+                if pricing.effective_at > current:
+                    raise SummaryServiceError(
+                        "SUMMARY_PRICING_INVALID",
+                        "The pricing snapshot is not yet effective.",
+                    )
                 pricing_hash = _pricing_snapshot_content_hash(pricing)
                 if pricing_hash != pricing.content_hash:
                     raise SummaryServiceError(
