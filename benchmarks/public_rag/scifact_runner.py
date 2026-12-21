@@ -208,6 +208,7 @@ async def prepare(args) -> None:
                 context,
                 kb.id,
             )
+            await session.commit()
         print(f"seeded documents={len(documents)} chunks={len(chunks)}", flush=True)
         components = production_retrieval_components(configuration)
         index_model_load_ms = {}

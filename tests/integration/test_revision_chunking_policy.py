@@ -109,6 +109,7 @@ async def test_revision_override_survives_takeover_redelivery_and_pinned_history
         )
         await session.commit()
         old = await snapshots.create_current_snapshot(session, context, bundle.knowledge_base_id)
+        await session.commit()
         old_preview = await snapshots.preview_chunks(
             session, context, bundle.knowledge_base_id, old.snapshot_id
         )

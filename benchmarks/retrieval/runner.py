@@ -237,11 +237,13 @@ async def _materialize_snapshot(
     knowledge_base_id: UUID,
 ) -> ResolvedKnowledgeSnapshot:
     async with factory() as session:
-        return await KnowledgeSnapshotService().create_current_snapshot(
+        snapshot = await KnowledgeSnapshotService().create_current_snapshot(
             session,
             context,
             knowledge_base_id,
         )
+        await session.commit()
+        return snapshot
 
 
 def _index_corpus(

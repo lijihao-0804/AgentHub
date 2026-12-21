@@ -324,12 +324,17 @@ class KnowledgeService:
 
         self._require_permission(context, "knowledge_edit")
         workspace_id = self._workspace_id(context)
+        # Serialize with revision allocation and finalization. Read the latest
+        # revision in a separate statement *after* waiting for the document.
         document = await session.scalar(
-            select(Document).where(
+            select(Document)
+            .where(
                 Document.workspace_id == workspace_id,
                 Document.knowledge_base_id == knowledge_base_id,
                 Document.id == document_id,
             )
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
         )
         if document is None:
             self._not_found()
@@ -337,18 +342,27 @@ class KnowledgeService:
             select(DocumentRevision)
             .where(
                 DocumentRevision.workspace_id == workspace_id,
+                DocumentRevision.knowledge_base_id == knowledge_base_id,
                 DocumentRevision.document_id == document_id,
             )
             .order_by(DocumentRevision.revision_number.desc())
             .limit(1)
+            .execution_options(populate_existing=True)
         )
         if revision is None:
             self._not_found()
+        # Like claim/failure, lock the job before writing the revision. A
+        # losing retry must never flush stale FAILED objects over a new owner.
         job = await session.scalar(
-            select(IngestionJob).where(
+            select(IngestionJob)
+            .where(
                 IngestionJob.workspace_id == workspace_id,
+                IngestionJob.knowledge_base_id == knowledge_base_id,
                 IngestionJob.document_revision_id == revision.id,
+                IngestionJob.status == IngestionJobStatus.FAILED,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if (
             revision.ingestion_status != RevisionIngestionStatus.FAILED

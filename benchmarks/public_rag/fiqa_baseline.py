@@ -551,6 +551,7 @@ async def _seed_corpus(
 
     context = await _authorized_context(session, str(user.id), str(workspace.id))
     snapshot = await KnowledgeSnapshotService().create_current_snapshot(session, context, kb.id)
+    await session.commit()
     return SeededCorpus(
         user_id=user.id,
         organization_id=organization.id,
@@ -662,6 +663,7 @@ async def _recover_seeded_corpus(
 
     context = await _authorized_context(session, str(user.id), str(workspace.id))
     snapshot = await KnowledgeSnapshotService().create_current_snapshot(session, context, kb.id)
+    await session.commit()
     return SeededCorpus(
         user_id=user.id,
         organization_id=organization.id,

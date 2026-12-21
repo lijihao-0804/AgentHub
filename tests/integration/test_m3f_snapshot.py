@@ -443,6 +443,7 @@ async def test_frozen_chunk_preview_retains_retired_content_and_scopes_pages(db_
         snapshot = await service.create_current_snapshot(
             session, _context(bundle), bundle.knowledge_base_id
         )
+        await session.commit()
     await _set_revision_state(
         db_factory,
         bundle.revision_id,
@@ -495,6 +496,7 @@ async def test_latest_includes_only_active_ready_revisions_and_empty_kb_is_valid
             _context(bundle),
             bundle.knowledge_base_id,
         )
+        await session.commit()
     items = await _snapshot_items(db_factory, snapshot.snapshot_id)
     assert [item.document_revision_id for item in items] == [bundle.revision_id]
 
@@ -511,6 +513,7 @@ async def test_latest_includes_only_active_ready_revisions_and_empty_kb_is_valid
             _context(empty_bundle),
             empty_bundle.knowledge_base_id,
         )
+        await session.commit()
     assert empty.item_count == 0
     assert await _snapshot_items(db_factory, empty.snapshot_id) == []
 
@@ -527,6 +530,7 @@ async def test_historical_snapshot_resolves_retired_revision_and_latest_moves_fo
             _context(bundle),
             bundle.knowledge_base_id,
         )
+        await session.commit()
     revision_two_document, revision_two_id = await _add_revision(
         db_factory,
         bundle,
@@ -560,6 +564,7 @@ async def test_historical_snapshot_resolves_retired_revision_and_latest_moves_fo
             bundle.knowledge_base_id,
             "LATEST",
         )
+        await session.commit()
 
     historical_items = await _snapshot_items(db_factory, resolved_historical.snapshot_id)
     latest_items = await _snapshot_items(db_factory, latest.snapshot_id)
@@ -619,6 +624,7 @@ async def test_concurrent_snapshot_creation_is_idempotent(
                 _context(bundle),
                 bundle.knowledge_base_id,
             )
+            await session.commit()
             return result.snapshot_id
 
     first, second = await asyncio.gather(create_one(), create_one())
@@ -647,6 +653,7 @@ async def test_concurrent_ingestion_yields_one_complete_revision_membership(
                 _context(bundle),
                 bundle.knowledge_base_id,
             )
+            await session.commit()
             return result.snapshot_id
 
     async def finalize_revision() -> None:
@@ -683,6 +690,7 @@ async def test_cross_workspace_and_cross_kb_resolution_is_scoped(
             _context(first),
             first.knowledge_base_id,
         )
+        await session.commit()
 
     with pytest.raises(AgentHubError) as workspace_error:
         async with db_factory() as session:
@@ -717,6 +725,7 @@ async def test_composite_foreign_keys_reject_cross_kb_and_document_revision_mism
             _context(bundle),
             bundle.knowledge_base_id,
         )
+        await session.commit()
     other_document_id, other_revision_id = await _add_revision(
         db_factory,
         bundle,
@@ -763,6 +772,7 @@ async def test_snapshot_rejects_two_revisions_for_one_document(
             _context(bundle),
             bundle.knowledge_base_id,
         )
+        await session.commit()
     _document_id, second_revision_id = await _add_revision(
         db_factory,
         bundle,
@@ -797,6 +807,7 @@ async def test_snapshot_item_rejects_cross_knowledge_base_reference(
             _context(bundle),
             bundle.knowledge_base_id,
         )
+        await session.commit()
 
     async with db_factory() as session:
         other_knowledge_base = KnowledgeBase(

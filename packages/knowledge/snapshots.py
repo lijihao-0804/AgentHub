@@ -139,6 +139,7 @@ class KnowledgeSnapshotService:
         context: WorkspaceExecutionContext,
         knowledge_base_id: UUID,
     ) -> ResolvedKnowledgeSnapshot:
+        """Flush a complete snapshot. The caller owns commit and rollback."""
         self._require_permission(context)
         workspace_id = self._workspace_id(context)
         await self._require_knowledge_base(session, workspace_id, knowledge_base_id)
@@ -146,13 +147,12 @@ class KnowledgeSnapshotService:
         membership = [(revision.document_id, revision.id) for revision in revisions]
         content_hash = _content_hash(knowledge_base_id, membership)
 
-        existing = await session.scalar(
-            select(KnowledgeSnapshot).where(
-                KnowledgeSnapshot.workspace_id == workspace_id,
-                KnowledgeSnapshot.knowledge_base_id == knowledge_base_id,
-                KnowledgeSnapshot.content_hash == content_hash,
-            )
+        lookup = select(KnowledgeSnapshot).where(
+            KnowledgeSnapshot.workspace_id == workspace_id,
+            KnowledgeSnapshot.knowledge_base_id == knowledge_base_id,
+            KnowledgeSnapshot.content_hash == content_hash,
         )
+        existing = await session.scalar(lookup)
         if existing is not None:
             return await self._resolved(session, existing, expected_membership=membership)
 
@@ -162,31 +162,30 @@ class KnowledgeSnapshotService:
             content_hash=content_hash,
             snapshot_schema_version=KNOWLEDGE_SNAPSHOT_SCHEMA_VERSION,
         )
-        session.add(snapshot)
+        # begin_nested flushes pending caller work before opening the savepoint.
+        # Keep that flush outside the duplicate-insert handler.
+        await session.flush()
         try:
-            await session.flush()
-            session.add_all(
-                [
-                    KnowledgeSnapshotItem(
-                        workspace_id=workspace_id,
-                        snapshot_id=snapshot.id,
-                        knowledge_base_id=knowledge_base_id,
-                        document_id=document_id,
-                        document_revision_id=revision_id,
-                    )
-                    for document_id, revision_id in membership
-                ]
-            )
-            await session.commit()
-        except IntegrityError as exc:
-            await session.rollback()
-            existing = await session.scalar(
-                select(KnowledgeSnapshot).where(
-                    KnowledgeSnapshot.workspace_id == workspace_id,
-                    KnowledgeSnapshot.knowledge_base_id == knowledge_base_id,
-                    KnowledgeSnapshot.content_hash == content_hash,
+            async with session.begin_nested():
+                session.add(snapshot)
+                await session.flush()
+                session.add_all(
+                    [
+                        KnowledgeSnapshotItem(
+                            workspace_id=workspace_id,
+                            snapshot_id=snapshot.id,
+                            knowledge_base_id=knowledge_base_id,
+                            document_id=document_id,
+                            document_revision_id=revision_id,
+                        )
+                        for document_id, revision_id in membership
+                    ]
                 )
-            )
+                await session.flush()
+        except IntegrityError as exc:
+            if getattr(exc.orig, "sqlstate", None) != "23505":
+                raise
+            existing = await session.scalar(lookup)
             if existing is None:
                 raise AgentHubError(
                     "SNAPSHOT_MATERIALIZATION_FAILED",

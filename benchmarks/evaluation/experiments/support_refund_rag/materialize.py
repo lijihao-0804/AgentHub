@@ -1370,6 +1370,7 @@ async def _create_or_resolve_snapshot(
             )
         else:
             snapshot = await service.create_current_snapshot(session, context, knowledge_base.id)
+            await session.commit()
 
         members = list(
             await session.execute(

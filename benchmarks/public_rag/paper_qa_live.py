@@ -243,6 +243,7 @@ async def prepare():
                 snapshot = await KnowledgeSnapshotService().create_current_snapshot(
                     session, ctx, kb.id
                 )
+                await session.commit()
                 for chunk in chunks:
                     start, end = chunk.locator["char_start"], chunk.locator["char_end"]
                     source_map[chunk.chunk_id] = {

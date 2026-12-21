@@ -241,6 +241,7 @@ async def create_knowledge_snapshot(
         context,
         knowledge_base_id,
     )
+    await session.commit()
     return KnowledgeSnapshotResponse(
         id=snapshot.snapshot_id,
         workspace_id=snapshot.workspace_id,

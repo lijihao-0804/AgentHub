@@ -295,34 +295,45 @@ async def finalize_ingestion_ready(
     """Finalize only after the external index has acknowledged the upsert."""
 
     async with session.begin():
-        now = _now()
-        job = await session.scalar(
-            select(IngestionJob).where(IngestionJob.id == job_id).with_for_update()
+        # Share the upload/retry lock order: document, job, then revisions.
+        # Lock only the parent here, never each worker's own revision first.
+        document_id = await session.scalar(
+            select(Document.id)
+            .join(DocumentRevision, DocumentRevision.document_id == Document.id)
+            .join(IngestionJob, IngestionJob.document_revision_id == DocumentRevision.id)
+            .where(IngestionJob.id == job_id)
+            .with_for_update(of=Document, key_share=True)
         )
-        if job is None or not _lease_is_valid(job, lease_token, now):
+        if document_id is None:
             return False
-        if job.stage != IngestionStage.INDEXING:
+        job = await session.scalar(
+            select(IngestionJob)
+            .where(
+                IngestionJob.id == job_id,
+                IngestionJob.status == IngestionJobStatus.PROCESSING,
+                IngestionJob.stage == IngestionStage.INDEXING,
+                IngestionJob.lease_token == lease_token,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if job is None or not _lease_is_valid(job, lease_token, _now()):
             return False
 
-        revision = await session.scalar(
-            select(DocumentRevision)
-            .where(DocumentRevision.id == job.document_revision_id)
-            .with_for_update()
-        )
-        if revision is None:
+        revisions = (
+            await session.scalars(
+                select(DocumentRevision)
+                .where(DocumentRevision.document_id == document_id)
+                .order_by(DocumentRevision.revision_number.desc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        revision = next((item for item in revisions if item.id == job.document_revision_id), None)
+        now = _now()
+        if revision is None or not _lease_is_valid(job, lease_token, now):
             return False
         revision.ingestion_status = RevisionIngestionStatus.READY
-
-        revisions = list(
-            (
-                await session.scalars(
-                    select(DocumentRevision)
-                    .where(DocumentRevision.document_id == revision.document_id)
-                    .order_by(DocumentRevision.revision_number.desc())
-                    .with_for_update()
-                )
-            ).all()
-        )
         ready_revisions = [
             item for item in revisions if item.ingestion_status == RevisionIngestionStatus.READY
         ]
