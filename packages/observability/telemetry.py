@@ -149,14 +149,21 @@ class Telemetry:
                     raise
                 logging.getLogger(__name__).warning("agenthub_otlp_endpoint_invalid")
                 return
-            service = "agenthub-worker" if worker else "agenthub-api"
-            self.provider = TracerProvider(
-                resource=Resource({"service.name": service}),
-                sampler=ParentBased(ALWAYS_ON),
-                shutdown_on_exit=False,
-            )
-            self.provider.add_span_processor(BatchSpanProcessor(exporter))
-            self.tracer = self.provider.get_tracer("agenthub")
+            try:
+                service = "agenthub-worker" if worker else "agenthub-api"
+                self.provider = TracerProvider(
+                    resource=Resource({"service.name": service}),
+                    sampler=ParentBased(ALWAYS_ON),
+                    shutdown_on_exit=False,
+                )
+                self.provider.add_span_processor(BatchSpanProcessor(exporter))
+                self.tracer = self.provider.get_tracer("agenthub")
+            except Exception:
+                self.close()
+                self.provider = self.tracer = None
+                if not metrics:
+                    raise
+                logging.getLogger(__name__).warning("agenthub_otlp_start_failed")
 
     def memory_outcome(self, outcome: str, count: int = 1) -> None:
         if (

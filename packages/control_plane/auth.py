@@ -89,15 +89,19 @@ class ControlPlaneAuthService:
         )
         try:
             await session.flush()
-            result = await self._create_session(
-                session, user, request_id=request_id, action="register"
-            )
-            await session.commit()
         except IntegrityError as exc:
             await session.rollback()
             raise AgentHubError(
                 "EMAIL_ALREADY_REGISTERED", "Email is already registered.", 409
             ) from exc
+        try:
+            result = await self._create_session(
+                session, user, request_id=request_id, action="register"
+            )
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            raise
         return result
 
     async def login(
@@ -177,6 +181,10 @@ class ControlPlaneAuthService:
         if current.expires_at <= now:
             raise AgentHubError("REFRESH_TOKEN_EXPIRED", "Refresh session has expired.", 401)
 
+        # A signing failure must leave the presented refresh token usable.
+        access_token = issue_access_token(
+            current.user_id, self.settings, now, family_id=current.family_id
+        )
         current.used_at = now
         current.rotated_at = now
         raw_next = new_refresh_token()
@@ -198,15 +206,14 @@ class ControlPlaneAuthService:
             actor_user_id=current.user_id,
             safe_metadata={"outcome": "rotated"},
         )
-        await session.commit()
-        return AuthenticationResult(
+        result = AuthenticationResult(
             user_id=current.user_id,
-            access_token=issue_access_token(
-                current.user_id, self.settings, now, family_id=current.family_id
-            ),
+            access_token=access_token,
             refresh_token=raw_next,
             expires_in=self.settings.auth_access_token_ttl_seconds,
         )
+        await session.commit()
+        return result
 
     async def logout(
         self,

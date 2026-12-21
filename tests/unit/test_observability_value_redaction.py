@@ -80,9 +80,13 @@ def test_append_audit_rejects_named_secrets_before_persistence(key):
 def test_tool_audit_argument_names_stay_values():
     from packages.tools.audit import ToolAudit
 
-    metadata = ToolAudit("search", None, "v1", None, "ok", None, 1.5, ("token", "a@b.example"))
-    safe = assert_safe_metadata(metadata.metadata())
-    assert safe["argument_keys"] == ["[REDACTED_EMAIL]", "token"]
+    names = ("token", "query", "a@b.example", "unknown_field", "limit")
+    metadata = ToolAudit("search", None, "v1", None, "ok", None, 1.5, names).metadata()
+    safe = assert_safe_metadata(metadata, resource_type="tool")
+    for projection in (metadata, safe):
+        assert projection["argument_keys"] == ["limit", "query"]
+        for excluded in ("a@b.example", "token", "unknown_field"):
+            assert excluded not in repr(projection)
     assert safe["duration_ms"] == 1.5
 
 

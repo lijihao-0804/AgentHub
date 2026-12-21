@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from uuid import UUID, uuid4
 
 import jwt
@@ -20,18 +21,24 @@ class ExpiredAccessToken(InvalidAccessToken):
     """Raised when an access token has expired."""
 
 
+@cache
+def _dummy_hash() -> str:
+    # Generate once on the verification worker, never on the request event loop.
+    return PasswordHasher().hash(secrets.token_urlsafe(32))
+
+
 class PasswordService:
     def __init__(self) -> None:
         self._hasher = PasswordHasher()
-        self._dummy_hash = self._hasher.hash("agenthub-invalid-login")
 
     def hash(self, password: str) -> str:
         return self._hasher.hash(password)
 
     def verify(self, password_hash: str | None, password: str) -> bool:
-        candidate_hash = password_hash or self._dummy_hash
+        dummy = _dummy_hash()
         try:
-            return self._hasher.verify(candidate_hash, password)
+            verified = self._hasher.verify(password_hash or dummy, password)
+            return bool(password_hash) and verified
         except (InvalidHashError, VerificationError, VerifyMismatchError):
             return False
 
