@@ -191,7 +191,9 @@ def catalog():
         workspace_id=str(uuid4()), user_id=str(uuid4()), permissions={"tool_edit"}
     )
     connection = uuid4()
-    session.scalar.return_value = SimpleNamespace(enabled=True)
+    # AsyncSession.execute returns a synchronous Result, including first().
+    session.execute.return_value = MagicMock()
+    session.execute.return_value.first.return_value = (1, None, {})
     heads = []
     for name in ("one", "two", "missing", "same"):
         spec = {

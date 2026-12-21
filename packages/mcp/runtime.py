@@ -42,7 +42,7 @@ from packages.mcp.client import (
     McpConnectionTarget,
 )
 from packages.mcp.models import McpAuthType, McpConnection
-from packages.mcp.production import connection_guard, production_mcp_adapter
+from packages.mcp.production import admit_connection_rate, connection_guard, production_mcp_adapter
 from packages.mcp.responses import business_hint, current_hooks, normalized_hint_text
 from packages.mcp.security import McpSecretCipher, McpSecretError
 from packages.mcp.strategy import McpWriteStrategy
@@ -193,14 +193,21 @@ class McpToolExecutor:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + definition.timeout_seconds
         for delay in (0.1, 0.2, None):
-            refusal_code = guard.enter(
-                loop.time(), qps=getattr(self.settings, "mcp_connection_qps", 0)
-            )
+            refusal_code = guard.enter(loop.time())
             if refusal_code:
                 return _not_dispatched(refusal_code), None
             generation, probe = guard.generation, guard.probing
             healthy = None
+            admitted = False
             try:
+                refusal_code = await admit_connection_rate(
+                    self.settings, workspace_id, connection_id, deadline=deadline
+                )
+                if refusal_code:
+                    return _not_dispatched(refusal_code), None
+                if loop.time() >= deadline:
+                    return _not_dispatched(MCP_CONNECT_TIMEOUT), None
+                admitted = True
                 outcome, read_id = await self._attempt(
                     workspace_id, context, definition, arguments, idempotency_key, deadline
                 )
@@ -213,7 +220,7 @@ class McpToolExecutor:
                 elif transient or outcome.failure_code == MCP_SERVER_UNAVAILABLE:
                     healthy = False
             finally:
-                guard.leave(generation, loop.time(), healthy)
+                guard.leave(generation, loop.time(), healthy, admitted=admitted)
             if (
                 delay is None
                 or probe

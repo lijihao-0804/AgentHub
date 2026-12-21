@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Row, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +31,8 @@ from packages.mcp.client import (
 )
 from packages.mcp.managed_stdio import managed_pin
 from packages.mcp.models import McpAuthType, McpConnection
-from packages.mcp.production import production_mcp_adapter
+from packages.mcp.production import admit_connection_rate, production_mcp_adapter
+from packages.mcp.rate_limit import RATE_LIMIT
 from packages.mcp.security import (
     McpSecretCipher,
     McpSecretError,
@@ -201,6 +202,21 @@ def _changes(spec: dict[str, Any], contract: dict[str, Any]) -> list[str]:
         for field in contract
         if canonical_json_hash(contract[field]) != canonical_json_hash(current[field])
     ]
+
+
+async def _discovery_state(
+    session: AsyncSession, workspace_id: UUID, connection_id: UUID, *, lock: bool = False
+) -> Row[Any] | None:
+    # Never hold a row lock across remote I/O. Read scalar columns so the
+    # identity map cannot mask a concurrent edit when we lock before writing.
+    query = select(
+        McpConnection.updated_at, McpConnection.secret_version, McpConnection.context_policy
+    ).where(
+        McpConnection.workspace_id == workspace_id,
+        McpConnection.id == connection_id,
+        McpConnection.enabled.is_(True),
+    )
+    return (await session.execute(query.with_for_update() if lock else query)).first()
 
 
 async def _latest_imports(
@@ -462,6 +478,16 @@ class McpConnectionService:
 
     # -- remote operations -------------------------------------------------
 
+    async def _admit_remote(self, workspace_id: UUID, connection_id: UUID) -> None:
+        refusal = await admit_connection_rate(self.settings, workspace_id, connection_id)
+        if refusal:
+            raise AgentHubError(
+                refusal,
+                "Remote MCP admission was refused.",
+                429 if refusal == RATE_LIMIT else 503,
+                headers={"Retry-After": "1"},
+            )
+
     async def test_connection(
         self, session: AsyncSession, context: WorkspaceExecutionContext, connection_id: UUID
     ) -> dict[str, Any]:
@@ -469,6 +495,7 @@ class McpConnectionService:
 
         workspace_id = _require(context, TOOL_EDIT)
         target, secret = await self._outbound(session, workspace_id, connection_id, context)
+        await self._admit_remote(workspace_id, connection_id)
         outcome = await self.adapter.test_connection(target, secret)
         return {
             "connection_id": connection_id,
@@ -492,6 +519,7 @@ class McpConnectionService:
 
         workspace_id = _require(context, TOOL_EDIT)
         target, secret = await self._outbound(session, workspace_id, connection_id, context)
+        await self._admit_remote(workspace_id, connection_id)
         try:
             outcome = await self.adapter.discover_tools(target, secret)
         except McpRemoteError as exc:
@@ -555,7 +583,9 @@ class McpConnectionService:
                 422,
             )
 
+        state = await _discovery_state(session, workspace_id, connection_id)
         target, secret = await self._outbound(session, workspace_id, connection_id, context)
+        await self._admit_remote(workspace_id, connection_id)
         try:
             outcome = await self.adapter.discover_tools(target, secret)
         except McpRemoteError as exc:
@@ -589,8 +619,14 @@ class McpConnectionService:
             description=spec["description"] or None,
             enabled=True,
         )
-        session.add(tool)
         try:
+            if state is None or state != await _discovery_state(
+                session, workspace_id, connection_id, lock=True
+            ):
+                raise AgentHubError(
+                    "MCP_IMPORT_CONFLICT", "Connection changed. Refresh and retry.", 409
+                )
+            session.add(tool)
             # One transaction: a Tool without the revision that gives it a
             # contract is not a state this workspace should ever be left in.
             await session.flush()
@@ -609,6 +645,9 @@ class McpConnectionService:
             raise AgentHubError(
                 "TOOL_CREATE_FAILED", "The tool could not be created.", 409
             ) from exc
+        except Exception:
+            await session.rollback()
+            raise
         return tool, revision
 
     async def diff_discovered_tools(
@@ -665,12 +704,14 @@ class McpConnectionService:
         expected = {tool: (revision, digest) for tool, revision, digest in selections}
         if not 1 <= len(selections) <= 100 or len(expected) != len(selections):
             raise AgentHubError("MCP_SYNC_INVALID", "Select 1-100 distinct tools.", 422)
+        state = await _discovery_state(session, workspace_id, connection_id)
         catalog = await self.discover_tools(session, context, connection_id)
         remote = {entry["name"]: _contract(entry) for entry in catalog["tools"]}
         stale = AgentHubError("MCP_SYNC_CONFLICT", "Refresh the tool comparison and retry.", 409)
         try:
-            connection = await self._locked(session, workspace_id, connection_id)
-            if not connection.enabled:
+            if state is None or state != await _discovery_state(
+                session, workspace_id, connection_id, lock=True
+            ):
                 raise stale
             # Same parent locks as ToolRevisionService, in deterministic order.
             ids = list(expected)

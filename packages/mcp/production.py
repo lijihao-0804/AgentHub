@@ -8,6 +8,7 @@ from uuid import UUID
 
 from packages.core.config.settings import Settings
 from packages.mcp.client import McpClientAdapter
+from packages.mcp.rate_limit import RATE_LIMIT, RATE_UNAVAILABLE, RedisRateLimit
 
 _LOOP_ATTR = "_agenthub_mcp_clients"
 
@@ -42,18 +43,24 @@ class ConnectionGuard:
         if self.active >= 4:
             return "MCP_CONCURRENCY_LIMIT"
         if not self.admit_rate(now, qps):
-            return "MCP_RATE_LIMIT"
+            return RATE_LIMIT
         self.probing = bool(self.reopen_at)
         self.active += 1
         return None
 
-    def leave(self, generation: int, now: float, healthy: bool | None) -> None:
+    def leave(
+        self, generation: int, now: float, healthy: bool | None, *, admitted: bool = True
+    ) -> None:
         self.last_used = now
         self.active -= 1
         if generation != self.generation:
             return
         probe = self.probing
         self.probing = False
+        if not admitted:
+            # Refusal or cancellation while reserving a slot is not evidence
+            # about the remote server. Let another caller probe immediately.
+            return
         if healthy:
             self.failures = 0
             self.reopen_at = 0
@@ -66,6 +73,7 @@ class ConnectionGuard:
 
 class _Clients:
     def __init__(self) -> None:
+        self.rates: dict[str, RedisRateLimit] = {}
         self.guards: dict[tuple[UUID, UUID], ConnectionGuard] = {}
         self.current: McpClientAdapter | None = None
         self.draining: set[asyncio.Task[None]] = set()
@@ -106,6 +114,32 @@ def connection_guard(workspace: UUID, connection: UUID) -> ConnectionGuard:
     return guards[key]
 
 
+async def admit_connection_rate(
+    settings: Settings, workspace: UUID, connection: UUID, *, deadline: float | None = None
+) -> str | None:
+    """Charge one logical operation before dispatch, including retries and lookups."""
+    qps = getattr(settings, "mcp_connection_qps", 0)
+    if not qps:
+        return None
+    backend = getattr(settings, "mcp_connection_qps_backend", "local")
+    if backend == "local":
+        guard = connection_guard(workspace, connection)
+        return None if guard.admit_rate(asyncio.get_running_loop().time(), qps) else RATE_LIMIT
+    if backend != "redis":
+        return RATE_UNAVAILABLE
+    try:
+        rates = _clients().rates
+        url = settings.redis_url
+        if url not in rates:
+            rates[url] = RedisRateLimit(url)
+        async with asyncio.timeout_at(deadline):
+            return await rates[url].admit(workspace, connection, qps)
+    except Exception:
+        # A malformed URL, uncertain reservation, exhausted pool or outage must
+        # not enable a local bypass. Do not log Redis credentials or raw errors.
+        return RATE_UNAVAILABLE
+
+
 def production_mcp_adapter(settings: Settings) -> McpClientAdapter:
     clients = _clients()
     if clients.current is None or clients.current.settings != settings:
@@ -122,6 +156,11 @@ async def close_production_mcp_clients() -> None:
     clients: _Clients | None = getattr(loop, _LOOP_ATTR, None)
     if clients is not None:
         clients.retire()
-        await asyncio.gather(*clients.draining)
-        if clients.current is None and getattr(loop, _LOOP_ATTR, None) is clients:
+        rates, clients.rates = clients.rates, {}
+        await asyncio.gather(*clients.draining, *(rate.aclose() for rate in rates.values()))
+        if (
+            not clients.rates
+            and clients.current is None
+            and getattr(loop, _LOOP_ATTR, None) is clients
+        ):
             delattr(loop, _LOOP_ATTR)

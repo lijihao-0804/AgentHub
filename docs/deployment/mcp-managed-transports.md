@@ -1,5 +1,8 @@
 # Operating managed MCP connections
 
+See [shared MCP rate limits](mcp-rate-limit.md) for cross-process admission,
+failure handling and rollout.
+
 Apply `0090_mcp_context_policy` before deploying the API and workers. Managed
 stdio uses the existing immutable endpoint column and needs no additional
 migration. Both managed stdio and context signing default to off for new

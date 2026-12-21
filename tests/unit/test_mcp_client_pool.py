@@ -95,6 +95,8 @@ class LocalServer:
                     await writer.drain()
                     await reader.read()
                     return
+                elif verb == "DELETE":
+                    status = "204 No Content"
                 elif "id" not in data:
                     status = "202 Accepted"
                 payload = (
