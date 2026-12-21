@@ -6,12 +6,58 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.agent_runtime.approval_wait import cancel_locked_wait
+from packages.agent_runtime.models import AgentRun
 from packages.evaluation.models import (
     EvaluationCaseResultStatus,
     EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
     EvaluationExperimentRunStatus,
 )
+from packages.evaluation.policy.models import EvaluationRunBinding
+
+
+async def close_approval_wait(
+    session: AsyncSession,
+    *,
+    run: EvaluationExperimentRun,
+    case: EvaluationExperimentCaseResult,
+    agent_run: AgentRun,
+) -> bool:
+    """Close a verified wait under the experiment, case and AgentRun locks."""
+    if (
+        agent_run.status != "WAITING_APPROVAL"
+        or run.status != EvaluationExperimentRunStatus.CANCEL_REQUESTED
+        or run.execution_policy_version_id is None
+        or agent_run.created_by != run.created_by
+        or case.workspace_id != run.workspace_id
+        or agent_run.workspace_id != run.workspace_id
+        or case.experiment_run_id != run.id
+        or case.agent_run_id != agent_run.id
+    ):
+        return False
+    # A case link alone cannot authorize changing an online AgentRun.
+    binding = await session.scalar(
+        select(EvaluationRunBinding.id)
+        .where(
+            EvaluationRunBinding.workspace_id == run.workspace_id,
+            EvaluationRunBinding.agent_run_id == agent_run.id,
+            EvaluationRunBinding.experiment_run_id == run.id,
+            EvaluationRunBinding.case_result_id == case.id,
+            EvaluationRunBinding.policy_version_id == run.execution_policy_version_id,
+            EvaluationRunBinding.principal_id == run.created_by,
+            EvaluationRunBinding.origin == "EVALUATION",
+        )
+        .with_for_update(read=True)
+    )
+    if binding is None:
+        return False
+    return await cancel_locked_wait(
+        session,
+        workspace_id=run.workspace_id,
+        agent_run=agent_run,
+        request_id=f"evaluation:{run.id}",
+    )
 
 
 async def request_cancellation(

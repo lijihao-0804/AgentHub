@@ -20,6 +20,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import undefer
 
 from packages.agent_runtime.frozen import parse_frozen_agent_spec
 from packages.agent_runtime.models import AgentRun, AgentVersion
@@ -31,7 +32,7 @@ from packages.evaluation.build_identity import (
     BuildIdentityProvider,
     EnvironmentBuildIdentityProvider,
 )
-from packages.evaluation.cancellation import request_cancellation
+from packages.evaluation.cancellation import close_approval_wait, request_cancellation
 from packages.evaluation.case_budget_execution import reservation_unavailable
 from packages.evaluation.drivers import (
     AgentRuntimeEvaluationDriver,
@@ -1668,12 +1669,19 @@ class ExperimentRunner:
         plan_error = None
         for case, item in linked:
             agent_run = await session.scalar(
-                select(AgentRun).where(
+                select(AgentRun)
+                .options(undefer(AgentRun.subtask_checkpoints))
+                .where(
                     AgentRun.workspace_id == case.workspace_id,
                     AgentRun.id == case.agent_run_id,
                 )
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
-            if agent_run is None or agent_run.status not in _TERMINAL_AGENT_STATUSES:
+            if agent_run is None or (
+                agent_run.status != "WAITING_APPROVAL"
+                and agent_run.status not in _TERMINAL_AGENT_STATUSES
+            ):
                 if not stale:
                     # Still in flight at cancellation. The caller cancels these in bulk.
                     continue
@@ -1691,6 +1699,19 @@ class ExperimentRunner:
                     projected = await recover_runtime_case(
                         session, run=run, case=case, item=item, agent_run=agent_run
                     )
+                    if agent_run.status == "WAITING_APPROVAL" and projected is not None:
+                        # Check frozen attribution before mutating the runtime. Only
+                        # the terminal boundary can attest to time-bound approval facts.
+                        closed = await close_approval_wait(
+                            session, run=run, case=case, agent_run=agent_run
+                        )
+                        projected = (
+                            await recover_runtime_case(
+                                session, run=run, case=case, item=item, agent_run=agent_run
+                            )
+                            if closed
+                            else None
+                        )
                     if projected is not None and await self._settle_case(
                         session, case_id=case.id, observation=projected
                     ):
