@@ -12,10 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
-from packages.evaluation.calibration.admission import evaluate_admission
+from packages.evaluation.calibration.admission import DEFAULT_THRESHOLDS, evaluate_admission
 from packages.evaluation.calibration.metrics import (
     agreement,
     cohen_kappa,
+    error_pass_diagnostics,
     error_pass_rate,
     macro_f1,
 )
@@ -74,6 +75,9 @@ def measure(gold: dict, predictions: dict) -> dict:
         "cohen_kappa": cohen_kappa(truth, predicted),
         "macro_f1": macro_f1(truth, predicted),
         "error_pass_rate": error_pass_rate(truth, predicted),
+        "error_pass_diagnostics": error_pass_diagnostics(
+            truth, predicted, limit=DEFAULT_THRESHOLDS["max_error_pass_rate"]
+        ),
     }
 
 
