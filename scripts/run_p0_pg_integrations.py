@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from uuid import uuid4
 
 import pytest
@@ -54,6 +54,7 @@ HARDENING_SUITES = [
         "eval_profile_service_v23",
         "eval_experiment_runtime_binding_ic01",
         "eval_http_api_e2e_final20",
+        "eval_strict_judge",
         "m5a_checkpoint_runtime",
         "langgraph_checkpoint_serde_restore",
         "summary_checkpoint_durability_m4",
@@ -89,17 +90,61 @@ HARDENING_SUITES = [
 ]
 
 
-@contextmanager
-def disposable_pg():
+STRESS_SUITES = [
+    "tests/unit/test_ce_audit3.py",
+    *(
+        f"tests/integration/test_{name}.py"
+        for name in (
+            "mcp_process_load",
+            "mcp_rate_redis",
+            "mcp_sync_postgres",
+            "memory_partition_races",
+            "research_process_recovery",
+            "research_lease_pg",
+            "rt_recovery_load",
+            "eval_celery_delivery",
+            "eval_trial_integrity",
+            "rag_docker_stress",
+            "plat_load",
+        )
+    ),
+]
+
+
+def docker(*args):
     host = (
         "npipe:////./pipe/dockerDesktopLinuxEngine"
         if sys.platform == "win32"
         else "unix:///var/run/docker.sock"
     )
+    return subprocess.check_output(["docker", "--host", host, *args], text=True, timeout=60).strip()
 
-    def docker(*args):
-        return subprocess.check_output(["docker", "--host", host, *args], text=True).strip()
 
+@contextmanager
+def disposable_redis():
+    container = docker(
+        "run", "--pull=never", "--rm", "-d", "-p", "127.0.0.1::6379", "redis:7-alpine"
+    )
+    try:
+        address, port = docker("port", container, "6379/tcp").split(":")
+        if address != "127.0.0.1" or not 1024 <= int(port) <= 65535 or int(port) == 6379:
+            raise RuntimeError("Expected a dedicated loopback port")
+        for _ in range(30):
+            try:
+                if docker("exec", container, "redis-cli", "ping") == "PONG":
+                    break
+            except subprocess.CalledProcessError:
+                pass
+            time.sleep(0.2)
+        else:
+            raise RuntimeError("Disposable Redis did not start")
+        yield port
+    finally:
+        docker("stop", "-t", "2", container)
+
+
+@contextmanager
+def disposable_pg():
     name = f"p0_test_{uuid4().hex}"
     password = uuid4().hex
     container = docker(
@@ -139,7 +184,22 @@ def main():
     for key in list(os.environ):
         if key.startswith(("AGENTHUB_", "DOCKER_", "PG", "PYTEST_")):
             del os.environ[key]
-    with disposable_pg() as url:
+    stress = "--stress" in sys.argv[1:]
+    with ExitStack() as stack:
+        url = stack.enter_context(disposable_pg())
+        if stress:
+            port = stack.enter_context(disposable_redis())
+            os.environ.update(
+                AGENTHUB_TEST_CE_RESTART="1",
+                AGENTHUB_RUN_MCP_LOAD="1",
+                AGENTHUB_MCP_POSTGRES="1",
+                AGENTHUB_RAG01_DOCKER="1",
+                AGENTHUB_RAG05_DOCKER="1",
+                AGENTHUB_MA_TEST_REDIS_URL=f"redis://127.0.0.1:{port}/1",
+                AGENTHUB_REDIS_URL=f"redis://127.0.0.1:{port}/2",
+                PLAT04_DISPOSABLE_REDIS_PORT=port,
+                PLAT_LOAD_DISPOSABLE="1",
+            )
         os.environ.update(
             AGENTHUB_DATABASE_URL=url,
             AGENTHUB_TEST_DATABASE_URL=url,
@@ -163,9 +223,13 @@ def main():
             command.upgrade(config, "head")
         bootstrap(url)
         # EVAL-07 owns its own independent Docker fixture and migration.
-        extra = HARDENING_SUITES if "--hardening" in sys.argv[1:] else ()
+        suites = [] if stress else list(SUITES)
+        if "--hardening" in sys.argv[1:]:
+            suites = [*SUITES, *HARDENING_SUITES]
+        if stress:
+            suites.extend(STRESS_SUITES)
         return pytest.main(
-            ["-o", "addopts=", "-ra", "--tb=short", "-p", "no:cacheprovider", *SUITES, *extra]
+            ["-o", "addopts=", "-ra", "--tb=short", "-p", "no:cacheprovider", *suites]
         )
 
 
