@@ -1,4 +1,4 @@
-"""Offline Hot100 phase-one gate. Run python scripts/coach_evaluation.py [file|-].
+"""Offline Coach gates. Run python scripts/coach_evaluation.py [file|-].
 
 UTF-8 JSON v1 (see tests/unit/test_coach_evaluation.py for a synthetic fixture).
 Use --synthetic before the path for fixtures. Default requires source="observed".
@@ -25,10 +25,28 @@ Only aggregate counts and fixed reason codes are emitted.
 
 Collectors must establish provenance and completeness before redaction. This checks
 internal consistency, cannot authenticate JSON or prove provider billing. Keep raw
-content and secrets out of exports. Extend via a new schema version for turn data.
+content and secrets out of exports.
+
+Independent v2 input (one sample per stage, no v1 sections required):
+{"schema_version":2,"source":"observed","turns":[...],"replay":{},"denial":{},"resume":{}}
+See the three_turns fixture for all fields. Each turn contains site and platform
+objects joined on subject, conversation_id, thread_id, turn_id, run_id (stable
+UUID aliases) and client_token (stable 32 lowercase hex alias). Site IDs come
+from saved owner bindings and stream headers. Platform IDs come independently
+from Coach binding, Turn and Run records. Site counts are final per-request
+totals after retries. Platform usage sums successful live model calls per Run.
+
+replay repeats site identity, request_id and token from an actual successful
+same-input retry. Report additional quota_debits, settlements, runs and model
+calls as deltas. denial targets an existing Run with a different valid subject
+and also probes the same Run under a different owned conversation. resume records
+the disconnected Run, last received sequence, requested cursor, returned ordered
+sequences through terminal and comparison with the authoritative final answer.
+Use collector-side comparisons for same_input and final_matches, never send text.
 """
 
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -151,13 +169,118 @@ def _baseline(data, owners, errors):
     return verified, fallbacks
 
 
+def _turn_key(row):
+    token = row["client_token"]
+    if not isinstance(token, str) or not re.fullmatch("[0-9a-f]{32}", token):
+        raise ValueError
+    return (
+        _uuid(row, "subject"),
+        _uuid(row, "conversation_id"),
+        _uuid(row, "thread_id"),
+        _uuid(row, "turn_id"),
+        _uuid(row, "run_id"),
+        token,
+    )
+
+
+def _turns(data, synthetic):
+    turns = data["turns"]
+    if not isinstance(turns, list) or len(turns) != 3:
+        raise ValueError
+    errors = Counter()
+    keys = []
+    requests = {}
+    totals = Counter()
+    for turn in turns:
+        site, platform = turn["site"], turn["platform"]
+        key = _turn_key(site)
+        keys.append(key)
+        request = site["request_id"]
+        if not isinstance(request, str) or not request.strip() or len(request) > 128:
+            raise ValueError
+        requests[request] = key
+        if key != _turn_key(platform) or site["backend"] != "agenthub":
+            errors["wrong_binding"] += 1
+        if any(_count(site, k) != 1 for k in ("settlements", "quota_debits", "assistant_messages")):
+            errors["settlement"] += 1
+        _uuid(platform, "agent_version_id")
+        if platform["status"] != "SUCCEEDED" or platform["provider_mode"] != "live":
+            errors["unverified_run"] += 1
+        for field in ("model_steps", "input_tokens", "output_tokens"):
+            value = _count(platform, field)
+            if not value:
+                errors["missing_usage"] += 1
+            totals[field] += value
+
+    subject, conversation, thread = keys[0][:3]
+    if any(k[:3] != (subject, conversation, thread) for k in keys):
+        errors["identity_changed"] += 1
+    if len(requests) != 3 or any(len({k[i] for k in keys}) != 3 for i in (3, 4, 5)):
+        errors["duplicate_turn"] += 1
+    replay = data["replay"]
+    if (
+        _turn_key(replay) != requests[replay["request_id"]]
+        or replay["same_input"] is not True
+        or _count(replay, "status") != 200
+        or any(
+            _count(replay, k)
+            for k in ("extra_quota_debits", "extra_settlements", "extra_runs", "extra_model_calls")
+        )
+    ):
+        errors["replay"] += 1
+
+    denial = data["denial"]
+    run_ids = {k[4] for k in keys}
+    if (
+        _uuid(denial, "run_id") not in run_ids
+        or _uuid(denial, "conversation_id") != conversation
+        or _uuid(denial, "other_subject") == subject
+        or _uuid(denial, "other_conversation_id") == conversation
+        or _count(denial, "owner_status") != 200
+        or _count(denial, "other_subject_status") != 404
+        or _count(denial, "other_conversation_status") != 404
+        or denial["disclosed"] is not False
+    ):
+        errors["denial"] += 1
+
+    resume = data["resume"]
+    cursor = _count(resume, "after_sequence")
+    sequences = resume["sequences"]
+    if (
+        _uuid(resume, "run_id") not in run_ids
+        or _uuid(resume, "returned_run_id") != resume["run_id"]
+        or _uuid(resume, "conversation_id") != conversation
+        or _count(resume, "status") != 200
+        or resume["disconnected"] is not True
+        or not cursor
+        or cursor != _count(resume, "last_sequence")
+        or not isinstance(sequences, list)
+        or not sequences
+        or any(type(n) is not int for n in sequences)
+        or any(a >= b for a, b in zip([cursor, *sequences[:-1]], sequences, strict=True))
+        or sequences[-1] != _count(resume, "terminal_sequence")
+        or resume["final_matches"] is not True
+    ):
+        errors["resume"] += 1
+    return {
+        "passed": not errors,
+        "synthetic": synthetic,
+        "turns": 3,
+        **totals,
+        "errors": dict(errors),
+    }
+
+
 def evaluate(data, *, synthetic=False):
     """Return an aggregate report. Invalid or incomplete input always fails closed."""
     errors = Counter()
     try:
-        if _count(data, "schema_version") != 1:
-            raise ValueError
+        version = _count(data, "schema_version")
         if data["source"] != ("synthetic" if synthetic else "observed"):
+            raise ValueError
+        if version == 2:
+            return _turns(data, synthetic)
+        if version != 1:
             raise ValueError
         for section in ("bindings", "probes", "requests", "runs"):
             if not isinstance(data[section], list):

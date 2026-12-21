@@ -187,3 +187,150 @@ def test_cli_redaction(batch, tmp_path, capsys):
         False,
         False,
     ]
+
+
+@pytest.fixture
+def three_turns():
+    turns = []
+    for i in range(1, 4):
+        identity = {
+            "subject": uid(1),
+            "conversation_id": uid(2),
+            "thread_id": uid(3),
+            "turn_id": uid(10 + i),
+            "run_id": uid(20 + i),
+            "client_token": f"{i:032x}",
+        }
+        turns.append(
+            {
+                "site": {
+                    **identity,
+                    "request_id": f"private-{i}",
+                    "backend": "agenthub",
+                    "settlements": 1,
+                    "quota_debits": 1,
+                    "assistant_messages": 1,
+                },
+                "platform": {
+                    **identity,
+                    "agent_version_id": uid(4),
+                    "status": "SUCCEEDED",
+                    "provider_mode": "live",
+                    "model_steps": 1,
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                },
+            }
+        )
+    return {
+        "schema_version": 2,
+        "source": "synthetic",
+        "turns": turns,
+        "replay": {
+            **identity,
+            "request_id": "private-3",
+            "same_input": True,
+            "status": 200,
+            "extra_quota_debits": 0,
+            "extra_settlements": 0,
+            "extra_runs": 0,
+            "extra_model_calls": 0,
+        },
+        "denial": {
+            "run_id": uid(21),
+            "conversation_id": uid(2),
+            "other_subject": uid(6),
+            "other_conversation_id": uid(7),
+            "owner_status": 200,
+            "other_subject_status": 404,
+            "other_conversation_status": 404,
+            "disclosed": False,
+        },
+        "resume": {
+            "run_id": uid(22),
+            "returned_run_id": uid(22),
+            "conversation_id": uid(2),
+            "status": 200,
+            "disconnected": True,
+            "last_sequence": 2,
+            "after_sequence": 2,
+            "sequences": [4, 7],
+            "terminal_sequence": 7,
+            "final_matches": True,
+        },
+    }
+
+
+def test_turn_report(three_turns):
+    assert not evaluate(three_turns)["passed"]
+    assert check(three_turns) == {
+        "passed": True,
+        "synthetic": True,
+        "turns": 3,
+        "model_steps": 3,
+        "input_tokens": 30,
+        "output_tokens": 15,
+        "errors": {},
+    }
+    three_turns["turns"].pop()
+    assert not check(three_turns)["passed"]
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("site", "backend", "local_fallback"),
+        ("site", "quota_debits", 2),
+        ("platform", "status", "FAILED"),
+        ("platform", "provider_mode", "mock"),
+        ("platform", "input_tokens", 0),
+        ("platform", "output_tokens", True),
+        ("platform", "model_steps", 0),
+        ("platform", "thread_id", uid(8)),
+        ("platform", "client_token", "A" * 32),
+        ("platform", "run_id", uid(22)),
+        ("replay", "request_id", "private-1"),
+        ("replay", "same_input", False),
+        ("replay", "extra_quota_debits", 1),
+        ("replay", "extra_settlements", 1),
+        ("replay", "extra_runs", 1),
+        ("replay", "extra_model_calls", 1),
+        ("denial", "other_subject", uid(1)),
+        ("denial", "other_subject_status", 200),
+        ("denial", "other_conversation_status", 200),
+        ("denial", "owner_status", 404),
+        ("denial", "disclosed", True),
+        ("denial", "run_id", uid(9)),
+        ("resume", "returned_run_id", uid(21)),
+        ("resume", "after_sequence", 1),
+        ("resume", "sequences", [2, 7]),
+        ("resume", "sequences", [4, 4, 7]),
+        ("resume", "sequences", [4, 3, 7]),
+        ("resume", "sequences", []),
+        ("resume", "terminal_sequence", 8),
+        ("resume", "final_matches", False),
+        ("resume", "disconnected", False),
+    ],
+)
+def test_turn_failures(three_turns, section, field, value):
+    row = three_turns["turns"][0].get(section) or three_turns[section]
+    row[field] = value
+    assert not check(three_turns)["passed"]
+    del row[field]
+    assert not check(three_turns)["passed"]
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["thread_id", "subject", "conversation_id", "run_id", "turn_id", "client_token", "request_id"],
+)
+def test_turn_invariants(three_turns, field):
+    first, second, _ = three_turns["turns"]
+    for source in first:
+        if field in second[source]:
+            second[source][field] = (
+                uid(99)
+                if field in ("thread_id", "subject", "conversation_id")
+                else first[source][field]
+            )
+    assert not check(three_turns)["passed"]
