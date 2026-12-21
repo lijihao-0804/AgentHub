@@ -232,6 +232,15 @@ def violations(report: dict) -> list[str]:
     for source in sorted({"knowledge", "core"} | _NO_EVALUATION):
         if sites := graph["apps"].get(source):
             errors.append(f"forbidden import {source} > apps: {_locations(sites)}")
+            continue
+        if not graph["apps"] or source not in adjacency:
+            continue
+        paths = _paths(source, adjacency)
+        for bridge in sorted(graph["apps"].keys() & paths.keys()):
+            path = paths[bridge]
+            sites = [graph["edges"][f"{a} > {b}"][0] for a, b in pairwise(path)]
+            sites.append(graph["apps"][bridge][0])
+            errors.append(f"forbidden path {' > '.join(path)} > apps: {_locations(sites)}")
     for name in ("evaluation", "core"):
         if cycle := graph["shortest_cycles"].get(name):
             steps = []

@@ -199,6 +199,16 @@ def test_noncyclic_evaluation_detour(repo):
     )
 
 
+def test_indirect_app_dependency_reports_the_bridge(repo):
+    _write(repo, "tools/entry.py", "from packages.feedback import adapter")
+    _write(repo, "feedback/adapter.py", "def build():\n    from apps import run_policies")
+    errors = violations(scan(repo))
+    assert len(errors) == 1
+    assert "tools > feedback > apps" in errors[0]
+    assert "packages/tools/entry.py:1" in errors[0]
+    assert "packages/feedback/adapter.py:2" in errors[0]
+
+
 def test_root_reexport_cannot_hide_business_import(repo):
     _write(repo, "__init__.py", "from .evaluation import ExperimentService as Service")
     _write(repo, "tools/local.py", "from packages import Service")

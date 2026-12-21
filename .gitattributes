@@ -1,5 +1,9 @@
 *.bat text eol=crlf
 
+# Some historical Python blobs use CRLF. Keep Git's whitespace checks without
+# treating the carriage return itself as trailing whitespace or rewriting files.
+*.py whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+
 # These public retrieval protocols bind model inputs and benchmark code by file SHA-256.
 benchmarks/public_rag/candidate_recall_*.py text eol=lf
 benchmarks/public_rag/results/published/candidate-recall-20261114/**/*.json text eol=lf
