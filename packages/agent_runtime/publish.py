@@ -58,6 +58,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.contracts import EVIDENCE_SELECTORS, QUERY_REWRITES, RetrievalStrategy
 from packages.knowledge.snapshots import KnowledgeSnapshotService, ResolvedKnowledgeSnapshot
+from packages.knowledge.sparse_profile import SPARSE_FIELDS, SparseProfile
 from packages.mcp.models import McpConnection
 from packages.memory.selection_policy import SUPPORTED_MEMORY_SELECTION_POLICIES
 from packages.model_gateway.adapters.local_context_catalog import (
@@ -191,6 +192,7 @@ _RETRIEVAL_OPTIONAL_KEYS = frozenset(
 _RETRIEVAL_KEYS = (
     frozenset(DEFAULT_RETRIEVAL_CONFIG)
     | _RETRIEVAL_OPTIONAL_KEYS
+    | SPARSE_FIELDS
     | {
         "evidence_projection",
         "evidence_set_selector",
@@ -514,6 +516,7 @@ class AgentPublishService:
         )
         resolved_spec = _resolved_spec(
             agent=agent,
+            settings=self.settings,
             model=resolved_model,
             bindings=bindings,
             tools=tools,
@@ -1111,6 +1114,7 @@ def _model_snapshot(model, retry_policy, *, adaptive):
 def _resolved_spec(
     *,
     agent: Agent,
+    settings: Settings | None = None,
     model: _PublicationModel | _PublicationModelResolution,
     bindings: tuple[dict[str, Any], ...] | None = None,
     snapshots: tuple[ResolvedKnowledgeSnapshot, ...] | None = None,
@@ -1145,7 +1149,12 @@ def _resolved_spec(
         for item in bindings
         if item["binding_mode"] == "PINNED"
     ]
-    retrieval = _validate_retrieval_config(agent.retrieval_config)
+    retrieval = _validate_retrieval_config(agent.retrieval_config, settings=settings)
+    if not bindings and wiki_binding is None:
+        # No index is reachable. Preserve the non-retrieval spec shape used
+        # by strict case-budget admission and avoid irrelevant hash changes.
+        for key in SPARSE_FIELDS:
+            retrieval.pop(key, None)
     retrieval.update(
         {
             "knowledge_binding_mode": agent.knowledge_binding_mode,
@@ -1264,6 +1273,17 @@ def _validate_retrieval_config(
     explicitly_none = {key for key, item in value.items() if item is None}
     result = {**DEFAULT_RETRIEVAL_CONFIG, **dict(value)}
     active_settings = settings or get_settings()
+    sparse = SparseProfile.from_settings(active_settings).projection()
+    for key in SPARSE_FIELDS:
+        requested = value.get(key)
+        if requested is not None and (isinstance(requested, bool) or requested != sparse.get(key)):
+            raise AgentHubError(
+                "INVALID_AGENT_CONFIG",
+                f"{key} is not supported by the deployed sparse encoder.",
+                422,
+            )
+        result.pop(key, None)
+    result.update(sparse)
     for key, configured in (
         ("embedding_model", active_settings.knowledge_embedding_model),
         ("reranker_model", active_settings.knowledge_reranker_model),
@@ -1632,26 +1652,30 @@ def _validate_runtime_config(
 MIN_OFFLOAD_TOOL_TOKENS = 512
 
 
-def _offload_mandatory_tokens(system_prompt: str, policy: Mapping[str, Any] | None) -> int:
-    """Price the known prefix and reader schema without assuming a future task or tool set."""
+def _offload_mandatory_tokens(
+    system_prompt: str, policy: Mapping[str, Any] | None, *, working_state: bool = False
+) -> int:
+    """Price the known prefix and built-ins without assuming a future user task."""
     from packages.agent_runtime.context_budget import ApproxTokenEstimator
     from packages.agent_runtime.runtime_projection import _RUNTIME_POLICY
+    from packages.agent_runtime.working_state import working_state_definition
 
-    reader = read_tool_artifact_definition(identity=READ_ARTIFACT)
-    schema = json.dumps(
-        reader.input_schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    )
+    tools = [read_tool_artifact_definition(identity=READ_ARTIFACT)]
+    if working_state:
+        tools.append(working_state_definition())
     estimate = ApproxTokenEstimator().estimate
-    total = sum(
-        estimate(text)
-        for text in (_RUNTIME_POLICY, system_prompt, reader.identity, reader.description, schema)
-    )
+    total = estimate(_RUNTIME_POLICY) + estimate(system_prompt)
+    for tool in tools:
+        schema = json.dumps(
+            tool.input_schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        total += estimate(tool.identity) + estimate(tool.description) + estimate(schema)
     if policy and not policy["counter"]["includes_protocol_overhead"]:
         counter = policy["counter"]
         total += (
             counter["request_overhead_tokens"]
             + 2 * counter["message_overhead_tokens"]
-            + counter["tool_overhead_tokens"]
+            + len(tools) * counter["tool_overhead_tokens"]
         )
     return total
 
@@ -1679,13 +1703,15 @@ def _resolved_runtime_config(
             "INVALID_AGENT_CONFIG", "Tool offload requires a known effective input window.", 422
         ) from None
     caps = resolve_allocation(available, runtime.get("allocation_profile", "legacy"))
-    mandatory = _offload_mandatory_tokens(system_prompt, policy)
+    mandatory = _offload_mandatory_tokens(
+        system_prompt, policy, working_state=runtime.get("working_state_enabled") is True
+    )
     effective = min(available - mandatory, budget["max_tool_result_tokens"])
     if caps is not None:
         if caps.mandatory < mandatory:
             raise AgentHubError(
                 "INVALID_AGENT_CONFIG",
-                "Tool offload requires the mandatory budget to fit the prompt and read_artifact.",
+                "Tool offload requires the mandatory budget to fit the prompt and built-in tools.",
                 422,
             )
         effective = min(effective, caps.tool)

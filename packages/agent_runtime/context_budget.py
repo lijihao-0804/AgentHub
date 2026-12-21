@@ -1041,6 +1041,18 @@ class ContextBudgetPolicy:
                 # and allocating old-first let a stale first search consume the
                 # shared evidence pool down to a bare truncation marker.
                 category_items.reverse()
+            siblings: dict[Hashable, int] = {}
+            if category is ContextCategory.TOOL_RESULT:
+                # Parallel replies are admitted atomically. Price smaller replies
+                # first within each newest-first exchange, sharing the residual
+                # among its remaining siblings. Output order follows item.index.
+                exchanges: dict[Hashable, list[_NormalizedMessage]] = {}
+                for item in category_items:
+                    exchanges.setdefault(item.group, []).append(item)
+                category_items = []
+                for group, replies in exchanges.items():
+                    siblings[group] = len(replies)
+                    category_items.extend(sorted(replies, key=lambda reply: reply.raw_tokens))
             for item in category_items:
                 if category is ContextCategory.MEMORY:
                     (
@@ -1058,8 +1070,12 @@ class ContextBudgetPolicy:
                     if memory_truncated:
                         memory_group_truncated = True
                 else:
+                    share = remaining
+                    if category is ContextCategory.TOOL_RESULT:
+                        share //= siblings[item.group]
+                        siblings[item.group] -= 1
                     admitted_message, admitted_tokens = self._project_message(
-                        item.item, remaining, category, evidence_budget=pools["evidence"]
+                        item.item, share, category, evidence_budget=pools["evidence"]
                     )
                     memory_admitted_ids = ()
                     memory_pool_dropped_ids = ()
@@ -1902,10 +1918,15 @@ def _project_json_value(
         _root
         and category is ContextCategory.TOOL_RESULT
         and isinstance(normalized, Mapping)
-        and normalized.get("offloaded") is True
         and isinstance(ref := normalized.get("artifact_ref"), str)
-        and ref.startswith("offload-")
-        and ref.removeprefix("offload-").strip()
+        and (
+            re.fullmatch(r"art-[0-9a-f]{32}", ref)
+            or (
+                (normalized.get("offloaded") is True or normalized.get("micro_compacted") is True)
+                and ref.startswith("offload-")
+                and ref.removeprefix("offload-").strip()
+            )
+        )
     ):
         # A shortened pointer could resolve to a different tool's output.
         # Keep the flag and reference together or omit both.

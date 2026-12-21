@@ -73,6 +73,11 @@ class RetrievalConfigRequest(BaseModel):
 
     retrieval_strategy: RetrievalStrategy | None = None
     embedding_model: str | None = None
+    sparse_model: str | None = None
+    sparse_mode: Literal["log_tf", "bm25"] | None = None
+    bm25_k1: float | None = Field(default=None, gt=0, le=100, strict=True)
+    bm25_b: float | None = Field(default=None, ge=0, le=1, strict=True)
+    bm25_avgdl: float | None = Field(default=None, ge=1, le=1e9, strict=True)
     reranker_model: str | None = None
     dense_top_k: int | None = Field(default=None, ge=1)
     sparse_top_k: int | None = Field(default=None, ge=1)

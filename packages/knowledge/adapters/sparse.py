@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
 from functools import cached_property
 from platform import python_version
 from threading import Lock
@@ -14,24 +13,7 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.knowledge.adapters.encoder_identity import tokenizer_identity
 from packages.knowledge.contracts import KnowledgeProviderError, SparseEncoding
-
-
-@dataclass(frozen=True)
-class BM25:
-    """Document-side saturation. The index supplies IDF, queries retain log TF."""
-
-    k1: float = 1.2
-    b: float = 0.75
-    avgdl: float = 256.0
-
-    def __post_init__(self) -> None:
-        if not all(math.isfinite(v) for v in (self.k1, self.b, self.avgdl)) or not (
-            0 < self.k1 <= 100 and 0 <= self.b <= 1 and 1 <= self.avgdl <= 1e9
-        ):
-            raise ValueError("Invalid BM25 k1, b or average token length")
-
-    def identity(self) -> dict[str, object]:
-        return {"encoder": "bge-bm25-v1", **asdict(self)}
+from packages.knowledge.sparse_profile import BM25, SparseProfile
 
 
 class BgeM3SparseEncoder:
@@ -40,6 +22,10 @@ class BgeM3SparseEncoder:
         self.model_name = model_name
         self._tokenizer: Any | None = None
         self._load_lock = Lock()
+
+    @property
+    def sparse_profile(self) -> SparseProfile:
+        return SparseProfile(self.model_name, self._bm25)
 
     @cached_property
     def _loaded_identity(self) -> str | None:

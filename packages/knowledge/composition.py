@@ -15,9 +15,10 @@ from packages.knowledge.adapters.api_reranker import OpenAICompatibleReranker
 from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
 from packages.knowledge.adapters.qdrant import QdrantVectorIndex
 from packages.knowledge.adapters.reranker import BgeReranker
-from packages.knowledge.adapters.sparse import BM25, BgeM3SparseEncoder
+from packages.knowledge.adapters.sparse import BgeM3SparseEncoder
 from packages.knowledge.contracts import DenseEmbedder, Reranker, SparseEncoder, VectorIndex
 from packages.knowledge.parser import ProcessDocumentParser
+from packages.knowledge.sparse_profile import SPARSE_FIELDS, SparseProfile
 
 
 @dataclass(frozen=True)
@@ -72,12 +73,24 @@ def retrieval_model_identity_mismatches(
     if not isinstance(retrieval_config, Mapping):
         return ()
     dense, sparse, reranker = _retrieval_components(retriever)
-    checks = (
-        ("embedding_model", dense),
-        ("embedding_model", sparse),
-        ("reranker_model", reranker),
-    )
     mismatches: list[tuple[str, str, str]] = []
+    profile = getattr(sparse, "sparse_profile", None)
+    checks = [("embedding_model", dense), ("reranker_model", reranker)]
+    if SPARSE_FIELDS.isdisjoint(retrieval_config):
+        # Legacy API deployments used an independent local tokenizer. Only
+        # local dense models historically shared their name with the tokenizer.
+        if isinstance(dense, BgeM3DenseEmbedder):
+            checks.append(("embedding_model", sparse))
+    elif not isinstance(profile, SparseProfile):
+        checks.append(("sparse_model", sparse))
+    else:
+        deployed = profile.projection()
+        # A partial profile must not silently downgrade to legacy behaviour.
+        for field in sorted(SPARSE_FIELDS):
+            expected = retrieval_config.get(field)
+            current = deployed.get(field)
+            if isinstance(expected, bool) or expected != current:
+                mismatches.append((field, str(expected), str(current)))
     for field, component in checks:
         frozen = retrieval_config.get(field)
         actual = _model_name(component)
@@ -120,16 +133,8 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
         getattr(settings, "knowledge_reranker_api_timeout_seconds", 30.0) or 30.0
     )
 
-    mode = getattr(settings, "knowledge_sparse_mode", "log_tf")
-    bm25 = None
-    if mode == "bm25":
-        bm25 = BM25(
-            float(getattr(settings, "knowledge_bm25_k1", 1.2)),
-            float(getattr(settings, "knowledge_bm25_b", 0.75)),
-            float(getattr(settings, "knowledge_bm25_avgdl", 256.0)),
-        )
-    elif mode != "log_tf":
-        raise ValueError("Unsupported knowledge_sparse_mode")
+    sparse_profile = SparseProfile.from_settings(settings)
+    bm25 = sparse_profile.bm25
 
     key = (
         bm25,
@@ -193,9 +198,7 @@ def production_retrieval_components(settings: Settings) -> RetrievalComponents:
         else:
             raise ValueError(f"Unsupported knowledge_reranker_provider: {reranker_provider!r}")
 
-        sparse_model_name = (
-            settings.knowledge_embedding_model if embedding_provider == "local" else "BAAI/bge-m3"
-        )
+        sparse_model_name = sparse_profile.model_name
         collection = settings.knowledge_qdrant_collection
         if bm25:
             # A scoring change requires a new index and explicit reingestion.
