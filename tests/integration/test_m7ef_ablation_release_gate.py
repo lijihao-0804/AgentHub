@@ -207,7 +207,11 @@ async def test_m7ef_persisted_ablation_to_release_gate_chain_and_scope(db_factor
     async with db_factory() as session:
         base = await _seed(session, label=f"m7ef-chain-{uuid4().hex}")
         run, baseline, candidate, context = await _release_run(session, base)
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(
         run_id=run.id,
         owner="m7ef-worker",
         settings=Settings(testing=True),
@@ -365,9 +369,11 @@ async def test_paired_success_real_api_reports_regressions_and_blocks_partial_ga
         run, baseline, candidate, _ = await _release_run(
             session, base, ("gain", "loss", "unknown", "tie")
         )
-    await ExperimentRunner(db_factory, driver=_MixedEvidenceDriver()).execute(
-        run_id=run.id, owner="paired-worker", settings=settings
-    )
+    await ExperimentRunner(
+        db_factory,
+        driver=_MixedEvidenceDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(run_id=run.id, owner="paired-worker", settings=settings)
     app = create_app(settings)
     app.state.db_session_factory = db_factory
     root = f"/api/v1/workspaces/{base['workspace_id']}/evaluation"

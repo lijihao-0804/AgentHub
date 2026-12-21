@@ -8,6 +8,7 @@ import pytest
 
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.release_gate import EvaluationReleaseGateService
 from packages.evaluation.runner import AgentRuntimeEvaluationDriver, ExperimentRunner
@@ -67,6 +68,7 @@ async def test_gate_uses_profile_metric_and_fails_required_case(db_factory) -> N
 
     await ExperimentRunner(
         db_factory,
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
         driver=AgentRuntimeEvaluationDriver(
             AgentRunService(
                 db_factory,

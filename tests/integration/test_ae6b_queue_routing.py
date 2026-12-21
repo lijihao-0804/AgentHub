@@ -79,6 +79,7 @@ async def test_queue_routes_plain_and_interactive_items_independently(db_factory
         tmp_path / "worker",
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     try:
         await worker.start()
@@ -133,6 +134,7 @@ async def test_queue_rejects_interactive_case_without_assigned_sandbox_before_pr
         tmp_path / "worker",
         sandbox_workspaces=[],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     try:
         await worker.start()
@@ -185,6 +187,7 @@ async def test_two_workspaces_two_cases_two_repetitions_remain_isolated(db_facto
         tmp_path / "worker",
         sandbox_workspaces=[first_agent.workspace_id, second_agent.workspace_id],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     try:
         await worker.start()

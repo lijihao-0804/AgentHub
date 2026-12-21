@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.runner import AgentRuntimeEvaluationDriver, ExperimentRunner
 from packages.model_gateway.contracts import ModelResponse, ModelUsage
@@ -61,9 +62,9 @@ async def test_model_step_records_model_attempt_evidence(db_factory) -> None:
         ),
         context_factory,
     )
-    await ExperimentRunner(db_factory, driver=driver).execute(
-        run_id=run.id, owner="ic13m", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("e" * 40)
+    ).execute(run_id=run.id, owner="ic13m", settings=Settings(testing=True))
     async with db_factory() as session:
         records = list(
             await session.scalars(

@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 
 from packages.core.config import settings
 from packages.core.database import create_database
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.models import (
     EvaluationCaseResultStatus as CaseStatus,
@@ -199,7 +200,9 @@ async def _execute(runner, run_id, config):
 async def test_cancel_during_active_case(db, isolated_pg, monkeypatch, phase):
     run_id = await _plan(db)
     driver = _Gate()
-    runner = ExperimentRunner(db, driver=driver)
+    runner = ExperimentRunner(
+        db, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)
+    )
     if phase != "execute":
         claim = runner.claim_case
 
@@ -239,7 +242,15 @@ async def test_bounded_concurrent_claims(db, isolated_pg):
     run_id = await _plan(db, max_concurrency=2)
     driver = _Gate(target=2)
     async with asyncio.TaskGroup() as group:
-        group.create_task(_execute(ExperimentRunner(db, driver=driver), run_id, isolated_pg))
+        group.create_task(
+            _execute(
+                ExperimentRunner(
+                    db, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)
+                ),
+                run_id,
+                isolated_pg,
+            )
+        )
         await asyncio.wait_for(driver.entered.wait(), 10)
         _, cases = await _snapshot(db, run_id)
         assert sum(c.status == CaseStatus.RUNNING for c in cases) == 2
@@ -264,7 +275,9 @@ async def test_bounded_concurrent_claims(db, isolated_pg):
 async def test_timeout_interrupts_driver(db, isolated_pg, policy, code, count, monkeypatch):
     run_id = await _plan(db, **policy)
     driver = _Gate()
-    runner = ExperimentRunner(db, driver=driver)
+    runner = ExperimentRunner(
+        db, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)
+    )
     timed_case = runner._timed_case
     started = []
 
@@ -300,7 +313,13 @@ async def test_timeout_interrupts_driver(db, isolated_pg, policy, code, count, m
 async def test_budget_stops_at_first_persisted_limit(db, isolated_pg, policy, code):
     run_id = await _plan(db, max_concurrency=3, **policy)
     driver = _CountingDriver()
-    await _execute(ExperimentRunner(db, driver=driver), run_id, isolated_pg)
+    await _execute(
+        ExperimentRunner(
+            db, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)
+        ),
+        run_id,
+        isolated_pg,
+    )
     run, cases = await _snapshot(db, run_id)
     assert len(driver.calls) == 1
     assert run.status == RunStatus.FAILED and run.failure_code == code
@@ -350,7 +369,7 @@ async def test_worker_rechecks_dataset_before_dispatch(db, field):
     from packages.evaluation.models import EvaluationDatasetVersion
 
     run_id = await _plan(db)
-    runner = ExperimentRunner(db)
+    runner = ExperimentRunner(db, build_identity_provider=StaticBuildIdentityProvider("1" * 40))
     async with db() as session:
         await runner._validate_execution_plan(session, run_id=run_id)
         run = await session.get(Run, run_id)

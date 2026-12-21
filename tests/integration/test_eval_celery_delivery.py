@@ -190,6 +190,7 @@ def cluster(isolated_pg, tmp_path):
         env.update(
             PYTHONPATH=str(Path.cwd()),
             AGENTHUB_DATABASE_URL=isolated_pg.database_url,
+            AGENTHUB_BUILD_SHA="1" * 40,
             AGENTHUB_REDIS_URL=url,
             AGENTHUB_TESTING="false",
         )

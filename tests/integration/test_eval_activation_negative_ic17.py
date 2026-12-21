@@ -13,6 +13,7 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.control_plane.rbac import WORKSPACE_ADMIN
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 from packages.evaluation.evidence.service import EvidenceService
 from packages.evaluation.evidence.verifier import VERIFIER_VERSION
@@ -76,9 +77,9 @@ async def _prepare(db_factory, base):
         ),
         context_factory,
     )
-    await ExperimentRunner(db_factory, driver=driver).execute(
-        run_id=run.id, owner="neg", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("e" * 40)
+    ).execute(run_id=run.id, owner="neg", settings=Settings(testing=True))
     async with db_factory() as session:
         metrics = EvaluationMetricsService()
         await metrics.materialize_metrics(session, context=ctx, run_id=run.id)

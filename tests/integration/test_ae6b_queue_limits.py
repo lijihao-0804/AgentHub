@@ -46,7 +46,11 @@ async def test_queue_refusal_denied_and_limits(
     api = ApiEvaluation(db_factory, settings, agent)
     audit = tmp_path / "provider.jsonl"
     worker = QueueWorker(
-        settings, tmp_path / "worker", sandbox_workspaces=[agent.workspace_id], audit_path=audit
+        settings,
+        tmp_path / "worker",
+        sandbox_workspaces=[agent.workspace_id],
+        audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     decisions = ["DENIED"] if marker == "DENIED" else []
     item = interactive_case(marker, decisions=decisions, **limits)
@@ -153,6 +157,7 @@ async def test_duplicate_delivery_two_workers_has_one_episode_and_write(db_facto
             tmp_path / f"worker-{index}",
             sandbox_workspaces=[agent.workspace_id],
             audit_path=audit,
+            extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
         )
         for index in range(2)
     ]

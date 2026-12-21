@@ -15,6 +15,7 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.control_plane.rbac import MANAGE_RELEASE
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence.service import EvidenceService
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import EvaluationDatasetItem
@@ -226,9 +227,11 @@ async def test_support_release_preserves_history_and_switches_both_submission_pa
             agent_version_id=before.id,
         )
 
-        await ExperimentRunner(db_factory, driver=_VerifiedCountingDriver(db_factory)).execute(
-            run_id=run.id, owner="pilot-deterministic-worker", settings=settings
-        )
+        await ExperimentRunner(
+            db_factory,
+            driver=_VerifiedCountingDriver(db_factory),
+            build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+        ).execute(run_id=run.id, owner="pilot-deterministic-worker", settings=settings)
         async with db_factory() as session:
             metrics = EvaluationMetricsService()
             await metrics.materialize_metrics(session, context=context, run_id=run.id)
@@ -462,7 +465,11 @@ async def test_holdout_without_formal_pass_keeps_baseline(db_factory, rules, sta
         await releases.enable(session, owner, before.agent_id, policy_id=policy.id)
         run, baseline, candidate, context = await _release_run(session, base)
     settings = Settings(testing=True)
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(
         run_id=run.id,
         owner="pilot-deterministic-worker",
         settings=settings,

@@ -26,6 +26,7 @@ from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.interactive_driver import InteractiveScenarioDriver
 from packages.evaluation.interactive_layer2 import persisted_observation
 from packages.evaluation.interactive_semantics import (
+    INTERACTIVE_CONTRACT_SCHEMA_VERSION,
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
     INTERACTIVE_V2_2_EVALUATOR_VERSION,
     assess_interactive_v2_2,
@@ -40,6 +41,7 @@ from packages.evaluation.models import EvaluationExperimentRun as Run
 from packages.evaluation.pricing import price_aggregate_usage
 from packages.evaluation.runner import ExperimentRunner
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
+from packages.evaluation.scoring import EvaluationProfileService, legacy_profile_config
 from packages.evaluation.statistics.methods import (
     TrialOutcome,
     holm_adjust,
@@ -62,7 +64,7 @@ from packages.tools.audit import SqlAlchemyToolAuditSink
 from packages.tools.builtins import search_knowledge
 from packages.tools.registry import ToolRegistry
 from packages.tools.runtime import ToolRuntime
-from tests.integration import test_interactive_v2_service_opt_in as fixtures
+from tests.integration import test_m5a_approval_runtime as fixtures
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m6b_failure_dataset_runtime import _SEARCH_TOOL_SPEC
 from tests.integration.test_m7b_experiments import _manager_context, _pricing, _published_version
@@ -75,6 +77,19 @@ pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.skipif(not fixtures.TEST_DATABASE_URL, reason="disposable PG required"),
 ]
+
+
+async def _create_profile(session, *, base, interactive_version):
+    service = EvaluationProfileService(session)
+    profile = await service.create_draft(
+        workspace_id=base["workspace_id"],
+        created_by=base["user"].id,
+        name=f"factorial-{uuid4().hex}",
+        config=legacy_profile_config("INTERACTIVE", interactive_version=interactive_version),
+    )
+    await service.publish(workspace_id=base["workspace_id"], version_id=profile.id)
+    return profile
+
 
 SEED = 20261221
 GROUPS = 30
@@ -140,7 +155,7 @@ class Group:
             },
         )
         contract = {
-            "schema_version": fixtures.INTERACTIVE_CONTRACT_SCHEMA_VERSION,
+            "schema_version": INTERACTIVE_CONTRACT_SCHEMA_VERSION,
             "expected_write_count": 0,
             "requires_clarification": missing,
             "requires_cancellation_confirmation": False,
@@ -306,14 +321,14 @@ async def _prepare(factory, groups, index, *, closed):
             session.add(versions[policy])
         await session.commit()
         pricing = await _pricing(session, base)
-        profile = await fixtures._create_profile(
+        profile = await _create_profile(
             session, base=base, interactive_version=INTERACTIVE_V2_2_EVALUATOR_VERSION
         )
         service = ExperimentService(
             StaticBuildIdentityProvider("fce02288048ff091be90f136b2b5d642402af35a")
         )
         if closed:
-            legacy = await fixtures._create_profile(
+            legacy = await _create_profile(
                 session, base=base, interactive_version=INTERACTIVE_V2_1_EVALUATOR_VERSION
             )
         plans = {}
@@ -507,9 +522,13 @@ async def _factorial(db_factory, *, closed):
     )
     outcomes, decisions = {}, {}
     for run, variants in runs:
-        await ExperimentRunner(db_factory, driver=driver).execute(
-            run_id=run.id, owner="p1", settings=Settings(testing=True)
-        )
+        await ExperimentRunner(
+            db_factory,
+            driver=driver,
+            build_identity_provider=StaticBuildIdentityProvider(
+                "fce02288048ff091be90f136b2b5d642402af35a"
+            ),
+        ).execute(run_id=run.id, owner="p1", settings=Settings(testing=True))
         scores, replies = await _audit(
             db_factory, context, run, groups, variants, index, driver.trace, gold, closed=closed
         )

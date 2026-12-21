@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.models import (
     EvaluationExperiment,
     EvaluationExperimentHoldoutExposure,
@@ -84,7 +85,9 @@ async def test_worker_rechecks_stored_experiment_after_queueing(db_factory, drif
     async with db_factory() as session:
         service, context, experiment_id = await setup(session)
         run, _ = await service.create_run(session, context=context, experiment_id=experiment_id)
-        runner = ExperimentRunner(db_factory)
+        runner = ExperimentRunner(
+            db_factory, build_identity_provider=StaticBuildIdentityProvider("e" * 40)
+        )
         await runner._validate_execution_plan(session, run_id=run.id)
         if drift == "purpose":
             # Matching mutable columns do not establish that either copy is still frozen.

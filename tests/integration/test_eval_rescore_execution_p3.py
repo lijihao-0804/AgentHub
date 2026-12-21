@@ -10,6 +10,7 @@ from sqlalchemy import select
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.history import ScoringRunService
 from packages.evaluation.runner import ExperimentRunner
@@ -56,9 +57,11 @@ async def test_rescore_execution_completes_and_guards_evidence(db_factory) -> No
     async with db_factory() as session:
         base = await _seed(session, label=f"p3-{uuid4().hex}")
         run, _baseline, _candidate, _context = await _release_run(session, base)
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
-        run_id=run.id, owner="p3", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(run_id=run.id, owner="p3", settings=Settings(testing=True))
     async with db_factory() as session:
         ws = base["workspace_id"]
         digest = await _evidence_hash(session, ws, run.id)

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from packages.core.config.settings import Settings
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import EvaluationMetricResult
 from packages.evaluation.runner import ExperimentRunner
@@ -50,9 +51,11 @@ async def test_profile_scoring_persisted_to_metric_snapshot(db_factory) -> None:
             session, base, profile_version_id=version.id
         )
         await session.commit()
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
-        run_id=run.id, owner="d03", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(run_id=run.id, owner="d03", settings=Settings(testing=True))
     async with db_factory() as session:
         await EvaluationMetricsService().materialize_metrics(
             session, context=context, run_id=run.id

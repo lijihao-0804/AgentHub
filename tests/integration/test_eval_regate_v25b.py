@@ -11,6 +11,7 @@ from sqlalchemy import select
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence import EvidenceService
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.evidence.verifier import VERIFIER_VERSION
@@ -246,7 +247,11 @@ async def _new_release_run(session, base, profile):
 
 
 async def _run_experiment(db_factory, run):
-    await ExperimentRunner(db_factory, driver=_SafetyQualityDriver()).execute(
+    await ExperimentRunner(
+        db_factory,
+        driver=_SafetyQualityDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(
         run_id=run.id,
         owner="regate-trials",
         settings=Settings(testing=True),
@@ -286,9 +291,11 @@ async def test_regate_supersedes_without_overwrite(db_factory) -> None:
     async with db_factory() as session:
         base = await _seed(session, label=f"v25b-{uuid4().hex}")
         run, baseline, candidate, context = await _release_run(session, base)
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
-        run_id=run.id, owner="v25b", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(run_id=run.id, owner="v25b", settings=Settings(testing=True))
     async with db_factory() as session:
         metrics = EvaluationMetricsService()
         await metrics.materialize_metrics(session, context=context, run_id=run.id)

@@ -157,9 +157,9 @@ async def test_customer_service_formal_e2e(db_factory) -> None:
         context_factory,
         fixture_factory,
     )
-    await ExperimentRunner(db_factory, driver=driver).execute(
-        run_id=run.id, owner="p4c", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("e" * 40)
+    ).execute(run_id=run.id, owner="p4c", settings=Settings(testing=True))
 
     async with db_factory() as session:
         business = list(

@@ -16,6 +16,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence import EvidenceService
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.evidence.verifier import VERIFIER_VERSION
@@ -147,7 +148,11 @@ async def _prepare_initial_pass(db_factory) -> _PreparedInitialDecision:
             category="RETRIEVAL",
         )
 
-    await ExperimentRunner(db_factory, driver=_SafetySplitCountingDriver()).execute(
+    await ExperimentRunner(
+        db_factory,
+        driver=_SafetySplitCountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(
         run_id=run.id,
         owner="v3-repeat",
         settings=Settings(testing=True),

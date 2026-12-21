@@ -48,6 +48,7 @@ async def test_worker_crash_recovery(db_factory, tmp_path, point, expected_calls
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
         extra_env={
+            "AGENTHUB_BUILD_SHA": "d" * 40,
             "AGENTHUB_AE6B_FAULT_POINT": point,
             "AGENTHUB_AE6B_FAULT_PATH": str(fault),
         },
@@ -57,6 +58,7 @@ async def test_worker_crash_recovery(db_factory, tmp_path, point, expected_calls
         tmp_path / "replacement",
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     try:
         await original.start()

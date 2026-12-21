@@ -233,7 +233,9 @@ async def test_m7c_deterministic_plan_execution_and_cost_freeze(db_factory) -> N
         base = await _seed(session, label=f"m7c-runner-{uuid4().hex}")
         run = await _ready_run(session, base)
         driver = _CountingDriver()
-        runner = ExperimentRunner(db_factory, driver=driver)
+        runner = ExperimentRunner(
+            db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)
+        )
         await runner.execute(
             run_id=run.id,
             owner="m7c-test-worker",
@@ -269,7 +271,11 @@ async def test_m7c_retry_aggregate_without_attempt_receipt_is_not_priced(db_fact
     async with db_factory() as session:
         base = await _seed(session, label=f"m7c-retry-{uuid4().hex}")
         run = await _ready_run(session, base, max_attempts=2)
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("1" * 40),
+    ).execute(
         run_id=run.id,
         owner="m7c-retry-worker",
         settings=Settings(testing=True),
@@ -297,7 +303,11 @@ async def test_m7c_complete_attempt_flag_cannot_hide_billed_retries(db_factory) 
     async with db_factory() as session:
         base = await _seed(session, label=f"m7c-retry-complete-{uuid4().hex}")
         run = await _ready_run(session, base, max_attempts=2)
-    await ExperimentRunner(db_factory, driver=_RetryReceiptDriver()).execute(
+    await ExperimentRunner(
+        db_factory,
+        driver=_RetryReceiptDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("1" * 40),
+    ).execute(
         run_id=run.id,
         owner="m7c-retry-complete-worker",
         settings=Settings(testing=True),
@@ -335,9 +345,9 @@ async def test_failed_runtime_qa_without_output_has_no_answer_evidence(db_factor
         AgentRunService(db_factory, model_gateway_factory=lambda _session: FailingGateway()),
         context_factory,
     )
-    await ExperimentRunner(db_factory, driver=driver).execute(
-        run_id=run.id, owner="no-output-worker", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)
+    ).execute(run_id=run.id, owner="no-output-worker", settings=Settings(testing=True))
     async with db_factory() as session:
         observations = list(
             await session.scalars(
@@ -391,7 +401,9 @@ async def test_m7c_runtime_primary_retry_uses_frozen_limit_for_receipt_completen
             ),
             context_factory=context_factory,
         )
-        await ExperimentRunner(db_factory, driver=driver).execute(
+        await ExperimentRunner(
+            db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("1" * 40)
+        ).execute(
             run_id=run.id,
             owner="m7c-runtime-retry-worker",
             settings=Settings(testing=True),
@@ -460,7 +472,11 @@ async def test_m7c_expected_agent_failure_is_not_runner_failure(db_factory) -> N
     async with db_factory() as session:
         base = await _seed(session, label=f"m7c-observed-{uuid4().hex}")
         run = await _ready_run(session, base)
-    runner = ExperimentRunner(db_factory, driver=_ObservedFailureDriver())
+    runner = ExperimentRunner(
+        db_factory,
+        driver=_ObservedFailureDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("1" * 40),
+    )
     await runner.execute(
         run_id=run.id, owner="m7c-observed-worker", settings=Settings(testing=True)
     )
@@ -509,7 +525,11 @@ async def test_m7d_metrics_and_comparison_use_persisted_m7c_cases(db_factory) ->
         base = await _seed(session, label=f"m7d-metrics-{uuid4().hex}")
         run = await _ready_run(session, base, case_count=10, repetitions=3)
         context = _manager_context(base)
-    runner = ExperimentRunner(db_factory, driver=_CountingDriver())
+    runner = ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("1" * 40),
+    )
     await runner.execute(run_id=run.id, owner="m7d-metrics-worker", settings=Settings(testing=True))
 
     async with db_factory() as session:
@@ -632,9 +652,11 @@ async def test_m7d_comparison_creation_is_concurrently_idempotent(db_factory) ->
         base = await _seed(session, label=f"m7d-concurrent-{uuid4().hex}")
         run = await _ready_run(session, base, case_count=10, repetitions=3)
         context = _manager_context(base)
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
-        run_id=run.id, owner="m7d-concurrent-worker", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("1" * 40),
+    ).execute(run_id=run.id, owner="m7d-concurrent-worker", settings=Settings(testing=True))
 
     async with db_factory() as session:
         variants = list(

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence import EvidenceService
 from packages.evaluation.evidence.models import EvaluationEvidenceRecord
 from packages.evaluation.evidence.verifier import VERIFIER_VERSION
@@ -100,7 +101,11 @@ async def test_real_scoring_snapshot_drives_regate(db_factory) -> None:
             category="RETRIEVAL",
         )
 
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(
         run_id=run.id,
         owner="scoring-contract",
         settings=Settings(testing=True),

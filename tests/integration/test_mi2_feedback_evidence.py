@@ -203,9 +203,9 @@ async def test_feedback_review_atomic_import_and_published_immutability(db_facto
             experiment_id=experiment.id,
         )
     driver = _CountingDriver()
-    await ExperimentRunner(db_factory, driver=driver).execute(
-        run_id=regression.id, owner="mi2-controlled-worker", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory, driver=driver, build_identity_provider=StaticBuildIdentityProvider("2" * 40)
+    ).execute(run_id=regression.id, owner="mi2-controlled-worker", settings=Settings(testing=True))
     assert len(driver.calls) == 2
     assert imported.id in {call[1] for call in driver.calls}
     async with db_factory() as session:

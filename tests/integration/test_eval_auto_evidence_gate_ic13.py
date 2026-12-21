@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from packages.core.config.settings import Settings
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.evidence.models import EvaluationEvidenceAssessment
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.release_gate import EvaluationReleaseGateService
@@ -38,9 +39,11 @@ async def test_auto_assessment_and_gate_require_verified(db_factory) -> None:
     async with db_factory() as session:
         base = await _seed(session, label=f"ic13-{uuid4().hex}")
         run, baseline, candidate, context = await _release_run(session, base)
-    await ExperimentRunner(db_factory, driver=_CountingDriver()).execute(
-        run_id=run.id, owner="ic13", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("e" * 40),
+    ).execute(run_id=run.id, owner="ic13", settings=Settings(testing=True))
     async with db_factory() as session:
         assessments = list(
             await session.scalars(

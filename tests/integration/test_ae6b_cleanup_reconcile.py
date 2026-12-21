@@ -7,6 +7,7 @@ from packages.agent_runtime.models import AgentRun
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.interactive_lifecycle import InteractiveLifecycle
 from packages.evaluation.interactive_observation import observation_envelope
 from packages.evaluation.models import (
@@ -108,9 +109,11 @@ async def test_case_failure_log_omits_exception_business_content(db_factory, cap
         async def prepare(self, **kwargs):
             raise RuntimeError(private_text)
 
-    await ExperimentRunner(db_factory, driver=RejectedDriver()).execute(
-        run_id=setup.run.id, owner="controlled-log-check", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory,
+        driver=RejectedDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("d" * 40),
+    ).execute(run_id=setup.run.id, owner="controlled-log-check", settings=Settings(testing=True))
     assert any(record.message == "evaluation_case_failed" for record in caplog.records)
     assert private_text not in caplog.text
     async with db_factory() as session:

@@ -14,6 +14,7 @@ from packages.agent_runtime.models import AgentRun
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.business import SupportPostcondition, inspect_support_outcome
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.observations import observation_identity
@@ -188,7 +189,11 @@ async def test_v1_and_v2_snapshots_stay_frozen_with_shared_service(db_factory, m
             patch.setattr(experiments, "default_evaluator_manifest", historical_manifest)
             old_run = await _ready_run(session, base, case_count=1)
         new_run = await _ready_run(session, base, case_count=1)
-    runner = ExperimentRunner(db_factory, driver=_CountingDriver())
+    runner = ExperimentRunner(
+        db_factory,
+        driver=_CountingDriver(),
+        build_identity_provider=StaticBuildIdentityProvider("1" * 40),
+    )
     for run in (old_run, new_run):
         await runner.execute(run_id=run.id, owner="history-worker", settings=Settings(testing=True))
     shared = EvaluationMetricsService()

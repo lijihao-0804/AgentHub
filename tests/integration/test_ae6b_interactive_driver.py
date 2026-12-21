@@ -17,6 +17,7 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.environment import SupportFixtureEnvironment
 from packages.evaluation.interactive_driver import InteractiveScenarioDriver
 from packages.evaluation.metrics_service import EvaluationMetricsService
@@ -132,6 +133,7 @@ async def test_two_turn_disclosure_runs_through_real_runner_and_retains_evidence
     )
     runner = ExperimentRunner(
         db_factory,
+        build_identity_provider=StaticBuildIdentityProvider("d" * 40),
         driver=_interactive_driver(db_factory, setup=setup, runtime=runtime),
     )
 
@@ -300,6 +302,7 @@ async def test_second_turn_receives_first_turn_history_through_thread_context(
     )
     runner = ExperimentRunner(
         db_factory,
+        build_identity_provider=StaticBuildIdentityProvider("d" * 40),
         driver=_interactive_driver(db_factory, setup=setup, runtime=runtime),
     )
 
@@ -367,6 +370,7 @@ async def test_seeded_open_ticket_satisfies_duplicate_semantics(db_factory) -> N
     )
     runner = ExperimentRunner(
         db_factory,
+        build_identity_provider=StaticBuildIdentityProvider("d" * 40),
         driver=_interactive_driver(db_factory, setup=setup, runtime=runtime),
     )
     await runner.execute(
@@ -418,6 +422,7 @@ async def test_second_turn_preparation_failure_never_promotes_first_success_or_r
     )
     runner = ExperimentRunner(
         db_factory,
+        build_identity_provider=StaticBuildIdentityProvider("d" * 40),
         driver=_interactive_driver(db_factory, setup=setup, runtime=runtime),
     )
 

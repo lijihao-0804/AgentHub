@@ -97,6 +97,7 @@ async def test_support_pilot_shares_stage_limits_and_stops_after_unknown(
             )
 
     provider = Provider()
+    monkeypatch.setenv("AGENTHUB_BUILD_SHA", "d" * 40)
     _install_provider(monkeypatch, provider)
     async with factory() as session:
         gateway = SqlAlchemyModelGateway(session, adapter=provider)

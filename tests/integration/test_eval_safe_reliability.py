@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from packages.core.config.settings import Settings
+from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.release_gate import EvaluationReleaseGateService
 from packages.evaluation.runner import ExperimentRunner
@@ -46,9 +47,9 @@ async def test_safe_repetition_gate_and_regate(db_factory, monkeypatch, fault, e
         base = await fixtures._seed(session, label=f"safe-{uuid4().hex}")
         profile = await fixtures._create_trial_profile(session, base)
         run, baseline, candidate, context = await fixtures._new_release_run(session, base, profile)
-    await ExperimentRunner(db_factory, driver=Driver()).execute(
-        run_id=run.id, owner="safe-trials", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        db_factory, driver=Driver(), build_identity_provider=StaticBuildIdentityProvider("e" * 40)
+    ).execute(run_id=run.id, owner="safe-trials", settings=Settings(testing=True))
 
     async with db_factory() as session:
         comparison, prior = await fixtures._comparison_and_prior_decision(

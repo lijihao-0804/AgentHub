@@ -294,6 +294,7 @@ async def test_budgeted_approval_resumes_under_the_same_case_hold(
     provider = _ApprovalProvider(factory, setup.run.workspace_id)
     provider.hold = hold
     provider.with_lookup = with_lookup
+    monkeypatch.setenv("AGENTHUB_BUILD_SHA", "d" * 40)
     _install_provider(monkeypatch, provider)
     resume = AgentRunService.resume
 
@@ -354,6 +355,7 @@ async def test_budgeted_script_cannot_approve_a_write_outside_its_fixture(
         session.add(other)
         await session.flush()
         other_id = other.id
+    monkeypatch.setenv("AGENTHUB_BUILD_SHA", "d" * 40)
     _install_provider(monkeypatch, provider)
     await worker._execute_experiment_run(setup.run.id)
     async with factory() as session:
@@ -380,6 +382,7 @@ async def test_formal_worker_reserves_per_turn_and_blocks_unbudgeted_reentry(
     _, factory = db_resources
     setup = await _worker_case(factory, monkeypatch, tmp_path, cap=str(HOLD * turns_funded))
     provider = _Provider(factory, setup.run.workspace_id)
+    monkeypatch.setenv("AGENTHUB_BUILD_SHA", "d" * 40)
     _install_provider(monkeypatch, provider)
     dispatch = InteractiveLifecycle.dispatch
 
@@ -472,6 +475,7 @@ async def test_all_plan_items_are_preflighted_before_any_dispatch(
     cap = "0.00000001" if mismatch == "first_quote_exceeds_cap" else "1.00"
     setup = await _worker_case(factory, monkeypatch, tmp_path, cap=cap, mismatch=mismatch)
     provider = _Provider(factory, setup.run.workspace_id)
+    monkeypatch.setenv("AGENTHUB_BUILD_SHA", "d" * 40)
     _install_provider(monkeypatch, provider)
     await worker._execute_experiment_run(setup.run.id)
     async with factory() as session:
@@ -506,6 +510,7 @@ async def test_lost_fence_and_unknown_outcome_retain_budget_without_replay(
     provider = _Provider(
         factory, setup.run.workspace_id, uncertain=loss in {"timeout", "unknown_write"}
     )
+    monkeypatch.setenv("AGENTHUB_BUILD_SHA", "d" * 40)
     _install_provider(monkeypatch, provider)
     if loss == "after_commit":
         reserve = RunBudgetAttemptAdapter.reserve_attempt

@@ -163,9 +163,13 @@ async def _prepare(factory):
         await experiments.finalize_experiment(session, context=context, experiment_id=experiment.id)
         run, _ = await experiments.create_run(session, context=context, experiment_id=experiment.id)
         await session.commit()
-    await ExperimentRunner(factory, driver=_LedgerDriver()).execute(
-        run_id=run.id, owner="p0a", settings=Settings(testing=True)
-    )
+    await ExperimentRunner(
+        factory,
+        driver=_LedgerDriver(),
+        build_identity_provider=StaticBuildIdentityProvider(
+            "fce02288048ff091be90f136b2b5d642402af35a"
+        ),
+    ).execute(run_id=run.id, owner="p0a", settings=Settings(testing=True))
     async with factory() as session:
         evidence = await fixtures._evidence_snapshot_hash(session, workspace, run.id)
     return variants, dict(

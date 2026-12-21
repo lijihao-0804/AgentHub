@@ -31,7 +31,11 @@ async def test_http_queue_clarify_write_and_cleanup(db_factory, tmp_path):
     api = ApiEvaluation(db_factory, settings, agent)
     audit = tmp_path / "provider.jsonl"
     worker = QueueWorker(
-        settings, tmp_path / "worker", sandbox_workspaces=[agent.workspace_id], audit_path=audit
+        settings,
+        tmp_path / "worker",
+        sandbox_workspaces=[agent.workspace_id],
+        audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     try:
         await worker.start()

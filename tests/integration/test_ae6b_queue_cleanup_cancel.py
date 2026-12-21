@@ -101,12 +101,14 @@ async def test_cleanup_failure_retries_after_terminal_case_without_replaying_pro
         tmp_path / "original",
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     replacement = QueueWorker(
         settings,
         tmp_path / "replacement",
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     try:
         async with fail_customer_mutation(
@@ -246,6 +248,7 @@ async def test_revoked_owner_is_rejected_before_episode_or_provider_allocation(
         tmp_path / "worker",
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     approver_token = issue_access_token(agent.approver_id, settings)
     approver = httpx.AsyncClient(
@@ -357,6 +360,7 @@ async def test_cancel_after_fixture_commit_reconciles_case_run_and_cleanup(db_fa
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
         extra_env={
+            "AGENTHUB_BUILD_SHA": "d" * 40,
             "AGENTHUB_AE6B_FAULT_POINT": "fixture_committed",
             "AGENTHUB_AE6B_FAULT_PATH": str(fault),
         },
@@ -366,6 +370,7 @@ async def test_cancel_after_fixture_commit_reconciles_case_run_and_cleanup(db_fa
         tmp_path / "replacement",
         sandbox_workspaces=[agent.workspace_id],
         audit_path=audit,
+        extra_env={"AGENTHUB_BUILD_SHA": "d" * 40},
     )
     try:
         await original.start()
