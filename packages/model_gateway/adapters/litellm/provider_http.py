@@ -8,7 +8,7 @@ select a proxy, follow a redirect or open a socket outside this boundary.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import Context
 from dataclasses import dataclass
@@ -356,6 +356,7 @@ async def guarded_sdk_client(
     *,
     policy: ProviderEgressPolicy,
     transport_factory: TransportFactory | None = None,
+    response_hook: Callable[[httpx.Response], Awaitable[None]] | None = None,
 ) -> AsyncIterator[GuardedSDKClient]:
     endpoint = parse_provider_endpoint(effective_provider_base_url(provider, base_url))
     transport = (
@@ -367,7 +368,11 @@ async def guarded_sdk_client(
     )
     transport.single_dispatch = True
     async with httpx.AsyncClient(
-        transport=transport, timeout=timeout, follow_redirects=False, trust_env=False
+        transport=transport,
+        timeout=timeout,
+        follow_redirects=False,
+        trust_env=False,
+        event_hooks={"response": [response_hook]} if response_hook else None,
     ) as http_client:
         if provider.strip().lower().replace("_", "-") == "deepseek":
             from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler

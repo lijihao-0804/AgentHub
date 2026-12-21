@@ -550,6 +550,141 @@ async def _await_if_needed(value: Any) -> Any:
     return await value if inspect.isawaitable(value) else value
 
 
+class _StreamEnd:
+    """Observe provider SSE before OpenAI consumes [DONE] and LiteLLM adds stop.
+
+    LiteLLM 1.101 also synthesizes usage on iterator exhaustion. Once we see
+    HTTP, only decoded wire events can establish completion. Never retain the
+    stream, and skip oversized events through their terminating blank line.
+    """
+
+    _LIMIT = 256 * 1024
+
+    def __init__(self):
+        self.http = False
+        self.done = False
+        self.reason = False
+        self.final_usage = False
+        self.quoted_markers = 0
+        self._line = bytearray()
+        self._data = bytearray()
+        self._overflow = False
+        self._cr = False
+
+    async def observe(self, response):
+        self.http = True
+        decoded = response.aiter_bytes
+
+        async def tapped(*args, **kwargs):
+            async for block in decoded(*args, **kwargs):
+                self.feed(block)
+                yield block
+
+        # Both guarded clients consume HTTPX's decoded bytes (including
+        # aiter_lines via aiter_text). Leave compression and closing to HTTPX.
+        response.aiter_bytes = tapped
+        lines = response.aiter_lines
+
+        async def sdk_lines():
+            # LiteLLM 1.101's DeepSeek BaseModelResponseIterator checks for
+            # "[DONE]" anywhere in a line before returning the parsed JSON.
+            # Escape the bracket inside JSON so text/tool deltas survive.
+            async for line in lines():
+                if "[DONE]" in line and line not in ("data: [DONE]", "data:[DONE]"):
+                    line = line.replace("[DONE]", r"\u005bDONE]")
+                yield line
+
+        response.aiter_lines = sdk_lines
+
+    def feed(self, block: bytes) -> None:
+        start = 0
+        for match in re.finditer(rb"[\r\n]", block):
+            end = match.start()
+            if not (self._cr and start == end and block[end] == 10):
+                self._append(block, start, end)
+                self._end_line()
+            self._cr = block[end] == 13
+            start = end + 1
+        if start < len(block):
+            self._cr = False
+            self._append(block, start, len(block))
+
+    def _append(self, block, start, end):
+        if start == end:
+            return
+        if self._overflow or len(self._line) + len(self._data) + end - start > self._LIMIT:
+            self._overflow = True
+            self._line[:] = b"x"  # A discarded line is not an event boundary.
+        else:
+            self._line.extend(block[start:end])
+
+    def _end_line(self):
+        if self._line:
+            if not self._overflow and self._line.startswith(b"data:"):
+                self._data.extend(self._line[5:].removeprefix(b" "))
+                self._data.append(10)
+            self._line.clear()
+            return
+        if self._data and not self._overflow:
+            if self._data == b"[DONE]\n":
+                self.done = True
+            else:
+                try:
+                    chunk = json.loads(self._data)
+                except (ValueError, RecursionError):
+                    pass  # Leave provider decoding errors to the SDK.
+                else:
+                    if isinstance(chunk, dict) and isinstance(chunk.get("choices"), list):
+                        self.record(chunk)
+        self._data.clear()
+        self._overflow = False
+
+    def record(self, chunk):
+        choices = _value(chunk, "choices")
+        if choices:
+            reason = _stream_finish_reason(chunk)
+            if isinstance(reason, str) and reason.strip():
+                self.reason = True
+            elif any(_value(choice, "delta") for choice in choices):
+                # Later content invalidates an earlier trailer. A metadata-only
+                # chunk need not repeat a previously supplied finish reason.
+                self.reason = self.final_usage = False
+            if self.http:
+                for choice in choices:
+                    delta = _value(choice, "delta")
+                    text = _value(delta, "content") or _value(delta, "refusal")
+                    if isinstance(text, str):
+                        self.quoted_markers += text.count("[DONE]")
+                    calls = _value(delta, "tool_calls")
+                    if isinstance(calls, list):
+                        for call in calls:
+                            args = _value(_value(call, "function"), "arguments")
+                            if isinstance(args, str):
+                                self.quoted_markers += args.count("[DONE]")
+        elif choices == [] and _normalize_usage(_value(chunk, "usage")) is not None:
+            # OpenAI include_usage defines an empty-choices trailer for the
+            # whole request. Usage attached to a content delta is insufficient.
+            self.final_usage = True
+
+    def confirmed(self, raw_stream, content_parts, tool_parts):
+        if self.quoted_markers:
+            # A later genuine terminator cannot repair a delta swallowed by
+            # the SDK's substring check. Keep counts only, never a second transcript.
+            delivered = sum(text.count("[DONE]") for text in content_parts)
+            delivered += sum(
+                arg.count("[DONE]") for parts in tool_parts.values() for arg in parts["arguments"]
+            )
+            if delivered < self.quoted_markers:
+                return False
+        if not self.http:
+            # A wrapped LiteLLM iterator may have manufactured both the last
+            # choice and its cost. Only an actual received reason counts here.
+            received = getattr(raw_stream, "received_finish_reason", _MISSING)
+            if received is not _MISSING:
+                return isinstance(received, str) and bool(received.strip())
+        return self.done or self.reason or self.final_usage
+
+
 class LiteLLMProviderAdapter:
     """One provider attempt; retry and fallback are intentionally out of scope here."""
 
@@ -566,7 +701,7 @@ class LiteLLMProviderAdapter:
         )
         self.egress_transport_factory = egress_transport_factory
 
-    def _guarded_client(self, profile, credential):
+    def _guarded_client(self, profile, credential, *, response_hook=None):
         return guarded_sdk_client(
             credential.provider,
             credential.base_url,
@@ -574,6 +709,7 @@ class LiteLLMProviderAdapter:
             float(profile.timeout_seconds),
             policy=self.egress_policy,
             transport_factory=self.egress_transport_factory,
+            response_hook=response_hook,
         )
 
     @staticmethod
@@ -622,10 +758,13 @@ class LiteLLMProviderAdapter:
     ) -> AsyncIterator[ModelStreamEvent]:
         payload = _request_payload(profile, credential, request, stream=True)
         bound = None
+        end = _StreamEnd()
         try:
-            async with self._guarded_client(profile, credential) as bound:
+            async with self._guarded_client(
+                profile, credential, response_hook=end.observe
+            ) as bound:
                 payload.update(client=bound.client, api_base=bound.base_url)
-                inner = self._stream_payload(profile, credential, payload)
+                inner = self._stream_payload(profile, credential, payload, end=end)
                 try:
                     async for event in inner:
                         yield event
@@ -639,6 +778,8 @@ class LiteLLMProviderAdapter:
         profile: ModelProfile,
         credential: ProviderCredential,
         payload: dict[str, Any],
+        *,
+        end: _StreamEnd | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
         content_parts: list[str] = []
         tool_parts: dict[int, dict[str, Any]] = {}
@@ -647,10 +788,13 @@ class LiteLLMProviderAdapter:
         usage_invalidated = False
         cost_estimate: CostEstimate | None = None
         raw_stream = None
+        end = end or _StreamEnd()
         try:
             raw_stream = await _await_if_needed(self.client.acompletion(**payload))
             if hasattr(raw_stream, "__aiter__"):
                 async for chunk in raw_stream:
+                    if not end.http:
+                        end.record(chunk)
                     for event in _stream_events(
                         chunk, content_parts=content_parts, tool_parts=tool_parts
                     ):
@@ -666,6 +810,8 @@ class LiteLLMProviderAdapter:
                     finish_reason = _stream_finish_reason(chunk) or finish_reason
             else:
                 for chunk in raw_stream:
+                    if not end.http:
+                        end.record(chunk)
                     for event in _stream_events(
                         chunk, content_parts=content_parts, tool_parts=tool_parts
                     ):
@@ -695,6 +841,10 @@ class LiteLLMProviderAdapter:
                         "model_provider_stream_close_failed",
                         extra={"failure_type": type(error).__name__},
                     )
+        if not end.confirmed(raw_stream, content_parts, tool_parts):
+            raise ModelGatewayError(ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED)
+        if end.http and not end.reason:
+            finish_reason = None
         tool_calls = tuple(_complete_tool_call(parts) for parts in tool_parts.values())
         if cost_estimate is None:
             # A streamed response carries no computed cost: the provider reports
