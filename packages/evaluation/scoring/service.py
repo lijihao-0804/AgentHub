@@ -97,9 +97,7 @@ class EvaluationProfileService:
         await self._session.flush()
         return version
 
-    async def publish(
-        self, *, workspace_id: UUID, version_id: UUID
-    ) -> EvaluationProfileVersion:
+    async def publish(self, *, workspace_id: UUID, version_id: UUID) -> EvaluationProfileVersion:
         version = await self._session.scalar(
             select(EvaluationProfileVersion).where(
                 EvaluationProfileVersion.workspace_id == workspace_id,
@@ -116,8 +114,52 @@ class EvaluationProfileService:
                 "Only a DRAFT profile version can be published.",
                 409,
             )
-        verify_profile_identity(version, require_published=False)
+        await require_calibrated_scorers(self._session, version, require_published=False)
         version.status = "PUBLISHED"
         version.published_at = datetime.now(UTC)
         await self._session.flush()
         return version
+
+
+async def require_calibrated_scorers(
+    session: AsyncSession, version: EvaluationProfileVersion, *, require_published: bool = True
+) -> None:
+    """Check live eligibility only at admission, never when reading historical scores.
+
+    evidence_requirements.semantic_calibrations maps scorer IDs to immutable
+    {report_id, report_hash} references. The report defines the exact judge.
+    """
+    from packages.evaluation.calibration.admission import evaluate_admission
+    from packages.evaluation.calibration.reviews import ReviewService, report_hash
+
+    identity = verify_profile_identity(version, require_published=require_published)
+    bindings = identity.evidence_requirements.get("semantic_calibrations", {})
+    service = ReviewService(session, version.workspace_id)
+    for scorer in sorted(identity.scorers, key=lambda s: s.id):
+        if scorer.type != "SEMANTIC_JUDGE" or scorer.role != "REQUIRED":
+            continue
+        failure = AgentHubError(
+            "EVALUATION_CALIBRATION_REQUIRED",
+            "A current matching calibrated semantic judge report is required.",
+            409,
+        )
+        binding = bindings.get(scorer.id) if isinstance(bindings, dict) else None
+        if not isinstance(binding, dict) or set(binding) != {"report_id", "report_hash"}:
+            raise failure
+        try:
+            run = await service.get(UUID(str(binding["report_id"])), lock=True)
+        except (ValueError, AgentHubError):
+            raise failure from None
+        if (
+            run.status != "CALIBRATED"
+            or not run.activated_at
+            or not run.next_check_at
+            or run.next_check_at <= datetime.now(UTC)
+            or run.judge_config.get("profile_id") != str(version.profile_id)
+            or run.judge_config.get("scorer_id") != scorer.id
+            or run.judge_config.get("scorer_version") != scorer.version
+            or run.report_hash != binding["report_hash"]
+            or run.report_hash != report_hash(run)
+            or evaluate_admission(run.metrics)["status"] != "CALIBRATED"
+        ):
+            raise failure
