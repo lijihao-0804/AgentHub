@@ -62,6 +62,10 @@ async def classroom(db_factory, monkeypatch):
         version = await publish_coach(session, app.state.settings, legacy.id)
         assert version.agent_id != legacy.agent_id
         assert version.id != legacy.id
+        assert version.resolved_spec["model"]["profile_id"] != str(profile.id)
+        assert version.resolved_spec["model"]["max_tokens"] == 3072
+        assert version.resolved_spec["model"]["timeout_seconds"] == 42
+        assert profile.max_tokens == 256 and profile.timeout_seconds == 5
         repeated = await publish_coach(session, app.state.settings, legacy.id)
         assert repeated.id == version.id
         monkeypatch.setenv("AGENTHUB_COACH_AGENT_ID", str(version.agent_id))
