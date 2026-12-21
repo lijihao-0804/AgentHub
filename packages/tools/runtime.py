@@ -806,7 +806,7 @@ class ToolRuntime:
                 sorted(str(key) for key in arguments) if isinstance(arguments, Mapping) else []
             ),
         )
-        metadata = assert_safe_metadata(audit.metadata())
+        metadata = assert_safe_metadata(audit.metadata(), resource_type="tool")
         await record_tool_audit(
             self.audit_sink,
             context,

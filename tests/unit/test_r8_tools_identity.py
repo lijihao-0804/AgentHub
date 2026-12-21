@@ -20,8 +20,8 @@ from tests.unit.test_t4_thread_history_binding import revision
 
 pytestmark = pytest.mark.asyncio
 
-# Keep the identity checks independent of the shared phone-number redactor.
-REVISION_ID = UUID("abeaceda-bcde-4abc-8abc-dacbadcbedfa")
+# The canonical revision must survive even when its last group is numeric.
+REVISION_ID = UUID("abeaceda-bcde-4abc-8abc-123456789012")
 
 
 @pytest.mark.parametrize("name", ["search_knowledge", "query_wiki"])

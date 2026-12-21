@@ -138,3 +138,33 @@ def test_trace_key_separators_do_not_expose_short_credentials():
     assert _safe_attributes(
         {"API Key": "private", "details": {"access.token": "private", "token_count": 2}}
     ) == {"details": {"token_count": 2}}
+
+
+def test_tool_audit_only_preserves_canonical_ids_in_declared_fields():
+    revision = "856fedac-027d-46c6-8fef-123456789012"
+    event = append_audit(
+        Mock(),
+        action="tool.execute",
+        resource_type="tool",
+        request_id=None,
+        safe_metadata={
+            "tool_revision_id": revision,
+            "agent_version_id": "+1 202 555 0199",
+            "details": f"contact {revision}",
+            "nested": {"tool_revision_id": revision},
+        },
+    )
+    assert event.safe_metadata["tool_revision_id"] == revision
+    assert event.safe_metadata["agent_version_id"] == "[REDACTED_PHONE]"
+    assert "123456789012" not in event.safe_metadata["details"]
+    assert "123456789012" not in event.safe_metadata["nested"]["tool_revision_id"]
+    assert (
+        "123456789012"
+        not in assert_safe_metadata({"tool_revision_id": revision})["tool_revision_id"]
+    )
+
+
+def test_redaction_boundaries_after_non_ascii_text():
+    value = "前缀sk-SyntheticSecretExample后缀"
+    for project in (assert_safe_metadata, _safe_attributes):
+        assert project({"summary": value})["summary"] == "前缀[REDACTED_API_KEY]后缀"

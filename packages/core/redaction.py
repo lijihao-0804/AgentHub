@@ -3,13 +3,16 @@
 import re
 
 _VALUE_REDACTIONS = (
-    (re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"), "[REDACTED_API_KEY]"),
-    (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE), "Bearer [REDACTED]"),
+    (re.compile(r"(?a:\b)sk-[A-Za-z0-9_-]{12,}(?a:\b)"), "[REDACTED_API_KEY]"),
+    (re.compile(r"(?a:\b)Bearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE), "Bearer [REDACTED]"),
     (
-        re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+\.[A-Za-z0-9._-]+\b"),
+        re.compile(r"(?a:\b)eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+\.[A-Za-z0-9._-]+(?a:\b)"),
         "[REDACTED_JWT]",
     ),
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
+    (
+        re.compile(r"(?a:\b)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?a:\b)"),
+        "[REDACTED_EMAIL]",
+    ),
     (re.compile(r"(?<!\d)\+?\d(?:[ -]*\d){9,}(?!\d)"), "[REDACTED_PHONE]"),
 )
 
