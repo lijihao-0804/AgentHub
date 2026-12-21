@@ -13,3 +13,8 @@ benchmarks/public_rag/results/published/qa-first-response-20261114/**/*.json tex
 benchmarks/public_rag/results/published/qa-first-response-20261114/**/*.jsonl text eol=lf
 # An empty unified-diff context line is a literal space; preserve the measured patch bytes.
 benchmarks/public_rag/results/published/qa-first-response-20261114/reader/prompt.patch text eol=lf -whitespace
+
+# Exact source bytes are bound by the E3.5 replay provenance.
+benchmarks/experiments/e3_support_optimization/p1_04_guard_v2_replay.py text eol=lf
+benchmarks/experiments/e3_support_optimization/guard_v2.py text eol=lf
+benchmarks/experiments/e3_support_optimization/followup_candidate.py text eol=lf
