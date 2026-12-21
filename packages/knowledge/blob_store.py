@@ -49,17 +49,30 @@ class LocalBlobStore:
             posix_key.is_absolute()
             or windows_key.is_absolute()
             or bool(windows_key.drive)
-            or any(part in {"", ".", ".."} for part in posix_key.parts)
+            # The same key must name an ordinary file on both sides of a
+            # Windows/Linux share. Reject aliases before pathlib folds them.
+            or any(
+                not part
+                or part.endswith((" ", "."))
+                or PureWindowsPath(part).is_reserved()
+                or any(ord(char) < 32 or char in '<>:"|?*' for char in part)
+                for part in blob_key.split("/")
+            )
             or "\\" in blob_key
         ):
             raise BlobStoreError("BLOB_KEY_INVALID")
 
-        candidate = (self.root / Path(*posix_key.parts)).resolve(strict=False)
+        candidate = self.root / Path(*posix_key.parts)
         try:
             candidate.relative_to(self.root)
         except ValueError as exc:
             raise BlobStoreError("BLOB_KEY_INVALID") from exc
-        if candidate.exists() and candidate.is_symlink():
+        # Resolving first would silently follow links into a sibling Run.
+        try:
+            resolved = candidate.resolve(strict=False)
+        except RuntimeError as exc:  # Symlink loop on Python 3.12
+            raise BlobStoreError("BLOB_KEY_INVALID") from exc
+        if candidate == self.root or resolved != candidate:
             raise BlobStoreError("BLOB_KEY_INVALID")
         return candidate
 

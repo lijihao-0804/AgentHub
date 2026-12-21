@@ -92,20 +92,22 @@ class RunToolArtifacts:
         # The namespace is derived from authoritative run identity. Bind the
         # opaque reference to the tool and representation, even for equal bytes.
         ref = self._reference(name, is_text, digest)
-        if ref not in manifests:
 
-            async def chunks():
-                yield raw
+        async def chunks():
+            yield raw
 
-            written = await self.store.put(self._key(digest), chunks())
-            if written.size_bytes != len(raw):
-                raise BlobStoreError("TOOL_ARTIFACT_INCOMPLETE")
-            manifests[ref] = {
-                "digest": digest,
-                "size": len(raw),
-                "tool": name,
-                "format": "text" if is_text else "json",
-            }
+        # A restored manifest can outlive its blob. Republish only from the
+        # supplied result, never by dispatching the tool again on a read miss.
+        key = self._key(digest)
+        written = await self.store.put(key, chunks())
+        if written.blob_key != key or written.size_bytes != len(raw):
+            raise BlobStoreError("TOOL_ARTIFACT_INCOMPLETE")
+        manifests[ref] = {
+            "digest": digest,
+            "size": len(raw),
+            "tool": name,
+            "format": "text" if is_text else "json",
+        }
 
         envelope["artifact_ref"] = ref
         full = {**envelope, "data": result.data}
