@@ -20,6 +20,7 @@ import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from math import isfinite, pow
+from statistics import median
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select, text, update
@@ -147,19 +148,40 @@ def _memory_decay(row: WorkspaceMemory, *, now: datetime) -> float:
     return pow(0.5, age_days / MEMORY_DECAY_HALF_LIFE_DAYS)
 
 
+def _semantic_hits(scores: dict[UUID, float]) -> dict[UUID, float]:
+    """Keep scores closer to the best hit than to the eligible bank's background."""
+    if not scores:
+        return {}
+    floor = _SEMANTIC_MIN_SCORE
+    if len(scores) > 1:
+        background = median(scores.values())
+        peak = max(scores.values())
+        if min(scores.values()) == peak:
+            return {}
+        floor = max(floor, (background + peak) / 2)
+    return {key: value for key, value in scores.items() if value >= floor}
+
+
 def _selection_score(
     row: WorkspaceMemory,
     *,
     terms: list[str],
     semantic_score: float = 0.0,
+    hybrid: bool = False,
     now: datetime,
 ) -> float:
     relevance = _TERM_WEIGHT * _matches(row.content, terms)
+    if hybrid and terms:
+        # A long query (especially CJK bigrams) must not give lexical
+        # evidence an unbounded advantage over a normalized cosine.
+        relevance /= len(terms)
     if semantic_score >= _SEMANTIC_MIN_SCORE:
         relevance += _SEMANTIC_WEIGHT * semantic_score
-    return (
-        relevance + _SALIENCE_WEIGHT * max(int(getattr(row, "salience", 0)), 0)
-    ) * _memory_decay(row, now=now)
+    salience = max(int(getattr(row, "salience", 0)), 0)
+    # Bound reinforcement for query hits. Keep the original utility measure
+    # for archival, empty queries and ordering the unmatched tail.
+    bonus = salience / (1 + salience) if relevance else salience
+    return (relevance + _SALIENCE_WEIGHT * bonus) * _memory_decay(row, now=now)
 
 
 def normalize_candidate(candidate: MemoryCandidate) -> MemoryCandidate | None:
@@ -280,12 +302,11 @@ class SqlAlchemyMemoryStore:
                     break
                 scores.update((r.id, v) for r, v in zip(batch, values, strict=True))
 
+        scores = _semantic_hits(scores)
         mixed = include_shared_constraints and owner_user_id is not None
 
         def relevant(row: WorkspaceMemory) -> bool:
-            return (
-                bool(_matches(row.content, terms)) or scores.get(row.id, 0) >= _SEMANTIC_MIN_SCORE
-            )
+            return bool(_matches(row.content, terms)) or row.id in scores
 
         if mixed:
             # Only query-relevant team rules enter a private selection. Never
@@ -314,7 +335,14 @@ class SqlAlchemyMemoryStore:
             eligible,
             key=lambda row: (
                 mixed and row.owner_user_id is not None,
-                -_selection_score(row, terms=terms, semantic_score=scores.get(row.id, 0), now=now),
+                not relevant(row),
+                -_selection_score(
+                    row,
+                    terms=terms,
+                    semantic_score=scores.get(row.id, 0),
+                    hybrid=bool(scores),
+                    now=now,
+                ),
                 -_memory_decay(row, now=now),
                 -row.salience,
                 -row.created_at.timestamp(),
@@ -322,8 +350,7 @@ class SqlAlchemyMemoryStore:
             ),
         )
         return tuple(
-            _selected(row, mixed=mixed, semantic_match=scores.get(row.id, 0) >= _SEMANTIC_MIN_SCORE)
-            for row in ranked[:limit]
+            _selected(row, mixed=mixed, semantic_match=row.id in scores) for row in ranked[:limit]
         )
 
     async def load(
@@ -382,6 +409,7 @@ class SqlAlchemyMemoryStore:
             if (
                 row is None
                 or not isinstance(expected, str)
+                or content_hash(row.content) != row.content_hash
                 or _snapshot_hash(row, mixed=mixed) != expected
             ):
                 raise MemorySnapshotIntegrityError(
@@ -744,13 +772,20 @@ class SqlAlchemyMemoryStore:
         stale_ids = {row.id for row in stale}
         remaining = [row for row in rows if row.id not in stale_ids]
         if len(remaining) > max_active:
+
+            def expired(row: WorkspaceMemory) -> bool:
+                expiry = _utc_datetime(getattr(row, "expires_at", None))
+                return expiry is not None and expiry <= now
+
             overflow = sorted(
                 remaining,
                 key=lambda row: (
+                    not expired(row),
                     _selection_score(row, terms=[], now=now),
                     _utc_datetime(getattr(row, "last_used_at", None))
                     or _utc_datetime(row.created_at),
                     _utc_datetime(row.created_at),
+                    str(row.id),
                 ),
             )[: len(remaining) - max_active]
             victims.extend((row, "active_limit") for row in overflow)

@@ -50,6 +50,8 @@ from packages.core.config.settings import Settings, get_settings
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext
+from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
+from packages.knowledge.composition import production_retrieval_components
 from packages.memory.admission import (
     admit_shared_candidates,
     recover_shared_candidates,
@@ -80,6 +82,21 @@ AGENT_EDIT_PERMISSION = "agent_edit"
 MEMORY_RECONCILE_STALE_AFTER = timedelta(minutes=5)
 
 
+def _conflict_store(factory, settings):
+    # Only recall uses embeddings. Similarity alone must not retire a memory.
+    if (
+        getattr(settings, "memory_semantic_enabled", False) is True
+        and getattr(settings, "knowledge_embedding_provider", None) == "local"
+    ):
+        try:
+            dense = production_retrieval_components(settings).dense
+            if isinstance(dense, BgeM3DenseEmbedder):
+                return SqlAlchemyMemoryStore(factory, embedder=dense)
+        except Exception:
+            logger.warning("memory_extraction_local_embedding_unavailable")
+    return SqlAlchemyMemoryStore(factory)
+
+
 class _ExtractionPhase(Enum):
     PREPARING = auto()
     MODEL_CALL_POSSIBLE = auto()
@@ -99,9 +116,22 @@ def _serialize_private_candidates(candidates: tuple[MemoryCandidate, ...]) -> li
     return serialized
 
 
-def _deserialize_private_candidates(stored_payload: list[dict]) -> tuple[MemoryCandidate, ...]:
+def _deserialize_private_candidates(
+    stored_payload: list[dict], *, user_input: str
+) -> tuple[MemoryCandidate, ...]:
+    if not isinstance(stored_payload, list):
+        raise ValueError("Invalid memory payload")
     restored: list[MemoryCandidate] = []
     for item in stored_payload:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("content"), str)
+            or not isinstance(item.get("kind"), str)
+            or not isinstance(item.get("evidence"), str)
+            or not item["evidence"].strip()
+            or item["evidence"] not in user_input
+        ):
+            raise ValueError("Invalid memory candidate")
         raw_supersedes = item.get("supersedes_id")
         supersedes_id: UUID | None = None
         if isinstance(raw_supersedes, str) and raw_supersedes.strip():
@@ -389,7 +419,11 @@ async def _extract_owned_memories(
                 return
             spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace_id)
             extractor = getattr(spec, "memory_extractor", None)
-            if extractor is not None:
+            if (
+                extractor is not None
+                or hasattr(version, "resolved_spec_hash")
+                or getattr(run, "resolved_spec_hash", None) is not None
+            ):
                 digest = canonical_json_hash(version.resolved_spec)
                 if (
                     digest != getattr(version, "resolved_spec_hash", None)
@@ -465,7 +499,7 @@ async def _extract_owned_memories(
             existing_memories: tuple[SelectedMemory, ...] = ()
             if private and owner_user_id is not None:
                 try:
-                    existing_memories = await SqlAlchemyMemoryStore(factory).select(
+                    existing_memories = await _conflict_store(factory, settings).select(
                         workspace_id=workspace_id,
                         agent_id=agent_id,
                         query=request_input,
@@ -473,7 +507,7 @@ async def _extract_owned_memories(
                         owner_user_id=owner_user_id,
                     )
                 except Exception:
-                    logger.warning("memory_extraction_context_lookup_failed", exc_info=True)
+                    logger.warning("memory_extraction_context_lookup_failed")
                     existing_memories = ()
             request = extraction_request(
                 TurnForExtraction(
@@ -572,9 +606,12 @@ async def _extract_owned_memories(
                     # Its late response must not revive the terminal job or write.
                     return
                 stored_payload = payload
-        else:
-            if private:
-                candidates = _deserialize_private_candidates(stored_payload)
+        elif private:
+            try:
+                candidates = _deserialize_private_candidates(stored_payload, user_input=input_text)
+            except ValueError:
+                await finish(status="FAILED", failure_code="MEMORY_EXTRACTION_INVALID_PAYLOAD")
+                return
         if private and not candidates:
             await finish(status="COMPLETED", empty=True)
             return

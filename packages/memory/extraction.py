@@ -215,7 +215,7 @@ def parse_candidates(
         if (
             not isinstance(user_input, str)
             or not isinstance(evidence, str)
-            or not evidence
+            or not evidence.strip()
             or len(evidence) > MAX_EVIDENCE_LENGTH
             or evidence not in user_input
         ):

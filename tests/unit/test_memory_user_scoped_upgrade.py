@@ -341,6 +341,6 @@ def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id()
 
     # JSONB crash-recovery round-trip preserves UUID
     serialized = json.loads(json.dumps(_serialize_private_candidates(parsed)))
-    restored = _deserialize_private_candidates(serialized)
+    restored = _deserialize_private_candidates(serialized, user_input=user_msg)
     assert restored[0].supersedes_id == beijing_id
     assert restored[1].supersedes_id is None

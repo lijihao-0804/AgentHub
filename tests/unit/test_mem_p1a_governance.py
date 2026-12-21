@@ -256,3 +256,96 @@ async def test_condition_only_requires_exact_trusted_tag(db):
     assert not await store.select(**args)
     assert not await store.select(**args, active_scope_tags=("family_trip",))
     assert (await store.select(**args, active_scope_tags=("family",)))[0].id == target.id
+
+
+@pytest.mark.parametrize("query", ["window", "靠窗座位"])
+async def test_relevant_hit_survives_top_one_before_policy(db, query):
+    target = db.add("Prefer window seats")
+    db.add("Use dark theme").salience = 1000
+    store = SqlAlchemyMemoryStore(db.factory, embedder=OfflineVectors())
+    hits = await store.select(**db.keys, query=query, limit=1)
+    accepted = apply_memory_selection_policy(hits, query=query, policy="hybrid_v1")
+    assert [hit.id for hit in accepted] == [target.id]
+
+
+async def test_expired_popular_row_cannot_evict_live_memory(db):
+    now = datetime.now(UTC)
+    expired = db.add("Former rule", expires_at=now - timedelta(hours=1))
+    expired.salience = 100
+    live = db.add("Current rule")
+    store = SqlAlchemyMemoryStore(db.factory)
+    await store.govern_active_memories(**db.keys, max_active=1, now=now)
+    assert live.status == "ACTIVE"
+    assert expired.status == "SUPERSEDED"
+
+
+@pytest.mark.parametrize("provider", ["local", "api"])
+async def test_worker_conflict_recall_local_only(db, monkeypatch, provider):
+    from apps.worker.tasks import memories as worker
+
+    target = db.add("Prefer window seats")
+    for i in range(12):
+        db.add(f"unrelated item {i}").salience = 50
+    db.add("other window", owner=uuid4())
+    db.add("shared window", owner=None)
+    vectors = OfflineVectors()
+    monkeypatch.setattr(worker, "BgeM3DenseEmbedder", OfflineVectors)
+    monkeypatch.setattr(
+        worker, "production_retrieval_components", lambda settings: SimpleNamespace(dense=vectors)
+    )
+    settings = SimpleNamespace(memory_semantic_enabled=True, knowledge_embedding_provider=provider)
+    store = worker._conflict_store(db.factory, settings)
+    hits = await store.select(**db.keys, query="靠窗座位", limit=10)
+    assert len(hits) == 10
+    if provider == "local":
+        assert hits[0].id == target.id
+        assert len(vectors.seen) == 13
+    else:
+        assert not vectors.seen
+
+
+async def test_plain_snapshot_rejects_changed_text_with_stale_digest(db):
+    row = db.add("Prefer window seats")
+    store = SqlAlchemyMemoryStore(db.factory)
+    (hit,) = await store.select(**db.keys, query="window", limit=1)
+    row.content = "Prefer aisle seats"
+    with pytest.raises(MemorySnapshotIntegrityError):
+        await store.load(
+            **db.keys, memory_ids=(hit.id,), memory_content_hashes={hit.id: hit.content_hash}
+        )
+
+
+@pytest.mark.parametrize("background", [0.30, 0.60])
+async def test_relative_semantics_and_bounded_reinforcement(db, background):
+    class ClusterVectors(OfflineVectors):
+        def embed_documents(self, texts):
+            self.seen.extend(texts)
+            strengths = {"primary": 0.90, "secondary": 0.80, "hidden": 1.0}
+            scores = [strengths.get(text, background) for text in texts]
+            return [(s, (1 - s**2) ** 0.5) for s in scores]
+
+    primary = db.add("primary")
+    secondary = db.add("secondary")
+    secondary.salience = 2_000_000_000
+    for i in range(10):
+        db.add(f"background {i}")
+    db.add("shared noise", kind="CONSTRAINT", owner=None)
+    db.add("hidden", owner=uuid4())
+    db.add("hidden", scope_tags=["inactive"])
+    vectors = ClusterVectors()
+    store = SqlAlchemyMemoryStore(db.factory, embedder=vectors)
+    hits = await store.select(**db.keys, query="unseen", limit=20, include_shared_constraints=True)
+    assert "hidden" not in vectors.seen
+    assert len(hits) == 12
+    assert [hit.id for hit in hits if hit.semantic_match] == [primary.id, secondary.id]
+    assert hits[0].id == primary.id
+
+
+async def test_flat_semantic_bank_falls_back_to_lexical(db):
+    target = db.add("window seat")
+    db.add("window shade").salience = 1000
+    db.add("window glass")
+    store = SqlAlchemyMemoryStore(db.factory, embedder=OfflineVectors())
+    hits = await store.select(**db.keys, query="window seat", limit=3)
+    assert hits[0].id == target.id
+    assert not any(hit.semantic_match for hit in hits)

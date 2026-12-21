@@ -166,12 +166,15 @@ async def dispatch(
     quota=None,
     denied=False,
     replay=False,
+    private_payload=None,
     uncertain=False,
     shared_payload=None,
 ):
     job = NS(status="RUNNING", claim_token=uuid4(), candidate_payload=[] if replay else None)
     if shared_payload is not None:
         job.candidate_payload = shared_payload
+    if private_payload is not None:
+        job.candidate_payload = private_payload
     run = NS(
         id=uuid4(),
         thread_id=uuid4(),
@@ -237,7 +240,7 @@ async def dispatch(
     )
     if quota is not None:
         assert constructor.call_args.kwargs["workspace_quota"] is quota
-    if shared_payload is not None:
+    if shared_payload is not None or private_payload is not None:
         return store, gateway
     store.record.assert_not_awaited()
     return calls, gateway
@@ -363,3 +366,30 @@ Counter("secret_unrelated","unsafe").inc()
     assert b"secret_unrelated" not in scrape
     for name in ("extractions", "extraction_cost", "extraction_pricing"):
         assert f"agenthub_memory_{name}_total".encode() in scrape
+
+
+@pytest.mark.asyncio
+async def test_removed_extractor_cannot_redirect_cost_to_main(monkeypatch, metrics):
+    version = await snapshot()
+    del version.resolved_spec["memory_extractor"]
+    del version.resolved_spec["runtime"]["memory"]["extractor_model_profile_id"]
+    calls, gateway = await dispatch(monkeypatch, version)
+    assert not calls
+    gateway.prepare_resolved.assert_not_awaited()
+    assert b'agenthub_memory_extractions_total{outcome="failed"} 1.0' in metrics.scrape()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("evidence", ["private input", "other actor", " ", None])
+async def test_private_replay_checks_evidence_without_charging(monkeypatch, metrics, evidence):
+    version = await snapshot()
+    payload = [{"content": "Prefer window seats", "kind": "PREFERENCE", "evidence": evidence}]
+    store, gateway = await dispatch(monkeypatch, version, private_payload=payload)
+    gateway.prepare_resolved.assert_not_awaited()
+    assert b"agenthub_memory_extraction_pricing_total{" not in metrics.scrape()
+    if evidence == "private input":
+        store.record.assert_awaited_once()
+        assert store.record.await_args.kwargs["owner_user_id"] is not None
+    else:
+        store.record.assert_not_awaited()
+        assert b'agenthub_memory_extractions_total{outcome="failed"} 1.0' in metrics.scrape()
