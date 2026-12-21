@@ -60,3 +60,29 @@ async def require_coach_run(
     if run is None:
         raise _not_found()
     return run
+
+
+async def active_coach_runs(
+    session_factory: async_sessionmaker[AsyncSession],
+    context: WorkspaceExecutionContext,
+    *,
+    thread_id: UUID,
+    agent_id: UUID,
+) -> list[UUID]:
+    """Find cancellable runs after an authorized, durable thread revocation."""
+    async with session_factory() as session:
+        ids = await session.scalars(
+            select(AgentRun.id).where(
+                AgentRun.workspace_id == UUID(context.workspace_id),
+                AgentRun.thread_id == thread_id,
+                AgentRun.created_by == UUID(context.user_id or ""),
+                AgentRun.is_evaluation.is_(False),
+                AgentRun.status == "RUNNING",
+            )
+        )
+        candidates = list(ids)
+    for run_id in candidates:
+        await require_coach_run(
+            session_factory, context, thread_id=thread_id, agent_id=agent_id, run_id=run_id
+        )
+    return candidates

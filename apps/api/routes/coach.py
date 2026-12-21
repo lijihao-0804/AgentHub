@@ -9,12 +9,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from apps.api.coach_auth import CoachAccess, coach_access
+from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_material import render_material
 from apps.api.coach_privacy import check_private_input
+from apps.api.coach_revocation import revoke_subscribers
+from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_turns import submit_coach_turn
 from apps.api.dependencies import get_db_session_factory
 from apps.api.run_stream_response import run_admission
+from packages.agent_runtime.coach_scope import active_coach_runs
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.workspace_rls import workspace_scope
 from packages.threads.coach_binding import CoachBindings
@@ -67,9 +71,17 @@ async def open_conversation(
 @router.delete("/{conversation_id}", status_code=204, response_class=Response)
 async def revoke_conversation(conversation_id: UUID, request: Request, access: Access) -> Response:
     """Deny future access, retaining the non-reusable binding and audit evidence."""
-    await CoachBindings(get_db_session_factory(request)).revoke(
+    thread_id = await CoachBindings(get_db_session_factory(request)).revoke(
         access.context, **binding_keys(access, conversation_id)
     )
+    revoke_subscribers(request, thread_id)
+    for run_id in await active_coach_runs(
+        get_db_session_factory(request),
+        access.context,
+        thread_id=thread_id,
+        agent_id=access.agent_id,
+    ):
+        await get_coach_runtime(request).cancel(access.context, run_id=run_id)
     return Response(status_code=204)
 
 
@@ -86,6 +98,16 @@ async def stream_turn(
         access.context, **binding_keys(access, conversation_id)
     )
     evidence = payload.evidence()
+    if payload.learning_context is not None:
+        # Bind retry identity to authorized facts. A renewed time window and
+        # signature must never create another charge or enter the model.
+        evidence["learning_facts"] = verify_learning(
+            payload.learning_context,
+            subject_id=access.subject_id,
+            conversation_id=conversation_id,
+            client_token=payload.client_token,
+            problem_id=payload.page_context.problem_id if payload.page_context else None,
+        )
     check_private_input(payload.input_text, evidence)
     await reserve_request(
         factory,

@@ -1,0 +1,107 @@
+# Coach privacy and revocation
+
+AgentHub (AH) source baseline `b7a70582` plus the local stage-four grant changes.
+InterviewForge (IF) controls below are requirements. This review does not verify a
+deployed signer, site database, provider policy or retention period.
+
+## Who can supply learning data
+
+IF owns login, learning records, consent, official messages, quota and action
+execution. On each request and retry, check the current login, conversation owner
+and permission for the requested records. Only an explicit request for personal
+review, progress or the due queue permits a server-side projection of that user's
+necessary fields. Text, attachments, model output and browser-supplied IDs cannot
+grant access. A study mode alone is insufficient. Omit unavailable material.
+Keep the legacy public hint flow separate.
+
+Only the IF backend calls `127.0.0.1:18084/api/v1/coach/conversations/{conversation_id}`.
+Use `Authorization: Bearer <IF_COACH_TOKEN>` and the persisted random subject UUID
+in `X-Coach-Subject`. IF assigns the conversation UUID and stable per-request
+32-character lowercase hex `client_token`. AH uses `AGENTHUB_COACH_TOKEN` with
+the same secret. Keep the [route boundary](../../apps/api/coach_boundary.py)
+enabled. A compromised signer can assert other subjects. AH cannot infer consent
+from a valid signature.
+
+## Optional learning_context on POST turns/stream
+
+Require exactly `subject_id`, `conversation_id`, `client_token`, `issued_at`,
+`expires_at`, `facts` and `signature`. Both IDs are canonical lowercase UUID
+strings. Match header, path and outer turn token respectively. Use integer UTC
+epoch seconds. Require `0 < expires_at - issued_at <= 90`, `issued_at <= now + 5`
+and `now < expires_at`. Synchronize clocks. There is no expiry grace period.
+
+`facts` contains one or both complete objects below. Reject extra fields at every
+level, nulls, empty objects, booleans as integers and fractional numbers. Counts
+range from 0 to 100000000 and problem IDs from 1 to 100000000, inclusive.
+
+| Object | Required fields and checks |
+| --- | --- |
+| `progress` | `problem_id`, `rounds`, `submits`, `ac_submits`. Accepted submissions cannot exceed submissions. Match `page_context.problem_id` whenever present. |
+| `queue` | `date` (valid calendar day in `YYYY-MM-DD`), `overdue`, `due_today`, `problem_ids` (array of distinct IDs, at most five and at most the sum of the two counts). |
+
+Zero counts and an empty ID list are valid. Omit missing sections and omit the
+whole envelope when no material is available. Sign the entire envelope excluding
+only `signature`. Preserve array order. The prefix ends with one LF.
+
+```python
+import hashlib
+import hmac
+import json
+
+payload = json.dumps(unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+signature = hmac.new(
+    IF_COACH_TOKEN.encode(), b"coach-learning-v1\n" + payload.encode(), hashlib.sha256
+).hexdigest()
+```
+
+[Schema validation](../../apps/api/coach_learning.py) rejects malformed grants,
+including invalid lifetime lengths, with 422. For a valid conversation binding,
+the [verifier](../../apps/api/coach_grant.py) checks the MAC in constant time
+before reservation or turn replay. Expired, premature, mismatched and forged
+well-formed grants share a generic 403. The MAC leaves the payload readable.
+Bind verified facts alongside text and other semantic evidence in the
+[request digest](../../packages/threads/coach_requests.py). Exclude signature and
+timestamps so fresh signatures over identical facts can retry. Changing, adding
+or removing facts under the same Thread and token must return 409. Never re-sign
+after permission loss. Expiry limits admission only.
+
+## Visibility and retention
+
+| Layer | What remains visible or recoverable |
+| --- | --- |
+| IF and ingress | IF filters credentials and limits fields before submission. AH [checks input again](../../apps/api/coach_privacy.py). Pattern matching can miss secrets. Text pasted into `input_text` becomes ordinary retained conversation text. |
+| AH identity and ledger | [Bindings](../../packages/threads/coach_binding.py) retain workspace, actor, agent, subject, conversation, Thread and revocation time. The request ledger stores workspace, Thread, token and digest. These records remain linkable. |
+| Model input | [Turn preparation](../../apps/api/coach_turns.py) binds material to the producing Run. [Inference](../../packages/agent_runtime/runtime_graph_inference.py) budgets it with the prompt. Project only verified facts from the envelope. Keep raw facts, page material and code out of persisted inputs, checkpoints, summaries and shared memory. Never pass the signed wrapper to the model. The provider sees admitted material and can retain copies under its own policy. |
+| History and output | The [inline runtime](../../apps/api/coach_runtime.py) disables shared actor memory and semantic history lookup. Ordinary Thread history remains. Turns, Runs, steps and structured events can persist. Generated quotations can survive in replies, replay and later history. [Run reads](../../apps/api/routes/coach_runs.py) scope access to the binding and expose final output only on success. A reconnect reads events without reconstructing attachments. |
+| Logs and copies | [Error handlers](../../packages/core/errors/handlers.py) use generic validation errors and record exception type and correlation IDs for unexpected errors. Disable content tracing and body/header dumps across IF, proxies, AH and model clients. Restrict path logs containing UUIDs. Exclude secrets, signatures, facts, attachments and SSE bodies from logs and retry jobs. Check crash reports, caches, checkpoints and backup rotation separately. |
+
+## Delete, withdraw access and roll back
+
+1. IF first blocks local reads, writes, streaming delivery, retries and background
+   recall for every affected conversation. Persist the block and a durable
+   revocation task together before losing the ownership mapping. Invalidate
+   cached history and prevent late jobs from restoring it. Keep only routing
+   identifiers and retry state in the task. Resolve credentials at delivery.
+2. Send [DELETE](../../apps/api/routes/coach.py) to the conversation path above
+   under the original subject. Matching retries return 204. AH locks the binding
+   and stamps `revoked_at`. Future binding checks, including recreation, fail
+   with 404. Treat a missing or mismatched binding as unresolved until reconciled.
+   Retry outages and lost acknowledgements from the pending task after restart.
+3. Keep local denial active during rollback and backup restore. Disable new
+   projections, retain the revocation worker and reconcile outstanding blocks
+   before reopening traffic. Never clear tombstones or feed revoked replies,
+   summaries or learning records into a fallback. Renewed permission requires
+   a fresh conversation. Limit retained quotations to controlled audit access.
+
+The dedicated AH service runs one API process. After the binding commit it
+blocks subsequent events for active local subscribers and requests cancellation
+of matching running turns, including disconnected ones. It also checks the
+binding when the first response read starts. This local notification does not
+span replicas. Revocation cannot recall delivered bytes, dispatched prompts
+or guarantee cancellation at the provider. DELETE does not purge Threads,
+Runs, audit records or backups. No physical erasure deadline is established.
+
+Before rollout, use synthetic markers to check provider input, subsequent history,
+storage and logs separately. Exercise expiry, changed facts, renewed signatures,
+cross-user reads, interrupted DELETE and restore with a pending task. Verify
+denial even when old output remains recoverable by authorized auditors.

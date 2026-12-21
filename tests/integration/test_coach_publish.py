@@ -1,5 +1,6 @@
 """Deployable publishing and Coach API together with a synthetic model transport."""
 
+import asyncio
 from uuid import UUID, uuid4
 
 import pytest
@@ -7,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
 from apps.run_policies import run_policies
+from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
 from packages.memory.models import MemoryExtractionJob
 from packages.model_gateway.contracts import (
@@ -103,3 +105,44 @@ async def test_pin_published_version_and_fail_closed(db_factory, monkeypatch):
             .select_from(MemoryExtractionJob)
             .where(MemoryExtractionJob.agent_run_id == UUID(run_id))
         )
+
+
+async def test_revoke_interrupts_active_delivery_and_requests_cancellation(db_factory, monkeypatch):
+    client, headers, model = await classroom(db_factory, monkeypatch)
+    entered, resume = asyncio.Event(), asyncio.Event()
+    original = model.stream_resolved
+
+    async def pause(*args, **kwargs):
+        entered.set()
+        await resume.wait()
+        async for event in original(*args, **kwargs):
+            yield event
+
+    monkeypatch.setattr(model, "stream_resolved", pause)
+    path = f"/api/v1/coach/conversations/{uuid4()}"
+    async with client, asyncio.timeout(20):
+        opened = await client.put(path, headers=headers)
+        thread_id = UUID(opened.json()["thread_id"])
+        task = asyncio.create_task(
+            client.post(
+                path + "/turns/stream",
+                headers=headers,
+                json={"input_text": "Explain.", "client_token": uuid4().hex},
+            )
+        )
+        try:
+            await entered.wait()
+            other = {**headers, "X-Coach-Subject": str(uuid4())}
+            assert (await client.delete(path, headers=other)).status_code == 404
+            assert (await client.delete(path, headers=headers)).status_code == 204
+            async with db_factory() as session:
+                status = await session.scalar(
+                    select(AgentRun.status).where(AgentRun.thread_id == thread_id)
+                )
+                assert status in {"CANCEL_REQUESTED", "CANCELLED"}
+        finally:
+            resume.set()
+            response = await task
+        assert "Think about recency." not in response.text
+        run_id = response.headers["x-agenthub-run-id"]
+        assert (await client.get(f"{path}/runs/{run_id}", headers=headers)).status_code == 404

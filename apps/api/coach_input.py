@@ -5,6 +5,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from apps.api.coach_learning import LearningGrant
+
 
 class _CoachInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -52,6 +54,7 @@ class CoachTurn(_CoachInput):
     study_mode: Literal["auto", "hint", "review", "code"] = "auto"
     practice_snapshot: str | None = Field(default=None, max_length=8_000)
     page_context: CoachPageContext | None = None
+    learning_context: LearningGrant | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def _check_snapshot(self) -> Self:

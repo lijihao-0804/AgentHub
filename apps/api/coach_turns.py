@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import Request
 
 from apps.api.coach_auth import CoachAccess
+from apps.api.coach_revocation import guarded_stream
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_version import require_coach_version
 from apps.api.run_stream_response import RunStreamResponse
@@ -87,8 +88,13 @@ async def submit_coach_turn(
         )
     ):
         raise _missing()
-    await require_coach_version(factory, access, run.agent_version_id)
-    await check_binding()
+    try:
+        await require_coach_version(factory, access, run.agent_version_id)
+        await check_binding()
+    except AgentHubError:
+        if prepared.run is not None:
+            await runtime.close_unstarted_stream(context, run_id=run.id)
+        raise
 
     on_unstarted = None
     if prepared.run is None:
@@ -123,7 +129,7 @@ async def submit_coach_turn(
             await runtime.close_unstarted_stream(context, run_id=run.id)
 
     return RunStreamResponse(
-        stream,
+        guarded_stream(request, thread_id, stream, check_binding, on_unstarted),
         request,
         on_unstarted=on_unstarted,
         headers={"X-AgentHub-Run-Id": str(run.id), "X-AgentHub-Turn-Id": str(turn.id)},
