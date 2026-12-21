@@ -266,6 +266,7 @@ async def test_build_driver_shares_runtime_services_and_guards_environment_facto
         knowledge_superseded_rank_penalty=0.0,
         approval_ttl_seconds=3600,
         database_url="postgresql+asyncpg://example/test",
+        blob_root="data/blobs",
         evaluation_sandbox_workspace_ids=frozenset({sandbox_workspace_id}),
     )
 
@@ -376,7 +377,6 @@ async def test_build_driver_shares_runtime_services_and_guards_environment_facto
     monkeypatch.setattr(worker, "ActionRuntime", Stub)
     monkeypatch.setattr(worker, "McpActionExecutor", Stub)
     monkeypatch.setattr(worker, "LangGraphCheckpointAdapter", Stub)
-    monkeypatch.setattr(worker, "SqlAlchemyMemoryStore", Stub)
     monkeypatch.setattr(worker, "AgentRunService", AgentRunServiceStub)
     monkeypatch.setattr(worker, "ScriptedScenarioDriver", ScriptedScenarioDriverStub)
     monkeypatch.setattr(worker, "InteractiveScenarioDriver", InteractiveScenarioDriverStub)

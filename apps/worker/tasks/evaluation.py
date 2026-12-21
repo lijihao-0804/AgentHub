@@ -55,12 +55,10 @@ from packages.knowledge.composition import (
 )
 from packages.knowledge.retrieval import SessionScopedKnowledgeRetriever
 from packages.mcp.runtime import McpActionExecutor, McpToolExecutor
-from packages.memory.store import SqlAlchemyMemoryStore
 from packages.model_gateway.contracts import ResolvedModelExecutionPlan
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.observability import ProductionTraceSink
-from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.actions import ActionRuntime
 from packages.tools.audit import SqlAlchemyToolAuditSink
 from packages.tools.models import Customer
@@ -182,7 +180,17 @@ async def _build_judge(
                 EvaluationExperiment.id == run.experiment_id,
             )
         )
-        manifest = experiment.evaluator_manifest if experiment is not None else None
+        # This runs before the lease claim. Build only from the hashed snapshot.
+        # The runner rejects stale or missing bindings under its own lease.
+        from packages.evaluation.reproducibility import experiment_spec_hash
+
+        if (
+            experiment is None
+            or not isinstance(experiment.spec_json, dict)
+            or experiment_spec_hash(experiment.spec_json) != run.experiment_spec_hash
+        ):
+            return None
+        manifest = experiment.spec_json.get("evaluator_manifest")
         ensemble = judge_ensemble_from_manifest(manifest)
         profile = None if ensemble is not None else judge_profile_from_manifest(manifest)
         if ensemble is None and profile is None:
@@ -244,7 +252,7 @@ async def _build_driver(
     # An evaluation run executes the same published agent the API does, so it
     # has to be able to reach the same remote tools, under the same governance.
     mcp_executor = McpToolExecutor(factory, settings=settings)
-    from apps.agent_run_composition import QuotaRunService
+    from apps.agent_run_composition import QuotaRunService, runtime_context_dependencies
 
     quotas = worker_quotas(settings)
     service_type = QuotaRunService if quotas is not None else AgentRunService
@@ -272,17 +280,9 @@ async def _build_driver(
             session_factory=factory, mcp_executor=McpActionExecutor(mcp_executor)
         ),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
-        # Evaluation runs execute the same published agent on the same thread service as
-        # production (see docs/report/15 §2.2: worker assembly must mirror the API). The
-        # interactive driver opens every turn of a case on one thread, so the runtime must
-        # rebuild the earlier turns; without a provider each turn starts from an empty
-        # conversation and cannot chain query_customer -> create_ticket across turns.
-        # Threads are created per case, so history cannot leak between cases.
-        thread_context_provider=SqlAlchemyThreadContextProvider(factory),
-        # Evaluation cases use the same published memory policy as production.
-        # Each AgentRun freezes its selected memory ids and hashes; no writer is
-        # configured, so evaluation cannot train the memory store from its own output.
-        memory_selector=SqlAlchemyMemoryStore(factory),
+        # Keep runtime bindings identical to the API, without touching user
+        # memory or scheduling extraction and online evaluation from a case.
+        **runtime_context_dependencies(settings, factory, components, evaluation=True),
     )
 
     async def context_factory(run):
@@ -341,6 +341,8 @@ async def _build_driver(
         approval_context_factory=approval_actor_provider.context_for,
         judge=judge,
     )
+    # These cases use isolated customer fixtures or a sandbox environment.
+    # Keep them separate from the ordinary runtime evidence in source counts.
     scenarios = ScriptedScenarioDriver(service, driver_kind="controlled")
     try:
         budget_registry = load_case_budget_registry(

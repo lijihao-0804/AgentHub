@@ -7,6 +7,7 @@ import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
+from packages.agent_runtime.deepseek_v41_counter import load_configured_deepseek_v41_counter
 from packages.agent_runtime.event_wakeup import RedisRunEventWakeup
 from packages.agent_runtime.runtime import AgentRunService
 from packages.approvals import ApprovalService
@@ -14,6 +15,7 @@ from packages.artifacts.recorder import ToolResultArtifactRecorder
 from packages.core.config.settings import Settings
 from packages.core.http.quota import QuotaError, workspace
 from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
+from packages.knowledge.blob_store import LocalBlobStore
 from packages.knowledge.composition import (
     onyx_section_selector_from_settings,
     production_retrieval_components,
@@ -82,6 +84,44 @@ class QuotaRunService(AgentRunService):
             return await super().resume(context, **kwargs)
 
 
+class EvaluationMemorySelector(SqlAlchemyMemoryStore):
+    """An experiment must not change decay ranking or protect entries from archival."""
+
+    async def touch(self, *, workspace_id, memory_ids) -> None:
+        return None
+
+
+def runtime_context_dependencies(settings, session_factory, components, *, evaluation=False):
+    # Knowledge retrieval can use an external provider. A separate, local-only
+    # binding is required before any private thread or memory text is embedded.
+    dense = getattr(components, "dense", None)
+    if (
+        getattr(settings, "knowledge_embedding_provider", None) != "local"
+        or not isinstance(dense, BgeM3DenseEmbedder)
+        or hasattr(dense, "base_url")
+        or hasattr(dense, "api_key")
+    ):
+        dense = None
+    selector = EvaluationMemorySelector if evaluation else SqlAlchemyMemoryStore
+    return {
+        "thread_context_provider": SqlAlchemyThreadContextProvider(
+            session_factory,
+            embedder=dense
+            if getattr(settings, "thread_history_semantic_enabled", False) is True
+            else None,
+        ),
+        "memory_selector": selector(
+            session_factory,
+            embedder=dense if getattr(settings, "memory_semantic_enabled", False) is True else None,
+        ),
+        "artifact_recorder": ToolResultArtifactRecorder(session_factory),
+        "tool_artifact_store": LocalBlobStore(settings.blob_root),
+        "summary_request_counter": load_configured_deepseek_v41_counter(
+            getattr(settings, "summary_deepseek_v41_tokenizer_path", None)
+        ),
+    }
+
+
 def build_agent_run_service(
     settings: Settings,
     session_factory: async_sessionmaker[AsyncSession],
@@ -96,15 +136,6 @@ def build_agent_run_service(
     broker = getattr(memory_writer, "celery_app", None)
     trace_sink = ProductionTraceSink()
     retrieval_components = production_retrieval_components(settings)
-    # Knowledge may use an external API. Never route private context there.
-    local_dense = (
-        retrieval_components.dense
-        if settings.knowledge_embedding_provider == "local"
-        and isinstance(retrieval_components.dense, BgeM3DenseEmbedder)
-        and not hasattr(retrieval_components.dense, "base_url")
-        and not hasattr(retrieval_components.dense, "api_key")
-        else None
-    )
     retriever = SessionScopedKnowledgeRetriever(
         session_factory=session_factory,
         components=retrieval_components,
@@ -139,21 +170,9 @@ def build_agent_run_service(
             session_factory=session_factory, mcp_executor=McpActionExecutor(mcp_executor)
         ),
         checkpoint_adapter=LangGraphCheckpointAdapter(settings.database_url),
-        thread_context_provider=SqlAlchemyThreadContextProvider(
-            session_factory,
-            embedder=local_dense
-            if getattr(settings, "thread_history_semantic_enabled", False) is True
-            else None,
-        ),
-        memory_selector=SqlAlchemyMemoryStore(
-            session_factory,
-            embedder=local_dense
-            if getattr(settings, "memory_semantic_enabled", False) is True
-            else None,
-        ),
+        **runtime_context_dependencies(settings, session_factory, retrieval_components),
         memory_writer=memory_writer,
         terminal_observer=partial(enqueue_terminal, broker) if broker is not None else None,
-        artifact_recorder=ToolResultArtifactRecorder(session_factory),
         stream_grace_seconds=settings.run_stream_grace_seconds,
         event_wakeup=None if settings.testing else RedisRunEventWakeup(settings.redis_url),
     )

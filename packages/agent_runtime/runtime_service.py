@@ -9,6 +9,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from datetime import UTC, datetime
+from types import EllipsisType
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -141,7 +142,7 @@ class AgentRunService:
         artifact_recorder: RunArtifactRecorder | None = None,
         tool_artifact_store: BlobStore | None = None,
         domain_policies: RuntimeDomainPolicies | None = None,
-        summary_request_counter: DeepseekV41TextCounter | None = None,
+        summary_request_counter: DeepseekV41TextCounter | None | EllipsisType = ...,
         local_summary_experiment: LocalSummaryExperimentPermit | None = None,
         thread_context_max_turns: int = DEFAULT_THREAD_CONTEXT_MAX_TURNS,
         stream_grace_seconds: float = DEFAULT_STREAM_GRACE_SECONDS,
@@ -177,6 +178,16 @@ class AgentRunService:
         self.domain_policies = domain_policies or RuntimeDomainPolicies()
         self.artifact_recorder = artifact_recorder
         self._tool_artifact_store = tool_artifact_store
+        # Only standalone callers that omitted the binding inherit the process
+        # setting. An application can explicitly disable the local tokenizer.
+        if summary_request_counter is ...:
+            summary_request_counter = (
+                None
+                if local_summary_experiment is not None
+                else load_configured_deepseek_v41_counter(
+                    get_settings().summary_deepseek_v41_tokenizer_path
+                )
+            )
         if local_summary_experiment is not None:
             if not isinstance(local_summary_experiment, LocalSummaryExperimentPermit):
                 raise TypeError("local_summary_experiment must be a local permit")
@@ -190,12 +201,8 @@ class AgentRunService:
                 raise ValueError("local summary experiment counter is not verified")
         self.local_summary_experiment = local_summary_experiment
         self.summary_request_counter = (
-            (local_summary_experiment.counter if local_summary_experiment is not None else None)
-            or summary_request_counter
-            or load_configured_deepseek_v41_counter(
-                get_settings().summary_deepseek_v41_tokenizer_path
-            )
-        )
+            local_summary_experiment.counter if local_summary_experiment is not None else None
+        ) or summary_request_counter
         self.thread_context_max_turns = thread_context_max_turns
         self.stream_grace_seconds = stream_grace_seconds
         # A run is owned by its hub, not by whoever is currently reading it, so
