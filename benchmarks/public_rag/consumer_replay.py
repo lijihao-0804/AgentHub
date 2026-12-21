@@ -186,7 +186,7 @@ class _CaptureGraph(_AgentRunGraph):
         pass
 
 
-def _spec(runtime, *, model, max_tokens):
+def _spec(runtime, *, model="deepseek-v4.1-flash-1017", max_tokens=256):
     profile = ResolvedModelExecutionProfile(
         id=UUID(int=6),
         workspace_id=WORKSPACE,
