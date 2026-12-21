@@ -25,3 +25,10 @@
 2. 在未消费派发许可的情况下直接报告成功，以及未知子任务同时发生人工确认，均需要单独反例。旧记录缺时间戳不能据此认定从未发送。
 3. 通过实际 API 取消入口验证重新排队但仍有案例运行的路径，分别对照首次排队、监控中断与已完成结算。
 4. 现有短回归包括 [旧执行者](../../tests/integration/test_r8_run_boundaries.py)、[许可](../../tests/integration/test_r8_approval_claim.py)、[未知委派](../../tests/integration/test_r8_multi_terminal_pg.py)、[取消](../../tests/integration/test_r8_eval_cancel.py) 和 [冻结](../../tests/integration/test_r8_knowledge_freeze.py)。这些用例只约束可观测的窗口，不承诺外部系统恰好一次。
+
+## 阶段 B、C 迁移结果
+
+- [Run 转换](../../packages/agent_runtime/run_transitions.py)由 Runtime 维护。运行服务、普通 Worker、租约处理、审批人工对账与协调器调用同一组转换。Run 锁内加载子检查点，检查当前工作区、执行者与租期。图只提交观察结果。未决子回执优先于成功、取消和新等待。批准恢复消耗原指针前，租约过期只能释放本执行者的租约，且须有未认领的原动作、无未决结果。消费后的过期由租约模块保存原阶段，交协调器核实持久化中断。
+- [审批动作](../../packages/approvals/claim_state.py)的未认领条件用于首次认领、取消、检查点和恢复。失去执行者且无法证明未发的认领统一转未知。认领后到实际派发前，工具围绕发送点一次性消费许可。完成时再锁 Run 和动作，核对同一逻辑身份和租约。未消费写许可不能报告写成功。已发布 READ 可按修订验证，不能凭同名工具放行。独立提交后再进行网络调用，人工确认亦先查询回执再入锁复核。详见[中断窗口](ARCHITECTURE_CRASH_WINDOWS.md)。
+- [交互 Run](../../packages/agent_runtime/interactive_transitions.py)由 Runtime 对已锁定的行作条件更新，调用方负责外层提交。实验 API 与 Runner 复用[取消入口](../../packages/evaluation/cancellation.py)，先锁实验运行，再检查案例。重排队但有运行中案例时保留取消请求，协调器负责按已有证据结算。
+- [快照与冻结](../../tests/integration/test_arch_snapshot_rollback.py)覆盖保存点内冲突、外层回滚以及旧草稿。冻结者先持有实验锁，内层知识快照不能替它提交。[预算](../../tests/integration/test_arch_budget_rollback.py)覆盖账户与绑定同回滚、观察与结算中断、未知预留和重复入账。用例中的提交边界不提供跨数据库原子性。
