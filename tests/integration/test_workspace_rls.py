@@ -22,7 +22,7 @@ from apps.api import workspace_rls as api
 from packages.core.database import create_database
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
-from packages.core.workspace_rls import bind_workspace_session, workspace_scope
+from packages.core.workspace_rls import bind_workspace_session, set_enforcement, workspace_scope
 
 A, B, USER, ORG = uuid4(), uuid4(), uuid4(), uuid4()
 ROWS = sa.text("SELECT value FROM probes.agent_runs")
@@ -369,14 +369,17 @@ def test_staged_switch(cluster):
     engine, _ = cluster
     with engine.connect() as conn:
         conn.exec_driver_sql("SET LOCAL search_path = public")
-        migration.set_enforcement(conn, enabled=False)
+        set_enforcement(conn, enabled=False)
         active = sa.text("SELECT row_security_active('evaluation_datasets')")
+        coach_active = sa.text("SELECT row_security_active('coach_bindings')")
         conn.exec_driver_sql("SET LOCAL ROLE agenthub_workspace")
         assert not conn.scalar(active)
+        assert not conn.scalar(coach_active)
         conn.exec_driver_sql("RESET ROLE")
-        migration.set_enforcement(conn, enabled=True)
+        set_enforcement(conn, enabled=True)
         conn.exec_driver_sql("SET LOCAL ROLE agenthub_workspace")
         assert conn.scalar(active)
+        assert conn.scalar(coach_active)
         assert not conn.scalar(sa.text("SELECT count(*) FROM evaluation_datasets"))
 
 
@@ -402,10 +405,8 @@ def production_settings(url, *, worker=False):
 @pytest.mark.asyncio
 async def test_production_app(cluster):
     from apps.api.app import create_app
-    from packages.core.workspace_rls import PROTECTED_TABLES
 
     admin, url = cluster
-    assert PROTECTED_TABLES == migration.TABLES
     app = create_app(production_settings(url))
     async with app.router.lifespan_context(app):
         assert auth.get_workspace_context in app.dependency_overrides
@@ -423,8 +424,16 @@ async def test_production_app(cluster):
         with workspace_scope(verified(A)):
             async with factory() as session:
                 assert (await session.scalars(ROWS)).all() == [1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("table", ["approvals", "coach_bindings"])
+async def test_missing_enforcement_blocks_startup(cluster, table):
+    from apps.api.app import create_app
+
+    admin, url = cluster
     with admin.begin() as conn:
-        conn.exec_driver_sql("ALTER TABLE approvals DISABLE ROW LEVEL SECURITY")
+        conn.exec_driver_sql(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
     try:
         blocked = create_app(production_settings(url))
         with pytest.raises(RuntimeError, match="policies invalid"):
@@ -432,7 +441,7 @@ async def test_production_app(cluster):
                 pytest.fail("RLS must be enforced before serving requests")
     finally:
         with admin.begin() as conn:
-            conn.exec_driver_sql("ALTER TABLE approvals ENABLE ROW LEVEL SECURITY")
+            conn.exec_driver_sql(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
 
 
 @pytest.mark.asyncio
@@ -478,7 +487,9 @@ def test_configured_worker_tasks_use_verified_tenant(cluster, monkeypatch):
         monkeypatch.setattr(module, "get_settings", lambda: config)
     seen = []
 
-    async def inspect_factory(factory, payload):
+    async def inspect_factory(factory, payload, *, approval_evidence=None):
+        if isinstance(payload, approval_notifications.ApprovalWebhook):
+            assert isinstance(approval_evidence, approval_notifications.ApprovalEvidence)
         async with factory() as session:
             seen.append(
                 (

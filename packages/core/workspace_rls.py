@@ -108,7 +108,7 @@ async def bind_workspace_session(session: AsyncSession) -> None:
         await session.execute(_SET_LOCAL, {"workspace_id": str(workspace_id)})
 
 
-# Frozen 0091 coverage, checked against Alembic in integration tests.
+# Current guard coverage. Keep historical Alembic table lists frozen.
 PROTECTED_TABLES = (
     "agent_runs",
     "approvals",
@@ -148,7 +148,16 @@ PROTECTED_TABLES = (
     "evaluation_rubric_versions",
     "evaluation_run_bindings",
     "evaluation_scoring_runs",
+    "coach_bindings",
 )
+
+
+def set_enforcement(connection: Connection, *, enabled: bool) -> None:
+    """Switch current guards in an owner transaction with a trusted search path (0102+)."""
+    actions = ("ENABLE", "FORCE") if enabled else ("NO FORCE", "DISABLE")
+    for table in PROTECTED_TABLES:
+        for action in actions:
+            connection.execute(text(f"ALTER TABLE {table} {action} ROW LEVEL SECURITY"))
 
 
 # Frozen 0091 as deparsed by PostgreSQL. Fail closed on drift, including

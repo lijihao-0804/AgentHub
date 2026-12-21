@@ -7,7 +7,10 @@ drained cutover because old processes may lose access as soon as RLS is active.
 ## Scope and trust
 
 The protected tables are `agent_runs`, `approvals`, `documents`,
-`workspace_memories` and the 34 `evaluation_*` tables listed in 0091.
+`workspace_memories`, the 34 `evaluation_*` tables listed in 0091 and
+`coach_bindings` from 0102. The latter inherits the enforcement state of
+`agent_runs` at migration time. Grant the runtime roles access to the new
+table before cutover. Coach also checks the learner within each workspace.
 Continue application filters and permission checks everywhere. Other tables,
 checkpoint data, vector indexes and object storage need their own access controls.
 The custom setting protects against missing SQL predicates. A client allowed
@@ -89,26 +92,25 @@ The page size limits candidates returned, not PostgreSQL rows scanned.
 ## Cutover
 
 1. Rehearse on a disposable database. With runtime opt-in off, use the owner
-   DSN for `alembic upgrade 0091_workspace_rls`. Confirm the staged policies
+   DSN for `alembic upgrade head`. Confirm the staged policies
    and existing grants. The revision rejects pre-existing RLS on target tables.
 2. Drain API requests, streams and worker jobs. Pause producers and beat.
    Activate from the repository root in the deployment environment using the
    owner URL, with `AGENTHUB_WORKSPACE_RLS_ENABLED=false` for that process.
    For a first upgrade directly from 0090, the equivalent one-step command is
-   `alembic -x workspace_rls=enable upgrade 0091_workspace_rls`. Repeating an
+   `alembic -x workspace_rls=enable upgrade head`. Repeating an
    already-applied upgrade does not activate staged policies. Use this helper
-   for the staged case, with a trusted search path and 0091 already installed.
+   for the staged case, with a trusted search path and 0102 already installed.
 
 ```python
-from importlib import import_module
 from sqlalchemy import create_engine
 from packages.core.config.settings import get_settings
+from packages.core.workspace_rls import set_enforcement
 
-revision = import_module("migrations.versions.0091_workspace_rls")
 engine = create_engine(get_settings().database_sync_url)
 try:
     with engine.begin() as connection:
-        revision.set_enforcement(connection, enabled=True)
+        set_enforcement(connection, enabled=True)
 finally:
     engine.dispose()
 ```

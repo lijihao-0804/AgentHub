@@ -1,14 +1,34 @@
 """Fail-closed production composition without database/network access."""
 
+from importlib import import_module
+from unittest.mock import Mock
+
 import pytest
 from pydantic import ValidationError
 
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
+from packages.core.workspace_rls import PROTECTED_TABLES, set_enforcement
 
 URL = "postgresql+asyncpg://agenthub_workspace:test@localhost/tenant"
 CONTROL = URL.replace("agenthub_workspace", "agenthub_control")
 WORKER = URL.replace("agenthub_workspace", "agenthub_worker")
+
+
+@pytest.mark.parametrize(
+    "enabled,actions", [(True, ("ENABLE", "FORCE")), (False, ("NO FORCE", "DISABLE"))]
+)
+def test_current_enforcement_covers_guarded_tables(enabled, actions):
+    original = import_module("migrations.versions.0091_workspace_rls")
+    coach = import_module("migrations.versions.0102_coach_bindings")
+    assert PROTECTED_TABLES == (*original.TABLES, coach.TABLE)
+    connection = Mock()
+    set_enforcement(connection, enabled=enabled)
+    assert [str(call.args[0]) for call in connection.execute.call_args_list] == [
+        f"ALTER TABLE {table} {action} ROW LEVEL SECURITY"
+        for table in PROTECTED_TABLES
+        for action in actions
+    ]
 
 
 def settings(**updates):

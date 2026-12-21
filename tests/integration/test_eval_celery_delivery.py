@@ -8,7 +8,6 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from importlib import import_module
 from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
@@ -20,6 +19,7 @@ from redis import Redis
 from sqlalchemy import create_engine, func, select, text, update
 
 from packages.agent_runtime.models import AgentRun
+from packages.core.workspace_rls import set_enforcement
 from packages.evaluation.history.models import EvaluationScoringRun as Score
 from packages.evaluation.history.service import ScoringRunService
 from packages.evaluation.online.models import EvaluationOnlineSample
@@ -356,7 +356,6 @@ async def test_duplicate_delivery(db, cluster):
 
 @pytest.fixture(scope="module")
 def rls_env(isolated_pg):
-    migration = import_module("migrations.versions.0091_workspace_rls")
     engine = create_engine(isolated_pg.database_sync_url)
     urls = {}
     try:
@@ -375,7 +374,7 @@ def rls_env(isolated_pg):
                 "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public "
                 "TO agenthub_workspace, agenthub_worker"
             )
-            migration.set_enforcement(conn, enabled=True)
+            set_enforcement(conn, enabled=True)
     finally:
         engine.dispose()
     return dict(
