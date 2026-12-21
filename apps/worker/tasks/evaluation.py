@@ -227,7 +227,7 @@ async def _build_judge(
             )
             for member, price in zip(ensemble.members, prices, strict=True)
         ]
-        return JudgeEnsemble(members, strategy=ensemble.strategy)
+        return JudgeEnsemble(members, strategy=ensemble.strategy, veto_policy=ensemble.veto_policy)
     client = _SessionScopedJudgeClient(
         factory, settings, context, judge_profile_to_plan(profile, run.workspace_id), prices[0]
     )

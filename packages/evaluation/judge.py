@@ -277,8 +277,11 @@ class FrozenJudgeEnsemble:
 
     members: tuple[FrozenJudgeProfile, ...]
     strategy: str = "MAJORITY"
+    veto_policy: str = "member_majority_v1"
 
     def __post_init__(self) -> None:
+        if self.veto_policy not in ("per_check", "member_majority_v1"):
+            raise ValueError("unsupported ensemble veto policy")
         if not self.members:
             raise ValueError("a judge ensemble requires at least one member")
         if len({member.algorithm_version for member in self.members}) != 1:
@@ -298,6 +301,12 @@ class FrozenJudgeEnsemble:
             "judge_algorithm_version": self.members[0].algorithm_version,
             "strategy": self.strategy,
             "members": [member.projection() for member in self.members],
+            # Preserve the exact old projection for non-veto and historical judges.
+            **(
+                {"veto_policy": self.veto_policy}
+                if self.rubric.veto_checks and self.veto_policy != "per_check"
+                else {}
+            ),
         }
 
     @property
@@ -698,6 +707,7 @@ class JudgeEnsemble:
         *,
         strategy: str = "MAJORITY",
         disagreement_threshold: float = 0.25,
+        veto_policy: str = "member_majority_v1",
     ) -> None:
         if not members:
             raise ValueError("a judge ensemble requires at least one member")
@@ -711,7 +721,7 @@ class JudgeEnsemble:
         self.disagreement_threshold = disagreement_threshold
         self.rubric = members[0].rubric
         self.ensemble = FrozenJudgeEnsemble(
-            tuple(member.profile for member in members), strategy=strategy
+            tuple(member.profile for member in members), strategy=strategy, veto_policy=veto_policy
         )
 
     async def judge(self, request: JudgeRequest) -> dict[str, Any]:
@@ -763,6 +773,14 @@ class JudgeEnsemble:
         veto_quorum = len(scored) // 2 + 1
         ensemble_veto = sorted(name for name, count in veto_counts.items() if count >= veto_quorum)
         veto_disagreement = 0 < vetoed_members < len(scored)
+        if self.ensemble.veto_policy == "member_majority_v1":
+            # Members vote on whether to veto. They need not agree on which
+            # unsupported claim triggered it. Count each member at most once.
+            if vetoed_members >= required:
+                ensemble_veto = sorted(veto_counts)
+                veto_disagreement |= any(v != vetoed_members for v in veto_counts.values())
+            else:
+                ensemble_veto = []
 
         needs_human_review = False
         review_reason: str | None = None
@@ -1013,10 +1031,17 @@ def judge_ensemble_from_manifest(
     try:
         members = tuple(_rebuild_profile(item) for item in members_projection)
         ensemble = FrozenJudgeEnsemble(
-            members, strategy=str(projection.get("strategy", "MAJORITY"))
+            members,
+            strategy=str(projection.get("strategy", "MAJORITY")),
+            veto_policy=projection.get(
+                "veto_policy",
+                "per_check" if members and members[0].rubric.veto_checks else "member_majority_v1",
+            ),
         )
     except (KeyError, TypeError, ValueError):
         raise _judge_manifest_invalid() from None
+    if "veto_policy" in projection and "veto_policy" not in ensemble.projection():
+        raise _judge_manifest_invalid()
     if projection.get("judge_algorithm_version") != members[0].algorithm_version:
         raise _judge_manifest_invalid()
     if ensemble.evaluator_version != judge_version_from_manifest(manifest):

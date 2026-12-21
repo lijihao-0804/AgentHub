@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -56,7 +57,12 @@ from packages.evaluation.failure_attribution import (
     build_evolution_report,
 )
 from packages.evaluation.history.holdout_service import HoldoutBudgetService
-from packages.evaluation.judge import FrozenJudgeEnsemble, FrozenJudgeProfile, freeze_judge_profile
+from packages.evaluation.judge import (
+    STRICT_ANSWER_QUALITY_RUBRIC,
+    FrozenJudgeEnsemble,
+    FrozenJudgeProfile,
+    freeze_judge_profile,
+)
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.model_config import EvaluationModelConfigService
 from packages.evaluation.models import (
@@ -516,12 +522,19 @@ async def create_experiment(
             "Choose either one judge profile or a judge ensemble, not both.",
             422,
         )
+
+    async def freeze_answer_judge(profile_id: UUID | None) -> FrozenJudgeProfile | None:
+        # The simulator and slot scorer retain their own independent contracts.
+        profile = await _freeze_judge_profile(session, context, profile_id)
+        if profile is not None and payload.judge_rubric == STRICT_ANSWER_QUALITY_RUBRIC.rubric_id:
+            return replace(profile, rubric=STRICT_ANSWER_QUALITY_RUBRIC)
+        return profile
+
     judge_profile = None
     judge_ensemble = None
     if payload.judge_model_profile_ids:
         profiles = [
-            await _freeze_judge_profile(session, context, profile_id)
-            for profile_id in payload.judge_model_profile_ids
+            await freeze_answer_judge(profile_id) for profile_id in payload.judge_model_profile_ids
         ]
         if any(profile is None for profile in profiles):
             raise AgentHubError(
@@ -538,9 +551,7 @@ async def create_experiment(
                 422,
             ) from None
     else:
-        judge_profile = await _freeze_judge_profile(
-            session, context, payload.judge_model_profile_id
-        )
+        judge_profile = await freeze_answer_judge(payload.judge_model_profile_id)
     experiment = await ExperimentService().create_experiment(
         session,
         context=context,

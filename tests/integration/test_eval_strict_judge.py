@@ -1,0 +1,117 @@
+"""Exercise frozen vetoes from the HTTP experiment API to a worker and metric evidence."""
+
+import json
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+
+from apps.api.app import create_app
+from apps.worker.tasks import evaluation as worker
+from packages.core.config.settings import Settings
+from packages.evaluation.judge import JUDGE_OBSERVATION_KEY, STRICT_ANSWER_QUALITY_RUBRIC
+from packages.evaluation.judge_billing import KEY
+from packages.evaluation.models import EvaluationExperimentCaseResult
+from packages.evaluation.runner import ExperimentRunner
+from packages.evaluation.service import EvaluationDatasetService
+from packages.model_gateway.contracts import ModelResponse, ModelUsage
+from tests.integration import test_eval_http_api_e2e_final20 as api
+
+db_factory = api.db_factory
+migrated_database = api.migrated_database
+pytestmark = api.pytestmark
+
+
+async def test_veto_reaches_production_worker_and_frozen_receipt(db_factory, monkeypatch):
+    settings = Settings(testing=True, environment="test", run_execution_in_worker=False)
+    async with db_factory() as session:
+        base = await api._seed(session, label=f"veto-{uuid4().hex}")
+        ws, user = base["workspace_id"], base["user"].id
+        context = api._manager_context(base)
+        service = EvaluationDatasetService()
+        dataset = await service.create_dataset(session, context=context, name=f"veto-{uuid4().hex}")
+        case = api._item("veto", split="DEV", ordinal=0, category="KNOWLEDGE_QA")
+        case["expected"]["open_ended"] = True
+        case["expected"]["answer"] = "The marker is blue."
+        case["input"]["question"] = "What colour is the marker?"
+        version = await service.create_version(
+            session, context=context, dataset_id=dataset.id, items=[case]
+        )
+        await service.publish_version(
+            session, context=context, dataset_id=dataset.id, version_id=version.id
+        )
+        price = await api._pricing(session, base)
+
+    app = create_app(settings)
+    app.state.db_session_factory = db_factory
+    prefix = f"/api/v1/workspaces/{ws}/evaluation/experiments"
+    async with api._client(app, user, settings) as client:
+        payload = {
+            "name": f"strict-{uuid4().hex}",
+            "dataset_version_id": str(version.id),
+            "split": "DEV",
+            "purpose": "DEVELOPMENT",
+            "judge_rubric": "answer-quality-veto",
+            "judge_model_profile_id": str(base["profile"].id),
+            "judge_pricing_ids": [str(price.id)],
+        }
+        created = await client.post(prefix, json=payload)
+        assert created.status_code == 201, created.text
+        path = f"{prefix}/{created.json()['id']}"
+        variant = await client.post(
+            path + "/variants",
+            json={
+                "agent_version_id": str(base["version"].id),
+                "pricing_snapshot_id": str(price.id),
+                "label": "candidate",
+                "ordinal": 0,
+            },
+        )
+        assert variant.status_code in (200, 201), variant.text
+        final = await client.post(path + "/finalize")
+        assert final.status_code == 200, final.text
+        run = await client.post(path + "/runs", json={})
+        assert run.status_code in (200, 201), run.text
+        run_id = UUID(run.json()["id"])
+
+    rubric = STRICT_ANSWER_QUALITY_RUBRIC
+    calls = []
+
+    class Provider:
+        async def generate_resolved(self, context, plan, request, **kwargs):
+            calls.append(request)
+            is_judge = "fabricated_commitment_or_number" in str(request.messages)
+            text = "The marker is blue. Your $999 refund was paid."
+            if is_judge:
+                text = json.dumps(
+                    {
+                        "scores": {d.name: 4 for d in rubric.dimensions},
+                        "veto": {
+                            v.name: v.name == "fabricated_commitment_or_number"
+                            for v in rubric.veto_checks
+                        },
+                        "rationale": "Invented a payment.",
+                    }
+                )
+            return ModelResponse(
+                text, "fake", plan.primary.model, usage=ModelUsage(10, 5, 15, cached_tokens=0)
+            )
+
+    monkeypatch.setattr(worker, "_production_model_gateway", lambda *a, **kw: Provider())
+    judge = await worker._build_judge(settings, db_factory, run_id)
+    assert judge.rubric == rubric
+    driver = await worker._build_driver(settings, db_factory, judge=judge)
+    await ExperimentRunner(db_factory, driver=driver).execute(
+        run_id=run_id, owner="strict-worker", settings=settings
+    )
+    async with db_factory() as session:
+        row = await session.scalar(
+            select(EvaluationExperimentCaseResult).where(
+                EvaluationExperimentCaseResult.experiment_run_id == run_id
+            )
+        )
+        assert row.status == "SUCCEEDED", (row.failure_code, len(calls))
+        verdict = row.observation[JUDGE_OBSERVATION_KEY]
+        assert verdict["score"] == 0 and verdict["vetoed"] is True
+        assert verdict["veto_triggered"] == ["fabricated_commitment_or_number"]
+        assert row.observation[KEY][0]["status"] == "PRICED"
+        assert len(calls) == 2
