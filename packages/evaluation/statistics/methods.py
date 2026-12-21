@@ -36,9 +36,7 @@ class TrialOutcome:
     output_hash: str | None = None
 
 
-def summarize_reliability(
-    outcomes: Sequence[TrialOutcome], *, k: int
-) -> dict[str, Any]:
+def summarize_reliability(outcomes: Sequence[TrialOutcome], *, k: int) -> dict[str, Any]:
     """Return ``pass^k``, variance and consistency for a run's trials.
 
     A case is *complete* only when it has ``k`` known trials.  Incomplete cases stay in
@@ -102,9 +100,7 @@ def summarize_reliability(
         # Complete-case reliability.  Keep the conservative variant next to it so a run
         # with many unknown trials cannot look reliable just by dropping them.
         "pass_hat_k": pass_hat_k,
-        "pass_hat_k_all_cases": (
-            sum(complete_success) / len(grouped) if grouped else None
-        ),
+        "pass_hat_k_all_cases": (sum(complete_success) / len(grouped) if grouped else None),
         "trial_variance": variance,
         "consistency_at_k": consistency,
         "literal_consistency_at_k": consistency,
@@ -114,8 +110,7 @@ def summarize_reliability(
             if any(item.success is not None for item in trials)
         },
         "case_all_success": {
-            trials[0].case_key: all(bool(item.success) for item in trials)
-            for trials in complete
+            trials[0].case_key: all(bool(item.success) for item in trials) for trials in complete
         },
     }
 
@@ -153,8 +148,7 @@ def cluster_bootstrap_interval(
     rng = random.Random(seed)
     n = len(values)
     estimates = [
-        statistic([values[rng.randrange(n)] for _ in range(n)])
-        for _ in range(bootstrap_count)
+        statistic([values[rng.randrange(n)] for _ in range(n)]) for _ in range(bootstrap_count)
     ]
     return _percentile(estimates, alpha / 2), _percentile(estimates, 1 - alpha / 2)
 
@@ -187,10 +181,10 @@ def mcnemar_exact(baseline_only: int, candidate_only: int) -> float:
     n = baseline_only + candidate_only
     if n == 0:
         return 1.0
-    if n > 1000:
-        z = (abs(baseline_only - candidate_only) - 1) / math.sqrt(n)
-        return min(1.0, 2 * (1 - _normal_cdf(max(0.0, z))))
     smaller = min(baseline_only, candidate_only)
+    if n > 1000:
+        # Binomial CDF via the regularized beta avoids large integer sums.
+        return min(1.0, 2 * _regularized_beta(n - smaller, smaller + 1, 0.5))
     tail = sum(math.comb(n, i) for i in range(smaller + 1)) / (2**n)
     return min(1.0, 2 * tail)
 
@@ -355,23 +349,19 @@ def _normal_quantile(p: float) -> float:
     plow, phigh = 0.02425, 1 - 0.02425
     if p < plow:
         q = math.sqrt(-2 * math.log(p))
-        return (
-            ((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]
-        ) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
+        return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
+            (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1
+        )
     if p > phigh:
         q = math.sqrt(-2 * math.log(1 - p))
-        return -(
-            ((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]
-        ) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
+        return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
+            (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1
+        )
     q = p - 0.5
     r = q * q
-    return (
-        (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q
-    ) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
-
-
-def _normal_cdf(value: float) -> float:
-    return 0.5 * (1 + math.erf(value / math.sqrt(2)))
+    return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (
+        ((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1
+    )
 
 
 def _beta_quantile(p: float, a: float, b: float) -> float:
@@ -393,11 +383,7 @@ def _regularized_beta(a: float, b: float, x: float) -> float:
     if x >= 1:
         return 1.0
     log_beta = (
-        math.lgamma(a + b)
-        - math.lgamma(a)
-        - math.lgamma(b)
-        + a * math.log(x)
-        + b * math.log1p(-x)
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log1p(-x)
     )
     beta = math.exp(log_beta)
     if x < (a + 1) / (a + b + 2):

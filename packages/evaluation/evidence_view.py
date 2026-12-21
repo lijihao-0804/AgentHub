@@ -18,6 +18,7 @@ from packages.control_plane.rbac import EVALUATION_READ
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.case_budget_ledger import CaseBudgetLedger
+from packages.evaluation.interactive_layer2 import persisted_observation
 from packages.evaluation.metrics import EvaluatorRegistry, MetricStatus, MetricValue
 from packages.evaluation.models import (
     EvaluationDatasetItem,
@@ -129,7 +130,7 @@ class EvaluationEvidenceViewService:
                 task_success, _ = _evaluate_task_success(
                     category=_string_or_none(item.category),
                     expected=expected,
-                    observation=(case.observation if isinstance(case.observation, Mapping) else {}),
+                    observation=persisted_observation(case, item, manifest),
                     registry=frozen_registry,
                 )
                 summary["task_success"] = task_success
@@ -324,7 +325,11 @@ def build_evidence_view(
     task_success, task_success_value = _task_success(
         category=category,
         expected=expected,
-        observation=observation,
+        observation=(
+            persisted_observation(case, item, experiment.evaluator_manifest)
+            if experiment is not None and item is not None
+            else observation
+        ),
         experiment=experiment,
         registry=registry,
     )

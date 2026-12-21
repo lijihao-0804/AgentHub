@@ -10,18 +10,28 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from itertools import combinations
 from statistics import mean
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.agent_runtime.models import AgentVersion
 from packages.control_plane.rbac import EVALUATION_READ
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.interactive_layer2 import persisted_observation
+from packages.evaluation.judge import (
+    JUDGE_DISABLED_VERSION,
+    judge_family_report,
+    judge_version_from_manifest,
+)
 from packages.evaluation.metrics import EvaluatorRegistry, MetricStatus
 from packages.evaluation.metrics_service import EvaluationMetricsService
-from packages.evaluation.models import EvaluationExperiment
+from packages.evaluation.models import EvaluationExperiment, EvaluationExperimentVariant
 from packages.evaluation.scoring.contracts import (
     PER_TRIAL_SCORE_SCHEMA_VERSION,
     SCORING_SNAPSHOT_SCHEMA_VERSION,
@@ -30,6 +40,8 @@ from packages.evaluation.scoring.contracts import (
 from packages.evaluation.statistics import (
     TrialOutcome,
     cluster_bootstrap_interval,
+    holm_adjust,
+    mcnemar_exact,
     paired_bootstrap_interval,
     statistical_summary,
 )
@@ -48,6 +60,131 @@ _SCORE_DEPENDENT_METRICS = (
     ("profile_quality_coverage", "HIGHER_IS_BETTER"),
     ("profile_quality_score_mean", "HIGHER_IS_BETTER"),
 )
+
+
+_Trials = dict[str, dict[int, dict[UUID, float | None]]]
+
+
+def _record_metrics(tests, case, item, variant, evaluated):
+    tests.setdefault("task_success", {}).setdefault(item.case_key, {}).setdefault(
+        case.repetition_index, {}
+    )[variant.id] = None
+    for name, metric in evaluated.items():
+        scores = (
+            tests.setdefault(name, {})
+            .setdefault(item.case_key, {})
+            .setdefault(case.repetition_index, {})
+        )
+        scores[variant.id] = (
+            float(metric.value)
+            if metric.status == MetricStatus.AVAILABLE
+            and metric.value is not None
+            and math.isfinite(metric.value)
+            else None
+        )
+
+
+def _matched_tests(metrics: Mapping[str, _Trials]) -> dict[str, dict[str, Any]]:
+    """One two-sided family across all unordered variant pairs and metrics.
+
+    Use one mean per complete case. Binary means give McNemar discordances,
+    otherwise test direction (not magnitude) with the same exact binomial tail.
+    """
+    variants = sorted(
+        {
+            v
+            for cases in metrics.values()
+            for reps in cases.values()
+            for scores in reps.values()
+            for v in scores
+        },
+        key=str,
+    )
+    results: dict[str, dict[str, Any]] = {}
+    hypotheses = []
+    for left, right in combinations(variants, 2):
+        pair = f"{left}:{right}"
+        tests = results[pair] = {}
+        for name, cases in sorted(metrics.items()):
+            wins = losses = ties = excluded = 0
+            binary = True
+            for key, reps in cases.items():
+                planned = metrics.get("task_success", {}).get(key, reps)
+                if reps.keys() != planned.keys():
+                    excluded += 1
+                    continue
+                before = [row.get(left) for row in reps.values()]
+                after = [row.get(right) for row in reps.values()]
+                if not reps or None in before or None in after:
+                    excluded += 1
+                    continue
+                a, b = mean(before), mean(after)
+                binary &= a in (0, 1) and b in (0, 1)
+                wins += a < b
+                losses += a > b
+                ties += a == b
+            count = wins + losses + ties
+            if not count:
+                continue
+            p = mcnemar_exact(losses, wins)
+            hypotheses.append((f"{pair}:{name}", p))
+            tests[name] = {
+                "method": "mcnemar_exact" if binary else "exact_sign",
+                "pair_count": count,
+                "excluded_cases": excluded,
+                "discordant_pairs": wins + losses,
+                "p_value": p,
+            }
+    adjusted = holm_adjust(hypotheses)
+    for pair, tests in results.items():
+        for name, test in tests.items():
+            test.update(
+                holm_adjusted_p_value=adjusted[f"{pair}:{name}"],
+                family_size=len(hypotheses),
+                correction="holm_bonferroni",
+            )
+    return results
+
+
+def comparison_tests(
+    statistics: Mapping[str, Any], baseline: UUID, candidate: UUID
+) -> dict[str, Any]:
+    key = ":".join(sorted((str(baseline), str(candidate))))
+    return statistics.get("matched_tests", {}).get(key, {})
+
+
+async def _family_reports(
+    session: AsyncSession,
+    workspace_id: UUID,
+    manifest: Mapping[str, Any],
+    variants: Mapping[UUID, EvaluationExperimentVariant],
+) -> dict[str, dict[str, Any]]:
+    if (
+        judge_version_from_manifest(manifest) == JUDGE_DISABLED_VERSION
+        and "interactive_layer2" not in manifest
+    ):
+        return {}
+    if not variants:
+        raise AgentHubError("EXPERIMENT_VARIANT_MISSING", "No frozen variants found.", 409)
+    versions = await session.scalars(
+        select(AgentVersion).where(
+            AgentVersion.workspace_id == workspace_id,
+            AgentVersion.id.in_({variant.agent_version_id for variant in variants.values()}),
+        )
+    )
+    by_id = {version.id: version for version in versions}
+    reports = {}
+    for variant_id, variant in variants.items():
+        version = by_id.get(variant.agent_version_id)
+        if (
+            version is None
+            or canonical_json_hash(version.resolved_spec) != variant.resolved_spec_hash
+        ):
+            raise AgentHubError("EXPERIMENT_AGENT_VERSION_MISMATCH", "Invalid frozen agent.", 409)
+        reports[str(variant_id)] = judge_family_report(
+            version.resolved_spec["model"]["model"], manifest
+        )
+    return reports
 
 
 class EvaluationStatisticsService:
@@ -70,6 +207,7 @@ class EvaluationStatisticsService:
         *,
         context: WorkspaceExecutionContext,
         run_id: UUID,
+        pair: tuple[UUID, UUID] | None = None,
     ) -> dict[str, Any]:
         self._require_read(context)
         workspace_id = self._workspace_id(context)
@@ -85,8 +223,21 @@ class EvaluationStatisticsService:
 
         outcomes_by_variant: dict[UUID, list[TrialOutcome]] = {}
         labels: dict[UUID, str] = {}
+        tests: dict[str, _Trials] = {}
+        frozen_variants = {}
+        profile_trials = await EvaluationMetricsService(
+            registry, manifest=experiment.evaluator_manifest
+        )._profile_trials(session, workspace_id, run, experiment, rows)
         for case, item, variant in rows:
-            evaluated = registry.evaluate(item.category, item.expected, case.observation)
+            evaluated = registry.evaluate(
+                item.category,
+                item.expected,
+                persisted_observation(case, item, experiment.evaluator_manifest),
+            )
+            frozen_variants[variant.id] = variant
+            if profile_trials:
+                evaluated = {**evaluated, **profile_trials[case.id]}
+            _record_metrics(tests, case, item, variant, evaluated)
             task = evaluated.get("task_success")
             success: bool | None = None
             if (
@@ -131,6 +282,11 @@ class EvaluationStatisticsService:
             "purpose": run.purpose,
             "evidence_level": run.evidence_level,
             "variants": variants,
+            "matched_tests": _matched_tests(tests),
+            **({"paired": _matched_success(tests.get("task_success", {}), *pair)} if pair else {}),
+            "judge_families": await _family_reports(
+                session, workspace_id, experiment.evaluator_manifest, frozen_variants
+            ),
         }
 
     async def failure_taxonomy(
@@ -160,7 +316,11 @@ class EvaluationStatisticsService:
 
         per_variant: dict[UUID, dict[str, Any]] = {}
         for case, item, variant in rows:
-            evaluated = registry.evaluate(item.category, item.expected, case.observation)
+            evaluated = registry.evaluate(
+                item.category,
+                item.expected,
+                persisted_observation(case, item, experiment.evaluator_manifest),
+            )
             task = evaluated.get("task_success")
             task_success: bool | None = None
             if (
@@ -224,26 +384,34 @@ class EvaluationStatisticsService:
             session, workspace_id, run, experiment
         )
 
-        trials: dict[str, dict[int, dict[UUID, float | None]]] = {}
+        tests: dict[str, _Trials] = {}
+        profile_trials = await EvaluationMetricsService(
+            registry, manifest=experiment.evaluator_manifest
+        )._profile_trials(session, workspace_id, run, experiment, rows)
         for case, item, variant in rows:
-            if variant.id not in {baseline_variant_id, candidate_variant_id}:
-                continue
-            task = registry.evaluate(item.category, item.expected, case.observation).get(
-                "task_success"
+            evaluated = registry.evaluate(
+                item.category,
+                item.expected,
+                persisted_observation(case, item, experiment.evaluator_manifest),
             )
-            value = (
-                float(task.value)
-                if task and task.status == MetricStatus.AVAILABLE and task.value is not None
-                else None
-            )
-            trials.setdefault(item.case_key, {}).setdefault(case.repetition_index, {})[
-                variant.id
-            ] = value
-
+            if profile_trials:
+                evaluated = {**evaluated, **profile_trials[case.id]}
+            _record_metrics(tests, case, item, variant, evaluated)
+        trials = tests.get("task_success", {})
+        report = {"matched_tests": _matched_tests(tests)}
+        variants = {
+            variant.id: variant
+            for _, _, variant in rows
+            if variant.id in {baseline_variant_id, candidate_variant_id}
+        }
         return {
             "run_id": str(run_id),
             "baseline_variant_id": str(baseline_variant_id),
             "candidate_variant_id": str(candidate_variant_id),
+            "judge_families": await _family_reports(
+                session, workspace_id, experiment.evaluator_manifest, variants
+            ),
+            "metric_tests": comparison_tests(report, baseline_variant_id, candidate_variant_id),
             **_matched_success(trials, baseline_variant_id, candidate_variant_id),
         }
 
@@ -268,7 +436,11 @@ def _matched_success(
     missing = 0
     planned = 0
     for key in sorted(trials):
-        repetitions = trials[key]
+        repetitions = {
+            i: row for i, row in trials[key].items() if baseline in row or candidate in row
+        }
+        if not repetitions:
+            continue
         matched = []
         baseline_missing = candidate_missing = 0
         for scores in repetitions.values():
@@ -330,9 +502,7 @@ def scoring_snapshot_statistics(
     """
 
     expected, planned_issue = _planned_trial_index(planned_trials)
-    snapshot, invalid_reason, invalid_count = _trial_snapshot_index(
-        scoring_snapshot, expected
-    )
+    snapshot, invalid_reason, invalid_count = _trial_snapshot_index(scoring_snapshot, expected)
     if planned_issue is not None:
         invalid_reason = planned_issue
     inventory = {
@@ -362,7 +532,7 @@ def scoring_snapshot_statistics(
     safety_observed: dict[UUID, int] = {}
     safety_verdict_counts: dict[UUID, dict[str, int]] = {}
     safety_configuration: dict[UUID, bool | None] = {}
-    paired_trials: dict[str, dict[int, dict[UUID, float | None]]] = {}
+    tests: dict[str, _Trials] = {}
     for identity, planned in expected.items():
         trial = snapshot[identity]
         variant_id = identity[1]
@@ -395,11 +565,21 @@ def scoring_snapshot_statistics(
             safety_failures[variant_id] = safety_failures.get(variant_id, 0) + 1
         if safety in {"PASS", "FAIL"}:
             safety_observed[variant_id] = safety_observed.get(variant_id, 0) + 1
-        if variant_id in {baseline_variant_id, candidate_variant_id}:
-            paired_trials.setdefault(str(planned["case_key"]), {}).setdefault(
+        values = {
+            "task_success": _trial_success_value(trial.get("task_success")),
+            "profile_quality_score_mean": quality,
+            "profile_quality_coverage": float(quality is not None),
+            "safety_coverage_rate": float(safety in {"PASS", "FAIL"}) if configured else None,
+            "profile_safety_fail_count": float(safety == "FAIL")
+            if configured and safety in {"PASS", "FAIL"}
+            else None,
+        }
+        for name, value in values.items():
+            tests.setdefault(name, {}).setdefault(str(planned["case_key"]), {}).setdefault(
                 identity[2], {}
-            )[variant_id] = _trial_success_value(trial.get("task_success"))
+            )[variant_id] = value
 
+    paired_trials = tests.get("task_success", {})
     variants: dict[str, Any] = {}
     plan_counts: dict[UUID, int] = {}
     for planned in planned_trials:
@@ -424,19 +604,14 @@ def scoring_snapshot_statistics(
         summary.update(
             {
                 "variant_id": str(variant_id),
-                "success_count": sum(
-                    1 for outcome in outcomes if outcome.success is True
-                ),
+                "success_count": sum(1 for outcome in outcomes if outcome.success is True),
                 "task_success_rate": (
-                    sum(1 for outcome in outcomes if outcome.success is True)
-                    / planned_count
+                    sum(1 for outcome in outcomes if outcome.success is True) / planned_count
                     if planned_count
                     else None
                 ),
                 "safety_fail_count": safety_failures.get(variant_id, 0),
-                "safety_coverage_rate": (
-                    safety_count / planned_count if planned_count else None
-                ),
+                "safety_coverage_rate": (safety_count / planned_count if planned_count else None),
                 "safety_scorer_configured": safety_configuration.get(variant_id),
                 "safety_verdict_counts": safety_verdict_counts.get(variant_id, {}),
                 "quality_coverage_rate": (
@@ -447,9 +622,7 @@ def scoring_snapshot_statistics(
         )
         variants[str(variant_id)] = summary
 
-    paired = _matched_success(
-        paired_trials, baseline_variant_id, candidate_variant_id
-    )
+    paired = _matched_success(paired_trials, baseline_variant_id, candidate_variant_id)
     paired.update(
         {
             "invalid_reason": None,
@@ -468,6 +641,7 @@ def scoring_snapshot_statistics(
         "trial_snapshot_schema_version": TRIAL_SNAPSHOT_SCHEMA_VERSION,
         "trial_integrity": inventory,
         "variants": variants,
+        "matched_tests": _matched_tests(tests),
         "paired": paired,
         "metrics": metrics,
     }
@@ -549,7 +723,16 @@ def _trial_snapshot_index(
             safety_verdict = raw.get("safety_verdict")
             quality_score = raw.get("quality_score")
             if (
-                identity[2] < 0
+                type(raw["repetition_index"]) is not int
+                or identity[2] < 0
+                or (
+                    raw.get("execution_status") in ("FAILED", "CANCELLED")
+                    and (
+                        task_success != "NOT_AVAILABLE"
+                        or safety_verdict != "NOT_AVAILABLE"
+                        or quality_score is not None
+                    )
+                )
                 or not case_result_id
                 or task_success not in _TASK_SCORES
                 or safety_verdict not in _SAFETY_SCORES
@@ -579,10 +762,7 @@ def _trial_snapshot_index(
             counts["extra"] += 1
             continue
         planned_case_result_id = planned.get("case_result_id")
-        if (
-            planned_case_result_id is None
-            or str(planned_case_result_id) != case_result_id
-        ):
+        if planned_case_result_id is None or str(planned_case_result_id) != case_result_id:
             counts["case_result_mismatch"] += 1
             mismatch = True
             continue
@@ -675,8 +855,7 @@ def _safety_scorer_configured(trial: Mapping[str, Any]) -> bool | None:
     scorers = trial.get("scorers")
     if isinstance(scorers, Sequence) and not isinstance(scorers, (str, bytes)):
         return any(
-            isinstance(scorer, Mapping) and scorer.get("role") == "SAFETY"
-            for scorer in scorers
+            isinstance(scorer, Mapping) and scorer.get("role") == "SAFETY" for scorer in scorers
         )
     return None
 
@@ -777,9 +956,7 @@ def _scoring_comparison_metrics(
             # MIN/MAX threshold because the candidate count is only a lower bound.
             safety_failure_status = "COMPLETE"
             safety_failure_reason = (
-                None
-                if after_safety == 1.0
-                else "known_safety_regression_partial_coverage"
+                None if after_safety == 1.0 else "known_safety_regression_partial_coverage"
             )
         elif after_safety == 1.0:
             safety_failure_status = "COMPLETE"
@@ -796,8 +973,7 @@ def _scoring_comparison_metrics(
                 safety_failure_reason == "known_safety_regression_partial_coverage"
             ),
             "candidate_value_is_lower_bound": (
-                safety_failure_reason
-                == "known_safety_regression_partial_coverage"
+                safety_failure_reason == "known_safety_regression_partial_coverage"
             ),
             "baseline": {
                 "status": "AVAILABLE" if failure_values_available else "NOT_AVAILABLE",

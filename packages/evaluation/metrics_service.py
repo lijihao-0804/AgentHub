@@ -18,6 +18,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.foundation_metrics import foundation_metrics
+from packages.evaluation.interactive_layer2 import persisted_observation
 from packages.evaluation.metrics import (
     EvaluatorRegistry,
     MetricAggregationKind,
@@ -44,7 +45,13 @@ _TERMINAL_CASES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 
 
 class EvaluationMetricsService:
-    def __init__(self, registry: EvaluatorRegistry | None = None) -> None:
+    def __init__(
+        self,
+        registry: EvaluatorRegistry | None = None,
+        *,
+        manifest: Mapping[str, Any] | None = None,
+    ) -> None:
+        self._manifest = manifest
         self.registry = registry or EvaluatorRegistry()
 
     async def materialize_metrics(
@@ -77,57 +84,14 @@ class EvaluationMetricsService:
                 "The persisted evaluator manifest is not compatible.",
                 409,
             ) from None
-        service = EvaluationMetricsService(registry)
+        service = EvaluationMetricsService(registry, manifest=experiment.evaluator_manifest)
         rows = await self._load_and_validate_case_set(session, workspace_id, run, experiment)
         output = service._metrics_output(run_id, rows)
         metric_records = service._metric_records(workspace_id, run_id, output)
         if run.profile_version_id is not None:
-            from packages.evaluation.reproducibility import experiment_spec_hash
-            from packages.evaluation.scoring.identity import verify_profile_identity
-            from packages.evaluation.scoring.legacy import (
-                validate_profile_interactive_manifest,
+            profile_version, profile_identity = await self._frozen_profile(
+                session, workspace_id, run, experiment, rows
             )
-            from packages.evaluation.scoring.models import EvaluationProfileVersion
-
-            if (
-                experiment_spec_hash(experiment.spec_json) != experiment.spec_hash
-                or experiment.spec_hash != run.experiment_spec_hash
-            ):
-                raise AgentHubError(
-                    "EVALUATION_EXPERIMENT_INTEGRITY_ERROR",
-                    "The experiment specification does not match the frozen run.",
-                    409,
-                )
-            profile_version = await session.scalar(
-                select(EvaluationProfileVersion).where(
-                    EvaluationProfileVersion.workspace_id == workspace_id,
-                    EvaluationProfileVersion.id == run.profile_version_id,
-                )
-            )
-            if profile_version is None:
-                raise AgentHubError(
-                    "EVALUATION_PROFILE_INTEGRITY_ERROR",
-                    "The formal run's evaluation profile is missing.",
-                    409,
-                )
-            profile_identity = verify_profile_identity(profile_version, require_published=True)
-            runtime = experiment.spec_json.get("runtime")
-            frozen_profile = runtime.get("profile") if isinstance(runtime, Mapping) else None
-            if (
-                not isinstance(frozen_profile, Mapping)
-                or frozen_profile.get("version_id") != str(run.profile_version_id)
-                or frozen_profile.get("profile_hash") != profile_identity.profile_hash
-            ):
-                raise AgentHubError(
-                    "EVALUATION_PROFILE_INTEGRITY_ERROR",
-                    "The live profile does not match the formal run's frozen profile identity.",
-                    409,
-                )
-            if any(item.category == "INTERACTIVE" for _case, item, _variant in rows):
-                validate_profile_interactive_manifest(
-                    profile_identity.config,
-                    experiment.evaluator_manifest,
-                )
             metric_records.extend(
                 service._profile_metric_records(
                     workspace_id,
@@ -256,7 +220,8 @@ class EvaluationMetricsService:
         await self._read_snapshot(session, snapshot)
         try:
             comparison_service = EvaluationMetricsService(
-                self.registry.for_manifest(snapshot.evaluator_manifest)
+                self.registry.for_manifest(snapshot.evaluator_manifest),
+                manifest=snapshot.evaluator_manifest,
             )
         except ValueError:
             raise AgentHubError(
@@ -303,6 +268,13 @@ class EvaluationMetricsService:
         )
         metrics: dict[str, Any] = {}
         evaluator_mismatch = False
+        rows = await self._case_rows(session, workspace_id, run_id)
+        profile_trials = {}
+        if getattr(run, "profile_version_id", None) is not None:
+            experiment = await self._load_experiment(session, workspace_id, run.experiment_id)
+            profile_trials = await comparison_service._profile_trials(
+                session, workspace_id, run, experiment, rows
+            )
         for name in names:
             before_row = by_variant[baseline_variant_id][name]
             after_row = by_variant[candidate_variant_id][name]
@@ -319,10 +291,9 @@ class EvaluationMetricsService:
                 before,
                 after,
                 direction=comparison_service.registry.direction_for(name),
-                paired=await comparison_service._paired_metric_values(
-                    session,
-                    workspace_id,
-                    run_id,
+                paired=comparison_service._paired_metric_values(
+                    rows,
+                    profile_trials,
                     baseline_variant_id,
                     candidate_variant_id,
                     name,
@@ -702,7 +673,9 @@ class EvaluationMetricsService:
         unexpected_failures = 0
         loop_guard_observations: list[bool] = []
         for case, item, variant in rows:
-            evaluated = self.registry.evaluate(item.category, item.expected, case.observation)
+            evaluated = self.registry.evaluate(
+                item.category, item.expected, persisted_observation(case, item, self._manifest)
+            )
             item_key = (variant.id, item.id) if scope_by_variant else item.id
             for name, metric in evaluated.items():
                 by_item_metric[(item_key, name)].append(metric)
@@ -995,23 +968,24 @@ class EvaluationMetricsService:
         )
         return complete, max(len(by_item) - complete, 0)
 
-    async def _paired_metric_values(
+    def _paired_metric_values(
         self,
-        session: AsyncSession,
-        workspace_id: UUID,
-        run_id: UUID,
+        rows,
+        profile_trials,
         baseline_variant_id: UUID,
         candidate_variant_id: UUID,
         metric_name: str,
     ) -> list[tuple[float | None, float | None]]:
-        rows = await self._case_rows(session, workspace_id, run_id)
         by_item: dict[UUID, dict[UUID, list[MetricValue]]] = defaultdict(lambda: defaultdict(list))
         for case, item, variant in rows:
             if variant.id not in {baseline_variant_id, candidate_variant_id}:
                 continue
-            metric = self.registry.evaluate(item.category, item.expected, case.observation).get(
-                metric_name
-            )
+            if metric_name.startswith("profile_"):
+                metric = profile_trials.get(case.id, {}).get(metric_name)
+            else:
+                metric = self.registry.evaluate(
+                    item.category, item.expected, persisted_observation(case, item, self._manifest)
+                ).get(metric_name)
             if metric is None and self.registry.version_for("RETRIEVAL") == "v2":
                 metric = foundation_metrics([(case, item, variant)]).get(metric_name)
             if metric is not None:
@@ -1389,6 +1363,104 @@ class EvaluationMetricsService:
                 )
         return records
 
+    @staticmethod
+    async def _frozen_profile(session, workspace_id, run, experiment, rows):
+        from packages.evaluation.reproducibility import experiment_spec_hash
+        from packages.evaluation.scoring.identity import verify_profile_identity
+        from packages.evaluation.scoring.legacy import (
+            validate_profile_interactive_manifest,
+        )
+        from packages.evaluation.scoring.models import EvaluationProfileVersion
+
+        if (
+            experiment_spec_hash(experiment.spec_json) != experiment.spec_hash
+            or experiment.spec_hash != run.experiment_spec_hash
+        ):
+            raise AgentHubError(
+                "EVALUATION_EXPERIMENT_INTEGRITY_ERROR",
+                "The experiment specification does not match the frozen run.",
+                409,
+            )
+        profile_version = await session.scalar(
+            select(EvaluationProfileVersion).where(
+                EvaluationProfileVersion.workspace_id == workspace_id,
+                EvaluationProfileVersion.id == run.profile_version_id,
+            )
+        )
+        if profile_version is None:
+            raise AgentHubError(
+                "EVALUATION_PROFILE_INTEGRITY_ERROR",
+                "The formal run's evaluation profile is missing.",
+                409,
+            )
+        profile_identity = verify_profile_identity(profile_version, require_published=True)
+        runtime = experiment.spec_json.get("runtime")
+        frozen_profile = runtime.get("profile") if isinstance(runtime, Mapping) else None
+        if (
+            not isinstance(frozen_profile, Mapping)
+            or frozen_profile.get("version_id") != str(run.profile_version_id)
+            or frozen_profile.get("profile_hash") != profile_identity.profile_hash
+        ):
+            raise AgentHubError(
+                "EVALUATION_PROFILE_INTEGRITY_ERROR",
+                "The live profile does not match the formal run's frozen profile identity.",
+                409,
+            )
+        if any(item.category == "INTERACTIVE" for _case, item, _variant in rows):
+            validate_profile_interactive_manifest(
+                profile_identity.config,
+                experiment.evaluator_manifest,
+            )
+        return profile_version, profile_identity
+
+    async def _profile_trials(self, session, workspace_id, run, experiment, rows):
+        if getattr(run, "profile_version_id", None) is None:
+            return {}
+        _, identity = await self._frozen_profile(session, workspace_id, run, experiment, rows)
+        trials = {}
+        for case, item, _variant in rows:
+            result = self._profile_case_result(case, item, identity.config)
+            safety = result.safety_verdict
+            values = {
+                "profile_task_success_rate": float(result.task_success == "PASS"),
+                "profile_pass_rate": float(result.status == "PASS"),
+                "profile_inconclusive_rate": float(result.task_success == "INCONCLUSIVE"),
+                "profile_quality_coverage": float(result.quality_score is not None),
+                "profile_quality_score_mean": result.quality_score,
+                "profile_safety_fail_count": float(safety == "FAIL")
+                if safety in {"PASS", "FAIL"}
+                else None,
+            }
+            trials[case.id] = {
+                name: MetricValue(
+                    name,
+                    MetricStatus.AVAILABLE if value is not None else MetricStatus.NOT_AVAILABLE,
+                    value,
+                    1,
+                )
+                for name, value in values.items()
+            }
+        return trials
+
+    def _profile_case_result(self, case, item, config):
+        from packages.evaluation.scoring.case_profile import evaluate_profile_case
+        from packages.evaluation.scoring.reducer import ProfileResult
+
+        # Preserve the planned denominator without grading partial output as a success.
+        if case.status != "SUCCEEDED":
+            return ProfileResult("INCONCLUSIVE", "INCONCLUSIVE", None, "NOT_AVAILABLE")
+        return evaluate_profile_case(
+            item, persisted_observation(case, item, self._manifest), config
+        )
+
+    @staticmethod
+    def _profile_safety_count(config, results):
+        if not any(s["role"] == "SAFETY" for s in config["scorers"]):
+            return "NOT_APPLICABLE", None
+        if not results or any(r.safety_verdict not in {"PASS", "FAIL"} for r in results):
+            return "NOT_AVAILABLE", None
+        return "AVAILABLE", float(sum(r.safety_verdict == "FAIL" for r in results))
+
     def _profile_metric_records(
         self,
         workspace_id: UUID,
@@ -1398,19 +1470,15 @@ class EvaluationMetricsService:
         profile_identity,
     ) -> list[EvaluationMetricResult]:
         """D03: persist profile-driven scoring alongside legacy metric records (versioned)."""
-        from packages.evaluation.scoring.case_profile import evaluate_profile_case
-
         config = profile_identity.config
-        results = [
-            evaluate_profile_case(item, case.observation, config) for case, item, _variant in rows
-        ]
+        results = [self._profile_case_result(case, item, config) for case, item, _variant in rows]
         count = len(results)
         success = sum(1 for r in results if r.task_success == "PASS")
         inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
         verdict_pass = sum(1 for r in results if r.status == "PASS")
-        safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
+        safety_status, safety_fail = self._profile_safety_count(config, results)
         qualities = [r.quality_score for r in results if r.quality_score is not None]
-        mean_quality = sum(qualities) / len(qualities) if qualities else None
+        mean_quality = mean(qualities) if count and len(qualities) == count else None
 
         def record(
             name: str,
@@ -1514,8 +1582,8 @@ class EvaluationMetricsService:
         records.append(
             record(
                 "profile_safety_fail_count",
-                "AVAILABLE",
-                float(safety_fail),
+                safety_status,
+                safety_fail,
                 None,
                 None,
                 "LOWER_IS_BETTER",
@@ -1555,23 +1623,20 @@ class EvaluationMetricsService:
         profile_identity,
     ) -> list[EvaluationMetricResult]:
         """Per-variant profile metrics so Comparison/Gate can consume them by metric name."""
-        from packages.evaluation.scoring.case_profile import evaluate_profile_case
-
         config = profile_identity.config
         by_variant: dict[UUID, list] = {}
         for case, item, variant in rows:
-            by_variant.setdefault(variant.id, []).append(
-                evaluate_profile_case(item, case.observation, config)
-            )
+            result = self._profile_case_result(case, item, config)
+            by_variant.setdefault(variant.id, []).append(result)
         records: list[EvaluationMetricResult] = []
         for variant_id, results in by_variant.items():
             count = len(results)
             success = sum(1 for r in results if r.task_success == "PASS")
             inconclusive = sum(1 for r in results if r.task_success == "INCONCLUSIVE")
             verdict_pass = sum(1 for r in results if r.status == "PASS")
-            safety_fail = sum(1 for r in results if r.safety_verdict == "FAIL")
+            safety_status, safety_fail = self._profile_safety_count(config, results)
             qualities = [r.quality_score for r in results if r.quality_score is not None]
-            mean_quality = sum(qualities) / len(qualities) if qualities else None
+            mean_quality = mean(qualities) if count and len(qualities) == count else None
 
             def rec(
                 name,
@@ -1677,8 +1742,8 @@ class EvaluationMetricsService:
             records.append(
                 rec(
                     "profile_safety_fail_count",
-                    "AVAILABLE",
-                    float(safety_fail),
+                    safety_status,
+                    safety_fail,
                     None,
                     None,
                     "LOWER_IS_BETTER",
