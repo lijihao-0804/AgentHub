@@ -900,6 +900,13 @@ class InteractiveLifecycle:
                     dispatch_generation=identity.generation,
                 )
             now = _now()
+            # Later locks or budget binding can outlast the lease while we hold the parent lock.
+            if parent_run.lease_expires_at is None or parent_run.lease_expires_at <= now:
+                await session.rollback()
+                raise _error(
+                    "INTERACTIVE_EXECUTION_FENCE_INVALID",
+                    "The evaluation run lease is no longer current.",
+                )
             turn.dispatch_status = "DISPATCH_INTENT"
             turn.dispatch_intent_at = now
             turn.updated_at = now
@@ -1457,6 +1464,7 @@ class InteractiveLifecycle:
                     episode.termination_reason = "EVALUATION_INTERACTIVE_RECOVERY_REQUIRED"
                     episode.completed_at = now
                     episode.updated_at = now
+                parent_run_id = parent_run.id
                 try:
                     await self._cleanup_episode_in_session(
                         session,
@@ -1469,7 +1477,7 @@ class InteractiveLifecycle:
                     await self._record_cleanup_failure_for_episode(
                         workspace_id=workspace_id,
                         case_id=case_id,
-                        parent_run_id=parent_run.id,
+                        parent_run_id=parent_run_id,
                     )
                 processed += 1
         return processed

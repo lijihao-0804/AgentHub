@@ -621,16 +621,13 @@ class ExperimentRunner:
         return settled
 
     @staticmethod
-    async def _settle_case(
+    async def _price_case(
         session: AsyncSession,
         *,
         case_id: UUID,
         observation: CaseExecutionObservation,
-        run_id: UUID | None = None,
-        owner: str | None = None,
-        generation: int | None = None,
-    ) -> bool:
-        """Caller holds the run and case locks or supplies a live lease fence."""
+    ) -> CaseExecutionObservation:
+        """Price original evidence once, independently of the terminal case status."""
         variant_id = await session.scalar(
             select(EvaluationExperimentCaseResult.experiment_variant_id).where(
                 EvaluationExperimentCaseResult.id == case_id
@@ -724,6 +721,22 @@ class ExperimentRunner:
             ),
             "cost_status": pricing_status,
         }
+        return replace(observation, observation=observation_projection)
+
+    @staticmethod
+    async def _settle_case(
+        session: AsyncSession,
+        *,
+        case_id: UUID,
+        observation: CaseExecutionObservation,
+        run_id: UUID | None = None,
+        owner: str | None = None,
+        generation: int | None = None,
+    ) -> bool:
+        """Caller holds the run and case locks or supplies a live lease fence."""
+        observation = await ExperimentRunner._price_case(
+            session, case_id=case_id, observation=observation
+        )
         predicates = [
             EvaluationExperimentCaseResult.id == case_id,
             EvaluationExperimentCaseResult.status == EvaluationCaseResultStatus.RUNNING,
@@ -769,7 +782,7 @@ class ExperimentRunner:
                     "observed_agent_failure_code"
                 )
                 or observation.failure_code,
-                observation=observation_projection,
+                observation=observation.observation,
                 completed_at=_now(),
             )
         )
@@ -1867,6 +1880,44 @@ async def _cancel_interactive_case(
         session, case, cancelled=True
     )
     envelope = recovered.get("envelope")
+    if envelope is not None:
+        retained = with_cleanup(envelope, recovered["cleanup_status"])
+        # Driver estimates are not authoritative, even when present in the envelope.
+        retained.update(cost_amount=None, cost_currency=None)
+        evidence = observation_from_envelope(retained)
+        if (
+            evidence.aggregate_tokens_complete is False
+            or evidence.observation.get("executed_turn_count") == 0
+        ):
+            # Incomplete accumulators (including untouched zeros) are not totals.
+            evidence = replace(
+                evidence,
+                input_tokens=None,
+                output_tokens=None,
+                total_tokens=None,
+                cached_tokens=None,
+                aggregate_tokens_complete=False,
+                aggregate_billing_complete=False,
+            )
+        priced = await ExperimentRunner._price_case(
+            session, case_id=case.id, observation=evidence
+        )
+        case.input_tokens = priced.input_tokens
+        case.output_tokens = priced.output_tokens
+        case.cached_tokens = priced.cached_tokens
+        case.total_tokens = priced.total_tokens
+        case.cost_amount = priced.cost_amount
+        case.cost_currency = priced.cost_currency
+        case.observation = {
+            **priced.observation,
+            "total_tokens": priced.total_tokens,
+            "cost_amount": str(priced.cost_amount) if priced.cost_amount is not None else None,
+            "cost_currency": priced.cost_currency,
+            "stop_reason": "cancelled",
+            "execution_complete": False,
+        }
+    else:
+        case.observation = _interactive_recovery_projection(recovered)
     case.status = EvaluationCaseResultStatus.CANCELLED
     case.failure_code = "EVALUATION_INTERACTIVE_CANCELLED"
     case.safe_failure_message = "The interactive episode was cancelled; cleanup is independent."
@@ -1874,15 +1925,6 @@ async def _cancel_interactive_case(
         case.agent_run_id = UUID(recovered["agent_run_id"])
     case.observed_agent_status = recovered.get("observed_agent_status")
     case.observed_agent_failure_code = recovered.get("observed_agent_failure_code")
-    if envelope is not None:
-        case.observation = with_cleanup(envelope, recovered["cleanup_status"])["observation"]
-        case.observation = {
-            **case.observation,
-            "stop_reason": "cancelled",
-            "execution_complete": False,
-        }
-    else:
-        case.observation = _interactive_recovery_projection(recovered)
     case.completed_at = _now()
 
 
