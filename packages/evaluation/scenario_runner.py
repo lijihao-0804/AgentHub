@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from packages.agent_runtime.models import RunStep
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.datasets import ScenarioExpected, ScenarioInput
 from packages.evaluation.execution import CaseExecutionObservation, PreparedCaseExecution
@@ -18,6 +19,12 @@ from packages.evaluation.models import (
 )
 from packages.evaluation.scenario_driver import ScriptedScenarioDriver
 from packages.tools.models import Customer, Ticket
+
+
+def _turn_total(rows, key: str) -> int | None:
+    if not rows or any(type(t.get(key)) is not int or t[key] < 0 for t in rows):
+        return None
+    return sum(t[key] for t in rows)
 
 
 class ScenarioEvaluationDriver:
@@ -64,6 +71,7 @@ class ScenarioEvaluationDriver:
         )
         if item.input.get("task") != script.user_turns[0]:
             raise ValueError("SCENARIO_TASK_MUST_MATCH_FIRST_TURN")
+        await check_dispatch()
         customer_id = await self.fixture_factory(context)
         workspace_id = UUID(context.workspace_id)
         async with self.scenarios.runtime.session_factory() as session:
@@ -84,6 +92,7 @@ class ScenarioEvaluationDriver:
             turns = [
                 t.replace("fixture_customer_ref", customer.customer_ref) for t in script.user_turns
             ]
+        await check_dispatch()
         handle = await self.scenarios.prepare_first(
             context,
             agent_version_id=variant.agent_version_id,
@@ -184,9 +193,6 @@ class ScenarioEvaluationDriver:
                     await evidence_session.commit()
             rows = observed["turns"]
 
-            def total(key):
-                return sum(t[key] for t in rows) if all(t[key] is not None for t in rows) else None
-
             amounts = [t["cost_amount"] for t in rows]
             currencies = {t["cost_currency"] for t in rows}
             known_cost = (
@@ -194,20 +200,22 @@ class ScenarioEvaluationDriver:
                 and len(currencies) == 1
                 and None not in currencies
             )
-            input_tokens, output_tokens = total("input_tokens"), total("output_tokens")
+            input_tokens = _turn_total(rows, "input_tokens")
+            output_tokens = _turn_total(rows, "output_tokens")
             return CaseExecutionObservation(
                 observation=observed,
                 agent_run_id=handle.run_id,
                 latency_ms=round(observed["latency_ms"]),
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
-                cached_tokens=total("cached_tokens"),
+                cached_tokens=_turn_total(rows, "cached_tokens"),
                 total_tokens=input_tokens + output_tokens
                 if input_tokens is not None and output_tokens is not None
                 else None,
                 cost_amount=sum((Decimal(a) for a in amounts), Decimal(0)) if known_cost else None,
                 cost_currency=next(iter(currencies)) if known_cost else None,
                 aggregate_billing_complete=False,
+                aggregate_tokens_complete=input_tokens is not None and output_tokens is not None,
             )
 
         return PreparedCaseExecution(

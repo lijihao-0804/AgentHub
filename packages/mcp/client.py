@@ -42,6 +42,11 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import Implementation, Tool
 
 from packages.core.config.settings import Settings
+from packages.core.execution_context.dispatch import (
+    DispatchFence,
+    check_dispatch,
+    current_dispatch_fence,
+)
 from packages.mcp.auth import ALLOWED_HEADERS, auth_header_name, valid_oauth_token
 from packages.mcp.managed_stdio import ManagedSessions
 from packages.mcp.models import McpAuthType
@@ -227,6 +232,7 @@ class _Observation:
     blocked_code: str | None = None
     last_http_status: int | None = None
     in_call_phase: bool = False
+    dispatch_fence: DispatchFence | None = field(default=None, repr=False)
     call_dispatched: bool = False
     context_headers: dict[str, str] = field(default_factory=dict, repr=False)
     authorization: str | None = field(default=None, repr=False)
@@ -247,6 +253,10 @@ class _Observation:
         """
 
         if self.in_call_phase:
+            # HTTP/stdio writers may run in a pooled owner task with an empty
+            # context. Recheck the borrower's deadline after transport waits.
+            if self.dispatch_fence is not None and not self.dispatch_fence.live():
+                raise McpRemoteError(MCP_CALL_ABANDONED)
             self.call_dispatched = True
 
 
@@ -830,6 +840,8 @@ class McpClientAdapter:
                         else:
                             relay = ProgressRelay(progress_callback)
                             options["progress_callback"] = relay
+                    await check_dispatch()
+                    observation.dispatch_fence = current_dispatch_fence()
                     observation.in_call_phase = True
                     try:
                         with mcp_span():
@@ -838,6 +850,7 @@ class McpClientAdapter:
                         if relay is not None:
                             relay.remaining = 0
                         observation.in_call_phase = False
+                        observation.dispatch_fence = None
                         observation.idempotency_key = None
                     return await self._decide(
                         result,

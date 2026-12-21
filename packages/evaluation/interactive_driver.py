@@ -27,6 +27,7 @@ from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.case_budget_execution import (
     AttestedCaseBudget,
@@ -458,6 +459,7 @@ class InteractiveScenarioDriver:
                     ):
                         raise AgentHubError("FORBIDDEN", "Evaluation access was revoked.", 403)
                     await lifecycle.dispatch(case_identity, turn_index=turn_index, budget=budget)
+                    await check_dispatch()
                     current_budget = turn_budget(turn_index)
                     if current_budget is None:
                         result = await self.scenarios.runtime.execute_prepared_run(
@@ -569,12 +571,14 @@ class InteractiveScenarioDriver:
                             or approver.user_id == context.user_id
                         ):
                             raise AgentHubError("FORBIDDEN", "Approval identity is invalid.", 403)
+                        await check_dispatch()
                         await self.scenarios.runtime.approval_service.decide(
                             approver,
                             approval.id,
                             decision=decision_value,
                         )
                         await lifecycle.ensure_current(case_identity)
+                        await check_dispatch()
                         resume_args = {"run_id": result.run_id, "approval_id": approval.id}
                         if current_budget is None:
                             result = await self.scenarios.runtime.resume(context, **resume_args)
@@ -612,7 +616,7 @@ class InteractiveScenarioDriver:
                         output_tokens = persisted.total_output_tokens
                         cached_tokens = persisted.total_cached_tokens
                         cost_amount = persisted.total_cost_amount
-                        if input_tokens is None or output_tokens is None:
+                        if any(type(t) is not int or t < 0 for t in (input_tokens, output_tokens)):
                             known_tokens = False
                         else:
                             known_token_turns += 1
@@ -822,6 +826,7 @@ class InteractiveScenarioDriver:
                     if simulator.exhausted() or turn_index + 1 >= max_turns:
                         stop_reason = "max_turns"
                         break
+                    await check_dispatch()
                     user_text = (
                         await simulator.respond(transcript=transcript, agent_message=final_output)
                     ).strip()
@@ -836,6 +841,7 @@ class InteractiveScenarioDriver:
                         stop_reason = "simulator_exhausted"
                         break
                     await lifecycle.ensure_current(case_identity)
+                    await check_dispatch()
                     reserved_turn = await lifecycle.reserve_turn(
                         case_identity,
                         turn_index=turn_index + 1,
@@ -997,6 +1003,7 @@ class InteractiveScenarioDriver:
                 cost_amount=total_cost if known_cost else None,
                 cost_currency=currency if known_cost else None,
                 aggregate_billing_complete=known_tokens and known_cost and known_cached,
+                aggregate_tokens_complete=known_tokens and bool(turns),
             )
             envelope = observation_envelope(result)
             layer2 = (evaluator_manifest or {}).get("interactive_layer2")
@@ -1024,6 +1031,7 @@ class InteractiveScenarioDriver:
             if layer2:
                 from packages.evaluation.interactive_layer2 import evaluate_slot
 
+                await check_dispatch()
                 final["observation"]["interactive_layer2"] = await evaluate_slot(
                     expected=item.expected,
                     observation=final["observation"],

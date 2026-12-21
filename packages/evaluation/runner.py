@@ -28,6 +28,7 @@ from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import DispatchFence, bind_dispatch_fence
 from packages.evaluation.case_budget_execution import reservation_unavailable
 from packages.evaluation.drivers import (
     AgentRuntimeEvaluationDriver,
@@ -38,6 +39,8 @@ from packages.evaluation.drivers import (
     _model_attempt,
     _safe_model_attempt_projection,
 )
+from packages.evaluation.dynamic_simulator import combined_simulator_billing
+from packages.evaluation.interactive_layer2 import combined_case_billing
 from packages.evaluation.interactive_lifecycle import CaseExecutionIdentity, InteractiveLifecycle
 from packages.evaluation.interactive_observation import observation_from_envelope, with_cleanup
 from packages.evaluation.models import (
@@ -176,6 +179,19 @@ def _discard_driver(task: asyncio.Task) -> None:
     _detached_drivers.discard(task)
     if not task.cancelled():
         task.exception()
+
+
+def _stop_task(task: asyncio.Task) -> None:
+    """Forward cancellation now, then interrupt a swallowed cancellation after grace."""
+    task.cancel()
+    _detached_drivers.add(task)
+    retry = asyncio.get_running_loop().call_later(0.25, task.cancel)
+
+    def finished(done: asyncio.Task) -> None:
+        retry.cancel()
+        _discard_driver(done)
+
+    task.add_done_callback(finished)
 
 
 class _DriverStuck(Exception):
@@ -639,6 +655,19 @@ class ExperimentRunner:
             except (AgentHubError, PricingChainError, TypeError, ValueError):
                 pricing_status = "PRICING_CHAIN_UNAVAILABLE"
 
+        observation = combined_case_billing(
+            observation, cost_amount=cost_amount, cost_currency=cost_currency
+        )
+        if pricing_status == "KNOWN" and observation.cost_amount is None:
+            pricing_status = "INTERACTIVE_LAYER2_COST_UNAVAILABLE"
+        observation = combined_simulator_billing(observation)
+        if pricing_status == "KNOWN" and observation.cost_amount is None:
+            pricing_status = "INTERACTIVE_SIMULATOR_COST_UNAVAILABLE"
+        from packages.evaluation.judge_billing import combine_judge_billing
+
+        observation = combine_judge_billing(observation)
+        if pricing_status == "KNOWN" and observation.cost_amount is None:
+            pricing_status = "JUDGE_COST_UNAVAILABLE"
         observation_projection = {
             **observation.observation,
             "model_attempts": [
@@ -646,6 +675,14 @@ class ExperimentRunner:
             ],
             "model_attempt_collection_complete": observation.model_attempts_complete,
             "aggregate_billing_complete": observation.aggregate_billing_complete,
+            "aggregate_tokens_complete": (
+                observation.total_tokens is not None
+                and (
+                    observation.aggregate_tokens_complete
+                    if observation.aggregate_tokens_complete is not None
+                    else observation.aggregate_billing_complete
+                )
+            ),
             "cost_status": pricing_status,
         }
         predicates = [
@@ -672,8 +709,8 @@ class ExperimentRunner:
                 output_tokens=observation.output_tokens,
                 total_tokens=observation.total_tokens,
                 cached_tokens=observation.cached_tokens,
-                cost_amount=cost_amount,
-                cost_currency=cost_currency,
+                cost_amount=observation.cost_amount,
+                cost_currency=observation.cost_currency,
                 failure_code=None,
                 safe_failure_message=None,
                 observed_agent_status=observation.observation.get("observed_agent_status")
@@ -751,7 +788,10 @@ class ExperimentRunner:
         query = select(
             case.cost_amount,
             case.total_tokens,
-            case.observation["aggregate_billing_complete"].as_boolean(),
+            func.coalesce(
+                case.observation["aggregate_tokens_complete"].as_boolean(),
+                case.observation["aggregate_billing_complete"].as_boolean(),
+            ),
         ).where(
             case.experiment_run_id == run_id,
             case.status.in_(
@@ -931,6 +971,10 @@ class ExperimentRunner:
         remaining = None
         if policy.max_wall_seconds is not None:
             remaining = max(0.0, policy.max_wall_seconds - (_now() - started).total_seconds())
+        run_stopped = asyncio.Event()
+        wall_deadline = (
+            asyncio.get_running_loop().time() + remaining if remaining is not None else None
+        )
 
         async def watch() -> str:
             while True:
@@ -958,6 +1002,8 @@ class ExperimentRunner:
                 async with self.session_factory() as session:
                     cost, tokens = await self._run_usage(session, run_id=run.id)
             while True:
+                if run_stopped.is_set():
+                    return "EVALUATION_LEASE_LOST"
                 reason = self._budget_reason(
                     policy, started_at=started, cost=cost, tokens=tokens, now=_now()
                 )
@@ -973,7 +1019,13 @@ class ExperimentRunner:
                     await asyncio.sleep(0.05)
                     continue
                 try:
-                    result = await self._timed_case(run, case, policy.case_timeout_seconds)
+                    result = await self._timed_case(
+                        run,
+                        case,
+                        policy.case_timeout_seconds,
+                        run_stopped=run_stopped,
+                        wall_deadline=wall_deadline,
+                    )
                 except _FenceLost:
                     return "EVALUATION_LEASE_LOST"
                 except _DriverStuck:
@@ -1032,34 +1084,58 @@ class ExperimentRunner:
                             return reason
             return None
         finally:
+            run_stopped.set()
             for task in tasks:
                 if not task.done():
-                    task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+                    _stop_task(task)
+                else:
+                    _discard_driver(task)
+            await asyncio.wait(tasks, timeout=0.1)
 
-    async def _timed_case(self, run, case, timeout: float | None) -> CaseExecutionObservation:
+    async def _timed_case(
+        self,
+        run,
+        case,
+        timeout: float | None,
+        *,
+        run_stopped: asyncio.Event | None = None,
+        wall_deadline: float | None = None,
+    ) -> CaseExecutionObservation:
         # Only the supervising worker may publish a result. A driver swallowing
         # cancellation must neither block shutdown nor continue from prepare.
         if timeout == 0:
             raise TimeoutError
         stopped = asyncio.Event()
-        task = asyncio.create_task(self._drive_case(run, case, stopped))
+        deadline = asyncio.get_running_loop().time() + timeout if timeout is not None else None
+        if wall_deadline is not None:
+            deadline = min(deadline, wall_deadline) if deadline is not None else wall_deadline
+
+        async def active() -> bool:
+            async with self.session_factory() as session:
+                return await self._active_case(session, run, case) is not None
+
+        fence = DispatchFence(active, stopped, deadline, run_stopped)
+        if not fence.live():
+            raise TimeoutError
+        with bind_dispatch_fence(fence):
+            task = asyncio.create_task(self._drive_case(run, case, stopped))
         try:
             done, _ = await asyncio.wait({task}, timeout=timeout)
             if done:
+                if fence.lost:
+                    raise _FenceLost
+                if not fence.live():
+                    raise TimeoutError
                 if task.cancelled():
                     raise RuntimeError("Driver cancelled itself")
                 return task.result()
         finally:
             stopped.set()
             if not task.done():
-                task.cancel()
-                _detached_drivers.add(task)
-                task.add_done_callback(_discard_driver)
+                _stop_task(task)
+                await asyncio.wait({task}, timeout=0.05)
             else:
                 _discard_driver(task)
-        if not task.done():
-            await asyncio.wait({task}, timeout=0.05)
         if not task.done():
             # Do not refill this slot while uncooperative work is outstanding.
             raise _DriverStuck

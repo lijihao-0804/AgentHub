@@ -17,6 +17,7 @@ from typing import Any
 import httpcore
 import httpx
 
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.model_gateway.egress import (
     TARGET_FORBIDDEN,
     ProviderEgressError,
@@ -292,6 +293,7 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
                     request.extensions.get("timeout", {}),
                 )
             )
+            await check_dispatch()
             response = await pool.handle_async_request(
                 httpcore.Request(
                     method=request.method,

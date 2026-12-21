@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.config.settings import Settings, get_settings
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.mcp.auth import McpContextPolicy, auth_header_name, signed_headers
 from packages.mcp.client import (
@@ -293,6 +294,7 @@ class McpToolExecutor:
             call_kwargs["idempotency_key"] = idempotency_key
             read_id = strategy.reconcile_tools.get(definition.revision_id)
         try:
+            await check_dispatch()
             outcome = await self.adapter.call_tool(target, secret, **call_kwargs)
             if outcome.status is McpCallStatus.TOOL_ERROR and outcome.data:
                 # A server may echo a bare credential without a recognizable label.

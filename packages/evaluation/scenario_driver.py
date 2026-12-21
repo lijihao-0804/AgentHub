@@ -16,6 +16,7 @@ from packages.approvals.contracts import ApprovalDecisionStatus
 from packages.approvals.models import Approval
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.evaluation.observations import observation_identity
 from packages.observability.timing import capture_timings
@@ -249,6 +250,7 @@ class ScriptedScenarioDriver:
         runs, decision_index, reason = [], 0, None
         with capture_timings() as timing:
             for ordinal, text in enumerate(user_turns):
+                await check_dispatch()
                 if ordinal == 0:
                     turn_id, prepared_id = handle.turn_id, handle.run_id
                 else:
@@ -279,6 +281,7 @@ class ScriptedScenarioDriver:
                         lease_fence=handle.lease_fence,
                     )
                     turn_id, prepared_id = turn.id, prepared.id
+                await check_dispatch()
                 result = await self.runtime.execute_prepared_run(context, run_id=prepared_id)
                 while result.status == "WAITING_APPROVAL":
                     if decision_index >= len(approval_decisions):
@@ -296,12 +299,14 @@ class ScriptedScenarioDriver:
                         )
                     if approval is None or self.runtime.approval_service is None:
                         raise RuntimeError("SCENARIO_PENDING_APPROVAL_UNAVAILABLE")
+                    await check_dispatch()
                     await self.runtime.approval_service.decide(
                         approver,
                         approval.id,
                         decision=ApprovalDecisionStatus(approval_decisions[decision_index]),
                     )
                     decision_index += 1
+                    await check_dispatch()
                     result = await self.runtime.resume(
                         context, run_id=result.run_id, approval_id=approval.id
                     )

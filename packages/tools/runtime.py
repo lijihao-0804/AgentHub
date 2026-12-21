@@ -21,6 +21,7 @@ from packages.control_plane.audit import assert_safe_metadata
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.call_scope import execution_deadline, remaining_call_seconds
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.observability import NoopTraceSink
 from packages.observability.contracts import TraceSink, TraceSpan
@@ -49,9 +50,9 @@ from packages.tools.validation import (
 logger = logging.getLogger(__name__)
 
 _PUBLISHED_TOOL_CACHE_SIZE = 128
-_published_tool_cache: OrderedDict[
-    tuple[UUID, UUID, str], tuple[ToolDefinition, ...]
-] = OrderedDict()
+_published_tool_cache: OrderedDict[tuple[UUID, UUID, str], tuple[ToolDefinition, ...]] = (
+    OrderedDict()
+)
 _published_tool_cache_lock = RLock()
 
 _FORBIDDEN_ARGUMENT_KEYS = frozenset(
@@ -405,9 +406,7 @@ class PublishedToolResolver:
                 "snapshot_hash": str(item["snapshot_hash"]),
             }
             for item in snapshots
-            if isinstance(item, Mapping)
-            and item.get("snapshot_id")
-            and item.get("snapshot_hash")
+            if isinstance(item, Mapping) and item.get("snapshot_id") and item.get("snapshot_hash")
         )
         retrieval_config = dict(retrieval)
         if effective_snapshot_refs is not None:
@@ -747,6 +746,7 @@ class ToolRuntime:
 
                 if result is None and definition is not None:
                     if getattr(context, "execution_origin", "API") == "EVALUATION":
+                        await check_dispatch()
                         result = await self._evaluation_pep(
                             context,
                             definition,
@@ -784,6 +784,7 @@ class ToolRuntime:
                             try:
                                 with execution_deadline(definition.timeout_seconds):
                                     async with asyncio.timeout(remaining_call_seconds()):
+                                        await check_dispatch()
                                         data = await handler(
                                             execution_context,
                                             definition,

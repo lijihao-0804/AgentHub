@@ -17,6 +17,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.model_gateway.adapters.litellm import LiteLLMProviderAdapter
 from packages.model_gateway.cache_capability import CacheSupport, PromptCacheCapability
@@ -340,6 +341,7 @@ class ModelGatewayService(ModelGateway):
                             if self.workspace_quota is not None
                             else nullcontext()
                         ) as slot:
+                            await check_dispatch()
                             active_budget_reservation = await self._reserve_attempt(
                                 context,
                                 profile,
@@ -356,6 +358,7 @@ class ModelGatewayService(ModelGateway):
                             # A refused fence must exit the chain without touching an adapter.
                             if before_provider_attempt is not None:
                                 await before_provider_attempt()
+                            await check_dispatch()
                             if slot is not None:
                                 slot.check()
                             dispatched = True
@@ -618,6 +621,7 @@ class ModelGatewayService(ModelGateway):
                             if self.workspace_quota is not None
                             else nullcontext()
                         ) as slot:
+                            await check_dispatch()
                             active_budget_reservation = await self._reserve_attempt(
                                 context,
                                 profile,
@@ -633,6 +637,7 @@ class ModelGatewayService(ModelGateway):
                             visible = False
                             stream_usage = None
                             final_response: ModelResponse | None = None
+                            await check_dispatch()
                             if slot is not None:
                                 slot.check()
                             dispatched = True

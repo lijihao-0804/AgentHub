@@ -1,6 +1,7 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -414,7 +415,9 @@ class _Database(_ScalarSession):
             id text primary key, experiment_run_id text, status text, lease_owner text,
             lease_generation integer, completed_at datetime, failure_code text,
             safe_failure_message text, total_tokens integer, cost_amount numeric,
-            observation text)""")
+            agent_run_id text, latency_ms integer, input_tokens integer, output_tokens integer,
+            cached_tokens integer, cost_currency text, observed_agent_status text,
+            observed_agent_failure_code text, observation text)""")
         connection.exec_driver_sql(
             f"""INSERT INTO {self.runs}
             (id,status,lease_owner,lease_generation,lease_expires_at)
@@ -755,3 +758,30 @@ async def test_fence_loss_during_prepare_never_dispatches_or_replays(harness, mo
     await asyncio.wait_for(execute(), 1)
     assert len(claims) == 1
     assert db.statuses() == ["RUNNING"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("complete,expected", [(True, 42), (False, None)])
+async def test_token_coverage_does_not_invent_a_price(harness, monkeypatch, complete, expected):
+    runner, db, _ = harness
+    case = db.add()
+    # No frozen price is available. Exercise the actual fenced UPDATE and both
+    # the incremental and recovery reads, not a hand-written observation.
+    monkeypatch.setattr(db, "scalar", AsyncMock(return_value=None))
+    assert await runner.complete_case(
+        db,
+        case_id=case.id,
+        run_id=db.value.id,
+        owner="worker",
+        generation=3,
+        observation=CaseExecutionObservation(
+            observation={"aggregate_tokens_complete": not complete},
+            input_tokens=40,
+            output_tokens=2,
+            total_tokens=42,
+            aggregate_tokens_complete=complete,
+            aggregate_billing_complete=False,
+        ),
+    )
+    for case_id in (None, case.id):
+        assert await runner._run_usage(db, run_id=db.value.id, case_id=case_id) == (None, expected)

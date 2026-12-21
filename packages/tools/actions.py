@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolDefinition, ToolSourceKind
 from packages.tools.models import Customer, Ticket
@@ -213,6 +214,7 @@ class ActionRuntime:
                 "ACTION_NOT_WRITE", "Only WRITE tools can use the action runtime."
             )
         if getattr(context, "execution_origin", "API") == "EVALUATION":
+            await check_dispatch()
             denied = await self._evaluation_pep(
                 context, definition, arguments, evaluation_agent_run_id, idempotency_key
             )
@@ -221,6 +223,7 @@ class ActionRuntime:
         executor = self.registry.resolve_for(definition)
         if executor is None:
             return ActionExecutionResult.failed("UNKNOWN_ACTION", "The action is not registered.")
+        await check_dispatch()
         if definition.source_kind is ToolSourceKind.MCP:
             return await self._execute_remote(
                 executor, context, definition, arguments, idempotency_key

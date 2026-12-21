@@ -33,6 +33,8 @@ class CaseExecutionObservation:
     aggregate_billing_complete: bool = True
     failure_code: str | None = None
     safe_failure_message: str | None = None
+    # None preserves the conservative billing-based coverage of legacy drivers.
+    aggregate_tokens_complete: bool | None = None
 
 
 @dataclass(frozen=True)
