@@ -1,7 +1,7 @@
 """Offline paired budget replay. CLI uses synthetic DEV only, never release evidence."""
 
 import json
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from hashlib import sha256
@@ -182,7 +182,65 @@ def _search(plan, matrix, seed, staged, cap):
     scores = {a: score(plan, visible, a, order[:n]) for a, n in coverage.items() if n}
     paired = {a: s for a, s in scores.items() if coverage[a] == depth}
     selected = frontier(paired)
-    return spent, coverage, scores, paired, selected
+    return spent, coverage, scores, paired, selected, visible
+
+
+@dataclass(frozen=True)
+class Exploration:
+    plan: Plan
+    sample_ids: tuple[str, ...]  # one per family in plan order, including masked families
+    spec_ids: tuple[tuple[str, str], ...]
+    baseline: str
+    candidate: str
+    cap: int
+    seed: int
+    policy: str
+    runtime: int
+    evaluation: int
+
+
+def explore(
+    plan: Plan,
+    rows: Iterable[Cell],
+    *,
+    sample_ids: Iterable[str],
+    spec_ids: Mapping[str, str],
+    baseline: str,
+    cap: int,
+    seed: int = 0,
+    policy: str = "staged",
+) -> Exploration:
+    """Lock one challenger using only revealed cells. No full-matrix oracle metrics."""
+    samples = tuple(sample_ids)
+    if set(spec_ids) != set(plan.arms) or not all(
+        isinstance(v, str) and v.strip() for v in spec_ids.values()
+    ):
+        raise ValueError("require a frozen spec ID for each arm")
+    specs = tuple(sorted(spec_ids.items()))
+    if (
+        len(samples) != len(plan.families)
+        or len(set(samples)) != len(samples)
+        or not all(isinstance(s, str) and s.strip() == s and s for s in samples)
+    ):
+        raise ValueError("require one unique sample ID per exploration family")
+    if baseline not in plan.arms or policy not in ("uniform", "staged"):
+        raise ValueError("invalid baseline or policy")
+    if type(cap) is not int or cap < 0 or type(seed) is not int:
+        raise ValueError("invalid exploration cap or seed")
+    plan = replace(
+        plan, arms=tuple(plan.arms), families=tuple(plan.families), placebo=tuple(plan.placebo)
+    )
+    spent, _, scores, _, selected, visible = _search(
+        plan, validate(plan, rows), seed, policy == "staged", cap
+    )
+    options = {arm for arm in selected if spec_ids[arm] != spec_ids[baseline]}
+    if not options:
+        raise ValueError("no eligible challenger within exploration budget")
+    candidate = min(options, key=lambda a: (-scores[a].reliable, a))
+    runtime = sum(row.runtime for row in visible.values())
+    return Exploration(
+        plan, samples, specs, baseline, candidate, cap, seed, policy, runtime, spent - runtime
+    )
 
 
 def replay(plan: Plan, rows: Iterable[Cell], seed: int, policy: str, percent: int) -> Replay:
@@ -191,7 +249,9 @@ def replay(plan: Plan, rows: Iterable[Cell], seed: int, policy: str, percent: in
         raise ValueError("invalid policy or budget")
     matrix = validate(plan, rows)
     cap = sum(r.bill for r in matrix.values()) * percent // 100
-    spent, coverage, scores, paired, selected = _search(plan, matrix, seed, policy == "staged", cap)
+    spent, coverage, scores, paired, selected, _ = _search(
+        plan, matrix, seed, policy == "staged", cap
+    )
     # Unmask for evaluation only after selection has finished.
     truth = frontier({a: score(plan, matrix, a, plan.families) for a in plan.arms})
     hits = len(selected & truth)
