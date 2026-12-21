@@ -25,14 +25,13 @@ from packages.model_gateway.contracts import (
     ModelResponse,
     ResolvedModelExecutionPlan,
 )
-from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
+from packages.model_gateway.public_errors import public_model_error
 
 REVIEW_VERSION = "wiki-conflict-review-v1"
 
 _INVALID_INPUT_ERROR = "WIKI_CONFLICT_REVIEW_INVALID_INPUT"
 _INVALID_OUTPUT_ERROR = "WIKI_CONFLICT_REVIEW_INVALID_OUTPUT"
 _CONTEXT_BUDGET_ERROR = "WIKI_CONFLICT_REVIEW_CONTEXT_BUDGET_EXCEEDED"
-_UPSTREAM_ERROR = "WIKI_CONFLICT_REVIEW_MODEL_UNAVAILABLE"
 _MAX_CLAIMS = 200
 _MAX_GROUPS = 50
 _MIN_GROUP_SIZE = 2
@@ -257,21 +256,6 @@ def _telemetry(
     }
 
 
-def _gateway_error(error: ModelGatewayError) -> AgentHubError:
-    if error.code in {
-        ModelGatewayErrorCode.MODEL_PROFILE_DISABLED,
-        ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH,
-    }:
-        return AgentHubError(
-            error.code.value,
-            "The selected model profile cannot serve this request.",
-            422,
-        )
-    if error.code == ModelGatewayErrorCode.MODEL_BAD_RESPONSE:
-        return _invalid_output("The model provider returned an invalid response.")
-    return AgentHubError(_UPSTREAM_ERROR, "The model provider is unavailable.", 503)
-
-
 async def review_conflicts(
     gateway: ModelGateway,
     plan: ResolvedModelExecutionPlan,
@@ -295,12 +279,10 @@ async def review_conflicts(
     started = time.perf_counter()
     try:
         response = await gateway.generate_resolved(context, plan, request)
-    except ModelGatewayError as exc:
-        raise _gateway_error(exc) from None
     except AgentHubError:
         raise
-    except Exception:
-        raise AgentHubError(_UPSTREAM_ERROR, "The model provider is unavailable.", 503) from None
+    except Exception as exc:
+        raise public_model_error(exc, invalid_response_code=_INVALID_OUTPUT_ERROR) from None
     latency_ms = round((time.perf_counter() - started) * 1000, 3)
 
     if response.tool_calls:

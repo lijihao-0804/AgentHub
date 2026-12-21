@@ -26,7 +26,7 @@ from packages.model_gateway.contracts import (
     ModelResponse,
     ResolvedModelExecutionPlan,
 )
-from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
+from packages.model_gateway.public_errors import public_model_error
 
 _INSUFFICIENT_ANSWER = "Insufficient evidence to answer from the selected knowledge binding."
 _CITATION_MARKER = re.compile(r"\[(-?\d+)\]")
@@ -263,21 +263,6 @@ def _has_uncited_sentence(answer: str) -> bool:
     return False
 
 
-def _gateway_error(error: ModelGatewayError) -> AgentHubError:
-    if error.code in {
-        ModelGatewayErrorCode.MODEL_PROFILE_DISABLED,
-        ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH,
-    }:
-        return AgentHubError(
-            error.code.value,
-            "The selected model profile cannot serve this request.",
-            422,
-        )
-    if error.code == ModelGatewayErrorCode.MODEL_BAD_RESPONSE:
-        return AgentHubError(error.code.value, "The model returned an invalid response.", 502)
-    return AgentHubError(error.code.value, "The model provider is unavailable.", 503)
-
-
 def _telemetry(
     plan: ResolvedModelExecutionPlan,
     response: ModelResponse,
@@ -364,16 +349,10 @@ async def answer_from_evidence(
     started = time.perf_counter()
     try:
         response = await gateway.generate_resolved(context, plan, request)
-    except ModelGatewayError as exc:
-        raise _gateway_error(exc) from None
     except AgentHubError:
         raise
-    except Exception:
-        raise AgentHubError(
-            "MODEL_PROVIDER_UNAVAILABLE",
-            "The model provider is unavailable.",
-            503,
-        ) from None
+    except Exception as exc:
+        raise public_model_error(exc) from None
     latency_ms = round((time.perf_counter() - started) * 1000, 3)
 
     if response.tool_calls:

@@ -59,6 +59,7 @@ from packages.model_gateway.errors import (
     ModelGatewayErrorCode,
 )
 from packages.model_gateway.profile_resolution import ModelProfileResolver
+from packages.model_gateway.public_errors import public_model_error
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.observability.contracts import TraceSink
 
@@ -309,7 +310,7 @@ async def _resolve_model_plan(
             required_capabilities=_output_requirements(output_mode),
         )
     except ModelGatewayError as exc:
-        raise _model_gateway_error(exc) from None
+        raise public_model_error(exc) from None
 
     profiles: list[ResolvedModelExecutionProfile] = []
     for profile in chain:
@@ -508,28 +509,6 @@ def _validate_model_output(
             "Answer markers and listed citation IDs must exist and agree.",
         )
     return tuple(sorted(marker_set))
-
-
-def _model_gateway_error(error: ModelGatewayError) -> AgentHubError:
-    if error.code in {
-        ModelGatewayErrorCode.MODEL_PROFILE_DISABLED,
-        ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH,
-    }:
-        return AgentHubError(
-            error.code.value,
-            "The selected model profile cannot serve this request.",
-            422,
-        )
-    if error.code == ModelGatewayErrorCode.MODEL_BAD_RESPONSE:
-        if isinstance(error, EmptyModelResponseError):
-            reason = (
-                "The model reached its output limit without visible content."
-                if error.output_limit_reached
-                else "The model returned no visible content."
-            )
-            return AgentHubError(error.code.value, reason, 502)
-        return AgentHubError(error.code.value, "The model returned an invalid response.", 502)
-    return AgentHubError(error.code.value, "The model provider is unavailable.", 503)
 
 
 def _normalize_validated_answer(
@@ -843,8 +822,11 @@ class CitationQaService:
             )
             try:
                 response = await self.model_gateway.generate_resolved(context, plan, model_request)
-            except ModelGatewayError as exc:
-                if exc.code == ModelGatewayErrorCode.MODEL_BAD_RESPONSE:
+            except Exception as exc:
+                if (
+                    isinstance(exc, ModelGatewayError)
+                    and exc.code == ModelGatewayErrorCode.MODEL_BAD_RESPONSE
+                ):
                     empty = isinstance(exc, EmptyModelResponseError)
                     await self._trace_failure(
                         context,
@@ -854,11 +836,7 @@ class CitationQaService:
                         else _QaFailure.GATEWAY_BAD_RESPONSE,
                         exc.output_limit_reached if empty else None,
                     )
-                raise _model_gateway_error(exc) from None
-            except Exception:
-                raise AgentHubError(
-                    "MODEL_PROVIDER_UNAVAILABLE", "The model provider is unavailable.", 503
-                ) from None
+                raise public_model_error(exc) from None
             try:
                 receipt = resolve_citation_answer(
                     query,

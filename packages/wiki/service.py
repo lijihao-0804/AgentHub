@@ -30,6 +30,7 @@ from packages.model_gateway.contracts import (
 )
 from packages.model_gateway.models import ProviderCredential
 from packages.model_gateway.profile_resolution import ModelProfileResolver
+from packages.model_gateway.public_errors import unknown_model_outcome
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.wiki.contracts import COMPILER_VERSION, freeze_plan, page_key
 from packages.wiki.models import WikiCompilation, WikiExtraction, WikiPage, WikiSourceRevocation
@@ -477,14 +478,20 @@ class WikiService:
         return row
 
     async def get(self, session, context, kb_id, compilation_id, permission="knowledge_run"):
+        return await self._get_compilation(session, context, kb_id, compilation_id, permission)
+
+    async def _get_compilation(
+        self, session, context, kb_id, compilation_id, permission, *, lock=False
+    ):
         require(context, permission)
-        row = await session.scalar(
-            select(WikiCompilation).where(
-                WikiCompilation.id == compilation_id,
-                WikiCompilation.workspace_id == UUID(context.workspace_id),
-                WikiCompilation.knowledge_base_id == kb_id,
-            )
+        statement = select(WikiCompilation).where(
+            WikiCompilation.id == compilation_id,
+            WikiCompilation.workspace_id == UUID(context.workspace_id),
+            WikiCompilation.knowledge_base_id == kb_id,
         )
+        if lock:
+            statement = statement.with_for_update().execution_options(populate_existing=True)
+        row = await session.scalar(statement)
         if row is None:
             fail("WIKI_NOT_FOUND", "The Wiki compilation was not found.", 404)
         return row
@@ -698,10 +705,20 @@ class WikiService:
 
     async def retry(self, session, context, kb_id, compilation_id):
         require(context, "knowledge_edit")
-        row = await self.get(session, context, kb_id, compilation_id)
+        row = await self._get_compilation(
+            session, context, kb_id, compilation_id, "knowledge_run", lock=True
+        )
+        # The worker persists an unconfirmed model dispatch as FAILED. Never
+        # erase that diagnostic or authorize a second dispatch during retry.
+        if row.error_code == "UNKNOWN_OUTCOME":
+            raise unknown_model_outcome()
         result = await session.execute(
             update(WikiCompilation)
-            .where(WikiCompilation.id == row.id, WikiCompilation.status == "FAILED")
+            .where(
+                WikiCompilation.id == row.id,
+                WikiCompilation.status == "FAILED",
+                WikiCompilation.error_code.is_distinct_from("UNKNOWN_OUTCOME"),
+            )
             .values(
                 status="PENDING",
                 attempt_count=0,
