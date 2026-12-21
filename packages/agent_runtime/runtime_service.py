@@ -325,6 +325,7 @@ class AgentRunService:
             return await self._complete_run(
                 context,
                 run.id,
+                execution_owner_token=execution_owner_token,
                 status="CANCELLED",
                 final_output=None,
                 failure_code=None,
@@ -338,6 +339,7 @@ class AgentRunService:
             return await self._complete_run(
                 context,
                 run.id,
+                execution_owner_token=execution_owner_token,
                 status="NEEDS_ATTENTION",
                 final_output=None,
                 failure_code="WIKI_PUBLICATION_UNAVAILABLE",
@@ -411,6 +413,7 @@ class AgentRunService:
         result = await self._complete_run(
             context,
             run.id,
+            execution_owner_token=execution_owner_token,
             status=status,
             final_output=final_output,
             failure_code=failure_code,
@@ -660,6 +663,7 @@ class AgentRunService:
                 result = await self._complete_run(
                     runtime_context,
                     run.id,
+                    execution_owner_token=execution_owner_token,
                     status=status,
                     final_output=final_state.get("final_output") if not failure_code else None,
                     failure_code=failure_code,
@@ -1323,6 +1327,7 @@ class AgentRunService:
                 self._complete_run(
                     context,
                     run.id,
+                    execution_owner_token=graph.execution_owner_token if graph else None,
                     status="FAILED",
                     final_output=None,
                     failure_code="AGENT_STREAM_CANCELLED",
@@ -1598,6 +1603,7 @@ class AgentRunService:
                 self._complete_run(
                     context,
                     run.id,
+                    execution_owner_token=execution_owner_token,
                     status="FAILED",
                     final_output=None,
                     failure_code="AGENT_STREAM_CANCELLED",
@@ -1616,6 +1622,7 @@ class AgentRunService:
                     self._complete_run(
                         context,
                         run.id,
+                        execution_owner_token=execution_owner_token,
                         status="FAILED",
                         final_output=None,
                         failure_code="AGENT_STREAM_PRODUCER_FAILED",
@@ -1698,6 +1705,7 @@ class AgentRunService:
         await self._complete_run(
             context,
             run.id,
+            execution_owner_token=execution_owner_token,
             status=status,
             final_output=final_output,
             failure_code=failure_code,
@@ -2430,6 +2438,7 @@ class AgentRunService:
         model_step_count: int,
         tool_call_count: int,
         usage_records: list[dict[str, Any]],
+        execution_owner_token: str | None = None,
         turn_transcript: list[Any] | None = None,
         turn_evidence_registry: dict[str, Any] | None = None,
         pending_finish: Mapping[str, Any] | None = None,
@@ -2444,6 +2453,12 @@ class AgentRunService:
             )
             if run is None:
                 raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+            # A late provider reply must not replace a lease reconciliation
+            # event, its usage projection, or its retained child checkpoints.
+            if execution_owner_token is not None and (
+                run.execution_owner != execution_owner_token or run.status == "NEEDS_ATTENTION"
+            ):
+                return _run_result(run)
             effective_status = status
             effective_output = final_output
             effective_failure = failure_code
@@ -2456,12 +2471,23 @@ class AgentRunService:
                 )
                 .limit(1)
             )
+            # A parent deadline can bypass observation. A cancelled physical
+            # child send still has an unknown outcome even without a budget ledger.
+            unknown_child = any(
+                row.get("source") == "research_subagent"
+                and row.get("attempt_status") in {"CANCELLED", "UNKNOWN"}
+                for row in usage_records
+            )
             uncertain = (
                 status == "NEEDS_ATTENTION"
                 or _is_uncertain_action_failure(failure_code)
                 or isinstance(claim, UUID)
             )
-            if not uncertain and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+            if (
+                not uncertain
+                and not unknown_child
+                and run.status in {"SUCCEEDED", "FAILED", "CANCELLED"}
+            ):
                 return _run_result(run)
             budget_unknown = False
             if (
@@ -2484,6 +2510,10 @@ class AgentRunService:
                 effective_status = "NEEDS_ATTENTION"
                 effective_output = None
                 effective_failure = failure_code or "ACTION_RECONCILIATION_REQUIRED"
+            elif unknown_child:
+                effective_status = "NEEDS_ATTENTION"
+                effective_output = None
+                effective_failure = "UNKNOWN_OUTCOME"
             elif budget_unknown:
                 # Financial uncertainty does not invalidate a returned answer,
                 # but the Run remains visible for reconciliation.

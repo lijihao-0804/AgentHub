@@ -249,3 +249,16 @@ async def test_nested_locator_cannot_supply_a_second_evidence_record():
     row = child(await run(graph, state, ARGS))
     assert row["report_status"] == "INVALID"
     assert "fake" not in row["evidence_refs"]
+
+
+async def test_checkpointed_ambiguous_send_stops_gateway_and_later_rounds():
+    graph, state, send, budget = harness()
+    checkpoint(graph, state)
+    send.side_effect = [TimeoutError(), RESPONSE]
+    for round_number in (1, 1, 2):
+        state["model_round_count"] = round_number
+        assert (await run(graph, state, ARGS)).error_code == "UNKNOWN_OUTCOME"
+    send.assert_awaited_once()
+    budget.reserve_attempt.assert_awaited_once()
+    budget.mark_unknown_outcome.assert_awaited_once()
+    assert len(state["usage_records"]) == 1

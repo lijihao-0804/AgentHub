@@ -12,7 +12,7 @@ from sqlalchemy import select, update
 
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.research_checkpoint import ResearchCheckpoint
-from packages.agent_runtime.research_runtime import execute_research_subagents
+from packages.agent_runtime.research_runtime import _WorkerAttempt, execute_research_subagents
 from packages.tools.contracts import ToolResult
 from tests.integration.test_hidden_runtime_recovery import seed_run
 from tests.integration.test_m5a_approval_runtime import TEST_DATABASE_URL
@@ -50,13 +50,16 @@ async def test_only_completed_sibling_restored_with_its_receipts(db_factory, mon
 
     recovery = False
 
-    async def complete(profile, credential, request):
+    # Only a sibling that has not entered the adapter can safely be retried.
+    original_complete = _WorkerAttempt.complete
+
+    async def complete(self, profile, credential, request):
         if "secondary" in request.messages[-1].content and not recovery:
             await asyncio.Event().wait()
-        return RESPONSE
+        return await original_complete(self, profile, credential, request)
 
     monkeypatch.setattr(ResearchCheckpoint, "save", save)
-    send.side_effect = complete
+    monkeypatch.setattr(_WorkerAttempt, "complete", complete)
     first = asyncio.create_task(execute_research_subagents(graph, deepcopy(initial), args))
     await asyncio.wait_for(saved.wait(), 3)
     first.cancel()

@@ -15,12 +15,16 @@ def progress_sink(graph):
     emit = getattr(graph, "_emit", None)
     if emit is None:
         return None
+    # Keep sibling commits in sequence order. A follower can advance its
+    # cursor as soon as it receives the Redis notification for a later slot.
+    lock = asyncio.Lock()
 
     async def progress(slot, status):
-        await emit(
-            AgentEventType.SUBAGENT_PROGRESS,
-            {"delegation_id": delegation, "slot": slot, "status": status},
-        )
+        async with lock:
+            await emit(
+                AgentEventType.SUBAGENT_PROGRESS,
+                {"delegation_id": delegation, "slot": slot, "status": status},
+            )
 
     return progress
 

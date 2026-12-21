@@ -2,11 +2,12 @@
 
 import json
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
 
 from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.runtime_projection import _aggregate_usage
 from packages.core.canonical.json_hash import canonical_json_hash
 
 _MAX_CHILD_BYTES = 2 * 1024 * 1024
@@ -19,7 +20,7 @@ def _encode(value):
 
 
 class ResearchCheckpoint:
-    """Fence partial results by Run lease. One immutable map per model round.
+    """Fence in-flight sends by writer and Run lease. Terminal slots are immutable.
 
     This is private checkpoint state. The normal graph checkpoint takes over
     after observation. A later round replaces this bounded map, and terminal
@@ -43,6 +44,7 @@ class ResearchCheckpoint:
         )
         self.completed = {}
         self.sources = {}
+        self.writer = uuid4().hex
 
     @property
     def has_unknown(self):
@@ -66,14 +68,19 @@ class ResearchCheckpoint:
             AgentRun.id == run.id,
             AgentRun.status == "RUNNING",
             AgentRun.execution_owner == owner,
-            *([AgentRun.execution_lease_expires_at > func.now()] if owner else []),
+            # now() is frozen at transaction start, including time waiting for a row lock.
+            *([AgentRun.execution_lease_expires_at > func.clock_timestamp()] if owner else []),
         )
 
     def _key(self, slot):
         return canonical_json_hash({"binding": self.binding, "slot": slot})
 
     def _read(self, payload):
-        if not payload or payload["step_sequence"] < self.round:
+        if not payload:
+            return {}
+        if payload["step_sequence"] < self.round:
+            if any(c["trace"].get("unknown") for c in payload["results"].values()):
+                raise ValueError("Unresolved previous child dispatch")
             return {}
         if payload["step_sequence"] != self.round or payload["binding"] != self.binding:
             raise ValueError("Child checkpoint binding changed")
@@ -120,8 +127,22 @@ class ResearchCheckpoint:
             if row.get("child_binding") == self.binding and row["worker_slot"] == slot
         ]
 
+    async def mark_pending(self, slot):
+        # The process may die after a paid send, even on Runs without a ledger.
+        # Older readers also stop on trace.unknown. Never store a partial answer.
+        await self._write(
+            slot,
+            {
+                "writer": self.writer,
+                "trace": {"unknown": True},
+                "receipts": self.receipts(slot),
+                "unpriced": True,
+                "evidence": [],
+                "session": None,
+            },
+        )
+
     async def save(self, slot, trace, sessions, charged):
-        key = self._key(slot)
         child = {
             "trace": trace,
             "session": sessions.entries.get(trace["session_id"]),
@@ -130,6 +151,25 @@ class ResearchCheckpoint:
             "unpriced": slot in self.incomplete,
             "evidence": self.sources.get(slot, []),
         }
+        await self._write(slot, child)
+
+    def _parent_usage(self, results):
+        # Expired owners are fenced without re-entering the graph or _complete_run.
+        # Project only committed sibling receipts, never another coroutine's
+        # mutable in-memory hold. The parent and earlier rounds are already in state.
+        records = [
+            row
+            for row in self.state.get("usage_records", [])
+            if row.get("child_binding") != self.binding
+        ]
+        for child in results.values():
+            records.extend(child["receipts"])
+        usage = _aggregate_usage(records)
+        usage.pop("cache_hit_rate", None)  # derived by _run_result, not a column
+        return usage
+
+    async def _write(self, slot, child):
+        key = self._key(slot)
         raw = json.dumps(child, default=_encode, ensure_ascii=False, allow_nan=False)
         if len(raw.encode()) > _MAX_CHILD_BYTES:
             raise ValueError("Child checkpoint exceeds the storage limit")
@@ -143,8 +183,9 @@ class ResearchCheckpoint:
                     )
                 ).scalar_one()
                 results = self._read(payload)
-                if key in results:
+                if key in results and results[key].get("writer") != self.writer:
                     raise ValueError("Concurrent child completion")
+                results = {**results, key: json.loads(raw)}
                 saved = await session.execute(
                     update(AgentRun)
                     .where(*self._filters())
@@ -152,8 +193,13 @@ class ResearchCheckpoint:
                         subtask_checkpoints={
                             "step_sequence": self.round,
                             "binding": self.binding,
-                            "results": {**results, key: json.loads(raw)},
-                        }
+                            "results": results,
+                        },
+                        model_step_count=func.greatest(AgentRun.model_step_count, self.round),
+                        tool_call_count=func.greatest(
+                            AgentRun.tool_call_count, self.state.get("tool_call_count", 0)
+                        ),
+                        **self._parent_usage(results),
                     )
                 )
                 if saved.rowcount != 1:

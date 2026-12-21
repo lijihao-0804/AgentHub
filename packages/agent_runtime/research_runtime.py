@@ -84,15 +84,18 @@ def _remaining(state):
 class _WorkerAttempt:
     """One logical request. The gateway reserves separately for each physical send."""
 
-    def __init__(self, graph, state, budget, adapter, local_bound):
+    def __init__(self, graph, state, budget, adapter, local_bound, checkpoint=None):
         self.graph = graph
         self.state = state
         self.budget = budget
         self.adapter = adapter
         self.local_bound = local_bound
+        self.checkpoint = checkpoint
         self.pending = None
 
     async def reserve_attempt(self, context, profile, request, **kwargs):
+        if self.checkpoint and worker_spend.get().dispatch_uncertain:
+            raise UnknownResearchOutcome
         if await self.graph._stop_if_requested() is not None:
             raise asyncio.CancelledError
         # Serialize sibling quote transactions, never the provider calls. The
@@ -142,6 +145,10 @@ class _WorkerAttempt:
         await self.budget.mark_unknown_outcome(reservation)
 
     async def complete(self, profile, credential, request):
+        # The gateway can retry a timeout within this same process. Do not
+        # overwrite an ambiguous durable dispatch with a second physical send.
+        if self.checkpoint and worker_spend.get().dispatch_uncertain:
+            raise UnknownResearchOutcome
         reservation = self.pending
         if self.budget is None:
             if await self.graph._stop_if_requested() is not None:
@@ -187,6 +194,21 @@ class _WorkerAttempt:
         records.append(record)
         self.graph.usage_records = records
         spend.charged += hold
+        if self.checkpoint:
+            try:
+                await self.checkpoint.mark_pending(spend.slot)
+                await check_dispatch()
+                if await self.graph._stop_if_requested() is not None:
+                    raise asyncio.CancelledError
+            except (Exception, asyncio.CancelledError) as exc:
+                # No adapter entry. Release only this local hold. A competing
+                # writer or lost commit acknowledgement still requires review.
+                records.remove(record)
+                spend.charged -= hold
+                spend.dispatch_uncertain = True
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+                raise UnknownResearchOutcome from exc
         self.pending = None
         try:
             response = await self.adapter.complete(profile, credential, request)
@@ -214,6 +236,16 @@ class _WorkerAttempt:
         record["attempt_status"] = (
             "SUCCEEDED" if response.content.strip() or response.tool_calls else "FAILED"
         )
+        if self.checkpoint:
+            # Retain the receipt even if the next read or terminal commit crashes.
+            try:
+                await self.checkpoint.mark_pending(spend.slot)
+            except asyncio.CancelledError:
+                spend.dispatch_uncertain = True
+                raise
+            except Exception as exc:
+                spend.dispatch_uncertain = True
+                raise UnknownResearchOutcome from exc
         return response
 
     def _settle(self, record, response, spend, hold, bound):
@@ -270,7 +302,7 @@ def _bound_budget(graph, state, arguments, factory):
     return budget
 
 
-async def _generate(graph, state, arguments, request, factory, local_bound):
+async def _generate(graph, state, arguments, request, factory, local_bound, checkpoint=None):
     # Restored MA-08 children need no new admission. Any unfinished slot does.
     if _remaining(state) == 0:
         raise ValueError("Run budget exhausted")
@@ -291,7 +323,7 @@ async def _generate(graph, state, arguments, request, factory, local_bound):
         if not isinstance(gateway, ModelGatewayService) or gateway.attempt_budget is not None:
             raise ValueError("Research requires an attempt-aware gateway")
         gateway = copy.copy(gateway)
-        meter = _WorkerAttempt(graph, state, budget, gateway.adapter, local_bound)
+        meter = _WorkerAttempt(graph, state, budget, gateway.adapter, local_bound, checkpoint)
         gateway.adapter = meter
         if budget is not None:
             gateway.attempt_budget = meter
@@ -422,7 +454,7 @@ async def execute_research_subagents(graph, state, arguments):
 
     async def _worker_model_call(req):
         try:
-            return await _generate(graph, state, arguments, req, factory, local_bound)
+            return await _generate(graph, state, arguments, req, factory, local_bound, checkpoint)
         finally:
             spend = worker_spend.get()
             if not spend.usd_complete:

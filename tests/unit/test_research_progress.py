@@ -72,3 +72,27 @@ async def test_cancel_wakeup_reads_committed_state_and_releases_subscription():
     await asyncio.wait_for(task, 0.3)
     assert released.is_set() and cancelled.is_set()
     assert graph._stop_if_requested.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_sibling_progress_commits_in_emission_order():
+    from packages.agent_runtime.research_progress import progress_sink
+
+    committed = []
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def emit(kind, data):
+        if data["slot"] == 0:
+            entered.set()
+            await release.wait()
+        committed.append(data["slot"])
+
+    progress = progress_sink(SimpleNamespace(_emit=emit))
+    first = asyncio.create_task(progress(0, "STARTED"))
+    await asyncio.wait_for(entered.wait(), 1)
+    second = asyncio.create_task(progress(1, "STARTED"))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(first, second)
+    assert committed == [0, 1]
