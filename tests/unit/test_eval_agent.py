@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from packages.evaluation.eval_agent import (
+from benchmarks.evaluation.studies.eval_agent import (
     EvalAgent,
     compute_trial_reliability,
     score_tool_trajectory,

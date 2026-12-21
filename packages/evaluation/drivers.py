@@ -5,10 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from decimal import Decimal
-from typing import Any, Protocol
-from uuid import UUID
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +22,13 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.answer_normalization import normalized_answer_hash
 from packages.evaluation.business import inspect_support_outcome, support_condition_from_expected
+from packages.evaluation.execution.contracts import (
+    CaseExecutionDriver as CaseExecutionDriver,
+)
+from packages.evaluation.execution.contracts import (
+    CaseExecutionObservation,
+    PreparedCaseExecution,
+)
 from packages.evaluation.judge import (
     JUDGE_OBSERVATION_KEY,
     AnswerQualityJudge,
@@ -48,42 +52,6 @@ from packages.knowledge.contracts import KnowledgeRetriever, RetrievalQuery
 from packages.observability.timing import capture_timings
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class CaseExecutionObservation:
-    observation: dict[str, Any]
-    agent_run_id: UUID | None = None
-    latency_ms: int | None = None
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    total_tokens: int | None = None
-    cached_tokens: int | None = None
-    cost_amount: Decimal | None = None
-    cost_currency: str | None = None
-    model_attempts: tuple[dict[str, Any], ...] = ()
-    model_attempts_complete: bool = False
-    aggregate_billing_complete: bool = True
-    failure_code: str | None = None
-    safe_failure_message: str | None = None
-
-
-@dataclass(frozen=True)
-class PreparedCaseExecution:
-    agent_run_id: UUID | None
-    execute: Callable[[], Awaitable[CaseExecutionObservation]]
-    preparation_observation: dict[str, Any] | None = None
-
-
-class CaseExecutionDriver(Protocol):
-    async def execute(
-        self,
-        session: AsyncSession | None = None,
-        *,
-        run: EvaluationExperimentRun,
-        variant: EvaluationExperimentVariant,
-        item: EvaluationDatasetItem,
-    ) -> CaseExecutionObservation: ...
 
 
 class DeterministicEvaluationDriver:

@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from packages.evaluation.budget_curve import (
+from benchmarks.evaluation.studies.budget_curve import (
     compute_action_threshold_metrics,
     compute_budget_capability_curve,
+)
+from benchmarks.evaluation.studies.pairwise import (
+    PairwiseMatch,
+    compute_online_elo,
+    fit_bradley_terry,
 )
 from packages.evaluation.online_experiment import (
     FeatureFlagDefinition,
     GuardrailRule,
     TwoLayerFeatureFlagClient,
     evaluate_ab_experiment,
-)
-from packages.evaluation.pairwise import (
-    PairwiseMatch,
-    compute_online_elo,
-    fit_bradley_terry,
 )
 
 

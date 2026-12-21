@@ -5,8 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from types import SimpleNamespace
 
-from packages.evaluation.foundation_metrics import foundation_metrics
-from packages.evaluation.kv_cache_eval import (
+from benchmarks.evaluation.studies.kv_cache_eval import (
     KVCacheExperimentArm,
     TokenPricing,
     TurnUsageRecord,
@@ -14,12 +13,13 @@ from packages.evaluation.kv_cache_eval import (
     compare_kv_arms,
     summarize_arm,
 )
-from packages.evaluation.metrics import MetricStatus
-from packages.evaluation.prompt_sensitivity import (
+from benchmarks.evaluation.studies.prompt_sensitivity import (
     generate_section_order_perturbations,
     render_prompt_snapshot,
     summarize_prompt_sensitivity,
 )
+from packages.evaluation.foundation_metrics import foundation_metrics
+from packages.evaluation.metrics import MetricStatus
 
 
 def test_foundation_metrics_computes_cache_hit_rate_reasoning_and_visible_ttft() -> None:
