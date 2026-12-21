@@ -1,5 +1,6 @@
 """Prepare and replay Coach turns exclusively through the dedicated inline runtime."""
 
+from contextlib import aclosing
 from uuid import UUID
 
 from fastapi import Request
@@ -9,6 +10,7 @@ from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_version import require_coach_version
 from apps.api.run_stream_response import RunStreamResponse
 from packages.agent_runtime.coach_scope import require_coach_run
+from packages.agent_runtime.turn_material import TurnMaterial, bind_turn_material
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.coach_binding import CoachBindings
@@ -25,6 +27,7 @@ async def submit_coach_turn(
     thread_id: UUID,
     input_text: str,
     client_token: str,
+    material_text: str = "",
 ) -> RunStreamResponse:
     context = access.context
     if context.execution_origin != "API":
@@ -91,12 +94,29 @@ async def submit_coach_turn(
     if prepared.run is None:
         stream = runtime.attach_stream(context, run_id=run.id)
     else:
-        stream = runtime.stream(
-            context,
-            agent_version_id=run.agent_version_id,
-            input_text=turn.user_input,
-            prepared_run=run,
-            graceful_disconnect=True,
+        async def with_material():
+            # Only the producer inherits the material. Attach/replay reads persisted events.
+            with bind_turn_material(TurnMaterial(run.id, material_text)):
+                hub = await runtime.open_stream(
+                    context,
+                    agent_version_id=run.agent_version_id,
+                    input_text=turn.user_input,
+                    prepared_run=run,
+                )
+            async with aclosing(hub.subscribe()) as subscription:
+                async for event in subscription:
+                    yield event
+
+        stream = (
+            with_material()
+            if material_text
+            else runtime.stream(
+                context,
+                agent_version_id=run.agent_version_id,
+                input_text=turn.user_input,
+                prepared_run=run,
+                graceful_disconnect=True,
+            )
         )
 
         async def on_unstarted() -> None:

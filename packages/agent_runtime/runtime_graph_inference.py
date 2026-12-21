@@ -53,6 +53,11 @@ from packages.agent_runtime.runtime_projection import (
     _usage_record,
     _usage_step_metadata,
 )
+from packages.agent_runtime.turn_material import (
+    current_turn_material,
+    prepare_material,
+    restore_material,
+)
 from packages.agent_runtime.working_state import build_handoff, note_message, transcript_assistant
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -121,6 +126,10 @@ def _with_support_state_prompt(state, prompt):
 def _persistent_messages(state, admission):
     """Strip only the synthetic note that admission actually delivered."""
     messages = list(admission.messages)
+    material = current_turn_material()
+    if material is not None:
+        # Also strip before emergency re-admission to avoid duplicating the payload.
+        messages = list(restore_material(messages, state["messages"][-1], material))
     if not state.get("working_state") or not messages:
         return messages
     categories = getattr(admission, "message_categories", ())
@@ -1028,10 +1037,16 @@ class _RuntimeGraphInferenceMixin:
             calibration_scale=scale,
         )
         policy = ContextBudgetPolicy(state["spec"], budget, estimator=estimator)
+        messages = state["messages"]
+        material = current_turn_material()
+        if material is not None:
+            if state.get("working_state"):
+                raise AgentHubError("TURN_MATERIAL_INVALID", "Incompatible working state.", 409)
+            messages = prepare_material(messages, material, run_id=self.run.id)
         categorized = _categorize_messages(
-            [*state["messages"], note_message(state["working_state"])]
+            [*messages, note_message(state["working_state"])]
             if state.get("working_state")
-            else state["messages"],
+            else messages,
             memory_message_count=int(state.get("memory_message_count", 0)),
             history_message_count=int(state.get("history_message_count", 0)),
             history_exchange_ids=state.get("history_exchange_ids"),

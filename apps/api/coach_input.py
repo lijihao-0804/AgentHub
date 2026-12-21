@@ -1,0 +1,66 @@
+"""Strict wire format for a Coach turn and its optional, turn-local evidence."""
+
+import re
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class _CoachInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _require_value(cls, value: object) -> object:
+        # Optional fields must be omitted when absent. Preserve code indentation.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise ValueError("Expected a non-empty value.")
+        return value
+
+
+_PAGE_REFERENCE = re.compile(
+    r"[a-z][a-z0-9+.-]{0,31}://|www\.|\b(?:mailto|file|javascript):|\bdata:[^\s,]*,"
+    r"|(?:^|[\s\"'(<:：=])(?:[a-z]:[\\/]|\\\\|//\w|(?:\.{0,2}|~)[\\/][^\s/])"
+    r"|(?:^|[^\w])(?:user|learner|student|subject|actor)[_ -]?(?:id|uuid|name)?[\"']?\s*[:：=]"
+    r"|(?:用户|学员|学习者|学生)(?:名|编号|标识|ID)\s*[:：=]",
+    re.IGNORECASE,
+)
+
+
+class CoachPageContext(_CoachInput):
+    problem_id: int | None = Field(default=None, gt=0)
+    title: str | None = Field(default=None, max_length=200)
+    heading: str | None = Field(default=None, max_length=300)
+    selected_text: str | None = Field(default=None, max_length=2_000)
+    chapter_excerpt: str | None = Field(default=None, max_length=2_000)
+    public_notes: str | None = Field(default=None, max_length=1_500)
+
+    @model_validator(mode="after")
+    def _check_page(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Omit page_context when no page information is available.")
+        for field in self.model_fields_set:
+            value = getattr(self, field)
+            if isinstance(value, str) and _PAGE_REFERENCE.search(value):
+                raise ValueError("Page references and learner identifiers are not allowed.")
+        return self
+
+
+class CoachTurn(_CoachInput):
+    input_text: str = Field(min_length=1, max_length=12_000)
+    client_token: str = Field(pattern=r"^[a-f0-9]{32}$")
+    study_mode: Literal["auto", "hint", "review", "code"] = "auto"
+    practice_snapshot: str | None = Field(default=None, max_length=8_000)
+    page_context: CoachPageContext | None = None
+
+    @model_validator(mode="after")
+    def _check_snapshot(self) -> Self:
+        if self.practice_snapshot is not None and self.study_mode != "code":
+            raise ValueError("practice_snapshot requires code mode.")
+        return self
+
+    def evidence(self) -> dict:
+        return self.model_dump(
+            include={"study_mode", "practice_snapshot", "page_context"},
+            exclude_defaults=True,
+        )

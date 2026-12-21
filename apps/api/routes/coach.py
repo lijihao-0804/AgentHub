@@ -6,14 +6,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
 from apps.api.coach_auth import CoachAccess, coach_access
+from apps.api.coach_input import CoachTurn
+from apps.api.coach_material import render_material
+from apps.api.coach_privacy import check_private_input
 from apps.api.coach_turns import submit_coach_turn
 from apps.api.dependencies import get_db_session_factory
 from apps.api.run_stream_response import run_admission
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.workspace_rls import workspace_scope
 from packages.threads.coach_binding import CoachBindings
+from packages.threads.coach_requests import reserve_request
 from packages.threads.service import ThreadService
 
 router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
@@ -22,13 +27,6 @@ router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
 class Conversation(BaseModel):
     conversation_id: UUID
     thread_id: UUID
-
-
-class CoachTurn(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    input_text: str = Field(min_length=1, max_length=12_000)
-    client_token: str = Field(pattern=r"^[a-f0-9]{32}$")
 
 
 async def scoped_access(
@@ -83,8 +81,18 @@ async def revoke_conversation(conversation_id: UUID, request: Request, access: A
 async def stream_turn(
     conversation_id: UUID, payload: CoachTurn, request: Request, access: Access
 ) -> StreamingResponse:
-    thread_id = await CoachBindings(get_db_session_factory(request)).require(
+    factory = get_db_session_factory(request)
+    thread_id = await CoachBindings(factory).require(
         access.context, **binding_keys(access, conversation_id)
+    )
+    evidence = payload.evidence()
+    check_private_input(payload.input_text, evidence)
+    await reserve_request(
+        factory,
+        access.context,
+        thread_id=thread_id,
+        client_token=payload.client_token,
+        digest=canonical_json_hash({"input_text": payload.input_text, "evidence": evidence}),
     )
     return await submit_coach_turn(
         request=request,
@@ -92,4 +100,5 @@ async def stream_turn(
         thread_id=thread_id,
         input_text=payload.input_text,
         client_token=payload.client_token,
+        material_text=render_material(evidence),
     )
