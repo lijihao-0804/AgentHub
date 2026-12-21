@@ -457,8 +457,12 @@ class EvaluationReleaseGateService:
             except AgentHubError as exc:
                 if exc.code == "EVALUATION_EXPERIMENT_INTEGRITY_ERROR":
                     raise
-                # Missing evidence cannot satisfy a statistics-dependent rule.
-                statistics = None
+                # A broken execution plan also invalidates cached point comparisons.
+                statistics = (
+                    {"trial_integrity_error": exc.code}
+                    if exc.code == "EVALUATION_CASE_SET_INTEGRITY_ERROR"
+                    else None
+                )
         if scoring_run_id is not None and statistics is not None:
             from packages.evaluation.statistics_service import _family_reports
 
@@ -956,13 +960,28 @@ class EvaluationReleaseGateService:
                             "repetition_index": repetition_index,
                         }
                     )
-        return scoring_snapshot_statistics(
+        statistics = scoring_snapshot_statistics(
             scoring_run.metrics_snapshot or {},
             planned_trials,
             baseline_variant_id=comparison.baseline_variant_id,
             candidate_variant_id=comparison.candidate_variant_id,
             repetitions=run.repetitions,
         )
+        # A legacy revision may lack trial scores. Keep execution-only rules usable
+        # there, but never accept a broken source plan or a corrupt trial inventory.
+        if (
+            not planned_trials
+            or len(case_rows) != len(planned_trials)
+            or any(item["case_result_id"] is None for item in planned_trials)
+        ):
+            statistics["trial_integrity_error"] = "EVALUATION_CASE_SET_INTEGRITY_ERROR"
+        elif isinstance(scoring_run.metrics_snapshot, Mapping) and (
+            "trial_snapshot" in scoring_run.metrics_snapshot
+        ):
+            issue = statistics["paired"].get("invalid_reason")
+            if issue:
+                statistics["trial_integrity_error"] = issue
+        return statistics
 
     async def get_decision(
         self,
@@ -1338,6 +1357,10 @@ class EvaluationReleaseGateService:
             elif verification["status"] == "INCONCLUSIVE":
                 inconclusive = True
                 reasons.append(f"{verification['metric']}:{verification['status']}")
+        integrity_error = (statistics or {}).get("trial_integrity_error")
+        if integrity_error:
+            inconclusive = True
+            reasons.append(f"trial_integrity:{integrity_error}")
         if comparison.status == "INCOMPLETE" and any(
             item.get("required", True) or item.get("safety", False) for item in policy["rules"]
         ):
