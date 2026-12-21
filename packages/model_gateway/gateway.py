@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import copy
+import inspect
 import logging
 import random
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager, nullcontext
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -49,6 +51,7 @@ from packages.model_gateway.profile_resolution import (
     ModelProfileResolver,
     ResolvedModelProfile,
 )
+from packages.model_gateway.quota import WorkspaceModelQuota, WorkspaceQuotas, leased_events
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.model_gateway.run_budget_adapter import (
     ModelAttemptBudget,
@@ -164,12 +167,14 @@ class ModelGatewayService(ModelGateway):
         trace_sink: TraceSink | None = None,
         attempt_budget: ModelAttemptBudget | None = None,
         circuit_breaker: ModelCircuitBreaker | None = None,
+        workspace_quota: WorkspaceModelQuota | WorkspaceQuotas | None = None,
     ) -> None:
         self.repository = repository
         self.resolver = ModelProfileResolver(repository)
         self.adapter = adapter
         self.trace_sink = trace_sink or NoopTraceSink()
         self.attempt_budget = attempt_budget
+        self.workspace_quota = workspace_quota
         self.circuit_breaker = circuit_breaker or ModelCircuitBreaker()
 
     async def _require_support_pilot_budget(self, context: WorkspaceExecutionContext) -> None:
@@ -310,6 +315,13 @@ class ModelGatewayService(ModelGateway):
                     else await self._enabled_credential(context, profile.provider_credential_id)
                 )
                 provider = credential.provider
+                if self.workspace_quota is not None and (
+                    credential.workspace_id != profile.workspace_id
+                    or credential.id != profile.provider_credential_id
+                ):
+                    raise ModelAttemptBudgetError(
+                        "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
+                    )
                 for attempt in range(request.retry_policy.max_attempts):
                     if not self.circuit_breaker.allow(provider, profile.model):
                         last_error = ModelGatewayError(
@@ -319,25 +331,36 @@ class ModelGatewayService(ModelGateway):
                         break
                     pending_attempt = (provider, profile.model)
                     attempt_kind = _attempt_kind(profile_index, attempt)
-                    active_budget_reservation = await self._reserve_attempt(
-                        context,
-                        profile,
-                        request,
-                        provider=provider,
-                        operation="generate",
-                        profile_index=profile_index,
-                        attempt_index=attempt,
-                        attempt_kind=attempt_kind,
-                    )
-                    attempt_count += 1
-                    # A durable caller may fence each physical send, including
-                    # a retry/fallback chosen by the gateway after a timeout.
-                    # A refused fence must exit the chain without touching an adapter.
-                    if before_provider_attempt is not None:
-                        await before_provider_attempt()
+                    dispatched = False
                     try:
-                        async with asyncio.timeout(float(profile.timeout_seconds)):
-                            response = await self.adapter.complete(profile, credential, request)
+                        async with (
+                            self.workspace_quota.reserve(
+                                context, profile, request, provider, "generate"
+                            )
+                            if self.workspace_quota is not None
+                            else nullcontext()
+                        ) as slot:
+                            active_budget_reservation = await self._reserve_attempt(
+                                context,
+                                profile,
+                                request,
+                                provider=provider,
+                                operation="generate",
+                                profile_index=profile_index,
+                                attempt_index=attempt,
+                                attempt_kind=attempt_kind,
+                            )
+                            attempt_count += 1
+                            # A durable caller may fence each physical send, including
+                            # a retry/fallback chosen by the gateway after a timeout.
+                            # A refused fence must exit the chain without touching an adapter.
+                            if before_provider_attempt is not None:
+                                await before_provider_attempt()
+                            if slot is not None:
+                                slot.check()
+                            dispatched = True
+                            async with asyncio.timeout(float(profile.timeout_seconds)):
+                                response = await self.adapter.complete(profile, credential, request)
                         try:
                             _validate_usable_response(response)
                         except EmptyModelResponseError:
@@ -362,10 +385,14 @@ class ModelGatewayService(ModelGateway):
                         )
                         return response
                     except TimeoutError:
+                        if not dispatched:
+                            raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         self.circuit_breaker.record_failure(provider, profile.model)
                         pending_attempt = None
+                        if self.workspace_quota is not None:
+                            raise _unknown_dispatch() from None
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_TIMEOUT, retryable=True
                         )
@@ -373,6 +400,8 @@ class ModelGatewayService(ModelGateway):
                             break
                         await self._wait_for_retry(last_error)
                     except ModelGatewayError as error:
+                        if not dispatched:
+                            raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         if error.retryable:
@@ -380,6 +409,8 @@ class ModelGatewayService(ModelGateway):
                         else:
                             self.circuit_breaker.release_probe(provider, profile.model)
                         pending_attempt = None
+                        if self.workspace_quota is not None and _ambiguous(error):
+                            raise _unknown_dispatch() from None
                         # Only runtime can shrink the request before another send.
                         if error.code is ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED:
                             raise
@@ -388,10 +419,14 @@ class ModelGatewayService(ModelGateway):
                             break
                         await self._wait_for_retry(error)
                     except Exception:
+                        if not dispatched:
+                            raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         self.circuit_breaker.release_probe(provider, profile.model)
                         pending_attempt = None
+                        if self.workspace_quota is not None:
+                            raise _unknown_dispatch() from None
                         raise
             if last_error is not None:
                 raise last_error
@@ -558,6 +593,13 @@ class ModelGatewayService(ModelGateway):
                     else await self._enabled_credential(context, profile.provider_credential_id)
                 )
                 provider = credential.provider
+                if self.workspace_quota is not None and (
+                    credential.workspace_id != profile.workspace_id
+                    or credential.id != profile.provider_credential_id
+                ):
+                    raise ModelAttemptBudgetError(
+                        "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
+                    )
                 for attempt in range(request.retry_policy.max_attempts):
                     if not self.circuit_breaker.allow(provider, profile.model):
                         last_error = ModelGatewayError(
@@ -567,57 +609,86 @@ class ModelGatewayService(ModelGateway):
                         break
                     pending_attempt = (provider, profile.model)
                     attempt_kind = _attempt_kind(profile_index, attempt)
-                    active_budget_reservation = await self._reserve_attempt(
-                        context,
-                        profile,
-                        request,
-                        provider=provider,
-                        operation="stream",
-                        profile_index=profile_index,
-                        attempt_index=attempt,
-                        attempt_kind=attempt_kind,
-                    )
-                    attempt_count += 1
-                    buffered: list[ModelStreamEvent] = []
-                    visible = False
-                    stream_usage = None
-                    final_response: ModelResponse | None = None
+                    dispatched = False
                     try:
-                        async with asyncio.timeout(float(profile.timeout_seconds)):
-                            async for event in self.adapter.stream(profile, credential, request):
-                                if event.usage is not None:
-                                    stream_usage = event.usage
-                                if event.response is not None:
-                                    active_budget_reservation = None
-                                    final_response = event.response
-                                    if final_response.usage is None and stream_usage is not None:
-                                        final_response = replace(final_response, usage=stream_usage)
-                                        event = replace(event, response=final_response)
-                                    try:
-                                        _validate_usable_response(final_response)
-                                    except EmptyModelResponseError:
-                                        rejected_response = final_response
-                                        raise
-                                if event.event_type in {
-                                    ModelStreamEventType.MESSAGE_DELTA,
-                                    ModelStreamEventType.TOOL_CALL_DELTA,
-                                }:
-                                    visible = True
-                                    for buffered_event in buffered:
-                                        yield buffered_event
-                                    buffered.clear()
-                                    yield event
-                                elif visible:
-                                    yield event
-                                else:
-                                    buffered.append(event)
-                            if final_response is None:
-                                raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+                        async with (
+                            self.workspace_quota.reserve(
+                                context, profile, request, provider, "stream"
+                            )
+                            if self.workspace_quota is not None
+                            else nullcontext()
+                        ) as slot:
+                            active_budget_reservation = await self._reserve_attempt(
+                                context,
+                                profile,
+                                request,
+                                provider=provider,
+                                operation="stream",
+                                profile_index=profile_index,
+                                attempt_index=attempt,
+                                attempt_kind=attempt_kind,
+                            )
+                            attempt_count += 1
+                            buffered: list[ModelStreamEvent] = []
+                            visible = False
+                            stream_usage = None
+                            final_response: ModelResponse | None = None
+                            if slot is not None:
+                                slot.check()
+                            dispatched = True
+                            timeout = float(profile.timeout_seconds)
+                            events = self.adapter.stream(profile, credential, request)
+                            if slot is not None:
+                                guarded = leased_events(events, slot, timeout)
+                                events = guarded
+                            async with (
+                                aclosing(guarded) if slot is not None else asyncio.timeout(timeout)
+                            ):
+                                async for event in events:
+                                    if event.usage is not None:
+                                        stream_usage = event.usage
+                                    if event.response is not None:
+                                        active_budget_reservation = None
+                                        final_response = event.response
+                                        if (
+                                            final_response.usage is None
+                                            and stream_usage is not None
+                                        ):
+                                            final_response = replace(
+                                                final_response, usage=stream_usage
+                                            )
+                                            event = replace(event, response=final_response)
+                                        try:
+                                            _validate_usable_response(final_response)
+                                        except EmptyModelResponseError:
+                                            rejected_response = final_response
+                                            raise
+                                    if event.event_type in {
+                                        ModelStreamEventType.MESSAGE_DELTA,
+                                        ModelStreamEventType.TOOL_CALL_DELTA,
+                                    }:
+                                        visible = True
+                                        for buffered_event in buffered:
+                                            yield buffered_event
+                                        buffered.clear()
+                                        yield event
+                                    elif visible:
+                                        yield event
+                                    else:
+                                        buffered.append(event)
+                                if final_response is None:
+                                    raise ModelGatewayError(
+                                        ModelGatewayErrorCode.MODEL_BAD_RESPONSE
+                                    )
                     except TimeoutError:
+                        if not dispatched:
+                            raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         self.circuit_breaker.record_failure(provider, profile.model)
                         pending_attempt = None
+                        if self.workspace_quota is not None:
+                            raise _unknown_dispatch() from None
                         if visible:
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
@@ -631,6 +702,8 @@ class ModelGatewayService(ModelGateway):
                         await self._wait_for_retry(last_error)
                         continue
                     except ModelGatewayError as error:
+                        if not dispatched:
+                            raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         if error.retryable:
@@ -638,6 +711,8 @@ class ModelGatewayService(ModelGateway):
                         else:
                             self.circuit_breaker.release_probe(provider, profile.model)
                         pending_attempt = None
+                        if self.workspace_quota is not None and _ambiguous(error):
+                            raise _unknown_dispatch() from None
                         if visible:
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
@@ -651,10 +726,14 @@ class ModelGatewayService(ModelGateway):
                         await self._wait_for_retry(error)
                         continue
                     except Exception:
+                        if not dispatched:
+                            raise
                         await self._mark_unknown_outcome(active_budget_reservation)
                         active_budget_reservation = None
                         self.circuit_breaker.release_probe(provider, profile.model)
                         pending_attempt = None
+                        if self.workspace_quota is not None:
+                            raise _unknown_dispatch() from None
                         if visible:
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
@@ -948,6 +1027,26 @@ class ModelGatewayService(ModelGateway):
         return credential
 
 
+@dataclass(frozen=True)
+class QuotaGatewayFactory:
+    """Wrap a production factory without mutating a possibly shared gateway."""
+
+    factory: Callable[[AsyncSession], ModelGateway]
+    quota: WorkspaceModelQuota | WorkspaceQuotas
+
+    def __call__(self, session: AsyncSession) -> ModelGatewayService:
+        gateway = self.factory(session)
+        if not isinstance(gateway, ModelGatewayService) or (
+            gateway.workspace_quota is not None and gateway.workspace_quota is not self.quota
+        ):
+            raise ModelAttemptBudgetError(
+                "WORKSPACE_QUOTA_UNAVAILABLE", "Gateway cannot enforce workspace quotas."
+            )
+        guarded = copy.copy(gateway)
+        guarded.workspace_quota = self.quota
+        return guarded
+
+
 class SessionScopedModelGenerator:
     """Resolve a frozen request in PostgreSQL and release the connection before generation."""
 
@@ -964,10 +1063,20 @@ class SessionScopedModelGenerator:
         context: WorkspaceExecutionContext,
         plan: ResolvedModelExecutionPlan,
         request: ModelRequest,
+        *,
+        before_provider_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> ModelResponse:
         async with self.session_factory() as session:
             gateway = self.gateway_factory(session)
             prepared = await gateway.prepare_resolved(context, plan, request, operation="generate")
+        if before_provider_attempt is not None:
+            parameters = inspect.signature(prepared.generate_resolved).parameters
+            if "before_provider_attempt" in parameters:
+                return await prepared.generate_resolved(
+                    context, plan, request, before_provider_attempt=before_provider_attempt
+                )
+            # A custom prepared generator may expose only a single dispatch.
+            await before_provider_attempt()
         return await prepared.generate_resolved(context, plan, request)
 
 
@@ -982,14 +1091,29 @@ class SqlAlchemyModelGateway(ModelGatewayService):
         credential_cipher: ProviderCredentialCipher | None = None,
         attempt_budget: ModelAttemptBudget | None = None,
         circuit_breaker: ModelCircuitBreaker | None = None,
+        workspace_quota: WorkspaceModelQuota | WorkspaceQuotas | None = None,
     ) -> None:
         super().__init__(
             SqlAlchemyModelGatewayRepository(session, credential_cipher=credential_cipher),
             adapter or LiteLLMProviderAdapter(),
             trace_sink=trace_sink,
             attempt_budget=attempt_budget,
+            workspace_quota=workspace_quota,
             circuit_breaker=circuit_breaker or self._shared_circuit_breaker,
         )
+
+
+def _ambiguous(error: ModelGatewayError) -> bool:
+    # Only an explicit refusal or a completed receipt rules out a lost reply.
+    return not isinstance(error, EmptyModelResponseError) and error.code not in {
+        ModelGatewayErrorCode.MODEL_RATE_LIMITED,
+        ModelGatewayErrorCode.MODEL_AUTH_FAILED,
+        ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED,
+    }
+
+
+def _unknown_dispatch() -> ModelAttemptBudgetError:
+    return ModelAttemptBudgetError("UNKNOWN_OUTCOME", "Provider dispatch could not be confirmed.")
 
 
 def _attempt_kind(profile_index: int, attempt_index: int) -> ModelAttemptKind:
@@ -1124,6 +1248,7 @@ async def _end_trace_span(
 __all__ = [
     "ModelGatewayService",
     "ModelProviderAdapter",
+    "QuotaGatewayFactory",
     "SessionScopedModelGenerator",
     "SqlAlchemyModelGateway",
 ]

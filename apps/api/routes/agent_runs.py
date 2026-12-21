@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from apps.api.agent_runtime_dependencies import get_production_agent_run_service
 from apps.api.knowledge_dependencies import (
+    admit_workspace_run,
     get_agent_run_queue,
     get_agent_run_workspace_context,
 )
@@ -46,6 +47,7 @@ async def _admit_agent_run_request(request: Request) -> AsyncIterator[AdmissionL
 
 
 admission_dependency = Depends(_admit_agent_run_request)
+run_context_dependency = Depends(admit_workspace_run, scope="request")
 context_dependency = Depends(get_agent_run_workspace_context)
 agent_run_queue_dependency = Depends(get_agent_run_queue)
 
@@ -78,9 +80,7 @@ def _sse_frames(
     *,
     admission_lease: AdmissionLease | None = None,
 ) -> AsyncIterator[str]:
-    frames = sse_frames(
-        stream, heartbeat_seconds=request.app.state.settings.sse_heartbeat_seconds
-    )
+    frames = sse_frames(stream, heartbeat_seconds=request.app.state.settings.sse_heartbeat_seconds)
     if admission_lease is None:
         return frames
 
@@ -97,9 +97,7 @@ def _sse_frames(
 def _approval_service(request: Request):
     service = _service(request)
     if service.approval_service is None:
-        raise AgentHubError(
-            "DATABASE_NOT_CONFIGURED", "Database access is not configured.", 503
-        )
+        raise AgentHubError("DATABASE_NOT_CONFIGURED", "Database access is not configured.", 503)
     return service.approval_service
 
 
@@ -114,7 +112,7 @@ async def create_agent_run(
     payload: AgentRunCreateRequest,
     request: Request,
     _admission_lease: AdmissionLease | None = admission_dependency,
-    context: WorkspaceExecutionContext = context_dependency,
+    context: WorkspaceExecutionContext = run_context_dependency,
 ) -> AgentRunResponse:
     del workspace_id, _admission_lease
     service = _service(request)
@@ -136,7 +134,7 @@ async def stream_agent_run(
     payload: AgentRunCreateRequest,
     request: Request,
     admission_lease: AdmissionLease | None = admission_dependency,
-    context: WorkspaceExecutionContext = context_dependency,
+    context: WorkspaceExecutionContext = run_context_dependency,
     queue: AgentRunQueue = agent_run_queue_dependency,
 ) -> StreamingResponse:
     del workspace_id

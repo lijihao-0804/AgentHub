@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from functools import partial
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -11,7 +13,9 @@ from apps.api.dependencies import get_db_session, get_db_session_factory
 from apps.api.schemas.citation_qa import CitationQaRequest
 from packages.agent_runtime.queue import AgentRunQueue, CeleryAgentRunQueue
 from packages.control_plane.services import TenantService
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
+from packages.core.http.quota import ModelLimits, QuotaError, RedisWorkspaceAdmission, workspace
 from packages.evaluation.queue import CeleryExperimentRunQueue, ExperimentRunQueue
 from packages.knowledge.adapters.celery_queue import CeleryIngestionQueue
 from packages.knowledge.composition import (
@@ -22,6 +26,7 @@ from packages.knowledge.queue import IngestionQueue
 from packages.model_gateway.contracts import ModelGateway, ResolvedModelGenerator
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SessionScopedModelGenerator, SqlAlchemyModelGateway
+from packages.model_gateway.quota import WorkspaceQuotas
 from packages.observability import ProductionTraceSink
 
 db_session_dependency = Depends(get_db_session)
@@ -105,6 +110,49 @@ async def get_agent_run_workspace_context(
         ).context
 
 
+def _model_quota(request: Request):
+    quota = getattr(request.app.state, "workspace_model_quota", None)
+    if getattr(request.app.state.settings, "workspace_quotas", None) is not None and not isinstance(
+        quota, WorkspaceQuotas
+    ):
+        raise QuotaError()
+    return quota
+
+
+def _gateway_options(request: Request):
+    quota = _model_quota(request)
+    return {"workspace_quota": quota} if quota is not None else {}
+
+
+async def admit_workspace_run(
+    request: Request,
+    workspace_id: UUID,
+    context: Annotated[WorkspaceExecutionContext, Depends(get_agent_run_workspace_context)],
+) -> AsyncIterator[WorkspaceExecutionContext]:
+    """Request scope includes StreamingResponse completion and disconnect."""
+    admission = getattr(request.app.state, "workspace_run_admission", None)
+    if isinstance(admission, WorkspaceQuotas):
+        if workspace(context) != workspace_id or admission is not _model_quota(request):
+            raise QuotaError("WORKSPACE_SCOPE_INVALID")
+        admission.runs(context)
+        # QuotaRunService holds capacity for the producer, never its follower.
+        yield context
+        return
+    if admission is None:
+        yield context
+        return
+    if workspace(context) != workspace_id:
+        raise QuotaError("WORKSPACE_SCOPE_INVALID")
+    if not isinstance(admission, RedisWorkspaceAdmission) or isinstance(
+        admission.limits, ModelLimits
+    ):
+        raise QuotaError()
+    if "agent_run" not in context.permissions:
+        raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+    async with admission.admit(context):
+        yield context
+
+
 async def get_model_gateway(
     request: Request,
     session: AsyncSession = db_session_dependency,
@@ -113,6 +161,7 @@ async def get_model_gateway(
         session,
         credential_cipher=ProviderCredentialCipher.from_settings(request.app.state.settings),
         trace_sink=ProductionTraceSink(),
+        **_gateway_options(request),
     )
 
 
@@ -128,6 +177,9 @@ async def get_citation_qa_generator(request: Request) -> ResolvedModelGenerator:
     return SessionScopedModelGenerator(
         get_db_session_factory(request),
         lambda session: SqlAlchemyModelGateway(
-            session, credential_cipher=cipher, trace_sink=ProductionTraceSink()
+            session,
+            credential_cipher=cipher,
+            trace_sink=ProductionTraceSink(),
+            **_gateway_options(request),
         ),
     )
