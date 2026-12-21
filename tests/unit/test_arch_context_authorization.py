@@ -99,6 +99,18 @@ async def test_owner_check_preserves_run_to_position_mapping_for_indirect_histor
 
 
 @pytest.mark.asyncio
+async def test_prepared_evaluation_cannot_dispatch_model_with_online_context():
+    graph, state, _, _, _, requests = _case()
+    graph.run.is_evaluation = True
+    graph.run.thread_id = None
+    graph.context.execution_origin = "API"
+    state["tool_definitions"] = {}
+    result = await graph.model(state)
+    assert result["failure_code"] == "EVALUATION_BINDING_MISSING"
+    assert not requests
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("origin", ["API", "missing", "revoked", "EVALUATION"])
 async def test_evaluation_without_history_refreshes_before_dispatch(origin):
     graph, state, _, _, _, requests = _case()

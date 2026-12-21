@@ -97,6 +97,7 @@ class _RuntimeGraphPreparationMixin:
             )
             history_conversation = None
             legacy_ids: list[UUID] = []
+            dependencies = {}
             if spec.runtime.get("history_policy") == "deterministic_history_v1":
                 history_conversation = await self._frozen_thread_history(
                     workspace_id,
@@ -104,7 +105,7 @@ class _RuntimeGraphPreparationMixin:
                 )
             if history_conversation is None:
                 history, history_metadata = await self._thread_history(
-                    workspace_id, source_ids=legacy_ids
+                    workspace_id, source_ids=legacy_ids, dependencies=dependencies
                 )
             else:
                 manifest = history_conversation.source_manifest
@@ -327,6 +328,7 @@ class _RuntimeGraphPreparationMixin:
                 ),
                 "history_message_count": len(history),
                 **({"legacy_history_run_ids": legacy_ids} if legacy_ids else {}),
+                **({"turn_evidence_registry": dependencies} if dependencies else {}),
                 **(
                     {"history_exchange_ids": history_exchange_ids}
                     if history_exchange_ids is not None

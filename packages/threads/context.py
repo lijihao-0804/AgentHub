@@ -21,6 +21,7 @@ from sqlalchemy import Text, and_, cast, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import load_only
 
+from packages.agent_runtime.context.default_history import DEFAULT_SOURCES, verify_sources
 from packages.agent_runtime.evidence_registry import (
     RAG_EVIDENCE_TOOL_IDENTITIES,
     visible_evidence_registry,
@@ -29,7 +30,7 @@ from packages.agent_runtime.history_rag_projection import history_search_view
 from packages.agent_runtime.history_transcript import transcript_from_payload
 from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
 from packages.agent_runtime.models import AgentRun, RunStep
-from packages.agent_runtime.tool_offload import READ_ARTIFACT
+from packages.agent_runtime.tool_offload import READ_ARTIFACT, READ_TOOL_ARTIFACT
 from packages.agent_runtime.work_layer import (
     HISTORY_SOURCE_ARTIFACT_LIMIT,
     HISTORY_SOURCE_COMPLETE,
@@ -364,7 +365,7 @@ def _has_linked_history(messages) -> bool:
     return any(
         call.name == THREAD_HISTORY_SEARCH
         or (
-            call.name == READ_ARTIFACT
+            call.name in (READ_ARTIFACT, READ_TOOL_ARTIFACT)
             and str(call.arguments.get("artifact_ref", "")).strip().startswith("history-")
         )
         for message in messages
@@ -385,7 +386,9 @@ def _requires_evidence_proof(run: AgentRun) -> bool:
     transcript = run.thread_history_transcript
     if not isinstance(transcript, dict) or not isinstance(transcript.get("messages"), list):
         return False
-    tracked = RAG_EVIDENCE_TOOL_IDENTITIES | {THREAD_HISTORY_SEARCH, READ_ARTIFACT}
+    tracked = RAG_EVIDENCE_TOOL_IDENTITIES | {
+        THREAD_HISTORY_SEARCH, READ_ARTIFACT, READ_TOOL_ARTIFACT
+    }
     for message in transcript["messages"]:
         if not isinstance(message, dict):
             continue
@@ -1559,6 +1562,20 @@ class SqlAlchemyThreadContextProvider:
             try:
                 if not _requires_evidence_proof(run):
                     sources[run.id] = None
+                    continue
+                registry = run.thread_history_evidence_registry
+                if isinstance(registry, dict) and DEFAULT_SOURCES in registry:
+                    # Authorization only. Never synthesize a tool transcript or
+                    # expose these private references to the model.
+                    sources[run.id] = ThreadTurnContext(
+                        user_input=turn.user_input,
+                        final_output=run.final_output or "",
+                        turn_id=turn.id,
+                        run_id=run.id,
+                        sequence=turn.sequence,
+                        evidence_registry=verify_sources(turn, run),
+                        source_knowledge_snapshots=tuple(run.effective_knowledge_snapshots or ()),
+                    )
                     continue
                 source = _history_turn_context(
                     turn,

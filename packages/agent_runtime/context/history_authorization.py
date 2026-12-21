@@ -105,8 +105,20 @@ def record_history_result(proofs, call, data, payload, *, search):
         ModelMessage("tool", raw, name=name, tool_call_id=call_id),
         preview_chars=DEFAULT_PREVIEW_CHARS,
     )
-    for view in (payload, json.loads(compact)):
+    stub = json.loads(compact)
+    for view in (payload, stub, {**stub, "truncated": True}):
         proofs[_result_key(name, call_id, call["arguments"], view)] = binding
+
+
+def is_history_error(payload):
+    """Errors contain no result, preview, or nested business payload."""
+    return (
+        payload.get("status") == "ERROR"
+        and payload.get("trust", "UNTRUSTED") == "UNTRUSTED"
+        and set(payload) <= {"status", "trust", "error_code", "message", "truncated"}
+        and all(isinstance(payload.get(k), (str, type(None))) for k in ("error_code", "message"))
+        and type(payload.get("truncated", False)) is bool
+    )
 
 
 def _legacy_search_matches(payload, sources, arguments):
@@ -114,6 +126,7 @@ def _legacy_search_matches(payload, sources, arguments):
     data = payload.get("data")
     if (
         payload.get("status") != "SUCCESS"
+        or payload.get("trust", "UNTRUSTED") != "UNTRUSTED"
         or set(payload) - {"status", "trust", "data"}
         or not isinstance(data, dict)
         or set(data) - {"turns", "query", "match_count"}
@@ -121,7 +134,7 @@ def _legacy_search_matches(payload, sources, arguments):
         or type(data.get("match_count")) is not int
         or data["match_count"] != len(hits)
         or not isinstance(data.get("query", ""), str)
-        or data.get("query", "") != arguments.get("query", "")
+        or ((hits or "query" in data) and data.get("query", "") != arguments.get("query", ""))
     ):
         return False
     for hit in hits:
@@ -160,10 +173,14 @@ def verify_history_results(messages, search, readers, sources, proofs):
             continue
         call = calls.pop(message.tool_call_id, None)
         name = message.name or (call.name if call else None)
-        if not name or (name != search and name not in readers):
+        if not name:
             continue
-        if call and call.name != name:
+        if call and call.name != name and any(
+            value == search or value in readers for value in (call.name, name)
+        ):
             raise _unbound()
+        if name != search and name not in readers:
+            continue
         arguments = call.arguments if call else {}
         try:
             payload = json.loads(message.content)
@@ -171,13 +188,12 @@ def verify_history_results(messages, search, readers, sources, proofs):
             raise _unbound() from None
         if not isinstance(payload, dict):
             raise _unbound()
-        if payload.get("status") == "ERROR" and set(payload) <= {
-            "status",
-            "trust",
-            "error_code",
-            "message",
-            "truncated",
-        }:
+        if set(payload) == {"truncated", "trust"} and (
+            payload["truncated"] is True and payload["trust"] == "UNTRUSTED"
+        ):
+            # This budget marker carries no source text or artifact handle.
+            continue
+        if is_history_error(payload):
             continue
         data = payload.get("data")
         if name in readers:

@@ -8,15 +8,18 @@ import logging
 import time
 from collections.abc import Mapping
 from contextlib import nullcontext
+from copy import deepcopy
 from dataclasses import replace
 from functools import partial
 from typing import Any
 from uuid import UUID
 
+from packages.agent_runtime.context.default_history import inherit_sources, record_read
 from packages.agent_runtime.context.history_authorization import record_history_result
 from packages.agent_runtime.context_budget import ContextBudgetConfig
 from packages.agent_runtime.deferred_tools import is_tool_search, search_catalog
 from packages.agent_runtime.events import AgentEventType
+from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIES
 from packages.agent_runtime.mcp_hooks import mcp_call_scope
 from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH, is_thread_history_search
 from packages.agent_runtime.read_budget import read_budget
@@ -143,6 +146,21 @@ class _RuntimeGraphReadsMixin:
         )
 
     async def _stage_observation(self, state, name, result, manifests):
+        # An empty search has no source ID to prove an opaque preview. Keep
+        # zero hits explicit, omitting the echoed query only when it won't fit.
+        if (
+            name == THREAD_HISTORY_SEARCH
+            and is_thread_history_search(state.get("tool_definitions", {}).get(name))
+            and result.status is ToolResultStatus.SUCCESS
+            and isinstance(result.data, Mapping)
+            and result.data.get("turns") == []
+        ):
+            cap = ContextBudgetConfig(**state["runtime"]["context_budget"]).max_tool_result_tokens
+            payload = _bounded_tool_result(result, max_tool_result_tokens=cap)
+            if payload.get("truncated"):
+                payload["data"] = {"match_count": 0, "turns": []}
+                del payload["truncated"]
+            return payload
         config = state.get("runtime", {}).get("tool_output_offload")
         if not isinstance(config, Mapping) or config.get("enabled") is not True:
             return None
@@ -174,6 +192,22 @@ class _RuntimeGraphReadsMixin:
     async def _stage_results(self, state, calls, observations):
         # Both approved and automatic reads publish their checkpoint here.
         counts = {}
+        if "turn_transcript" not in state and getattr(self.run, "thread_id", None):
+            registry = deepcopy(state.get("turn_evidence_registry", {}))
+            for call in calls:
+                name = call["name"]
+                definition = state.get("tool_definitions", {}).get(name)
+                if (
+                    name in RAG_EVIDENCE_TOOL_IDENTITIES
+                    and isinstance(definition, ToolDefinition)
+                    and definition.identity == name
+                    and definition.source_kind is ToolSourceKind.BUILTIN
+                ):
+                    result = _checkpoint_tool_result(observations.get(call["tool_call_id"]))
+                    if result.status is ToolResultStatus.SUCCESS:
+                        record_read(registry, name, result.data)
+            if registry:
+                counts["turn_evidence_registry"] = registry
         if getattr(self, "_read_budget", None) is not None:
             counts["physical_read_count"] = read_budget(self, state).used
         config = state.get("runtime", {}).get("tool_output_offload")
@@ -225,6 +259,7 @@ class _RuntimeGraphReadsMixin:
         notes_update = {}
         mcp_manifests = {}
         history_ids: list[UUID] = []
+        inherited = None if "turn_transcript" in state else {}
 
         async def execute_one(call: dict[str, Any]) -> tuple[str, ToolResult]:
             # Pure catalog/plan updates and delegation scheduling do not access
@@ -261,6 +296,7 @@ class _RuntimeGraphReadsMixin:
                             workspace_id=UUID(self.context.workspace_id),
                             state=state,
                             source_ids=history_ids,
+                            dependencies=inherited,
                         )
                     elif is_tool_search(state, call["name"]):
                         if len(searches) != 1:
@@ -449,6 +485,8 @@ class _RuntimeGraphReadsMixin:
                 for call in state.get("proposed_tool_calls", calls)
             ]
         staged = await self._stage_results(state, calls, observations)
+        if inherited:
+            inherit_sources(staged.setdefault("turn_evidence_registry", {}), inherited)
         if history_ids:
             notes_update["history_search_run_ids"] = sorted(
                 set(state.get("history_search_run_ids", ())).union(history_ids)

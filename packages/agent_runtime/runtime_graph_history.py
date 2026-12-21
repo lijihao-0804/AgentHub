@@ -15,6 +15,11 @@ from uuid import UUID
 from sqlalchemy import exists, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 
+from packages.agent_runtime.context.default_history import (
+    DEFAULT_SOURCES,
+    add_sources,
+    inherit_sources,
+)
 from packages.agent_runtime.context.history_authorization import (
     require_owned_sources,
     verify_frozen_messages,
@@ -86,8 +91,26 @@ class _RuntimeGraphHistoryMixin:
         )
         count = state.get("history_message_count", 0)
         memory_count = state.get("memory_message_count", 0)
+        # PREPARE writes two invariant prompts and exactly one current task.
+        # An old count must not turn a memory into an extra system prompt or
+        # an earlier question into a second mandatory current task.
+        messages = state.get("messages", ())
+        if len(messages) >= 2 and messages[0].role == messages[1].role == "system":
+            tail = messages[2 + count + memory_count :]
+            if (
+                count < 0
+                or memory_count not in (0, 1)
+                or not tail
+                or tail[0].role != "user"
+                or any(message.role in ("user", "system") for message in tail[1:])
+            ):
+                raise AgentHubError(
+                    "AGENT_HISTORY_SNAPSHOT_INVALID", "The context layout changed.", 422
+                )
         searched = state.get("history_search_run_ids", ())
         evaluation = getattr(self.context, "execution_origin", None) == "EVALUATION"
+        if getattr(self.run, "is_evaluation", False) and not evaluation:
+            raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
         needs_refresh = evaluation or deterministic or count or memory_count or searched
         if needs_refresh and (
             state.get("run_id", str(self.run.id)) != str(self.run.id)
@@ -223,7 +246,7 @@ class _RuntimeGraphHistoryMixin:
             raise AgentHubError("FORBIDDEN", "Thread history is not authorized.", 403)
         return actor
 
-    async def _authorized_source_ids(self, run_ids, *, workspace_id):
+    async def _authorized_source_ids(self, run_ids, *, workspace_id, dependencies=None):
         """A missing proof row differs from an explicitly unmarked legacy turn."""
         self._require_history_owner(workspace_id)
         provider = self.service.thread_context_provider
@@ -250,24 +273,30 @@ class _RuntimeGraphHistoryMixin:
                 if source.run_id != run_id:
                     continue
                 try:
+                    inherited = {}
                     await self._history_evidence_registry(
-                        ThreadConversation(turns=(source,)), workspace_id=workspace_id
+                        ThreadConversation(turns=(source,)),
+                        workspace_id=workspace_id,
+                        dependencies=inherited if dependencies is not None else None,
                     )
+                    if dependencies is not None:
+                        inherit_sources(dependencies, inherited)
                 except AgentHubError:
                     # Omit the whole pair, including artifacts and match metadata.
                     continue
             allowed.add(run_id)
         return allowed
 
-    async def _authorized_history_turns(self, turns, *, workspace_id):
+    async def _authorized_history_turns(self, turns, *, workspace_id, dependencies=None):
         allowed = await self._authorized_source_ids(
             [turn.run_id for turn in turns if isinstance(turn.run_id, UUID)],
             workspace_id=workspace_id,
+            dependencies=dependencies,
         )
         return tuple(turn for turn in turns if turn.run_id in allowed)
 
     async def _thread_history(
-        self, workspace_id: UUID, *, source_ids: list[UUID] | None = None
+        self, workspace_id: UUID, *, source_ids: list[UUID] | None = None, dependencies=None
     ) -> tuple[list[ModelMessage], dict[str, Any] | None]:
         """Rebuild the earlier conversation, or return nothing at all.
 
@@ -292,7 +321,9 @@ class _RuntimeGraphHistoryMixin:
             max_turns=max_turns,
         )
         messages: list[ModelMessage] = []
-        turns = await self._authorized_history_turns(conversation.turns, workspace_id=workspace_id)
+        turns = await self._authorized_history_turns(
+            conversation.turns, workspace_id=workspace_id, dependencies=dependencies
+        )
         for turn in turns:
             messages.extend(legacy_turn_messages(turn))
             if source_ids is not None:
@@ -629,7 +660,7 @@ class _RuntimeGraphHistoryMixin:
             self.run.effective_thread_history_snapshot = snapshot
 
     async def _history_evidence_registry(
-        self, conversation, *, workspace_id: UUID, follow_links: bool = True
+        self, conversation, *, workspace_id: UUID, follow_links: bool = True, dependencies=None
     ):
         """Reauthorize compact historical evidence against the current Run binding."""
         if follow_links:
@@ -638,7 +669,10 @@ class _RuntimeGraphHistoryMixin:
             )
             if linked:
                 await self._history_evidence_registry(
-                    ThreadConversation(turns=linked), workspace_id=workspace_id, follow_links=False
+                    ThreadConversation(turns=linked),
+                    workspace_id=workspace_id,
+                    follow_links=False,
+                    dependencies=dependencies,
                 )
         merged: dict[str, dict[str, Any]] = {}
         current_bindings = getattr(self.run, "effective_knowledge_snapshots", None) or []
@@ -664,7 +698,14 @@ class _RuntimeGraphHistoryMixin:
                 and entry["record"].get("origin") == "WIKI_DERIVED"
                 for entry in registry.values()
             )
-            if rag_calls:
+            authorization_only = DEFAULT_SOURCES in registry
+            if authorization_only:
+                if turn.messages or not {"knowledge_run", "tool_run"} <= self.context.permissions:
+                    raise AgentHubError("FORBIDDEN", "Historical evidence is not authorized.", 403)
+                # The thread adapter verified the sealed turn. These are
+                # dependencies, never citations or snippets for model replay.
+                entries = ({"reference": ref} for ref in registry[DEFAULT_SOURCES]["refs"])
+            elif rag_calls:
                 try:
                     if "query_wiki" in rag_calls or has_wiki_evidence:
                         try:
@@ -723,17 +764,23 @@ class _RuntimeGraphHistoryMixin:
                 raise AgentHubError(
                     "AGENT_HISTORY_SNAPSHOT_INVALID", "Historical evidence identities collide.", 422
                 )
-            for entry in registry.values():
+            if not authorization_only:
+                entries = registry.values()
+            for entry in entries:
                 if not isinstance(entry, Mapping):
                     raise AgentHubError(
                         "AGENT_HISTORY_SNAPSHOT_INVALID", "Historical evidence is invalid.", 422
                     )
                 ref, record = entry.get("reference"), entry.get("record")
-                if not isinstance(ref, Mapping) or not isinstance(record, Mapping):
+                if not isinstance(ref, Mapping) or (
+                    not authorization_only and not isinstance(record, Mapping)
+                ):
                     raise AgentHubError(
                         "AGENT_HISTORY_SNAPSHOT_INVALID", "Historical evidence is invalid.", 422
                     )
-                if record.get("origin") == "WIKI_DERIVED":
+                if not authorization_only and record.get("origin") == "WIKI_DERIVED":
+                    if dependencies is not None:
+                        dependencies[DEFAULT_SOURCES] = {"blocked": True}
                     if "query_wiki" not in rag_calls:
                         raise AgentHubError(
                             "AGENT_HISTORY_CONTEXT_INSUFFICIENT",
@@ -778,9 +825,14 @@ class _RuntimeGraphHistoryMixin:
                     )
                 validated_pairs[(kb, snapshot)] = source_hash
                 key = (UUID(kb), UUID(snapshot), UUID(revision), chunk)
-                checks.setdefault(key, []).append(record)
-            merged.update(registry)
-        if not merged:
+                records = checks.setdefault(key, [])
+                if not authorization_only:
+                    records.append(record)
+                if dependencies is not None:
+                    add_sources(dependencies, [ref])
+            if not authorization_only:
+                merged.update(registry)
+        if not merged and not checks:
             return merged
         async with self.service.session_factory() as session:
             for (kb, snapshot), expected_hash in validated_pairs.items():
@@ -848,6 +900,11 @@ class _RuntimeGraphHistoryMixin:
                     document_id, text, lifecycle, revoked, locator = row[4:]
                     if revoked or lifecycle != RevisionLifecycleStatus.ACTIVE:
                         raise AgentHubError("FORBIDDEN", "Historical source is unavailable.", 403)
+                    if not checks[key]:
+                        # No historical snippet is being restored. The snapshot,
+                        # revision, chunk membership and revocation checks still apply.
+                        found.add(key)
+                        continue
                     # A legacy pair alone cannot establish that the stored
                     # snippet actually came from the referenced document.
                     try:
@@ -998,6 +1055,7 @@ class _RuntimeGraphHistoryMixin:
         workspace_id: UUID,
         state: AgentRunState,
         source_ids: list[UUID] | None = None,
+        dependencies=None,
     ) -> ToolResult:
         thread_id = getattr(self.run, "thread_id", None)
         searcher = getattr(self.service.thread_context_provider, "search", None)
@@ -1036,7 +1094,9 @@ class _RuntimeGraphHistoryMixin:
                 **bounds,
             )
             turns = []
-            for hit in await self._authorized_history_turns(hits, workspace_id=workspace_id):
+            for hit in await self._authorized_history_turns(
+                hits, workspace_id=workspace_id, dependencies=dependencies
+            ):
                 turn = {
                     "sequence": hit.sequence,
                     "user_input": hit.user_input,

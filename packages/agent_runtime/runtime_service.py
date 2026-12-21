@@ -28,6 +28,7 @@ from packages.agent_runtime.completed_action_recovery import (
     ResumeCheckpoint,
     verify_completed_action,
 )
+from packages.agent_runtime.context.default_history import seal_sources
 from packages.agent_runtime.deepseek_v41_counter import (
     DeepseekV41TextCounter,
     load_configured_deepseek_v41_counter,
@@ -2775,6 +2776,21 @@ class AgentRunService:
             previous_rounds = getattr(run, "model_step_count", 0) or 0
             run.model_step_count = max(model_step_count, previous_rounds)
             run.tool_call_count = max(tool_call_count, getattr(run, "tool_call_count", 0) or 0)
+            if (
+                effective_status == "SUCCEEDED"
+                and turn_transcript is None
+                and turn_evidence_registry
+                and run.thread_turn_id
+            ):
+                proof = seal_sources(run, run.thread_turn_id, run.input_text, turn_evidence_registry)
+                if (
+                    run.thread_history_evidence_registry is not None
+                    and run.thread_history_evidence_registry != proof
+                ):
+                    raise AgentHubError(
+                        "AGENT_HISTORY_SNAPSHOT_INVALID", "History sources changed.", 409
+                    )
+                run.thread_history_evidence_registry = proof
             if (
                 effective_status == "SUCCEEDED"
                 and turn_transcript is not None

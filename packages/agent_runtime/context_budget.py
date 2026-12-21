@@ -31,6 +31,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, cast
 
+from packages.agent_runtime.context.micro_compact import DEFAULT_PREVIEW_CHARS, _compact_tool_stub
 from packages.agent_runtime.context_allocation import (
     Allocation,
     resolve_allocation,
@@ -39,9 +40,11 @@ from packages.agent_runtime.context_allocation import (
 from packages.agent_runtime.context_policy import validate_frozen_context_policy
 from packages.agent_runtime.evidence_registry import RESEARCH_TOOL
 from packages.agent_runtime.frozen import FrozenAgentSpec
+from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
 from packages.agent_runtime.rag_evidence import (
     reproject_rag_evidence_payload,
 )
+from packages.agent_runtime.tool_offload import READ_ARTIFACT, READ_TOOL_ARTIFACT
 from packages.core.errors.exceptions import AgentHubError
 from packages.knowledge.evidence_plan import EVIDENCE_VIEW_FORMAT, reproject_evidence_view
 from packages.memory.contracts import MemoryProjection
@@ -1047,6 +1050,16 @@ class ContextBudgetPolicy:
         if caps:
             pools["evidence"] = min(pools["evidence"], caps.retrieval)
             pools["tool_result"] = min(pools["tool_result"], caps.tool)
+        history_groups = {
+            (item.group, call.provider_tool_call_id)
+            for item in items
+            for call in item.item.message.tool_calls
+            if call.name == THREAD_HISTORY_SEARCH
+            or (
+                call.name in (READ_ARTIFACT, READ_TOOL_ARTIFACT)
+                and str(call.arguments.get("artifact_ref", "")).strip().startswith("history-")
+            )
+        }
         memory_group_truncated = False
         for category, pool in allocations:
             remaining = pools[pool]
@@ -1094,7 +1107,13 @@ class ContextBudgetPolicy:
                         share //= siblings[item.group]
                         siblings[item.group] -= 1
                     admitted_message, admitted_tokens = self._project_message(
-                        item.item, share, category, evidence_budget=pools["evidence"]
+                        item.item,
+                        share,
+                        category,
+                        evidence_budget=pools["evidence"],
+                        history_result=(
+                            item.group, item.item.message.tool_call_id
+                        ) in history_groups,
                     )
                     memory_admitted_ids = ()
                     memory_pool_dropped_ids = ()
@@ -1375,6 +1394,7 @@ class ContextBudgetPolicy:
         category: ContextCategory,
         *,
         evidence_budget: int,
+        history_result: bool = False,
     ) -> tuple[ModelMessage | None, int]:
         if budget <= 0:
             return None, 0
@@ -1397,6 +1417,30 @@ class ContextBudgetPolicy:
             return None, 0
 
         def project(limit: int) -> tuple[Any, bool]:
+            # Generic JSON slicing would create a new unbound preview in the
+            # next checkpoint. Use the same finite views as record_history_result.
+            if (
+                history_result
+                and isinstance(parsed, dict)
+                and parsed.get("trust") == "UNTRUSTED"
+                and _json_estimate(parsed, self.estimator) > limit
+            ):
+                data = parsed.get("data")
+                if (
+                    parsed.get("status") == "SUCCESS"
+                    and not parsed.get("micro_compacted")
+                    and not (isinstance(data, dict) and data.get("turns") == [])
+                ):
+                    stub = json.loads(
+                        _compact_tool_stub(item.message, preview_chars=DEFAULT_PREVIEW_CHARS)
+                    )
+                    stub["truncated"] = True
+                    if _json_estimate(stub, self.estimator) <= limit:
+                        return stub, True
+                marker = {"truncated": True, "trust": "UNTRUSTED"}
+                if _json_estimate(marker, self.estimator) <= limit:
+                    return marker, True
+                return _PROJECTION_UNAVAILABLE, True
             if (
                 item.message.name == RESEARCH_TOOL
                 and category is ContextCategory.TOOL_RESULT
