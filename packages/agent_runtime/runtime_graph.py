@@ -770,6 +770,7 @@ class _AgentRunGraph(
             span_status = "ok"
             span_failure_code: str | None = None
             span_execution_status = str(approval.execution_status)
+            undispatched = False
             try:
                 if approval.execution_status in {
                     ApprovalExecutionStatus.SUCCEEDED,
@@ -872,6 +873,7 @@ class _AgentRunGraph(
                         "failure_code": span_failure_code,
                         "run_status": "NEEDS_ATTENTION",
                     }
+                undispatched = True
                 try:
                     self.context = await self.service._authoritative_run_context(
                         self.context, self.run
@@ -912,6 +914,7 @@ class _AgentRunGraph(
                                 failure_code=decision.failure_code,
                                 safe_failure_message=decision.safe_message,
                             )
+                            undispatched = False
                             executed[call["tool_call_id"]] = restore_mcp_result(
                                 state, call, _approval_tool_result(completed)
                             )
@@ -933,6 +936,7 @@ class _AgentRunGraph(
                             span_failure_code = decision.failure_code
                             span_execution_status = ApprovalExecutionStatus.FAILED.value
                             continue
+                undispatched = False
                 self._active_approval_id = approval_id
                 with mcp_call_scope(self, state, call) as attachments:
                     if definition.effect is ToolEffect.READ:
@@ -1026,6 +1030,21 @@ class _AgentRunGraph(
                 executed[call["tool_call_id"]] = restore_mcp_result(
                     state, call, _approval_tool_result(completed)
                 )
+            except asyncio.CancelledError:
+                # A deadline may interrupt the second permission check or
+                # domain guard after claim. No adapter has seen this action yet.
+                if undispatched:
+                    span_status = "error"
+                    span_failure_code = span_failure_code or "ACTION_NOT_DISPATCHED"
+                    await self.service.approval_service.complete_execution(
+                        self.context,
+                        approval_id,
+                        status=ApprovalExecutionStatus.FAILED,
+                        failure_code=span_failure_code,
+                        safe_failure_message="The action stopped before dispatch.",
+                    )
+                    span_execution_status = ApprovalExecutionStatus.FAILED.value
+                raise
             finally:
                 await _safe_end_span(
                     execution_span,

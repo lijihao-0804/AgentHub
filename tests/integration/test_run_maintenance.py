@@ -273,3 +273,25 @@ async def test_batch_limit_terminal_allowlist_and_online_scoring(db_factory):
         ) == {r.id for r in runs[:3]}
         (await s.get(EvaluationOnlineSample, sample.id)).state = "SCORED"
     assert await retention.archive_batch(db_factory, workspace, 30) == 1
+
+
+async def test_expired_terminal_lease_releases_archive_without_rewriting_result(db_factory):
+    _, run = await seed_run(db_factory)
+    await _finish(db_factory, run.id)
+    async with db_factory.begin() as s:
+        row = await s.get(AgentRun, run.id)
+        row.execution_owner = "crashed-after-commit"
+        row.execution_lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+
+    class Probe:
+        async def has_checkpoint(self, workspace_id, run_id):
+            assert run_id != run.id
+            return True
+
+    worker = ApprovalReconciliationService(db_factory, checkpoint_probe=Probe())
+    await worker.reconcile_candidates()
+    async with db_factory() as s:
+        row = await s.get(AgentRun, run.id)
+        assert row.status == "SUCCEEDED" and row.event_log_complete
+        assert row.execution_owner is None and row.execution_lease_expires_at is None
+    assert await retention.archive_batch(db_factory, run.workspace_id, 30) > 0

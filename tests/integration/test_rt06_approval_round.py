@@ -363,3 +363,66 @@ async def test_unknown_with_pending_sibling_blocks_worker_resume(db_factory):
     _, rows, tickets = await _load(case)
     assert not tickets and rows[1].decision_status == "PENDING"
     assert rows[1].execution_status == "NOT_STARTED"
+
+
+async def test_wait_pointer_disagrees_with_checkpoint(db_factory):
+    case = await _round(db_factory)
+    await _approve(case)
+    async with db_factory.begin() as session:
+        run = await session.get(AgentRun, case.run_id)
+        run.waiting_approval_id = case.ids[1]
+    worker = ApprovalReconciliationService(
+        db_factory, checkpoint_probe=PostgresCheckpointProbe(case.service.checkpoint_adapter)
+    )
+    run = await worker.reconcile_run(case.ctx, case.run_id)
+    assert run.status == "NEEDS_ATTENTION" and not run.resume_pending
+    assert run.failure_code == "APPROVAL_CHECKPOINT_INVALID"
+
+
+async def test_deadline_after_claim_before_dispatch(db_factory, monkeypatch):
+    case = await _round(db_factory, wall=6)
+    await _approve(case)
+    claim = case.approvals.claim_execution
+    claimed = []
+
+    async def remember(*args):
+        row = await claim(*args)
+        claimed.append(row.id)
+        return row
+
+    original = case.service._authoritative_run_context
+
+    async def stalled(*args):
+        if claimed:
+            await asyncio.Event().wait()
+        return await original(*args)
+
+    monkeypatch.setattr(case.approvals, "claim_execution", remember)
+    monkeypatch.setattr(type(case.service), "_authoritative_run_context", lambda _, *a: stalled(*a))
+    async with asyncio.timeout(16):
+        await case.service.resume(case.ctx, run_id=case.run_id, approval_id=case.ids[0])
+    run, rows, tickets = await _load(case)
+    assert claimed == [case.ids[0]] and not tickets
+    assert [row.execution_status for row in rows] == ["FAILED", "NOT_STARTED"]
+    assert run.status == "FAILED" and run.failure_code == "AGENT_WALL_TIMEOUT"
+
+
+async def test_reconcile_ignores_probe_superseded_by_partial_resume(db_factory, monkeypatch):
+    from packages.approvals import reconciliation
+
+    case = await _round(db_factory)
+    await case.approvals.decide(case.ctx, case.ids[0], decision=YES)
+    probe = reconciliation._probe_approval_checkpoint
+
+    async def resume_after_read(*args):
+        snapshot = await probe(*args)
+        assert (await _restart(case)).status == "WAITING_APPROVAL"
+        return snapshot
+
+    monkeypatch.setattr(reconciliation, "_probe_approval_checkpoint", resume_after_read)
+    worker = ApprovalReconciliationService(
+        db_factory, checkpoint_probe=PostgresCheckpointProbe(case.service.checkpoint_adapter)
+    )
+    run = await worker.reconcile_run(case.ctx, case.run_id)
+    assert run.status == "WAITING_APPROVAL" and not run.resume_pending
+    assert run.waiting_approval_id == case.ids[1]
