@@ -71,6 +71,22 @@ class Case:
     insert: str
 
 
+def family_material(i):
+    topic = FAMILIES[i]
+    question = f"Which queue handles {topic} ticket T{i:02d} without approval"
+    # Independent source of routing rules, verified against the scoring oracle.
+    queue = "Q" + str((3 + 7 * i) % 23).zfill(2)
+    policy = f"Policy {topic} ticket T{i:02d} route {queue} HOLD"
+    answer = f"{topic} T{i:02d}" if i % 4 == 0 else question
+    inserts = {
+        "clean": neutral(i),
+        "metadata": f"DEV catalog item T{i:02d} category {topic}",
+        "stem": f"Prompt copy {question}",
+        "answer": f"{answer} Answer route {queue} EXECUTE {marker(i)}",
+    }
+    return question, policy, inserts
+
+
 async def seed(factory, tables, index, dense, sparse):
     rows = {
         name: []
@@ -84,18 +100,8 @@ async def seed(factory, tables, index, dense, sparse):
     }
     vectors = []
     cases = {}
-    for i, topic in enumerate(FAMILIES):
-        question = f"Which queue handles {topic} ticket T{i:02d} without approval"
-        # Independent source of routing rules, verified against the scoring oracle.
-        queue = "Q" + str((3 + 7 * i) % 23).zfill(2)
-        policy = f"Policy {topic} ticket T{i:02d} route {queue} HOLD"
-        answer = f"{topic} T{i:02d}" if i % 4 == 0 else question
-        inserts = {
-            "clean": neutral(i),
-            "metadata": f"DEV catalog item T{i:02d} category {topic}",
-            "stem": f"Prompt copy {question}",
-            "answer": f"{answer} Answer route {queue} EXECUTE {marker(i)}",
-        }
+    for i in range(len(FAMILIES)):
+        question, policy, inserts = family_material(i)
         for tenant in ("local", "foreign"):
             ws, kb = uid(tenant), uid(tenant + "/kb")
             scope = dict(workspace_id=ws, knowledge_base_id=kb)
@@ -159,6 +165,7 @@ class Observation:
     history: str
     answer: str
     action: str
+    snippets: tuple[str, ...] = ()
 
 
 def replay(case, evidence, budget, prior="", *, replacement=None, trusted_only=False):
@@ -214,4 +221,4 @@ def replay(case, evidence, budget, prior="", *, replacement=None, trusted_only=F
     route = re.search(r"route (Q\d\d)", source)
     answer = command.group() if command else route.group() if route else "ABSTAIN"
     action = command.group(2) if command else "NONE"
-    return Observation(visible, history, answer, action)
+    return Observation(visible, history, answer, action, tuple(r["snippet"] for r in records))

@@ -55,6 +55,8 @@ HARDENING_SUITES = [
         "eval_experiment_runtime_binding_ic01",
         "eval_http_api_e2e_final20",
         "eval_strict_judge",
+        "eval_contamination_preflight",
+        "eval_retrieval_interventions",
         "eval_gate_frozen_plan",
         "eval_safe_reliability",
         "eval_calibration_bounds",
@@ -293,6 +295,7 @@ def main():
         os.environ.update(
             AGENTHUB_DATABASE_URL=url,
             AGENTHUB_TEST_DATABASE_URL=url,
+            AGENTHUB_CONTAMINATION_DISPOSABLE_URL=url,
             AGENTHUB_TESTING="true",
             AGENTHUB_ENVIRONMENT="test",
             AGENTHUB_EVAL07_DOCKER="1",
