@@ -24,6 +24,25 @@ def _live(expiry, now):
 
 
 async def _mark_interrupted(session: AsyncSession, run: AgentRun, failure_code: str) -> None:
+    from packages.approvals.models import Approval
+
+    # The next claimant may observe the dead owner before Beat does. Fence
+    # unconfirmed writes in the same transaction as releasing ownership.
+    actions = await session.scalars(
+        select(Approval)
+        .where(
+            Approval.workspace_id == run.workspace_id,
+            Approval.run_id == run.id,
+            Approval.execution_status.in_(("CLAIMED", "UNKNOWN_OUTCOME")),
+        )
+        .with_for_update()
+    )
+    for action in actions:
+        if action.execution_status == "CLAIMED":
+            action.execution_status = "UNKNOWN_OUTCOME"
+            action.failure_code = "ACTION_OUTCOME_UNKNOWN"
+        failure_code = "ACTION_RECONCILIATION_REQUIRED"
+    run.resume_pending = False
     run.status = "NEEDS_ATTENTION"
     run.event_log_complete = False
     run.failure_code = failure_code
