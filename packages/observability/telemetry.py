@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
+from decimal import Decimal
 from http.client import HTTPConnection, HTTPSConnection
 from urllib.parse import urlsplit
 
@@ -42,12 +44,24 @@ _OPERATIONS = frozenset(
     }
 )
 _PROPAGATOR = TraceContextTextMapPropagator()
+_EXTRACTION_OUTCOMES = frozenset({"completed", "empty", "skipped", "failed", "unknown"})
+_CURRENCIES = frozenset({"USD", "CNY", "EUR", "GBP", "JPY", "HKD", "CAD", "AUD", "SGD"})
+_EXTRACTION_METRICS = frozenset(
+    {
+        "agenthub_memory_extractions",
+        "agenthub_memory_extraction_pricing",
+        "agenthub_memory_extraction_cost",
+    }
+)
 
 
 class _AgentHubCollector(MultiProcessCollector):
     def collect(self):
         for metric in super().collect():
-            if metric.name in {"agenthub_operations", "agenthub_operation_seconds"}:
+            if (
+                metric.name
+                in {"agenthub_operations", "agenthub_operation_seconds"} | _EXTRACTION_METRICS
+            ):
                 yield metric
 
 
@@ -95,7 +109,26 @@ class Telemetry:
     def __init__(self, *, worker: bool = False, endpoint: str = "", metrics: bool = False):
         self.registry = CollectorRegistry()
         self.count = self.duration = None
+        self.extractions = self.extraction_pricing = self.extraction_cost = None
         if metrics:
+            self.extractions = Counter(
+                "agenthub_memory_extractions",
+                "Committed terminal memory extraction jobs",
+                ("outcome",),
+                registry=self.registry,
+            )
+            self.extraction_pricing = Counter(
+                "agenthub_memory_extraction_pricing",
+                "Extraction responses by price availability",
+                ("pricing",),
+                registry=self.registry,
+            )
+            self.extraction_cost = Counter(
+                "agenthub_memory_extraction_cost",
+                "Extraction cost in currency units",
+                ("currency", "pricing"),
+                registry=self.registry,
+            )
             labels = ("operation", "outcome")
             self.count = Counter(
                 "agenthub_operations", "Completed operations", labels, registry=self.registry
@@ -124,6 +157,38 @@ class Telemetry:
             )
             self.provider.add_span_processor(BatchSpanProcessor(exporter))
             self.tracer = self.provider.get_tracer("agenthub")
+
+    def memory_outcome(self, outcome: str, count: int = 1) -> None:
+        if (
+            self.extractions is not None
+            and outcome in _EXTRACTION_OUTCOMES
+            and type(count) is int
+            and count > 0
+        ):
+            self.extractions.labels(outcome).inc(count)
+
+    def memory_price(self, cost) -> None:
+        """One receipt per returned model response. Never sum unlike currencies."""
+        if self.extraction_pricing is None:
+            return
+        pricing = "missing" if cost is None else "invalid"
+        amount = getattr(cost, "amount", None)
+        currency = getattr(cost, "currency", None)
+        estimated = getattr(cost, "is_estimate", None)
+        if (
+            isinstance(amount, Decimal)
+            and amount.is_finite()
+            and amount >= 0
+            and math.isfinite(float(amount))
+            and type(estimated) is bool
+            and isinstance(currency, str)
+        ):
+            if currency in _CURRENCIES:
+                pricing = "estimated" if estimated else "reported"
+                self.extraction_cost.labels(currency, pricing).inc(float(amount))
+            else:
+                pricing = "unsupported"
+        self.extraction_pricing.labels(pricing).inc()
 
     def scrape(self) -> bytes:
         return generate_latest(self.registry)

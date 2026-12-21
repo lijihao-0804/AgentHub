@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import multiprocessing
 import os
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -19,6 +19,7 @@ from packages.agent_runtime.models import AgentRun
 from packages.control_plane.models import OrganizationMembership, Workspace, WorkspaceMembership
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
+from packages.memory.admission import shared_candidate_payload
 from packages.memory.contracts import MemoryCandidate
 from packages.memory.models import MemoryExtractionJob
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
@@ -86,13 +87,11 @@ async def stale_job(factory, workspace, run, payload):
 
 
 def candidates():
-    return [
-        asdict(
-            MemoryCandidate(
-                content="Release day is Friday", kind="PREFERENCE", evidence="Release day is Friday"
-            )
-        )
-    ]
+    # Reconcile starts after shared admission. The durable payload excludes
+    # raw evidence and private supersession fields, even when they are null.
+    return shared_candidate_payload(
+        (MemoryCandidate(content="Release day is Friday", kind="PREFERENCE"),)
+    )
 
 
 @pytest.mark.asyncio
@@ -170,6 +169,8 @@ async def test_orphans_recover_payload_without_provider_and_fence_uncertain_send
     assert adapter.calls == 0
     rows = await _memory_rows(db_factory, workspace, agent)
     assert len(rows) == 1 and rows[0].salience == 1
+    assert rows[0].content == "Release day is Friday"
+    assert (await _job(db_factory, workspace, known.id)).candidate_payload == candidates()
     # Model the write-committed / job-completion-not-committed crash window.
     async with db_factory() as session:
         await session.execute(

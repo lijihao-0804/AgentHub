@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from typing import Any
 
 from celery import signals
@@ -51,6 +51,18 @@ def install_publisher():
 
 
 _worker: Telemetry | None = None
+
+
+def memory_extraction_outcome(outcome: str, count: int = 1) -> None:
+    if _worker:
+        with suppress(Exception):
+            _worker.memory_outcome(outcome, count)
+
+
+def memory_extraction_price(response: Any) -> None:
+    if _worker:
+        with suppress(Exception):
+            _worker.memory_price(getattr(response, "cost_estimate", None))
 
 
 def init_worker_telemetry(settings):
