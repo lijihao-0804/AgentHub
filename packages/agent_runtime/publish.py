@@ -938,18 +938,18 @@ class AgentPublishService:
                 raise AgentHubError("TOOL_REVISION_INVALID", "The tool revision is invalid.", 422)
             executable_spec = validate_executable_tool_spec(safe_spec)
             identity = executable_spec["identity"]
+            if executable_spec["kind"] == "builtin" and identity == "query_wiki" and not wiki_bound:
+                raise AgentHubError(
+                    "WIKI_BINDING_REQUIRED",
+                    "The query_wiki tool requires a published Wiki binding.",
+                    422,
+                )
             # Tool projections retain only revision references, so check the
             # validated identity here before freezing the draft.
             if identity in reserved_runtime_tool_names(agent.runtime_config):
                 raise AgentHubError(
                     "DUPLICATE_TOOL_IDENTITY",
                     "The tool identity is reserved for a runtime tool.",
-                    422,
-                )
-            if identity == "query_wiki" and not wiki_bound:
-                raise AgentHubError(
-                    "WIKI_BINDING_REQUIRED",
-                    "The query_wiki tool requires a published Wiki binding.",
                     422,
                 )
             if identity in seen_identities:

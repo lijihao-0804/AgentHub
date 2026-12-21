@@ -248,9 +248,10 @@ class McpToolExecutor:
         deadline: float,
     ) -> tuple[McpCallOutcome, UUID | None]:
         try:
-            target, secret, strategy = await self._outbound(
-                workspace_id, definition.mcp_connection_id, context
-            )
+            async with asyncio.timeout_at(deadline):
+                target, secret, strategy = await self._outbound(
+                    workspace_id, definition.mcp_connection_id, context
+                )
         except _ResolutionRefused as refusal:
             return _not_dispatched(refusal.failure_code), None
         except Exception:

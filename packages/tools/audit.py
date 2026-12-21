@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.control_plane.audit import append_audit
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.tools.contracts import ToolSourceKind
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ _SAFE_KEYS = frozenset(
     {
         "tool_identity",
         "tool_revision_id",
+        "source_kind",
         "agent_version_id",
         "decision",
         "status",
@@ -41,12 +43,14 @@ class ToolAudit:
     error_code: str | None
     duration_ms: float
     argument_keys: tuple[str, ...]
+    source_kind: ToolSourceKind | None = None
 
     def metadata(self) -> dict[str, Any]:
         return safe_tool_metadata(
             {
                 "tool_identity": self.tool_identity,
                 "tool_revision_id": self.tool_revision_id,
+                "source_kind": self.source_kind.value if self.source_kind else None,
                 "agent_version_id": self.agent_version_id,
                 "decision": self.decision,
                 "status": self.status,
@@ -125,6 +129,7 @@ class SqlAlchemyToolAuditSink:
                 action=(
                     "wiki_query"
                     if safe_metadata.get("tool_identity") == "query_wiki"
+                    and safe_metadata.get("source_kind") == ToolSourceKind.BUILTIN.value
                     else "tool.execute"
                 ),
                 resource_type="tool",

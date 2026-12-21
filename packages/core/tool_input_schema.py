@@ -81,7 +81,9 @@ def effective_input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
         source = dict(schema)
         Draft202012Validator.check_schema(source)
         resolver = Registry().resolver_with_root(DRAFT202012.create_resource(source))
-        result = deepcopy(source)
+        copies = {}
+        result = deepcopy(source, copies)
+        references = []
         # Bound work even for acyclic graphs with exponentially many reference paths.
         remaining = 8192
 
@@ -103,6 +105,7 @@ def effective_input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
                     if not isinstance(ref, str) or not ref.startswith("#/"):
                         raise ValueError
                     target = resolver.lookup(ref).contents
+                    references.append((node, key, ref, target))
                     yield from parts(target, path)
             for branch in node.get("allOf", ()):
                 yield from parts(branch, path)
@@ -136,6 +139,11 @@ def effective_input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
             if root:
                 out["type"] = "object"
             if is_object:
+                # A required name alone declares a mandatory, untyped value.
+                # Do not introduce evaluations into a closed unevaluated set.
+                if not any(node.get("unevaluatedProperties") is False for node, _ in nodes):
+                    for name in sorted(required - fields.keys()):
+                        fields[name] = []
                 allowed = set(fields)
                 for node, _ in nodes:
                     if node.get("additionalProperties") is False:
@@ -165,6 +173,25 @@ def effective_input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
                     out["items"] = child
 
         close(result, [(source, frozenset())], root=True)
+        # A pointer into properties/items can now resolve to a closed object.
+        # Reusing it via allOf would silently reject the sibling's fields.
+        # Keep one untouched set of assertions for those targets, including
+        # transitive references. Never rewrite literal values in enum/const.
+        changed = [
+            (node, key, ref)
+            for node, key, ref, target in references
+            if isinstance(target, dict) and copies[id(target)] != target
+        ]
+        if changed:
+            definitions = result.setdefault("$defs", {})
+            name = "_original"
+            while name in definitions:
+                name += "_"
+            originals = {}
+            definitions[name] = deepcopy(source, originals)
+            for node, key, ref in changed:
+                pointer = f"#/$defs/{name}{ref[1:]}"
+                copies[id(node)][key] = originals[id(node)][key] = pointer
         return result
     except (
         AttributeError,

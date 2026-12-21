@@ -199,6 +199,10 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[a-z0-9\^]+|[\u4e00-\u9fff]+", text.lower())
 
 
+class SaveRejected(ValueError):
+    """A save was refused before committing any changes."""
+
+
 class SaveOutcomeUnknown(RuntimeError):
     """No committed receipt could be verified after a save attempt."""
 
@@ -297,7 +301,7 @@ class LiteratureLibraryStore:
         if row is None:
             return None
         if request_hash is not None and row["request_hash"] != request_hash:
-            raise ValueError("Operation ID already used for a different save.")
+            raise SaveRejected("Operation ID already used for a different save.")
         try:
             record = self._row_to_record(json.loads(row["snapshot_json"]))
         except (KeyError, TypeError, ValueError) as exc:
@@ -323,13 +327,13 @@ class LiteratureLibraryStore:
         request_hash: str | None = None,
     ) -> SavedPaperRecord:
         if reading_status not in ALLOWED_READING_STATUSES:
-            raise ValueError(
+            raise SaveRejected(
                 f"reading_status must be one of {sorted(ALLOWED_READING_STATUSES)}"
             )
         paper_id = str(paper.get("paper_id") or "").strip()
         title = str(paper.get("title") or "").strip()
         if not paper_id or not title:
-            raise ValueError("paper_id and title are required to save a paper.")
+            raise SaveRejected("paper_id and title are required to save a paper.")
 
         inferred = classify_paper_taxonomy(paper, research_profile=research_profile)
         final_collection = (collection or "").strip() or inferred["collection"]
@@ -420,10 +424,12 @@ class LiteratureLibraryStore:
                     ),
                 ).fetchone()
                 snapshot = self._row_to_record(row)
-                self._conn.execute(
+                inserted = self._conn.execute(
                     "INSERT INTO paper_save_receipts VALUES (?, ?, ?, ?)",
                     (workspace_id, operation_id, request_hash, json.dumps(dict(row))),
                 )
+                if inserted.rowcount != 1:
+                    raise SaveRejected("Save receipt was not recorded.")
                 committing = True
             saved = self.get_paper(workspace_id=workspace_id, paper_id=paper_id)
             if saved == snapshot:

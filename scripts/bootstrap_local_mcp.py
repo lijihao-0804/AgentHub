@@ -19,14 +19,17 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from packages.agent_runtime.tool_revisions import validate_tool_spec
 from packages.control_plane.models import (
     OrganizationMembership,
     Workspace,
     WorkspaceMembership,
 )
 from packages.control_plane.rbac import WORKSPACE_ADMIN, WORKSPACE_READ
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import (
     OrganizationContext,
     PrincipalContext,
@@ -34,6 +37,7 @@ from packages.core.execution_context.models import (
 )
 from packages.mcp.service import McpConnectionService
 from packages.tools.models import Customer
+from packages.tools.validation import validate_executable_tool_spec
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +325,13 @@ async def _reconcile_existing_tool(
                 "mismatches": mismatches,
             },
         )
+    # An older import can match governance yet fail the publication gates.
+    try:
+        validate_executable_tool_spec(validate_tool_spec(spec))
+    except AgentHubError as exc:
+        return "FAILED", {"identity": expected.local_identity, "reason": exc.code}
+    if canonical_json_hash(spec) != revision.spec_hash:
+        return "FAILED", {"identity": expected.local_identity, "reason": "INVALID_REVISION_HASH"}
     return ("VERIFIED", {"identity": expected.local_identity})
 
 
@@ -394,6 +405,11 @@ async def bootstrap_workspace(workspace_id: UUID | None = None) -> dict[str, Any
                 verified[spec.connection_name] = []
                 drifted[spec.connection_name] = []
                 failed[spec.connection_name] = []
+                if conn.get("endpoint_url", spec.endpoint_url) != spec.endpoint_url:
+                    failed[spec.connection_name].append(
+                        {"connection": spec.connection_name, "reason": "MCP_ENDPOINT_MISMATCH"}
+                    )
+                    continue
                 if not conn.get("enabled", True):
                     failed[spec.connection_name].append(
                         {

@@ -128,6 +128,7 @@ class _RuntimeGraphReadsMixin:
         return (
             isinstance(definition, ToolDefinition)
             and definition.source_kind is ToolSourceKind.BUILTIN
+            and definition.identity == name
             and definition.revision_id == read_tool_artifact_definition(identity=name).revision_id
         )
 
@@ -416,7 +417,13 @@ class _RuntimeGraphReadsMixin:
             calls,
             observations,
             model_round=state.get("model_round_count", 0),
-            trusted_history=trusted_history,
+            runtime_only={
+                call["name"]
+                for call in calls
+                if (trusted_history and call["name"] == THREAD_HISTORY_SEARCH)
+                or self._is_artifact_reader(state, call["name"])
+                or is_planner(state, call["name"])
+            },
         )
         # search_tools publishes the next catalog in this same node update.
         # Carry both positive and negative decisions across the checkpoint.
@@ -466,7 +473,7 @@ class _RuntimeGraphReadsMixin:
         observations: dict[str, ToolResult],
         *,
         model_round: int = 0,
-        trusted_history: bool = False,
+        runtime_only: set[str] | None = None,
     ) -> None:
         """Offer the successful read results to the work layer.
 
@@ -484,11 +491,7 @@ class _RuntimeGraphReadsMixin:
         for ordinal, call in enumerate(calls):
             # Looking something up in the thread produced nothing new; the turn
             # it found is already in the thread.
-            if (
-                (trusted_history and call["name"] == THREAD_HISTORY_SEARCH)
-                or call["name"] in READERS
-                or call["name"] == "plan_task"
-            ):
+            if runtime_only and call["name"] in runtime_only:
                 continue
             result = observations.get(call["tool_call_id"])
             if result is None or result.status is not ToolResultStatus.SUCCESS:

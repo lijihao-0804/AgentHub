@@ -67,6 +67,7 @@ from packages.knowledge.literature_library import (
     LiteratureLibraryStore,
     ReadingStatus,
     SaveOutcomeUnknown,
+    SaveRejected,
 )
 
 logger = logging.getLogger(__name__)
@@ -1219,7 +1220,7 @@ async def _save_to_library(
     key = dict(workspace_id=ws, operation_id=operation_id, request_hash=request_hash)
     try:
         previous = library.get_save_receipt(**key)
-    except ValueError as exc:
+    except SaveRejected as exc:
         raise OpenAlexError(str(exc)) from None
     except Exception as exc:
         raise SaveOutcomeUnknown from exc
@@ -1244,7 +1245,7 @@ async def _save_to_library(
             sections=sections,
             research_profile=arguments.get("research_profile"),
         )
-    except ValueError as exc:
+    except SaveRejected as exc:
         raise OpenAlexError(str(exc)) from None
     except Exception as exc:
         raise SaveOutcomeUnknown from exc

@@ -758,6 +758,11 @@ class ToolRuntime:
             result = ToolResult.failure("TOOL_EXECUTION_FAILED", "The tool execution failed.")
 
         duration_ms = round((time.perf_counter() - started) * 1000, 3)
+        knowledge_tool = (
+            definition is not None
+            and definition.source_kind is ToolSourceKind.BUILTIN
+            and definition.identity in RAG_EVIDENCE_TOOL_IDENTITIES
+        )
         result = ToolResult(
             status=result.status,
             data=result.data,
@@ -765,19 +770,13 @@ class ToolRuntime:
             safe_message=result.safe_message,
             data_trust="UNTRUSTED",
             duration_ms=duration_ms,
-            evidence_refs=(
-                evidence_refs(result.data)
-                if definition is not None
-                and definition.source_kind is ToolSourceKind.BUILTIN
-                and definition.identity in RAG_EVIDENCE_TOOL_IDENTITIES
-                else ()
-            ),
+            evidence_refs=evidence_refs(result.data) if knowledge_tool else (),
         )
         if (
             evaluation_agent_run_id is not None
             and getattr(context, "execution_origin", "API") == "EVALUATION"
             and definition is not None
-            and definition.identity in RAG_EVIDENCE_TOOL_IDENTITIES
+            and knowledge_tool
             and result.status is ToolResultStatus.SUCCESS
         ):
             try:
@@ -796,6 +795,7 @@ class ToolRuntime:
                 logger.warning("knowledge_evidence_record_failed", exc_info=True)
         audit = ToolAudit(
             tool_identity=tool_identity,
+            source_kind=definition.source_kind if definition else None,
             tool_revision_id=str(definition.revision_id) if definition else None,
             agent_version_id=str(version_uuid),
             decision=decision.value if decision else None,
