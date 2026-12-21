@@ -17,7 +17,7 @@ from packages.agent_runtime.context_budget import ContextBudgetConfig
 from packages.agent_runtime.deferred_tools import is_tool_search, search_catalog
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.mcp_hooks import mcp_call_scope
-from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
+from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH, is_thread_history_search
 from packages.agent_runtime.read_budget import read_budget
 from packages.agent_runtime.research_subagents import DELEGATE_RESEARCH_SUBTASKS
 from packages.agent_runtime.runtime_domains import domain_policies, is_research_delegate
@@ -207,6 +207,9 @@ class _RuntimeGraphReadsMixin:
             return stopped
         calls = state.get("pending_tool_calls", [])
         budget = read_budget(self, state)
+        trusted_history = is_thread_history_search(
+            state.get("tool_definitions", {}).get(THREAD_HISTORY_SEARCH)
+        )
         planning_calls = [c for c in calls if is_planner(state, c["name"])]
         searches = [c for c in calls if is_tool_search(state, c["name"])]
         delegations = [c for c in calls if c["name"] == DELEGATE_RESEARCH_SUBTASKS]
@@ -241,7 +244,7 @@ class _RuntimeGraphReadsMixin:
                     },
                 )
                 try:
-                    if call["name"] == THREAD_HISTORY_SEARCH:
+                    if trusted_history and call["name"] == THREAD_HISTORY_SEARCH:
                         result = await self._search_thread_history(
                             call["arguments"],
                             workspace_id=UUID(self.context.workspace_id),
@@ -410,7 +413,10 @@ class _RuntimeGraphReadsMixin:
                 },
             }
         await self._record_artifacts(
-            calls, observations, model_round=state.get("model_round_count", 0)
+            calls,
+            observations,
+            model_round=state.get("model_round_count", 0),
+            trusted_history=trusted_history,
         )
         # search_tools publishes the next catalog in this same node update.
         # Carry both positive and negative decisions across the checkpoint.
@@ -460,6 +466,7 @@ class _RuntimeGraphReadsMixin:
         observations: dict[str, ToolResult],
         *,
         model_round: int = 0,
+        trusted_history: bool = False,
     ) -> None:
         """Offer the successful read results to the work layer.
 
@@ -478,7 +485,7 @@ class _RuntimeGraphReadsMixin:
             # Looking something up in the thread produced nothing new; the turn
             # it found is already in the thread.
             if (
-                call["name"] == THREAD_HISTORY_SEARCH
+                (trusted_history and call["name"] == THREAD_HISTORY_SEARCH)
                 or call["name"] in READERS
                 or call["name"] == "plan_task"
             ):

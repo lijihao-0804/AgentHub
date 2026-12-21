@@ -28,6 +28,7 @@ from packages.tools.contracts import (
     ToolDefinition,
     ToolEffect,
     ToolRisk,
+    ToolSourceKind,
 )
 
 THREAD_HISTORY_SEARCH = "search_thread_history"
@@ -71,6 +72,17 @@ _INPUT_SCHEMA: dict[str, Any] = {
 # gives it — something to group calls by, and something that changes when the
 # contract changes.
 _REVISION_ID = uuid5(NAMESPACE_URL, f"agenthub:runtime-tool:{THREAD_HISTORY_SEARCH}")
+
+
+def is_thread_history_search(definition: object) -> bool:
+    """Only the runtime revision can authorize reading thread history."""
+    return (
+        isinstance(definition, ToolDefinition)
+        and definition.identity == THREAD_HISTORY_SEARCH
+        and definition.source_kind is ToolSourceKind.BUILTIN
+        and definition.revision_id == _REVISION_ID
+        and definition.effect is ToolEffect.READ
+    )
 
 
 def thread_history_search_definition() -> ToolDefinition:
@@ -123,5 +135,6 @@ __all__ = [
     "MAX_SEARCH_RESULTS",
     "THREAD_HISTORY_SEARCH",
     "history_hint",
+    "is_thread_history_search",
     "thread_history_search_definition",
 ]

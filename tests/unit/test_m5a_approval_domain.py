@@ -56,7 +56,10 @@ def test_legacy_local_definitions_keep_canonical_hash():
         "properties": {"subject": {"$ref": "#/definitions/subject"}},
     }
     args = {"subject": "x"}
-    assert canonicalize_arguments(args, schema) == canonicalize_arguments(args, {})
+    inline = {"type": "object", "properties": {"subject": {"type": "string"}}}
+    assert canonicalize_arguments(args, schema) == canonicalize_arguments(args, inline)
+    with pytest.raises(ValueError, match="published input schema"):
+        canonicalize_arguments(args, {})
     with pytest.raises(ValueError, match="published input schema"):
         canonicalize_arguments({"subject": 1}, schema)
 

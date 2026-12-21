@@ -14,6 +14,8 @@ from referencing import Registry
 from referencing.exceptions import Unresolvable
 
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.errors.exceptions import AgentHubError
+from packages.core.tool_input_schema import effective_input_schema
 
 
 class ApprovalDecisionStatus(StrEnum):
@@ -66,12 +68,12 @@ def canonicalize_arguments(
         raise ValueError("tool arguments must be an object")
     _reject_reserved_keys(arguments)
     try:
-        Draft202012Validator.check_schema(dict(input_schema))
+        schema = effective_input_schema(input_schema)
         # Historical approvals may predate the MCP import checks. Resolve only
         # within the frozen document, never through jsonschema's URL loader.
-        validator = Draft202012Validator(dict(input_schema), registry=Registry())
+        validator = Draft202012Validator(schema, registry=Registry())
         validator.validate(arguments)
-    except (SchemaError, ValidationError, Unresolvable, RecursionError):
+    except (AgentHubError, SchemaError, ValidationError, Unresolvable, RecursionError):
         raise ValueError("tool arguments do not match the published input schema") from None
     normalized = deepcopy(dict(arguments))
     # Round-trip through JSON ensures that the persisted projection is JSON-safe and

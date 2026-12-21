@@ -11,6 +11,7 @@ from uuid import UUID
 from jsonschema import Draft202012Validator, SchemaError
 
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.tool_input_schema import effective_input_schema
 from packages.tools.contracts import ToolApprovalPolicy, ToolEffect, ToolRisk, ToolSourceKind
 
 _DEFAULT_TIMEOUT_SECONDS = 30
@@ -82,10 +83,9 @@ def validate_executable_tool_spec(
     description = spec.get("description", "")
     if not isinstance(description, str):
         raise _invalid()
-    try:
-        Draft202012Validator.check_schema(dict(spec["input_schema"]))
-    except SchemaError:
-        raise _invalid() from None
+    # Import persists this return value. Validate the executable projection
+    # here but keep the remote contract intact for hashing and rediscovery.
+    effective_input_schema(spec["input_schema"])
     normalized = deepcopy(dict(spec))
     normalized["description"] = description
     normalized["timeout_seconds"] = timeout
@@ -160,4 +160,4 @@ def _invalid() -> AgentHubError:
     return AgentHubError("TOOL_REVISION_INVALID", "The tool revision is invalid.", 422)
 
 
-__all__ = ["is_valid_tool_identity", "validate_executable_tool_spec"]
+__all__ = ["effective_input_schema", "is_valid_tool_identity", "validate_executable_tool_spec"]

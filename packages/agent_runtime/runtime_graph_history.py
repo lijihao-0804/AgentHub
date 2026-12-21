@@ -19,7 +19,11 @@ from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIE
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.history_checkpoint import verify_history_checkpoint_binding
 from packages.agent_runtime.history_evidence import validate_history_evidence
-from packages.agent_runtime.memory_tools import MAX_SEARCH_RESULTS, THREAD_HISTORY_SEARCH
+from packages.agent_runtime.memory_tools import (
+    MAX_SEARCH_RESULTS,
+    THREAD_HISTORY_SEARCH,
+    is_thread_history_search,
+)
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime_projection import AgentRunState, _is_uuid, _memory_message
 from packages.agent_runtime.tool_artifacts import RunToolArtifacts
@@ -670,7 +674,9 @@ class _RuntimeGraphHistoryMixin:
             or state.get("agent_version_id") != str(self.run.agent_version_id)
             or not {"workspace_read", "agent_run"}.issubset(permissions)
             or state.get("runtime", {}).get("memory", {}).get("thread_history_search") is not True
-            or THREAD_HISTORY_SEARCH not in state.get("tool_definitions", {})
+            or not is_thread_history_search(
+                state.get("tool_definitions", {}).get(THREAD_HISTORY_SEARCH)
+            )
             or (
                 artifacts
                 and (

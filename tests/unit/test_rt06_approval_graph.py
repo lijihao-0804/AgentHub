@@ -96,7 +96,7 @@ class Round:
             uuid4(),
             "spec",
             "",
-            {"type": "object"},
+            {"type": "object", "properties": {"secret": {"type": "string"}}},
             ToolEffect.WRITE,
             ToolRisk.HIGH,
             ToolApprovalPolicy.ALWAYS,

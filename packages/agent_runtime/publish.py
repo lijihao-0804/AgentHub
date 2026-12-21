@@ -45,10 +45,10 @@ from packages.agent_runtime.runtime_config import (
     derive_memory_tokens,
     extractor_profile_id,
     normalize_runtime_opt_ins,
+    reserved_runtime_tool_names,
 )
 from packages.agent_runtime.tool_offload import (
     READ_ARTIFACT,
-    READ_TOOL_ARTIFACT,
     read_tool_artifact_definition,
 )
 from packages.agent_runtime.tool_revisions import validate_tool_spec
@@ -940,27 +940,11 @@ class AgentPublishService:
             identity = executable_spec["identity"]
             # Tool projections retain only revision references, so check the
             # validated identity here before freezing the draft.
-            if (
-                identity in {READ_ARTIFACT, READ_TOOL_ARTIFACT}
-                and agent.runtime_config.get("tool_output_offload", {}).get("enabled") is True
-            ):
+            if identity in reserved_runtime_tool_names(agent.runtime_config):
                 raise AgentHubError(
                     "DUPLICATE_TOOL_IDENTITY",
-                    "The tool identity is reserved for artifact readback.",
+                    "The tool identity is reserved for a runtime tool.",
                     422,
-                )
-            if identity == "delegate_research_subtasks":
-                raise AgentHubError(
-                    "DUPLICATE_TOOL_IDENTITY",
-                    "The tool identity is reserved for research delegation.",
-                    422,
-                )
-            if (
-                identity == "plan_task"
-                and agent.runtime_config.get("working_state_enabled") is True
-            ):
-                raise AgentHubError(
-                    "DUPLICATE_TOOL_IDENTITY", "The tool identity is reserved for planning.", 422
                 )
             if identity == "query_wiki" and not wiki_bound:
                 raise AgentHubError(
@@ -985,8 +969,6 @@ class AgentPublishService:
                 and executable_spec["risk_level"] in {"LOW", "MEDIUM"}
             ):
                 delegated_reads.add(identity)
-            if identity == "search_tools" and agent.runtime_config.get("deferred_tool_threshold"):
-                raise AgentHubError("DUPLICATE_TOOL_IDENTITY", "Tool search name conflict.", 422)
             seen_identities.add(identity)
             projection = {
                 "tool_revision_id": str(revision.id),

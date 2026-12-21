@@ -157,7 +157,7 @@ async def test_list_definitions_batches_revisions_preserves_order_and_reuses_cac
             effective_snapshot_refs=({"snapshot_id": snapshot, "snapshot_hash": "hash"},),
             effective_wiki_publications=(),
         )
-        assert selected.input_schema == {"type": "object"}
+        assert selected.input_schema == {"type": "object", "additionalProperties": False}
         assert selected.retrieval_config["knowledge_snapshot_ids"] == [snapshot]
     assert session.scalar_calls == 5
     assert session.execute_calls == 1

@@ -47,6 +47,7 @@ from packages.tools.errors import ToolHandlerError
 from packages.tools.policy import ToolPolicy, ToolPolicyDecision
 from packages.tools.projections import evidence_refs
 from packages.tools.registry import ToolHandler, ToolRegistry
+from packages.tools.validation import effective_input_schema
 from packages.tools.validation import (
     validate_executable_tool_spec as _validate_executable_tool_spec,
 )
@@ -97,16 +98,6 @@ def _source_projection(spec: Mapping[str, Any]) -> dict[str, Any]:
             dict(block["output_schema"]) if block.get("output_schema") is not None else None
         ),
     }
-
-
-def _strict_input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
-    normalized = dict(schema)
-    if normalized.get("type") not in (None, "object"):
-        raise AgentHubError("TOOL_REVISION_INVALID", "The tool input schema is invalid.", 422)
-    normalized["type"] = "object"
-    # M4-B arguments are a closed object even when an old revision omitted this keyword.
-    normalized["additionalProperties"] = False
-    return normalized
 
 
 def _reject_injected_keys(value: Any) -> None:
@@ -308,7 +299,10 @@ class PublishedToolResolver:
                 continue
             selected = deepcopy(definition)
             if effective_snapshot_refs is not None:
-                refs, config = self._retrieval_binding(retrieval, effective_snapshot_refs)
+                # Rebind snapshots without restoring version-wide selector settings.
+                refs, config = self._retrieval_binding(
+                    selected.retrieval_config, effective_snapshot_refs
+                )
                 selected = replace(selected, snapshot_refs=refs, retrieval_config=deepcopy(config))
             if effective_wiki_publications is not None:
                 binding = self._wiki_binding(version.resolved_spec, effective_wiki_publications)
@@ -344,12 +338,19 @@ class PublishedToolResolver:
         retrieval: Mapping[str, Any],
     ) -> ToolDefinition:
         snapshot_refs, retrieval_config = self._retrieval_binding(retrieval, None)
+        source = _source_projection(spec)
+        if (
+            source["source_kind"] is not ToolSourceKind.BUILTIN
+            or spec["identity"] != "search_knowledge"
+        ):
+            retrieval_config.pop("evidence_set_selector", None)
+            retrieval_config.pop("per_hop_complementary", None)
         return ToolDefinition(
             identity=spec["identity"],
             revision_id=revision_id,
             spec_hash=spec_hash,
             description=spec["description"],
-            input_schema=dict(spec["input_schema"]),
+            input_schema=effective_input_schema(spec["input_schema"]),
             effect=ToolEffect(spec["effect"]),
             risk_level=ToolRisk(spec["risk_level"]),
             approval_policy=ToolApprovalPolicy(spec["approval_policy"]),
@@ -357,7 +358,7 @@ class PublishedToolResolver:
             snapshot_refs=snapshot_refs,
             retrieval_config=retrieval_config,
             wiki_binding=self._wiki_binding(version.resolved_spec, None),
-            **_source_projection(spec),
+            **source,
         )
 
     @staticmethod
@@ -651,7 +652,7 @@ class ToolRuntime:
                         )
                         _reject_injected_keys(arguments)
                         validator = Draft202012Validator(
-                            _strict_input_schema(definition.input_schema), registry=Registry()
+                            definition.input_schema, registry=Registry()
                         )
                         validator.validate(dict(arguments))
                         if approval_claim is not None and definition.effect is ToolEffect.READ:

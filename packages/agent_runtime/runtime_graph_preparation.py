@@ -120,7 +120,11 @@ class _RuntimeGraphPreparationMixin:
                 )
             runtime_policy = _RUNTIME_POLICY
             turn_reminders: list[str] = []
-            if self._thread_history_search_enabled(spec):
+            # A legacy catalog binding owns its name, including the model hint.
+            if (
+                THREAD_HISTORY_SEARCH not in tool_definitions
+                and self._thread_history_search_enabled(spec)
+            ):
                 tool_definitions[THREAD_HISTORY_SEARCH] = thread_history_search_definition()
                 dropped = 0
                 if history_metadata is not None:

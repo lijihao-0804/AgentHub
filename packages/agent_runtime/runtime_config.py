@@ -10,10 +10,24 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from pydantic.json_schema import SkipJsonSchema
 
 from packages.agent_runtime.context_allocation import validate_profile
+from packages.agent_runtime.memory_tools import THREAD_HISTORY_SEARCH
 
 DEFAULT_OFFLOAD_THRESHOLD_BYTES = 8_192
 MAX_OFFLOAD_THRESHOLD_BYTES = 256_000
 MEMORY_EXTRACTOR_VERSION = "memory_extractor_v1"
+
+
+def reserved_runtime_tool_names(runtime: Mapping[str, object] | None = None) -> set[str]:
+    """Worker templates exclude every runtime tool. Publication keeps legacy opt-ins."""
+    names = {"delegate_research_subtasks", THREAD_HISTORY_SEARCH}
+    offload = runtime.get("tool_output_offload") if runtime is not None else None
+    if runtime is None or (isinstance(offload, Mapping) and offload.get("enabled") is True):
+        names.update(("read_artifact", "read_tool_artifact"))
+    if runtime is None or runtime.get("working_state_enabled") is True:
+        names.add("plan_task")
+    if runtime is None or runtime.get("deferred_tool_threshold"):
+        names.add("search_tools")
+    return names
 
 
 def extractor_profile_id(value: object, *, enabled: bool) -> str:
@@ -192,15 +206,7 @@ class WorkerTemplateConfig(BaseModel):
     @field_validator("allowed_tools")
     @classmethod
     def exact_bindings(cls, names):
-        reserved = {
-            "delegate_research_subtasks",
-            "search_tools",
-            "plan_task",
-            "search_thread_history",
-            "read_artifact",
-            "read_tool_artifact",
-        }
-        if len(set(names)) != len(names) or set(names) & reserved:
+        if len(set(names)) != len(names) or set(names) & reserved_runtime_tool_names():
             raise ValueError("Invalid worker tool bindings")
         return sorted(names)
 
@@ -293,4 +299,5 @@ __all__ = [
     "derive_context_budget",
     "derive_memory_tokens",
     "normalize_runtime_opt_ins",
+    "reserved_runtime_tool_names",
 ]
