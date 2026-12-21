@@ -10,9 +10,19 @@ from typing import Any
 from celery import signals
 from opentelemetry.trace import SpanKind
 
+from packages.core.logging.json_logging import JsonFormatter
 from packages.observability.telemetry import Telemetry, start_operation, trace_headers
 
 logger = logging.getLogger(__name__)
+
+
+@signals.after_setup_logger.connect
+@signals.after_setup_task_logger.connect
+def _format_worker_logs(logger, **kwargs):
+    # Celery installs separate root and non-propagating task handlers.
+    # Keep its streams and levels, including worker log files.
+    for handler in logger.handlers:
+        handler.setFormatter(JsonFormatter())
 
 
 def langgraph_span():

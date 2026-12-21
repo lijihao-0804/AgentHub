@@ -28,9 +28,10 @@ from packages.model_gateway.contracts import (
     ResolvedModelExecutionPlan,
     ResolvedModelExecutionProfile,
 )
+from packages.model_gateway.errors import ModelGatewayError
 from packages.model_gateway.models import ProviderCredential
 from packages.model_gateway.profile_resolution import ModelProfileResolver
-from packages.model_gateway.public_errors import unknown_model_outcome
+from packages.model_gateway.public_errors import public_model_error, unknown_model_outcome
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.wiki.contracts import COMPILER_VERSION, freeze_plan, page_key
 from packages.wiki.models import WikiCompilation, WikiExtraction, WikiPage, WikiSourceRevocation
@@ -235,14 +236,17 @@ def apply_declared_conflicts(claims, groups):
 
 
 async def resolve_model_plan(session, context, profile_id, *, structured=False):
-    chain = await ModelProfileResolver(SqlAlchemyModelGatewayRepository(session)).resolve_chain(
-        context,
-        profile_id,
-        required_capabilities=CapabilityRequirements(
-            frozenset({"structured_output"}) if structured else frozenset()
-        ),
-    )
     repository = SqlAlchemyModelGatewayRepository(session)
+    try:
+        chain = await ModelProfileResolver(repository).resolve_chain(
+            context,
+            profile_id,
+            required_capabilities=CapabilityRequirements(
+                frozenset({"structured_output"}) if structured else frozenset()
+            ),
+        )
+    except ModelGatewayError as exc:
+        raise public_model_error(exc) from None
     profiles = []
     for p in chain:
         cred = await repository.get_provider_credential(context, p.provider_credential_id)

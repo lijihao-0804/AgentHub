@@ -17,6 +17,7 @@ from packages.agent_runtime.context_budget import (
 )
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.core.http.quota import QuotaError
 from packages.model_gateway.contracts import (
     CapabilityRequirements,
     ModelGateway,
@@ -279,6 +280,8 @@ async def review_conflicts(
     started = time.perf_counter()
     try:
         response = await gateway.generate_resolved(context, plan, request)
+    except QuotaError as exc:
+        raise public_model_error(exc) from None
     except AgentHubError:
         raise
     except Exception as exc:

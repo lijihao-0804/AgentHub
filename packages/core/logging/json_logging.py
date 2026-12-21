@@ -194,6 +194,7 @@ class AccessLogPathFilter(logging.Filter):
         if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
             client, method, target, protocol, status = args
             record.args = (client, method, target.partition("?")[0], protocol, status)
+            record.status_code = status
         return True
 
 
@@ -202,6 +203,11 @@ _access_path_filter = AccessLogPathFilter()
 
 def configure_logging(level: str = "INFO") -> None:
     logging.getLogger("uvicorn.access").addFilter(_access_path_filter)
+    # Uvicorn's default handlers do not propagate to root. In particular it
+    # logs exceptions again after Starlette has sent our safe 500 response.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        for server_handler in logging.getLogger(name).handlers:
+            server_handler.setFormatter(JsonFormatter())
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     root = logging.getLogger()

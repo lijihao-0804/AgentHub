@@ -18,6 +18,7 @@ from packages.agent_runtime.context_budget import (
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.core.http.quota import QuotaError
 from packages.model_gateway.contracts import (
     CapabilityRequirements,
     ModelGateway,
@@ -27,6 +28,8 @@ from packages.model_gateway.contracts import (
     ResolvedModelExecutionPlan,
     StructuredOutputSchema,
 )
+from packages.model_gateway.public_errors import public_model_error
+from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
 
 _CONTEXT_BUDGET_ERROR = "WIKI_COMPILER_CONTEXT_BUDGET_EXCEEDED"
 _INVALID_INPUT_ERROR = "WIKI_COMPILER_INVALID_INPUT"
@@ -206,6 +209,9 @@ class GatewayWikiCompiler:
     ) -> ModelResponse:
         try:
             return await self.gateway.generate_resolved(context, self.plan, request)
+        except (ModelAttemptBudgetError, QuotaError) as exc:
+            # The worker persists this code and retry checks it before dispatch.
+            raise public_model_error(exc) from None
         except AgentHubError:
             raise
         except Exception:
