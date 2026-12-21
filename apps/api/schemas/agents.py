@@ -4,10 +4,13 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from packages.agent_runtime.context_policy import normalize_context_policy_request
 from packages.agent_runtime.runtime_config import (
+    DEFAULT_OFFLOAD_THRESHOLD_BYTES,
+    MAX_OFFLOAD_THRESHOLD_BYTES,
     MAX_RUN_COST_LIMIT_MICRO_USD,
     MAX_RUNTIME_LIMITS,
 )
@@ -186,6 +189,15 @@ class SummaryPolicyRequest(BaseModel):
         return self
 
 
+class ToolOutputOffloadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+    threshold_bytes: int = Field(
+        default=DEFAULT_OFFLOAD_THRESHOLD_BYTES, strict=True, ge=1, le=MAX_OFFLOAD_THRESHOLD_BYTES
+    )
+
+
 class RuntimeConfigRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -210,11 +222,24 @@ class RuntimeConfigRequest(BaseModel):
         | None
     ) = None
     memory: MemoryConfigRequest | None = None
+    tool_output_offload: ToolOutputOffloadRequest | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None
+    )
+    token_calibration_enabled: StrictBool | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None
+    )
     context_policy: ContextPolicyRequest | None = None
     history_policy: Literal["deterministic_history_v1"] | None = None
     summary_policy: SummaryPolicyRequest | None = None
     analysis_answer_policy: Literal["grounded_table_v1", "grounded_table_v2"] | None = None
     support_answer_policy: Literal["support_facts_v1"] | None = None
+
+    @field_validator("tool_output_offload", "token_calibration_enabled")
+    @classmethod
+    def reject_null_opt_ins(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("Omit the setting or supply a non-null value")
+        return value
 
     @model_validator(mode="after")
     def validate_summary_prerequisites(self) -> RuntimeConfigRequest:

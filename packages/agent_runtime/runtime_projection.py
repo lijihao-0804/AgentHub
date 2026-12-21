@@ -145,6 +145,7 @@ class AgentRunState(TypedDict, total=False):
     rag_evidence_sequence: int
     token_calibration_scale: float
     offloaded_tool_outputs: dict[str, dict[str, Any]]
+    staged_tool_artifacts: dict[str, dict[str, Any]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,6 +626,7 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
         "reserved_output",
         "estimated_input_before",
         "estimated_input_after",
+        "emergency_compaction_retry",
         "truncated",
         "window_utilization",
         "dropped_exchange_count",

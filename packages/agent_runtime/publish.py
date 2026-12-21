@@ -35,7 +35,9 @@ from packages.agent_runtime.runtime_config import (
     MAX_RUNTIME_LIMITS,
     derive_context_budget,
     derive_memory_tokens,
+    normalize_runtime_opt_ins,
 )
+from packages.agent_runtime.tool_offload import READ_ARTIFACT, READ_TOOL_ARTIFACT
 from packages.agent_runtime.tool_revisions import validate_tool_spec
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings, get_settings
@@ -105,6 +107,8 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
     "memory": DEFAULT_MEMORY_CONFIG.copy(),
 }
 _RUNTIME_KEYS = frozenset(DEFAULT_RUNTIME_CONFIG) | {
+    "token_calibration_enabled",
+    "tool_output_offload",
     "context_policy",
     "context_budget_sources",
     "history_policy",
@@ -116,6 +120,8 @@ _RUNTIME_KEYS = frozenset(DEFAULT_RUNTIME_CONFIG) | {
 # is the one runtime key that may be ``None``; ``memory`` is a block of booleans
 # with a ceiling that means nothing.
 _RUNTIME_SCALAR_KEYS = _RUNTIME_KEYS - {
+    "token_calibration_enabled",
+    "tool_output_offload",
     "context_budget",
     "context_budget_sources",
     "context_policy",
@@ -844,6 +850,17 @@ class AgentPublishService:
                 raise AgentHubError("TOOL_REVISION_INVALID", "The tool revision is invalid.", 422)
             executable_spec = validate_executable_tool_spec(safe_spec)
             identity = executable_spec["identity"]
+            # Tool projections retain only revision references, so check the
+            # validated identity here before freezing the draft.
+            if (
+                identity in {READ_ARTIFACT, READ_TOOL_ARTIFACT}
+                and agent.runtime_config.get("tool_output_offload", {}).get("enabled") is True
+            ):
+                raise AgentHubError(
+                    "DUPLICATE_TOOL_IDENTITY",
+                    "The tool identity is reserved for artifact readback.",
+                    422,
+                )
             if identity == "query_wiki" and not wiki_bound:
                 raise AgentHubError(
                     "WIKI_BINDING_REQUIRED",
@@ -1294,6 +1311,12 @@ def _validate_runtime_config(
     if not isinstance(value, Mapping) or not set(value).issubset(_RUNTIME_KEYS):
         raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422)
     result = {**DEFAULT_RUNTIME_CONFIG, **dict(value)}
+    result.pop("tool_output_offload", None)
+    result.pop("token_calibration_enabled", None)
+    try:
+        result.update(normalize_runtime_opt_ins(value))
+    except ValueError:
+        raise AgentHubError("INVALID_AGENT_CONFIG", "The runtime config is invalid.", 422) from None
     context_budget = result.get("context_budget")
     if not isinstance(context_budget, Mapping) or not set(context_budget).issubset(
         _CONTEXT_BUDGET_KEYS

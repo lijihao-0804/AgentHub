@@ -15,6 +15,7 @@ from packages.agent_runtime.runtime_config import (
     DEFAULT_RUNTIME_LIMITS,
     MAX_RUN_COST_LIMIT_MICRO_USD,
     MAX_RUNTIME_LIMITS,
+    normalize_runtime_opt_ins,
 )
 from packages.core.errors.exceptions import AgentHubError
 from packages.memory.selection_policy import SUPPORTED_MEMORY_SELECTION_POLICIES
@@ -173,7 +174,10 @@ def parse_frozen_agent_spec(
     runtime_value = resolved_spec.get("runtime", {})
     if not isinstance(runtime_value, Mapping):
         raise _invalid_binding()
-    runtime: dict[str, Any] = {}
+    try:
+        runtime: dict[str, Any] = normalize_runtime_opt_ins(runtime_value)
+    except ValueError:
+        raise _invalid_binding() from None
     for key, default in _DEFAULT_RUNTIME.items():
         value = runtime_value.get(key, default)
         if (

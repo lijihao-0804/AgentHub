@@ -65,6 +65,10 @@ def _compact_tool_stub(message: ModelMessage, *, preview_chars: int) -> str:
         "original_chars": len(raw),
         "preview": raw[:preview_chars],
     }
+    if isinstance(parsed, dict):
+        for key in ("trust", "approval_decision", "approval_execution", "artifact_error"):
+            if key in parsed:
+                stub[key] = parsed[key]
     if status is not None:
         stub["status"] = status
     if error_code is not None:

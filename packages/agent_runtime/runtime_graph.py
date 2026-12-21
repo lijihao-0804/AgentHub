@@ -33,9 +33,10 @@ from packages.agent_runtime.context_budget import (
     ContextBudgetConfig,
     ContextBudgetPolicy,
     ContextCategory,
+    ModelFamilyTokenEstimator,
 )
 from packages.agent_runtime.context_calibration import (
-    CalibratedTokenEstimator,
+    is_context_overflow_error,
     update_calibration_scale,
 )
 from packages.agent_runtime.events import AgentEvent, AgentEventEmitter, AgentEventType
@@ -62,6 +63,7 @@ from packages.agent_runtime.memory_tools import (
     history_hint,
     thread_history_search_definition,
 )
+from packages.agent_runtime.micro_compact import micro_compact_tool_observations
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.agent_runtime.paper_quotes import (
     current_paper_registry,
@@ -140,13 +142,8 @@ from packages.agent_runtime.status_bar import (
     attach_tail_status_bar,
 )
 from packages.agent_runtime.support_facts import support_observation, support_system_prompt
-from packages.agent_runtime.tool_offload import (
-    DEFAULT_OFFLOAD_THRESHOLD_BYTES,
-    READ_TOOL_ARTIFACT,
-    maybe_offload_tool_output,
-    read_offloaded_slice,
-    read_tool_artifact_definition,
-)
+from packages.agent_runtime.tool_artifacts import READERS, RunToolArtifacts
+from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_tool_artifact_definition
 from packages.agent_runtime.wiki_history_evidence import validate_wiki_history_evidence
 from packages.agent_runtime.work_layer import (
     HISTORY_SOURCE_MAX_TURNS,
@@ -268,7 +265,7 @@ def _retain_admission(state, admission):
     if categories:
         memory_count = sum(c is ContextCategory.MEMORY for c in categories)
         history_count = 0
-        for category in categories[2 + memory_count :]:
+        for category in categories[2:]:
             if category is not ContextCategory.CONVERSATION:
                 break
             history_count += 1
@@ -379,6 +376,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         self.tool_call_count = 0
         self.usage_records: list[dict[str, Any]] = []
         self.pending_finish: dict[str, Any] | None = None
+        self._model_visible_text_emitted = False
 
     async def invoke(
         self,
@@ -1161,7 +1159,9 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 isinstance(spec.runtime.get("tool_output_offload"), Mapping)
                 and spec.runtime["tool_output_offload"].get("enabled") is True
             ):
-                tool_definitions[READ_TOOL_ARTIFACT] = read_tool_artifact_definition()
+                tool_definitions[READ_ARTIFACT] = read_tool_artifact_definition(
+                    identity=READ_ARTIFACT
+                )
             subagent_cfg = spec.runtime.get("research_subagents")
             subagent_explicit = (
                 subagent_cfg.get("enabled") if isinstance(subagent_cfg, Mapping) else None
@@ -1650,6 +1650,8 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         self.model_round_count = next_round
         await self._emit(AgentEventType.MESSAGE_STARTED, {"model_round": next_round})
         use_stream = self.mode == "stream"
+        self._model_visible_text_emitted = False
+        emergency_compaction_retry = False
         try:
             async with self.service.session_factory() as session:
                 gateway = self.service.model_gateway_factory(session)
@@ -1740,13 +1742,64 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 await self._assert_summary_run_lease(lock=True)
             with capture_rejected_model_responses() as rejected_responses:
                 try:
-                    if use_stream:
-                        response = await self._stream_model(
-                            prepared_gateway, state, request, buffer_text=bool(quotes or target)
+                    async def invoke_model(model_request: ModelRequest):
+                        if use_stream:
+                            return await self._stream_model(
+                                prepared_gateway,
+                                state,
+                                model_request,
+                                buffer_text=bool(quotes or target),
+                            )
+                        return await prepared_gateway.generate_resolved(
+                            self.context, state["spec"].model_plan, model_request
                         )
-                    else:
-                        response = await prepared_gateway.generate_resolved(
-                            self.context, state["spec"].model_plan, request
+
+                    try:
+                        response = await invoke_model(request)
+                    except Exception as error:
+                        # Only replay inference. Selectors and frozen quote contracts
+                        # require exactly the original set of passages. A pilot
+                        # reservation permits just one physical dispatch per round.
+                        if (
+                            not is_context_overflow_error(error)
+                            or self._model_visible_text_emitted
+                            or selector_admission is not None
+                            or quotes
+                            or getattr(experiment_attempt_budget, "supports_pilot_budget", False)
+                        ):
+                            raise
+                        retry = self._emergency_admission(state, admission)
+                        if retry is None:
+                            raise
+                        emergency_compaction_retry = True
+                        usage = retry.usage
+                        context_policy_metadata = _context_policy_metadata(state, retry)
+                        memory_delivery = _memory_delivery_metadata(state, retry)
+                        persistent = replace(
+                            retry, messages=(state["messages"][0], *retry.messages[1:])
+                        )
+                        _retain_admission(state, persistent)
+                        evidence_update.update(
+                            history_message_count=state.get("history_message_count", 0),
+                            memory_message_count=state.get("memory_message_count", 0),
+                        )
+                        if memory_delivery:
+                            evidence_update["memory_drop_reasons"] = dict(
+                                state.get("memory_drop_reasons", {})
+                            )
+                        if "rag_evidence_registry" in state:
+                            visible = visible_evidence_registry(
+                                retry.messages, state["rag_evidence_registry"]
+                            )
+                            state["rag_evidence_registry"] = visible
+                            evidence_update["rag_evidence_registry"] = visible
+                        stopped = await self._stop_if_requested()
+                        if stopped is not None:
+                            return {**evidence_update, **stopped}
+                        if state["runtime"].get("summary_policy", {}).get("enabled") is True:
+                            await self._assert_summary_run_lease(lock=True)
+                        response = await invoke_model(
+                            replace(request, messages=retry.messages, tools=retry.tool_definitions)
                         )
                 except EmptyModelResponseError as error:
                     if error.response is not None and all(
@@ -1797,6 +1850,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 {
                     "model_round": next_round,
                     "error_code": error_code,
+                    "emergency_compaction_retry": emergency_compaction_retry,
                     **purpose,
                     **memory_delivery,
                     **(_usage_step_metadata(receipt) if receipt is not None else {}),
@@ -2025,6 +2079,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 "provider": response.provider,
                 "model": response.model,
                 "usage_source": "generation",
+                "emergency_compaction_retry": emergency_compaction_retry,
                 **memory_delivery,
                 **context_policy_metadata,
                 **({"support_state": support_state_metadata} if support_state_metadata else {}),
@@ -2054,11 +2109,46 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             **evidence_update,
         }
 
+    def _emergency_admission(self, state, admission):
+        """Re-admit a strictly smaller prompt without mutating the frozen policy."""
+        messages = list(admission.messages)
+        # A frozen history prefix is immutable even when it contains tool turns.
+        prefix = 2 + state.get("history_message_count", 0) + state.get("memory_message_count", 0)
+        compacted, report = micro_compact_tool_observations(
+            messages[prefix:],
+            pressure_trigger_ratio=0.0,
+            keep_recent_tool_messages=0,
+            min_chars_to_compact=256,
+            estimated_input_tokens=admission.usage.estimated_input_after,
+            available_input_tokens=admission.usage.available_input,
+        )
+        before = admission.usage.estimated_input_after
+        if before <= 1:
+            return None
+        # An old exchange can be dropped as a whole even if no individual
+        # result qualifies for compaction. Never split a tool exchange.
+        cap = before - 1 if report.compacted_count else max(1, before * 3 // 4)
+        try:
+            retry = self._admit_context(
+                {**state, "messages": [*messages[:prefix], *compacted]},
+                input_cap_tokens=cap,
+            )
+        except AgentHubError as exc:
+            if exc.code not in {
+                "AGENT_CONTEXT_BUDGET_EXCEEDED", "AGENT_HISTORY_CONTEXT_INSUFFICIENT"
+            }:
+                raise
+            return None
+        if retry.usage.estimated_input_after >= before or retry.messages == admission.messages:
+            return None
+        return retry
+
     def _admit_context(
         self,
         state: AgentRunState,
         *,
         budget_override: ContextBudgetConfig | None = None,
+        input_cap_tokens: int | None = None,
     ):
         memory_config = state["runtime"].get("memory", {})
         budget = budget_override or ContextBudgetConfig(
@@ -2066,10 +2156,9 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             max_memory_tokens=memory_config.get("max_memory_tokens"),
         )
         scale = float(state.get("token_calibration_scale", 1.0))
-        estimator = (
-            CalibratedTokenEstimator(ApproxTokenEstimator(), scale=scale)
-            if scale != 1.0
-            else None
+        primary = state["spec"].model_plan.primary
+        estimator = ModelFamilyTokenEstimator.for_model(
+            primary.provider, primary.model, calibration_scale=scale,
         )
         policy = ContextBudgetPolicy(state["spec"], budget, estimator=estimator)
         categorized = _categorize_messages(
@@ -2079,7 +2168,10 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             history_exchange_ids=state.get("history_exchange_ids"),
         )
         definitions = self._model_tool_definitions(state["tool_definitions"])
-        admission = policy.admit(categorized, tool_definitions=definitions)
+        admission = policy.admit(
+            categorized, tool_definitions=definitions,
+            **({"input_cap_tokens": input_cap_tokens} if input_cap_tokens is not None else {}),
+        )
         if (
             state["runtime"].get("history_policy") == "deterministic_history_v1"
             and getattr(self.run, "thread_id", None) is not None
@@ -2242,6 +2334,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                     delta = event.message_delta or ""
                     content_parts.append(delta)
                     if delta and not table_only and not buffer_text:
+                        self._model_visible_text_emitted = True
                         await self._emit(AgentEventType.MESSAGE_DELTA, {"delta": delta})
                 elif event.event_type is ModelStreamEventType.TOOL_CALL_DELTA:
                     delta = event.tool_call_delta
@@ -2922,7 +3015,8 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 "action_results": action_results,
             },
         )
-        return {"executed_observations": executed, "action_calls": []}
+        staged = await self._stage_results(state, state.get("proposed_tool_calls", []), executed)
+        return {"executed_observations": executed, "action_calls": [], **staged}
 
     def _reconcile_support_state_success(self, approval: Approval) -> None:
         """Close the crash window between an approved write and state persistence."""
@@ -3089,6 +3183,58 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
             **selection,
         )
 
+    @staticmethod
+    def _is_artifact_reader(state: AgentRunState, name: str) -> bool:
+        if name not in READERS:
+            return False
+        definition = state.get("tool_definitions", {}).get(name)
+        return (
+            isinstance(definition, ToolDefinition)
+            and definition.source_kind is ToolSourceKind.BUILTIN
+            and definition.revision_id == read_tool_artifact_definition(identity=name).revision_id
+        )
+
+    def _tool_artifacts(self) -> RunToolArtifacts:
+        return RunToolArtifacts(
+            self.service.tool_artifact_store, UUID(str(self.context.workspace_id)), self.run.id
+        )
+
+    async def _stage_observation(self, state, name, result, manifests):
+        config = state["runtime"].get("tool_output_offload")
+        if not isinstance(config, Mapping) or config.get("enabled") is not True:
+            return None
+        budget = ContextBudgetConfig(**state["runtime"]["context_budget"])
+        try:
+            return await self._tool_artifacts().stage(
+                name=name, result=result, config=config,
+                budget=budget.max_tool_result_tokens, manifests=manifests,
+            )
+        except (OSError, ValueError):
+            # Projection failure cannot change an already committed action's
+            # execution status or provide a dangling pointer to the model.
+            payload = _bounded_tool_result(
+                result, max_tool_result_tokens=budget.max_tool_result_tokens
+            )
+            payload["artifact_error"] = "ARTIFACT_UNAVAILABLE"
+            return payload
+
+    async def _stage_results(self, state, calls, observations):
+        config = state["runtime"].get("tool_output_offload")
+        if not isinstance(config, Mapping) or config.get("enabled") is not True:
+            return {}
+        staged = dict(state.get("staged_tool_artifacts", {}))
+        manifests = dict(state.get("offloaded_tool_outputs", {}))
+        for call in calls:
+            call_id = call["tool_call_id"]
+            if call_id not in observations:
+                continue
+            result = observations[call_id]
+            payload = await self._stage_observation(state, call["name"], result, manifests)
+            if payload is not None:
+                staged[call_id] = payload
+                observations[call_id] = replace(result, data=None)
+        return {"staged_tool_artifacts": staged, "offloaded_tool_outputs": manifests}
+
     async def read_execute(self, state: AgentRunState) -> dict[str, Any]:
         stopped = await self._stop_if_requested()
         if stopped is not None:
@@ -3116,10 +3262,13 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                             call["arguments"],
                             workspace_id=UUID(self.context.workspace_id),
                         )
-                    elif call["name"] == READ_TOOL_ARTIFACT:
-                        slice_data = read_offloaded_slice(
+                    elif self._is_artifact_reader(state, call["name"]):
+                        slice_data = await self._tool_artifacts().read(
                             state.get("offloaded_tool_outputs", {}),
                             call["arguments"],
+                            budget=ContextBudgetConfig(
+                                **state["runtime"]["context_budget"]
+                            ).max_tool_result_tokens,
                         )
                         if "error_code" in slice_data:
                             result = ToolResult.failure(
@@ -3250,7 +3399,12 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         await self._record_artifacts(
             calls, observations, model_round=state.get("model_round_count", 0)
         )
+        # Table evidence is computed from the original rows in observation().
+        staged = {} if self._wants_warehouse_table(state) else await self._stage_results(
+            state, calls, observations
+        )
         return {
+            **staged,
             "executed_observations": {**state.get("executed_observations", {}), **observations},
             "usage_records": self.usage_records,
         }
@@ -3293,7 +3447,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         for ordinal, call in enumerate(calls):
             # Looking something up in the thread produced nothing new; the turn
             # it found is already in the thread.
-            if call["name"] == THREAD_HISTORY_SEARCH:
+            if call["name"] == THREAD_HISTORY_SEARCH or call["name"] in READERS:
                 continue
             result = observations.get(call["tool_call_id"])
             if result is None or result.status is not ToolResultStatus.SUCCESS:
@@ -3340,6 +3494,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
         rag_registry = dict(state.get("rag_evidence_registry", {}))
         rag_sequence = state.get("rag_evidence_sequence", 0)
         offloaded_outputs = dict(state.get("offloaded_tool_outputs", {}))
+        staged = state.get("staged_tool_artifacts", {})
         compact_updated = False
         terminal_code: str | None = None
         table_only = self._wants_warehouse_table(state)
@@ -3381,7 +3536,6 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 else None
             )
             payload = None
-            rag_evidence_projected = False
             if (
                 call["name"] in RAG_EVIDENCE_TOOL_IDENTITIES
                 and isinstance(definition, ToolDefinition)
@@ -3476,7 +3630,6 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         evidence_budget,
                         ApproxTokenEstimator(),
                     )
-                rag_evidence_projected = True
                 if projected is not None:
                     payload = projected
                 else:
@@ -3490,6 +3643,12 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                         "truncated": True,
                         "evidence_projection": "FAILED",
                     }
+            if payload is None and call["tool_call_id"] not in pre:
+                payload = staged.get(call["tool_call_id"])
+                if payload is None:
+                    payload = await self._stage_observation(
+                        state, call["name"], result, offloaded_outputs
+                    )
             if payload is None:
                 payload = _bounded_tool_result(
                     result, max_tool_result_tokens=budget.max_tool_result_tokens
@@ -3505,28 +3664,9 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 and definition is not None
             ):
                 payload = support_observation(payload, definition, budget.max_tool_result_tokens)
-            payload_text = (
-                json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-                if rag_evidence_projected
-                else json.dumps(payload, sort_keys=True, separators=(",", ":"))
+            payload_text = json.dumps(
+                payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
             )
-            offload_cfg = state["runtime"].get("tool_output_offload")
-            if (
-                not rag_evidence_projected
-                and isinstance(offload_cfg, Mapping)
-                and offload_cfg.get("enabled") is True
-            ):
-                offload_res = maybe_offload_tool_output(
-                    tool_name=call["name"],
-                    tool_call_id=call["tool_call_id"],
-                    serialized_content=payload_text,
-                    threshold_bytes=int(
-                        offload_cfg.get("threshold_bytes", DEFAULT_OFFLOAD_THRESHOLD_BYTES)
-                    ),
-                )
-                if offload_res.offloaded and offload_res.artifact_ref and offload_res.stored_entry:
-                    payload_text = offload_res.inline_content
-                    offloaded_outputs[offload_res.artifact_ref] = offload_res.stored_entry
             observations.append(
                 {"tool_call_id": call["tool_call_id"], "status": result.status.value}
             )
@@ -3574,6 +3714,7 @@ class _AgentRunGraph(_RuntimeGraphSummaryMixin):
                 else {}
             ),
             "tool_observations": observations,
+            "staged_tool_artifacts": {},
             **(
                 {"offloaded_tool_outputs": offloaded_outputs}
                 if offloaded_outputs

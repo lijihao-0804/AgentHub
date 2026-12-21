@@ -82,6 +82,7 @@ from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
 from packages.evaluation.support_pilot_dev import bind_ordinary_support_run
+from packages.knowledge.blob_store import BlobStore, LocalBlobStore
 from packages.knowledge.models import KnowledgeSnapshot
 from packages.knowledge.snapshots import KnowledgeSnapshotService
 from packages.memory.contracts import (
@@ -136,6 +137,7 @@ class AgentRunService:
         memory_selector: MemorySelector | None = None,
         memory_writer: MemoryWriteQueue | None = None,
         artifact_recorder: RunArtifactRecorder | None = None,
+        tool_artifact_store: BlobStore | None = None,
         summary_request_counter: DeepseekV41TextCounter | None = None,
         local_summary_experiment: LocalSummaryExperimentPermit | None = None,
         thread_context_max_turns: int = DEFAULT_THREAD_CONTEXT_MAX_TURNS,
@@ -169,6 +171,7 @@ class AgentRunService:
         self.memory_selector = memory_selector
         self.memory_writer = memory_writer
         self.artifact_recorder = artifact_recorder
+        self.tool_artifact_store = tool_artifact_store or LocalBlobStore(get_settings().blob_root)
         if local_summary_experiment is not None:
             if not isinstance(local_summary_experiment, LocalSummaryExperimentPermit):
                 raise TypeError("local_summary_experiment must be a local permit")

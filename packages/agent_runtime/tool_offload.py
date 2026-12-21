@@ -4,7 +4,7 @@ Follows the context-offloading pattern used by long-horizon agent runtimes
 (Manus / Claude Code): when a non-RAG tool returns a payload larger than
 ``DEFAULT_OFFLOAD_THRESHOLD_BYTES``, store the full text in a run-scoped
 offload store and inject a compact preview + pointer stub into the prompt.
-The model can inspect arbitrary slices via the read-only ``read_tool_artifact``
+The model can inspect arbitrary slices via the read-only ``read_artifact``
 tool without blowing up the context window or losing raw data.
 """
 
@@ -25,14 +25,23 @@ from packages.tools.contracts import (
     ToolSourceKind,
 )
 
+READ_ARTIFACT = "read_artifact"
+# Keep this value stable for callers and checkpoints that still import or
+# reference the original builtin identity.
 READ_TOOL_ARTIFACT = "read_tool_artifact"
+LEGACY_READ_TOOL_ARTIFACT = READ_TOOL_ARTIFACT
 DEFAULT_OFFLOAD_THRESHOLD_BYTES = 8_192
 DEFAULT_PREVIEW_CHARS = 600
 DEFAULT_READ_LIMIT_CHARS = 2_000
 MAX_READ_LIMIT_CHARS = 8_000
+MAX_READ_LIMIT_BYTES = 32_000
+MAX_OFFLOADED_ARTIFACTS = 8
+MAX_OFFLOADED_BYTES = 256_000
 
 _READ_TOOL_ARTIFACT_REVISION_ID = UUID("00000000-0000-0000-0000-00000000a002")
-_EXCLUDED_TOOLS = RAG_EVIDENCE_TOOL_IDENTITIES | frozenset({READ_TOOL_ARTIFACT})
+_EXCLUDED_TOOLS = RAG_EVIDENCE_TOOL_IDENTITIES | frozenset(
+    {READ_ARTIFACT, LEGACY_READ_TOOL_ARTIFACT}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,15 +52,23 @@ class OffloadResult:
     stored_entry: dict[str, Any] | None = None
 
 
-def read_tool_artifact_definition() -> ToolDefinition:
+def read_tool_artifact_definition(
+    *, identity: str = READ_TOOL_ARTIFACT
+) -> ToolDefinition:
     """Return the read-only builtin tool definition for reading offloaded tool outputs."""
+    if identity not in {READ_ARTIFACT, READ_TOOL_ARTIFACT}:
+        raise ValueError("identity must be read_artifact or read_tool_artifact")
     return ToolDefinition(
-        identity=READ_TOOL_ARTIFACT,
+        identity=identity,
         revision_id=_READ_TOOL_ARTIFACT_REVISION_ID,
-        spec_hash="builtin:read_tool_artifact:v1",
+        spec_hash=(
+            "builtin:read_artifact:v2"
+            if identity == READ_ARTIFACT
+            else "builtin:read_tool_artifact:v1"
+        ),
         description=(
-            "Read a character slice from an offloaded large tool output by artifact_ref. "
-            "Use ONLY when a prior tool result returned offloaded=true with an artifact_ref; "
+            "Read a bounded slice of a tool output by artifact_ref. "
+            "Use next_offset with the same unit and filter to continue a previous page; "
             "do NOT use for knowledge base search (use search_knowledge) or conversation history "
             "(use thread_history_search). Example: {\"artifact_ref\": \"offload-call-1\", "
             "\"offset\": 0, \"limit\": 2000}."
@@ -68,13 +85,25 @@ def read_tool_artifact_definition() -> ToolDefinition:
                 "offset": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "0-based character offset to start reading from.",
+                    "description": "Zero-based offset after filtering, in the selected unit.",
                 },
                 "limit": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": MAX_READ_LIMIT_CHARS,
-                    "description": "Maximum number of characters to return.",
+                    "description": "Maximum number of units to return.",
+                },
+                "unit": {
+                    "type": "string",
+                    "enum": ["chars", "bytes", "lines"],
+                    "description": (
+                        "Whether offset and limit count characters, UTF-8 bytes, or lines."
+                    ),
+                },
+                "pattern": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Optional literal keyword. Only matching lines are returned.",
                 },
             },
         },
@@ -84,6 +113,44 @@ def read_tool_artifact_definition() -> ToolDefinition:
         timeout_seconds=5,
         source_kind=ToolSourceKind.BUILTIN,
     )
+
+
+def bound_offloaded_outputs(
+    outputs: Mapping[str, Mapping[str, Any]],
+    *,
+    max_artifacts: int = MAX_OFFLOADED_ARTIFACTS,
+    max_bytes: int = MAX_OFFLOADED_BYTES,
+) -> dict[str, Mapping[str, Any]]:
+    """Retain a small newest-first window of raw artifacts in checkpoint state.
+
+    The newest artifact is retained even when it alone exceeds ``max_bytes``
+    so a single large result remains readable. Older artifacts can expire from
+    the run-local window and will then return ``ARTIFACT_NOT_FOUND``.
+    """
+
+    if (
+        not isinstance(outputs, Mapping)
+        or max_artifacts <= 0
+        or max_bytes <= 0
+    ):
+        return {}
+    retained: list[tuple[str, Mapping[str, Any]]] = []
+    retained_bytes = 0
+    for artifact_ref, entry in reversed(tuple(outputs.items())):
+        if not isinstance(artifact_ref, str) or not isinstance(entry, Mapping):
+            continue
+        content = entry.get("content")
+        if not isinstance(content, str):
+            continue
+        entry_bytes = len(content.encode("utf-8"))
+        if retained and (
+            len(retained) >= max_artifacts
+            or retained_bytes + entry_bytes > max_bytes
+        ):
+            continue
+        retained.append((artifact_ref, entry))
+        retained_bytes += entry_bytes
+    return {artifact_ref: entry for artifact_ref, entry in reversed(retained)}
 
 
 def maybe_offload_tool_output(
@@ -114,7 +181,7 @@ def maybe_offload_tool_output(
         "preview": preview,
         "hint": (
             f"Full output offloaded ({encoded_len} bytes). "
-            f"Call {READ_TOOL_ARTIFACT}(artifact_ref='{artifact_ref}', offset=0, limit=2000) "
+            f"Call {READ_ARTIFACT}(artifact_ref='{artifact_ref}', offset=0, limit=2000) "
             "to inspect specific slices."
         ),
     }
@@ -137,8 +204,17 @@ def maybe_offload_tool_output(
 def read_offloaded_slice(
     store: Mapping[str, Mapping[str, Any]],
     arguments: Mapping[str, Any],
+    *,
+    max_result_tokens: int | None = None,
 ) -> dict[str, Any]:
-    """Read a bounded character slice from an offloaded tool output store."""
+    """Read a bounded slice from an offloaded tool output store.
+
+    Character offsets remain the default for backwards compatibility. Callers
+    may opt into UTF-8 byte offsets or line windows, and ``pattern`` performs
+    a literal, case-sensitive line filter before the requested window is
+    applied. The store is run-scoped, so this helper never accepts a path or
+    an external URL.
+    """
     artifact_ref = arguments.get("artifact_ref")
     if not isinstance(artifact_ref, str) or not artifact_ref.strip():
         return {
@@ -169,20 +245,98 @@ def read_offloaded_slice(
             "message": f"limit must be an integer between 1 and {MAX_READ_LIMIT_CHARS}.",
         }
 
+    unit = arguments.get("unit", "chars")
+    if not isinstance(unit, str) or unit not in {"chars", "bytes", "lines"}:
+        return {
+            "error_code": "INVALID_ARGUMENT",
+            "message": "unit must be one of chars, bytes, or lines.",
+        }
+    pattern = arguments.get("pattern")
+    if pattern is not None and (
+        not isinstance(pattern, str) or len(pattern) > 200
+    ):
+        return {
+            "error_code": "INVALID_ARGUMENT",
+            "message": "pattern must be a string of at most 200 characters.",
+        }
+
     content = entry["content"]
-    total_chars = len(content)
-    sliced = content[offset : offset + limit]
-    next_offset = offset + len(sliced)
-    return {
+    if pattern:
+        content = "".join(line for line in content.splitlines(keepends=True) if pattern in line)
+    start = offset
+    source = content
+    if unit == "lines":
+        source = content.splitlines(keepends=True)
+    elif unit == "bytes":
+        source = content.encode()
+        while start < len(source) and (source[start] & 0xC0) == 0x80:
+            start += 1
+    total_units = len(source)
+    metadata = {
         "artifact_ref": artifact_ref.strip(),
         "tool": entry.get("tool"),
         "offset": offset,
         "limit": limit,
-        "total_chars": total_chars,
-        "has_more": next_offset < total_chars,
-        "next_offset": next_offset if next_offset < total_chars else None,
-        "content": sliced,
+        "unit": unit,
+        "pattern": pattern,
+        "total_chars": len(entry["content"]),
+        "total_units": total_units,
     }
+
+    def page(count: int) -> dict[str, Any]:
+        end = min(start + count, total_units)
+        if unit == "bytes":
+            # Round down to a boundary, except that a tiny page still
+            # delivers one complete character so pagination always progresses.
+            while start < end < total_units and (source[end] & 0xC0) == 0x80:
+                end -= 1
+            if end == start and start < total_units:
+                end += 1
+                while end < total_units and (source[end] & 0xC0) == 0x80:
+                    end += 1
+            sliced = source[start:end].decode()
+        elif unit == "lines":
+            sliced = "".join(source[start:end])
+        else:
+            sliced = source[start:end]
+        return {
+            **metadata,
+            "has_more": end < total_units,
+            "next_offset": end if end < total_units else None,
+            "content": sliced,
+        }
+
+    def fits(candidate: dict[str, Any]) -> bool:
+        if len(candidate["content"]) > MAX_READ_LIMIT_CHARS:
+            return False
+        if max_result_tokens is None:
+            return True
+        encoded = json.dumps(candidate, ensure_ascii=False, separators=(",", ":"))
+        # Conservative UTF-8 ceiling includes room for the observation envelope.
+        return len(encoded.encode()) + 128 <= max_result_tokens
+
+    low, high = 1, min(limit, max(1, total_units - start))
+    best = None
+    while low <= high:
+        middle = (low + high) // 2
+        candidate = page(middle)
+        if fits(candidate):
+            best = candidate
+            low = middle + 1
+        else:
+            high = middle - 1
+    if best is None:
+        return {
+            "error_code": "ARTIFACT_PAGE_TOO_LARGE",
+            "message": "Use unit=chars with a shorter filter or a larger tool budget.",
+        }
+    return best
+
+
+# CE-01 names the capability generically. Keep the existing identity and
+# function as the published compatibility surface while exposing the generic
+# helper to adapters and tests.
+read_artifact = read_offloaded_slice
 
 
 __all__ = [
@@ -190,9 +344,16 @@ __all__ = [
     "DEFAULT_PREVIEW_CHARS",
     "DEFAULT_READ_LIMIT_CHARS",
     "MAX_READ_LIMIT_CHARS",
+    "MAX_READ_LIMIT_BYTES",
+    "MAX_OFFLOADED_ARTIFACTS",
+    "MAX_OFFLOADED_BYTES",
+    "LEGACY_READ_TOOL_ARTIFACT",
     "OffloadResult",
+    "READ_ARTIFACT",
     "READ_TOOL_ARTIFACT",
     "maybe_offload_tool_output",
+    "bound_offloaded_outputs",
     "read_offloaded_slice",
+    "read_artifact",
     "read_tool_artifact_definition",
 ]

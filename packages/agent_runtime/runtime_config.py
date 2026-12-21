@@ -2,6 +2,39 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+DEFAULT_OFFLOAD_THRESHOLD_BYTES = 8_192
+MAX_OFFLOAD_THRESHOLD_BYTES = 256_000
+
+
+def normalize_runtime_opt_ins(runtime: Mapping[str, object]) -> dict[str, object]:
+    """Validate even disabled settings, but omit them from canonical specs."""
+    result: dict[str, object] = {}
+    calibration = runtime.get("token_calibration_enabled", False)
+    if not isinstance(calibration, bool):
+        raise ValueError("Invalid token_calibration_enabled")
+    if calibration:
+        result["token_calibration_enabled"] = True
+    if "tool_output_offload" not in runtime:
+        return result
+    value = runtime["tool_output_offload"]
+    if not isinstance(value, Mapping) or not set(value) <= {"enabled", "threshold_bytes"}:
+        raise ValueError("Invalid tool_output_offload block")
+    enabled = value.get("enabled")
+    threshold = value.get("threshold_bytes", DEFAULT_OFFLOAD_THRESHOLD_BYTES)
+    if (
+        not isinstance(enabled, bool)
+        or isinstance(threshold, bool)
+        or not isinstance(threshold, int)
+        or not 1 <= threshold <= MAX_OFFLOAD_THRESHOLD_BYTES
+    ):
+        raise ValueError("Invalid tool_output_offload settings")
+    if enabled:
+        result["tool_output_offload"] = {"enabled": True, "threshold_bytes": threshold}
+    return result
+
+
 DEFAULT_RUNTIME_LIMITS: dict[str, int] = {
     "max_steps": 8,
     "max_tool_calls": 12,
@@ -90,14 +123,17 @@ __all__ = [
     "DEFAULT_CONTEXT_BUDGET",
     "DEFAULT_MEMORY_CONFIG",
     "DEFAULT_MEMORY_TOKENS",
+    "DEFAULT_OFFLOAD_THRESHOLD_BYTES",
     "DEFAULT_RUNTIME_LIMITS",
     "DEFAULT_RUN_COST_LIMIT_MICRO_USD",
     "EVIDENCE_POOL_SHARE",
     "MAX_CONTEXT_BUDGET",
+    "MAX_OFFLOAD_THRESHOLD_BYTES",
     "MAX_RUNTIME_LIMITS",
     "MAX_RUN_COST_LIMIT_MICRO_USD",
     "MEMORY_POOL_SHARE",
     "TOOL_RESULT_POOL_SHARE",
     "derive_context_budget",
     "derive_memory_tokens",
+    "normalize_runtime_opt_ins",
 ]

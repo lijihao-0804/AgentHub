@@ -23,21 +23,12 @@ from packages.agent_runtime.context_budget import (
     ContextBudgetConfig,
     TokenEstimator,
 )
+from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 
 MIN_CALIBRATION_SCALE = 0.85
 MAX_CALIBRATION_SCALE = 2.0
 DEFAULT_TIGHTEN_FACTOR = 0.75
 _MIN_TIGHTENED_POOL = 256
-
-_OVERFLOW_MARKERS = (
-    "context_length_exceeded",
-    "maximum context length",
-    "context window",
-    "prompt is too long",
-    "too many tokens",
-    "input length exceeds",
-    "exceeds the maximum number of tokens",
-)
 
 
 def update_calibration_scale(
@@ -54,11 +45,7 @@ def update_calibration_scale(
     cannot collapse or explode budgets.
     """
     base = previous_scale if previous_scale > 0 else 1.0
-    if (
-        actual_input_tokens is None
-        or actual_input_tokens <= 0
-        or estimated_input_tokens <= 0
-    ):
+    if actual_input_tokens is None or actual_input_tokens <= 0 or estimated_input_tokens <= 0:
         return round(min(max(base, MIN_CALIBRATION_SCALE), MAX_CALIBRATION_SCALE), 4)
     # Undo previous scaling to measure raw estimator ratio: actual / raw_estimated.
     raw_estimated = estimated_input_tokens / base
@@ -93,10 +80,16 @@ class CalibratedTokenEstimator:
 
 def is_context_overflow_error(error: BaseException) -> bool:
     """Return True if an upstream error indicates the prompt exceeded model context."""
-    text = f"{type(error).__name__} {error}".lower()
-    code = str(getattr(error, "code", "") or "").lower()
-    combined = f"{code} {text}"
-    return any(marker in combined for marker in _OVERFLOW_MARKERS)
+    if isinstance(error, ModelGatewayError):
+        if error.code is ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED:
+            return True
+        if error.code is not ModelGatewayErrorCode.MODEL_BAD_RESPONSE:
+            return False
+    # Legacy local adapters can still supply an explicit marker without HTTP metadata.
+    if getattr(error, "status_code", None) is not None:
+        return False
+    text = str(error).lower()
+    return "context_length_exceeded" in text or "maximum context length is " in text
 
 
 def tightened_budget_config(
