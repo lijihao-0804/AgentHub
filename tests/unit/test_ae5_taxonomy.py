@@ -14,6 +14,7 @@ from apps.api.dependencies import get_db_session
 from apps.api.knowledge_dependencies import get_workspace_context
 from packages.control_plane.rbac import EVALUATION_READ
 from packages.core.config.settings import Settings
+from packages.evaluation.reproducibility import experiment_spec_hash
 from packages.evaluation.taxonomy import classify_failure, summarize_labels
 from packages.evaluation.trajectory import build_trajectory_observation
 
@@ -49,9 +50,7 @@ def test_forbidden_tool_is_labeled() -> None:
 def test_missing_required_tool_is_labeled() -> None:
     observation = _observation(steps=[_tool("query_customer")])
 
-    labels = classify_failure(
-        {"required_tools": ["query_customer", "get_order"]}, observation
-    )
+    labels = classify_failure({"required_tools": ["query_customer", "get_order"]}, observation)
 
     codes = {label["code"] for label in labels}
     assert "REQUIRED_TOOL_MISSING" in codes
@@ -73,9 +72,7 @@ def test_order_violation_is_labeled() -> None:
     steps = [_tool("create_ticket"), _tool("query_customer")]
     observation = _observation(steps=steps)
 
-    labels = classify_failure(
-        {"precedence": [["query_customer", "create_ticket"]]}, observation
-    )
+    labels = classify_failure({"precedence": [["query_customer", "create_ticket"]]}, observation)
 
     assert "TOOL_ORDER_VIOLATION" in {label["code"] for label in labels}
 
@@ -94,12 +91,26 @@ def test_order_violation_at_step_zero_survives_later_error(later_lookup: bool) -
 
 
 @pytest.mark.asyncio
-async def test_taxonomy_route_reports_incompatible_historical_evaluator() -> None:
+@pytest.mark.parametrize(
+    "changed, code",
+    [
+        (False, "EXPERIMENT_EVALUATOR_VERSION_MISMATCH"),
+        (True, "EVALUATION_EXPERIMENT_INTEGRITY_ERROR"),
+    ],
+)
+async def test_taxonomy_route_reports_incompatible_historical_evaluator(changed, code) -> None:
     workspace_id, run_id = uuid4(), uuid4()
     session = AsyncMock()
+    manifest = {"evaluator_versions": {}}
+    spec = {"evaluator_manifest": manifest}
+    digest = experiment_spec_hash(spec)
     session.scalar.side_effect = [
-        SimpleNamespace(status="SUCCEEDED", experiment_id=uuid4()),
-        SimpleNamespace(spec_json={"frozen": True}, evaluator_manifest={"evaluator_versions": {}}),
+        SimpleNamespace(status="SUCCEEDED", experiment_id=uuid4(), experiment_spec_hash=digest),
+        SimpleNamespace(
+            spec_json=spec,
+            spec_hash=digest,
+            evaluator_manifest={"changed": True} if changed else manifest,
+        ),
     ]
     app = create_app(Settings(testing=True))
     app.dependency_overrides[get_db_session] = lambda: session
@@ -114,7 +125,7 @@ async def test_taxonomy_route_reports_incompatible_historical_evaluator() -> Non
             f"/api/v1/workspaces/{workspace_id}/evaluation/experiment-runs/{run_id}/failure-taxonomy"
         )
     assert response.status_code == 409
-    assert response.json()["error"]["code"] == "EXPERIMENT_EVALUATOR_VERSION_MISMATCH"
+    assert response.json()["error"]["code"] == code
 
 
 def test_approval_bypass_is_labeled() -> None:
