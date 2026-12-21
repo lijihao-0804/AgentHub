@@ -432,29 +432,121 @@ async def test_m7b_fallback_pricing_chain_requires_every_model(db_factory) -> No
     assert invalid_chain.value.code == "EVALUATION_PRICING_CHAIN_INVALID"
 
 
+async def _latest_agent(session):
+    base = await _seed(session, label=f"m7b-latest-{uuid4().hex}")
+    knowledge_base = KnowledgeBase(workspace_id=base["workspace_id"], name="Evaluation KB")
+    session.add(knowledge_base)
+    await session.flush()
+    version = await session.get(AgentVersion, base["version"].id)
+    assert version is not None
+    version.spec_schema_version = 2
+    version.resolved_spec = {
+        **version.resolved_spec,
+        "spec_schema_version": 2,
+        "retrieval": {
+            "knowledge_binding_mode": "LATEST",
+            "knowledge_bindings": [
+                {"knowledge_base_id": str(knowledge_base.id), "binding_mode": "LATEST"}
+            ],
+        },
+    }
+    version.resolved_spec_hash = canonical_json_hash(version.resolved_spec)
+    await session.commit()
+    return base, knowledge_base, version
+
+
+async def _revision(session, base, knowledge_base):
+    document = Document(
+        workspace_id=base["workspace_id"],
+        knowledge_base_id=knowledge_base.id,
+        name="new-evaluation-document.txt",
+    )
+    session.add(document)
+    await session.flush()
+    revision = DocumentRevision(
+        workspace_id=base["workspace_id"],
+        knowledge_base_id=knowledge_base.id,
+        document_id=document.id,
+        revision_number=1,
+        original_filename="new-evaluation-document.txt",
+        blob_key=f"m7b/{uuid4().hex}",
+        media_type="text/plain",
+        file_size=10,
+        ingestion_status=RevisionIngestionStatus.READY,
+        lifecycle_status=RevisionLifecycleStatus.ACTIVE,
+    )
+    session.add(revision)
+    await session.flush()
+    return revision
+
+
+@pytest.mark.asyncio
+async def test_semantic_chunk_coverage_is_frozen_before_run(db_factory, monkeypatch):
+    import hashlib
+
+    from packages.evaluation import semantic_match
+    from packages.knowledge.models import DocumentChunk
+
+    monkeypatch.setattr(semantic_match, "matches", lambda *args, **kwargs: False)
+    async with db_factory() as session:
+        base, kb, version = await _latest_agent(session)
+        revision = await _revision(session, base, kb)
+        for i, body in enumerate(["intro", "last section"]):
+            chunk = DocumentChunk(
+                workspace_id=base["workspace_id"],
+                knowledge_base_id=kb.id,
+                document_id=revision.document_id,
+                document_revision_id=revision.id,
+                ordinal=i,
+                chunk_id=uuid4().hex,
+                text=body,
+                normalized_content_hash=hashlib.sha256(body.encode()).hexdigest(),
+            )
+            session.add(chunk)
+        await session.commit()
+        marked = _item("screened", split="DEV", ordinal=0, category="KNOWLEDGE_QA")
+        marked["source_provenance"]["semantic_exclusion"] = {
+            "threshold": 0.8,
+            "encoder_hash": "a" * 64,
+        }
+        _, dataset = await _published_version(session, base, items=[marked])
+        pricing = await _pricing(session, base)
+        context = _manager_context(base)
+        service = ExperimentService(StaticBuildIdentityProvider("d" * 40))
+        experiment = await service.create_experiment(
+            session,
+            context=context,
+            name="screened",
+            description=None,
+            dataset_version_id=dataset.id,
+            split="DEV",
+            purpose="DEVELOPMENT",
+        )
+        await service.add_variant(
+            session,
+            context=context,
+            experiment_id=experiment.id,
+            label="test",
+            agent_version_id=version.id,
+            pricing_snapshot_id=pricing.id,
+            ordinal=0,
+        )
+        await service.finalize_experiment(session, context=context, experiment_id=experiment.id)
+        assert len(experiment.spec_json["semantic_screen_hash"]) == 64
+        assert "last section" not in str(experiment.spec_json)
+        await service.verify_ready_bindings(session, experiment)
+        # A contiguous prefix still passes ordinal checks. The frozen coverage must change.
+        await session.delete(chunk)
+        await session.flush()
+        with pytest.raises(AgentHubError) as blocked:
+            await service.create_run(session, context=context, experiment_id=experiment.id)
+        assert blocked.value.code == "EVALUATION_KNOWLEDGE_UNVERIFIABLE"
+
+
 @pytest.mark.asyncio
 async def test_m7b_latest_knowledge_is_frozen_at_variant_creation(db_factory) -> None:
     async with db_factory() as session:
-        base = await _seed(session, label=f"m7b-latest-{uuid4().hex}")
-        knowledge_base = KnowledgeBase(workspace_id=base["workspace_id"], name="Evaluation KB")
-        session.add(knowledge_base)
-        await session.flush()
-        version = await session.get(AgentVersion, base["version"].id)
-        assert version is not None
-        version.spec_schema_version = 2
-        version.resolved_spec = {
-            **version.resolved_spec,
-            "spec_schema_version": 2,
-            "retrieval": {
-                "knowledge_binding_mode": "LATEST",
-                "knowledge_bindings": [
-                    {"knowledge_base_id": str(knowledge_base.id), "binding_mode": "LATEST"}
-                ],
-            },
-        }
-        version.resolved_spec_hash = canonical_json_hash(version.resolved_spec)
-        await session.commit()
-
+        base, knowledge_base, version = await _latest_agent(session)
         _, dataset_version = await _published_version(session, base)
         pricing = await _pricing(session, base)
         context = _manager_context(base)
@@ -482,27 +574,7 @@ async def test_m7b_latest_knowledge_is_frozen_at_variant_creation(db_factory) ->
         assert frozen[0]["binding_mode"] == "LATEST"
         old_snapshot_id = UUID(frozen[0]["snapshot_id"])
 
-        document = Document(
-            workspace_id=base["workspace_id"],
-            knowledge_base_id=knowledge_base.id,
-            name="new-evaluation-document.txt",
-        )
-        session.add(document)
-        await session.flush()
-        revision = DocumentRevision(
-            workspace_id=base["workspace_id"],
-            knowledge_base_id=knowledge_base.id,
-            document_id=document.id,
-            revision_number=1,
-            original_filename="new-evaluation-document.txt",
-            blob_key=f"m7b/{uuid4().hex}",
-            media_type="text/plain",
-            file_size=10,
-            ingestion_status=RevisionIngestionStatus.READY,
-            lifecycle_status=RevisionLifecycleStatus.ACTIVE,
-        )
-        session.add(revision)
-        await session.flush()
+        revision = await _revision(session, base, knowledge_base)
         newer = await KnowledgeSnapshotService().create_current_snapshot(
             session, context, knowledge_base.id
         )

@@ -192,10 +192,11 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
             ) from error
     if "open_ended" in expected_value and not isinstance(expected_value["open_ended"], bool):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "open_ended must be a boolean.", 422)
-    from packages.evaluation.contamination import validate_exclusions
+    from packages.evaluation.contamination import validate_exclusions, validate_semantic_reference
     from packages.evaluation.required_facts import facts_for_item
 
     validate_exclusions(source)
+    validate_semantic_reference(source, expected_value)
     try:
         facts_for_item(expected_value)
     except ValueError as error:

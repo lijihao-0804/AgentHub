@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from functools import cached_property
 from threading import Lock
 from typing import Any
@@ -29,8 +29,10 @@ class BgeM3DenseEmbedder:
         device: str = "auto",
         batch_size: int = 8,
         expected_dimension: int = 1024,
+        local_files_only: bool = False,
     ) -> None:
         self.model_name = model_name
+        self.local_files_only = local_files_only
         self.device_request = device
         self.batch_size = batch_size
         self.expected_dimension = expected_dimension
@@ -93,13 +95,21 @@ class BgeM3DenseEmbedder:
                     self.model_name,
                     device=self._device,
                     model_kwargs=model_kwargs,
+                    **(
+                        {"local_files_only": True, "trust_remote_code": False}
+                        if self.local_files_only
+                        else {}
+                    ),
                 )
             except Exception as exc:
                 raise KnowledgeProviderError(
                     "EMBEDDER_LOAD_FAILED",
                     "The dense embedding model could not be loaded.",
                 ) from exc
-            actual_dimension = model.get_sentence_embedding_dimension()
+            get_dimension = getattr(model, "get_embedding_dimension", None)
+            actual_dimension = (
+                get_dimension() if get_dimension else model.get_sentence_embedding_dimension()
+            )
             if actual_dimension != self.expected_dimension:
                 raise KnowledgeProviderError(
                     "EMBEDDER_DIMENSION_MISMATCH",
@@ -107,6 +117,36 @@ class BgeM3DenseEmbedder:
                 )
             self._model = model
             return model
+
+    def document_windows(self, texts: Iterable[str], width: int) -> Iterator[str]:
+        """Yield overlapping token windows, preserving text boundaries without truncation."""
+        model = self._load_model()
+        if model.default_prompt_name:
+            raise ValueError("Implicit document prompts are not supported")
+        tokenizer = model.tokenizer
+        limit = min(model.max_seq_length, tokenizer.model_max_length)
+        width = min(width, limit - tokenizer.num_special_tokens_to_add(pair=False))
+        if width < 1:
+            raise ValueError("No usable semantic token budget")
+        for text in texts:
+            offsets = tokenizer(
+                text, add_special_tokens=False, truncation=False, return_offsets_mapping=True
+            )["offset_mapping"]
+            if not offsets:
+                raise ValueError("Empty semantic token sequence")
+            start = 0
+            while start < len(offsets):
+                end = min(start + width, len(offsets))
+                left = offsets[start][0] if start else 0
+                right = offsets[end - 1][1] if end < len(offsets) else len(text)
+                window = text[left:right].strip()
+                # A substring can retokenize differently at a WordPiece boundary.
+                if not window or len(tokenizer(window, truncation=False)["input_ids"]) > limit:
+                    raise ValueError("Cannot encode semantic window without truncation")
+                yield window
+                if end == len(offsets):
+                    break
+                start += max(1, width // 2)
 
     @staticmethod
     def _validate(vector: Any, expected_dimension: int) -> tuple[float, ...]:

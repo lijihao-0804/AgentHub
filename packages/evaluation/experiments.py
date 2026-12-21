@@ -855,10 +855,12 @@ class ExperimentService:
                 variant,
                 experiment.workspace_id,
             )
-        await self._check_knowledge_exclusions(session, experiment, variants)
+        screen_hash = await self._check_knowledge_exclusions(session, experiment, variants)
         spec = self._project_definition(
             experiment, variants, await self._runtime_binding_spec(session, experiment)
         )
+        if screen_hash is not None:
+            spec["semantic_screen_hash"] = screen_hash
         experiment.spec_json = spec
         experiment.spec_hash = experiment_spec_hash(spec)
         experiment.status = EvaluationExperimentStatus.READY
@@ -866,10 +868,10 @@ class ExperimentService:
         return experiment
 
     @staticmethod
-    async def _check_knowledge_exclusions(session, experiment, variants) -> None:
+    async def _check_knowledge_exclusions(session, experiment, variants) -> str | None:
         from packages.evaluation.contamination import assert_clean_knowledge
 
-        await assert_clean_knowledge(
+        return await assert_clean_knowledge(
             session,
             workspace_id=experiment.workspace_id,
             dataset_version_id=experiment.dataset_version_id,
@@ -917,6 +919,8 @@ class ExperimentService:
             )
         ordered = sorted(variants, key=lambda item: (item.ordinal, item.id))
         projection = self._project_definition(experiment, ordered, runtime)
+        if "semantic_screen_hash" in experiment.spec_json:
+            projection["semantic_screen_hash"] = experiment.spec_json["semantic_screen_hash"]
         # Pre-policy experiments did not serialize an empty runtime binding.
         if not runtime and "runtime" not in experiment.spec_json:
             projection.pop("runtime")
@@ -941,7 +945,13 @@ class ExperimentService:
                 "Experiment bindings differ from the finalized specification.",
                 409,
             )
-        await self._check_knowledge_exclusions(session, experiment, ordered)
+        screen_hash = await self._check_knowledge_exclusions(session, experiment, ordered)
+        if screen_hash != experiment.spec_json.get("semantic_screen_hash"):
+            raise AgentHubError(
+                "EVALUATION_KNOWLEDGE_UNVERIFIABLE",
+                "Semantic screening coverage changed after finalization.",
+                409,
+            )
 
     async def create_run(
         self,
