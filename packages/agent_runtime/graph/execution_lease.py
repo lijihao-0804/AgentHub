@@ -19,7 +19,12 @@ from packages.agent_runtime.run_transitions import (
     owns_execution,
 )
 from packages.agent_runtime.streaming.event_store import append_run_terminal_event
-from packages.approvals.claim_state import interrupt_claim, never_claimed
+from packages.approvals.claim_state import (
+    RECOVERY_BLOCKERS,
+    interrupt_claim,
+    never_claimed,
+    proves_no_dispatch,
+)
 from packages.core.errors.exceptions import AgentHubError
 
 LEASE_SECONDS = 180
@@ -34,15 +39,24 @@ FENCED_APPROVAL_STATES = {
 }
 
 
-def cancelled_before_claim(run: AgentRun, approvals) -> bool:
-    """Only infer cancellation for an intact, never-started approval wait."""
+def cancelled_before_dispatch(run: AgentRun, approvals) -> bool:
+    """The active wait and every sibling must rule out a dispatch under the Run lock."""
     return (
         run.status == "CANCEL_REQUESTED"
         and not run.failure_code
+        and not has_unknown_delegation(run)
+        and run.waiting_approval_id is not None
         and any(
             a.id == run.waiting_approval_id and a.decision_status == "APPROVED" for a in approvals
         )
-        and all(a.decision_status != "PENDING" and never_claimed(a) for a in approvals)
+        and all(
+            a.workspace_id == run.workspace_id
+            and a.run_id == run.id
+            and a.agent_version_id == run.agent_version_id
+            and a.requested_by == run.created_by
+            and proves_no_dispatch(a)
+            for a in approvals
+        )
     )
 
 
@@ -51,10 +65,7 @@ def fence_approval_recovery(run: AgentRun, approvals) -> bool:
         run.status not in FENCED_APPROVAL_STATES.values()
         or run.failure_code
         or not approvals
-        or any(
-            a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME", "CONFIRMED_NOT_EXECUTED"}
-            for a in approvals
-        )
+        or any(a.execution_status in RECOVERY_BLOCKERS for a in approvals)
     ):
         return False
     run.execution_owner = None
@@ -106,10 +117,7 @@ async def _mark_interrupted(
         and not run.failure_code
         and not has_unknown_delegation(run)
         and any(a.id == original_wait and never_claimed(a) for a in rows)
-        and not any(
-            a.execution_status in {"CLAIMED", "UNKNOWN_OUTCOME", "CONFIRMED_NOT_EXECUTED"}
-            for a in rows
-        )
+        and not any(a.execution_status in RECOVERY_BLOCKERS for a in rows)
     ):
         return
     if (
@@ -120,11 +128,11 @@ async def _mark_interrupted(
         # Beat verifies the interrupt after this transaction releases the lock.
         return
     for action in rows:
-        if action.execution_status not in {"CLAIMED", "UNKNOWN_OUTCOME", "CONFIRMED_NOT_EXECUTED"}:
+        if action.execution_status not in RECOVERY_BLOCKERS:
             continue
         interrupt_claim(action)
         failure_code = "ACTION_RECONCILIATION_REQUIRED"
-    cancelled = cancelled_before_claim(run, rows)
+    cancelled = cancelled_before_dispatch(run, rows)
     mark_terminal(
         run,
         "CANCELLED" if cancelled else "NEEDS_ATTENTION",

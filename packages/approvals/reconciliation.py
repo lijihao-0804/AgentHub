@@ -19,7 +19,7 @@ from packages.agent_runtime.adapters.langgraph import (
 from packages.agent_runtime.event_store import append_approval_wait_event, append_run_terminal_event
 from packages.agent_runtime.graph.execution_lease import (
     FENCED_APPROVAL_STATES,
-    cancelled_before_claim,
+    cancelled_before_dispatch,
     fence_approval_recovery,
 )
 from packages.agent_runtime.models import AgentRun, AgentVersion
@@ -30,7 +30,12 @@ from packages.agent_runtime.run_transitions import (
     mark_terminal,
     owns_execution,
 )
-from packages.approvals.claim_state import interrupt_claim, never_claimed
+from packages.approvals.claim_state import (
+    MANUAL_OUTCOMES,
+    cancel_locked_decisions,
+    interrupt_claim,
+    never_claimed,
+)
 from packages.approvals.completed_checkpoint import (
     frozen_sources_match,
     pending_approval_payload,
@@ -51,7 +56,6 @@ from packages.tools.contracts import ToolDefinition
 # caught, never a slow model call.
 RUN_CHECKPOINT_MISSING_AFTER_SECONDS = 900
 logger = logging.getLogger(__name__)
-_MANUAL_OUTCOMES = frozenset({"CONFIRMED_NOT_EXECUTED", "CONFIRMED_SUCCEEDED"})
 
 
 def _due_approval_waits(now: datetime, limit: int):
@@ -561,7 +565,6 @@ async def _reconcile_locked(
         fence
         and run.execution_owner
         and not has_unknown_delegation(run)
-        and not any(a.execution_status in _MANUAL_OUTCOMES for a in approvals)
         and fence_approval_recovery(run, approvals)
     ):
         return True, approvals
@@ -688,9 +691,7 @@ def _apply_reconciliation_transition(
         interrupt=interrupt,
     )
     if decision.status == "CANCELLED":
-        for approval in pending:
-            approval.decision_status = ApprovalDecisionStatus.CANCELLED
-            approval.decided_at = now
+        cancel_locked_decisions(pending, now)
     before = (run.status, run.failure_code)
     completed_at = getattr(run, "completed_at", None)
     if decision.status in {"RUNNING", "WAITING_APPROVAL"}:
@@ -732,12 +733,24 @@ def _approval_state(
         return _ApprovalState("NEEDS_ATTENTION", "ACTION_RECONCILIATION_REQUIRED")
     if status not in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}:
         return _ApprovalState(status, run.failure_code)
-    if outcomes & _MANUAL_OUTCOMES:
+    if outcomes & MANUAL_OUTCOMES:
         # A human conclusion is not a durable graph receipt or a new dispatch permit.
         return _ApprovalState("NEEDS_ATTENTION", "ACTION_RECONCILIATION_REQUIRED")
-    if expired_owner and not cancelled_before_claim(run, rows):
+    if expired_owner and not cancelled_before_dispatch(run, rows):
         return _ApprovalState("NEEDS_ATTENTION", "RUN_EXECUTION_LEASE_EXPIRED")
     if status == "CANCEL_REQUESTED":
+        # A detached cancellation may have no approval at all. A persisted
+        # wait or receipt still requires proof even after the owner was cleared.
+        if (
+            not expired_owner
+            and (
+                active is not None
+                or outcomes - {"NOT_STARTED"}
+                or any(a.decision_status != "PENDING" for a in rows)
+            )
+            and not cancelled_before_dispatch(run, rows)
+        ):
+            return _ApprovalState("NEEDS_ATTENTION", "ACTION_RECONCILIATION_REQUIRED")
         return _ApprovalState("CANCELLED")
 
     invalid = _ApprovalState("NEEDS_ATTENTION", "APPROVAL_CHECKPOINT_INVALID")
