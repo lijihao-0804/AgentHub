@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -36,10 +37,13 @@ from packages.evaluation.judge import (
     JUDGE_DISABLED_VERSION,
     JUDGE_MANIFEST_KEY,
     JUDGE_OBSERVATION_KEY,
+    REQUIRED_FACTS_RUBRIC,
     JudgeVerdictStatus,
     is_judge_evaluator_version,
     judge_version_from_manifest,
+    valid_fact_verdict,
 )
+from packages.evaluation.required_facts import facts_for_item
 
 
 class MetricStatus(StrEnum):
@@ -433,7 +437,9 @@ class EvaluatorRegistry:
             from packages.evaluation.safety import evaluate_safety
 
             metrics.update(evaluate_safety(expected, observation))
-        judged = evaluate_answer_quality(observation, judge_version=self._judge_version)
+        judged = evaluate_answer_quality(
+            observation, judge_version=self._judge_version, expected=expected
+        )
         if judged is not None:
             metrics[ANSWER_QUALITY_METRIC] = judged
         return metrics
@@ -1244,7 +1250,10 @@ def evaluate_faithfulness(
 
 
 def evaluate_answer_quality(
-    observation: Mapping[str, Any], *, judge_version: str = JUDGE_DISABLED_VERSION
+    observation: Mapping[str, Any],
+    *,
+    judge_version: str = JUDGE_DISABLED_VERSION,
+    expected: Mapping[str, Any] | None = None,
 ) -> MetricValue | None:
     """Turn a persisted judge verdict into the supplementary ``answer_quality`` metric.
 
@@ -1256,6 +1265,10 @@ def evaluate_answer_quality(
     """
     verdict = observation.get(JUDGE_OBSERVATION_KEY)
     if not isinstance(verdict, Mapping):
+        if "required_facts" in (expected or {}):
+            return _not_available(
+                ANSWER_QUALITY_METRIC, "judge_verdict_missing", version=judge_version
+            )
         return None
     if judge_version == JUDGE_DISABLED_VERSION:
         return _not_available(
@@ -1271,6 +1284,20 @@ def evaluate_answer_quality(
             str(verdict.get("reason") or "judge_verdict_unavailable"),
             version=judge_version,
         )
+    fact_details = {}
+    if (
+        "required_facts" in (expected or {})
+        or verdict.get("rubric_id") == REQUIRED_FACTS_RUBRIC.rubric_id
+    ):
+        try:
+            valid = valid_fact_verdict(verdict, facts_for_item(expected or {}))
+        except (ValueError, TypeError):
+            valid = False
+        if not valid:
+            return _not_available(
+                ANSWER_QUALITY_METRIC, "judge_fact_mismatch", version=judge_version
+            )
+        fact_details["fact_counts"] = dict(Counter(verdict["fact_checks"].values()))
     score = verdict.get("score")
     if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
         return _not_available(
@@ -1283,6 +1310,7 @@ def evaluate_answer_quality(
         sample_count=1,
         evaluator_version=judge_version,
         details={
+            **fact_details,
             "dimension_scores": dict(verdict.get("dimension_scores") or {}),
             "rubric_id": verdict.get("rubric_id"),
             "rubric_version": verdict.get("rubric_version"),

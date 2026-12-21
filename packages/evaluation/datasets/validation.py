@@ -43,7 +43,7 @@ _SECRET_KEYS = frozenset(
 # flag is unexpressible, the driver's ``open_ended is True`` test never passes, and a
 # judge an experiment was frozen with would be rebuilt by the worker only to score
 # nothing.  The deterministic evaluators stay primary for these cases either way.
-_OPEN_ENDED = frozenset({"open_ended"})
+_OPEN_ENDED = frozenset({"open_ended", "required_facts"})
 _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]]] = {
     "RETRIEVAL": (frozenset({"query"}), frozenset({"relevant_chunk_ids"}), frozenset()),
     "KNOWLEDGE_QA": (
@@ -192,6 +192,14 @@ def validate_dataset_item(raw: Mapping[str, Any]) -> dict[str, Any]:
             ) from error
     if "open_ended" in expected_value and not isinstance(expected_value["open_ended"], bool):
         raise AgentHubError("EVALUATION_DATASET_INVALID", "open_ended must be a boolean.", 422)
+    from packages.evaluation.contamination import validate_exclusions
+    from packages.evaluation.required_facts import facts_for_item
+
+    validate_exclusions(source)
+    try:
+        facts_for_item(expected_value)
+    except ValueError as error:
+        raise AgentHubError("EVALUATION_DATASET_INVALID", str(error), 422) from None
     _validate_category_types(category, input_value, expected_value)
     return {
         "case_key": case_key.strip(),
@@ -243,6 +251,9 @@ def validate_dataset_items(items: Sequence[Mapping[str, Any]]) -> list[dict[str,
                 422,
             )
         provenance_hashes.add(provenance_identity)
+    from packages.evaluation.datasets.families import validate_family_splits
+
+    validate_family_splits(normalized)
     return sorted(normalized, key=lambda item: (item["ordinal"], item["case_key"]))
 
 

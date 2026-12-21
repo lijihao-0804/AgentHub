@@ -11,12 +11,15 @@ from packages.evaluation.judge import (
     JUDGE_OBSERVATION_KEY,
     JUDGE_VERSION_HASH_LENGTH,
     JUDGE_VERSION_PREFIX,
+    REQUIRED_FACTS_RUBRIC,
     AnswerQualityJudge,
     FrozenJudgeProfile,
     JudgeRequest,
     JudgeVerdictStatus,
     judge_profile_from_manifest,
+    valid_fact_verdict,
 )
+from packages.evaluation.required_facts import facts_for_item
 from packages.evaluation.scoring.registry import JUDGE_TYPES, validate_scorer_spec
 
 KEY = "profile_judge_v2"
@@ -156,11 +159,38 @@ def _binding(item, output_hash, verdict, rubric_hash):
             "output_hash": output_hash,
             "rubric_hash": rubric_hash,
             "verdict": _verdict_fields(verdict),
+            **(
+                {"fact_result_hash": verdict["fact_result_hash"]}
+                if "required_facts" in item.expected
+                else {}
+            ),
         }
     )
 
 
-def _valid(profile, verdict):
+def bind_fact_observation(item, answer, verdict, profile):
+    """Bind an ordinary driver's fact verdict before any historical profile projection."""
+    if not _valid(profile, verdict, item):
+        return verdict
+    return {
+        **verdict,
+        "fact_binding": _binding(
+            item,
+            canonical_json_hash(answer),
+            verdict,
+            canonical_json_hash(profile.rubric.projection()),
+        ),
+    }
+
+
+def _valid_facts(item, verdict):
+    facts = facts_for_item(item.expected)
+    if facts:
+        return valid_fact_verdict(verdict, facts)
+    return verdict.get("rubric_id") != REQUIRED_FACTS_RUBRIC.rubric_id
+
+
+def _valid(profile, verdict, item):
     if not isinstance(verdict, Mapping) or verdict.get("status") != JudgeVerdictStatus.SCORED:
         return False
     rubric = profile.rubric
@@ -168,7 +198,8 @@ def _valid(profile, verdict):
     vetoes = verdict.get("veto_triggered", [])
     maximum = rubric.projection()["max_dimension_score"]
     return (
-        verdict.get("judge_identity_hash") == profile.identity_hash
+        _valid_facts(item, verdict)
+        and verdict.get("judge_identity_hash") == profile.identity_hash
         and verdict.get("judge_evaluator_version") == profile.evaluator_version
         and verdict.get("rubric_id") == rubric.rubric_id
         and type(verdict.get("rubric_version")) is int
@@ -200,6 +231,9 @@ async def score_profile_judge(
         profile = _profile(manifest)
         marker = _verified_marker(manifest, profile)
         question, reference, evidence = _inputs(item)
+        facts = facts_for_item(item.expected)
+        if bool(facts) != (profile.rubric == REQUIRED_FACTS_RUBRIC):
+            return result
         if "SEMANTIC_JUDGE" not in marker["types"] and not _has_reference(reference, evidence):
             return result
         output_hash = result.get("output_hash")
@@ -212,6 +246,12 @@ async def score_profile_judge(
             output_hash = actual
         if not isinstance(output_hash, str) or not re.fullmatch("[0-9a-f]{64}", output_hash):
             return result
+        if facts and JUDGE_OBSERVATION_KEY in result:
+            previous = result[JUDGE_OBSERVATION_KEY]
+            if previous.get("fact_binding") != _binding(
+                item, output_hash, previous, marker["rubric_hash"]
+            ):
+                return result
         if JUDGE_OBSERVATION_KEY not in result:
             if (
                 answer is None
@@ -221,10 +261,10 @@ async def score_profile_judge(
                 return result
             await check_dispatch()
             result[JUDGE_OBSERVATION_KEY] = await judge.judge(
-                JudgeRequest(question, answer, reference, evidence)
+                JudgeRequest(question, answer, reference, evidence, required_facts=facts)
             )
         verdict = result[JUDGE_OBSERVATION_KEY]
-        if _valid(profile, verdict):
+        if _valid(profile, verdict, item):
             result["output_hash"] = output_hash
             result[KEY] = {
                 "binding": _binding(item, output_hash, verdict, marker["rubric_hash"]),
@@ -243,6 +283,7 @@ def judge_value(scorer: Mapping, item, observation: Mapping) -> float | None:
         digest = scorer["judge_identity_hash"]
         if (
             verdict["status"] != JudgeVerdictStatus.SCORED
+            or not _valid_facts(item, verdict)
             or verdict["judge_identity_hash"] != digest
             or verdict["judge_evaluator_version"]
             != JUDGE_VERSION_PREFIX + digest[:JUDGE_VERSION_HASH_LENGTH]
@@ -275,8 +316,16 @@ async def historical_judge_observation(item, observation, manifest, config):
         bound = bind_profile_judge(manifest, config)
         if KEY in observation:
             _verified_marker(manifest, _profile(bound))
-            if observation[KEY]["rubric_hash"] != bound[KEY]["rubric_hash"] or not _valid(
-                _profile(bound), observation[JUDGE_OBSERVATION_KEY]
+            if (
+                observation[KEY]["rubric_hash"] != bound[KEY]["rubric_hash"]
+                or observation[KEY]["binding"]
+                != _binding(
+                    item,
+                    observation["output_hash"],
+                    observation[JUDGE_OBSERVATION_KEY],
+                    bound[KEY]["rubric_hash"],
+                )
+                or not _valid(_profile(bound), observation[JUDGE_OBSERVATION_KEY], item)
             ):
                 raise _invalid()
             return observation

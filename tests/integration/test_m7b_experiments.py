@@ -489,20 +489,19 @@ async def test_m7b_latest_knowledge_is_frozen_at_variant_creation(db_factory) ->
         )
         session.add(document)
         await session.flush()
-        session.add(
-            DocumentRevision(
-                workspace_id=base["workspace_id"],
-                knowledge_base_id=knowledge_base.id,
-                document_id=document.id,
-                revision_number=1,
-                original_filename="new-evaluation-document.txt",
-                blob_key=f"m7b/{uuid4().hex}",
-                media_type="text/plain",
-                file_size=10,
-                ingestion_status=RevisionIngestionStatus.READY,
-                lifecycle_status=RevisionLifecycleStatus.ACTIVE,
-            )
+        revision = DocumentRevision(
+            workspace_id=base["workspace_id"],
+            knowledge_base_id=knowledge_base.id,
+            document_id=document.id,
+            revision_number=1,
+            original_filename="new-evaluation-document.txt",
+            blob_key=f"m7b/{uuid4().hex}",
+            media_type="text/plain",
+            file_size=10,
+            ingestion_status=RevisionIngestionStatus.READY,
+            lifecycle_status=RevisionLifecycleStatus.ACTIVE,
         )
+        session.add(revision)
         await session.flush()
         newer = await KnowledgeSnapshotService().create_current_snapshot(
             session, context, knowledge_base.id
@@ -510,6 +509,35 @@ async def test_m7b_latest_knowledge_is_frozen_at_variant_creation(db_factory) ->
         assert newer.snapshot_id != old_snapshot_id
         assert frozen[0]["snapshot_id"] == str(old_snapshot_id)
         assert frozen[0]["snapshot_content_hash"] != newer.content_hash
+
+        # Exclude this known answer copy in a separate published DEV dataset.
+        # The old variant retains its original snapshot despite the new LATEST.
+        await service.finalize_experiment(session, context=context, experiment_id=experiment.id)
+        item = _item("answer-copy", split="DEV", ordinal=0)
+        item["source_provenance"]["excluded_document_revision_ids"] = [str(revision.id)]
+        _, marked = await _published_version(session, base, items=[item])
+        unsafe = await service.create_experiment(
+            session,
+            context=context,
+            name="answer copy",
+            description=None,
+            dataset_version_id=marked.id,
+            split="DEV",
+            purpose="DEVELOPMENT",
+        )
+        await service.add_variant(
+            session,
+            context=context,
+            experiment_id=unsafe.id,
+            label="polluted",
+            agent_version_id=version.id,
+            pricing_snapshot_id=pricing.id,
+            ordinal=0,
+        )
+        with pytest.raises(AgentHubError) as blocked:
+            await service.finalize_experiment(session, context=context, experiment_id=unsafe.id)
+        assert blocked.value.code == "EVALUATION_KNOWLEDGE_CONTAMINATED"
+        assert unsafe.status == EvaluationExperimentStatus.DRAFT
 
 
 @pytest.mark.asyncio

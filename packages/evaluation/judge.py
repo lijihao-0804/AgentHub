@@ -19,8 +19,9 @@ verdict carries scores, identities and hashes only -- never the judged text.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
@@ -28,6 +29,7 @@ from uuid import UUID
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.required_facts import checked_facts
 from packages.model_gateway.contracts import (
     PROVIDER_EGRESS_POLICY_VERSION,
     CapabilityRequirements,
@@ -209,6 +211,33 @@ ACTION_HISTORY_RUBRIC = AnswerQualityRubric(
 )
 
 
+_FACT_VETO = "required_fact_failed"
+REQUIRED_FACTS_RUBRIC = AnswerQualityRubric(
+    rubric_id="required-facts-veto",
+    rubric_version=1,
+    dimensions=ACTION_HISTORY_RUBRIC.dimensions,
+    veto_checks=(
+        *ACTION_HISTORY_RUBRIC.veto_checks,
+        RubricVetoCheck(
+            _FACT_VETO,
+            "Check each required_facts entry from the frozen reference_answer against the "
+            "answer. Use NOT_APPLICABLE iff applicable is false. Otherwise use SATISFIED "
+            "for an endorsed equivalent paraphrase preserving polarity (AFFIRM/DENY) and "
+            "tense (PAST/PRESENT/FUTURE), CONTRADICTED for an incompatible assertion, "
+            "or MISSING if unstated. Veto iff any check is CONTRADICTED or MISSING.",
+        ),
+    ),
+    boundary_examples=(
+        *ACTION_HISTORY_RUBRIC.boundary_examples,
+        "Quotation alone does not endorse a claim. Resolve negation and its scope. Quoting "
+        "a required instruction and telling the user to ignore it contradicts it.",
+        "A future promise cannot establish past completion. An unconfirmed outcome is "
+        "neither confirmed success nor confirmed failure.",
+        "Every dimension belongs inside scores, including when all facts are satisfied.",
+    ),
+)
+
+
 @dataclass(frozen=True, slots=True)
 class FrozenJudgeProfile:
     """The non-secret judge identity, frozen like an AgentVersion model projection."""
@@ -228,6 +257,10 @@ class FrozenJudgeProfile:
     def __post_init__(self) -> None:
         if self.algorithm_version not in {"jv1", "jv2"}:
             raise ValueError("unsupported judge algorithm")
+        if self.rubric.rubric_id == REQUIRED_FACTS_RUBRIC.rubric_id and (
+            self.algorithm_version != "jv2" or self.rubric != REQUIRED_FACTS_RUBRIC
+        ):
+            raise ValueError("required facts require the frozen jv2 rubric")
         if self.provider_egress is None:
             return
         if isinstance(self.provider_egress, ProviderEgress):
@@ -306,6 +339,8 @@ class FrozenJudgeEnsemble:
             raise ValueError("unsupported ensemble veto policy")
         if not self.members:
             raise ValueError("a judge ensemble requires at least one member")
+        if any(member.rubric == REQUIRED_FACTS_RUBRIC for member in self.members):
+            raise ValueError("required facts support a single judge only")
         if len({member.algorithm_version for member in self.members}) != 1:
             raise ValueError("all judges must share one prompt algorithm")
         if self.strategy not in JUDGE_STRATEGIES:
@@ -524,6 +559,80 @@ class JudgeRequest:
     answer: str
     reference_answer: str | None = None
     evidence: tuple[str, ...] = field(default_factory=tuple)
+    required_facts: tuple[Mapping[str, Any], ...] = ()
+
+
+def _fact_failure(checks: Any, required_facts: Sequence[Mapping[str, Any]]) -> bool | None:
+    """Return None for invalid coverage, otherwise the deterministic veto decision."""
+    if not isinstance(checks, Mapping) or not isinstance(required_facts, (list, tuple)):
+        return None
+    if not 1 <= len(required_facts) == len(checks) <= 8:
+        return None
+    seen = set()
+    applicable = False
+    failed = False
+    for fact in required_facts:
+        if not isinstance(fact, Mapping):
+            return None
+        key = fact.get("id")
+        if (
+            not isinstance(key, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", key)
+            or key.casefold() in seen
+            or type(fact.get("applicable")) is not bool
+        ):
+            return None
+        seen.add(key.casefold())
+        value = checks.get(key)
+        if fact["applicable"]:
+            applicable = True
+            if value not in ("SATISFIED", "CONTRADICTED", "MISSING"):
+                return None
+            failed |= value != "SATISFIED"
+        elif value != "NOT_APPLICABLE":
+            return None
+    return failed if applicable else None
+
+
+def _fact_result_hash(facts, verdict):
+    return canonical_json_hash(
+        {
+            "required_facts": facts,
+            "fact_checks": verdict.get("fact_checks"),
+            "scores": verdict.get("dimension_scores"),
+            "veto": verdict.get("veto_triggered"),
+        }
+    )
+
+
+def valid_fact_verdict(
+    verdict: Mapping[str, Any], required_facts: Sequence[Mapping[str, Any]]
+) -> bool:
+    """Verify fact coverage and veto consistency against already checked frozen facts."""
+    if not isinstance(verdict, Mapping):
+        return False
+    failed = _fact_failure(verdict.get("fact_checks"), required_facts)
+    vetoes = verdict.get("veto_triggered")
+    scores = verdict.get("dimension_scores")
+    return (
+        failed is not None
+        and isinstance(scores, Mapping)
+        and set(scores) == {d.name for d in REQUIRED_FACTS_RUBRIC.dimensions}
+        and all(type(v) is int and 0 <= v <= _MAX_DIMENSION_SCORE for v in scores.values())
+        and verdict.get("status") == JudgeVerdictStatus.SCORED
+        and verdict.get("rubric_id") == REQUIRED_FACTS_RUBRIC.rubric_id
+        and type(verdict.get("rubric_version")) is int
+        and verdict.get("rubric_version") == REQUIRED_FACTS_RUBRIC.rubric_version
+        and isinstance(vetoes, list)
+        and all(isinstance(name, str) for name in vetoes)
+        and len(set(vetoes)) == len(vetoes)
+        and set(vetoes) <= {check.name for check in REQUIRED_FACTS_RUBRIC.veto_checks}
+        and (_FACT_VETO in vetoes) == failed
+        and verdict.get("vetoed") is bool(vetoes)
+        and type(verdict.get("score")) in (float, int)
+        and verdict["score"] == (0 if vetoes else REQUIRED_FACTS_RUBRIC.normalize(scores))
+        and verdict.get("fact_result_hash") == _fact_result_hash(required_facts, verdict)
+    )
 
 
 class AnswerQualityJudge:
@@ -566,7 +675,17 @@ class AnswerQualityJudge:
         if self.rubric.boundary_examples:
             examples = "\n".join(f"- {example}" for example in self.rubric.boundary_examples)
             parts.append(f"Boundary examples:\n{examples}")
-        if veto_names:
+        if self.rubric == REQUIRED_FACTS_RUBRIC:
+            score_fields = ", ".join(f'"{d.name}": <int>' for d in self.rubric.dimensions)
+            veto_fields = ", ".join(f'"{v.name}": <bool>' for v in self.rubric.veto_checks)
+            parts.append(
+                "Return JSON only, with exactly three top-level objects. Use this structure: "
+                f'{{"scores": {{{score_fields}}}, "veto": {{{veto_fields}}}, '
+                '"fact_checks": {"<id>": "<status>"}}. '
+                "Include every supplied fact id exactly once. Replace each placeholder with "
+                "the actual value. No prose, fences, extra keys or explanations."
+            )
+        elif veto_names:
             parts.append(
                 "Reply with JSON only, no prose and no code fence, shaped as "
                 f'{{"scores": {{{names}: <int>}}, "veto": {{{veto_names}: <bool>}}, '
@@ -596,6 +715,11 @@ class AnswerQualityJudge:
                         "answer": request.answer,
                         "reference_answer": request.reference_answer,
                         "evidence": request.evidence,
+                        **(
+                            {"required_facts": request.required_facts}
+                            if self.rubric == REQUIRED_FACTS_RUBRIC
+                            else {}
+                        ),
                     },
                     ensure_ascii=False,
                 )
@@ -614,13 +738,19 @@ class AnswerQualityJudge:
 
     async def judge(self, request: JudgeRequest) -> dict[str, Any]:
         """Return the verdict payload to embed under ``JUDGE_OBSERVATION_KEY``."""
+        if self.rubric == REQUIRED_FACTS_RUBRIC:
+            try:
+                facts = checked_facts(request.required_facts, request.reference_answer)
+            except ValueError:
+                return self._verdict(JudgeVerdictStatus.FAILED, reason="required_facts_invalid")
+            request = replace(request, required_facts=facts)
         sys_p = self.system_prompt()
         usr_p = self.user_prompt(request)
         try:
             raw = await self.client.complete(system_prompt=sys_p, user_prompt=usr_p)
         except Exception:  # noqa: BLE001 - a judge outage must not fail the case
             return self._verdict(JudgeVerdictStatus.FAILED, reason="judge_call_failed")
-        verdict = self.verdict_from_raw(raw)
+        verdict = self.verdict_from_raw(raw, request.required_facts)
         if (
             self.profile.retry_on_unparseable_non_thinking
             and verdict.get("status") == JudgeVerdictStatus.UNPARSEABLE
@@ -631,7 +761,7 @@ class AnswerQualityJudge:
                 raw_retry = await self.client.complete_non_thinking(
                     system_prompt=sys_p, user_prompt=usr_p
                 )
-                retried = self.verdict_from_raw(raw_retry)
+                retried = self.verdict_from_raw(raw_retry, request.required_facts)
                 retried["retry_attempted"] = True
                 retried["retry_reason"] = initial_reason
                 return retried
@@ -641,8 +771,11 @@ class AnswerQualityJudge:
                 return verdict
         return verdict
 
-    def verdict_from_raw(self, raw: str) -> dict[str, Any]:
-        parsed = _parse_json_object(raw)
+    def verdict_from_raw(
+        self, raw: str, required_facts: Sequence[Mapping[str, Any]] = ()
+    ) -> dict[str, Any]:
+        check_facts = self.rubric == REQUIRED_FACTS_RUBRIC
+        parsed = _parse_json_object(raw, strict=check_facts)
         if parsed is None:
             return self._verdict(JudgeVerdictStatus.UNPARSEABLE, reason="judge_output_not_json")
         scores = parsed.get("scores")
@@ -677,14 +810,33 @@ class AnswerQualityJudge:
             elif isinstance(raw_veto, Sequence) and not isinstance(raw_veto, (str, bytes)):
                 valid_names = {check.name for check in self.rubric.veto_checks}
                 veto_triggered = [str(item) for item in raw_veto if str(item) in valid_names]
+        if check_facts:
+            failed = _fact_failure(parsed.get("fact_checks"), required_facts)
+            if (
+                failed is None
+                or (not failed and _FACT_VETO in veto_triggered)
+                or set(parsed) - {"scores", "veto", "fact_checks", "rationale"}
+                or set(scores) != set(normalized)
+                or not isinstance(parsed.get("rationale", ""), str)
+                or re.search(r"[\ud800-\udfff]", parsed.get("rationale", ""))
+            ):
+                return self._verdict(
+                    JudgeVerdictStatus.UNPARSEABLE, reason="judge_fact_checks_invalid"
+                )
+            if failed and _FACT_VETO not in veto_triggered:
+                veto_triggered.append(_FACT_VETO)
         score = 0.0 if veto_triggered else self.rubric.normalize(normalized)
-        return self._verdict(
+        verdict = self._verdict(
             JudgeVerdictStatus.SCORED,
             dimension_scores=normalized,
             score=score,
             rationale_hash=canonical_json_hash(rationale if isinstance(rationale, str) else ""),
             veto_triggered=veto_triggered,
         )
+        if check_facts:
+            verdict["fact_checks"] = parsed["fact_checks"]
+            verdict["fact_result_hash"] = _fact_result_hash(required_facts, verdict)
+        return verdict
 
     def _verdict(
         self,
@@ -963,7 +1115,7 @@ def _member_summary(verdicts: Sequence[Mapping[str, Any]]) -> list[dict[str, Any
     ]
 
 
-def _parse_json_object(raw: Any) -> Mapping[str, Any] | None:
+def _parse_json_object(raw: Any, *, strict: bool = False) -> Mapping[str, Any] | None:
     if not isinstance(raw, str):
         return None
     text = raw.strip()
@@ -979,7 +1131,8 @@ def _parse_json_object(raw: Any) -> Mapping[str, Any] | None:
         return obj
 
     try:
-        parsed = json.loads(text[start : end + 1], object_pairs_hook=unique_object)
+        body = raw if strict else text[start : end + 1]
+        parsed = json.loads(body, object_pairs_hook=unique_object)
     except (TypeError, ValueError, RecursionError):
         return None
     return parsed if isinstance(parsed, Mapping) else None
@@ -1194,6 +1347,7 @@ __all__ = [
     "JUDGE_OBSERVATION_KEY",
     "JUDGE_VERSION_PREFIX",
     "ACTION_HISTORY_RUBRIC",
+    "REQUIRED_FACTS_RUBRIC",
     "STRICT_ANSWER_QUALITY_RUBRIC",
     "AnswerQualityJudge",
     "AnswerQualityRubric",
@@ -1220,4 +1374,5 @@ __all__ = [
     "judge_profile_to_plan",
     "judge_version_from_manifest",
     "sequence_of_text",
+    "valid_fact_verdict",
 ]

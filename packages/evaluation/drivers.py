@@ -208,12 +208,15 @@ class AgentRuntimeEvaluationDriver:
             return None
         if not isinstance(final_output, str) or not final_output.strip():
             return None
+        from packages.evaluation.required_facts import facts_for_item
+
         reference = item.expected.get("answer")
         return JudgeRequest(
             question=_case_input_text(item),
             answer=final_output,
             reference_answer=reference if isinstance(reference, str) else None,
             evidence=sequence_of_text(item.expected.get("evidence")),
+            required_facts=facts_for_item(item.expected),
         )
 
     async def judge_answer(
@@ -223,7 +226,12 @@ class AgentRuntimeEvaluationDriver:
         if request is None or self.judge is None:
             return None
         await check_dispatch()
-        return await self.judge.judge(request)
+        verdict = await self.judge.judge(request)
+        if request.required_facts:
+            from packages.evaluation.scoring.judge_v2 import bind_fact_observation
+
+            return bind_fact_observation(item, final_output, verdict, self.judge.profile)
+        return verdict
 
     async def prepare(
         self,

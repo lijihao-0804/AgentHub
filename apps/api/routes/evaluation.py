@@ -59,6 +59,7 @@ from packages.evaluation.failure_attribution import (
 from packages.evaluation.history.holdout_service import HoldoutBudgetService
 from packages.evaluation.judge import (
     ACTION_HISTORY_RUBRIC,
+    REQUIRED_FACTS_RUBRIC,
     STRICT_ANSWER_QUALITY_RUBRIC,
     FrozenJudgeEnsemble,
     FrozenJudgeProfile,
@@ -527,7 +528,7 @@ async def create_experiment(
     async def freeze_answer_judge(profile_id: UUID | None) -> FrozenJudgeProfile | None:
         # The simulator and slot scorer retain their own independent contracts.
         profile = await _freeze_judge_profile(session, context, profile_id)
-        for rubric in (STRICT_ANSWER_QUALITY_RUBRIC, ACTION_HISTORY_RUBRIC):
+        for rubric in (STRICT_ANSWER_QUALITY_RUBRIC, ACTION_HISTORY_RUBRIC, REQUIRED_FACTS_RUBRIC):
             if profile is not None and payload.judge_rubric == rubric.rubric_id:
                 return replace(profile, rubric=rubric)
         return profile

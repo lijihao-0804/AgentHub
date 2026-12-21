@@ -93,6 +93,7 @@ async def test_api_freezes_per_ref_and_separate_simulator(args, monkeypatch):
                 simulator=args["raw"] if i == 0 else {"triggers": {}, "private_facts": {}},
             ),
             False,
+            False,
         )
         for i, ref in enumerate(refs)
     ]

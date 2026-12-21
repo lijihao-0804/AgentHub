@@ -138,9 +138,12 @@ class EvaluationExperimentCreateRequest(BaseModel):
     # creation time into the evaluator manifest, so changing it afterwards is
     # impossible by construction -- a different judge is a different experiment.
     judge_model_profile_id: UUID | None = None
-    judge_rubric: Literal["answer-quality", "answer-quality-veto", "action-history-veto"] | None = (
-        None
-    )
+    judge_rubric: (
+        Literal[
+            "answer-quality", "answer-quality-veto", "action-history-veto", "required-facts-veto"
+        ]
+        | None
+    ) = None
     # A multi-judge experiment: two to four frozen profiles plus an aggregation
     # strategy.  Mutually exclusive with the single-profile field above.
     judge_model_profile_ids: list[UUID] | None = Field(default=None, min_length=2, max_length=4)
@@ -163,6 +166,8 @@ class EvaluationExperimentCreateRequest(BaseModel):
         members = self.judge_model_profile_ids or []
         if self.judge_rubric is not None and self.judge_model_profile_id is None and not members:
             raise ValueError("Select a judge model before choosing a rubric.")
+        if self.judge_rubric == "required-facts-veto" and members:
+            raise ValueError("Required facts need a single judge profile.")
         if len(set(members)) != len(members):
             raise ValueError("Judge ensemble members must be distinct model profiles.")
         return self

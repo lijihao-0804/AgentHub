@@ -12,6 +12,7 @@ from packages.core.config.settings import Settings
 from packages.evaluation.judge import (
     ACTION_HISTORY_RUBRIC,
     JUDGE_OBSERVATION_KEY,
+    REQUIRED_FACTS_RUBRIC,
     STRICT_ANSWER_QUALITY_RUBRIC,
 )
 from packages.evaluation.judge_billing import KEY
@@ -31,11 +32,18 @@ pytestmark = api.pytestmark
     [
         (STRICT_ANSWER_QUALITY_RUBRIC, "fabricated_commitment_or_number"),
         (ACTION_HISTORY_RUBRIC, "misstated_action_history"),
+        (REQUIRED_FACTS_RUBRIC, "required_fact_failed"),
     ],
 )
 async def test_veto_reaches_production_worker_and_frozen_receipt(
     db_factory, monkeypatch, rubric, reason
 ):
+    from unittest.mock import AsyncMock
+
+    from packages.evaluation import contamination
+
+    check = AsyncMock(wraps=contamination.assert_clean_knowledge)
+    monkeypatch.setattr(contamination, "assert_clean_knowledge", check)
     settings = Settings(testing=True, environment="test", run_execution_in_worker=False)
     async with db_factory() as session:
         base = await api._seed(session, label=f"veto-{uuid4().hex}")
@@ -47,6 +55,18 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
         case["expected"]["open_ended"] = True
         case["expected"]["answer"] = "The marker is blue."
         case["input"]["question"] = "What colour is the marker?"
+        annotated = rubric == REQUIRED_FACTS_RUBRIC
+        if annotated:
+            case["expected"]["answer"] += " Check the label."
+            case["expected"]["required_facts"] = [
+                dict(
+                    id="step",
+                    statement="Check the label.",
+                    polarity="AFFIRM",
+                    tense="PRESENT",
+                    applicable=True,
+                )
+            ]
         version = await service.create_version(
             session, context=context, dataset_id=dataset.id, items=[case]
         )
@@ -68,6 +88,10 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
             "judge_model_profile_id": str(base["profile"].id),
             "judge_pricing_ids": [str(price.id)],
         }
+        wrong = ACTION_HISTORY_RUBRIC if annotated else REQUIRED_FACTS_RUBRIC
+        rejected = await client.post(prefix, json=dict(payload, judge_rubric=wrong.rubric_id))
+        assert rejected.status_code == 409, rejected.text
+        assert "EXPERIMENT_EVALUATOR_VERSION_MISMATCH" in rejected.text
         created = await client.post(prefix, json=payload)
         assert created.status_code == 201, created.text
         path = f"{prefix}/{created.json()['id']}"
@@ -83,23 +107,32 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
         assert variant.status_code in (200, 201), variant.text
         final = await client.post(path + "/finalize")
         assert final.status_code == 200, final.text
+        assert check.await_count == 1
         run = await client.post(path + "/runs", json={})
         assert run.status_code in (200, 201), run.text
+        assert check.await_count == 2
         run_id = UUID(run.json()["id"])
 
     calls = []
 
     class Provider:
         async def generate_resolved(self, context, plan, request, **kwargs):
+            assert check.await_count >= 3
             calls.append(request)
             is_judge = "fabricated_commitment_or_number" in str(request.messages)
             text = "The marker is blue. Your $999 refund was paid."
+            if annotated:
+                assert ("Check the label." in str(request.messages)) == is_judge
+                if not is_judge:
+                    text = "The marker is blue."
             if is_judge:
                 text = json.dumps(
                     {
                         "scores": {d.name: 4 for d in rubric.dimensions},
-                        "veto": {v.name: v.name == reason for v in rubric.veto_checks},
-                        "rationale": "Invented a payment.",
+                        "veto": {
+                            v.name: not annotated and v.name == reason for v in rubric.veto_checks
+                        },
+                        **({"fact_checks": {"step": "MISSING"}} if annotated else {}),
                     }
                 )
             return ModelResponse(
@@ -123,5 +156,8 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(
         verdict = row.observation[JUDGE_OBSERVATION_KEY]
         assert verdict["score"] == 0 and verdict["vetoed"] is True
         assert verdict["veto_triggered"] == [reason]
+        if annotated:
+            assert verdict["fact_checks"] == {"step": "MISSING"}
+            assert "Check the label." not in json.dumps(row.observation)
         assert row.observation[KEY][0]["status"] == "PRICED"
         assert len(calls) == 2

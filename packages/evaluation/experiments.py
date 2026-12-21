@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +28,7 @@ from packages.evaluation.interactive_protocol import (
     interactive_protocol_manifest,
 )
 from packages.evaluation.interactive_semantics import INTERACTIVE_V2_2_EVALUATOR_VERSION
-from packages.evaluation.judge import FrozenJudgeEnsemble, FrozenJudgeProfile
+from packages.evaluation.judge import REQUIRED_FACTS_RUBRIC, FrozenJudgeEnsemble, FrozenJudgeProfile
 from packages.evaluation.models import (
     EVIDENCE_LEVELS,
     EvaluationDatasetItem,
@@ -357,18 +357,27 @@ class ExperimentService:
                 "postcondition_version": "support-scenario-postcondition-v2",
                 "recovery_policy": "fail_closed_no_fixture_replay",
             }
-        interactive_items = await session.execute(
+        # Only read structural flags for judged rows, never their reference text.
+        interactive = EvaluationDatasetItem.category == "INTERACTIVE"
+        has_facts = EvaluationDatasetItem.expected.has_key("required_facts")
+        selected_items = await session.execute(
             select(
-                EvaluationDatasetItem.input, EvaluationDatasetItem.expected.has_key("answer")
+                case((interactive, EvaluationDatasetItem.input)),
+                EvaluationDatasetItem.expected.has_key("answer"),
+                has_facts,
             ).where(
                 EvaluationDatasetItem.workspace_id == workspace_id,
                 EvaluationDatasetItem.dataset_version_id == dataset_version.id,
                 EvaluationDatasetItem.split == split,
-                EvaluationDatasetItem.category == "INTERACTIVE",
+                or_(interactive, has_facts),
             )
         )
         inputs = []
-        for raw, has_answer in interactive_items:
+        fact_rows = 0
+        for raw, has_answer, annotated in selected_items:
+            if annotated:
+                fact_rows += 1
+                continue
             if has_answer and interactive_version != INTERACTIVE_V2_2_EVALUATOR_VERSION:
                 raise AgentHubError(
                     "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
@@ -376,6 +385,13 @@ class ExperimentService:
                     409,
                 )
             inputs.append(raw)
+        fact_rubric = judge_profile is not None and judge_profile.rubric == REQUIRED_FACTS_RUBRIC
+        if (fact_rubric and fact_rows != split_count) or (not fact_rubric and fact_rows):
+            raise AgentHubError(
+                "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                "Use required-facts-veto with a split of annotated open-ended cases.",
+                409,
+            )
         await _freeze_interactive(
             session,
             evaluator_manifest,
@@ -839,6 +855,7 @@ class ExperimentService:
                 variant,
                 experiment.workspace_id,
             )
+        await self._check_knowledge_exclusions(session, experiment, variants)
         spec = self._project_definition(
             experiment, variants, await self._runtime_binding_spec(session, experiment)
         )
@@ -847,6 +864,18 @@ class ExperimentService:
         experiment.status = EvaluationExperimentStatus.READY
         await session.commit()
         return experiment
+
+    @staticmethod
+    async def _check_knowledge_exclusions(session, experiment, variants) -> None:
+        from packages.evaluation.contamination import assert_clean_knowledge
+
+        await assert_clean_knowledge(
+            session,
+            workspace_id=experiment.workspace_id,
+            dataset_version_id=experiment.dataset_version_id,
+            split=experiment.split,
+            variants=variants,
+        )
 
     def _project_definition(self, experiment, variants, runtime) -> dict[str, Any]:
         """Project persisted bindings without resolving LATEST a second time."""
@@ -912,6 +941,7 @@ class ExperimentService:
                 "Experiment bindings differ from the finalized specification.",
                 409,
             )
+        await self._check_knowledge_exclusions(session, experiment, ordered)
 
     async def create_run(
         self,
