@@ -149,12 +149,13 @@ def _word_pages(root: ET.Element) -> int:
     def attribute(node: ET.Element, name: str) -> str | None:
         return next((v for k, v in node.attrib.items() if k.rsplit("}", 1)[-1] == name), None)
 
-    manual = rendered = 0
+    manual = rendered = explicit = 0
     occupied = False
     for node in root.iter():
         if node.tag == "lastRenderedPageBreak":
             rendered += 1
         elif node.tag == "br" and attribute(node, "type") == "page":
+            explicit += 1
             manual += 1
             occupied = False
         elif node.tag == "p" and occupied:
@@ -172,7 +173,9 @@ def _word_pages(root: ET.Element) -> int:
         kind = section.find("type")
         if kind is None or attribute(kind, "val") not in {"continuous", "nextColumn"}:
             section_breaks += 1
-    return 1 + max(manual, rendered, section_breaks)
+    # Hard run breaks add pages independently of section starts. A paragraph's
+    # pageBreakBefore, however, can coincide with a section start.
+    return 1 + max(manual, rendered, explicit + section_breaks)
 
 
 def _sheet(

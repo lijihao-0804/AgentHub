@@ -385,3 +385,42 @@ async def test_real_english_ocr_in_child_on_mixed_native_and_scanned_pages():
         with pytest.raises(DocumentParseError) as error:
             await partial.parse(scan.getvalue(), media_type="application/pdf")
         assert error.value.code == "PARSE_FAILED"
+
+
+@pytest.mark.asyncio
+async def test_chinese_scan_in_parser_child():
+    prefix = os.getenv("TESSDATA_PREFIX")
+    font = Path(os.getenv("RAG06_CJK_FONT", "C:/Windows/Fonts/msyh.ttc"))
+    if not prefix or not (Path(prefix) / "chi_sim.traineddata").is_file() or not font.is_file():
+        pytest.skip("requires local chi_sim and a Chinese font")
+    for module in ("pdfminer", "pypdfium2", "tesserocr", "PIL"):
+        pytest.importorskip(module)
+    from PIL import Image, ImageDraw, ImageFont
+
+    scan = BytesIO()
+    with Image.new("RGB", (1200, 360), "white") as image:
+        ImageDraw.Draw(image).text(
+            (90, 90), "中国人民银行", font=ImageFont.truetype(str(font), 110), fill="black"
+        )
+        image.save(scan, "PDF", resolution=200.0)
+    result = await parser(pdf_mode="layout_ocr", ocr_language="chi_sim").parse(
+        scan.getvalue(), media_type="application/pdf"
+    )
+    (block,) = result.blocks
+    assert "".join(block.text.split()) == "中国人民银行"
+    assert block.locator["page"] == 1 and block.locator["block_kind"] == "ocr"
+
+
+def test_word_distinct_manual_and_section_breaks():
+    content = package(
+        {
+            "word/document.xml": (
+                '<document><body><p><t>A</t><br type="page"/><t>B</t></p>'
+                "<p><pPr><sectPr/></pPr><t>C</t></p><p><t>D</t></p><sectPr/></body></document>"
+            )
+        }
+    )
+    with pytest.raises(DocumentParseError) as error:
+        office_result(".docx", content, pages=2)
+    assert error.value.code == "RESOURCE_LIMIT_EXCEEDED"
+    assert office_result(".docx", content, pages=3).blocks
