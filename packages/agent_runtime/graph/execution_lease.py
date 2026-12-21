@@ -1,0 +1,155 @@
+"""One durable execution owner per run; lost owners are never blindly replayed."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.run_budget_ledger import RunBudgetAccount
+from packages.agent_runtime.streaming.event_store import append_run_terminal_event
+from packages.core.errors.exceptions import AgentHubError
+
+LEASE_SECONDS = 180
+RENEW_SECONDS = 30
+
+
+def _live(expiry, now):
+    return expiry is not None and (expiry if expiry.tzinfo else expiry.replace(tzinfo=UTC)) > now
+
+
+async def _mark_interrupted(session: AsyncSession, run: AgentRun, failure_code: str) -> None:
+    run.status = "NEEDS_ATTENTION"
+    run.event_log_complete = False
+    run.failure_code = failure_code
+    run.completed_at = datetime.now(UTC)
+    await append_run_terminal_event(session, run, request_id=f"execution-lease:{run.id}")
+
+
+@asynccontextmanager
+async def run_execution_lease(factory, workspace_id, run_id, *, allowed_statuses, case_id=None):
+    token = uuid4().hex
+    claimed = False
+    async with factory() as session:
+        run = await session.scalar(
+            select(AgentRun)
+            .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+            .with_for_update()
+        )
+        if run is None:
+            raise AgentHubError("AGENT_RUN_NOT_FOUND", "The agent run was not found.", 404)
+        now = datetime.now(UTC)
+        if run.status in allowed_statuses:
+            if run.thread_id is not None or case_id is not None:
+                linked_case = await session.scalar(
+                    select(RunBudgetAccount.case_id).where(
+                        RunBudgetAccount.workspace_id == workspace_id,
+                        RunBudgetAccount.run_id == run_id,
+                    )
+                )
+                if linked_case != case_id:
+                    raise AgentHubError(
+                        "RUN_BUDGET_BINDING_UNAVAILABLE",
+                        "This Run requires its bound case budget executor.",
+                        409,
+                    )
+            if run.execution_owner:
+                if not _live(run.execution_lease_expires_at, now):
+                    await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_EXPIRED")
+                    run.execution_owner = None
+                    run.execution_lease_expires_at = None
+            else:
+                run.execution_owner = token
+                run.execution_lease_expires_at = now + timedelta(seconds=LEASE_SECONDS)
+                claimed = True
+        await session.commit()
+    if not claimed:
+        yield None
+        return
+    owner_task = asyncio.current_task()
+    lost = False
+    owned_run = (
+        select(AgentRun)
+        .where(
+            AgentRun.workspace_id == workspace_id,
+            AgentRun.id == run_id,
+            AgentRun.execution_owner == token,
+        )
+        .with_for_update()
+    )
+
+    async def renew():
+        nonlocal lost
+        while True:
+            await asyncio.sleep(RENEW_SECONDS)
+            try:
+                async with factory() as session:
+                    result = await session.execute(
+                        update(AgentRun)
+                        .where(
+                            AgentRun.workspace_id == workspace_id,
+                            AgentRun.id == run_id,
+                            AgentRun.execution_owner == token,
+                            AgentRun.execution_lease_expires_at > func.now(),
+                        )
+                        .values(
+                            execution_lease_expires_at=datetime.now(UTC)
+                            + timedelta(seconds=LEASE_SECONDS)
+                        )
+                    )
+                    await session.commit()
+                    if result.rowcount == 1:
+                        continue
+            except Exception:
+                pass
+            lost = True
+            try:
+                async with factory() as session:
+                    run = await session.scalar(owned_run)
+                    if run is not None and run.status in {"RUNNING", "CANCEL_REQUESTED"}:
+                        await _mark_interrupted(session, run, "RUN_EXECUTION_LEASE_LOST")
+                    await session.commit()
+            except Exception:
+                # Leave the lease in place: the next claimant must fence the
+                # expired owner to NEEDS_ATTENTION, never re-execute the graph.
+                pass
+            owner_task.cancel()
+            return
+
+    renewal = asyncio.create_task(renew())
+    try:
+        yield token
+    except asyncio.CancelledError:
+        if lost:
+            raise AgentHubError(
+                "RUN_EXECUTION_LEASE_LOST",
+                "Run ownership was lost; reconciliation is required.",
+                409,
+            ) from None
+        raise
+    finally:
+        renewal.cancel()
+        with suppress(asyncio.CancelledError):
+            await renewal
+        # A newer owner/maintenance transition cannot be cleared by this worker.
+        async with factory() as session:
+            run = await session.scalar(owned_run)
+            if run is not None:
+                # Release and nonterminal fencing form one transaction.
+                if run.status in {"RUNNING", "CANCEL_REQUESTED"}:
+                    await _mark_interrupted(session, run, "RUN_EXECUTION_INTERRUPTED")
+                run.execution_owner = None
+                run.execution_lease_expires_at = None
+            await session.commit()
+
+
+__all__ = [
+    "LEASE_SECONDS",
+    "RENEW_SECONDS",
+    "run_execution_lease",
+]
