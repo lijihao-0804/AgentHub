@@ -149,6 +149,7 @@ PROTECTED_TABLES = (
     "evaluation_run_bindings",
     "evaluation_scoring_runs",
     "coach_bindings",
+    "coach_requests",
 )
 
 

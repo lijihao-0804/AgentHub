@@ -7,10 +7,10 @@ drained cutover because old processes may lose access as soon as RLS is active.
 ## Scope and trust
 
 The protected tables are `agent_runs`, `approvals`, `documents`,
-`workspace_memories`, the 34 `evaluation_*` tables listed in 0091 and
-`coach_bindings` from 0102. The latter inherits the enforcement state of
-`agent_runs` at migration time. Grant the runtime roles access to the new
-table before cutover. Coach also checks the learner within each workspace.
+`workspace_memories`, the 34 `evaluation_*` tables listed in 0091,
+`coach_bindings` from 0102 and `coach_requests` from 0103. Both Coach tables
+inherit enforcement at migration time. Grant the runtime roles access to the new
+tables before cutover. Coach also checks the learner within each workspace.
 Continue application filters and permission checks everywhere. Other tables,
 checkpoint data, vector indexes and object storage need their own access controls.
 The custom setting protects against missing SQL predicates. A client allowed

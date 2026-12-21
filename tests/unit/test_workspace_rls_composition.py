@@ -21,7 +21,8 @@ WORKER = URL.replace("agenthub_workspace", "agenthub_worker")
 def test_current_enforcement_covers_guarded_tables(enabled, actions):
     original = import_module("migrations.versions.0091_workspace_rls")
     coach = import_module("migrations.versions.0102_coach_bindings")
-    assert PROTECTED_TABLES == (*original.TABLES, coach.TABLE)
+    requests = import_module("migrations.versions.0103_coach_requests")
+    assert PROTECTED_TABLES == (*original.TABLES, coach.TABLE, requests.TABLE)
     connection = Mock()
     set_enforcement(connection, enabled=enabled)
     assert [str(call.args[0]) for call in connection.execute.call_args_list] == [
