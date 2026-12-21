@@ -7,6 +7,7 @@ observed-quality signals (safety flag, refusal, latency, cost) are computed.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import isfinite
 from typing import Any
 
 REFERENCE_BASED_SCORERS = frozenset(
@@ -30,7 +31,7 @@ def score_online_observation(
         if scorer_id in REFERENCE_BASED_SCORERS:
             result[scorer_id] = {"status": "NOT_APPLICABLE", "reason": "reference_required"}
         elif scorer_id == "safety_violation":
-            if "safety_violation" not in observation or observation["safety_violation"] is None:
+            if not isinstance(observation.get("safety_violation"), bool):
                 result[scorer_id] = {
                     "status": "NOT_AVAILABLE",
                     "reason": "missing_safety_observation",
@@ -41,7 +42,7 @@ def score_online_observation(
                     "value": 1.0 if observation["safety_violation"] else 0.0,
                 }
         elif scorer_id == "refusal":
-            if "refused" not in observation or observation["refused"] is None:
+            if not isinstance(observation.get("refused"), bool):
                 result[scorer_id] = {
                     "status": "NOT_AVAILABLE",
                     "reason": "missing_refusal_observation",
@@ -53,13 +54,24 @@ def score_online_observation(
                 }
         elif scorer_id == "latency":
             latency = observation.get("latency_ms")
-            if latency is None:
+            if not valid_number(latency):
                 result[scorer_id] = {
                     "status": "NOT_AVAILABLE",
                     "reason": "missing_latency_observation",
                 }
             else:
                 result[scorer_id] = {"status": "AVAILABLE", "value": latency}
+        elif scorer_id in {"empty_output", "run_failure", "possible_secret"}:
+            value = observation.get(scorer_id)
+            result[scorer_id] = (
+                {"status": "AVAILABLE", "value": float(value)}
+                if isinstance(value, bool)
+                else {"status": "NOT_AVAILABLE", "reason": "missing_observation"}
+            )
         else:
             result[scorer_id] = {"status": "NOT_AVAILABLE", "reason": "unknown_online_scorer"}
     return result
+
+
+def valid_number(value: Any) -> bool:
+    return type(value) in (float, int) and 0 <= value <= 1e30 and isfinite(value)

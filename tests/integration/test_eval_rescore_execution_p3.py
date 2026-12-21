@@ -77,7 +77,9 @@ async def test_rescore_execution_completes_and_guards_evidence(db_factory) -> No
         assert completed.metrics_snapshot["case_count"] >= 1
         assert completed.metrics_snapshot["scoring_version"] == "legacy-v1"
         assert completed.metrics_snapshot["execution_coverage"] == 1.0
-        assert completed.metrics_snapshot["failed_case_count"] == 0
+        # Repetitions are independent trials in the versioned scoring snapshot.
+        assert completed.metrics_snapshot["failed_trial_count"] == 0
+        assert completed.metrics_snapshot["failures_by_code"] == {}
         assert len(completed.metrics_snapshot["per_variant"]) == 2
         again = await service.execute_rescore(workspace_id=ws, scoring_run_id=scoring.id)
         assert again.state == "COMPLETED"

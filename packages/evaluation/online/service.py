@@ -65,6 +65,17 @@ class OnlineEvaluationService:
         source_run_id: UUID,
         thread_id: str,
     ) -> EvaluationOnlineSample:
+        # Serialize concurrent deliveries before checking the unique sample key.
+        policy = await self._session.scalar(
+            select(EvaluationOnlinePolicy)
+            .where(
+                EvaluationOnlinePolicy.workspace_id == workspace_id,
+                EvaluationOnlinePolicy.id == policy_id,
+            )
+            .with_for_update()
+        )
+        if policy is None:
+            raise ValueError("ONLINE_POLICY_NOT_FOUND")
         existing = await self._session.scalar(
             select(EvaluationOnlineSample).where(
                 EvaluationOnlineSample.workspace_id == workspace_id,
@@ -74,14 +85,6 @@ class OnlineEvaluationService:
         )
         if existing is not None:
             return existing
-        policy = await self._session.scalar(
-            select(EvaluationOnlinePolicy).where(
-                EvaluationOnlinePolicy.workspace_id == workspace_id,
-                EvaluationOnlinePolicy.id == policy_id,
-            )
-        )
-        if policy is None:
-            raise ValueError("ONLINE_POLICY_NOT_FOUND")
         included = is_included(
             salt=policy.salt,
             workspace_id=str(workspace_id),
@@ -113,10 +116,13 @@ class OnlineEvaluationService:
     ) -> EvaluationOnlineSample:
         """Idempotent outbox step: score a sampled run once (replays are no-ops)."""
         sample = await self._session.scalar(
-            select(EvaluationOnlineSample).where(
+            select(EvaluationOnlineSample)
+            .where(
                 EvaluationOnlineSample.workspace_id == workspace_id,
                 EvaluationOnlineSample.id == sample_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if sample is None:
             raise ValueError("ONLINE_SAMPLE_NOT_FOUND")
