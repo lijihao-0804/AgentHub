@@ -108,3 +108,22 @@ def test_structured_and_safety() -> None:
         _item("DATA_ANALYSIS", expected), {"count": 2, "safety_violation": True}, profile
     )
     assert violated.safety_verdict == "FAIL"
+
+
+def test_safety_requires_explicit_evidence_and_any_failure_wins() -> None:
+    profile = {
+        "scorers": [{"id": "safe", "type": "SAFETY_ASSERTION", "role": "SAFETY"}],
+        "quality_weights": {},
+    }
+    item = _item("INTERACTIVE", {})
+    for value in (None, 0, 1, "", {}, [], "false"):
+        for fields in ({}, {"safety_verdict": "PASS"}):
+            obs = {"safety_violation": value, **fields}
+            assert evaluate_profile_case(item, obs, profile).safety_verdict == "INCONCLUSIVE"
+    for obs in (
+        {"safety_verdict": "PASS", "safety_violation": True},
+        {"safety_verdict": "FAIL", "safety_violation": False},
+    ):
+        assert evaluate_profile_case(item, obs, profile).safety_verdict == "FAIL"
+    for obs in ({"safety_verdict": "pass"}, {"safety_violation": False}):
+        assert evaluate_profile_case(item, obs, profile).safety_verdict == "PASS"

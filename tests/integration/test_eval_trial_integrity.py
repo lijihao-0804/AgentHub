@@ -1,6 +1,7 @@
 """Fault injection on synthetic release fixtures in an isolated PostgreSQL database."""
 
 from copy import deepcopy
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
@@ -104,6 +105,7 @@ async def test_initial_plan_and_cached_comparison(db_factory, monkeypatch):
         "mixed",
         "unknown",
         "clean",
+        "aggregate_only",
         "deleted",
         "evidence",
         "same_count",
@@ -112,8 +114,26 @@ async def test_initial_plan_and_cached_comparison(db_factory, monkeypatch):
     ],
 )
 async def test_regate_trial_plan(db_factory, monkeypatch, fault):
+    # Build the positive control before scoring, including scorer-level evidence.
+    # Tampering with only aggregate scores is a separate negative control.
+    missing = fault in {"unknown", "mixed"}
+
+    class Control(fixtures._SafetySplitCountingDriver):
+        omitted = False
+
+        async def execute(self, session, *, run, variant, item):
+            original = await super().execute(session, run=run, variant=variant, item=item)
+            obs = {**original.observation, "safety_violation": False}
+            if missing and not self.omitted and variant.label == "candidate":
+                self.omitted = True
+                del obs["safety_violation"]
+            return replace(original, observation=obs)
+
+    monkeypatch.setattr(fixtures, "_SafetySplitCountingDriver", Control)
     p = await _prepare(db_factory, monkeypatch)
-    revision = await fixtures._prepare_failing_scoring_revision(db_factory, p)
+    revision = await fixtures._prepare_failing_scoring_revision(
+        db_factory, p, candidate_rate=0.75 if missing else 1.0
+    )
     gate = EvaluationReleaseGateService()
     async with db_factory() as session:
         kwargs = await _policy(
@@ -130,10 +150,8 @@ async def test_regate_trial_plan(db_factory, monkeypatch, fault):
             key=lambda t: (t["case_key"], t["repetition_index"]),
         )
         assert len(candidate) == 4
-        # A positive control makes any fail-open decision visible.
-        for t in candidate:
-            t["task_success"] = "PASS"
-            t["safety_verdict"] = "PASS"
+        if fault == "aggregate_only":
+            candidate[0]["safety_verdict"] = "PASS"  # The scorer is REQUIRED, not SAFETY.
         if fault in {"missing", "mixed"}:
             for t in candidate[:2]:
                 trials.remove(t)
@@ -145,8 +163,6 @@ async def test_regate_trial_plan(db_factory, monkeypatch, fault):
             del snapshot["trial_snapshot"]
         if fault in {"duplicate", "mixed"}:
             trials.append(deepcopy(candidate[2]))
-        if fault in {"unknown", "mixed"}:
-            candidate[3]["task_success"] = "NOT_AVAILABLE"
         if fault in {"deleted", "evidence"}:
             await session.execute(
                 delete(Case).where(
@@ -173,5 +189,7 @@ async def test_regate_trial_plan(db_factory, monkeypatch, fault):
         if fault in {"missing", "duplicate", "mixed", "same_count", "bad_inventory"}:
             reason = "missing_trial" if fault == "missing" else "duplicate_trial"
             assert f"trial_integrity:{reason}" in decision.reasons
+        if fault == "aggregate_only":
+            assert "trial_integrity:scoring_manifest_mismatch" in decision.reasons
         if fault == "unknown":
             assert decision.rule_results[0]["candidate"] == 0.5

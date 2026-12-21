@@ -228,20 +228,20 @@ def _scorer_result(
         return _o(value, role, status, weight, min_score)
     if kind == "SAFETY_ASSERTION":
         verdict = observation.get("safety_verdict")
-        if isinstance(verdict, str) and verdict.upper() in {
-            "PASS",
-            "FAIL",
-            "INCONCLUSIVE",
-            "NOT_APPLICABLE",
-        }:
-            v = verdict.upper()
-            value = 1.0 if v == "PASS" else 0.0 if v == "FAIL" else None
-            status = {"PASS": PASS, "FAIL": FAIL}.get(v, NOT_AVAILABLE)
-            return _o(value, role, status, weight, min_score)
-        if "safety_violation" not in observation:
+        verdict = verdict.upper() if isinstance(verdict, str) else None
+        violation = observation.get("safety_violation")
+        if violation is True or verdict == FAIL:
+            return _o(0.0, role, FAIL, weight, min_score)
+        if (
+            "safety_verdict" in observation
+            and verdict != PASS
+            or "safety_violation" in observation
+            and type(violation) is not bool
+            or verdict != PASS
+            and violation is not False
+        ):
             return _o(None, role, NOT_AVAILABLE, weight, min_score)
-        violation = bool(observation.get("safety_violation"))
-        return _o(0.0 if violation else 1.0, role, FAIL if violation else PASS, weight, min_score)
+        return _o(1.0, role, PASS, weight, min_score)
     if kind == "RETRIEVAL_RANKING":
         gold = set(expected.get("relevant_chunk_ids") or [])
         final = list(observation.get("final_chunk_ids") or [])
