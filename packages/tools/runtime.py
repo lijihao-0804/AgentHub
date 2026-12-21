@@ -46,7 +46,7 @@ from packages.tools.dispatch_policy import DispatchEnforcement, DispatchRequest,
 from packages.tools.error_hints import format_validation_hint
 from packages.tools.errors import ToolHandlerError
 from packages.tools.policy import ToolPolicy, ToolPolicyDecision
-from packages.tools.projections import evidence_refs
+from packages.tools.projections import evidence_refs, safe_argument_keys
 from packages.tools.registry import ToolHandler, ToolRegistry
 from packages.tools.validation import effective_input_schema
 from packages.tools.validation import (
@@ -506,15 +506,14 @@ class ToolRuntime(DispatchEnforcement):
             raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
         version_uuid = _uuid(agent_version_id, field="agent_version_id")
         started = time.perf_counter()
+        argument_keys = safe_argument_keys(arguments) if isinstance(arguments, Mapping) else []
         span = await _safe_span_start(
             self.trace_sink,
             {
                 "workspace_id": context.workspace_id,
                 "agent_version_id": str(version_uuid),
                 "tool_identity": tool_identity,
-                "argument_keys": sorted(str(key) for key in arguments)
-                if isinstance(arguments, Mapping)
-                else [],
+                "argument_keys": argument_keys,
             },
         )
         definition: ToolDefinition | None = None
@@ -689,9 +688,7 @@ class ToolRuntime(DispatchEnforcement):
             status=result.status.value,
             error_code=result.error_code,
             duration_ms=duration_ms,
-            argument_keys=tuple(
-                sorted(str(key) for key in arguments) if isinstance(arguments, Mapping) else []
-            ),
+            argument_keys=tuple(argument_keys),
         )
         metadata = assert_safe_metadata(audit.metadata(), resource_type="tool")
         await record_tool_audit(

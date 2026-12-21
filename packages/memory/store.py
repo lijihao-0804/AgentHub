@@ -131,6 +131,21 @@ def _snapshot_hash(row: WorkspaceMemory, *, mixed: bool, legacy: bool = False) -
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
 
 
+def _safe_for_projection(row: WorkspaceMemory) -> bool:
+    """Check every text field that can reach a note, including legacy scope metadata."""
+    condition = getattr(row, "condition", None)
+    tags = getattr(row, "scope_tags", None)
+    if tags is not None and not isinstance(tags, (tuple, list)):
+        return False
+    fields = [row.content, *(tags or ())]
+    if condition is not None:
+        fields.append(condition)
+    return row.kind in MEMORY_KINDS and all(
+        isinstance(value, str) and value.strip() and not sensitive_memory_text(value)
+        for value in fields
+    )
+
+
 def _selected(
     row: WorkspaceMemory, *, mixed: bool = False, semantic_match: bool = False
 ) -> SelectedMemory:
@@ -307,17 +322,10 @@ class SqlAlchemyMemoryStore:
         # With no explicit tags the condition itself is an exact scope key.
         records = []
         for row in rows:
-            if sensitive_memory_text(row.content):
+            if not _safe_for_projection(row):
                 continue
             condition = getattr(row, "condition", None)
             tags = getattr(row, "scope_tags", None)
-            if tags is not None and (
-                not isinstance(tags, (tuple, list))
-                or any(not isinstance(t, str) or not t.strip() for t in tags)
-            ):
-                continue
-            if condition is not None and not condition.strip():
-                continue
             records.append(
                 ScopedMemoryRecord(
                     str(row.id),
@@ -430,9 +438,14 @@ class SqlAlchemyMemoryStore:
                 )
             ).all()
         mixed = include_shared_constraints and owner_user_id is not None
-        by_id = {row.id: row for row in rows if not sensitive_memory_text(row.content)}
+        by_id = {
+            row.id: row
+            for row in rows
+            if _safe_for_projection(row) and content_hash(row.content) == row.content_hash
+        }
         if memory_content_hashes is None:
-            # ID-only snapshots predate hash freezing and remain replayable.
+            # ID-only snapshots can verify the current row, not historical text equality.
+            # Preserve frozen order and never replace an unavailable row with a new hit.
             return tuple(_selected(by_id[key], mixed=mixed) for key in memory_ids if key in by_id)
         if len(set(memory_ids)) != len(memory_ids) or len(by_id) != len(set(memory_ids)):
             raise MemorySnapshotIntegrityError(
@@ -452,7 +465,6 @@ class SqlAlchemyMemoryStore:
             if (
                 row is None
                 or not isinstance(expected, str)
-                or content_hash(row.content) != row.content_hash
                 or (
                     _snapshot_hash(row, mixed=mixed) != expected
                     and _snapshot_hash(row, mixed=mixed, legacy=True) != expected

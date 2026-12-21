@@ -56,3 +56,11 @@ def test_filter_active_memories_drops_expired_and_out_of_scope_records() -> None
     assert "when: business travel" in rendered
     assert "valid_until: 2027-01-01" in rendered
     assert "source: thread-42" in rendered
+
+
+def test_validity_is_exclusive_at_the_storage_expiry_instant() -> None:
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+    record = ScopedMemoryRecord(
+        memory_id="due", kind="PREFERENCE", content="A note", valid_until=now
+    )
+    assert filter_active_memories([record], now=now) == ((), {"due": "EXPIRED"})

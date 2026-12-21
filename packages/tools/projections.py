@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from uuid import UUID
+
+from packages.core.canonical.json_parse import load_unique_json
 
 ARGUMENT_KEYS = frozenset(
     {
@@ -22,6 +24,11 @@ ARGUMENT_KEYS = frozenset(
     }
 )
 KINDS = frozenset({"string", "number", "boolean", "null", "object", "array"})
+
+
+def safe_argument_keys(keys: Iterable[object]) -> list[str]:
+    """Share the event allowlist with traces and audit, including invalid calls."""
+    return sorted({key for key in keys if isinstance(key, str) and key in ARGUMENT_KEYS})
 
 
 def argument_summary(arguments: Mapping) -> str:
@@ -47,7 +54,7 @@ def argument_summary(arguments: Mapping) -> str:
 def validate_summary(value: str) -> str:
     if len(value) > 2048:
         raise ValueError("unsafe argument summary")
-    data = json.loads(value)
+    data = load_unique_json(value)
     if not isinstance(data, dict) or set(data) != {"fields", "hidden_count"}:
         raise ValueError("unsafe argument summary")
     fields = data["fields"]
@@ -93,7 +100,7 @@ def evidence_refs(data: object) -> tuple[dict[str, str], ...]:
 def validate_evidence(value: str) -> str:
     if len(value) > 4096:
         raise ValueError("unsafe evidence references")
-    raw = json.loads(value)
+    raw = load_unique_json(value)
     safe = evidence_refs({"evidence_refs": raw})
     if not isinstance(raw, list) or len(safe) != len(raw) or len(raw) > 10:
         raise ValueError("unsafe evidence references")

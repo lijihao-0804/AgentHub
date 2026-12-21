@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from packages.control_plane.audit import append_audit
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.tools.contracts import ToolSourceKind
+from packages.tools.projections import safe_argument_keys
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +75,7 @@ class ToolAuditSink(Protocol):
 
 def safe_tool_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     safe = {key: value for key, value in metadata.items() if key in _SAFE_KEYS}
-    safe["argument_keys"] = sorted(
-        key for key in safe.get("argument_keys", []) if isinstance(key, str)
-    )
+    safe["argument_keys"] = safe_argument_keys(safe.get("argument_keys", []))
     return safe
 
 

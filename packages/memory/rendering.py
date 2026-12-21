@@ -6,7 +6,7 @@ from packages.agent_runtime.memory_governance import (
     ScopedMemoryRecord,
     format_enhanced_memory_notes,
 )
-from packages.memory.contracts import SelectedMemory
+from packages.memory.contracts import MemoryProjection, SelectedMemory
 
 
 def memory_entry(item: SelectedMemory) -> dict[str, str]:
@@ -22,4 +22,4 @@ def memory_entry(item: SelectedMemory) -> dict[str, str]:
             source_ref="workspace constraint" if item.shared_constraint else None,
         )
         content = format_enhanced_memory_notes((note,))
-    return {"id": str(item.id), "kind": item.kind, "content": content}
+    return MemoryProjection(str(item.id), item.kind, content).as_payload()

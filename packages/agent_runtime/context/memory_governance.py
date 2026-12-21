@@ -1,7 +1,7 @@
 """Temporal validity, conditional scope filtering, and Enhanced-Note formatting for Memory.
 
 Implements Chapter 3's memory governance principles:
-1. Temporal validity: memories with ``valid_until`` in the past are filtered out
+1. Temporal validity: memories with ``valid_until`` at or before now are filtered out
    deterministically with an explicit audit reason (``EXPIRED``).
 2. Conditional scope: memories tied to a specific context/scope tag (e.g.,
    ``business_travel`` vs ``family_travel``) are admitted only when their
@@ -48,7 +48,7 @@ def filter_active_memories(
                 if rec.valid_until.tzinfo is None
                 else rec.valid_until.astimezone(UTC)
             )
-            if expiry < current:
+            if expiry <= current:
                 drop_reasons[rec.memory_id] = "EXPIRED"
                 continue
         if rec.scope_tags:

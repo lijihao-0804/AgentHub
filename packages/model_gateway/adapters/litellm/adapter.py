@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from packages.core.canonical.json_parse import load_unique_json
 from packages.core.config.settings import get_settings
 from packages.model_gateway.adapters.litellm.provider_http import (
     TransportFactory,
@@ -136,17 +137,6 @@ def _aliyun_deepseek_request_options(
     return {"extra_body": {"enable_thinking": False}}
 
 
-def _canonicalize_json(value: Any) -> Any:
-    """Recursively sort mapping keys for deterministic tool schema serialization."""
-    if isinstance(value, Mapping):
-        return {key: _canonicalize_json(value[key]) for key in sorted(value, key=str)}
-    if isinstance(value, list):
-        return [_canonicalize_json(item) for item in value]
-    if isinstance(value, tuple):
-        return [_canonicalize_json(item) for item in value]
-    return value
-
-
 def _message_payload(message: ModelMessage) -> dict[str, Any]:
     payload: dict[str, Any] = {"role": message.role, "content": message.content}
     if message.name is not None:
@@ -186,7 +176,7 @@ def openai_compatible_model_input(request: ModelRequest) -> dict[str, Any]:
                 "function": {
                     "name": tool.name,
                     "description": tool.description,
-                    "parameters": _canonicalize_json(tool.parameters),
+                    "parameters": json.loads(tool.parameters_json()),
                 },
             }
             for tool in request.tools
@@ -501,20 +491,31 @@ def _cost_from_usage(model: str, usage: ModelUsage | None) -> CostEstimate | Non
         return None
 
 
+def _provider_tool_call(name: Any, arguments: Any, call_id: str | None) -> ModelToolCall:
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or (call_id is not None and not isinstance(call_id, str))
+    ):
+        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+    try:
+        if isinstance(arguments, str):
+            arguments = load_unique_json(arguments)
+        if not isinstance(arguments, Mapping):
+            raise ValueError
+        call = ModelToolCall(name, arguments, call_id)
+        # Also reject exponent overflow and lone surrogates before the call
+        # can be executed or admitted into a subsequent model request.
+        call.arguments_json().encode("utf-8")
+        return call
+    except (TypeError, ValueError, RecursionError):
+        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE) from None
+
+
 def _normalize_tool_call(tool_call: Any) -> ModelToolCall:
     function = _value(tool_call, "function", {})
-    arguments = _value(function, "arguments", {})
-    if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments)
-        except json.JSONDecodeError:
-            raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE) from None
-    if not isinstance(arguments, Mapping):
-        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
-    return ModelToolCall(
-        name=str(_value(function, "name", "")),
-        arguments=dict(arguments),
-        provider_tool_call_id=_value(tool_call, "id"),
+    return _provider_tool_call(
+        _value(function, "name"), _value(function, "arguments", {}), _value(tool_call, "id")
     )
 
 
@@ -932,7 +933,12 @@ def _stream_events(
                 {"name": None, "arguments": [], "provider_tool_call_id": None},
             )
             parts["name"] = _value(function, "name") or parts["name"]
-            parts["arguments"].append(_value(function, "arguments", "") or "")
+            fragment = _value(function, "arguments")
+            if fragment is None:
+                fragment = ""
+            if not isinstance(fragment, str):
+                raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+            parts["arguments"].append(fragment)
             parts["provider_tool_call_id"] = (
                 _value(tool_call, "id") or parts["provider_tool_call_id"]
             )
@@ -942,7 +948,7 @@ def _stream_events(
                     tool_call_delta=ModelToolCallDelta(
                         index=index,
                         name=parts["name"],
-                        arguments_delta=_value(function, "arguments", "") or "",
+                        arguments_delta=fragment,
                         provider_tool_call_id=parts["provider_tool_call_id"],
                     ),
                 )
@@ -956,19 +962,8 @@ def _stream_finish_reason(chunk: Any) -> str | None:
 
 
 def _complete_tool_call(parts: dict[str, Any]) -> ModelToolCall:
-    if not isinstance(parts["name"], str) or not parts["name"].strip():
-        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
-    raw_arguments = "".join(parts["arguments"])
-    try:
-        arguments = json.loads(raw_arguments)
-    except json.JSONDecodeError:
-        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE) from None
-    if not isinstance(arguments, Mapping):
-        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
-    return ModelToolCall(
-        name=parts["name"] or "",
-        arguments=dict(arguments),
-        provider_tool_call_id=parts["provider_tool_call_id"],
+    return _provider_tool_call(
+        parts["name"], "".join(parts["arguments"]), parts["provider_tool_call_id"]
     )
 
 

@@ -30,7 +30,6 @@ from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, cast
-from uuid import UUID
 
 from packages.agent_runtime.context_allocation import (
     Allocation,
@@ -45,6 +44,7 @@ from packages.agent_runtime.rag_evidence import (
 )
 from packages.core.errors.exceptions import AgentHubError
 from packages.knowledge.evidence_plan import EVIDENCE_VIEW_FORMAT, reproject_evidence_view
+from packages.memory.contracts import MemoryProjection
 from packages.model_gateway.context_metadata import context_metadata_to_mapping
 from packages.model_gateway.contracts import (
     ModelMessage,
@@ -91,9 +91,7 @@ _PROJECTABLE_CATEGORIES = frozenset(
 _UNTRUSTED_CATEGORIES = frozenset({ContextCategory.TOOL_RESULT, ContextCategory.MEMORY})
 _ALL_CATEGORIES = frozenset(ContextCategory)
 _PROJECTION_UNAVAILABLE = object()
-_MEMORY_KINDS = frozenset({"FACT", "PREFERENCE", "DECISION", "CONSTRAINT"})
 _MEMORY_ROOT_KEYS = frozenset({"data_trust", "memories", "note", "truncated", "trust"})
-_MEMORY_ITEM_KEYS = frozenset({"content", "id", "kind"})
 _APPROVAL_FACT_KEYS = frozenset({"approval_decision", "approval_execution"})
 _MEMORY_POOL_BUDGET = "MEMORY_POOL_BUDGET"
 _CONTEXT_WINDOW_BUDGET = "CONTEXT_WINDOW_BUDGET"
@@ -518,6 +516,12 @@ class MemoryAdmission:
         object.__setattr__(self, "admitted_ids", admitted)
         object.__setattr__(self, "dropped_reasons", MappingProxyType(ordered_reasons))
 
+    @property
+    def admitted_positions(self) -> tuple[int, ...]:
+        """Zero-based positions in the pre-budget selection, never in the compacted list."""
+        positions = {key: index for index, key in enumerate(self.selected_ids)}
+        return tuple(positions[key] for key in self.admitted_ids)
+
 
 @dataclass(frozen=True, slots=True)
 class ContextAdmissionResult:
@@ -597,20 +601,9 @@ class _ToolEstimate:
 
 
 @dataclass(frozen=True, slots=True)
-class _MemoryCandidate:
-    id: str
-    canonical_id: str
-    kind: str
-    content: str
-
-    def as_payload(self) -> dict[str, str]:
-        return {"id": self.id, "kind": self.kind, "content": self.content}
-
-
-@dataclass(frozen=True, slots=True)
 class _MemoryPayload:
     note: str | None
-    candidates: tuple[_MemoryCandidate, ...]
+    candidates: tuple[MemoryProjection, ...]
     truncated: bool
 
 
@@ -656,7 +649,12 @@ class ContextBudgetPolicy:
             config = ContextBudgetConfig(
                 **worker_budget, allocation_profile=profile, max_memory_tokens=0
             )
-        elif policy is not None or profile or runtime.get("memory", {}).get("max_memory_tokens"):
+        elif (
+            policy is not None
+            or profile
+            or runtime.get("memory", {}).get("long_term_memory") is False
+            or runtime.get("memory", {}).get("max_memory_tokens") is not None
+        ):
             frozen = ContextBudgetConfig.from_runtime(runtime)
             if config is None:
                 config = frozen
@@ -851,11 +849,20 @@ class ContextBudgetPolicy:
         for index, item in enumerate(messages):
             if item.category is not ContextCategory.MEMORY:
                 continue
-            payload = _parse_memory_payload(item.message.content)
+            message = item.message
+            if message.name is not None or message.tool_calls or message.tool_call_id is not None:
+                raise _memory_payload_invalid()
+            if message.role != "system":
+                raise AgentHubError(
+                    "AGENT_HISTORY_CONTEXT_INSUFFICIENT",
+                    "The memory context cannot be admitted with this role.",
+                    422,
+                )
+            payload = _parse_memory_payload(message.content)
             for candidate in payload.candidates:
-                if candidate.canonical_id in seen_ids:
+                if candidate.id in seen_ids:
                     raise _memory_payload_invalid()
-                seen_ids.add(candidate.canonical_id)
+                seen_ids.add(candidate.id)
             parsed[index] = payload
         return parsed
 
@@ -1159,7 +1166,7 @@ class ContextBudgetPolicy:
         if budget <= 0:
             return None, 0, (), tuple(candidate.id for candidate in payload.candidates), True
 
-        selected: list[_MemoryCandidate] = []
+        selected: list[MemoryProjection] = []
         rejected: list[str] = []
         for candidate in payload.candidates:
             candidate_selected = (*selected, candidate)
@@ -1233,7 +1240,7 @@ class ContextBudgetPolicy:
         self,
         message: ModelMessage,
         payload: _MemoryPayload,
-        selected: tuple[_MemoryCandidate, ...],
+        selected: tuple[MemoryProjection, ...],
         *,
         include_note: bool,
         include_truncated: bool,
@@ -1453,7 +1460,7 @@ class ContextBudgetPolicy:
     def _estimate_tool(self, tool: ModelToolDefinition) -> _ToolEstimate:
         name = self._estimate_text(tool.name)
         description = self._estimate_text(tool.description or "")
-        schema = self._estimate_text(_json_dumps(dict(tool.parameters)))
+        schema = self._estimate_text(tool.parameters_json())
         return _ToolEstimate(
             tool_name=tool.name,
             total=name + description + schema + self._protocol_overhead("tool_overhead_tokens"),
@@ -1592,38 +1599,15 @@ def _parse_memory_payload(raw_content: str | None) -> _MemoryPayload:
     if not isinstance(raw_memories, list):
         raise _memory_payload_invalid()
 
-    candidates: list[_MemoryCandidate] = []
-    seen_ids: set[str] = set()
+    candidates: list[MemoryProjection] = []
     for raw_item in raw_memories:
-        if not isinstance(raw_item, Mapping) or set(raw_item) != _MEMORY_ITEM_KEYS:
+        if not isinstance(raw_item, Mapping):
             raise _memory_payload_invalid()
-        if (
-            type(raw_item["id"]) is not str
-            or type(raw_item["kind"]) is not str
-            or type(raw_item["content"]) is not str
-        ):
-            raise _memory_payload_invalid()
-        memory_id = raw_item["id"]
-        kind = raw_item["kind"]
-        content = raw_item["content"]
-        if not content.strip():
-            raise _memory_payload_invalid()
-        if kind not in _MEMORY_KINDS:
-            raise _memory_payload_invalid()
-        canonical_id = _canonical_uuid_string(memory_id)
-        if canonical_id is None:
+        try:
+            candidate = MemoryProjection(**raw_item)
+        except (TypeError, ValueError):
             raise _memory_payload_invalid() from None
-        if canonical_id in seen_ids:
-            raise _memory_payload_invalid()
-        seen_ids.add(canonical_id)
-        candidates.append(
-            _MemoryCandidate(
-                id=memory_id,
-                canonical_id=canonical_id,
-                kind=kind,
-                content=content,
-            )
-        )
+        candidates.append(candidate)
     return _MemoryPayload(note=note, candidates=tuple(candidates), truncated=truncated)
 
 
@@ -1660,14 +1644,6 @@ def _validate_memory_identity_tuple(value: Sequence[str], field_name: str) -> tu
     if len(set(identifiers)) != len(identifiers):
         raise ValueError(f"{field_name} must not contain duplicate ids")
     return identifiers
-
-
-def _canonical_uuid_string(value: str) -> str | None:
-    try:
-        parsed = UUID(value)
-    except (AttributeError, TypeError, ValueError):
-        return None
-    return str(parsed) if str(parsed) == value else None
 
 
 def _memory_admission(

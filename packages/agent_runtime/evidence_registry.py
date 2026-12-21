@@ -10,7 +10,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.knowledge.evidence_plan import (
     EVIDENCE_VIEW_FORMAT,
     assemble_evidence_plan,
-    model_evidence_locator,
+    model_evidence_item,
     validate_evidence_view,
 )
 from packages.model_gateway.contracts import ModelMessage
@@ -22,17 +22,6 @@ RAG_EVIDENCE_TOOL_IDENTITIES = frozenset({"search_knowledge", "query_wiki"})
 # Delegation carries an optional nested view, never a direct retrieval response.
 # Keep it separate from the direct tools used for history authorization.
 RESEARCH_TOOL = "delegate_research_subtasks"
-
-_READING_FIELDS = (
-    "snippet",
-    "document_name",
-    "effective_date",
-    "superseded",
-    "locator",
-    "conflict",
-    "origin",
-    "wiki_page_id",
-)
 
 
 def visible_evidence_registry(
@@ -96,10 +85,10 @@ def visible_evidence_registry(
             )
             if plan is None or not plan.registry:
                 raise _mapping_error()
-            expected = {"id": identifier}
-            expected.update({key: record[key] for key in _READING_FIELDS if key in record})
-            if "locator" in expected:
-                expected["locator"] = model_evidence_locator(expected["locator"])
+            try:
+                expected = model_evidence_item(identifier, record)
+            except (TypeError, ValueError):
+                raise _mapping_error() from None
             if item != expected:
                 raise _mapping_error()
             visible[identifier] = {"reference": dict(reference), "record": dict(record)}

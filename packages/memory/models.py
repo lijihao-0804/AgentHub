@@ -33,8 +33,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from packages.core.database import Base
+from packages.memory.contracts import MEMORY_KINDS
 
-MEMORY_KINDS = ("FACT", "PREFERENCE", "DECISION", "CONSTRAINT")
 MEMORY_STATUSES = ("ACTIVE", "SUPERSEDED", "INVALIDATED")
 MEMORY_EXTRACTION_STATUSES = ("PENDING", "RUNNING", "COMPLETED", "SKIPPED", "FAILED")
 

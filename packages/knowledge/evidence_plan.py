@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -97,6 +98,18 @@ def model_evidence_locator(value: Mapping) -> dict:
                 raise ValueError("invalid evidence position")
             result[key] = value[key]
     return result
+
+
+def model_evidence_item(identifier: str, record: Mapping) -> dict[str, Any]:
+    """Build the exact reading view without source IDs, ACLs or private locator fields."""
+    item = {"id": identifier, **{key: record[key] for key in _ITEM_FIELDS if key in record}}
+    if "locator" in item:
+        if not isinstance(item["locator"], Mapping):
+            raise ValueError("invalid evidence locator")
+        item["locator"] = model_evidence_locator(item["locator"])
+    if not _valid_item(item):
+        raise ValueError("invalid model evidence item")
+    return item
 
 
 @dataclass(frozen=True)
@@ -462,7 +475,7 @@ def assemble_evidence_plan(
             ):
                 return invalid()
             identity = (ref["chunk_id"], ref["document_revision_id"], ref["snapshot_id"])
-            if identity in indexed and not allow_shared_references:
+            if identity in indexed and (not allow_shared_references or indexed[identity] != ref):
                 return invalid()
             indexed.setdefault(identity, dict(ref))
         items, registry, seen = [], {}, set()
@@ -489,18 +502,15 @@ def assemble_evidence_plan(
                 return invalid()
             seen.add(identity)
             identifier = f"{citation_prefix}{ordinal}"
-            item = {"id": identifier, **{k: record[k] for k in _ITEM_FIELDS if k in record}}
-            if "locator" in item:
-                if not isinstance(item["locator"], Mapping):
-                    return invalid()
-                item["locator"] = model_evidence_locator(item["locator"])
-            if not _valid_item(item):
-                return invalid()
+            item = model_evidence_item(identifier, record)
             # Include non-model fields in validation, too: source records must
             # be JSON-safe even though their full identities leave the prompt.
             _json(record)
             items.append(item)
-            registry[identifier] = {"reference": indexed[identity], "record": dict(record)}
+            registry[identifier] = {
+                "reference": dict(indexed[identity]),
+                "record": deepcopy(dict(record)),
+            }
         if not allow_shared_references and seen != set(indexed):
             return invalid()
     except (TypeError, ValueError):

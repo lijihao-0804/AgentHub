@@ -20,6 +20,7 @@ from uuid import UUID
 # than most turns can act on, and a hundred would be a retrieval system rather
 # than a memory.
 MAX_INJECTED_MEMORIES = 8
+MEMORY_KINDS = ("FACT", "PREFERENCE", "DECISION", "CONSTRAINT")
 
 # What the extractor is allowed to write. Below the floor it is noise ("ok"),
 # above the ceiling it is a summary of the conversation rather than a fact.
@@ -47,6 +48,29 @@ def memory_content_hash(content: str) -> str:
 
     normalized = " ".join(content.split()).casefold()
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryProjection:
+    """The complete model-visible entry. Never serialize the source selection directly."""
+
+    id: str
+    kind: str
+    content: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.id) is not str
+            or str(UUID(self.id)) != self.id
+            or type(self.kind) is not str
+            or self.kind not in MEMORY_KINDS
+            or type(self.content) is not str
+            or not self.content.strip()
+        ):
+            raise ValueError("Invalid memory projection")
+
+    def as_payload(self) -> dict[str, str]:
+        return {"id": self.id, "kind": self.kind, "content": self.content}
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +143,9 @@ __all__ = [
     "MAX_EVIDENCE_LENGTH",
     "MEMORY_SNAPSHOT_INTEGRITY_ERROR",
     "MIN_MEMORY_LENGTH",
+    "MEMORY_KINDS",
     "MemoryCandidate",
+    "MemoryProjection",
     "MemorySnapshotIntegrityError",
     "MemorySelector",
     "MemoryWriteQueue",

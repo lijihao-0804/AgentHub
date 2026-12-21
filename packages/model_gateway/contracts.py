@@ -1,6 +1,5 @@
 """Provider-neutral contracts for the AgentHub model gateway."""
 
-import json
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -8,6 +7,7 @@ from enum import StrEnum
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
+from packages.core.canonical.json_hash import canonical_json
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.model_gateway.context_metadata import (
     ContextMetadata,
@@ -17,6 +17,21 @@ from packages.model_gateway.egress import ProviderEgressError, normalize_provide
 
 MessageRole = Literal["system", "user", "assistant", "tool"]
 PROVIDER_EGRESS_POLICY_VERSION = "provider_egress_v1"
+
+
+def _tool_object(value: Mapping[str, Any]) -> dict[str, Any]:
+    """Detach nested JSON without coercing a sequence of pairs or non-string keys."""
+    if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
+        raise TypeError("Expected a JSON object with string keys")
+
+    def snapshot(item: Any) -> Any:
+        if isinstance(item, Mapping):
+            return _tool_object(item)
+        if isinstance(item, (list, tuple)):
+            return [snapshot(child) for child in item]
+        return item
+
+    return {key: snapshot(item) for key, item in value.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +63,14 @@ class ModelToolDefinition:
     parameters: Mapping[str, Any]
     description: str | None = None
 
+    def __post_init__(self) -> None:
+        # The schema owner can outlive admission and mutate nested properties.
+        object.__setattr__(self, "parameters", _tool_object(self.parameters))
+
+    def parameters_json(self) -> str:
+        """Canonical schema text for budgeting and provider declarations."""
+        return canonical_json(self.parameters)
+
 
 @dataclass(frozen=True, slots=True)
 class ModelToolCall:
@@ -57,15 +80,13 @@ class ModelToolCall:
     arguments: Mapping[str, Any]
     provider_tool_call_id: str | None = None
 
+    def __post_init__(self) -> None:
+        # Detach SDK-owned containers. Keep plain JSON types for checkpoint replay.
+        object.__setattr__(self, "arguments", _tool_object(self.arguments))
+
     def arguments_json(self) -> str:
         """Use the same replay text for context admission and provider requests."""
-        return json.dumps(
-            dict(self.arguments),
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
+        return canonical_json(self.arguments)
 
 
 @dataclass(frozen=True, slots=True)
