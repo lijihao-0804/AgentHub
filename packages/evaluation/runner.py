@@ -1764,6 +1764,22 @@ class ExperimentRunner:
         )
         if run is None:
             return False
+
+        # FOR UPDATE stabilizes ownership, but time keeps advancing while
+        # acquiring the parent, case, cleanup and evidence locks.
+        expected_generation = run.lease_generation if generation is None else generation
+
+        def still_owned() -> bool:
+            return (
+                run.lease_owner == owner
+                and run.lease_generation == expected_generation
+                and run.lease_expires_at is not None
+                and run.lease_expires_at > _now()
+            )
+
+        if not still_owned():
+            await session.rollback()
+            return False
         if run.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
             # A cancellation before recovery can still have inflight work
             # from a previous generation. Leave that to stale-run reconciliation.
@@ -1795,6 +1811,9 @@ class ExperimentRunner:
                 )
                 .with_for_update()
             )
+            if not still_owned():
+                await session.rollback()
+                return False
             linked = []
             for case_id in running_ids.scalars():
                 row = await session.get(case, case_id, populate_existing=True)
@@ -1833,14 +1852,19 @@ class ExperimentRunner:
                 else EvaluationExperimentRunStatus.SUCCEEDED
             )
         run.completed_at = _now()
-        run.lease_owner = None
-        run.lease_expires_at = None
-        run.heartbeat_at = None
         if run.status in (
             EvaluationExperimentRunStatus.SUCCEEDED,
             EvaluationExperimentRunStatus.FAILED,
         ):
             await self._auto_assess_evidence(session, run)
+        # Force pending writes (and any lock waits) before the last time check.
+        await session.flush()
+        if not still_owned():
+            await session.rollback()
+            return False
+        run.lease_owner = None
+        run.lease_expires_at = None
+        run.heartbeat_at = None
         await session.commit()
         return True
 

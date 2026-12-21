@@ -1,14 +1,70 @@
 """F11 retained interactive accounting at cancellation."""
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 
 from packages.evaluation import runner
 from packages.evaluation.interactive_observation import observation_envelope
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", ["live", "parent", "case", "flush", "owner", "generation"])
+async def test_finish_lease_fence_after_waits(monkeypatch, window):
+    now = datetime.now(UTC)
+    monkeypatch.setattr(runner, "_now", lambda: now)
+    run = SimpleNamespace(
+        id=uuid4(),
+        status="CANCEL_REQUESTED",
+        lease_owner="live",
+        lease_generation=2,
+        lease_expires_at=now + timedelta(seconds=1),
+    )
+    session = AsyncMock()
+
+    async def locked_parent(statement):
+        nonlocal now
+        if "FOR UPDATE" not in str(statement):
+            return None
+        if window == "parent":
+            now += timedelta(seconds=2)
+        if window == "owner":
+            run.lease_owner = "other"
+        if window == "generation":
+            run.lease_generation += 1
+        return run
+
+    async def locked_cases(statement):
+        nonlocal now
+        if window == "case" and statement.is_select:
+            now += timedelta(seconds=2)
+        result = Mock()
+        result.scalars.return_value = []
+        return result
+
+    async def flush():
+        nonlocal now
+        if window == "flush":
+            now += timedelta(seconds=2)
+
+    session.scalar.side_effect = locked_parent
+    session.execute.side_effect = locked_cases
+    session.flush.side_effect = flush
+    success = await runner.ExperimentRunner(AsyncMock())._finish_run(
+        session, run_id=run.id, owner="live", generation=2
+    )
+    if window == "live":
+        assert success and run.lease_owner is None
+        session.commit.assert_awaited_once()
+        session.rollback.assert_not_awaited()
+    else:
+        assert not success and run.lease_owner is not None
+        session.rollback.assert_awaited_once()
+        session.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio

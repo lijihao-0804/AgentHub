@@ -1,6 +1,6 @@
 """Synthetic cancellation boundaries, without a database or a provider."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
@@ -20,7 +20,12 @@ pytestmark = pytest.mark.asyncio
 async def test_live_cancel_retains_interactive_recovery(monkeypatch, linked):
     session = AsyncMock(spec=AsyncSession)
     run = SimpleNamespace(
-        id=uuid4(), workspace_id=uuid4(), lease_generation=2, status="CANCEL_REQUESTED"
+        id=uuid4(),
+        workspace_id=uuid4(),
+        lease_owner="live",
+        lease_generation=2,
+        lease_expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        status="CANCEL_REQUESTED",
     )
     case = SimpleNamespace(
         id=uuid4(),

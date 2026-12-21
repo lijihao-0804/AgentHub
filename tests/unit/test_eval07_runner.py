@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 
 from packages.evaluation.drivers import CaseExecutionObservation, PreparedCaseExecution
 from packages.evaluation.models import (
+    EvaluationDatasetItem,
     EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
     EvaluationExperimentRunStatus,
@@ -405,6 +406,7 @@ class _Database(_ScalarSession):
         self.connection = connection
         self.commits = 0
         self.reads = []
+        self.case_rows = {}
         self.cases = EvaluationExperimentCaseResult.__tablename__
         self.runs = EvaluationExperimentRun.__tablename__
         connection.exec_driver_sql(f"""CREATE TABLE {self.runs} (
@@ -428,8 +430,14 @@ class _Database(_ScalarSession):
 
     def add(self, status="RUNNING", generation=3, cost=None, tokens=None):
         case = SimpleNamespace(
-            id=uuid4(), experiment_variant_id=uuid4(), dataset_item_id=uuid4(), repetition_index=0
+            id=uuid4(),
+            workspace_id=self.value.workspace_id,
+            experiment_variant_id=uuid4(),
+            dataset_item_id=uuid4(),
+            agent_run_id=None,
+            repetition_index=0,
         )
+        self.case_rows[case.id] = case
         self.connection.exec_driver_sql(
             f"""INSERT INTO {self.cases}
             (id,experiment_run_id,status,lease_owner,lease_generation,cost_amount,total_tokens)
@@ -446,18 +454,26 @@ class _Database(_ScalarSession):
             ).scalars()
         )
 
+    async def get(self, model, key, *, populate_existing):
+        assert model is EvaluationExperimentCaseResult and populate_existing
+        return self.case_rows[key]
+
     async def scalar(self, query):
-        if (
-            self.value.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED
-            and "IS DISTINCT FROM" in str(query)
-        ):
-            return self.connection.scalar(query)
+        if self.value.status == EvaluationExperimentRunStatus.CANCEL_REQUESTED:
+            if query.column_descriptions[0]["expr"] is EvaluationDatasetItem:
+                return SimpleNamespace(category="KNOWLEDGE_QA")
+            if "IS DISTINCT FROM" in str(query):
+                return self.connection.scalar(query)
         return await super().scalar(query)
 
     async def execute(self, stmt):
         if stmt.is_select:
             self.reads.append(str(stmt))
         return self.connection.execute(stmt)
+
+    async def flush(self):
+        # Core statements in this harness are executed immediately.
+        pass
 
     async def commit(self):
         self.commits += 1
