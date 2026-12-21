@@ -492,7 +492,23 @@ class ExperimentService:
             EvaluationExperiment.id == experiment_id,
         )
         if for_update:
-            statement = statement.with_for_update()
+            # A row lock alone leaves a cached DRAFT unchanged after another
+            # session finalizes. Don't autoflush stale edits into READY or
+            # discard pending edits when refreshing inside no_autoflush.
+            statement = statement.with_for_update().execution_options(autoflush=False)
+            key = session.identity_key(EvaluationExperiment, experiment_id)
+            cached = session.identity_map.get(key)
+            if cached is not None and cached in session.dirty:
+                status = await session.scalar(
+                    statement.with_only_columns(EvaluationExperiment.status)
+                )
+                if status is None:
+                    self._not_found(
+                        "EVALUATION_EXPERIMENT_NOT_FOUND", "The experiment was not found."
+                    )
+                self._require_draft(status)
+                await session.flush([cached])
+            statement = statement.execution_options(populate_existing=True)
         experiment = await session.scalar(statement)
         if experiment is None:
             self._not_found("EVALUATION_EXPERIMENT_NOT_FOUND", "The experiment was not found.")
@@ -580,7 +596,7 @@ class ExperimentService:
         experiment = await self.get_experiment(
             session, context=context, experiment_id=experiment_id, for_update=True
         )
-        self._require_draft(experiment)
+        self._require_draft(experiment.status)
         normalized_label = self._required_text(label, "label", code="EVALUATION_VARIANT_INVALID")
         if ordinal < 0 or ordinal >= 5:
             raise AgentHubError(
@@ -806,7 +822,7 @@ class ExperimentService:
         experiment = await self.get_experiment(
             session, context=context, experiment_id=experiment_id, for_update=True
         )
-        self._require_draft(experiment)
+        self._require_draft(experiment.status)
         dataset_version = await session.scalar(
             select(EvaluationDatasetVersion).where(
                 EvaluationDatasetVersion.workspace_id == experiment.workspace_id,
@@ -1803,8 +1819,8 @@ class ExperimentService:
             )
 
     @staticmethod
-    def _require_draft(experiment: EvaluationExperiment) -> None:
-        if experiment.status != EvaluationExperimentStatus.DRAFT:
+    def _require_draft(status: str) -> None:
+        if status != EvaluationExperimentStatus.DRAFT:
             raise AgentHubError(
                 "EVALUATION_EXPERIMENT_IMMUTABLE",
                 "READY experiments are immutable.",

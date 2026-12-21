@@ -182,6 +182,27 @@ async def claim_ingestion_job(
     return claimed
 
 
+async def _lock_owned_job(
+    session: AsyncSession, job_id: UUID, lease_token: str
+) -> IngestionJob | None:
+    # A conditional UPDATE can wait behind a row lock with its pre-wait
+    # timestamp. Check expiry after acquiring the lock, even if no row changed.
+    job = await session.scalar(
+        select(IngestionJob)
+        .where(
+            IngestionJob.id == job_id,
+            IngestionJob.status == IngestionJobStatus.PROCESSING,
+            IngestionJob.lease_token == lease_token,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if job is None or not _lease_is_valid(job, lease_token, _now()):
+        await session.rollback()
+        return None
+    return job
+
+
 async def renew_ingestion_lease(
     session: AsyncSession,
     *,
@@ -189,19 +210,14 @@ async def renew_ingestion_lease(
     lease_token: str,
     lease_seconds: int,
 ) -> bool:
+    job = await _lock_owned_job(session, job_id, lease_token)
+    if job is None:
+        return False
     now = _now()
-    result = await session.execute(
-        update(IngestionJob)
-        .where(
-            IngestionJob.id == job_id,
-            IngestionJob.status == IngestionJobStatus.PROCESSING,
-            IngestionJob.lease_token == lease_token,
-            IngestionJob.lease_expires_at > now,
-        )
-        .values(lease_expires_at=now + timedelta(seconds=lease_seconds), updated_at=now)
-    )
+    job.lease_expires_at = now + timedelta(seconds=lease_seconds)
+    job.updated_at = now
     await session.commit()
-    return result.rowcount == 1
+    return True
 
 
 async def advance_ingestion_stage(
@@ -212,20 +228,16 @@ async def advance_ingestion_stage(
     expected_stage: str,
     next_stage: str,
 ) -> bool:
-    now = _now()
-    result = await session.execute(
-        update(IngestionJob)
-        .where(
-            IngestionJob.id == job_id,
-            IngestionJob.status == IngestionJobStatus.PROCESSING,
-            IngestionJob.stage == expected_stage,
-            IngestionJob.lease_token == lease_token,
-            IngestionJob.lease_expires_at > now,
-        )
-        .values(stage=next_stage, updated_at=now)
-    )
+    job = await _lock_owned_job(session, job_id, lease_token)
+    if job is None:
+        return False
+    if job.stage != expected_stage:
+        await session.rollback()
+        return False
+    job.stage = next_stage
+    job.updated_at = _now()
     await session.commit()
-    return result.rowcount == 1
+    return True
 
 
 async def persist_chunks_and_advance(
@@ -236,7 +248,10 @@ async def persist_chunks_and_advance(
 ) -> bool:
     async with session.begin():
         job = await session.scalar(
-            select(IngestionJob).where(IngestionJob.id == claim.id).with_for_update()
+            select(IngestionJob)
+            .where(IngestionJob.id == claim.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         now = _now()
         if job is None or not _lease_is_valid(job, claim.lease_token, now):
@@ -334,17 +349,16 @@ async def finalize_ingestion_ready(
         if revision is None or not _lease_is_valid(job, lease_token, now):
             return False
         revision.ingestion_status = RevisionIngestionStatus.READY
-        ready_revisions = [
-            item for item in revisions if item.ingestion_status == RevisionIngestionStatus.READY
+        # Completion changes ingestion state, never restores a deleted or
+        # retired revision. Only the newest active READY revision stays active.
+        active_ready = [
+            item
+            for item in revisions
+            if item.ingestion_status == RevisionIngestionStatus.READY
+            and item.lifecycle_status == RevisionLifecycleStatus.ACTIVE
         ]
-        if ready_revisions:
-            active_revision = ready_revisions[0]
-            for item in ready_revisions:
-                item.lifecycle_status = (
-                    RevisionLifecycleStatus.ACTIVE
-                    if item.id == active_revision.id
-                    else RevisionLifecycleStatus.RETIRED
-                )
+        for item in active_ready[1:]:
+            item.lifecycle_status = RevisionLifecycleStatus.RETIRED
 
         job.status = IngestionJobStatus.SUCCEEDED
         job.lease_token = None
@@ -373,28 +387,20 @@ async def release_ingestion_for_retry(
     safe_message: str,
     retry_base_seconds: int,
 ) -> bool:
+    job = await _lock_owned_job(session, claim.id, claim.lease_token)
+    if job is None:
+        return False
     now = _now()
     delay_seconds = retry_base_seconds * (2 ** max(claim.attempt_count - 1, 0))
-    result = await session.execute(
-        update(IngestionJob)
-        .where(
-            IngestionJob.id == claim.id,
-            IngestionJob.status == IngestionJobStatus.PROCESSING,
-            IngestionJob.lease_token == claim.lease_token,
-            IngestionJob.lease_expires_at > now,
-        )
-        .values(
-            status=IngestionJobStatus.PENDING,
-            lease_token=None,
-            lease_expires_at=None,
-            next_attempt_at=now + timedelta(seconds=delay_seconds),
-            last_error_code=error_code,
-            safe_error_message=safe_message,
-            updated_at=now,
-        )
-    )
+    job.status = IngestionJobStatus.PENDING
+    job.lease_token = None
+    job.lease_expires_at = None
+    job.next_attempt_at = now + timedelta(seconds=delay_seconds)
+    job.last_error_code = error_code
+    job.safe_error_message = safe_message
+    job.updated_at = now
     await session.commit()
-    return result.rowcount == 1
+    return True
 
 
 async def fail_ingestion_job(
@@ -404,30 +410,18 @@ async def fail_ingestion_job(
     error_code: str,
     safe_message: str,
 ) -> bool:
-    now = _now()
-    result = await session.execute(
-        update(IngestionJob)
-        .where(
-            IngestionJob.id == claim.id,
-            IngestionJob.status == IngestionJobStatus.PROCESSING,
-            IngestionJob.lease_token == claim.lease_token,
-            IngestionJob.lease_expires_at > now,
-        )
-        .values(
-            status=IngestionJobStatus.FAILED,
-            lease_token=None,
-            lease_expires_at=None,
-            last_error_code=error_code,
-            safe_error_message=safe_message,
-            updated_at=now,
-        )
-    )
-    if result.rowcount != 1:
-        await session.rollback()
+    job = await _lock_owned_job(session, claim.id, claim.lease_token)
+    if job is None:
         return False
+    job.status = IngestionJobStatus.FAILED
+    job.lease_token = None
+    job.lease_expires_at = None
+    job.last_error_code = error_code
+    job.safe_error_message = safe_message
+    job.updated_at = _now()
     await session.execute(
         update(DocumentRevision)
-        .where(DocumentRevision.id == claim.document_revision_id)
+        .where(DocumentRevision.id == job.document_revision_id)
         .values(ingestion_status=RevisionIngestionStatus.FAILED)
     )
     await session.commit()
