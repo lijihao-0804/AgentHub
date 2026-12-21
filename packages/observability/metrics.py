@@ -144,6 +144,12 @@ _CACHE_SAMPLE = """r.model_step_count >= 2 AND r.total_input_tokens > 0
     AND r.total_cached_tokens BETWEEN 0 AND r.total_input_tokens"""
 
 
+async def _dashboard_snapshot(session: AsyncSession) -> None:
+    # Pin all parts of a multi-query response before begin hooks issue RLS SQL.
+    # Refresh uses a separate READ COMMITTED transaction for lock visibility.
+    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+
+
 async def refresh_run_metrics(
     session: AsyncSession,
     workspace_id: UUID,
@@ -277,6 +283,15 @@ SELECT currency, sum(cost) AS total_cost, sum(cost)/sum(cost_count) AS avg_cost,
        sum(successful_cost_count) AS successful_cost_count,
        sum(estimated_count) AS estimated_count, sum(exact_count) AS exact_count
 FROM metrics WHERE currency IS NOT NULL AND cost_count>0 GROUP BY currency ORDER BY currency
+"""
+
+
+_HOURLY_SUMMARY = f"""
+SELECT totals.*, latency.*, prices.*
+FROM ({_SUMMARY}) totals
+CROSS JOIN ({_LATENCY}) latency
+LEFT JOIN ({_COSTS}) prices ON true
+ORDER BY prices.currency
 """
 
 
@@ -534,15 +549,19 @@ class MetricsQueryService:
             )
 
         async with self.session_factory() as session:
+            await _dashboard_snapshot(session)
             if workspace_id in self.hourly_workspaces:
                 scope = (workspace_id, window_start, window_end, agent_version_id)
-                run_statement = _hourly_sql(
-                    f"SELECT * FROM ({_SUMMARY}) totals CROSS JOIN ({_LATENCY}) latency", *scope
-                )
-                cost_statement = _hourly_sql(_COSTS, *scope)
-            run_row = (await session.execute(run_statement)).one()
+                # Share the materialized metrics CTE across totals, exact percentiles
+                # and currencies. Preserve one totals row even without priced runs.
+                combined = _hourly_sql(_HOURLY_SUMMARY, *scope)
+                rows = (await session.execute(combined)).all()
+                run_row = rows[0]
+                cost_rows = [row for row in rows if row.currency is not None]
+            else:
+                run_row = (await session.execute(run_statement)).one()
+                cost_rows = (await session.execute(cost_statement)).all()
             current_row = (await session.execute(current_run_statement)).one()
-            cost_rows = (await session.execute(cost_statement)).all()
             approval_row = (await session.execute(approval_statement)).one()
             unknown_count = int((await session.execute(unknown_statement)).scalar_one() or 0)
 
@@ -734,6 +753,7 @@ class MetricsQueryService:
                     )
                 )
         async with self.session_factory() as session:
+            await _dashboard_snapshot(session)
             if workspace_id in self.hourly_workspaces:
                 code_statement = _hourly_sql(
                     """
@@ -920,6 +940,7 @@ class MetricsQueryService:
             .order_by(cost_bucket, AgentRun.cost_currency)
         )
         async with self.session_factory() as session:
+            await _dashboard_snapshot(session)
             if workspace_id in self.hourly_workspaces:
                 scope = (workspace_id, window_start, window_end, agent_version_id)
                 statement = _hourly_sql(

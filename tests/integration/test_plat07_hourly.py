@@ -260,3 +260,78 @@ async def test_postgres_hourly_rls_in_disposable_database(db_factory):
             assert seen.all() == [a["workspace_id"]]
         finally:
             await session.rollback()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hourly", [False, True])
+async def test_summary_uses_one_snapshot_across_invalidation(db_factory, hourly):
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    start = end - HOUR
+    async with db_factory() as session:
+        base = await _seed(session, label=f"snapshot-{uuid4().hex}")
+        row = await _add_run(session, base, status="WAITING_APPROVAL", created_at=start)
+        wid = base["workspace_id"]
+        assert await refresh_run_metrics(session, wid, start=start, end=end) == 1
+        await session.commit()
+
+    class Interleaved(AsyncSession):
+        first = True
+
+        async def execute(self, *args, **kwargs):
+            result = await super().execute(*args, **kwargs)
+            if self.first:
+                self.first = False
+                async with db_factory.begin() as writer:
+                    late = await writer.get(AgentRun, row.id)
+                    late.status = "SUCCEEDED"
+                    late.completed_at = end
+            return result
+
+    factory = async_sessionmaker(class_=Interleaved, **db_factory.kw)
+    service = MetricsQueryService(factory, hourly_workspaces=(wid,) if hourly else ())
+    snapshot = await service.summary(_read_context(base), start=start, end=end)
+    assert snapshot["finished_runs"]["succeeded"] == 0
+    assert snapshot["current"]["waiting_approval_count"] == 1
+    assert snapshot["cost"]["successful_cost_denominator"] == 0
+    latest = await compare(db_factory, base, start, end)
+    assert latest["cost"]["successful_cost_denominator"] == 1
+    assert latest["current"]["waiting_approval_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_hourly_summary_shares_gap_scan_without_priced_runs(db_factory):
+    from sqlalchemy import event
+
+    end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    start = end - 2 * HOUR
+    async with db_factory() as session:
+        base = await _seed(session, label=f"no-price-{uuid4().hex}")
+        wid = base["workspace_id"]
+        for stamp in (start, start + HOUR):
+            row = await _add_run(session, base, status="SUCCEEDED", created_at=stamp)
+            row.total_cost_amount = row.cost_currency = None
+        await session.flush()
+        assert await refresh_run_metrics(session, wid, start=start, end=start + HOUR) == 1
+        await session.commit()
+    ctx = _read_context(base)
+    direct = MetricsQueryService(db_factory, hourly_workspaces=())
+    hourly = MetricsQueryService(db_factory, hourly_workspaces=(wid,))
+    expected = await direct.summary(ctx, start=start, end=end)
+    engine = db_factory.kw["bind"].sync_engine
+    queries = []
+
+    def capture(conn, cursor, statement, parameters, context, many):
+        if "run_metrics_hourly" in statement:
+            queries.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        actual = await hourly.summary(ctx, start=start, end=end)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert len(queries) == 1
+    assert actual == expected
+    assert actual["finished_runs"]["succeeded"] == 2
+    assert actual["cost"]["currencies"] == []

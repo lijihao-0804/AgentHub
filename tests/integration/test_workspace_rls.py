@@ -698,3 +698,83 @@ def test_production_worker(cluster, monkeypatch):
         assert len(seen) == 3
     finally:
         worker.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_hourly_update_guard_under_verified_workspace_login(cluster):
+    from datetime import UTC, datetime, timedelta
+
+    from packages.core.workspace_rls import enforce_database_role
+    from packages.observability.metrics import refresh_run_metrics
+    from tests.integration.test_plat07_hourly import _add_run, _seed
+
+    admin, url = cluster
+    owner, seed = create_database(url.replace("//agenthub_workspace:", "//postgres:"))
+    tenant, factory = create_database(url, workspace_rls=True, pool_size=1, max_overflow=0)
+    enforce_database_role(tenant, "agenthub_workspace")
+    end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    start = end - timedelta(hours=2)
+    workspaces = []
+    count = sa.text("SELECT count(*) FROM run_metrics_hourly")
+    try:
+        async with seed() as session:
+            for _ in range(2):
+                base = await _seed(session, label=f"guard-{uuid4().hex}")
+                await _add_run(session, base, status="SUCCEEDED", created_at=start)
+                await session.commit()
+                workspaces.append(base["workspace_id"])
+        with admin.begin() as conn:
+            conn.exec_driver_sql("GRANT SELECT, UPDATE ON agent_runs TO agenthub_workspace")
+            conn.exec_driver_sql(
+                "GRANT SELECT, INSERT, DELETE ON run_metrics_hourly TO agenthub_workspace"
+            )
+        for wid in workspaces:
+            with workspace_scope(verified(wid)):
+                async with factory.begin() as s:
+                    assert await refresh_run_metrics(s, wid, start=start, end=end) == 2
+
+        with workspace_scope(verified(workspaces[0])):
+            async with factory.begin() as s:
+                assert await s.scalar(count) == 2
+                result = await s.execute(
+                    sa.text("""
+                    UPDATE agent_runs SET total_tokens=total_tokens,
+                        failure_code=NULL, cost_is_estimate=true
+                """)
+                )
+                assert result.rowcount == 1
+                assert await s.scalar(count) == 2
+                for change in (
+                    "total_tokens=NULL",
+                    "failure_code='MODEL_TIMEOUT'",
+                    "status='FAILED'",
+                    "completed_at=NULL",
+                    "model_step_count=3",
+                    "total_input_tokens=NULL",
+                    "total_output_tokens=NULL",
+                    "total_cached_tokens=NULL",
+                    "total_cost_amount=NULL",
+                    "cost_currency='EUR'",
+                    "cost_is_estimate=false",
+                ):
+                    sp = await s.begin_nested()
+                    await s.execute(sa.text(f"UPDATE agent_runs SET {change}"))
+                    assert await s.scalar(count) == 1, change
+                    await sp.rollback()
+                    assert await s.scalar(count) == 2
+                await s.execute(
+                    sa.text("UPDATE agent_runs SET started_at=started_at+interval '1 hour'")
+                )
+                assert await s.scalar(count) == 0
+
+        with workspace_scope(verified(workspaces[1])):
+            async with factory() as s:
+                assert await s.scalar(count) == 2
+    finally:
+        await owner.dispose()
+        await tenant.dispose()
+        with admin.begin() as conn:
+            conn.exec_driver_sql("REVOKE SELECT, UPDATE ON agent_runs FROM agenthub_workspace")
+            conn.exec_driver_sql(
+                "REVOKE INSERT, DELETE ON run_metrics_hourly FROM agenthub_workspace"
+            )
