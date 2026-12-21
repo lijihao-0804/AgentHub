@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
@@ -233,8 +234,10 @@ def _complete_transcript(turn: ThreadTurn, run: AgentRun):
 def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
     payload = run.thread_history_transcript
     registry = getattr(run, "thread_history_evidence_registry", None)
+    if registry is not None and not isinstance(registry, dict):
+        raise ThreadHistorySourceIntegrityError("Invalid historical evidence registry.")
     if payload is None:
-        if (run.tool_call_count or 0) > 0:
+        if registry or (run.tool_call_count or 0) > 0:
             raise ThreadHistorySourceIncompleteError(
                 "Historical tool exchanges do not have a complete source transcript."
             )
@@ -256,6 +259,8 @@ def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
             for call in message.tool_calls
             if call.name in RAG_EVIDENCE_TOOL_IDENTITIES
         }
+        if registry and not rag_calls:
+            raise ThreadHistorySourceIncompleteError("Historical evidence has no source call.")
         if rag_calls:
             if not isinstance(registry, dict):
                 raise ThreadHistorySourceIncompleteError(
@@ -264,7 +269,7 @@ def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
             # Legacy successful turns stored a paired rag_records_v1 payload
             # and an empty registry. Rebuild a detached view on both initial
             # selection and frozen replay. Keep source hashes over original bytes.
-            registry = dict(registry)
+            registry = deepcopy(registry)
             restored = list(messages)
             for index, message in enumerate(messages):
                 if message.role == "tool" and message.tool_call_id in rag_calls:
@@ -353,33 +358,28 @@ def _transcript_with_registry(turn: ThreadTurn, run: AgentRun):
         raise ThreadHistorySourceIntegrityError("A stored thread transcript is invalid.") from None
 
 
-def _has_delivered_evidence(run: AgentRun) -> bool:
-    """Bindings and tool-completion events alone don't establish delivery."""
-    if run.thread_history_evidence_registry:
+def _requires_evidence_proof(run: AgentRun) -> bool:
+    """Detect a recorded exchange before trusting any result fields.
+
+    Old answers with neither a registry nor a recorded retrieval exchange have
+    no delivery proof. Snapshot bindings alone cannot say which answers used
+    evidence. Preserve the legacy read contract for those unmarked answers.
+    """
+    registry = run.thread_history_evidence_registry
+    if registry is not None and (not isinstance(registry, dict) or registry):
         return True
-    if not run.thread_history_transcript:
-        return False
-    # Inspect only stored tool envelopes here. Unrelated old exchanges may
-    # predate the current transcript contract. Full validation follows a hit.
     transcript = run.thread_history_transcript
     if not isinstance(transcript, dict) or not isinstance(transcript.get("messages"), list):
         return False
     for message in transcript["messages"]:
-        if (
-            not isinstance(message, dict)
-            or message.get("role") != "tool"
-            or message.get("name") not in RAG_EVIDENCE_TOOL_IDENTITIES
-        ):
+        if not isinstance(message, dict):
             continue
-        payload = json.loads(message.get("content") or "null")
-        if not isinstance(payload, dict):
-            continue
-        if payload.get("evidence_format") == "rag_view_v1" and payload.get("results"):
+        if message.get("role") == "tool" and message.get("name") in RAG_EVIDENCE_TOOL_IDENTITIES:
             return True
-        if (
-            payload.get("evidence_format") == "rag_records_v1"
-            and isinstance(payload.get("data"), dict)
-            and payload["data"].get("results")
+        calls = message.get("tool_calls")
+        if isinstance(calls, list) and any(
+            isinstance(call, dict) and call.get("name") in RAG_EVIDENCE_TOOL_IDENTITIES
+            for call in calls
         ):
             return True
     return False
@@ -409,8 +409,8 @@ def _history_turn_context(
         artifact_refs=refs,
         messages=messages,
         evidence_registry=registry,
-        source_knowledge_snapshots=tuple(run.effective_knowledge_snapshots or ()),
-        source_wiki_publications=tuple(run.effective_wiki_publications or ()),
+        source_knowledge_snapshots=tuple(deepcopy(run.effective_knowledge_snapshots or ())),
+        source_wiki_publications=tuple(deepcopy(run.effective_wiki_publications or ())),
         plain_text_prefix_v1_proof=(
             _plain_text_prefix_v1_proof(
                 turn,
@@ -1541,7 +1541,7 @@ class SqlAlchemyThreadContextProvider:
         sources = {}
         for turn, run in rows:
             try:
-                if not _has_delivered_evidence(run):
+                if not _requires_evidence_proof(run):
                     sources[run.id] = None
                     continue
                 source = _history_turn_context(
@@ -1552,8 +1552,10 @@ class SqlAlchemyThreadContextProvider:
                     approval_run_ids=None,
                     action_run_ids=None,
                 )
-                if source.messages and source.evidence_registry:
-                    sources[run.id] = source
+                # Only a validated empty exchange (zero hits or a safe error)
+                # can share the plain-turn path. Missing keys remain denied.
+                if source.messages and source.evidence_registry is not None:
+                    sources[run.id] = source if source.evidence_registry else None
             except (TypeError, ValueError):
                 # Missing from the result means unavailable, not a plain turn.
                 continue

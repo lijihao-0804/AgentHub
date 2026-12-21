@@ -17,6 +17,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from packages.agent_runtime.analysis_table import (
     analysis_turn_instruction,
 )
+from packages.agent_runtime.context.history_runtime import (
+    thread_turn_messages as _thread_turn_messages,
+)
 from packages.agent_runtime.context_budget import (
     ApproxTokenEstimator,
     ContextBudgetPolicy,
@@ -27,7 +30,7 @@ from packages.agent_runtime.frozen import (
     parse_frozen_agent_spec,
 )
 from packages.agent_runtime.history_planner import PlanPressure
-from packages.agent_runtime.history_runtime import _namespace_tool_ids, plan_history_view
+from packages.agent_runtime.history_runtime import plan_history_view
 from packages.agent_runtime.kv_prefix import append_turn_reminders
 from packages.agent_runtime.local_summary_experiment import LocalSummaryExperimentPermit
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
@@ -1597,16 +1600,4 @@ def _summary_target_budget(
             source_budget - 1,
             final_view_budget_tokens - 1,
         ),
-    )
-
-
-def _thread_turn_messages(turn) -> tuple[ModelMessage, ...]:
-    if turn.messages:
-        return _namespace_tool_ids(turn.turn_id.hex, turn.messages)
-    assistant_content = turn.final_output
-    if turn.artifact_refs:
-        assistant_content = "\n".join((assistant_content, *turn.artifact_refs))
-    return (
-        ModelMessage("user", turn.user_input),
-        ModelMessage("assistant", assistant_content),
     )

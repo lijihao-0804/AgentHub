@@ -96,13 +96,16 @@ class _RuntimeGraphPreparationMixin:
                 spec, workspace_id=workspace_id, agent_id=version.agent_id
             )
             history_conversation = None
+            legacy_ids: list[UUID] = []
             if spec.runtime.get("history_policy") == "deterministic_history_v1":
                 history_conversation = await self._frozen_thread_history(
                     workspace_id,
                     summary_source_policy=summary_source_policy,
                 )
             if history_conversation is None:
-                history, history_metadata = await self._thread_history(workspace_id)
+                history, history_metadata = await self._thread_history(
+                    workspace_id, source_ids=legacy_ids
+                )
             else:
                 manifest = history_conversation.source_manifest
                 history, history_metadata = (
@@ -323,6 +326,7 @@ class _RuntimeGraphPreparationMixin:
                     if _is_uuid(value)
                 ),
                 "history_message_count": len(history),
+                **({"legacy_history_run_ids": legacy_ids} if legacy_ids else {}),
                 **(
                     {"history_exchange_ids": history_exchange_ids}
                     if history_exchange_ids is not None

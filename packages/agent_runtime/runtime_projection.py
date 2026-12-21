@@ -103,6 +103,9 @@ class AgentRunState(TypedDict, total=False):
     # block, are replayed thread history rather than the question asked now.
     history_message_count: int
     history_exchange_ids: list[str]
+    # Private source IDs, never part of a provider message or a tool result.
+    legacy_history_run_ids: list[UUID]
+    history_search_run_ids: list[UUID]
     # Private, versioned binding between this checkpoint and the Run's frozen
     # history source/plan. Never sent to the provider as conversation text.
     history_checkpoint_binding: dict[str, Any]

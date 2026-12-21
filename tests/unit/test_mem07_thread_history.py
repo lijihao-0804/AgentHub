@@ -37,7 +37,9 @@ def history(tmp_path):
         )
         db.exec_driver_sql(
             "create table agent_runs (id, workspace_id, thread_id, thread_turn_id, "
-            "input_text, final_output, created_by, status, agent_version_id)"
+            "input_text, final_output, created_by, status, agent_version_id, "
+            "thread_history_evidence_registry, thread_history_transcript, "
+            "effective_knowledge_snapshots, effective_wiki_publications, tool_call_count)"
         )
         for i, run in enumerate(runs, 1):
             turn = uuid4()
@@ -47,7 +49,7 @@ def history(tmp_path):
                 (turn.hex, ws.hex, thread.hex, i, question, run.hex, int(i == 5)),
             )
             db.exec_driver_sql(
-                "insert into agent_runs values (?,?,?,?,?,?,?,?,?)",
+                "insert into agent_runs values (?,?,?,?,?,?,?,?,?,null,null,'[]','[]',0)",
                 (
                     run.hex,
                     ws.hex,
@@ -85,6 +87,7 @@ def history(tmp_path):
         yield SimpleNamespace(aget_tuple=get)
 
     service = SimpleNamespace(
+        session_factory=sessions,
         thread_context_provider=SqlAlchemyThreadContextProvider(sessions),
         tool_artifact_store=LocalBlobStore(tmp_path),
         checkpoint_adapter=SimpleNamespace(
@@ -258,3 +261,12 @@ async def test_scope_and_offload_gates(history):
         graph.context.permissions.remove(permission)
         assert (await search(history, query="budget")).error_code == "FORBIDDEN"
         graph.context.permissions.add(permission)
+
+
+@pytest.mark.asyncio
+async def test_missing_source_session_cannot_authorize_search_hits(history):
+    graph, _, _, _ = history
+    graph.service.session_factory = None
+    result = await search(history, query="budget")
+    assert result.data["match_count"] == 0
+    assert not result.data["turns"]

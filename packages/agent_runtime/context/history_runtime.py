@@ -80,6 +80,18 @@ class _Counter:
         return self.values[group.group_id]
 
 
+def thread_turn_messages(turn: ThreadTurnContext) -> tuple[ModelMessage, ...]:
+    """Use one projection for planning, summary retention and checkpoint verification."""
+    if turn.messages:
+        return _namespace_tool_ids(turn.turn_id.hex, turn.messages)
+    return legacy_turn_messages(turn)
+
+
+def legacy_turn_messages(turn: ThreadTurnContext) -> tuple[ModelMessage, ModelMessage]:
+    text = "\n".join((turn.final_output, *turn.artifact_refs))
+    return ModelMessage("user", turn.user_input), ModelMessage("assistant", text)
+
+
 def plan_history_view(
     *,
     policy: ContextBudgetPolicy,
@@ -184,17 +196,7 @@ def plan_history_view(
             raise AgentHubError(
                 "AGENT_HISTORY_SNAPSHOT_INVALID", "The frozen history is invalid.", 422
             )
-        text = turn.final_output
-        if turn.artifact_refs:
-            text = "\n".join((text, *turn.artifact_refs))
-        pair = (
-            _namespace_tool_ids(turn.turn_id.hex, turn.messages)
-            if turn.messages
-            else (
-                ModelMessage("user", turn.user_input),
-                ModelMessage("assistant", text),
-            )
-        )
+        pair = thread_turn_messages(turn)
         pairs[source.source_id] = pair
         source_tokens = sum(policy._estimate_message(item) for item in pair)
         category = HistoryCategory.KEEP_EXACT
@@ -466,5 +468,7 @@ __all__ = [
     "PlainTextPrefix",
     "PlainTextPrefixSource",
     "PlannedHistory",
+    "legacy_turn_messages",
     "plan_history_view",
+    "thread_turn_messages",
 ]

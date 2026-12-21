@@ -219,6 +219,7 @@ class _RuntimeGraphReadsMixin:
         )
         notes_update = {}
         mcp_manifests = {}
+        history_ids: list[UUID] = []
 
         async def execute_one(call: dict[str, Any]) -> tuple[str, ToolResult]:
             # Pure catalog/plan updates and delegation scheduling do not access
@@ -250,6 +251,7 @@ class _RuntimeGraphReadsMixin:
                             call["arguments"],
                             workspace_id=UUID(self.context.workspace_id),
                             state=state,
+                            source_ids=history_ids,
                         )
                     elif is_tool_search(state, call["name"]):
                         if len(searches) != 1:
@@ -276,6 +278,7 @@ class _RuntimeGraphReadsMixin:
                         slice_data = await self._read_scoped_artifact(
                             state,
                             call["arguments"],
+                            source_ids=history_ids,
                             budget=ContextBudgetConfig(
                                 **state["runtime"]["context_budget"]
                             ).max_tool_result_tokens,
@@ -435,6 +438,10 @@ class _RuntimeGraphReadsMixin:
                 for call in state.get("proposed_tool_calls", calls)
             ]
         staged = await self._stage_results(state, calls, observations)
+        if history_ids:
+            notes_update["history_search_run_ids"] = sorted(
+                set(state.get("history_search_run_ids", ())).union(history_ids)
+            )
         return {
             **staged,
             **notes_update,

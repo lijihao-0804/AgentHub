@@ -52,7 +52,6 @@ from packages.agent_runtime.runtime_projection import (
     _usage_record,
     _usage_step_metadata,
 )
-from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1
 from packages.agent_runtime.working_state import build_handoff, note_message, transcript_assistant
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
@@ -249,54 +248,10 @@ class _RuntimeGraphInferenceMixin:
             await self.step("GUARD", "FAILED", {"error_code": cost_failure})
             return {"failure_code": cost_failure, "run_status": "NEEDS_ATTENTION"}
         next_round = rounds + 1
+        # Admission replaces the checkpoint prefix and its counts. Keep the
+        # original source layout for authorization, including a compacted retry.
+        source_state = dict(state)
         try:
-            if (
-                state["runtime"].get("history_policy") == "deterministic_history_v1"
-                and getattr(self.run, "thread_id", None) is not None
-            ):
-                refresh_context = getattr(self.service, "_authoritative_run_context", None)
-                if refresh_context is not None:
-                    current_context = await refresh_context(self.context, self.run)
-                    if (
-                        current_context.user_id != self.context.user_id
-                        or not self.context.permissions.issubset(current_context.permissions)
-                        or state.get("summary_revision_binding") is not None
-                        and current_context.permissions != self.context.permissions
-                    ):
-                        raise AgentHubError(
-                            "FORBIDDEN", "The run's history permissions changed.", 403
-                        )
-                await self._verify_history_checkpoint_binding(
-                    state, workspace_id=UUID(self.context.workspace_id)
-                )
-                history = await self._frozen_thread_history(
-                    UUID(self.context.workspace_id),
-                    summary_source_policy=(
-                        PLAIN_TEXT_PREFIX_V1
-                        if state["runtime"].get("summary_policy", {}).get("enabled") is True
-                        else None
-                    ),
-                )
-                if history is None:
-                    raise AgentHubError(
-                        "AGENT_HISTORY_SNAPSHOT_INVALID",
-                        "The frozen thread history is invalid.",
-                        422,
-                    )
-                expected_registry = await self._history_evidence_registry(
-                    history, workspace_id=UUID(self.context.workspace_id)
-                )
-                actual_registry = state.get("rag_evidence_registry", {})
-                if any(
-                    actual_registry.get(key) != value for key, value in expected_registry.items()
-                ):
-                    raise AgentHubError(
-                        "AGENT_HISTORY_SNAPSHOT_INVALID",
-                        "The frozen evidence registry changed.",
-                        422,
-                    )
-                if state.get("summary_revision_binding") is not None:
-                    await self._revalidate_summary_revision(state)
             if state["runtime"].get("summary_policy", {}).get("enabled") is True:
                 await self._assert_summary_run_lease()
             support_prompt = None
@@ -401,8 +356,6 @@ class _RuntimeGraphInferenceMixin:
         state["tool_definitions"] = {
             definition.identity: definition for definition in state["tool_definitions"].values()
         }
-        if selector_admission is None:
-            await self._touch_admitted_memories(state, admission)
         delivery = selector_admission or admission
         usage = delivery.usage
         support_state_metadata = (
@@ -557,12 +510,15 @@ class _RuntimeGraphInferenceMixin:
             # session.  The prepared production facade contains only frozen identities
             # and decrypted credentials; test gateways are likewise invoked here, after
             # their factory session has exited.
-            if state["runtime"].get("summary_policy", {}).get("enabled") is True:
-                await self._assert_summary_run_lease(lock=True)
             with capture_rejected_model_responses() as rejected_responses:
                 try:
 
                     async def invoke_model(model_request: ModelRequest):
+                        await self._recheck_model_context(source_state)
+                        if selector_admission is None and not emergency_compaction_retry:
+                            await self._touch_admitted_memories(state, admission)
+                        if state["runtime"].get("summary_policy", {}).get("enabled") is True:
+                            await self._assert_summary_run_lease(lock=True)
                         if use_stream:
                             return await self._stream_model(
                                 prepared_gateway,
@@ -616,8 +572,6 @@ class _RuntimeGraphInferenceMixin:
                         stopped = await self._stop_if_requested()
                         if stopped is not None:
                             return {**evidence_update, **stopped}
-                        if state["runtime"].get("summary_policy", {}).get("enabled") is True:
-                            await self._assert_summary_run_lease(lock=True)
                         retry_trace = {
                             "run_id": str(self.run.id),
                             "agent_version_id": str(self.run.agent_version_id),

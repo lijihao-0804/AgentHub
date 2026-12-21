@@ -15,8 +15,16 @@ from uuid import UUID
 from sqlalchemy import exists, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 
+from packages.agent_runtime.context.history_authorization import (
+    require_owned_sources,
+    verify_frozen_messages,
+    verify_legacy_messages,
+    verify_memory_message,
+    verify_search_positions,
+)
+from packages.agent_runtime.context.history_runtime import legacy_turn_messages
 from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIES
-from packages.agent_runtime.frozen import FrozenAgentSpec
+from packages.agent_runtime.frozen import FrozenAgentSpec, parse_frozen_agent_spec
 from packages.agent_runtime.history_checkpoint import verify_history_checkpoint_binding
 from packages.agent_runtime.history_evidence import validate_history_evidence
 from packages.agent_runtime.memory_tools import (
@@ -24,18 +32,20 @@ from packages.agent_runtime.memory_tools import (
     THREAD_HISTORY_SEARCH,
     is_thread_history_search,
 )
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import AgentRun, AgentVersion
 from packages.agent_runtime.runtime_projection import AgentRunState, _is_uuid, _memory_message
 from packages.agent_runtime.tool_artifacts import RunToolArtifacts
 from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_offloaded_slice
 from packages.agent_runtime.wiki_history_evidence import validate_wiki_history_evidence
 from packages.agent_runtime.work_layer import (
     HISTORY_SOURCE_MAX_TURNS,
+    PLAIN_TEXT_PREFIX_V1,
     ThreadConversation,
     ThreadHistorySourceIncompleteError,
     ThreadHistorySourceIntegrityError,
     ThreadHistorySourceManifest,
 )
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.knowledge.evidence_plan import model_evidence_locator
 from packages.knowledge.models import (
@@ -66,26 +76,150 @@ logger = logging.getLogger(__name__)
 
 
 class _RuntimeGraphHistoryMixin:
-    async def _authorized_history_turns(self, turns, *, workspace_id):
-        """Only the model-facing paths need to reauthorize stored evidence."""
+    async def _recheck_model_context(self, state):
+        """Reauthorize each dispatch, including an overflow retry, without reselection."""
+        runtime = state["runtime"]
+        deterministic = (
+            runtime.get("history_policy") == "deterministic_history_v1"
+            and getattr(self.run, "thread_id", None) is not None
+        )
+        count = state.get("history_message_count", 0)
+        memory_count = state.get("memory_message_count", 0)
+        searched = state.get("history_search_run_ids", ())
+        search_messages = state["messages"][2 + count + memory_count :]
+        if not searched and is_thread_history_search(
+            state.get("tool_definitions", {}).get(THREAD_HISTORY_SEARCH)
+        ):
+            verify_search_positions(search_messages, THREAD_HISTORY_SEARCH, set())
+        if not (deterministic or count or memory_count or searched):
+            return
+        workspace_id = self.run.workspace_id
+        if state.get("run_id", str(self.run.id)) != str(self.run.id) or state.get(
+            "agent_version_id", str(self.run.agent_version_id)
+        ) != str(self.run.agent_version_id):
+            raise AgentHubError("FORBIDDEN", "The context belongs to another run.", 403)
+        refresh = getattr(self.service, "_authoritative_run_context", None)
+        if refresh is not None:
+            current = await refresh(self.context, self.run)
+            if (
+                current.user_id != self.context.user_id
+                or str(current.workspace_id) != str(workspace_id)
+                or not self.context.permissions.issubset(current.permissions)
+                or state.get("summary_revision_binding") is not None
+                and current.permissions != self.context.permissions
+            ):
+                raise AgentHubError("FORBIDDEN", "The run's history permissions changed.", 403)
+        if memory_count:
+            await self._recheck_memory(state, workspace_id)
+        if deterministic:
+            await self._verify_history_checkpoint_binding(state, workspace_id=workspace_id)
+            history = await self._frozen_thread_history(
+                workspace_id,
+                summary_source_policy=(
+                    PLAIN_TEXT_PREFIX_V1
+                    if runtime.get("summary_policy", {}).get("enabled") is True
+                    else None
+                ),
+            )
+            expected = await self._history_evidence_registry(history, workspace_id=workspace_id)
+            actual = state.get("rag_evidence_registry", {})
+            if any(actual.get(key) != value for key, value in expected.items()):
+                raise AgentHubError(
+                    "AGENT_HISTORY_SNAPSHOT_INVALID", "The frozen evidence registry changed.", 422
+                )
+            if state.get("summary_revision_binding") is not None:
+                await self._revalidate_summary_revision(state)
+            else:
+                verify_frozen_messages(state, history)
+        elif count:
+            ids = []
+            messages, _ = await self._thread_history(workspace_id, source_ids=ids)
+            retained = verify_legacy_messages(state, messages, ids)
+            await require_owned_sources(self.service.session_factory, self.run, retained)
+        if searched:
+            self._history_actor(workspace_id, state, artifacts=False)
+            positions = await require_owned_sources(
+                self.service.session_factory, self.run, searched
+            )
+            verify_search_positions(search_messages, THREAD_HISTORY_SEARCH, set(positions.values()))
+            allowed = await self._authorized_source_ids(searched, workspace_id=workspace_id)
+            if allowed != set(searched):
+                raise AgentHubError("FORBIDDEN", "Thread search evidence is unavailable.", 403)
+
+    async def _recheck_memory(self, state, workspace_id):
+        snapshot = self.run.effective_memory_snapshot
+        async with self.service.session_factory() as session:
+            version = await session.scalar(
+                select(AgentVersion)
+                .join(AgentRun, AgentRun.agent_version_id == AgentVersion.id)
+                .where(
+                    AgentVersion.workspace_id == workspace_id,
+                    AgentVersion.id == self.run.agent_version_id,
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.id == self.run.id,
+                    AgentRun.created_by == self.run.created_by,
+                    AgentRun.effective_memory_snapshot == snapshot,
+                )
+            )
+        if (
+            state["memory_message_count"] != 1
+            or not isinstance(snapshot, Mapping)
+            or "selected_at" not in snapshot
+            or version is None
+            or canonical_json_hash(version.resolved_spec) != version.resolved_spec_hash
+            or self.run.resolved_spec_hash not in (None, version.resolved_spec_hash)
+        ):
+            raise AgentHubError(
+                "AGENT_MEMORY_SNAPSHOT_INTEGRITY_ERROR", "Memory binding changed.", 422
+            )
+        spec = parse_frozen_agent_spec(version.resolved_spec, workspace_id=workspace_id)
+        messages, _ = await self._memories(
+            spec, workspace_id=workspace_id, agent_id=version.agent_id
+        )
+        index = 2 + state.get("history_message_count", 0)
+        if not messages or index >= len(state["messages"]):
+            raise AgentHubError("FORBIDDEN", "Memory is no longer available.", 403)
+        verify_memory_message(state["messages"][index], messages[0])
+
+    def _require_history_owner(self, workspace_id):
+        actor = getattr(self.run, "created_by", None)
+        if (
+            not isinstance(actor, UUID)
+            or str(actor) != str(getattr(self.context, "user_id", None))
+            or self.run.workspace_id != workspace_id
+            or str(workspace_id) != str(self.context.workspace_id)
+            or not isinstance(self.run.thread_id, UUID)
+            or "agent_run" not in self.context.permissions
+        ):
+            raise AgentHubError("FORBIDDEN", "Thread history is not authorized.", 403)
+        return actor
+
+    async def _authorized_source_ids(self, run_ids, *, workspace_id):
+        """A missing proof row differs from an explicitly unmarked legacy turn."""
+        self._require_history_owner(workspace_id)
         provider = self.service.thread_context_provider
         load = getattr(provider, "model_evidence_sources", None)
         factory = getattr(self.service, "session_factory", None)
-        if not turns or load is None or factory is None:
-            return turns
+        if not run_ids:
+            return set()
+        if load is None or factory is None:
+            # No proof provider is different from a proven plain legacy turn.
+            return set()
         async with factory() as session:
             sources = await load(
                 session,
                 workspace_id=workspace_id,
                 thread_id=self.run.thread_id,
-                run_ids=[turn.run_id for turn in turns],
+                run_ids=run_ids,
             )
-        allowed = []
-        for turn in turns:
-            if turn.run_id not in sources:
+        allowed = set()
+        for run_id in run_ids:
+            if run_id not in sources or run_id == self.run.id:
                 continue
-            source = sources[turn.run_id]
+            source = sources[run_id]
             if source is not None:
+                if source.run_id != run_id:
+                    continue
                 try:
                     await self._history_evidence_registry(
                         ThreadConversation(turns=(source,)), workspace_id=workspace_id
@@ -93,11 +227,18 @@ class _RuntimeGraphHistoryMixin:
                 except AgentHubError:
                     # Omit the whole pair, including artifacts and match metadata.
                     continue
-            allowed.append(turn)
-        return tuple(allowed)
+            allowed.add(run_id)
+        return allowed
+
+    async def _authorized_history_turns(self, turns, *, workspace_id):
+        allowed = await self._authorized_source_ids(
+            [turn.run_id for turn in turns if isinstance(turn.run_id, UUID)],
+            workspace_id=workspace_id,
+        )
+        return tuple(turn for turn in turns if turn.run_id in allowed)
 
     async def _thread_history(
-        self, workspace_id: UUID
+        self, workspace_id: UUID, *, source_ids: list[UUID] | None = None
     ) -> tuple[list[ModelMessage], dict[str, Any] | None]:
         """Rebuild the earlier conversation, or return nothing at all.
 
@@ -113,6 +254,7 @@ class _RuntimeGraphHistoryMixin:
         provider = self.service.thread_context_provider
         if thread_id is None or provider is None:
             return [], None
+        self._require_history_owner(workspace_id)
         max_turns = self.service.thread_context_max_turns
         conversation = await provider.conversation(
             workspace_id=workspace_id,
@@ -123,11 +265,9 @@ class _RuntimeGraphHistoryMixin:
         messages: list[ModelMessage] = []
         turns = await self._authorized_history_turns(conversation.turns, workspace_id=workspace_id)
         for turn in turns:
-            messages.append(ModelMessage(role="user", content=turn.user_input))
-            content = turn.final_output
-            if turn.artifact_refs:
-                content = "\n".join((content, *turn.artifact_refs))
-            messages.append(ModelMessage(role="assistant", content=content))
+            messages.extend(legacy_turn_messages(turn))
+            if source_ids is not None:
+                source_ids.append(turn.run_id)
         metadata = {
             "thread_id": str(thread_id),
             "turns_available": conversation.turns_available,
@@ -344,6 +484,7 @@ class _RuntimeGraphHistoryMixin:
         thread_id = getattr(self.run, "thread_id", None)
         if thread_id is None:
             return None
+        self._require_history_owner(workspace_id)
         provider = self.service.thread_context_provider
         if (
             provider is None
@@ -381,6 +522,12 @@ class _RuntimeGraphHistoryMixin:
                 manifest=snapshot["source"],
                 summary_source_policy=summary_source_policy,
             )
+            if conversation.source_manifest != frozen:
+                raise ThreadHistorySourceIntegrityError("History replay changed the manifest")
+            if conversation.turns:
+                await require_owned_sources(
+                    self.service.session_factory, self.run, [t.run_id for t in conversation.turns]
+                )
             if (
                 any(
                     message.role == "tool"
@@ -704,16 +851,11 @@ class _RuntimeGraphHistoryMixin:
 
     def _history_actor(self, workspace_id, state, *, artifacts):
         permissions = getattr(self.context, "permissions", ()) or ()
-        actor = getattr(self.run, "created_by", None)
+        actor = self._require_history_owner(workspace_id)
         if (
-            not isinstance(actor, UUID)
-            or str(actor) != str(getattr(self.context, "user_id", None))
-            or self.run.workspace_id != workspace_id
-            or str(workspace_id) != str(self.context.workspace_id)
-            or not isinstance(self.run.thread_id, UUID)
-            or state.get("run_id") != str(self.run.id)
+            state.get("run_id") != str(self.run.id)
             or state.get("agent_version_id") != str(self.run.agent_version_id)
-            or not {"workspace_read", "agent_run"}.issubset(permissions)
+            or "workspace_read" not in permissions
             or state.get("runtime", {}).get("memory", {}).get("thread_history_search") is not True
             or not is_thread_history_search(
                 state.get("tool_definitions", {}).get(THREAD_HISTORY_SEARCH)
@@ -780,7 +922,7 @@ class _RuntimeGraphHistoryMixin:
                 entries[f"history-{hit.sequence}-{ref}"] = entry
         return entries
 
-    async def _read_scoped_artifact(self, state, arguments, *, budget):
+    async def _read_scoped_artifact(self, state, arguments, *, budget, source_ids=None):
         ref = arguments.get("artifact_ref")
         if not isinstance(ref, str) or not ref.strip().startswith("history-"):
             return await self._tool_artifacts().read(
@@ -800,15 +942,23 @@ class _RuntimeGraphHistoryMixin:
                 turn_index_start=index,
                 turn_index_end=index,
             )
+            hits = await self._authorized_history_turns(hits, workspace_id=self.run.workspace_id)
             if len(hits) == 1 and hits[0].sequence == index:
                 entries = await self._history_manifests(hits[0], state)
+                if source_ids is not None and ref.strip() in entries:
+                    source_ids.append(hits[0].run_id)
                 return await RunToolArtifacts(
                     self.service.tool_artifact_store, self.run.workspace_id, hits[0].run_id
                 ).read(entries, arguments, budget=budget)
         return read_offloaded_slice({}, arguments)
 
     async def _search_thread_history(
-        self, arguments: Mapping[str, Any], *, workspace_id: UUID, state: AgentRunState
+        self,
+        arguments: Mapping[str, Any],
+        *,
+        workspace_id: UUID,
+        state: AgentRunState,
+        source_ids: list[UUID] | None = None,
     ) -> ToolResult:
         thread_id = getattr(self.run, "thread_id", None)
         searcher = getattr(self.service.thread_context_provider, "search", None)
@@ -863,6 +1013,8 @@ class _RuntimeGraphHistoryMixin:
                         for ref, entry in manifests.items()
                     ]
                 turns.append(turn)
+                if source_ids is not None:
+                    source_ids.append(hit.run_id)
         except AgentHubError as error:
             return ToolResult.failure(error.code, error.message)
         except SQLAlchemyError:
