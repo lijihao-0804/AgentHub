@@ -17,6 +17,7 @@ from packages.control_plane.services import TenantService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
+from packages.evaluation.build_identity import EnvironmentBuildIdentityProvider
 from packages.evaluation.case_budget_config import load_case_budget_registry
 from packages.evaluation.case_budget_pricing import (
     BillingAttestationRegistry,
@@ -98,7 +99,12 @@ async def _execute_experiment_run(run_id: UUID, *, settings=None, session_factor
         judge = await _build_judge(app_settings, factory, run_id)
         driver = await _build_driver(app_settings, factory, judge=judge)
         trace_sink = ProductionTraceSink()
-        await ExperimentRunner(factory, driver=driver, trace_sink=trace_sink).execute(
+        await ExperimentRunner(
+            factory,
+            driver=driver,
+            trace_sink=trace_sink,
+            build_identity_provider=EnvironmentBuildIdentityProvider(),
+        ).execute(
             run_id=run_id,
             owner=secrets.token_urlsafe(24),
             settings=app_settings,

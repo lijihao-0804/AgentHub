@@ -280,12 +280,10 @@ class EvaluationMetricsService:
             after_row = by_variant[candidate_variant_id][name]
             before = _metric_from_row(before_row)
             after = _metric_from_row(after_row)
-            if before_row.evaluator_version != after_row.evaluator_version:
-                evaluator_mismatch = True
-                metrics[name] = _not_comparable_metric(before, after, "evaluator_version_mismatch")
-                continue
-            if _currency(before_row) != _currency(after_row):
-                metrics[name] = _not_comparable_metric(before, after, "currency_mismatch")
+            mismatch = _metric_mismatch(before_row, after_row)
+            if mismatch:
+                evaluator_mismatch |= mismatch == "evaluator_version_mismatch"
+                metrics[name] = _not_comparable_metric(before, after, mismatch)
                 continue
             metrics[name] = compare_metric_values(
                 before,
@@ -2121,6 +2119,16 @@ def _metric_from_row(row: EvaluationMetricResult) -> MetricValue:
     )
 
 
+def _metric_mismatch(
+    baseline: EvaluationMetricResult, candidate: EvaluationMetricResult
+) -> str | None:
+    if baseline.evaluator_version != candidate.evaluator_version:
+        return "evaluator_version_mismatch"
+    if _currency(baseline) != _currency(candidate):
+        return "currency_mismatch"
+    return None
+
+
 def _not_comparable_metric(
     baseline: MetricValue, candidate: MetricValue, reason: str
 ) -> dict[str, Any]:
@@ -2136,6 +2144,7 @@ def _not_comparable_metric(
         "missing_pairs": 0,
         "direction": MetricDirection.UNKNOWN.value,
         "status": "NOT_COMPARABLE",
+        "threshold_eligible": False,
         "reason": reason,
     }
 

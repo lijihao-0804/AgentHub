@@ -58,6 +58,7 @@ _SAFE_PASS_HAT_K_METRIC = "safe_pass_hat_k"
 _PAIRED_METRIC = "success_rate_delta"
 _MIN_PAIRED_CASES = 10
 _MIN_COMPLETE_CASE_RATE = 0.5
+_METRIC_MISMATCHES = frozenset({"currency_mismatch", "evaluator_version_mismatch"})
 # Versioned so historical decisions computed under earlier gate semantics are never
 # silently reinterpreted by newer logic.
 RELEASE_GATE_METHOD_VERSION = "release_gate_v3"
@@ -1235,16 +1236,33 @@ class EvaluationReleaseGateService:
         metrics_override: Mapping[str, Any] | None = None,
     ) -> tuple[str, list[dict[str, Any]], list[str]]:
         metrics = metrics_override if metrics_override is not None else comparison.metrics
-        if comparison.status == "NOT_COMPARABLE":
-            return "INCONCLUSIVE", [], ["comparison_not_comparable"]
+        # A version mismatch can invalidate the whole comparison. Keep its per-rule
+        # explanation and still surface independently established safety failures.
+        unavailable = comparison.status == "NOT_COMPARABLE"
         rule_results: list[dict[str, Any]] = []
-        reasons: list[str] = []
+        reasons: list[str] = ["comparison_not_comparable"] if unavailable else []
         hard_fail = False
-        inconclusive = False
+        inconclusive = unavailable
         for rule in policy["rules"]:
             # A rule blocks a release if it is required OR flagged safety. This
             # is applied uniformly, so no rule family can escape safety failures.
             blocking = rule.get("required", True) or rule.get("safety", False)
+            metric = metrics.get(rule["metric"])
+            if unavailable and not rule.get("safety", False):
+                reason = metric.get("reason") if isinstance(metric, Mapping) else None
+                rule_results.append(
+                    {
+                        "metric": rule["metric"],
+                        "rule": rule["rule"],
+                        "status": "INCONCLUSIVE",
+                        "reason": (
+                            reason if reason in _METRIC_MISMATCHES else "comparison_not_comparable"
+                        ),
+                    }
+                )
+                if blocking:
+                    reasons.append(f"{rule['metric']}:INCONCLUSIVE")
+                continue
             if rule["rule"] == "REQUIRED_EVIDENCE_LEVEL":
                 actual_level = getattr(run, "evidence_level", None) if run is not None else None
                 verified_level = (
@@ -1283,7 +1301,6 @@ class EvaluationReleaseGateService:
                     inconclusive = True
                     reasons.append(f"{rule['metric']}:{result['status']}")
                 continue
-            metric = metrics.get(rule["metric"])
             if rule["rule"] == "TRADEOFF":
                 result = self._evaluate_tradeoff(
                     rule, metric, metrics.get(rule["compensation_metric"])
@@ -1590,6 +1607,14 @@ class EvaluationReleaseGateService:
                 "status": "INCONCLUSIVE",
                 "reason": "missing_metric",
             }
+        # Historical comparisons may predate the explicit threshold eligibility flag.
+        if metric.get("reason") in _METRIC_MISMATCHES:
+            return {
+                "metric": rule["metric"],
+                "rule": rule["rule"],
+                "status": "INCONCLUSIVE",
+                "reason": metric["reason"],
+            }
         baseline = metric.get("baseline", {})
         candidate = metric.get("candidate", {})
         value_rule = rule["rule"] in {"MIN_VALUE", "MAX_VALUE"}
@@ -1620,7 +1645,6 @@ class EvaluationReleaseGateService:
             metric.get("status") not in {None, "COMPLETE"}
             or baseline.get("status") != "AVAILABLE"
             or candidate.get("status") != "AVAILABLE"
-            or metric.get("reason") in {"currency_mismatch", "evaluator_version_mismatch"}
         ):
             return {
                 "metric": rule["metric"],

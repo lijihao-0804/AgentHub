@@ -27,6 +27,10 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import DispatchFence, bind_dispatch_fence
+from packages.evaluation.build_identity import (
+    BuildIdentityProvider,
+    EnvironmentBuildIdentityProvider,
+)
 from packages.evaluation.case_budget_execution import reservation_unavailable
 from packages.evaluation.drivers import (
     AgentRuntimeEvaluationDriver,
@@ -204,10 +208,12 @@ class ExperimentRunner:
         *,
         driver: CaseExecutionDriver | None = None,
         trace_sink: TraceSink | None = None,
+        build_identity_provider: BuildIdentityProvider | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.driver = driver or DeterministicEvaluationDriver()
         self.trace_sink = trace_sink or NoopTraceSink()
+        self.build_identity_provider = build_identity_provider or EnvironmentBuildIdentityProvider()
 
     async def prepare_run(self, session: AsyncSession, *, run_id: UUID) -> int:
         run = await session.scalar(
@@ -899,15 +905,15 @@ class ExperimentRunner:
                 return
         fence = dict(run_id=run_id, owner=owner, generation=generation)
         failure = None
+        preflight_rejected = False
         run_span = None
         try:
-            async with self.session_factory() as session:
-                await self.recover_inflight_cases(session, **fence)
             message = "The evaluation run stopped at its execution limit."
             try:
                 async with self.session_factory() as session:
                     await self._validate_execution_plan(session, run_id=run_id)
             except AgentHubError as error:
+                preflight_rejected = True
                 failure = error.code
                 message = (
                     error.message
@@ -915,6 +921,9 @@ class ExperimentRunner:
                     else "The frozen evaluation plan failed reproducibility validation."
                 )
             else:
+                # Recovery can settle observations and must use the frozen build too.
+                async with self.session_factory() as session:
+                    await self.recover_inflight_cases(session, **fence)
                 run_span = await _safe_start_span(
                     self.trace_sink,
                     "evaluation.experiment.run",
@@ -939,7 +948,11 @@ class ExperimentRunner:
             async with self.session_factory() as session:
                 if failure and failure != "EVALUATION_CANCEL_REQUESTED":
                     if await self._fail_run(
-                        session, **fence, failure_code=failure, safe_message=message
+                        session,
+                        **fence,
+                        failure_code=failure,
+                        safe_message=message,
+                        preflight_rejected=preflight_rejected,
                     ):
                         return
                 # Cancellation can win the race with a budget or heartbeat failure.
@@ -1345,6 +1358,13 @@ class ExperimentRunner:
                 "The evaluation run was not found.",
                 409,
             )
+        worker_sha = await asyncio.to_thread(self.build_identity_provider.get_build_sha)
+        if not worker_sha:
+            raise AgentHubError(
+                "EXPERIMENT_BUILD_ID_UNKNOWN",
+                "The evaluation worker build identity is unavailable.",
+                409,
+            )
         experiment = await session.scalar(
             select(EvaluationExperiment).where(
                 EvaluationExperiment.workspace_id == run.workspace_id,
@@ -1374,6 +1394,7 @@ class ExperimentRunner:
             or experiment.purpose != run.purpose
             or experiment.repetitions != run.repetitions
             or experiment.build_sha != run.git_commit
+            or worker_sha != run.git_commit
         ):
             raise AgentHubError(
                 "EXPERIMENT_REPRODUCIBILITY_VIOLATION",
@@ -1529,6 +1550,7 @@ class ExperimentRunner:
         generation: int,
         failure_code: str,
         safe_message: str,
+        preflight_rejected: bool = False,
     ) -> bool:
         now = _now()
         result = await session.execute(
@@ -1553,10 +1575,22 @@ class ExperimentRunner:
         )
         if result.rowcount == 1:
             # Parent CAS and all child transitions commit together. Include
-            # claims committed before their worker received the result.
+            # claims committed before their worker received the result and
+            # expired claims if preflight rejected the run before recovery.
+            case = EvaluationExperimentCaseResult
+            unfinished = _unfinished_cases(run_id, owner, generation)
+            if preflight_rejected:
+                unfinished = or_(
+                    unfinished,
+                    and_(
+                        case.experiment_run_id == run_id,
+                        case.status == EvaluationCaseResultStatus.RUNNING,
+                        case.lease_generation < generation,
+                    ),
+                )
             await session.execute(
-                update(EvaluationExperimentCaseResult)
-                .where(_unfinished_cases(run_id, owner, generation))
+                update(case)
+                .where(unfinished)
                 .values(
                     status=EvaluationCaseResultStatus.FAILED,
                     failure_code=failure_code,
