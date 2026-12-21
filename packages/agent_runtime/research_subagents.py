@@ -386,6 +386,19 @@ def _task_envelope(item, parent):
 _UNKNOWN_CODES = {"UNKNOWN_OUTCOME", "ACTION_OUTCOME_UNKNOWN"}
 
 
+def research_stop(traces: Sequence[Mapping[str, Any]]) -> ToolResult | None:
+    """Unknown dispatch outranks terminal tool errors in task order."""
+    if any(trace.get("unknown") for trace in traces):
+        return ToolResult.failure(
+            "UNKNOWN_OUTCOME",
+            "Research outcome unknown. Stop and reconcile before continuing.",
+        )
+    for trace in traces:
+        if trace.get("error_code") in _TERMINAL_TOOL_ERRORS:
+            return ToolResult.failure(trace["error_code"], "Research tool rejected.")
+    return None
+
+
 class UnknownResearchOutcome(Exception):
     """An ambiguous tool result must stop the worker."""
 
@@ -528,6 +541,10 @@ class ResearchSubagentOrchestrator:
                 res = await self._tool_executor(tool_name, tool_args, call_id)
                 if res.approval_execution == "UNKNOWN_OUTCOME" or res.error_code in _UNKNOWN_CODES:
                     raise UnknownResearchOutcome
+                # ToolRuntime normalizes handler deadlines into results. Current
+                # waiters share that result, later requests must re-enter admission.
+                if res.error_code == "TOOL_TIMEOUT" and tool_cache.get(cache_key) is fut:
+                    del tool_cache[cache_key]
                 if self._on_tool_result is not None and res.status is ToolResultStatus.SUCCESS:
                     try:
                         await self._on_tool_result(tool_name, tool_args, call_id, res)
@@ -916,13 +933,24 @@ class ResearchSubagentOrchestrator:
                 await self._on_progress(slot, status)
             return result
 
+        progress_error = None
         try:
             results = await asyncio.gather(*(observe(i, t) for i, t in enumerate(tasks)))
+        except Exception as exc:
+            # Progress persistence can fail after a dispatch. Drain siblings
+            # before deciding whether a child requires the parent to stop.
+            progress_error = exc
         finally:
             if cancel_bridge is not None and not cancel_bridge.done():
                 cancel_bridge.cancel()
                 await asyncio.gather(cancel_bridge, return_exceptions=True)
             await manager.cancel_all()
+
+        stop = research_stop([worker_traces[i] for i in sorted(worker_traces)])
+        if progress_error is not None:
+            if stop is not None:
+                return stop
+            raise progress_error
 
         rendered_results: list[dict[str, Any]] = []
         total_raw_bytes = 0
@@ -1032,22 +1060,7 @@ class ResearchSubagentOrchestrator:
             }
         )
 
-        if any(meta.get("unknown") for meta in worker_traces.values()):
-            return replace(
-                ToolResult.failure(
-                    "UNKNOWN_OUTCOME",
-                    "Research outcome unknown. Stop and reconcile before continuing.",
-                ),
-                data=output.data,
-            )
-        # Use task order, independent of the order sibling workers finished in.
-        for row in rendered_results:
-            if row.get("error_code") in _TERMINAL_TOOL_ERRORS:
-                return replace(
-                    ToolResult.failure(row["error_code"], "Research tool rejected."),
-                    data=output.data,
-                )
-        return output
+        return replace(stop, data=output.data) if stop is not None else output
 
 
 __all__ = [

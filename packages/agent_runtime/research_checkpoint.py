@@ -24,7 +24,9 @@ class ResearchCheckpoint:
 
     This is private checkpoint state. The normal graph checkpoint takes over
     after observation. A later round replaces this bounded map, and terminal
-    completion clears it. No child input, provider key or call ID is a lookup key.
+    completion clears it once the outcomes are known. Uncertain children
+    retain their receipts for reconciliation. No child input, provider key
+    or call ID is a lookup key.
     """
 
     def __init__(self, graph, state, arguments, evidence, incomplete):
@@ -47,8 +49,11 @@ class ResearchCheckpoint:
         self.writer = uuid4().hex
 
     @property
-    def has_unknown(self):
-        return any(child["trace"].get("unknown") for child in self.completed.values())
+    def completed_traces(self):
+        # JSON object order is not task order. Preserve slot precedence on replay.
+        return [
+            child["trace"] for slot in range(3) if (child := self.completed.get(self._key(slot)))
+        ]
 
     def completed_followup(self, slot, sid, role, owner):
         child = self.completed.get(self._key(slot))

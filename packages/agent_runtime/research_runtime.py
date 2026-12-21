@@ -25,6 +25,7 @@ from packages.agent_runtime.research_subagents import (
     DEFAULT_PARENT_DELEGATION_BUDGET_MICRO_USD,
     ResearchSubagentOrchestrator,
     UnknownResearchOutcome,
+    research_stop,
 )
 from packages.agent_runtime.run_budget_ledger import RunBudgetAccount
 from packages.agent_runtime.runtime_projection import _cost_guard_failure, _usage_record
@@ -456,8 +457,10 @@ async def execute_research_subagents(graph, state, arguments):
         checkpoint = ResearchCheckpoint(graph, state, arguments, evidence, incomplete_slots)
         try:
             await checkpoint.prepare()
-            if checkpoint.has_unknown:
-                return ToolResult.failure("UNKNOWN_OUTCOME", "Child requires reconciliation.")
+            # A committed stop also fences siblings that never started before a crash.
+            stop = research_stop(checkpoint.completed_traces)
+            if stop is not None:
+                return stop
         except Exception:
             return ToolResult.failure("UNKNOWN_OUTCOME", "Child checkpoint unavailable.")
         state["_child_binding"] = checkpoint.binding
