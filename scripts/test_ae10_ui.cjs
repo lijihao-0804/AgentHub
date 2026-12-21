@@ -9,7 +9,8 @@ const ts = requireWeb('typescript');
 const React = requireWeb('react');
 
 function harness() {
-  const states = [], refs = [], calls = [];
+  const states = [], refs = [], calls = [], effects = [];
+  const modules = new Map();
   let stateIndex = 0, refIndex = 0;
   const session = { connected: true, workspaceId: 'workspace-a', accessToken: 'token', sessionId: 1, permissions: [] };
   const i18n = { locale: 'en-US', t: key => key, formatDateTime: String, formatNumber: String, statusLabel: String, purposeLabel: String };
@@ -23,30 +24,41 @@ function harness() {
     react: { ...React,
       useState(initial) { const i = stateIndex++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; },
       useRef(initial) { return refs[refIndex++] ??= { current: initial }; },
-      useEffect() {}, useCallback: fn => fn, useMemo: fn => fn(),
+      useEffect(fn) { effects.push(fn); }, useCallback: fn => fn, useMemo: fn => fn(),
     },
     '@/components/providers/session-provider': { useFrontendSession: () => session },
     '@/i18n/provider': { useI18n: () => i18n },
     '@/hooks/use-workspace-data': { useWorkspaceData: () => ({ data: [], loaded: true, loading: false }) },
     '@/lib/api/evaluation': api,
-    '@/lib/api/client': { ApiError: Error, toApiError: error => error },
+    '@/lib/api/client': { ApiError: Error, toApiError: error => error, apiRequest: api.apiRequest },
     'next/navigation': { useRouter: () => ({ push() {} }) },
     'next/link': { __esModule: true, default: 'a' },
   };
   function load(relative) {
-    const file = path.join(web, relative);
+    const file = path.resolve(web, relative);
+    if (modules.has(file)) return modules.get(file).exports;
+    const requireFile = Module.createRequire(file);
     const compiled = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
     // Expose the existing gate view only in the compiled test module.
     const testedCode = relative.endsWith('workflow-sections.tsx') ? compiled + '\nmodule.exports.gateView = GateDecisionView;' : compiled;
     const mod = { exports: {} };
+    modules.set(file, mod);
     new Function('require', 'module', 'exports', testedCode)(name => {
       if (name in mocks) return mocks[name];
+      if (name.startsWith('./') || name.startsWith('../') || name.startsWith('@/app/')) {
+        const target = name.startsWith('@/') ? path.resolve(web, name.slice(2)) : name;
+        const resolved = ts.resolveModuleName(target, file, { moduleResolution: ts.ModuleResolutionKind.Node10 }, ts.sys).resolvedModule;
+        if (resolved && /\.tsx?$/.test(resolved.resolvedFileName) && !resolved.resolvedFileName.endsWith('.d.ts')) {
+          return load(resolved.resolvedFileName);
+        }
+        return requireFile(target);
+      }
       if (name.startsWith('@/')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? true : (key === 'default' ? 'section' : String(key)) });
       return requireWeb(name);
     }, mod, mod.exports);
     return mod.exports;
   }
-  return { session, i18n, states, calls, load, render(component, props) { stateIndex = refIndex = 0; return component(props); } };
+  return { session, i18n, states, calls, effects, load, render(component, props) { stateIndex = refIndex = 0; return component(props); } };
 }
 function elements(node, predicate, found = []) {
   if (Array.isArray(node)) { node.forEach(child => elements(child, predicate, found)); return found; }
@@ -122,5 +134,22 @@ async function main() {
     }
   }
   console.log('PASS gate evidence-shortfall reasons retain codes and explain pairs, coverage and degenerate intervals in both languages');
+
+  const reviewer = harness();
+  const dir = 'app/evaluations/runs/[runId]';
+  const Page = reviewer.load(`${dir}/page.tsx`).default;
+  const entry = await Page({ params: Promise.resolve({ runId: 'run-a' }), searchParams: Promise.resolve({ review: 'blind' }) });
+  reviewer.session.permissions = ['evaluation_manage'];
+  const direct = reviewer.render(entry.type, entry.props);
+  const child = React.Children.only(direct.props.children);
+  assert.equal(child.type, reviewer.load(`${dir}/blind-review.tsx`).default);
+  reviewer.render(child.type, child.props);
+  const cleanups = reviewer.effects.map(effect => effect());
+  await new Promise(setImmediate);
+  assert.deepEqual(reviewer.calls.map(({ method, args }) => [method, args[0], args[2]?.method ?? 'GET']), [
+    ['apiRequest', '/api/v1/workspaces/workspace-a/evaluation/runs/run-a/blind-review', 'GET'],
+  ]);
+  cleanups.forEach(cleanup => cleanup?.());
+  console.log('PASS ?review=blind loads only blind review status without requesting run scores');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
