@@ -88,13 +88,9 @@ def _worker():
     from tests.integration.test_m7c_experiment_runner import _CountingDriver
 
     client = Redis.from_url(os.environ["AGENTHUB_REDIS_URL"])
+    if os.getenv("EVAL_TEST_REDELIVERY") == "short":
+        evaluation.celery_app.conf.broker_transport_options.update(visibility_timeout=2)
     if os.getenv("EVAL_TEST_REDELIVERY"):
-        evaluation.celery_app.conf.broker_transport_options = {
-            "visibility_timeout": 2,
-            # Windows uses Celery's synchronous drain loop (2 s). Let the
-            # transport reach idle restoration before Redis returns empty.
-            "polling_interval": 4,
-        }
         original = ScoringRunService.execute_rescore
 
         async def interrupt_scoring(self, *, workspace_id, scoring_run_id):
@@ -131,8 +127,8 @@ def _worker():
             client.rpush("deliveries", f"{task_id}:{replay}")
 
     @worker_ready.connect(weak=False)
-    def ready(**kwargs):
-        client.rpush("ready", "yes")
+    def ready(sender, **kwargs):
+        client.rpush("ready", sender.task_consumer.channel.visibility_timeout)
 
     @task_postrun.connect(weak=False)
     def done(task_id, state, task, **kwargs):
@@ -195,7 +191,7 @@ def cluster(isolated_pg, tmp_path):
             PYTHONPATH=str(Path.cwd()),
             AGENTHUB_DATABASE_URL=isolated_pg.database_url,
             AGENTHUB_REDIS_URL=url,
-            AGENTHUB_TESTING="true",
+            AGENTHUB_TESTING="false",
         )
 
         def launch(**overrides):
@@ -424,12 +420,27 @@ async def test_rls_lost_message_behind_live_cancellation(db, cluster, rls_env):
     assert active.status == RunStatus.CANCEL_REQUESTED and active.lease_owner == "active"
 
 
-async def test_rls_visibility_timeout_after_commit(db, cluster, rls_env):
+@pytest.mark.parametrize("mode", ["default", "short"])
+async def test_rls_visibility_timeout_after_commit(db, cluster, rls_env, mode):
     client, broker, launch = cluster
-    env = dict(rls_env, EVAL_TEST_REDELIVERY="1")
+    env = dict(rls_env, EVAL_TEST_REDELIVERY=mode)
+    visibility = 3600 if mode == "default" else 2
+
+    def restart():
+        worker = launch(**env)
+        assert client.blpop("ready", timeout=60) == ("ready", str(visibility))
+        return worker
+
+    async def expire(tag):
+        stamp = client.zscore("unacked_index", tag)
+        if mode == "default":
+            assert time.time() - stamp < visibility
+            assert client.zadd("unacked_index", {tag: stamp - visibility}, xx=True, ch=True) == 1
+        else:
+            await asyncio.sleep(max(0, stamp + visibility + 0.1 - time.time()))
+
     key = await _plan(db)
-    worker = launch(**env)
-    assert client.blpop("ready", timeout=60)
+    worker = restart()
     task_id = str(uuid4())
     client.set("die_before_ack", task_id)
     broker.send_task(EXPERIMENT_RUN_TASK_NAME, args=[str(key)], task_id=task_id, ignore_result=True)
@@ -439,19 +450,18 @@ async def test_rls_visibility_timeout_after_commit(db, cluster, rls_env):
     assert client.hlen("unacked") == client.zcard("unacked_index") == 1
     tag, raw = next(iter(client.hgetall("unacked").items()))
     assert json.loads(raw)[0]["headers"]["id"] == task_id
-    stamp = client.zscore("unacked_index", tag)
     before, cases = await _snapshot(db, key)
     assert before.status == RunStatus.SUCCEEDED
     client.delete("die_before_ack")
-    # No republish, beat, manual restore or Redis timestamp changes. Allow the
-    # normal consumer to recover the expired delivery.
-    await asyncio.sleep(max(0, stamp + 2.1 - time.time()))
-    replacement = launch(**env)
-    assert client.blpop("ready", timeout=60)
+    # No republish, beat or manual restore. Only the hour-long case is aged.
+    await expire(tag)
+    replacement = restart()
+    started = time.monotonic()
     assert client.blpop(EXPERIMENT_RUN_TASK_NAME, timeout=30) == (
         EXPERIMENT_RUN_TASK_NAME,
         f"{task_id}:SUCCESS",
     )
+    print(f"{mode} run ready-to-result {time.monotonic() - started:.3f}s")
     assert client.lrange("deliveries", 0, -1) == [f"{task_id}:False", f"{task_id}:True"]
     # A subsequent task can only start once the solo worker has acknowledged.
     barrier = "agenthub.reconcile_scoring_runs"
@@ -482,11 +492,11 @@ async def test_rls_visibility_timeout_after_commit(db, cluster, rls_env):
     headers = json.loads(raw)[0]["headers"]
     assert headers["task"] == RESCORE_TASK
     score_task = headers["id"]
-    stamp = client.zscore("unacked_index", score_tag)
-    await asyncio.sleep(max(0, stamp + 2.1 - time.time()))
-    launch(**env)
-    assert client.blpop("ready", timeout=60)
+    await expire(score_tag)
+    restart()
+    started = time.monotonic()
     assert client.blpop(RESCORE_TASK, timeout=30) == (RESCORE_TASK, f"{score_task}:SUCCESS")
+    print(f"{mode} score ready-to-result {time.monotonic() - started:.3f}s")
     assert client.lrange("deliveries", 2, -1) == [f"{score_task}:False", f"{score_task}:True"]
     async with db() as session:
         completed = await session.get(Score, score.id)
@@ -494,6 +504,45 @@ async def test_rls_visibility_timeout_after_commit(db, cluster, rls_env):
         assert completed.metrics_snapshot["evidence_snapshot_hash"] == digest
         assert completed.metrics_snapshot["case_count"] == 4
     assert client.llen("calls") == 4
+
+
+async def test_rls_idle_redelivery_during_live_cancellation(db, cluster, rls_env):
+    client, broker, launch = cluster
+    key = await _plan(db)
+    client.set("pause", str(key))
+    worker = launch(**rls_env)
+    assert client.blpop("ready", timeout=60) == ("ready", "3600")
+    job = broker.send_task(EXPERIMENT_RUN_TASK_NAME, args=[str(key)], ignore_result=True)
+    assert worker.wait(timeout=45) == 73
+    client.delete("pause")
+    async with db() as session:
+        await session.execute(
+            update(Run)
+            .where(Run.id == key)
+            .values(lease_expires_at=datetime.now(UTC) + timedelta(seconds=300))
+        )
+        assert await ExperimentRunner(db).cancel(session, run_id=key)
+        await session.commit()
+    before, _ = await _snapshot(db, key)
+    launch(**rls_env)
+    assert client.blpop("ready", timeout=60) == ("ready", "3600")
+    # Miss startup restoration deliberately. No new tasks until idle replay.
+    await asyncio.sleep(3)
+    assert client.lrange("deliveries", 0, -1) == [f"{job.id}:False"]
+    (tag,) = client.hkeys("unacked")
+    assert client.zadd("unacked_index", {tag: time.time() - 3601}, xx=True, ch=True) == 1
+    started = time.monotonic()
+    assert client.blpop(EXPERIMENT_RUN_TASK_NAME, timeout=130) == (
+        EXPERIMENT_RUN_TASK_NAME,
+        f"{job.id}:SUCCESS",
+    )
+    print(f"idle age-to-result {time.monotonic() - started:.3f}s")
+    assert client.lrange("deliveries", 0, -1) == [f"{job.id}:False", f"{job.id}:True"]
+    after, _ = await _snapshot(db, key)
+    assert after.status == RunStatus.CANCEL_REQUESTED
+    assert before.lease_owner == after.lease_owner and after.lease_owner
+    assert before.lease_generation == after.lease_generation == 1
+    assert client.llen("calls") == 1
 
 
 if __name__ == "__main__":

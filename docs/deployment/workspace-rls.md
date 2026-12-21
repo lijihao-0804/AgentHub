@@ -53,6 +53,39 @@ GRANT SELECT (id, workspace_id, run_id) ON approvals TO agenthub_control;
 GRANT SELECT (id) ON workspaces TO agenthub_control;
 ```
 
+## Online sample recovery
+
+`agenthub.reconcile_online_samples` runs every minute with no task arguments.
+With RLS enabled, discovery uses the maintenance login. Include this read
+grant in the deployment plan for the application schema.
+
+```sql
+GRANT SELECT (workspace_id, status, sample_rate_bps)
+  ON evaluation_online_policies TO agenthub_worker;
+```
+
+The worker selects published policies with a positive sampling rate. All
+candidate selection, exclusions and sample writes use the scoped
+`agenthub_workspace` login. Include reads of evaluation bindings, case
+results, episode turns and Run steps in its ordinary application grants.
+The maintenance login needs no access to sample content for this job.
+Run the [origin index migration](evaluation-origin-index.md) in a maintenance
+window before enabling the new worker at scale.
+
+Deploy workers before the updated Beat schedule. Verify recovery by dropping
+one synthetic terminal notification on an isolated queue, then checking for
+one scored sample and no duplicates on replay. Check that a pre-publication
+Run and an evaluation Run remain absent. To pause recovery, stop scheduling
+this job and let outstanding work drain. Normal terminal delivery continues.
+
+Each sweep visits up to eight workspaces and one page of 100 Run/policy pairs
+per workspace. A Redis lease serializes sweeps. Cursors last 24 hours and a
+completed scan cools down for five minutes. Redis loss can cause rescans.
+Monitor task failures, reconciliation duration and the age of the oldest
+eligible missing sample. Sustained backlog or repeated failure of a page
+can exceed the 24-hour lookback. Older gaps require separate review.
+The page size limits candidates returned, not PostgreSQL rows scanned.
+
 ## Cutover
 
 1. Rehearse on a disposable database. With runtime opt-in off, use the owner

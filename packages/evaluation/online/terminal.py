@@ -3,14 +3,16 @@
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from threading import BoundedSemaphore
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.models import AgentRun, RunStep
+from packages.evaluation.models import EvaluationExperimentCaseResult, InteractiveEpisodeTurn
 from packages.evaluation.online.models import EvaluationOnlinePolicy as Policy
 from packages.evaluation.online.models import EvaluationOnlineSample as Sample
 from packages.evaluation.online.sampling import is_included
@@ -106,7 +108,110 @@ def drift_alerts(current: Sample, history: list[Sample]) -> list[str]:
     return [code for code in alerts if code not in cooldown]
 
 
-async def observe(session: AsyncSession, workspace_id: UUID, run_id: UUID) -> None:
+def _eligible_runs(workspace_id: UUID):
+    return (
+        AgentRun.workspace_id == workspace_id,
+        AgentRun.thread_id.is_not(None),
+        AgentRun.completed_at.is_not(None),
+        AgentRun.status.in_(("SUCCEEDED", "FAILED", "CANCELLED")),
+        # Recheck exclusions on delivery, including replays and cancellation
+        # requests whose caller context may differ from the original run.
+        ~select(SupportPilotBudget.workspace_id)
+        .where(SupportPilotBudget.workspace_id == workspace_id)
+        .exists(),
+        # Historical runs may predate bindings. Any surviving case or turn
+        # link is sufficient to deny observation, even if links disagree.
+        *(
+            ~select(source.agent_run_id)
+            .where(source.workspace_id == workspace_id, source.agent_run_id == AgentRun.id)
+            .exists()
+            for source in (
+                EvaluationRunBinding,
+                EvaluationExperimentCaseResult,
+                InteractiveEpisodeTurn,
+            )
+        ),
+        # A binding can disappear before the case is linked. Match the
+        # persisted PREPARE marker used by restore_run_origin, never caller data.
+        ~select(RunStep.agent_run_id)
+        .where(
+            RunStep.workspace_id == workspace_id,
+            RunStep.agent_run_id == AgentRun.id,
+            RunStep.kind == "PREPARE",
+            RunStep.safe_metadata["evaluation"].as_boolean().is_(True),
+        )
+        .exists(),
+    )
+
+
+def _active_policies(workspace_id: UUID, completed_at):
+    return (
+        Policy.workspace_id == workspace_id,
+        Policy.status == "PUBLISHED",
+        Policy.published_at <= completed_at,
+        Policy.sample_rate_bps.between(1, 10000),
+    )
+
+
+Cursor = tuple[datetime, UUID, UUID]
+
+
+async def reconcile(
+    session: AsyncSession,
+    workspace_id: UUID,
+    *,
+    after: Cursor | None = None,
+    limit: int = 100,
+) -> Cursor | None:
+    """Repair one page of recent terminal runs in a dedicated workspace session.
+
+    Continue with the returned (started_at, run, policy) key until None, then restart on
+    the next sweep. Excluded buckets never need a persisted sample or offset.
+    Each observation commits independently so a replay can skip finished work.
+    """
+    if not 1 <= limit <= 100:
+        raise ValueError("Invalid online reconciliation page size")
+    # Descend the workspace/start/id index so new arrivals cannot move the tail.
+    keys = (AgentRun.started_at, AgentRun.id, Policy.id)
+    query = (
+        select(*keys, AgentRun.thread_id, Policy.salt, Policy.sample_rate_bps)
+        .join(Policy, Policy.workspace_id == AgentRun.workspace_id)
+        .where(
+            *_eligible_runs(workspace_id),
+            *_active_policies(workspace_id, AgentRun.completed_at),
+            AgentRun.completed_at >= func.now() - timedelta(days=1),
+            AgentRun.completed_at <= func.now(),
+            ~select(Sample.id)
+            .where(
+                Sample.workspace_id == workspace_id,
+                Sample.policy_id == Policy.id,
+                Sample.source_run_id == AgentRun.id,
+                Sample.state == "SCORED",
+            )
+            .exists(),
+        )
+        .order_by(*(key.desc() for key in keys))
+        .limit(limit + 1)
+    )
+    if after is not None:
+        # Keep a run-only bound usable by the index before joining policies.
+        query = query.where(tuple_(*keys[:2]) <= after[:2], tuple_(*keys) < after)
+    rows = (await session.execute(query)).all()
+    for _, run_id, policy_id, thread_id, salt, rate in rows[:limit]:
+        # Low-rate policies skip entire pages without per-run queries or writes.
+        if is_included(
+            salt=salt, workspace_id=str(workspace_id), thread_id=str(thread_id), rate_bps=rate
+        ):
+            await observe(session, workspace_id, run_id, policy_id=policy_id)
+    if len(rows) > limit:
+        last = rows[limit - 1]
+        return last[0], last[1], last[2]
+    return None
+
+
+async def observe(
+    session: AsyncSession, workspace_id: UUID, run_id: UUID, *, policy_id: UUID | None = None
+) -> None:
     run = (
         await session.execute(
             select(
@@ -115,37 +220,17 @@ async def observe(session: AsyncSession, workspace_id: UUID, run_id: UUID) -> No
                 AgentRun.started_at,
                 AgentRun.completed_at,
             ).where(
-                AgentRun.workspace_id == workspace_id,
+                *_eligible_runs(workspace_id),
                 AgentRun.id == run_id,
-                AgentRun.thread_id.is_not(None),
-                AgentRun.completed_at.is_not(None),
-                AgentRun.status.in_(("SUCCEEDED", "FAILED", "CANCELLED")),
-                # Recheck exclusions on delivery, including replays and cancellation
-                # requests whose caller context may differ from the original run.
-                ~select(SupportPilotBudget.workspace_id)
-                .where(SupportPilotBudget.workspace_id == workspace_id)
-                .exists(),
-                ~select(EvaluationRunBinding.id)
-                .where(
-                    EvaluationRunBinding.workspace_id == workspace_id,
-                    EvaluationRunBinding.agent_run_id == run_id,
-                )
-                .exists(),
             )
         )
     ).one_or_none()
     if run is None:
         return
-    policies = await session.scalars(
-        select(Policy)
-        .where(
-            Policy.workspace_id == workspace_id,
-            Policy.status == "PUBLISHED",
-            Policy.published_at <= run.completed_at,
-            Policy.sample_rate_bps.between(1, 10000),
-        )
-        .order_by(Policy.id)
-    )
+    query = select(Policy).where(*_active_policies(workspace_id, run.completed_at))
+    if policy_id is not None:
+        query = query.where(Policy.id == policy_id)
+    policies = await session.scalars(query.order_by(Policy.id))
     service = OnlineEvaluationService(session)
     thread = str(run.thread_id)
     notifications = []

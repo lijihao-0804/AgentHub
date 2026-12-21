@@ -36,12 +36,18 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "apps.worker.tasks.run_metrics_hourly",
             "apps.worker.tasks.evaluation",
             "apps.worker.tasks.evaluation_scoring",
+            "apps.worker.tasks.evaluation_online",
             "apps.worker.tasks.judge_calibration",
             "apps.worker.tasks.memories",
             "apps.worker.tasks.memory_governance",
             "apps.worker.tasks.wiki",
         ],
     )
+    if app.IS_WINDOWS:
+        # Kombu Redis maps this to the BRPOP timeout. Let Celery's synchronous
+        # drain (2 s) time out first so an idle poll reaches restore_visible.
+        # Linux uses the event loop's scheduled restore. Keep visibility intact.
+        app.conf.broker_transport_options.update(polling_interval=4)
     app.conf.update(
         task_ignore_result=True,
         task_acks_late=True,
@@ -104,6 +110,11 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "reconcile-approval-runs": {
                 "task": "agenthub.reconcile_approval_runs",
                 "schedule": 30.0,
+            },
+            "reconcile-online-samples": {
+                "task": "agenthub.reconcile_online_samples",
+                "schedule": 60.0,
+                "options": {"expires": 60},
             },
             "reconcile-scoring-runs": {
                 "task": "agenthub.reconcile_scoring_runs",

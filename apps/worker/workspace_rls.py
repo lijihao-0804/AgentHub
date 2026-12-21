@@ -25,6 +25,7 @@ _MAINTENANCE = frozenset(
         "agenthub.reconcile_knowledge_ingestion",
         "agenthub.reconcile_memories",
         "agenthub.reconcile_scoring_runs",
+        "agenthub.reconcile_online_samples",
         "agenthub.reconcile_wiki",
     }
 )
@@ -151,6 +152,12 @@ class WorkerRoles:
         if task.name in _MAINTENANCE or task.name == "agenthub.monitor_judge_drift":
             if args:
                 raise RuntimeError("Unexpected arguments for cross-workspace task")
+            if task.name == "agenthub.reconcile_online_samples":
+                from apps.worker.tasks.evaluation_online import sweep
+
+                if operation is not sweep:
+                    raise RuntimeError("Expected server-side online reconciliation")
+                return await sweep(tenant, discovery=self.maintenance)
             if task.name in _MAINTENANCE:
                 return await operation(self.maintenance)
             from apps.worker.tasks.judge_calibration import DriftBatch
