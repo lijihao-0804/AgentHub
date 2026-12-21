@@ -213,9 +213,7 @@ class EvaluationStatisticsService:
         workspace_id = self._workspace_id(context)
         metrics_service = EvaluationMetricsService(self.registry)
         run = await metrics_service._load_run(session, workspace_id, run_id)
-        experiment = await metrics_service._load_experiment(
-            session, workspace_id, run.experiment_id
-        )
+        experiment = await metrics_service._load_experiment(session, workspace_id, run)
         registry = self._registry_for_experiment(experiment)
         rows = await metrics_service._load_and_validate_case_set(
             session, workspace_id, run, experiment
@@ -306,9 +304,7 @@ class EvaluationStatisticsService:
         workspace_id = self._workspace_id(context)
         metrics_service = EvaluationMetricsService(self.registry)
         run = await metrics_service._load_run(session, workspace_id, run_id)
-        experiment = await metrics_service._load_experiment(
-            session, workspace_id, run.experiment_id
-        )
+        experiment = await metrics_service._load_experiment(session, workspace_id, run)
         registry = self._registry_for_experiment(experiment)
         rows = await metrics_service._load_and_validate_case_set(
             session, workspace_id, run, experiment
@@ -376,9 +372,7 @@ class EvaluationStatisticsService:
         workspace_id = self._workspace_id(context)
         metrics_service = EvaluationMetricsService(self.registry)
         run = await metrics_service._load_run(session, workspace_id, run_id)
-        experiment = await metrics_service._load_experiment(
-            session, workspace_id, run.experiment_id
-        )
+        experiment = await metrics_service._load_experiment(session, workspace_id, run)
         registry = self._registry_for_experiment(experiment)
         rows = await metrics_service._load_and_validate_case_set(
             session, workspace_id, run, experiment
@@ -725,6 +719,7 @@ def _trial_snapshot_index(
             if (
                 type(raw["repetition_index"]) is not int
                 or identity[2] < 0
+                or raw.get("execution_status") not in ("SUCCEEDED", "FAILED", "CANCELLED")
                 or (
                     raw.get("execution_status") in ("FAILED", "CANCELLED")
                     and (
@@ -741,7 +736,7 @@ def _trial_snapshot_index(
                     and (
                         isinstance(quality_score, bool)
                         or not isinstance(quality_score, (int, float))
-                        or not math.isfinite(float(quality_score))
+                        or not 0 <= quality_score <= 1
                     )
                 )
             ):
@@ -762,7 +757,15 @@ def _trial_snapshot_index(
             counts["extra"] += 1
             continue
         planned_case_result_id = planned.get("case_result_id")
-        if planned_case_result_id is None or str(planned_case_result_id) != case_result_id:
+        if (
+            planned_case_result_id is None
+            or str(planned_case_result_id) != case_result_id
+            or raw.get("case_key") != planned["case_key"]
+            or (
+                "execution_status" in planned
+                and raw["execution_status"] != planned["execution_status"]
+            )
+        ):
             counts["case_result_mismatch"] += 1
             mismatch = True
             continue

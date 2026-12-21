@@ -227,10 +227,22 @@ class ScoringRunService:
                 key=lambda entry: entry["id"],
             )
         )
-        if evidence_hash != scoring_run.evidence_snapshot_hash:
+        if evidence_hash != scoring_run.evidence_snapshot_hash or any(
+            canonical_json_hash(row.payload_safe_json) != row.payload_hash for row in evidence_rows
+        ):
             raise AgentHubError(
                 "EVALUATION_RESCORE_EVIDENCE_CHANGED",
                 "Saved evidence changed since the re-score was queued.",
+                409,
+            )
+
+        from packages.evaluation.scoring.identity import verify_run_manifest
+
+        verify_run_manifest(source, experiment)
+        if source.status not in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+            raise AgentHubError(
+                "EVALUATION_SOURCE_RUN_NOT_TERMINAL",
+                "Only a terminal experiment run can be re-scored.",
                 409,
             )
 

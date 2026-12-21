@@ -263,7 +263,13 @@ async def test_history_replays_without_calls_or_mutating_case(historical):
         failure_code=None,
     )
     db = MagicMock(spec=AsyncSession)
-    db.scalar.side_effect = [scoring, source, NS(evaluator_manifest=manifest), version, 1]
+    spec = {"evaluator_manifest": manifest}
+    source.experiment_spec_hash = canonical_json_hash(spec)
+    source.status = "SUCCEEDED"
+    experiment = NS(
+        evaluator_manifest=manifest, spec_json=spec, spec_hash=source.experiment_spec_hash
+    )
+    db.scalar.side_effect = [scoring, source, experiment, version, 1]
     db.scalars.side_effect = [[], [case.experiment_variant_id]]
     db.execute.return_value = MagicMock()
     db.execute.return_value.all.return_value = [(case, item)]

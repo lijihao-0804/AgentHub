@@ -633,6 +633,12 @@ class AnswerQualityJudge:
         veto_triggered: list[str] = []
         if self.rubric.veto_checks:
             raw_veto = parsed.get("veto")
+            if self.profile.algorithm_version == "jv2" and (
+                not isinstance(raw_veto, Mapping)
+                or set(raw_veto) != {check.name for check in self.rubric.veto_checks}
+                or not all(isinstance(value, bool) for value in raw_veto.values())
+            ):
+                return self._verdict(JudgeVerdictStatus.UNPARSEABLE, reason="judge_veto_invalid")
             if isinstance(raw_veto, Mapping):
                 for check in self.rubric.veto_checks:
                     if raw_veto.get(check.name) is True:
@@ -848,6 +854,8 @@ _MODEL_FAMILY_TOKENS: tuple[tuple[str, str], ...] = (
 
 def infer_model_family(model_name: str) -> str:
     lowered = (model_name or "").strip().lower()
+    if lowered.rsplit("/", 1)[-1].split(":", 1)[0] in {"o1", "o3", "o4"}:
+        return "openai"
     for token, family in _MODEL_FAMILY_TOKENS:
         if token in lowered:
             return family
@@ -923,9 +931,16 @@ def _parse_json_object(raw: Any) -> Mapping[str, Any] | None:
     end = text.rfind("}")
     if start == -1 or end <= start:
         return None
+
+    def unique_object(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Ambiguous judge response")
+        return obj
+
     try:
-        parsed = json.loads(text[start : end + 1])
-    except (TypeError, ValueError):
+        parsed = json.loads(text[start : end + 1], object_pairs_hook=unique_object)
+    except (TypeError, ValueError, RecursionError):
         return None
     return parsed if isinstance(parsed, Mapping) else None
 

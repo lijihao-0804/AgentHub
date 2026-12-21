@@ -75,7 +75,7 @@ class EvaluationMetricsService:
         if existing is not None:
             return await self._read_snapshot(session, existing)
 
-        experiment = await self._load_experiment(session, workspace_id, run.experiment_id)
+        experiment = await self._load_experiment(session, workspace_id, run)
         try:
             registry = self.registry.for_manifest(experiment.evaluator_manifest)
         except ValueError:
@@ -271,7 +271,7 @@ class EvaluationMetricsService:
         rows = await self._case_rows(session, workspace_id, run_id)
         profile_trials = {}
         if getattr(run, "profile_version_id", None) is not None:
-            experiment = await self._load_experiment(session, workspace_id, run.experiment_id)
+            experiment = await self._load_experiment(session, workspace_id, run)
             profile_trials = await comparison_service._profile_trials(
                 session, workspace_id, run, experiment, rows
             )
@@ -586,12 +586,12 @@ class EvaluationMetricsService:
 
     @staticmethod
     async def _load_experiment(
-        session: AsyncSession, workspace_id: UUID, experiment_id: UUID
+        session: AsyncSession, workspace_id: UUID, run: EvaluationExperimentRun
     ) -> EvaluationExperiment:
         experiment = await session.scalar(
             select(EvaluationExperiment).where(
                 EvaluationExperiment.workspace_id == workspace_id,
-                EvaluationExperiment.id == experiment_id,
+                EvaluationExperiment.id == run.experiment_id,
             )
         )
         if experiment is None or not experiment.spec_json:
@@ -600,6 +600,9 @@ class EvaluationMetricsService:
                 "The experiment definition is invalid.",
                 409,
             )
+        from packages.evaluation.scoring.identity import verify_run_manifest
+
+        verify_run_manifest(run, experiment)
         return experiment
 
     def _validate_manifest(self, experiment: EvaluationExperiment) -> None:

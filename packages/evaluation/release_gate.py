@@ -454,7 +454,9 @@ class EvaluationReleaseGateService:
                     if rule_names & {"MIN_CI_LOWER_BOUND", "NON_INFERIORITY"}
                     else None,
                 )
-            except AgentHubError:
+            except AgentHubError as exc:
+                if exc.code == "EVALUATION_EXPERIMENT_INTEGRITY_ERROR":
+                    raise
                 # Missing evidence cannot satisfy a statistics-dependent rule.
                 statistics = None
         if scoring_run_id is not None and statistics is not None:
@@ -467,6 +469,9 @@ class EvaluationReleaseGateService:
                 )
             )
             if experiment is not None:
+                from packages.evaluation.scoring.identity import verify_run_manifest
+
+                verify_run_manifest(run, experiment)
                 variants = await session.scalars(
                     select(EvaluationExperimentVariant).where(
                         EvaluationExperimentVariant.workspace_id == workspace_id,
@@ -944,6 +949,7 @@ class EvaluationReleaseGateService:
                     planned_trials.append(
                         {
                             "case_result_id": str(case.id) if case is not None else None,
+                            "execution_status": case.status if case is not None else None,
                             "dataset_item_id": str(item.id),
                             "case_key": item.case_key,
                             "variant_id": str(variant_id),

@@ -192,7 +192,13 @@ async def test_saved_case_rescore_without_dispatch(setup_slot, tamper):
         evidence_snapshot_hash=canonical_json_hash([]),
         method_version="legacy-v1",
     )
-    session.scalar.side_effect = [scoring, source, SimpleNamespace(evaluator_manifest=manifest), 1]
+    spec = {"evaluator_manifest": manifest}
+    source.experiment_spec_hash = canonical_json_hash(spec)
+    source.status = "SUCCEEDED"
+    experiment = SimpleNamespace(
+        evaluator_manifest=manifest, spec_json=spec, spec_hash=source.experiment_spec_hash
+    )
+    session.scalar.side_effect = [scoring, source, experiment, 1]
     session.scalars.side_effect = [[], [variant_id]]
     session.execute.return_value = MagicMock()
     session.execute.return_value.all.return_value = [(case, item)]
