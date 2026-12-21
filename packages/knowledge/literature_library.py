@@ -34,6 +34,7 @@ from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.knowledge.blob_store import BlobStore
 from packages.knowledge.chunking_policy import ChunkingStrategy
 from packages.knowledge.queue import IngestionQueue
+from packages.knowledge.research_profiles import RESEARCH_SOURCE_PROFILES, get_research_profile
 from packages.knowledge.services import KnowledgeService
 
 
@@ -75,8 +76,6 @@ def classify_paper_taxonomy(
     research_profile: str | None = None,
 ) -> dict[str, Any]:
     """Deterministically suggest Zotero-style collection, method category, and tags."""
-
-    from apps.literature_mcp.profiles import RESEARCH_SOURCE_PROFILES, get_research_profile
 
     haystack = " ".join(
         [

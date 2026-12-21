@@ -37,6 +37,16 @@ assert not loaded, loaded
     )
 
 
+def test_library_classification_has_no_app_dependency():
+    _run(
+        """import sys
+from packages.knowledge.literature_library import classify_paper_taxonomy
+assert classify_paper_taxonomy({"title": "clinical study"}, research_profile="biomed")
+assert "apps.literature_mcp.profiles" not in sys.modules
+"""
+    )
+
+
 def test_package_exports_keep_original_owners():
     _run(
         """from packages import tools, approvals, evaluation, observability

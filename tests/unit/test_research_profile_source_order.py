@@ -78,3 +78,12 @@ def test_multi_source_search_order_differs_by_discipline() -> None:
     assert cs["source_order"] != biomed["source_order"]
 
 
+
+
+def test_shared_catalog_preserves_the_literature_mcp_api():
+    from apps.literature_mcp import profiles
+    from packages.knowledge import research_profiles
+
+    assert profiles.__all__ == research_profiles.__all__
+    for name in profiles.__all__:
+        assert getattr(profiles, name) is getattr(research_profiles, name)
