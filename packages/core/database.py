@@ -27,6 +27,7 @@ def create_database(
     pool_recycle: int = 1800,
     command_timeout: float = 30.0,
     settings: Settings | None = None,
+    workspace_rls: bool = False,
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
     if settings is not None:
         pool_size = settings.db_pool_size
@@ -49,6 +50,23 @@ def create_database(
         )
         if database_url.startswith("postgresql+asyncpg://"):
             engine_kwargs["connect_args"] = {"command_timeout": command_timeout}
+
+    if settings is not None and settings.workspace_rls_enabled:
+        if not workspace_rls or database_url != settings.database_url:
+            raise ValueError("RLS production database requires the workspace factory")
+    if workspace_rls:
+        from packages.core.workspace_rls import WorkspaceSession
+
+        if not database_url.startswith(("postgresql+", "postgresql://")):
+            raise ValueError("Workspace RLS requires PostgreSQL")
+        engine = create_async_engine(database_url, **engine_kwargs)
+        if settings is not None and settings.workspace_rls_enabled:
+            from packages.core.workspace_rls import enforce_database_role
+
+            enforce_database_role(engine, "agenthub_workspace")
+        return engine, async_sessionmaker(
+            engine, expire_on_commit=False, sync_session_class=WorkspaceSession
+        )
 
     engine = create_async_engine(database_url, **engine_kwargs)
     return engine, async_sessionmaker(engine, expire_on_commit=False)
