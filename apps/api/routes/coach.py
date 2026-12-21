@@ -12,7 +12,7 @@ from apps.api.coach_auth import CoachAccess, coach_access
 from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
-from apps.api.coach_material import render_material
+from apps.api.coach_material import project_hidden_name, render_material
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
 from apps.api.coach_revocation import revoke_subscribers
@@ -170,4 +170,9 @@ async def stream_turn(
         input_text=payload.input_text,
         client_token=payload.client_token,
         material_text=render_material(evidence),
+        model_task=(
+            project_hidden_name(payload.input_text)
+            if payload.study_mode == "auto" and not evidence
+            else None
+        ),
     )

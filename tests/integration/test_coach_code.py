@@ -158,6 +158,22 @@ async def test_modes_and_page_material_are_subject_scoped(db_factory, monkeypatc
         assert len(model.requests) == 2
 
 
+async def test_withheld_name_is_projected_for_one_turn_only(db_factory, monkeypatch):
+    client, headers, model = await classroom(db_factory, monkeypatch)
+    async with client:
+        path, _ = await _open(client, headers)
+        text = "我为二叉树取名“白杨”。请解释，不要使用这个代号。"
+        body = {"input_text": text, "client_token": uuid4().hex}
+        first = await _submit(client, headers, path, body)
+        assert await _submit(client, headers, path, body) == first
+        assert "二叉树" in model.requests[0].messages[-1].content
+        assert "白杨" not in str(model.requests[0].messages)
+        await _submit(
+            client, headers, path, {"input_text": "刚才的代号？", "client_token": uuid4().hex}
+        )
+        assert len(model.requests) == 2 and text in [m.content for m in model.requests[1].messages]
+
+
 async def test_invalid_or_private_material_is_rejected_before_opening_turn(db_factory, monkeypatch):
     client, headers, model = await classroom(db_factory, monkeypatch)
     async with client:

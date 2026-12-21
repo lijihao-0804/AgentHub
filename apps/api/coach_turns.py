@@ -33,6 +33,7 @@ async def submit_coach_turn(
     input_text: str,
     client_token: str,
     material_text: str = "",
+    model_task: str | None = None,
 ) -> RunStreamResponse:
     context = access.context
     if context.execution_origin != "API":
@@ -106,7 +107,7 @@ async def submit_coach_turn(
     else:
         async def with_material():
             # Only the producer inherits the material. Attach/replay reads persisted events.
-            with bind_turn_material(TurnMaterial(run.id, material_text)):
+            with bind_turn_material(TurnMaterial(run.id, material_text, model_task)):
                 hub = await runtime.open_stream(
                     context,
                     agent_version_id=run.agent_version_id,
@@ -119,7 +120,7 @@ async def submit_coach_turn(
 
         stream = (
             with_material()
-            if material_text
+            if material_text or model_task is not None
             else runtime.stream(
                 context,
                 agent_version_id=run.agent_version_id,

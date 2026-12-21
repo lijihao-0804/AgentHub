@@ -1,9 +1,38 @@
 """Render validated, redacted Coach evidence for one model turn only."""
 
 import json
+import re
 from datetime import date
 
 MAX_MATERIAL_CHARS = 12_000
+
+# Resolve only unambiguous, explicitly withheld names. A learner can still
+# ask for the original name later in their own thread. Never rewrite code.
+_NAME = re.compile(
+    r"^(?:我(?:刚才|之前)?(?:给|为|把|将))(?P<term>[\w +#-]{1,48}?)"
+    r"(?:起名|取名|命名|称|叫)(?:为|作|叫)?\s*"
+    r"(?:「(?P<a>[^「」\r\n]{1,48})」|“(?P<b>[^“”\r\n]{1,48})”|\"(?P<c>[^\"\r\n]{1,48})\")"
+    r"[。，,.；;！!\s]"
+)
+_WITHHOLD = re.compile(
+    r"(?:请勿|不要|不许|不能|不得|别)(?:再|直接)?(?:写出|提到|提及|说出|使用|显示|透露|重复)"
+    r"(?:这个|该|我的)?(?:别名|代号|化名|昵称)"
+)
+
+
+def project_hidden_name(text: str) -> str | None:
+    """Omit a one-off nickname declaration from this question at model admission."""
+    match = _NAME.match(text)
+    if not match:
+        return None
+    rest = text[match.end() :]
+    term = match["term"].strip()
+    alias = (match["a"] or match["b"] or match["c"]).strip()
+    if not term or not alias or alias in term or alias in rest or not _WITHHOLD.search(rest):
+        return None
+    return f"本轮请只使用正式术语「{term}」。{rest}"
+
+
 _PREFERENCES = {
     "auto": "",
     "hint": "教学偏好：只提示第一步，留给学习者继续推理，不给出完整解法或答案。",

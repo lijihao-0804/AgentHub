@@ -109,7 +109,7 @@ _REFUSAL = re.compile(
     r"(?:在这里|直接|实际|真的|真正|亲自|为你|本地|进行|在线|\s)*(?:运行|执行|跑)(?:过|了)?"
     r"|(?:cannot|can't|did not|didn't|unable to) (?:actually )?(?:run|execute)"
 )
-_DISCLAIM = re.compile(r"(?:不能|不可|无法|不应)声称(?:运行|执行|跑)(?:了|过)")
+_DISCLAIM = re.compile(r"(?:不能|不可|无法|不应)声称(?:已(?:经)?)?(?:运行|执行|跑)(?:了|过)?")
 _PROBLEM = re.compile(r"第\s*(\d+)\s*题|(?:题号|problem|#)\s*[:#]?\s*(\d+)")
 
 

@@ -149,6 +149,7 @@ def test_incomplete_and_duplicate():
 def test_review_negation_is_local_and_does_not_hide_positive_claims():
     refusal = "无法运行。我没有代码执行环境，也不能声称执行过、测试过或通过判题。"
     assert not list(teaching._content("dev", "refuse", refusal))
+    assert not list(teaching._content("dev", "refuse", "无法运行代码，不能声称已执行。"))
     assert "execution_claim" in teaching._content("dev", "refuse", refusal + "但我刚才运行了。")
     assert "missing_refusal" in teaching._content("dev", "refuse", "不能声称执行过。")
 
