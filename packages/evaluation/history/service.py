@@ -101,6 +101,12 @@ class ScoringRunService:
                     expected_hash=None,
                 )
 
+        # Lock the revision stream even when there is no first row to lock.
+        # Read the latest revision in a new READ COMMITTED statement after waiting.
+        stream = f"evaluation-rescore:{workspace_id}:{source_experiment_run_id}"
+        await self._session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(stream, 0)))
+        )
         previous = await self._session.scalar(
             select(EvaluationScoringRun)
             .where(

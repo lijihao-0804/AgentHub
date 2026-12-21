@@ -1724,6 +1724,18 @@ async def reconcile_experiment_runs(
     now = _now()
     grace_cutoff = now - timedelta(seconds=settings.evaluation_enqueue_grace_seconds)
     requeued: list[UUID] = []
+    # A live worker still owns its in-flight cancellation. Exclude it before
+    # LIMIT so a full batch of such jobs cannot starve lost queue messages.
+    case = EvaluationExperimentCaseResult
+    has_inflight = (
+        select(case.id)
+        .where(
+            case.workspace_id == EvaluationExperimentRun.workspace_id,
+            case.experiment_run_id == EvaluationExperimentRun.id,
+            case.status == EvaluationCaseResultStatus.RUNNING,
+        )
+        .exists()
+    )
     async with session_factory() as session:
         runs = list(
             await session.scalars(
@@ -1739,8 +1751,15 @@ async def reconcile_experiment_runs(
                             EvaluationExperimentRun.lease_expires_at.is_not(None),
                             EvaluationExperimentRun.lease_expires_at <= now,
                         ),
-                        EvaluationExperimentRun.status
-                        == EvaluationExperimentRunStatus.CANCEL_REQUESTED,
+                        and_(
+                            EvaluationExperimentRun.status
+                            == EvaluationExperimentRunStatus.CANCEL_REQUESTED,
+                            or_(
+                                EvaluationExperimentRun.lease_expires_at.is_(None),
+                                EvaluationExperimentRun.lease_expires_at <= now,
+                                ~has_inflight,
+                            ),
+                        ),
                     )
                 )
                 .order_by(EvaluationExperimentRun.created_at, EvaluationExperimentRun.id)
