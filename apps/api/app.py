@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -22,6 +23,7 @@ from apps.api.routes.artifacts import router as artifacts_router
 from apps.api.routes.auth import router as auth_router
 from apps.api.routes.blind_reviews import router as blind_reviews_router
 from apps.api.routes.citation_qa import router as citation_qa_router
+from apps.api.routes.coach import router as coach_router
 from apps.api.routes.evaluation import router as evaluation_router
 from apps.api.routes.evaluation_v2 import v2_router as evaluation_v2_router
 from apps.api.routes.feedback import router as feedback_router
@@ -153,6 +155,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         RequestIdMiddleware,
         request_id_header=app_settings.request_id_header,
     )
+    if "AGENTHUB_COACH_TOKEN" in os.environ:
+        from apps.api.coach_boundary import CoachBoundary
+
+        app.add_middleware(CoachBoundary)
     install_observability(app, app_settings)
     install_error_handlers(app)
     app.include_router(auth_router)
@@ -162,6 +168,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(approvals_router)
     app.include_router(artifacts_router)
     app.include_router(citation_qa_router)
+    app.include_router(coach_router)
     app.include_router(evaluation_router)
     app.include_router(evaluation_v2_router)
     app.include_router(judge_calibration_router)

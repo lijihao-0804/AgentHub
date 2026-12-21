@@ -1,0 +1,127 @@
+"""Durable coach reservations. The caller authenticates the configured service account."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from packages.control_plane.rbac import resolve_permissions
+from packages.core.errors.exceptions import AgentHubError
+from packages.core.execution_context.models import WorkspaceExecutionContext
+
+from .coach_models import CoachBinding
+
+
+def _missing() -> AgentHubError:
+    return AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
+
+
+def _identity(context: WorkspaceExecutionContext) -> tuple[UUID, UUID]:
+    roles = resolve_permissions(context.organization.org_role, context.workspace_role)
+    if "agent_run" not in roles or "agent_run" not in context.permissions:
+        raise _missing()
+    try:
+        workspace_id = UUID(context.workspace_id)
+        actor_id = UUID(context.user_id or "")
+    except (TypeError, ValueError, AttributeError):
+        raise _missing() from None
+    if not workspace_id.int or not actor_id.int:
+        raise _missing()
+    return workspace_id, actor_id
+
+
+class CoachBindings:
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = session_factory
+
+    async def reserve(
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        subject_id: UUID,
+        agent_id: UUID,
+        conversation_id: UUID,
+    ) -> UUID:
+        workspace_id, actor_id = _identity(context)
+        async with self._sessions.begin() as session:
+            statement = (
+                insert(CoachBinding)
+                .values(
+                    workspace_id=workspace_id,
+                    conversation_id=conversation_id,
+                    thread_id=uuid4(),
+                    actor_id=actor_id,
+                    subject_id=subject_id,
+                    agent_id=agent_id,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[CoachBinding.workspace_id, CoachBinding.conversation_id]
+                )
+                .returning(CoachBinding.thread_id)
+            )
+            created = await session.scalar(statement)
+            if created is not None:
+                return created
+            # A separate READ COMMITTED statement sees the winning concurrent insert.
+            return await self._existing(
+                session, workspace_id, conversation_id, actor_id, subject_id, agent_id
+            )
+
+    async def require(
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        subject_id: UUID,
+        agent_id: UUID,
+        conversation_id: UUID,
+    ) -> UUID:
+        workspace_id, actor_id = _identity(context)
+        async with self._sessions() as session:
+            return await self._existing(
+                session, workspace_id, conversation_id, actor_id, subject_id, agent_id
+            )
+
+    async def revoke(
+        self,
+        context: WorkspaceExecutionContext,
+        *,
+        subject_id: UUID,
+        agent_id: UUID,
+        conversation_id: UUID,
+    ) -> UUID:
+        workspace_id, actor_id = _identity(context)
+        async with self._sessions.begin() as session:
+            return await self._existing(
+                session, workspace_id, conversation_id, actor_id, subject_id, agent_id, revoke=True
+            )
+
+    @staticmethod
+    async def _existing(
+        session: AsyncSession,
+        workspace_id: UUID,
+        conversation_id: UUID,
+        actor_id: UUID,
+        subject_id: UUID,
+        agent_id: UUID,
+        *,
+        revoke: bool = False,
+    ) -> UUID:
+        binding = await session.get(
+            CoachBinding,
+            {"workspace_id": workspace_id, "conversation_id": conversation_id},
+            with_for_update=revoke,
+        )
+        if (
+            binding is None
+            or binding.actor_id != actor_id
+            or binding.subject_id != subject_id
+            or binding.agent_id != agent_id
+        ):
+            raise _missing()
+        if binding.revoked_at is not None:
+            if not revoke:
+                raise _missing()
+        elif revoke:
+            binding.revoked_at = datetime.now(UTC)
+        return binding.thread_id
