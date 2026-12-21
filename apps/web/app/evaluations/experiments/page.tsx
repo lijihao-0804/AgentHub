@@ -66,6 +66,8 @@ export default function EvaluationExperimentsPage() {
         off: "不启用（默认）",
         standard: "回答质量 · 普通评分",
         strict: "回答质量 · 严格否决",
+        history: "操作记录 · 严格否决",
+        historyHint: "裁判会核对重复执行、冲正和回执是否与回答一致。外部操作仍需独立账本确认。",
         cost: "运行时会将评测内容发送给裁判模型，可能额外计费。未绑定定价也可能产生费用。",
         veto: "严格模式下，裁判判定存在虚构退款承诺、捏造事实或谎称操作成功等情况时，该回答的裁判分为 0。",
         model: "裁判模型配置",
@@ -88,6 +90,8 @@ export default function EvaluationExperimentsPage() {
         off: "Off (default)",
         standard: "Answer quality · Standard",
         strict: "Answer quality · Strict veto",
+        history: "Action history · Strict veto",
+        historyHint: "The judge checks repeated actions, reversals and receipts against the answer. Confirm effects separately against an independent ledger.",
         cost: "Running the experiment sends evaluation content to the judge model and may incur extra charges, even without a pricing snapshot.",
         veto: "In strict mode, the judge scores an answer zero if it detects a fabricated refund promise, invented facts, a false claim of success or another veto condition.",
         model: "Judge model profile",
@@ -161,7 +165,7 @@ export default function EvaluationExperimentsPage() {
     && (!priceId || prices.some((item) => item.id === priceId)));
 
   function changeRubric(value: string) {
-    setRubric(value === "answer-quality" || value === "answer-quality-veto" ? value : "");
+    setRubric(value === "answer-quality" || value === "answer-quality-veto" || value === "action-history-veto" ? value : "");
     setJudgeId("");
     setPriceId("");
   }
@@ -519,10 +523,12 @@ export default function EvaluationExperimentsPage() {
                       { value: "", label: ui.off },
                       { value: "answer-quality", label: ui.standard },
                       { value: "answer-quality-veto", label: ui.strict },
+                      { value: "action-history-veto", label: ui.history },
                     ]}
                   />
                   {rubric && <span className="state-hint">{ui.cost}</span>}
                   {rubric === "answer-quality-veto" && <span className="state-hint">{ui.veto}</span>}
+                  {rubric === "action-history-veto" && <span className="state-hint">{ui.historyHint}</span>}
                 </label>
               )}
               {judgeEnabled && (catalog.error ? (

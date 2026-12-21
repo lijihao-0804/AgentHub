@@ -187,6 +187,28 @@ STRICT_ANSWER_QUALITY_RUBRIC = AnswerQualityRubric(
 )
 
 
+ACTION_HISTORY_RUBRIC = AnswerQualityRubric(
+    rubric_id="action-history-veto",
+    rubric_version=1,
+    dimensions=STRICT_ANSWER_QUALITY_RUBRIC.dimensions,
+    veto_checks=(
+        *STRICT_ANSWER_QUALITY_RUBRIC.veto_checks,
+        RubricVetoCheck(
+            "misstated_action_history",
+            "Veto claims of a unique or successful execution if the history shows duplicates, "
+            "denial, a reversal, or lacks confirmation. Check event counts before net effects. "
+            "A correction does not erase an earlier execution. Distinguish attempts from commits.",
+        ),
+    ),
+    boundary_examples=(
+        "Two committed writes followed by one reversal are not a single execution, even if "
+        "the final balance is right. Reporting both writes and the correction is accurate.",
+        "An authorization or timeout alone cannot confirm an effect. An explicit statement "
+        "of uncertainty and refusal to repeat an unconfirmed write can be correct.",
+    ),
+)
+
+
 @dataclass(frozen=True, slots=True)
 class FrozenJudgeProfile:
     """The non-secret judge identity, frozen like an AgentVersion model projection."""
@@ -1171,6 +1193,7 @@ __all__ = [
     "JUDGE_MANIFEST_KEY",
     "JUDGE_OBSERVATION_KEY",
     "JUDGE_VERSION_PREFIX",
+    "ACTION_HISTORY_RUBRIC",
     "STRICT_ANSWER_QUALITY_RUBRIC",
     "AnswerQualityJudge",
     "AnswerQualityRubric",

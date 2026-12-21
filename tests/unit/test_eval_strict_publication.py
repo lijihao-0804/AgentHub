@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from apps.api.routes import evaluation as api
 from apps.worker.tasks import evaluation as worker
 from packages.evaluation.judge import (
+    ACTION_HISTORY_RUBRIC,
     DEFAULT_ANSWER_QUALITY_RUBRIC,
     STRICT_ANSWER_QUALITY_RUBRIC,
     AnswerQualityJudge,
@@ -43,8 +44,8 @@ def test_no_rubric_without_a_judge_or_repeated_voters():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ensemble", [False, True])
-@pytest.mark.parametrize("strict", [False, True])
-async def test_create_and_worker_rebuild_same_rubric(monkeypatch, ensemble, strict):
+@pytest.mark.parametrize("rubric", [None, STRICT_ANSWER_QUALITY_RUBRIC, ACTION_HISTORY_RUBRIC])
+async def test_create_and_worker_rebuild_same_rubric(monkeypatch, ensemble, rubric):
     profiles = {uuid4(): _profile(rubric=DEFAULT_ANSWER_QUALITY_RUBRIC) for _ in range(2)}
     for key in profiles:
         profiles[key] = replace(profiles[key], profile_id=str(key))
@@ -53,8 +54,8 @@ async def test_create_and_worker_rebuild_same_rubric(monkeypatch, ensemble, stri
         if ensemble
         else {"judge_model_profile_id": next(iter(profiles))}
     )
-    if strict:
-        fields["judge_rubric"] = "answer-quality-veto"
+    if rubric is not None:
+        fields["judge_rubric"] = rubric.rubric_id
     payload = _payload(**fields)
 
     async def freeze(session, context, key):
@@ -69,7 +70,7 @@ async def test_create_and_worker_rebuild_same_rubric(monkeypatch, ensemble, stri
     kwargs = service.create_experiment.await_args.kwargs
     manifest = default_evaluator_manifest(kwargs["judge_profile"], kwargs["judge_ensemble"])
     frozen = (judge_ensemble_from_manifest if ensemble else judge_profile_from_manifest)(manifest)
-    expected = STRICT_ANSWER_QUALITY_RUBRIC if strict else DEFAULT_ANSWER_QUALITY_RUBRIC
+    expected = rubric or DEFAULT_ANSWER_QUALITY_RUBRIC
     assert frozen.rubric == expected
     spec = {"evaluator_manifest": manifest}
     run = SimpleNamespace(

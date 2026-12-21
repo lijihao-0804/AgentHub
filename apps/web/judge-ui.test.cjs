@@ -135,6 +135,16 @@ test("strict veto requires a model and accepts only its exact workspace/provider
     judge_model_profile_id: modelId, judge_pricing_ids: [priceId] });
 });
 
+test("action history binds a distinct rubric and matching price", async () => {
+  const f = await form();
+  await f.choose(rubric, "action-history-veto");
+  await f.choose(model, modelId);
+  await f.choose(pricing, priceId);
+  await f.submit();
+  assert.deepEqual(judgeFields(f.posts[0]), { judge_rubric: "action-history-veto",
+    judge_model_profile_id: modelId, judge_pricing_ids: [priceId] });
+});
+
 test("model change clears price, standard judge can omit it", async () => {
   const f = await form();
   await f.choose(rubric, "answer-quality");

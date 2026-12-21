@@ -272,7 +272,7 @@ export function getExperiment(input: AuthInput, experimentId: string): Promise<E
   return get(input, `/experiments/${encodeURIComponent(experimentId)}`);
 }
 
-export type JudgeRubric = "answer-quality" | "answer-quality-veto";
+export type JudgeRubric = "answer-quality" | "answer-quality-veto" | "action-history-veto";
 
 export type ExperimentJudge =
   | { judge_rubric?: never; judge_model_profile_id?: never; judge_pricing_ids?: never }

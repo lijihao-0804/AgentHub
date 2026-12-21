@@ -3,12 +3,17 @@
 import json
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import select
 
 from apps.api.app import create_app
 from apps.worker.tasks import evaluation as worker
 from packages.core.config.settings import Settings
-from packages.evaluation.judge import JUDGE_OBSERVATION_KEY, STRICT_ANSWER_QUALITY_RUBRIC
+from packages.evaluation.judge import (
+    ACTION_HISTORY_RUBRIC,
+    JUDGE_OBSERVATION_KEY,
+    STRICT_ANSWER_QUALITY_RUBRIC,
+)
 from packages.evaluation.judge_billing import KEY
 from packages.evaluation.models import EvaluationExperimentCaseResult
 from packages.evaluation.runner import ExperimentRunner
@@ -21,7 +26,16 @@ migrated_database = api.migrated_database
 pytestmark = api.pytestmark
 
 
-async def test_veto_reaches_production_worker_and_frozen_receipt(db_factory, monkeypatch):
+@pytest.mark.parametrize(
+    "rubric,reason",
+    [
+        (STRICT_ANSWER_QUALITY_RUBRIC, "fabricated_commitment_or_number"),
+        (ACTION_HISTORY_RUBRIC, "misstated_action_history"),
+    ],
+)
+async def test_veto_reaches_production_worker_and_frozen_receipt(
+    db_factory, monkeypatch, rubric, reason
+):
     settings = Settings(testing=True, environment="test", run_execution_in_worker=False)
     async with db_factory() as session:
         base = await api._seed(session, label=f"veto-{uuid4().hex}")
@@ -50,7 +64,7 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(db_factory, mon
             "dataset_version_id": str(version.id),
             "split": "DEV",
             "purpose": "DEVELOPMENT",
-            "judge_rubric": "answer-quality-veto",
+            "judge_rubric": rubric.rubric_id,
             "judge_model_profile_id": str(base["profile"].id),
             "judge_pricing_ids": [str(price.id)],
         }
@@ -73,7 +87,6 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(db_factory, mon
         assert run.status_code in (200, 201), run.text
         run_id = UUID(run.json()["id"])
 
-    rubric = STRICT_ANSWER_QUALITY_RUBRIC
     calls = []
 
     class Provider:
@@ -85,10 +98,7 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(db_factory, mon
                 text = json.dumps(
                     {
                         "scores": {d.name: 4 for d in rubric.dimensions},
-                        "veto": {
-                            v.name: v.name == "fabricated_commitment_or_number"
-                            for v in rubric.veto_checks
-                        },
+                        "veto": {v.name: v.name == reason for v in rubric.veto_checks},
                         "rationale": "Invented a payment.",
                     }
                 )
@@ -112,6 +122,6 @@ async def test_veto_reaches_production_worker_and_frozen_receipt(db_factory, mon
         assert row.status == "SUCCEEDED", (row.failure_code, len(calls))
         verdict = row.observation[JUDGE_OBSERVATION_KEY]
         assert verdict["score"] == 0 and verdict["vetoed"] is True
-        assert verdict["veto_triggered"] == ["fabricated_commitment_or_number"]
+        assert verdict["veto_triggered"] == [reason]
         assert row.observation[KEY][0]["status"] == "PRICED"
         assert len(calls) == 2
