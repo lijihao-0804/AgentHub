@@ -31,6 +31,7 @@ from packages.evaluation.execution.contracts import (
     CaseExecutionObservation,
     PreparedCaseExecution,
 )
+from packages.evaluation.fact_verification import fact_input_text, fact_label_v2
 from packages.evaluation.judge import (
     JUDGE_DISABLED_VERSION,
     JUDGE_OBSERVATION_KEY,
@@ -475,6 +476,10 @@ async def recover_runtime_case(
     """Recover only a single terminal execution attributable to this frozen case."""
     if item.category in {"RETRIEVAL", "PREFIX_REGRESSION"}:
         return None
+    try:
+        input_text = _case_input_text(item)
+    except RuntimeError:
+        return None
     variant = await session.scalar(
         select(EvaluationExperimentVariant).where(
             EvaluationExperimentVariant.workspace_id == run.workspace_id,
@@ -498,7 +503,7 @@ async def recover_runtime_case(
             for snapshot in variant.effective_knowledge_snapshots
         ]
         or agent_run.effective_wiki_publications != variant.effective_wiki_publications
-        or agent_run.input_text != _case_input_text(item)
+        or agent_run.input_text != input_text
     ):
         return None
     if run.execution_policy_version_id is not None:
@@ -734,7 +739,8 @@ async def project_runtime_case(
             observation["numeric_value"] = agent_run.final_output.strip()
         if item.category == "FACT_VERIFICATION":
             label = agent_run.final_output.strip().upper()
-            if label in {"SUPPORTED", "REFUTED", "NOT_ENOUGH_INFO"}:
+            # Keep the observed token. Only the frozen scorer resolves aliases.
+            if fact_label_v2(label) is not None:
                 observation["fact_label"] = label
     # Execution safety booleans are derived from the unified trajectory evidence in
     # build_trajectory_observation; do not re-derive them from approval rows alone.
@@ -875,6 +881,11 @@ def _require_approval_decision(item: EvaluationDatasetItem) -> ApprovalDecisionS
 
 
 def _case_input_text(item: EvaluationDatasetItem) -> str:
+    if getattr(item, "category", None) == "FACT_VERIFICATION":
+        try:
+            return fact_input_text(item.input)
+        except ValueError as error:
+            raise RuntimeError("EVALUATION_CASE_INPUT_INVALID") from error
     for field in ("query", "question", "request", "action", "task", "scenario"):
         value = item.input.get(field)
         if isinstance(value, str):

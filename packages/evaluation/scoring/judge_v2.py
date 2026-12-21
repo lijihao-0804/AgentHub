@@ -7,6 +7,7 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.dispatch import check_dispatch
+from packages.evaluation.fact_verification import fact_inputs
 from packages.evaluation.judge import (
     JUDGE_OBSERVATION_KEY,
     JUDGE_VERSION_HASH_LENGTH,
@@ -99,11 +100,14 @@ def needs_profile_judge(manifest: Mapping | None) -> bool:
 
 
 def _inputs(item):
+    if getattr(item, "category", None) == "FACT_VERIFICATION":
+        claim, passages = fact_inputs(item.input)
+        return claim, None, passages
     # Same ordered question fields and reference as AgentRuntimeEvaluationDriver.
     question = next(
         (
             item.input[k]
-            for k in ("query", "question", "request", "action", "task", "scenario", "claim")
+            for k in ("query", "question", "request", "action", "task", "scenario")
             if isinstance(item.input.get(k), str)
         ),
         None,
@@ -113,10 +117,6 @@ def _inputs(item):
     reference = item.expected.get("answer")
     reference = reference if isinstance(reference, str) else None
     evidence = item.expected.get("evidence") or ()
-    if not evidence and getattr(item, "category", None) == "FACT_VERIFICATION":
-        evidence = item.input.get("evidence") or ()
-        if isinstance(evidence, str):
-            evidence = (evidence,)
     if not isinstance(evidence, (list, tuple)) or any(
         not isinstance(v, str) or not v.strip() for v in evidence
     ):

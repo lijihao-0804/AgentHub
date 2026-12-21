@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from packages.evaluation.fact_verification import fact_inputs
+
 SOURCE_META = {
     "bfcl": {"license": "Apache-2.0", "transform": "bfcl-to-agenthub-v1"},
     "scifact": {"license": "CC-BY-SA-4.0", "transform": "scifact-to-agenthub-v1"},
@@ -56,6 +58,7 @@ def adapt_bfcl(record: dict[str, Any], *, source_version: str = "v1") -> Benchma
 
 def adapt_scifact(record: dict[str, Any], *, source_version: str = "v1") -> BenchmarkCase:
     _require(record, "id", "claim", "label")
+    fact_inputs(record)
     meta = SOURCE_META["scifact"]
     return BenchmarkCase(
         case_key=f"scifact:{record['id']}",

@@ -9,6 +9,7 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.datasets.scenario_contracts import ScenarioExpected, ScenarioInput
+from packages.evaluation.fact_verification import fact_inputs
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_CONTRACT_SCHEMA_VERSION,
     interactive_v3_slot,
@@ -314,6 +315,15 @@ def _reject_secret_keys(value: Any) -> None:
 def _validate_category_types(
     category: str, input_value: Mapping[str, Any], expected_value: Mapping[str, Any]
 ) -> None:
+    if category == "FACT_VERIFICATION":
+        try:
+            fact_inputs(input_value)
+        except ValueError:
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "Expected a claim and optional text passages.", 422
+            ) from None
+        # The frozen scorer owns label semantics, including legacy datasets
+        # with non-text labels. Only the model-facing input is projected here.
     if category in {"RETRIEVAL", "KNOWLEDGE_QA", "NO_ANSWER"} and not isinstance(
         input_value.get("query", input_value.get("question")), str
     ):

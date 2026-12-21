@@ -14,6 +14,7 @@ from typing import Any
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation import metrics as legacy_metrics
 from packages.evaluation.answer_normalization import normalize_answer_text, normalized_answer_hash
+from packages.evaluation.fact_verification import fact_label_v2
 from packages.evaluation.interactive_semantics import NATIVE_INTERACTIVE_EVALUATOR_VERSIONS
 from packages.evaluation.judge import JUDGE_OBSERVATION_KEY
 from packages.evaluation.scoring import scorers
@@ -208,8 +209,12 @@ def _scorer_result(
         value = 1.0 if status == PASS else 0.0 if status == FAIL else None
         return _o(value, role, status, weight, min_score)
     if kind == "FACT_VERIFICATION":
-        want = str(expected.get("label") or "").upper()
-        got = str(observation.get("fact_label") or "").upper()
+        if scorer.get("version") == "v2":
+            want = fact_label_v2(expected.get("label"))
+            got = fact_label_v2(observation.get("fact_label"))
+        else:
+            want = str(expected.get("label") or "").upper()
+            got = str(observation.get("fact_label") or "").upper()
         if not want or not got:
             return _o(None, role, UNKNOWN, weight, min_score)
         ok = want == got

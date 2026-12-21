@@ -59,6 +59,7 @@ SCORER_IMPLEMENTATIONS = MappingProxyType(
         ("NUMERIC_TOLERANCE", "v1"): "numeric-tolerance-v1",
         ("STRUCTURED_ASSERTION", "v1"): "structured-assertion-v1",
         ("FACT_VERIFICATION", "v1"): "fact-verification-v1",
+        ("FACT_VERIFICATION", "v2"): "fact-verification-v2",
         ("BUSINESS_POSTCONDITION", "v1"): "business-postcondition-v1",
         ("ARTIFACT_CHECK", "v1"): "artifact-check-v1",
         ("TOOL_CONTRACT", "v1"): "tool-contract-v1",

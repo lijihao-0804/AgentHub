@@ -37,7 +37,7 @@ PROFILE_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "FACT_VERIFICATION": {
         "scorers": [
-            _scorer("label", "FACT_VERIFICATION", "REQUIRED"),
+            _scorer("label", "FACT_VERIFICATION", "REQUIRED", version="v2"),
         ],
         "quality_weights": {},
     },
