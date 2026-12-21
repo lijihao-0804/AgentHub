@@ -219,12 +219,30 @@ async def test_memory_admin_requires_user_identity() -> None:
     assert exc.value.status_code == 403
 
 
+@pytest.mark.parametrize(
+    "flags,expected",
+    [
+        ({}, (False, False)),
+        ({"memory_semantic_enabled": True}, (True, False)),
+        ({"thread_history_semantic_enabled": True}, (False, True)),
+        ({"memory_semantic_enabled": True, "thread_history_semantic_enabled": True}, (True, True)),
+    ],
+)
+@pytest.mark.parametrize("backend", ["local", "untrusted", "external", "base_url", "api_key"])
 def test_production_composition_wires_dense_embedder_into_memory_store(
     monkeypatch: pytest.MonkeyPatch,
+    flags,
+    expected,
+    backend,
 ) -> None:
     from apps import agent_run_composition
+    from packages.knowledge.adapters.embeddings import BgeM3DenseEmbedder
 
-    sentinel_dense = _FakeEmbedder({})
+    monkeypatch.delenv("AGENTHUB_MEMORY_SEMANTIC_ENABLED", raising=False)
+    monkeypatch.delenv("AGENTHUB_THREAD_HISTORY_SEMANTIC_ENABLED", raising=False)
+    sentinel_dense = _FakeEmbedder({}) if backend == "untrusted" else BgeM3DenseEmbedder()
+    if backend in ("base_url", "api_key"):
+        monkeypatch.setattr(sentinel_dense, backend, "external", raising=False)
     fake_components = SimpleNamespace(
         dense=sentinel_dense,
         sparse=object(),
@@ -238,11 +256,22 @@ def test_production_composition_wires_dense_embedder_into_memory_store(
         agent_run_composition, "onyx_section_selector_from_settings", lambda _settings: None
     )
     service = agent_run_composition.build_agent_run_service(
-        Settings(testing=True),
+        Settings(
+            _env_file=None,
+            testing=True,
+            knowledge_embedding_provider="openai_compatible" if backend == "external" else "local",
+            **flags,
+        ),
         AsyncMock(),
         memory_writer=AsyncMock(),
     )
-    assert getattr(service.memory_selector, "_semantic_scorer", None) is not None
+    for component, enabled in zip(
+        (service.memory_selector, service.thread_context_provider), expected, strict=True
+    ):
+        if backend == "local" and enabled:
+            assert component._semantic_scorer._embedder is sentinel_dense
+        else:
+            assert component._semantic_scorer is None
 
 
 def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id() -> None:
@@ -258,9 +287,7 @@ def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id()
 
     beijing_id = uuid4()
     other_id = uuid4()
-    existing = (
-        SelectedMemory(id=beijing_id, kind="FACT", content="我目前住在北京", salience=1),
-    )
+    existing = (SelectedMemory(id=beijing_id, kind="FACT", content="我目前住在北京", salience=1),)
 
     user_msg = "我上周已经搬到上海定居了。"
     req = extraction_request(
@@ -301,7 +328,7 @@ def test_extraction_request_and_parser_support_implicit_conflict_supersedes_id()
                 ]
             },
             ensure_ascii=False,
-        )
+        ),
     )
     parsed = parse_candidates(
         model_reply,

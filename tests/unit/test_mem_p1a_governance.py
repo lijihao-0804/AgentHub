@@ -77,6 +77,9 @@ def db():
             async def scalars(self, stmt):
                 return session.scalars(stmt)
 
+            async def execute(self, stmt):
+                return session.execute(stmt)
+
             async def scalar(self, stmt):
                 return session.scalar(stmt)
 
