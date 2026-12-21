@@ -83,6 +83,7 @@ from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import get_settings
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import PrincipalContext, WorkspaceExecutionContext
+from packages.evaluation.policy.binding import restore_run_origin
 from packages.evaluation.support_pilot_dev import bind_ordinary_support_run
 from packages.knowledge.blob_store import BlobStore, LocalBlobStore
 from packages.knowledge.models import KnowledgeSnapshot
@@ -361,6 +362,9 @@ class AgentRunService:
         state = self._initial_state(run, agent_version_id)
         graph: _AgentRunGraph | None = None
         try:
+            if context.execution_origin != "EVALUATION":
+                async with self.session_factory() as session:
+                    context = await self._restore_origin(session, context, run)
             graph = _AgentRunGraph(
                 self,
                 context,
@@ -516,7 +520,12 @@ class AgentRunService:
                 if run.status != "WAITING_APPROVAL":
                     normal_return = True
                     return _run_result(run)
-            runtime_context = await self._authoritative_run_context(context, run)
+            try:
+                runtime_context = await self._authoritative_run_context(context, run)
+            except AgentHubError as error:
+                if not error.code.startswith("EVALUATION_"):
+                    raise
+                return await self._fail_resume_safely(context, run.id, error.code)
             if self.approval_service is None or self.checkpoint_adapter is None:
                 raise AgentHubError(
                     "CHECKPOINT_NOT_CONFIGURED",
@@ -1027,6 +1036,24 @@ class AgentRunService:
             await session.refresh(run)
             return _run_result(run)
 
+    @staticmethod
+    async def _restore_origin(
+        session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
+    ) -> WorkspaceExecutionContext:
+        try:
+            origin = await restore_run_origin(
+                session, workspace_id=run.workspace_id, agent_run_id=run.id, actor_id=run.created_by
+            )
+        except AgentHubError:
+            raise
+        except Exception as exc:
+            raise AgentHubError(
+                "EVALUATION_BINDING_UNAVAILABLE", "Cannot verify run execution origin.", 503
+            ) from exc
+        if context.execution_origin == origin:
+            return context
+        return context.model_copy(update={"execution_origin": origin})
+
     async def _authoritative_run_context(
         self, request_context: WorkspaceExecutionContext, run: AgentRun
     ) -> WorkspaceExecutionContext:
@@ -1059,8 +1086,19 @@ class AgentRunService:
             # rebuilds context from the run (no request body) still forwards it.
             profile = run.research_profile or request_context.research_profile
             if profile and profile != access.research_profile:
-                return access.model_copy(update={"research_profile": profile})
-            return access
+                access = access.model_copy(update={"research_profile": profile})
+            return await self._restore_origin(session, access, run)
+
+    async def _allow_online_effects(
+        self, session: AsyncSession, context: WorkspaceExecutionContext, run: AgentRun
+    ) -> bool:
+        # Cancellation can come from a plain API request, even for a bound case.
+        if getattr(run, "thread_id", None) is None or context.execution_origin == "EVALUATION":
+            return False
+        try:
+            return (await self._restore_origin(session, context, run)).execution_origin == "API"
+        except AgentHubError:
+            return False
 
     def _observe_terminal(self, context: WorkspaceExecutionContext, run: AgentRun) -> None:
         observe = getattr(self, "terminal_observer", None)
@@ -1128,7 +1166,11 @@ class AgentRunService:
                 await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
             elif previous_status != run.status and run.status == "CANCEL_REQUESTED":
                 await self._notify_event_wakeup(run.id)
-            if previous_status != run.status and run.status == "CANCELLED":
+            if (
+                previous_status != run.status
+                and run.status == "CANCELLED"
+                and await self._allow_online_effects(session, context, run)
+            ):
                 self._observe_terminal(context, run)
             result = _run_result(run)
         return result
@@ -1177,7 +1219,9 @@ class AgentRunService:
             await session.commit()
             if terminal_event is not None:
                 await self._notify_event_wakeup(run.id, sequence=terminal_event.sequence)
-            if run.status == "CANCELLED":
+            if run.status == "CANCELLED" and await self._allow_online_effects(
+                session, context, run
+            ):
                 self._observe_terminal(context, run)
             return _run_result(run)
 
@@ -2377,6 +2421,8 @@ class AgentRunService:
         safe_metadata: Mapping[str, Any] | None = None,
     ) -> None:
         async with self.session_factory() as session:
+            if kind == "PREPARE" and getattr(context, "execution_origin", "API") == "EVALUATION":
+                safe_metadata = {**(safe_metadata or {}), "evaluation": True}
             session.add(
                 RunStep(
                     workspace_id=UUID(context.workspace_id),
@@ -2649,8 +2695,10 @@ class AgentRunService:
                         },
                     )
                 )
+            online = await self._allow_online_effects(session, context, run)
             if (
-                getattr(self, "memory_writer", None) is not None
+                online
+                and getattr(self, "memory_writer", None) is not None
                 and effective_status == "SUCCEEDED"
                 and run.thread_id is not None
                 and await session.get(SupportPilotBudget, run.workspace_id) is None
@@ -2677,7 +2725,7 @@ class AgentRunService:
             if event is not None and event_queue is not None:
                 await _queue_event(event_queue, event)
             await session.refresh(run)
-            if await session.get(SupportPilotBudget, run.workspace_id) is None:
+            if online and await session.get(SupportPilotBudget, run.workspace_id) is None:
                 self._observe_terminal(context, run)
                 await self._enqueue_memory_extraction(context, run)
             return AgentRunResult(
@@ -2719,7 +2767,12 @@ class AgentRunService:
         """
 
         queue = self.memory_writer
-        if queue is None or run.thread_id is None or run.status != "SUCCEEDED":
+        if (
+            queue is None
+            or run.thread_id is None
+            or run.status != "SUCCEEDED"
+            or context.execution_origin == "EVALUATION"
+        ):
             return
         try:
             await queue.enqueue(

@@ -151,7 +151,15 @@ def test_failed_execution_cannot_pass_from_partial_answer(status):
 @pytest.mark.parametrize("method", ["cancel", "force_cancel"])
 async def test_direct_cancel_observed_only_after_commit(method, monkeypatch):
     service = object.__new__(runtime_service.AgentRunService)
-    run = NS(id=uuid4(), workspace_id=uuid4(), thread_id=uuid4(), status="WAITING_APPROVAL")
+    run = NS(
+        id=uuid4(),
+        workspace_id=uuid4(),
+        thread_id=uuid4(),
+        created_by=uuid4(),
+        status="WAITING_APPROVAL",
+    )
+    origin = AsyncMock(return_value="API")
+    monkeypatch.setattr(runtime_service, "restore_run_origin", origin)
     db = AsyncMock()
     db.scalar.side_effect = [run, None]
     service.session_factory = MagicMock()
@@ -161,8 +169,16 @@ async def test_direct_cancel_observed_only_after_commit(method, monkeypatch):
     monkeypatch.setattr(runtime_service, "_run_result", lambda row: row)
     seen = []
     service.terminal_observer = lambda w, r: seen.append((w, r, db.commit.await_count))
-    ctx = NS(workspace_id=str(run.workspace_id), permissions={"agent_run"}, request_id="test")
+    ctx = NS(
+        workspace_id=str(run.workspace_id),
+        permissions={"agent_run"},
+        request_id="test",
+        execution_origin="API",
+    )
     await getattr(service, method)(ctx, run_id=run.id)
+    origin.assert_awaited_once_with(
+        db, workspace_id=run.workspace_id, agent_run_id=run.id, actor_id=run.created_by
+    )
     assert seen == [(run.workspace_id, run.id, 1)]
     ctx.execution_origin = "EVALUATION"
     service._observe_terminal(ctx, run)
@@ -170,7 +186,7 @@ async def test_direct_cancel_observed_only_after_commit(method, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("excluded", ["pilot", "evaluation", None])
+@pytest.mark.parametrize("excluded", ["pilot", "evaluation", "case", "turn", "prepare", None])
 async def test_online_worker_rechecks_persisted_exclusions(excluded):
     workspace, run, thread = uuid4(), uuid4(), uuid4()
     engine = create_engine("sqlite://")
@@ -181,6 +197,27 @@ async def test_online_worker_rechecks_persisted_exclusions(excluded):
         )
         conn.exec_driver_sql("CREATE TABLE evaluation_run_bindings (workspace_id,id,agent_run_id)")
         conn.exec_driver_sql("CREATE TABLE support_pilot_budgets (workspace_id)")
+        for source, table in (
+            ("case", "evaluation_experiment_case_results"),
+            ("turn", "evaluation_interactive_episode_turns"),
+        ):
+            conn.exec_driver_sql(f"CREATE TABLE {table} (workspace_id,agent_run_id)")
+            conn.exec_driver_sql(
+                f"INSERT INTO {table} VALUES (?,?)",
+                (workspace.hex if excluded == source else uuid4().hex, run.hex),
+            )
+        conn.exec_driver_sql(
+            "CREATE TABLE run_steps (workspace_id,agent_run_id,kind,safe_metadata)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO run_steps VALUES (?,?,?,?)",
+            (
+                workspace.hex,
+                run.hex,
+                "PREPARE" if excluded == "prepare" else "MODEL",
+                '{"evaluation":true}',
+            ),
+        )
         conn.exec_driver_sql(
             "INSERT INTO agent_runs VALUES (?,?,?,'SUCCEEDED','2026-01-01','2026-01-02')",
             (workspace.hex, run.hex, thread.hex),

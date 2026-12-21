@@ -114,6 +114,11 @@ async def vote(monkeypatch, rows, ctx, choice=YES, *, grants=None):
         resume_pending=False,
     )
     session.scalar.side_effect = [run, datetime.now(UTC)]
+    # These are ordinary API runs. Evaluation-bound votes use the real lookup
+    # in the effect-attribution integration tests.
+    monkeypatch.setattr(
+        "packages.evaluation.policy.binding.load_binding", AsyncMock(return_value=None)
+    )
     session.scalars.return_value = rows
     monkeypatch.setattr(
         service,

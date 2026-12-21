@@ -8,7 +8,7 @@ DB at dispatch time; a missing or corrupt binding fails closed.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import select
@@ -20,6 +20,16 @@ from packages.evaluation.policy.models import (
     EvaluationRunBinding,
 )
 from packages.evaluation.policy.policy import policy_version_hash
+
+
+def logical_action_uuid(key: str | None) -> UUID | None:
+    """Approval keys are logical UUIDs. Keep opaque legacy keys out of UUID columns."""
+    if not key:
+        return None
+    try:
+        return UUID(key)
+    except ValueError:
+        return None
 
 
 def _version_material(version: EvaluationExecutionPolicyVersion) -> dict[str, Any]:
@@ -59,6 +69,103 @@ async def load_binding(
             EvaluationRunBinding.agent_run_id == agent_run_id,
         )
     )
+
+
+class _CaseLink(NamedTuple):
+    case_id: UUID
+    experiment_run_id: UUID
+    policy_version_id: UUID | None
+
+
+async def linked_experiment(
+    session: AsyncSession, *, workspace_id: UUID, agent_run_id: UUID
+) -> _CaseLink | None:
+    """Only a real, unambiguous case link can establish pre-policy compatibility."""
+    from packages.evaluation.models import EvaluationExperiment as Experiment
+    from packages.evaluation.models import EvaluationExperimentCaseResult as Case
+    from packages.evaluation.models import EvaluationExperimentRun as ExperimentRun
+    from packages.evaluation.models import InteractiveEpisodeTurn as Turn
+
+    # Later interactive turns belong to the same case even when the case row
+    # itself points at another turn. Collapse only identical case IDs.
+    case_ids = (
+        select(Case.id)
+        .where(Case.workspace_id == workspace_id, Case.agent_run_id == agent_run_id)
+        .union(
+            select(Turn.case_id).where(
+                Turn.workspace_id == workspace_id, Turn.agent_run_id == agent_run_id
+            )
+        )
+    )
+    rows = (
+        await session.execute(
+            select(
+                Case.id,
+                ExperimentRun.id,
+                ExperimentRun.execution_policy_version_id,
+                Experiment.execution_policy_version_id,
+            )
+            .select_from(Case)
+            .join(ExperimentRun, Case.experiment_run_id == ExperimentRun.id)
+            .join(Experiment, Experiment.id == ExperimentRun.experiment_id)
+            .where(
+                Case.workspace_id == workspace_id,
+                Case.id.in_(case_ids),
+                ExperimentRun.workspace_id == workspace_id,
+                Experiment.workspace_id == workspace_id,
+            )
+            .limit(2)
+        )
+    ).all()
+    if not rows:
+        return None
+    case_id, experiment_run_id, policy_id, declared_id = rows[0]
+    if len(rows) > 1 or policy_id != declared_id:
+        raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Inconsistent evaluation case.", 409)
+    return _CaseLink(case_id, experiment_run_id, policy_id)
+
+
+async def restore_run_origin(
+    session: AsyncSession, *, workspace_id: UUID, agent_run_id: UUID, actor_id: UUID
+) -> str:
+    """Restore origin independently of the resumer. Never grant permissions here."""
+    from packages.agent_runtime.models import RunStep
+
+    binding = await load_binding(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
+    link = await linked_experiment(session, workspace_id=workspace_id, agent_run_id=agent_run_id)
+    if binding is not None:
+        if (binding.principal_id is not None and binding.principal_id != actor_id) or (
+            link is not None
+            and (
+                link.experiment_run_id != binding.experiment_run_id
+                or link.policy_version_id != binding.policy_version_id
+                or binding.case_result_id not in (None, link.case_id)
+            )
+        ):
+            raise AgentHubError("EVALUATION_BINDING_CORRUPT", "Evaluation identity mismatch.", 409)
+        await _validated_version(session, binding)
+        return "EVALUATION"
+    if link is not None and link.policy_version_id is None:
+        # Historical synthetic runs retain tool semantics, never online side effects.
+        return "EVALUATION"
+    # A standalone evaluation can lose its binding even before its case is linked.
+    # The preparation marker can only deny dispatch, never authorize one.
+    if (
+        link is not None
+        or await session.scalar(
+            select(RunStep.id)
+            .where(
+                RunStep.workspace_id == workspace_id,
+                RunStep.agent_run_id == agent_run_id,
+                RunStep.kind == "PREPARE",
+                RunStep.safe_metadata["evaluation"].as_boolean().is_(True),
+            )
+            .limit(1)
+        )
+        is not None
+    ):
+        raise AgentHubError("EVALUATION_BINDING_MISSING", "Evaluation binding missing.", 409)
+    return "API"
 
 
 async def create_or_get_binding(
@@ -149,19 +256,7 @@ async def resolve_trusted_context(
             "No trusted evaluation binding exists for this run.",
             409,
         )
-    version = await _load_version(session, workspace_id, binding.policy_version_id)
-    if version is None or version.policy_hash != binding.policy_hash or not _version_is_intact(
-        version
-    ):
-        raise AgentHubError(
-            "EVALUATION_BINDING_CORRUPT", "The evaluation binding is inconsistent.", 409
-        )
-    if version.status != "PUBLISHED":
-        raise AgentHubError(
-            "EVALUATION_POLICY_VERSION_NOT_PUBLISHED",
-            "The bound policy version is not published.",
-            409,
-        )
+    version = await _validated_version(session, binding)
     return {
         "origin": "EVALUATION",
         "run_binding_id": str(binding.id),
@@ -178,3 +273,25 @@ async def resolve_trusted_context(
         "lease_fence": binding.lease_fence,
         "principal_id": str(binding.principal_id) if binding.principal_id else None,
     }
+
+
+async def _validated_version(
+    session: AsyncSession, binding: EvaluationRunBinding
+) -> EvaluationExecutionPolicyVersion:
+    version = await _load_version(session, binding.workspace_id, binding.policy_version_id)
+    if (
+        binding.origin != "EVALUATION"
+        or version is None
+        or version.policy_hash != binding.policy_hash
+        or not _version_is_intact(version)
+    ):
+        raise AgentHubError(
+            "EVALUATION_BINDING_CORRUPT", "The evaluation binding is inconsistent.", 409
+        )
+    if version.status != "PUBLISHED":
+        raise AgentHubError(
+            "EVALUATION_POLICY_VERSION_NOT_PUBLISHED",
+            "The bound policy version is not published.",
+            409,
+        )
+    return version

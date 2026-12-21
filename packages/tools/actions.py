@@ -252,6 +252,11 @@ class ActionRuntime:
         execution_id: str | None = None,
     ) -> ActionExecutionResult | None:
         """Fail-closed PEP for ACTION (WRITE) execution in an EVALUATION context."""
+        from packages.evaluation.policy.binding import (
+            linked_experiment,
+            load_binding,
+            logical_action_uuid,
+        )
         from packages.evaluation.policy.guard import (
             EvaluationDispatchGuard,
             consume_dispatch_permit,
@@ -264,16 +269,25 @@ class ActionRuntime:
         server_config: dict[str, Any] = {}
         environment_instance: dict[str, Any] | None = None
         if evaluation_agent_run_id is not None:
-            from packages.evaluation.policy.binding import load_binding
-
             async with self.session_factory() as config_session:
-                server_config = await server_config_for_definition(config_session, definition)
+                server_config = await server_config_for_definition(
+                    config_session, definition, workspace_id=UUID(str(context.workspace_id))
+                )
                 binding = await load_binding(
                     config_session,
                     workspace_id=UUID(str(context.workspace_id)),
                     agent_run_id=evaluation_agent_run_id,
                 )
-                if binding is not None and binding.environment_instance_id is not None:
+                if binding is None:
+                    link = await linked_experiment(
+                        config_session,
+                        workspace_id=UUID(str(context.workspace_id)),
+                        agent_run_id=evaluation_agent_run_id,
+                    )
+                    if link is not None and link.policy_version_id is None:
+                        # Explicitly linked pre-policy cases retain legacy dispatch semantics.
+                        return None
+                elif binding.environment_instance_id is not None:
                     environment_instance = {
                         "environment_instance_id": str(binding.environment_instance_id)
                     }
@@ -283,41 +297,6 @@ class ActionRuntime:
             server_config=server_config,
             environment_instance=environment_instance,
         )
-
-        if evaluation_agent_run_id is not None:
-            from sqlalchemy import select
-
-            from packages.evaluation.models import (
-                EvaluationExperimentCaseResult,
-                EvaluationExperimentRun,
-            )
-            from packages.evaluation.policy.binding import load_binding
-
-            async with self.session_factory() as probe:
-                binding = await load_binding(
-                    probe,
-                    workspace_id=UUID(str(context.workspace_id)),
-                    agent_run_id=evaluation_agent_run_id,
-                )
-                if binding is None:
-                    experiment_run_id = await probe.scalar(
-                        select(EvaluationExperimentCaseResult.experiment_run_id).where(
-                            EvaluationExperimentCaseResult.workspace_id
-                            == UUID(str(context.workspace_id)),
-                            EvaluationExperimentCaseResult.agent_run_id == evaluation_agent_run_id,
-                        )
-                    )
-                    if experiment_run_id is not None:
-                        bound_policy = await probe.scalar(
-                            select(EvaluationExperimentRun.execution_policy_version_id).where(
-                                EvaluationExperimentRun.workspace_id
-                                == UUID(str(context.workspace_id)),
-                                EvaluationExperimentRun.id == experiment_run_id,
-                            )
-                        )
-                        if bound_policy is None:
-                            # Historical (pre-policy) evaluation runs keep legacy Runtime semantics.
-                            return None
 
         if evaluation_agent_run_id is None:
             return ActionExecutionResult.failed(
@@ -335,8 +314,13 @@ class ActionRuntime:
                     validated_args=dict(arguments),
                     tool_revision_id=definition.revision_id,
                     resolved_destination=destination,
+                    logical_action_id=logical_action_uuid(execution_id),
                 )
-                if decision.decision == "ALLOW" and decision.permit_id is not None:
+                if decision.decision == "ALLOW":
+                    if decision.permit_id is None:
+                        return ActionExecutionResult.failed(
+                            "EVALUATION_DISPATCH_DENIED", "Evaluation permit missing."
+                        )
                     await consume_dispatch_permit(session, permit_id=UUID(decision.permit_id))
                 from packages.evaluation.evidence.collector import (
                     dispatch_args_hash,

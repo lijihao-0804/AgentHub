@@ -492,12 +492,18 @@ class ToolRuntime:
         arguments: Mapping[str, Any],
         evaluation_agent_run_id: UUID | None,
         execution_id: str | None = None,
+        logical_action_id: str | None = None,
     ) -> ToolResult | None:
         """Evaluation PDP/PEP: deny before any handler dispatch; persist a decision receipt.
 
         Returns a failure ``ToolResult`` when denied (no handler runs), or ``None`` to allow.
         Only invoked when the context is an evaluation execution; ordinary API paths skip it.
         """
+        from packages.evaluation.policy.binding import (
+            linked_experiment,
+            load_binding,
+            logical_action_uuid,
+        )
         from packages.evaluation.policy.guard import (
             EvaluationDispatchGuard,
             consume_dispatch_permit,
@@ -510,16 +516,25 @@ class ToolRuntime:
         server_config: dict[str, Any] = {}
         environment_instance: dict[str, Any] | None = None
         if evaluation_agent_run_id is not None:
-            from packages.evaluation.policy.binding import load_binding
-
             async with self.session_factory() as config_session:
-                server_config = await server_config_for_definition(config_session, definition)
+                server_config = await server_config_for_definition(
+                    config_session, definition, workspace_id=UUID(str(context.workspace_id))
+                )
                 binding = await load_binding(
                     config_session,
                     workspace_id=_uuid(context.workspace_id, field="workspace_id"),
                     agent_run_id=evaluation_agent_run_id,
                 )
-                if binding is not None and binding.environment_instance_id is not None:
+                if binding is None:
+                    link = await linked_experiment(
+                        config_session,
+                        workspace_id=UUID(str(context.workspace_id)),
+                        agent_run_id=evaluation_agent_run_id,
+                    )
+                    if link is not None and link.policy_version_id is None:
+                        # Explicitly linked pre-policy cases retain legacy dispatch semantics.
+                        return None
+                elif binding.environment_instance_id is not None:
                     environment_instance = {
                         "environment_instance_id": str(binding.environment_instance_id)
                     }
@@ -529,41 +544,6 @@ class ToolRuntime:
             server_config=server_config,
             environment_instance=environment_instance,
         )
-
-        if evaluation_agent_run_id is not None:
-            from sqlalchemy import select
-
-            from packages.evaluation.models import (
-                EvaluationExperimentCaseResult,
-                EvaluationExperimentRun,
-            )
-            from packages.evaluation.policy.binding import load_binding
-
-            async with self.session_factory() as probe:
-                binding = await load_binding(
-                    probe,
-                    workspace_id=_uuid(context.workspace_id, field="workspace_id"),
-                    agent_run_id=evaluation_agent_run_id,
-                )
-                if binding is None:
-                    experiment_run_id = await probe.scalar(
-                        select(EvaluationExperimentCaseResult.experiment_run_id).where(
-                            EvaluationExperimentCaseResult.workspace_id
-                            == _uuid(context.workspace_id, field="workspace_id"),
-                            EvaluationExperimentCaseResult.agent_run_id == evaluation_agent_run_id,
-                        )
-                    )
-                    if experiment_run_id is not None:
-                        bound_policy = await probe.scalar(
-                            select(EvaluationExperimentRun.execution_policy_version_id).where(
-                                EvaluationExperimentRun.workspace_id
-                                == _uuid(context.workspace_id, field="workspace_id"),
-                                EvaluationExperimentRun.id == experiment_run_id,
-                            )
-                        )
-                        if bound_policy is None:
-                            # Historical (pre-policy) evaluation runs keep legacy Runtime semantics.
-                            return None
 
         if evaluation_agent_run_id is None:
             # Formal evaluation dispatch REQUIRES a trusted policy binding. Never fall back
@@ -583,8 +563,13 @@ class ToolRuntime:
                     validated_args=arguments,
                     tool_revision_id=definition.revision_id,
                     resolved_destination=destination,
+                    logical_action_id=logical_action_uuid(logical_action_id),
                 )
-                if decision.decision == "ALLOW" and decision.permit_id is not None:
+                if decision.decision == "ALLOW":
+                    if decision.permit_id is None:
+                        return ToolResult.failure(
+                            "EVALUATION_DISPATCH_DENIED", "Evaluation permit missing."
+                        )
                     await consume_dispatch_permit(session, permit_id=UUID(decision.permit_id))
                 from packages.evaluation.evidence.collector import (
                     dispatch_args_hash,
@@ -648,7 +633,7 @@ class ToolRuntime:
         definition: ToolDefinition | None = None
         decision: ToolPolicyDecision | None = None
         result: ToolResult | None = None
-        claimed_read = False
+        claimed_read_key = None
         try:
             if not isinstance(arguments, Mapping):
                 result = ToolResult.failure(
@@ -675,25 +660,23 @@ class ToolRuntime:
                             from packages.approvals.models import Approval
 
                             run_id, approval_id = approval_claim
-                            claimed_read = (
-                                await session.scalar(
-                                    select(Approval.id).where(
-                                        Approval.id == approval_id,
-                                        Approval.run_id == run_id,
-                                        Approval.workspace_id
-                                        == _uuid(context.workspace_id, field="workspace_id"),
-                                        Approval.requested_by
-                                        == _uuid(context.user_id, field="user_id"),
-                                        Approval.agent_version_id == version_uuid,
-                                        Approval.tool_revision_id == definition.revision_id,
-                                        Approval.tool_identity == tool_identity,
-                                        Approval.canonical_args_hash
-                                        == canonical_json_hash(dict(arguments)),
-                                        Approval.decision_status == "APPROVED",
-                                        Approval.execution_status == "CLAIMED",
-                                    )
+                            claimed_read_key = await session.scalar(
+                                select(Approval.logical_action_id).where(
+                                    Approval.id == approval_id,
+                                    Approval.run_id == run_id,
+                                    Approval.workspace_id
+                                    == _uuid(context.workspace_id, field="workspace_id"),
+                                    Approval.requested_by
+                                    == _uuid(context.user_id, field="user_id"),
+                                    Approval.agent_version_id == version_uuid,
+                                    Approval.tool_revision_id == definition.revision_id,
+                                    Approval.tool_identity == tool_identity,
+                                    Approval.canonical_args_hash
+                                    == canonical_json_hash(dict(arguments)),
+                                    Approval.decision_status == "APPROVED",
+                                    Approval.execution_status == "CLAIMED",
                                 )
-                            ) is not None
+                            )
                     except (Unresolvable, RecursionError):
                         result = ToolResult.failure("TOOL_REVISION_INVALID", "Invalid tool schema.")
                     except (ValidationError, SchemaError) as exc:
@@ -713,14 +696,15 @@ class ToolRuntime:
                             tool_identity=tool_identity,
                             arguments=arguments,
                             evaluation_agent_run_id=evaluation_agent_run_id,
-                            execution_id=tool_call_id,
+                            execution_id=claimed_read_key or tool_call_id,
+                            logical_action_id=claimed_read_key,
                         )
                 if result is None and definition is not None:
                     decision = ToolPolicy.decide(definition)
                     if (
                         approval_claim is not None
                         or decision is ToolPolicyDecision.REQUIRE_APPROVAL
-                    ) and not claimed_read:
+                    ) and not claimed_read_key:
                         result = ToolResult.failure(
                             "TOOL_APPROVAL_NOT_AVAILABLE",
                             "This tool requires approval before execution.",
