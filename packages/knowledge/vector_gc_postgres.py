@@ -53,6 +53,23 @@ _FENCED = (
 )
 
 
+async def preview_points(
+    session: AsyncSession, workspace: UUID, points: tuple[VectorIdentity, ...]
+) -> tuple[VectorIdentity, ...] | None:
+    if not points:
+        return ()
+    # The preview precedes the NOWAIT fence, including on approved runs.
+    # Avoid queuing behind DDL while preserving the normal scan time budget.
+    await session.execute(text("SET LOCAL lock_timeout = '500ms'"))
+    try:
+        return await eligible_points(session, workspace, points)
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "55P03":
+            raise
+        await session.rollback()
+        return None
+
+
 async def fence_writers(session: AsyncSession) -> bool:
     # A row lock cannot protect absent parents or new JSON references. Existing
     # writers win. Never wait behind them or use a pre-lock transaction snapshot.

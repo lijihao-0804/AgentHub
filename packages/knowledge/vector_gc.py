@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.knowledge.point_ids import deterministic_point_id
-from packages.knowledge.vector_gc_postgres import eligible_points, fence_writers
+from packages.knowledge.vector_gc_postgres import eligible_points, fence_writers, preview_points
 
 PAGE_SIZE = 64
 Cursor = str | int | None
@@ -85,7 +85,9 @@ async def collect_page(
     ):
         raise ValueError("Invalid GC page")
     async with factory.begin() as session:
-        candidates = await eligible_points(session, workspace, page.points)
+        candidates = await preview_points(session, workspace, page.points)
+        if candidates is None:
+            return GCReport(page.scanned, 0, 0, offset, None, "busy")
     digest = (
         canonical_json_hash(
             {

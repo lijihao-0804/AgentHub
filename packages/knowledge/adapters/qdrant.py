@@ -198,7 +198,11 @@ class QdrantVectorIndex:
         if not points:
             return
         try:
-            self._client.upsert(self.collection_name, points=points, wait=True)
+            result = self._client.upsert(self.collection_name, points=points, wait=True)
+            if result.status != models.UpdateStatus.COMPLETED:
+                # Acceptance alone cannot authorize READY. Reconciliation can
+                # safely replay the same deterministic point IDs.
+                raise RuntimeError("Unconfirmed vector write")
         except Exception as exc:
             raise KnowledgeProviderError(
                 "QDRANT_UNAVAILABLE",
