@@ -32,7 +32,13 @@ from types import MappingProxyType
 from typing import Any, Protocol, cast
 from uuid import UUID
 
+from packages.agent_runtime.context_allocation import (
+    Allocation,
+    resolve_allocation,
+    validate_profile,
+)
 from packages.agent_runtime.context_policy import validate_frozen_context_policy
+from packages.agent_runtime.evidence_registry import RESEARCH_TOOL
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.rag_evidence import (
     reproject_rag_evidence_payload,
@@ -57,6 +63,7 @@ class ContextCategory(StrEnum):
     RAG_EVIDENCE = "RAG_EVIDENCE"
     TOOL_RESULT = "TOOL_RESULT"
     CONVERSATION = "CONVERSATION"
+    WORKING_STATE = "WORKING_STATE"
     # Long-term memory injected from an earlier conversation.  Evidence, not
     # instruction: a preference recorded three months ago must never be able to
     # push the question being asked now out of the window, which is exactly
@@ -122,8 +129,21 @@ class ContextBudgetConfig:
     # Published versions created with long-term memory enabled carry this
     # server-owned independent cap explicitly.
     max_memory_tokens: int | None = None
+    allocation_profile: str = "legacy"
+
+    @classmethod
+    def from_runtime(cls, runtime: Mapping[str, Any]) -> ContextBudgetConfig:
+        memory = runtime.get("memory", {})
+        return cls(
+            **runtime.get("context_budget", {}),
+            allocation_profile=runtime.get("allocation_profile", "legacy"),
+            max_memory_tokens=(
+                0 if memory.get("long_term_memory") is False else memory.get("max_memory_tokens")
+            ),
+        )
 
     def __post_init__(self) -> None:
+        validate_profile(self.allocation_profile)
         for name in (
             "reserved_output_tokens",
             "max_retrieval_tokens",
@@ -384,6 +404,7 @@ class ContextBudgetUsage:
     window_utilization: float = 0.0
     context_policy_version: str | None = None
     model_available_input: int | None = None
+    allocation_profile: str = "legacy"
 
     def __post_init__(self) -> None:
         numeric = (
@@ -610,12 +631,48 @@ class ContextBudgetPolicy:
             raise TypeError("provide exactly one of frozen_spec, model_plan, or profiles")
         self._profile_source = supplied[0]
         runtime = getattr(self._profile_source, "runtime", {})
-        policy = runtime.get("context_policy") if isinstance(runtime, Mapping) else None
-        if config is None and policy is not None:
+        if not isinstance(runtime, Mapping):
+            runtime = {}
+        policy = runtime.get("context_policy")
+        profile = runtime.get("allocation_profile")
+        worker_budget = getattr(self._profile_source, "worker_context_budget", None)
+        if (
+            worker_budget is not None
+            and self._profile_source.model_plan is self._profile_source.worker_model_plan
+        ):
+            # Research dispatch replaces the parent plan with its frozen worker plan.
             config = ContextBudgetConfig(
-                **runtime.get("context_budget", {}),
-                max_memory_tokens=runtime.get("memory", {}).get("max_memory_tokens"),
+                **worker_budget, allocation_profile=profile, max_memory_tokens=0
             )
+        elif policy is not None or profile or runtime.get("memory", {}).get("max_memory_tokens"):
+            frozen = ContextBudgetConfig.from_runtime(runtime)
+            if config is None:
+                config = frozen
+            else:
+                # A retry can tighten caps. A caller passing only the numeric
+                # budget must never re-enable shared recall on a new version.
+                if frozen.max_memory_tokens is not None:
+                    config = replace(
+                        config,
+                        max_memory_tokens=min(
+                            frozen.max_memory_tokens,
+                            config.max_memory_tokens
+                            if config.max_memory_tokens is not None
+                            else frozen.max_memory_tokens,
+                        ),
+                    )
+                if profile:
+                    config = replace(
+                        config,
+                        allocation_profile=profile,
+                        reserved_output_tokens=frozen.reserved_output_tokens,
+                        max_retrieval_tokens=min(
+                            config.max_retrieval_tokens, frozen.max_retrieval_tokens
+                        ),
+                        max_tool_result_tokens=min(
+                            config.max_tool_result_tokens, frozen.max_tool_result_tokens
+                        ),
+                    )
         self.config = config or ContextBudgetConfig()
         self.estimator: TokenEstimator = estimator or Utf8ByteTokenEstimator()
         if not hasattr(self.estimator, "estimate"):
@@ -835,16 +892,19 @@ class ContextBudgetPolicy:
         mandatory_message_tokens = sum(item.raw_tokens for item in mandatory_items)
         mandatory_tool_tokens = sum(estimate.total for estimate in tool_estimates)
         mandatory_total = mandatory_message_tokens + mandatory_tool_tokens + request_overhead
-        if mandatory_total > selection_limit:
+        caps = resolve_allocation(available_input, self.config.allocation_profile)
+        mandatory_limit = min(selection_limit, caps.mandatory) if caps else selection_limit
+        if mandatory_total > mandatory_limit:
             raise _mandatory_overflow(
                 mandatory_total=mandatory_total,
-                available_input=selection_limit,
+                available_input=mandatory_limit,
                 tool_estimates=tool_estimates,
             )
 
-        projected = self._project_optional_items(raw_items, memory_payloads)
+        projected = self._project_optional_items(raw_items, memory_payloads, caps)
         selected, dropped_exchange_count = self._select_items(
             projected,
+            caps=caps,
             mandatory_total=mandatory_total,
             available_input=selection_limit,
         )
@@ -889,6 +949,7 @@ class ContextBudgetPolicy:
 
         truncated = any(value > 0 for value in truncated_by_category.values())
         usage = ContextBudgetUsage(
+            allocation_profile=self.config.allocation_profile,
             context_limit=context_limit,
             reserved_output=reserved_output,
             available_input=available_input,
@@ -932,12 +993,18 @@ class ContextBudgetPolicy:
         self,
         items: tuple[_NormalizedMessage, ...],
         memory_payloads: Mapping[int, _MemoryPayload],
+        caps: Allocation | None,
     ) -> tuple[_NormalizedMessage, ...]:
         projected: list[_NormalizedMessage] = []
         # Old specs keep the shared evidence pool for hash and behaviour
         # compatibility. New memory-enabled specs carry an independent cap so
         # a large memory set cannot starve current retrieval evidence.
-        if self.config.max_memory_tokens is None:
+        memory_limit = self.config.max_memory_tokens
+        if caps:
+            memory_limit = min(
+                caps.memory, memory_limit if memory_limit is not None else caps.memory
+            )
+        if memory_limit is None:
             pools = {
                 "evidence": self.config.max_retrieval_tokens,
                 "tool_result": self.config.max_tool_result_tokens,
@@ -949,7 +1016,7 @@ class ContextBudgetPolicy:
             )
         else:
             pools = {
-                "memory": self.config.max_memory_tokens,
+                "memory": memory_limit,
                 "evidence": self.config.max_retrieval_tokens,
                 "tool_result": self.config.max_tool_result_tokens,
             }
@@ -958,6 +1025,9 @@ class ContextBudgetPolicy:
                 (ContextCategory.RAG_EVIDENCE, "evidence"),
                 (ContextCategory.TOOL_RESULT, "tool_result"),
             )
+        if caps:
+            pools["evidence"] = min(pools["evidence"], caps.retrieval)
+            pools["tool_result"] = min(pools["tool_result"], caps.tool)
         memory_group_truncated = False
         for category, pool in allocations:
             remaining = pools[pool]
@@ -989,7 +1059,7 @@ class ContextBudgetPolicy:
                         memory_group_truncated = True
                 else:
                     admitted_message, admitted_tokens = self._project_message(
-                        item.item, remaining, category
+                        item.item, remaining, category, evidence_budget=pools["evidence"]
                     )
                     memory_admitted_ids = ()
                     memory_pool_dropped_ids = ()
@@ -1002,6 +1072,16 @@ class ContextBudgetPolicy:
                     was_projected = True
                 if admitted_message is not None:
                     remaining -= admitted_tokens
+                    if (
+                        category is ContextCategory.TOOL_RESULT
+                        and admitted_message.name == RESEARCH_TOOL
+                    ):
+                        wrapper = json.loads(admitted_message.content or "null")
+                        data = wrapper.get("data") if isinstance(wrapper, dict) else None
+                        if isinstance(data, dict) and "research_evidence" in data:
+                            pools["evidence"] -= _json_estimate(
+                                data["research_evidence"], self.estimator
+                            )
                 projected.append(
                     replace(
                         item,
@@ -1145,6 +1225,7 @@ class ContextBudgetPolicy:
         self,
         items: tuple[_NormalizedMessage, ...],
         *,
+        caps: Allocation | None,
         mandatory_total: int,
         available_input: int,
     ) -> tuple[tuple[_NormalizedMessage, ...], int]:
@@ -1165,6 +1246,16 @@ class ContextBudgetPolicy:
         newest_group = max(conversation_groups, key=lambda group: first_index[group], default=None)
 
         selected_groups: set[Hashable] = set()
+        # Charge only actual dialogue, never the RAG/tool observations that
+        # must accompany an assistant call atomically.
+        dialogue = {
+            group: sum(
+                item.admitted_tokens
+                for item in groups[group]
+                if item.category is ContextCategory.CONVERSATION
+            )
+            for group in conversation_groups
+        }
 
         # The newest conversation exchange is the one user-visible continuity
         # guarantee.  It is selected first and can never be displaced by old
@@ -1176,7 +1267,7 @@ class ContextBudgetPolicy:
                     "The newest conversation exchange could not be admitted atomically."
                 )
             newest_tokens = sum(item.admitted_tokens for item in newest_items)
-            if newest_tokens > budget:
+            if newest_tokens > budget or (caps and dialogue[newest_group] > caps.conversation):
                 raise _budget_exceeded(
                     "The newest conversation exchange cannot fit in the available input budget."
                 )
@@ -1195,12 +1286,26 @@ class ContextBudgetPolicy:
             sum(item.admitted_tokens for item in groups[group])
             for group in selected_conversation_groups
         )
-        while conversation_tokens > budget and selected_conversation_groups:
+        dialogue_tokens = sum(dialogue[group] for group in selected_conversation_groups)
+        while selected_conversation_groups and (
+            conversation_tokens > budget or (caps and dialogue_tokens > caps.conversation)
+        ):
             oldest = min(selected_conversation_groups, key=lambda key: first_index[key])
             selected_conversation_groups.remove(oldest)
+            dialogue_tokens -= dialogue[oldest]
             conversation_tokens -= sum(item.admitted_tokens for item in groups[oldest])
         selected_groups.update(selected_conversation_groups)
         remaining = budget - conversation_tokens
+        working_remaining = caps.working if caps else budget
+        if caps:
+            working_remaining -= sum(
+                item.admitted_tokens
+                for group in selected_groups
+                for item in groups[group]
+                if item.category is ContextCategory.WORKING_STATE
+            )
+            if working_remaining < 0:
+                raise _budget_exceeded("Grouped working state exceeds its input budget.")
 
         # Standalone evidence/results use their original order.  They are
         # already bounded independently by _project_optional_items.
@@ -1210,9 +1315,15 @@ class ContextBudgetPolicy:
             if any(item.admitted_message is None for item in groups[group]):
                 continue
             group_tokens = sum(item.admitted_tokens for item in groups[group])
-            if group_tokens <= remaining:
+            working = sum(
+                item.admitted_tokens
+                for item in groups[group]
+                if item.category is ContextCategory.WORKING_STATE
+            )
+            if group_tokens <= remaining and working <= working_remaining:
                 selected_groups.add(group)
                 remaining -= group_tokens
+                working_remaining -= working
 
         selected = tuple(
             item
@@ -1229,6 +1340,8 @@ class ContextBudgetPolicy:
         item: ContextMessage,
         budget: int,
         category: ContextCategory,
+        *,
+        evidence_budget: int,
     ) -> tuple[ModelMessage | None, int]:
         if budget <= 0:
             return None, 0
@@ -1249,12 +1362,27 @@ class ContextBudgetPolicy:
         projection_budget = budget - metadata_tokens
         if projection_budget <= 0:
             return None, 0
-        projected, was_truncated = _project_json_value(
-            parsed,
-            budget=projection_budget,
-            category=category,
-            estimator=self.estimator,
-        )
+
+        def project(limit: int) -> tuple[Any, bool]:
+            if (
+                item.message.name == RESEARCH_TOOL
+                and category is ContextCategory.TOOL_RESULT
+                and isinstance(parsed, dict)
+                and isinstance(parsed.get("data"), dict)
+                and "research_evidence" in parsed["data"]
+            ):
+                result = project_research_result(
+                    parsed,
+                    limit,
+                    self.estimator,
+                    evidence_budget,
+                )
+                return (result if result is not None else _PROJECTION_UNAVAILABLE), True
+            return _project_json_value(
+                parsed, budget=limit, category=category, estimator=self.estimator
+            )
+
+        projected, was_truncated = project(projection_budget)
         if projected is _PROJECTION_UNAVAILABLE:
             return None, 0
         content = _json_dumps(projected)
@@ -1272,12 +1400,7 @@ class ContextBudgetPolicy:
             # projection itself. A legal, partially usable payload is better
             # than erasing a successful observation.
             residual = max(projection_budget - (estimated - budget), 0)
-            projected, was_truncated = _project_json_value(
-                parsed,
-                budget=residual,
-                category=category,
-                estimator=self.estimator,
-            )
+            projected, was_truncated = project(residual)
             if projected is _PROJECTION_UNAVAILABLE:
                 return None, 0
             message = replace(item.message, content=_json_dumps(projected))
@@ -1654,6 +1777,47 @@ def _json_estimate(value: Any, estimator: TokenEstimator) -> int:
     if isinstance(result, bool) or not isinstance(result, int) or result < 0:
         raise ValueError("TokenEstimator.estimate must return a non-negative integer")
     return result
+
+
+def project_research_result(
+    payload: dict[str, Any], budget: int, estimator: TokenEstimator, evidence_budget: int
+) -> dict[str, Any] | None:
+    """Spend both pools on complete, stable citation records before optional summaries."""
+    data = payload["data"]
+    view = data["research_evidence"]
+    envelope = {"status": "SUCCESS", "trust": "UNTRUSTED", "truncated": True}
+    if (
+        payload.get("status") == "SUCCESS"
+        and payload.get("trust") == "UNTRUSTED"
+        and isinstance(view, dict)
+        and view.get("status") == "SUCCESS"
+    ):
+        if (
+            _json_estimate(payload, estimator) <= budget
+            and _json_estimate(view, estimator) <= evidence_budget
+        ):
+            return payload
+
+        def cost(text: str) -> int:
+            # Account for the complete wrapper even with non-additive tokenizers.
+            if estimator.estimate(text) > evidence_budget:
+                return budget + 1
+            return _json_estimate(
+                {**envelope, "data": {"research_evidence": json.loads(text)}}, estimator
+            )
+
+        reduced = reproject_evidence_view(view, budget=budget, estimator=cost)
+        recovered = {"research_evidence": reduced} if reduced and reduced["results"] else {}
+        # Even when the retrieval pool is exhausted, a complete worker
+        # summary can still fit. Never recover loose refs as a substitute.
+        for key in ("subagent_results", "orchestration_metrics"):
+            if key in data:
+                candidate = {**recovered, key: data[key]}
+                if _json_estimate({**envelope, "data": candidate}, estimator) <= budget:
+                    recovered = candidate
+        if recovered:
+            return {**envelope, "data": recovered}
+    return envelope if _json_estimate(envelope, estimator) <= budget else None
 
 
 def _project_json_value(

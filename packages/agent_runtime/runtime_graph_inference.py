@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from packages.agent_runtime.analysis_table import grounded_answer, table_only_turn
+from packages.agent_runtime.context_allocation import allocation_telemetry
 from packages.agent_runtime.context_budget import (
     MEMORY_PROJECTION_VERSION,
     ContextAdmissionResult,
@@ -50,8 +51,8 @@ from packages.agent_runtime.runtime_projection import (
     _usage_record,
     _usage_step_metadata,
 )
-from packages.agent_runtime.status_bar import AgentStatusSnapshot, attach_tail_status_bar
 from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1
+from packages.agent_runtime.working_state import build_handoff, note_message, transcript_assistant
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.support_pilot_dev import ordinary_support_attempt
 from packages.model_gateway.contracts import (
@@ -120,6 +121,12 @@ def _retain_admission(state, admission):
     """Keep position metadata in the same checkpoint update as its messages."""
     state["messages"] = list(admission.messages)
     categories = getattr(admission, "message_categories", ())
+    if state.get("working_state") and state["messages"]:
+        if state.get("runtime", {}).get("allocation_profile"):
+            if categories and categories[-1] is ContextCategory.WORKING_STATE:
+                state["messages"].pop()
+        elif state["messages"][-1] == note_message(state["working_state"]):
+            state["messages"].pop()
     if categories:
         memory_count = sum(c is ContextCategory.MEMORY for c in categories)
         history_count = 0
@@ -284,7 +291,11 @@ class _RuntimeGraphInferenceMixin:
                 support_state = support_state_provider(self.run)
                 if support_state is not None:
                     support_prompt = support_state.observe_run(self.run)
-            admission = self._admit_context(_with_support_state_prompt(state, support_prompt))
+            admission, handoff = self._admit_with_handoff(
+                _with_support_state_prompt(state, support_prompt), next_round
+            )
+            if handoff is not None:
+                state["working_state"] = handoff
             question = getattr(self.run, "input_text", "")
             target = sentence_target(state, question)
             sentence_selection = None
@@ -360,6 +371,7 @@ class _RuntimeGraphInferenceMixin:
         memory_delivery = {} if selector_admission else _memory_delivery_metadata(state, admission)
         context_policy_metadata = _context_policy_metadata(state, selector_admission or admission)
         evidence_update = {
+            **({"working_state": handoff} if handoff is not None else {}),
             "memory_message_count": int(state.get("memory_message_count", 0)),
             "history_message_count": int(state.get("history_message_count", 0)),
         }
@@ -403,6 +415,7 @@ class _RuntimeGraphInferenceMixin:
             budget_data.pop("context_limit")
         await self._emit(AgentEventType.CONTEXT_BUDGET, budget_data)
         trace_data = {
+            **allocation_telemetry(usage),
             "run_id": str(self.run.id),
             "agent_version_id": str(self.run.agent_version_id),
             "model_round": next_round,
@@ -420,24 +433,8 @@ class _RuntimeGraphInferenceMixin:
             self.service.trace_sink, "agent.context_budget", trace_data
         )
         await _safe_end_span(budget_span, trace_data, status="ok", failure_code=None)
-        delivery_messages = delivery.messages
-        if state["runtime"].get("status_bar_enabled") is True:
-            identical_counts = state.get("identical_call_counts", {})
-            snapshot = AgentStatusSnapshot(
-                model_round=next_round,
-                max_steps=int(runtime.get("max_steps", 8)),
-                tool_call_count=int(state.get("tool_call_count", 0)),
-                max_tool_calls=int(runtime.get("max_tool_calls", 12)),
-                max_identical_calls=runtime.get("max_identical_calls"),
-                max_observed_identical_calls=(
-                    max(identical_counts.values()) if identical_counts else 0
-                ),
-                estimated_input_tokens=usage.estimated_input_after,
-                available_input_tokens=usage.context_limit,
-            )
-            delivery_messages = tuple(attach_tail_status_bar(delivery.messages, snapshot))
         request = ModelRequest(
-            messages=delivery_messages,
+            messages=delivery.messages,
             tools=delivery.tool_definitions,
             request_mode=(
                 AliyunDeepSeekRequestMode.SELECTOR_NON_THINKING
@@ -603,6 +600,19 @@ class _RuntimeGraphInferenceMixin:
                             return {**evidence_update, **stopped}
                         if state["runtime"].get("summary_policy", {}).get("enabled") is True:
                             await self._assert_summary_run_lease(lock=True)
+                        retry_trace = {
+                            "run_id": str(self.run.id),
+                            "agent_version_id": str(self.run.agent_version_id),
+                            "model_round": next_round,
+                            "emergency_compaction_retry": True,
+                            **allocation_telemetry(retry.usage),
+                        }
+                        retry_span = await _safe_start_span(
+                            self.service.trace_sink, "agent.context_budget", retry_trace
+                        )
+                        await _safe_end_span(
+                            retry_span, retry_trace, status="ok", failure_code=None
+                        )
                         response = await invoke_model(
                             replace(request, messages=retry.messages, tools=retry.tool_definitions)
                         )
@@ -818,7 +828,10 @@ class _RuntimeGraphInferenceMixin:
         if not schedule_selector:
             messages.append(assistant)
         if not schedule_selector and "turn_transcript" in state:
-            evidence_update["turn_transcript"] = [*state["turn_transcript"], assistant]
+            evidence_update["turn_transcript"] = [
+                *state["turn_transcript"],
+                transcript_assistant(state, assistant),
+            ]
         if not response.tool_calls and not response.content.strip():
             empty_code = (
                 "MODEL_PROVIDER_REFUSED"
@@ -883,6 +896,7 @@ class _RuntimeGraphInferenceMixin:
                 "provider": response.provider,
                 "model": response.model,
                 "usage_source": "generation",
+                "working_handoff": handoff is not None,
                 "emergency_compaction_retry": emergency_compaction_retry,
                 **memory_delivery,
                 **context_policy_metadata,
@@ -913,9 +927,74 @@ class _RuntimeGraphInferenceMixin:
             **evidence_update,
         }
 
+    def _admit_with_handoff(self, state, round_number):
+        """Synchronously build an extractive handoff before losing older exchanges."""
+        if not state.get("working_state") or state.get("paper_sentence_selection_pending"):
+            return self._admit_context(state), None
+        try:
+            baseline = self._admit_context(state)
+        except AgentHubError as exc:
+            if exc.code not in {
+                "AGENT_CONTEXT_BUDGET_EXCEEDED",
+                "AGENT_HISTORY_CONTEXT_INSUFFICIENT",
+            }:
+                raise
+            baseline = None
+            failure = exc
+        if baseline and (
+            baseline.usage.estimated_input_before * 100 < baseline.usage.available_input * 85
+        ):
+            return baseline, None
+        notes = build_handoff(state, round_number=round_number)
+        if notes:
+            prefix = (
+                2 + state.get("history_message_count", 0) + state.get("memory_message_count", 0)
+            )
+            compact, _ = micro_compact_tool_observations(
+                state["messages"][prefix:],
+                pressure_trigger_ratio=0.0,
+                estimated_input_tokens=1,
+                available_input_tokens=1,
+                keep_recent_tool_messages=1,
+                min_chars_to_compact=256,
+            )
+            reduced = {
+                **state,
+                "messages": [*state["messages"][:prefix], *compact],
+                "working_state": notes,
+            }
+            # A hard cap must not split the newest exchange. Retry admission
+            # without the soft target if the user task or frozen prefix needs it.
+            caps = [None]
+            if baseline:
+                caps.insert(0, max(1, baseline.usage.available_input * 55 // 100))
+            for cap in caps:
+                try:
+                    candidate = self._admit_context(reduced, input_cap_tokens=cap)
+                except AgentHubError as exc:
+                    if exc.code not in {
+                        "AGENT_CONTEXT_BUDGET_EXCEEDED",
+                        "AGENT_HISTORY_CONTEXT_INSUFFICIENT",
+                    }:
+                        raise
+                    continue
+                if state["runtime"].get("allocation_profile") and (
+                    ContextCategory.WORKING_STATE not in candidate.message_categories
+                ):
+                    continue
+                if not baseline or (
+                    candidate.usage.estimated_input_after < baseline.usage.estimated_input_before
+                ):
+                    return candidate, notes
+        if baseline is None:
+            raise failure
+        return baseline, None
+
     def _emergency_admission(self, state, admission):
         """Re-admit a strictly smaller prompt without mutating the frozen policy."""
         messages = list(admission.messages)
+        if state.get("working_state"):
+            messages.pop()
         # A frozen history prefix is immutable even when it contains tool turns.
         prefix = 2 + state.get("history_message_count", 0) + state.get("memory_message_count", 0)
         compacted, report = micro_compact_tool_observations(
@@ -955,11 +1034,7 @@ class _RuntimeGraphInferenceMixin:
         budget_override: ContextBudgetConfig | None = None,
         input_cap_tokens: int | None = None,
     ):
-        memory_config = state["runtime"].get("memory", {})
-        budget = budget_override or ContextBudgetConfig(
-            **state["runtime"]["context_budget"],
-            max_memory_tokens=memory_config.get("max_memory_tokens"),
-        )
+        budget = budget_override or ContextBudgetConfig.from_runtime(state["runtime"])
         scale = float(state.get("token_calibration_scale", 1.0))
         primary = state["spec"].model_plan.primary
         estimator = ModelFamilyTokenEstimator.for_model(
@@ -969,11 +1044,20 @@ class _RuntimeGraphInferenceMixin:
         )
         policy = ContextBudgetPolicy(state["spec"], budget, estimator=estimator)
         categorized = _categorize_messages(
-            state["messages"],
+            [*state["messages"], note_message(state["working_state"])]
+            if state.get("working_state")
+            else state["messages"],
             memory_message_count=int(state.get("memory_message_count", 0)),
             history_message_count=int(state.get("history_message_count", 0)),
             history_exchange_ids=state.get("history_exchange_ids"),
         )
+        if state.get("working_state") and policy.config.allocation_profile != "legacy":
+            categorized = (
+                *categorized[:-1],
+                replace(
+                    categorized[-1], category=ContextCategory.WORKING_STATE, exchange_group=None
+                ),
+            )
         definitions = self._model_tool_definitions(state["tool_definitions"])
         admission = policy.admit(
             categorized,

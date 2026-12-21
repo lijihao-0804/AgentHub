@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import re
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -16,9 +19,11 @@ from packages.agent_runtime.evidence_registry import RAG_EVIDENCE_TOOL_IDENTITIE
 from packages.agent_runtime.frozen import FrozenAgentSpec
 from packages.agent_runtime.history_checkpoint import verify_history_checkpoint_binding
 from packages.agent_runtime.history_evidence import validate_history_evidence
-from packages.agent_runtime.memory_tools import MAX_SEARCH_RESULTS
+from packages.agent_runtime.memory_tools import MAX_SEARCH_RESULTS, THREAD_HISTORY_SEARCH
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime_projection import AgentRunState, _is_uuid, _memory_message
+from packages.agent_runtime.tool_artifacts import RunToolArtifacts
+from packages.agent_runtime.tool_offload import READ_ARTIFACT, read_offloaded_slice
 from packages.agent_runtime.wiki_history_evidence import validate_wiki_history_evidence
 from packages.agent_runtime.work_layer import (
     HISTORY_SOURCE_MAX_TURNS,
@@ -36,6 +41,7 @@ from packages.memory.contracts import (
     memory_content_hash,
 )
 from packages.memory.selection_policy import (
+    HYBRID_POLICY_V1,
     MEMORY_SELECTION_LIMITATION_CODES,
     SUPPORTED_MEMORY_SELECTION_POLICIES,
     InvalidMemorySelectionPolicy,
@@ -113,10 +119,26 @@ class _RuntimeGraphHistoryMixin:
             return [], None
         if selector is None:
             return [], None
-        private = memory_config.get("scope") == "USER"
-        owner_user_id = self.run.created_by if private else None
-        if private and not isinstance(owner_user_id, UUID):
-            raise AgentHubError("AGENT_RUN_FORBIDDEN", "Private memory requires a run owner.", 403)
+        scope = memory_config.get("scope", "AGENT")
+        actor = getattr(self.run, "created_by", None)
+        if (
+            scope not in ("AGENT", "USER")
+            or self.run.workspace_id != workspace_id
+            or str(workspace_id) != str(self.context.workspace_id)
+            or not isinstance(actor, UUID)
+            or str(actor) != str(self.context.user_id)
+            or "agent_run" not in self.context.permissions
+        ):
+            raise AgentHubError("AGENT_RUN_FORBIDDEN", "Memory access is forbidden.", 403)
+        private = scope == "USER"
+        owner_user_id = actor if private else None
+        # Only published scope keys may activate conditional notes. Never
+        # derive tags from the query, tool output or mutable checkpoint state.
+        tags = memory_config.get("active_scope_tags", ())
+        if not isinstance(tags, (list, tuple)) or any(
+            not isinstance(tag, str) or not tag.strip() for tag in tags
+        ):
+            raise AgentHubError("INVALID_MEMORY_SCOPE", "Invalid frozen memory scope.", 422)
         selection_policy = memory_config.get("selection_policy")
         if selection_policy is not None and (
             not isinstance(selection_policy, str)
@@ -160,21 +182,14 @@ class _RuntimeGraphHistoryMixin:
                     422,
                 )
             try:
-                if hashed:
-                    selected = await selector.load(
-                        workspace_id=workspace_id,
-                        memory_ids=memory_ids,
-                        agent_id=agent_id,
-                        owner_user_id=owner_user_id,
-                        memory_content_hashes=dict(memory_hashes),
-                    )
-                else:
-                    selected = await selector.load(
-                        workspace_id=workspace_id,
-                        memory_ids=memory_ids,
-                        agent_id=agent_id,
-                        owner_user_id=owner_user_id,
-                    )
+                selected = await selector.load(
+                    workspace_id=workspace_id,
+                    memory_ids=memory_ids,
+                    agent_id=agent_id,
+                    owner_user_id=owner_user_id,
+                    include_shared_constraints=True,
+                    memory_content_hashes=dict(memory_hashes) if hashed else None,
+                )
             except MemorySnapshotIntegrityError as error:
                 raise AgentHubError(
                     "AGENT_MEMORY_SNAPSHOT_INTEGRITY_ERROR",
@@ -187,6 +202,8 @@ class _RuntimeGraphHistoryMixin:
                 agent_id=agent_id,
                 query=self.run.input_text,
                 limit=MAX_INJECTED_MEMORIES,
+                active_scope_tags=tuple(tags),
+                include_shared_constraints=True,
                 owner_user_id=owner_user_id,
             )
             try:
@@ -212,7 +229,11 @@ class _RuntimeGraphHistoryMixin:
                 "policy": selection_policy,
                 "source": "FROZEN_SNAPSHOT" if frozen else "LIVE_SELECTION",
                 "filter_applied": not frozen,
-                "semantic_relevance": False,
+                "semantic_relevance": (
+                    not frozen
+                    and selection_policy == HYBRID_POLICY_V1
+                    and any(item.semantic_match for item in selected)
+                ),
                 "limitations": list(MEMORY_SELECTION_LIMITATION_CODES),
                 **({} if frozen else {"candidate_count": len(candidates)}),
                 "selected_count": len(selected),
@@ -604,8 +625,111 @@ class _RuntimeGraphHistoryMixin:
             return False
         return getattr(self.service.thread_context_provider, "search", None) is not None
 
+    def _history_actor(self, workspace_id, state, *, artifacts):
+        permissions = getattr(self.context, "permissions", ()) or ()
+        actor = getattr(self.run, "created_by", None)
+        if (
+            not isinstance(actor, UUID)
+            or str(actor) != str(getattr(self.context, "user_id", None))
+            or self.run.workspace_id != workspace_id
+            or str(workspace_id) != str(self.context.workspace_id)
+            or not isinstance(self.run.thread_id, UUID)
+            or state.get("run_id") != str(self.run.id)
+            or state.get("agent_version_id") != str(self.run.agent_version_id)
+            or not {"workspace_read", "agent_run"}.issubset(permissions)
+            or state.get("runtime", {}).get("memory", {}).get("thread_history_search") is not True
+            or THREAD_HISTORY_SEARCH not in state.get("tool_definitions", {})
+            or (
+                artifacts
+                and (
+                    "tool_run" not in permissions
+                    or not self._is_artifact_reader(state, READ_ARTIFACT)
+                    or state["runtime"].get("tool_output_offload", {}).get("enabled") is not True
+                )
+            )
+        ):
+            raise AgentHubError("FORBIDDEN", "Thread history is not authorized.", 403)
+        return actor
+
+    async def _history_manifests(self, hit, state):
+        """Only attest CE-01 entries in the selected run's own checkpoint."""
+        if hit.agent_version_id != self.run.agent_version_id or hit.run_id == self.run.id:
+            return {}
+        adapter = self.service.checkpoint_adapter
+        config = adapter.config_for_run(self.run.workspace_id, hit.run_id)
+        async with adapter.checkpointer() as saver:
+            saved = await saver.aget_tuple(config)
+        if saved is None:
+            return {}
+        identity = saved.config["configurable"]
+        channels = saved.checkpoint["channel_values"]
+        if (
+            identity.get("thread_id") != config["configurable"]["thread_id"]
+            or identity.get("checkpoint_ns") != ""
+            or channels.get("run_id") != str(hit.run_id)
+            or channels.get("agent_version_id") != str(hit.agent_version_id)
+        ):
+            return {}
+        entries = {}
+        for ref, entry in channels.get("offloaded_tool_outputs", {}).items():
+            if not isinstance(entry, Mapping) or set(entry) != {"digest", "size", "tool", "format"}:
+                continue
+            name, digest = entry["tool"], entry["digest"]
+            if (
+                not isinstance(name, str)
+                or name not in state["tool_definitions"]
+                or name in RAG_EVIDENCE_TOOL_IDENTITIES
+                or entry["format"] not in ("text", "json")
+                or not isinstance(digest, str)
+                or not re.fullmatch("[0-9a-f]{64}", digest)
+                or type(entry["size"]) is not int
+                or entry["size"] < 0
+            ):
+                continue
+            binding = json.dumps(
+                [
+                    self.run.workspace_id.hex,
+                    hit.run_id.hex,
+                    name,
+                    entry["format"] == "text",
+                    digest,
+                ],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            if ref == "art-" + hashlib.sha256(binding.encode()).hexdigest()[:32]:
+                entries[f"history-{hit.sequence}-{ref}"] = entry
+        return entries
+
+    async def _read_scoped_artifact(self, state, arguments, *, budget):
+        ref = arguments.get("artifact_ref")
+        if not isinstance(ref, str) or not ref.strip().startswith("history-"):
+            return await self._tool_artifacts().read(
+                state.get("offloaded_tool_outputs", {}), arguments, budget=budget
+            )
+        actor = self._history_actor(self.run.workspace_id, state, artifacts=True)
+        match = re.fullmatch(r"history-([1-9][0-9]{0,9})-art-[0-9a-f]{32}", ref.strip())
+        if match:
+            index = int(match[1])
+            hits = await self.service.thread_context_provider.search(
+                workspace_id=self.run.workspace_id,
+                thread_id=self.run.thread_id,
+                before_run_id=self.run.id,
+                actor_id=actor,
+                query="",
+                limit=1,
+                turn_index_start=index,
+                turn_index_end=index,
+            )
+            if len(hits) == 1 and hits[0].sequence == index:
+                entries = await self._history_manifests(hits[0], state)
+                return await RunToolArtifacts(
+                    self.service.tool_artifact_store, self.run.workspace_id, hits[0].run_id
+                ).read(entries, arguments, budget=budget)
+        return read_offloaded_slice({}, arguments)
+
     async def _search_thread_history(
-        self, arguments: Mapping[str, Any], *, workspace_id: UUID
+        self, arguments: Mapping[str, Any], *, workspace_id: UUID, state: AgentRunState
     ) -> ToolResult:
         thread_id = getattr(self.run, "thread_id", None)
         searcher = getattr(self.service.thread_context_provider, "search", None)
@@ -613,40 +737,59 @@ class _RuntimeGraphHistoryMixin:
             return ToolResult.failure(
                 "UNKNOWN_TOOL", "The requested tool is not published for this agent."
             )
-        query = arguments.get("query")
+        query = arguments.get("query", "")
         limit = arguments.get("limit", MAX_SEARCH_RESULTS)
-        if not isinstance(query, str) or not query.strip():
+        mode = arguments.get("mode", "auto")
+        include = arguments.get("include_tool_results", False)
+        bounds = {k: arguments[k] for k in ("turn_index_start", "turn_index_end") if k in arguments}
+        if (
+            arguments.keys() - {"query", "limit", "mode", "include_tool_results", *bounds}
+            or not isinstance(query, str)
+            or len(query) > 200
+            or (not query.strip() and ("query" in arguments or not bounds))
+            or type(limit) is not int
+            or type(include) is not bool
+            or mode not in ("auto", "keyword", "hybrid")
+            or any(type(v) is not int or not 1 <= v <= 2147483647 for v in bounds.values())
+            or bounds.get("turn_index_start", 1) > bounds.get("turn_index_end", 2147483647)
+        ):
             return ToolResult.failure("TOOL_ARGUMENT_INVALID", "The tool arguments are invalid.")
-        if isinstance(limit, bool) or not isinstance(limit, int):
-            return ToolResult.failure("TOOL_ARGUMENT_INVALID", "The tool arguments are invalid.")
-        limit = max(1, min(limit, MAX_SEARCH_RESULTS))
         started = time.perf_counter()
         try:
+            actor = self._history_actor(workspace_id, state, artifacts=include)
             hits = await searcher(
                 workspace_id=workspace_id,
                 thread_id=thread_id,
                 before_run_id=self.run.id,
+                actor_id=actor,
                 query=query,
-                limit=limit,
+                limit=max(1, min(limit, MAX_SEARCH_RESULTS)),
+                mode=mode,
+                **bounds,
             )
+            turns = []
+            for hit in hits:
+                turn = {
+                    "sequence": hit.sequence,
+                    "user_input": hit.user_input,
+                    "final_output": hit.final_output,
+                    "matched_terms": list(hit.matched_terms),
+                }
+                if bounds or include or "mode" in arguments:
+                    turn["turn_index"] = hit.sequence
+                if include:
+                    manifests = await self._history_manifests(hit, state)
+                    turn["tool_results"] = [
+                        {"artifact_ref": ref, "tool": entry["tool"], "size_bytes": entry["size"]}
+                        for ref, entry in manifests.items()
+                    ]
+                turns.append(turn)
+        except AgentHubError as error:
+            return ToolResult.failure(error.code, error.message)
         except SQLAlchemyError:
-            logger.warning("thread_history_search_failed", exc_info=True)
+            logger.warning("thread_history_search_failed")
             return ToolResult.failure("TOOL_EXECUTION_FAILED", "The tool execution failed.")
-        # An empty result is a success, not an error. "I looked and it is not
-        # there" is an answer the model can act on; a failure is one it retries.
         return ToolResult.success(
-            {
-                "query": query,
-                "match_count": len(hits),
-                "turns": [
-                    {
-                        "sequence": hit.sequence,
-                        "user_input": hit.user_input,
-                        "final_output": hit.final_output,
-                        "matched_terms": list(hit.matched_terms),
-                    }
-                    for hit in hits
-                ],
-            },
+            {"query": query, "match_count": len(turns), "turns": turns},
             duration_ms=round((time.perf_counter() - started) * 1000, 3),
         )
