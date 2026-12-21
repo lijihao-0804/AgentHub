@@ -6,11 +6,10 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from apps.api.coach_revocation import guarded_stream
+from apps.api.coach_revocation import CoachStreamResponse
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.dependencies import get_db_session_factory
 from apps.api.routes.coach import Access, binding_keys
-from apps.api.run_stream_response import RunStreamResponse
 from packages.agent_runtime.coach_scope import require_coach_run
 from packages.agent_runtime.models import AgentRun
 from packages.threads.coach_binding import CoachBindings
@@ -76,7 +75,7 @@ async def follow_coach_run(
             access.context, **binding_keys(access, conversation_id)
         )
 
-    return RunStreamResponse(guarded_stream(request, run.thread_id, stream, check_binding), request)
+    return CoachStreamResponse(request, run.thread_id, stream, check_binding)
 
 
 @router.post(_RUN + "/cancel")

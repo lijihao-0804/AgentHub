@@ -1,13 +1,44 @@
+import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
-from apps.api.coach_revocation import guarded_stream, revoke_subscribers
+from apps.api.coach_revocation import CoachStreamResponse, guarded_stream, revoke_subscribers
+from packages.agent_runtime.events import AgentEvent
 from packages.core.errors.exceptions import AgentHubError
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_revoked_after_event_read_but_before_framed_send():
+    settings = SimpleNamespace(sse_heartbeat_seconds=10)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
+    thread = uuid4()
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    async def events():
+        # Queue the notification just before the reader task completes.
+        asyncio.get_running_loop().call_soon(revoke_subscribers, request, thread)
+        yield AgentEvent(
+            sequence=1,
+            type="message.delta",
+            request_id="req",
+            run_id=str(uuid4()),
+            agent_version_id=str(uuid4()),
+            timestamp=datetime.now(UTC),
+            payload={"delta": "revoked material"},
+        )
+
+    response = CoachStreamResponse(request, thread, events(), AsyncMock())
+    await response({"type": "http", "asgi": {"spec_version": "2.4"}}, AsyncMock(), send)
+    assert [part.get("body") for part in sent] == [None, b""]
+    assert not request.app.state.coach_subscriptions
 
 
 async def test_committed_revocation_blocks_all_local_readers_of_only_this_thread():

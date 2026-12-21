@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import Request
 
 from apps.api.coach_auth import CoachAccess
-from apps.api.coach_revocation import guarded_stream
+from apps.api.coach_revocation import CoachStreamResponse
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_version import require_coach_version
 from apps.api.run_stream_response import RunStreamResponse
@@ -20,6 +20,10 @@ from packages.threads.service import ThreadService
 
 def _missing() -> AgentHubError:
     return AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
+
+
+def coach_threads(factory, *, runtime=None) -> ThreadService:
+    return ThreadService(factory, run_service=runtime, thread_protection=ThreadProtection())
 
 
 async def submit_coach_turn(
@@ -54,7 +58,7 @@ async def submit_coach_turn(
             raise _missing()
 
     await check_binding()
-    service = ThreadService(factory, run_service=runtime, thread_protection=ThreadProtection())
+    service = coach_threads(factory, runtime=runtime)
     thread, version_id = await service.resolve_agent_version(context, thread_id)
     if thread.agent_id != access.agent_id or thread.created_by != actor_id:
         raise _missing()
@@ -128,9 +132,11 @@ async def submit_coach_turn(
         async def on_unstarted() -> None:
             await runtime.close_unstarted_stream(context, run_id=run.id)
 
-    return RunStreamResponse(
-        guarded_stream(request, thread_id, stream, check_binding, on_unstarted),
+    return CoachStreamResponse(
         request,
+        thread_id,
+        stream,
+        check_binding,
         on_unstarted=on_unstarted,
         headers={"X-AgentHub-Run-Id": str(run.id), "X-AgentHub-Turn-Id": str(turn.id)},
     )

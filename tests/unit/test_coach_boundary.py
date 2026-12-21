@@ -12,6 +12,7 @@ BASE = f"/api/v1/workspaces/{WORKSPACE}"
 RUN = f"{BASE}/agent-versions/{VERSION}/runs"
 CONVERSATION = "/api/v1/coach/conversations/2a21ab2a-0292-464e-9fd1-d291b17e4439"
 COACH_RUN = f"{CONVERSATION}/runs/6148a080-694a-4870-af68-b641265dab76"
+PROPOSALS = f"{CONVERSATION}/proposals"
 HEALTH = "/api/v1/health"
 
 
@@ -48,6 +49,7 @@ async def invoke(boundary, method="GET", path=HEALTH, **extra):
         ("PUT", CONVERSATION),
         ("DELETE", CONVERSATION),
         ("POST", CONVERSATION + "/turns/stream"),
+        ("POST", PROPOSALS),
         ("GET", COACH_RUN),
         ("GET", COACH_RUN + "/stream"),
         ("POST", COACH_RUN + "/cancel"),
@@ -81,6 +83,22 @@ async def test_passes_only_exact_routes(boundary, method, path):
         ("POST", CONVERSATION + "/turns"),
         ("POST", CONVERSATION + "/turns/stream/"),
         ("POST", CONVERSATION[:-1] + "/turns/stream"),
+        *((method, PROPOSALS) for method in ("GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS")),
+        ("POST", CONVERSATION[:-1] + "/proposals"),
+        ("POST", "/api/v1/coach/conversations/00000000-0000-0000-0000-000000000000/proposals"),
+        ("POST", CONVERSATION + "//proposals"),
+        ("POST", CONVERSATION + "/Proposals"),
+        ("POST", CONVERSATION + "/actions"),
+        ("POST", CONVERSATION + "/turns/proposals"),
+        ("POST", COACH_RUN + "/proposals"),
+        ("POST", PROPOSALS + "/"),
+        ("POST", PROPOSALS + "/stream"),
+        ("POST", PROPOSALS + "/confirm"),
+        ("POST", PROPOSALS + "/execute"),
+        ("POST", PROPOSALS + f"/{VERSION}/confirm"),
+        ("GET", PROPOSALS + f"/{VERSION}"),
+        ("POST", PROPOSALS + "/../actions"),
+        ("GET", "/api/v1/dependencies"),
         ("GET", COACH_RUN.replace(CONVERSATION, CONVERSATION[:-1])),
         ("GET", CONVERSATION + "/runs"),
         ("GET", CONVERSATION + "/runs/00000000-0000-0000-0000-000000000000"),
@@ -119,6 +137,20 @@ async def test_denial_is_opaque(boundary, method, path):
 )
 async def test_rejects_ambiguous_target(boundary, extra):
     start, _ = await invoke(boundary, **extra)
+    assert start["status"] == 404
+    boundary.app.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"raw_path": (CONVERSATION + "/%70roposals").encode()},
+        {"raw_path": (CONVERSATION + "%2Fproposals").encode()},
+        {"root_path": "/api"},
+    ],
+)
+async def test_proposals_rejects_rewritten_targets(boundary, extra):
+    start, _ = await invoke(boundary, "POST", PROPOSALS, **extra)
     assert start["status"] == 404
     boundary.app.assert_not_awaited()
 

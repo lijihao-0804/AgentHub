@@ -53,7 +53,7 @@ class CoachBoundary:
         match method, tail:
             case (("PUT" | "DELETE"), []):
                 return True
-            case "POST", ["turns", "stream"]:
+            case "POST", ["turns", "stream"] | ["proposals"]:
                 return True
             case "GET", ["runs", run_id] | ["runs", run_id, "stream"]:
                 return _valid_id(run_id)

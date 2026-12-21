@@ -11,15 +11,19 @@ from pydantic import BaseModel
 from apps.api.coach_auth import CoachAccess, coach_access
 from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
+from apps.api.coach_intent import parse_command
 from apps.api.coach_material import render_material
 from apps.api.coach_privacy import check_private_input
+from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
 from apps.api.coach_revocation import revoke_subscribers
 from apps.api.coach_runtime import get_coach_runtime
-from apps.api.coach_turns import submit_coach_turn
+from apps.api.coach_turns import coach_threads, submit_coach_turn
+from apps.api.coach_version import require_coach_version
 from apps.api.dependencies import get_db_session_factory
 from apps.api.run_stream_response import run_admission
 from packages.agent_runtime.coach_scope import active_coach_runs
 from packages.core.canonical.json_hash import canonical_json_hash
+from packages.core.errors.exceptions import AgentHubError
 from packages.core.workspace_rls import workspace_scope
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.coach_requests import reserve_request
@@ -83,6 +87,49 @@ async def revoke_conversation(conversation_id: UUID, request: Request, access: A
     ):
         await get_coach_runtime(request).cancel(access.context, run_id=run_id)
     return Response(status_code=204)
+
+
+@router.post("/{conversation_id}/proposals")
+async def propose_action(
+    conversation_id: UUID, payload: ProposalRequest, request: Request, access: Access
+) -> ProposalResponse:
+    """Return a typed suggestion. Only the site can create, confirm or execute an action."""
+    factory = get_db_session_factory(request)
+    bindings = CoachBindings(factory)
+    keys = binding_keys(access, conversation_id)
+    thread_id = await bindings.require(access.context, **keys)
+    check_private_input(payload.input_text, {})
+    tool_name, arguments = parse_command(payload.input_text)
+    proposal = make_proposal(
+        thread_id=thread_id,
+        client_token=payload.client_token,
+        tool_name=tool_name,
+        arguments=arguments,
+    )
+    thread, version_id = await coach_threads(factory).resolve_agent_version(
+        access.context, thread_id
+    )
+    if thread.agent_id != access.agent_id or str(thread.created_by) != access.context.user_id:
+        raise AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
+    await require_coach_version(factory, access, version_id)
+    # Namespace the payload, not the key. The same site request cannot authorize
+    # both a proposal and a charged model turn, even after a transport retry.
+    await reserve_request(
+        factory,
+        access.context,
+        thread_id=thread_id,
+        client_token=payload.client_token,
+        digest=canonical_json_hash(
+            {
+                "contract": "coach-proposal-v1",
+                "input_text": payload.input_text,
+                "tool_name": tool_name,
+                "arguments": arguments,
+            }
+        ),
+    )
+    await bindings.require(access.context, **keys)
+    return proposal
 
 
 @router.post(

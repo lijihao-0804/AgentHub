@@ -7,7 +7,9 @@ from uuid import UUID
 
 from anyio import CancelScope
 from fastapi import Request
+from starlette.types import Message, Send
 
+from apps.api.run_stream_response import RunStreamResponse
 from packages.agent_runtime.events import AgentEvent
 from packages.core.errors.exceptions import AgentHubError
 
@@ -26,12 +28,45 @@ def revoke_subscribers(request: Request, thread_id: UUID) -> None:
         stop.set()
 
 
+class CoachStreamResponse(RunStreamResponse):
+    """Check again after asynchronous framing, immediately before the ASGI handoff."""
+
+    def __init__(
+        self,
+        request: Request,
+        thread_id: UUID,
+        stream: AsyncGenerator[AgentEvent, None],
+        check: _Check,
+        *,
+        headers: dict[str, str] | None = None,
+        on_unstarted: _Check | None = None,
+    ) -> None:
+        self._revoked = Event()
+        super().__init__(
+            guarded_stream(request, thread_id, stream, check, on_unstarted, self._revoked),
+            request,
+            headers=headers,
+            on_unstarted=on_unstarted,
+        )
+
+    async def stream_response(self, send: Send) -> None:
+        async def deliver(message: Message) -> None:
+            if self._revoked.is_set() and message["type"] == "http.response.body":
+                if message.get("more_body"):
+                    return
+                message = {**message, "body": b""}
+            await send(message)
+
+        await super().stream_response(deliver)
+
+
 async def guarded_stream(
     request: Request,
     thread_id: UUID,
     stream: AsyncGenerator[AgentEvent, None],
     check: _Check,
     on_unstarted: _Check | None = None,
+    signal: Event | None = None,
 ) -> AsyncGenerator[AgentEvent, None]:
     """Cover the gap between response creation and the first ASGI read.
 
@@ -39,7 +74,7 @@ async def guarded_stream(
     call that already started. Every new request checks the persistent binding.
     """
     active = _subscriptions(request)
-    stop = Event()
+    stop = signal if signal is not None else Event()
     listeners = active.setdefault(thread_id, set())
     listeners.add(stop)
     started = False
