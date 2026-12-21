@@ -31,3 +31,20 @@ class ThreadProtectionPort(Protocol):
     ) -> None:
         """Budgeted threads accept only the executor's reserved turn."""
         ...
+
+    async def require_run_creation(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        thread_id: UUID,
+        executor_id: UUID | None,
+        client_token: str,
+        user_input: str,
+        input_hash: str,
+        agent_version_id: UUID,
+        case_id: UUID | None,
+        turn_index: int | None,
+    ) -> bool:
+        """Validate the reservation and return whether the turn is budgeted."""
+        ...

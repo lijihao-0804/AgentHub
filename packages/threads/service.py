@@ -519,10 +519,29 @@ class ThreadService:
             turn = await session.scalar(
                 select(ThreadTurn).where(
                     ThreadTurn.workspace_id == workspace_id, ThreadTurn.id == turn_id
-                )
+                ).with_for_update()
             )
             if turn is None:
                 _not_found()
+            run = await session.scalar(
+                select(AgentRun)
+                .where(AgentRun.workspace_id == workspace_id, AgentRun.id == run_id)
+                .with_for_update(read=True)
+            )
+            if (
+                turn.legacy_recovery_required
+                or turn.agent_run_id not in (None, run_id)
+                or run is None
+                or run.thread_id != turn.thread_id
+                or run.thread_turn_id != turn.id
+                or run.input_text != turn.user_input
+                or turn.agent_version_id not in (None, run.agent_version_id)
+            ):
+                raise AgentHubError(
+                    "THREAD_TURN_RECOVERY_REQUIRED", "The turn and Run bindings disagree.", 409
+                )
+            if turn.agent_run_id == run_id:
+                return
             turn.agent_run_id = run_id
             thread = await session.scalar(
                 select(AgentThread).where(

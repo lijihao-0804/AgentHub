@@ -12,6 +12,7 @@ from packages.evaluation.case_budget_models import CaseBudgetAccount
 from packages.evaluation.models import (
     EvaluationExperimentCaseResult,
     EvaluationExperimentRun,
+    EvaluationExperimentVariant,
     InteractiveEpisode,
     InteractiveEpisodeTurn,
 )
@@ -48,6 +49,37 @@ class ThreadProtection:
             session, workspace_id, thread_id, executor_id, client_token, user_input
         )
 
+    async def require_run_creation(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        thread_id: UUID,
+        executor_id: UUID | None,
+        client_token: str,
+        user_input: str,
+        input_hash: str,
+        agent_version_id: UUID,
+        case_id: UUID | None,
+        turn_index: int | None,
+    ) -> bool:
+        budgeted = await self._check_submission(
+            session,
+            workspace_id,
+            thread_id,
+            executor_id,
+            client_token,
+            user_input,
+            agent_version_id=agent_version_id,
+            case_id=case_id,
+            turn_index=turn_index,
+        )
+        if budgeted and input_hash != hashlib.sha256(user_input.encode()).hexdigest():
+            raise AgentHubError(
+                "THREAD_TURN_BINDING_INVALID", "The reserved turn input hash is invalid.", 409
+            )
+        return budgeted
+
     async def require_standard_submission(
         self, session: AsyncSession, *, workspace_id: UUID, thread_id: UUID
     ) -> None:
@@ -61,7 +93,11 @@ class ThreadProtection:
         executor_id: UUID | None = None,
         client_token: str = "",
         user_input: str = "",
-    ) -> None:
+        *,
+        agent_version_id: UUID | None = None,
+        case_id: UUID | None = None,
+        turn_index: int | None = None,
+    ) -> bool:
         capped_episode = await session.scalar(
             select(InteractiveEpisode.case_id)
             .join(
@@ -74,15 +110,20 @@ class ThreadProtection:
                 InteractiveEpisode.reserved_thread_id == thread_id,
             )
         )
-        if capped_episode is None:
-            return
-        if executor_id is not None:
+        if capped_episode is None and case_id is None:
+            return False
+        if (
+            capped_episode is not None
+            and executor_id is not None
+            and case_id in (None, capped_episode)
+        ):
             # The first reservation precedes bind_thread. Match the reserved
             # thread above, then the persisted executor, token and input.
             turn = InteractiveEpisodeTurn
             case = EvaluationExperimentCaseResult
             run = EvaluationExperimentRun
-            reservation = await session.scalar(
+            variant = EvaluationExperimentVariant
+            reservation_query = (
                 select(turn.case_id)
                 .join(case, case.id == turn.case_id)
                 .join(run, run.id == case.experiment_run_id)
@@ -91,6 +132,8 @@ class ThreadProtection:
                     turn.case_id == capped_episode,
                     turn.client_token == client_token,
                     turn.dispatch_status == "RESERVED",
+                    turn.thread_turn_id.is_(None),
+                    turn.agent_run_id.is_(None),
                     turn.input_hash.in_(
                         [
                             canonical_json_hash(user_input),
@@ -103,10 +146,20 @@ class ThreadProtection:
                     run.created_by == executor_id,
                     run.status == "RUNNING",
                 )
-                .with_for_update(read=True, of=turn)
+                .with_for_update(read=True, of=(run, case, turn))
             )
+            if agent_version_id is not None:
+                reservation_query = reservation_query.join(
+                    variant, variant.id == case.experiment_variant_id
+                ).where(
+                    variant.workspace_id == workspace_id,
+                    variant.agent_version_id == agent_version_id,
+                )
+            if turn_index is not None:
+                reservation_query = reservation_query.where(turn.turn_index == turn_index)
+            reservation = await session.scalar(reservation_query)
             if reservation is not None:
-                return
+                return True
         raise AgentHubError(
             "INTERACTIVE_CASE_EXECUTOR_REQUIRED",
             "Only the evaluation executor can submit turns to this budgeted episode.",

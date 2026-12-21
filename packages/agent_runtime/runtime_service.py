@@ -128,6 +128,7 @@ from packages.observability.contracts import TraceSink
 from packages.support.reply_scope_runtime import ReplyScopeProvider
 from packages.support.ticket_cancellation import CancelledIntentProvider
 from packages.threads.models import AgentThread, ThreadTurn
+from packages.threads.protection import ThreadProtectionPort
 from packages.tools.actions import ActionRuntime
 from packages.tools.contracts import ToolSourceKind
 from packages.tools.dispatch_policy import ToolDispatchPolicy
@@ -157,6 +158,7 @@ class AgentRunService:
         model_gateway_factory: Callable[[AsyncSession], ModelGateway] | None = None,
         model_attempt_budget_factory: Callable[[AgentRun, int], ModelAttemptBudget] | None = None,
         run_governance: RunGovernancePort | None = None,
+        thread_protection: ThreadProtectionPort | None = None,
         snapshot_pricing: SnapshotPricingReader | None = None,
         tool_policy: ToolDispatchPolicy | None = None,
         tool_runtime: ToolRuntime | None = None,
@@ -193,6 +195,7 @@ class AgentRunService:
         # Explicit composition only; existing Agents keep their current policy.
         self.model_attempt_budget_factory = model_attempt_budget_factory
         self.run_governance = run_governance
+        self.thread_protection = thread_protection
         self.snapshot_pricing = snapshot_pricing
         self.tool_runtime = tool_runtime or ToolRuntime(
             session_factory=session_factory, tool_policy=tool_policy
@@ -2013,6 +2016,7 @@ class AgentRunService:
             )
         async with self.session_factory() as session:
             turn = None
+            budgeted_turn = False
             if thread_id is not None and thread_turn_id is not None:
                 turn = await self._validate_thread_turn_binding(
                     session,
@@ -2028,6 +2032,26 @@ class AgentRunService:
                         "The requested version does not match the version recorded for the turn.",
                         409,
                     )
+                if self.thread_protection is None:
+                    raise AgentHubError(
+                        "THREAD_PROTECTION_UNAVAILABLE", "Thread protection is not configured.", 503
+                    )
+                budget = execution_overrides.case_budget if execution_overrides else None
+                can_execute = (
+                    "evaluation_run" in context.permissions and execution_overrides is not None
+                )
+                budgeted_turn = await self.thread_protection.require_run_creation(
+                    session,
+                    workspace_id=workspace_id,
+                    thread_id=thread_id,
+                    executor_id=created_by if can_execute else None,
+                    client_token=turn.client_token,
+                    user_input=turn.user_input,
+                    input_hash=turn.input_hash,
+                    agent_version_id=agent_version_id,
+                    case_id=budget.case_id if budget is not None else None,
+                    turn_index=getattr(budget, "turn_index", None),
+                )
                 if turn.agent_run_id is not None:
                     legacy_run = await session.scalar(
                         select(AgentRun).where(
@@ -2046,6 +2070,7 @@ class AgentRunService:
                     if (
                         legacy_run.agent_version_id != agent_version_id
                         or legacy_run.input_text != input_text
+                        or (budgeted_turn and legacy_run.created_by != created_by)
                     ):
                         raise AgentHubError(
                             "THREAD_TURN_BINDING_INVALID",
@@ -2063,6 +2088,10 @@ class AgentRunService:
                     turn_agent_run_id=getattr(turn, "agent_run_id", None),
                 )
                 if existing is not None:
+                    if budgeted_turn and existing.created_by != created_by:
+                        raise AgentHubError(
+                            "THREAD_TURN_BINDING_INVALID", "The Run executor does not match.", 409
+                        )
                     return existing
             version = await session.scalar(
                 select(AgentVersion).where(
@@ -2136,7 +2165,8 @@ class AgentRunService:
                 created_by=created_by,
                 resolved_spec_hash=published_hash,
                 is_evaluation=(
-                    getattr(context, "execution_origin", "API") == "EVALUATION"
+                    budgeted_turn
+                    or getattr(context, "execution_origin", "API") == "EVALUATION"
                     or (
                         execution_overrides is not None
                         and execution_overrides.require_evaluation_origin
@@ -2181,6 +2211,10 @@ class AgentRunService:
                 )
                 if winner is None:
                     raise
+                if budgeted_turn and winner.created_by != created_by:
+                    raise AgentHubError(
+                        "THREAD_TURN_BINDING_INVALID", "The Run executor does not match.", 409
+                    ) from error
                 return winner
             await session.refresh(run)
             return run
