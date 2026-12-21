@@ -37,10 +37,10 @@ class _ScalarSession:
     async def scalar(self, _statement: object) -> object:
         return next(self._results)
 
-    async def scalars(self, _statement: object) -> list[dict[str, object]]:
+    async def execute(self, _statement: object) -> list[tuple[dict[str, object], bool]]:
         inputs = next(self._results)
         assert isinstance(inputs, list)
-        return inputs
+        return [(item, False) for item in inputs]
 
     def add(self, value: object) -> None:
         self.added = value

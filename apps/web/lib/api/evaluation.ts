@@ -281,6 +281,7 @@ export type ExperimentJudge =
 export function createExperiment(
   input: AuthInput,
   payload: ExperimentJudge & {
+    interactive_version?: "interactive-v2.2";
     name: string;
     description: string | null;
     dataset_version_id: string;

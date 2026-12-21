@@ -273,6 +273,28 @@ async def dispatch_slot(*, session_factory, gateway_factory, context, config, re
 def persisted_observation(case, item, manifest):
     """Build an ephemeral scoring input without mutating the persisted JSON or its hash."""
     observation = case.observation if isinstance(case.observation, Mapping) else {}
+    from packages.evaluation.interactive_semantics import (
+        INTERACTIVE_V2_2_EVALUATOR_VERSION,
+        normalize_interactive_evidence,
+    )
+    from packages.evaluation.interactive_turns import KEY as TURN_KEY
+    from packages.evaluation.interactive_turns import project_question
+
+    versions = manifest.get("evaluator_versions") if isinstance(manifest, Mapping) else None
+    if TURN_KEY in observation:
+        observation = {k: v for k, v in observation.items() if k != TURN_KEY}
+    if (
+        isinstance(versions, Mapping)
+        and versions.get("interactive-evaluator") == INTERACTIVE_V2_2_EVALUATOR_VERSION
+        and item.category == "INTERACTIVE"
+        and case.status == "SUCCEEDED"
+    ):
+        observation = {
+            **observation,
+            TURN_KEY: project_question(
+                item.input, observation, normalize_interactive_evidence(observation)
+            ),
+        }
     if KEY not in observation and "_interactive_v3_trusted_judgment" not in observation:
         return observation
     return restore_slot(

@@ -26,11 +26,13 @@ from typing import Any
 
 INTERACTIVE_V2_EVALUATOR_VERSION = "interactive-v2"
 INTERACTIVE_V2_1_EVALUATOR_VERSION = "interactive-v2.1"
+INTERACTIVE_V2_2_EVALUATOR_VERSION = "interactive-v2.2"
 INTERACTIVE_V3_EVALUATOR_VERSION = "interactive-v3"
 INTERACTIVE_V3_1_EVALUATOR_VERSION = "interactive-v3.1"
 NATIVE_INTERACTIVE_EVALUATOR_VERSIONS = (
     INTERACTIVE_V2_EVALUATOR_VERSION,
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
+    INTERACTIVE_V2_2_EVALUATOR_VERSION,
     INTERACTIVE_V3_EVALUATOR_VERSION,
     INTERACTIVE_V3_1_EVALUATOR_VERSION,
 )
@@ -1396,6 +1398,28 @@ def assess_interactive_v2(
     )
 
 
+def assess_interactive_v2_2(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> InteractiveAssessment:
+    """Only a verified multi-turn disclosure can replace the final-reply check."""
+    from packages.evaluation.interactive_turns import KEY, Clarification
+
+    assessment = assess_interactive_v2_1(expected, observation)
+    contract = normalize_interactive_contract(expected)
+    if contract is None or not contract.requires_clarification:
+        return assessment
+    if observation.get("executed_turn_count") == 1 and len(observation.get("turns") or []) == 1:
+        return assessment
+    bound = observation.get(KEY)
+    found = bound.outcome if isinstance(bound, Clarification) else None
+    reasons = tuple(r for r in assessment.reasons if r != "CLARIFICATION_MISSING")
+    if found is not True:
+        reasons += (
+            "CLARIFICATION_HISTORY_INCOMPLETE" if found is None else "CLARIFICATION_MISSING",
+        )
+    return dataclass_replace(assessment, reply_clarification_consistency=found, reasons=reasons)
+
+
 def assess_interactive_v2_1(
     expected: Mapping[str, Any], observation: Mapping[str, Any]
 ) -> InteractiveAssessment:
@@ -1688,6 +1712,7 @@ __all__ = [
     "INTERACTIVE_CONTRACT_SCHEMA_VERSION",
     "INTERACTIVE_EVIDENCE_SCHEMA_VERSION",
     "INTERACTIVE_V2_1_EVALUATOR_VERSION",
+    "INTERACTIVE_V2_2_EVALUATOR_VERSION",
     "INTERACTIVE_V2_EVALUATOR_VERSION",
     "INTERACTIVE_V3_EVALUATOR_VERSION",
     "INTERACTIVE_V3_1_EVALUATOR_VERSION",
@@ -1699,6 +1724,7 @@ __all__ = [
     "TrustedInteractiveV31Judgment",
     "assess_interactive_v2",
     "assess_interactive_v2_1",
+    "assess_interactive_v2_2",
     "assess_interactive_v3",
     "assess_interactive_v3_1",
     "build_interactive_evidence",

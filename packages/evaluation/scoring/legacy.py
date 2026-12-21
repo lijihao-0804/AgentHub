@@ -13,6 +13,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation import metrics as m
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
+    INTERACTIVE_V2_2_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
     INTERACTIVE_V3_1_EVALUATOR_VERSION,
     INTERACTIVE_V3_EVALUATOR_VERSION,
@@ -37,6 +38,7 @@ _CATEGORY_EVALUATORS = {
 _NATIVE_INTERACTIVE_EVALUATORS = {
     INTERACTIVE_V2_EVALUATOR_VERSION: m.evaluate_interactive_v2,
     INTERACTIVE_V2_1_EVALUATOR_VERSION: m.evaluate_interactive_v2_1,
+    INTERACTIVE_V2_2_EVALUATOR_VERSION: m.evaluate_interactive_v2_2,
     INTERACTIVE_V3_EVALUATOR_VERSION: m.evaluate_interactive_v3,
     INTERACTIVE_V3_1_EVALUATOR_VERSION: m.evaluate_interactive_v3_1,
 }
@@ -113,7 +115,19 @@ def validate_profile_interactive_manifest(
 
     scorers = profile_config.get("scorers")
     if not isinstance(scorers, Sequence) or isinstance(scorers, (str, bytes)):
-        return
+        scorers = ()
+    if manifest_version == INTERACTIVE_V2_2_EVALUATOR_VERSION and not any(
+        isinstance(s, Mapping)
+        and s.get("type") == "LEGACY_EVALUATOR"
+        and s.get("role") == "REQUIRED"
+        and s.get("version") == manifest_version
+        for s in scorers
+    ):
+        raise AgentHubError(
+            "EVALUATION_PROFILE_EVALUATOR_VERSION_MISMATCH",
+            "Interactive v2.2 requires a matching REQUIRED interactive scorer.",
+            409,
+        )
     for scorer in scorers:
         if not isinstance(scorer, Mapping) or scorer.get("type") != "LEGACY_EVALUATOR":
             continue

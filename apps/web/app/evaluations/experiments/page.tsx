@@ -62,6 +62,10 @@ export default function EvaluationExperimentsPage() {
         defaultPolicy: "系统只读（默认）",
         scoringProfile: "评分配置",
         noProfile: "使用默认评分",
+        interactive: "交互任务评分版本",
+        legacyInteractive: "默认评分（v2）",
+        traceInteractive: "多轮澄清与工具约束（interactive-v2.2）",
+        traceHint: "仅用于交互任务。多轮澄清需要可验证的单槽脚本，缺少证据时无法判定。显式评分配置中的交互评分器必须同版。",
         judge: "单模型裁判",
         off: "不启用（默认）",
         standard: "回答质量 · 普通评分",
@@ -86,6 +90,10 @@ export default function EvaluationExperimentsPage() {
         defaultPolicy: "System read-only (default)",
         scoringProfile: "Scoring profile",
         noProfile: "Use default scoring",
+        interactive: "Interactive task evaluator",
+        legacyInteractive: "Default scoring (v2)",
+        traceInteractive: "Multi-turn clarification and tool checks (interactive-v2.2)",
+        traceHint: "For interactive tasks. Multi-turn clarification needs a verifiable single-slot script. Missing evidence is inconclusive. Use a matching profile evaluator version.",
         judge: "Single model judge",
         off: "Off (default)",
         standard: "Answer quality · Standard",
@@ -140,6 +148,7 @@ export default function EvaluationExperimentsPage() {
   const [repetitions, setRepetitions] = useState("1");
   const [policyVersionId, setPolicyVersionId] = useState("");
   const [profileVersionId, setProfileVersionId] = useState("");
+  const [checkTurns, setCheckTurns] = useState(false);
   const [policyOptions, setPolicyOptions] = useState<ExecutionPolicyVersionOption[]>([]);
   const [profileOptions, setProfileOptions] = useState<EvaluationProfileVersionOption[]>([]);
   const [holdoutBudget, setHoldoutBudget] = useState("");
@@ -203,6 +212,9 @@ export default function EvaluationExperimentsPage() {
     setVersionId("");
     setPurpose("DEVELOPMENT");
     setRepetitions("1");
+    setCheckTurns(false);
+    setProfileVersionId("");
+    setPolicyVersionId("");
     setCreating(false);
     setCreateError(null);
     setCreatedNotice(false);
@@ -343,6 +355,7 @@ export default function EvaluationExperimentsPage() {
       } : {};
       const experiment = await createExperiment(input, {
         ...judge,
+        ...(checkTurns ? { interactive_version: "interactive-v2.2" as const } : {}),
         name: name.trim(),
         description: description.trim() || null,
         dataset_version_id: versionId,
@@ -514,6 +527,20 @@ export default function EvaluationExperimentsPage() {
                     })),
                   ]}
                 />
+              </label>
+              <label>
+                {ui.interactive}
+                <Select
+                  ariaLabel={ui.interactive}
+                  value={checkTurns ? "interactive-v2.2" : ""}
+                  onChange={(value) => setCheckTurns(value === "interactive-v2.2")}
+                  disabled={creating}
+                  options={[
+                    { value: "", label: ui.legacyInteractive },
+                    { value: "interactive-v2.2", label: ui.traceInteractive },
+                  ]}
+                />
+                {checkTurns && <span className="state-hint">{ui.traceHint}</span>}
               </label>
               {canChooseJudge && (
                 <label>

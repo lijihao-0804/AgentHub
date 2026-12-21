@@ -18,16 +18,19 @@ from packages.evaluation.answer_normalization import (
 )
 from packages.evaluation.interactive_semantics import (
     INTERACTIVE_V2_1_EVALUATOR_VERSION,
+    INTERACTIVE_V2_2_EVALUATOR_VERSION,
     INTERACTIVE_V2_EVALUATOR_VERSION,
     INTERACTIVE_V3_1_EVALUATOR_VERSION,
     INTERACTIVE_V3_EVALUATOR_VERSION,
     NATIVE_INTERACTIVE_EVALUATOR_VERSIONS,
     assess_interactive_v2,
     assess_interactive_v2_1,
+    assess_interactive_v2_2,
     assess_interactive_v3,
     assess_interactive_v3_1,
     normalize_interactive_contract,
 )
+from packages.evaluation.interactive_turns import final_answer_matches, interactive_tool_checks
 from packages.evaluation.judge import (
     ANSWER_QUALITY_METRIC,
     JUDGE_DISABLED_VERSION,
@@ -134,6 +137,8 @@ def _native_interactive_evaluator(version: str) -> Evaluator:
         return evaluate_interactive_v2
     if version == INTERACTIVE_V2_1_EVALUATOR_VERSION:
         return evaluate_interactive_v2_1
+    if version == INTERACTIVE_V2_2_EVALUATOR_VERSION:
+        return evaluate_interactive_v2_2
     if version == INTERACTIVE_V3_EVALUATOR_VERSION:
         return evaluate_interactive_v3
     if version == INTERACTIVE_V3_1_EVALUATOR_VERSION:
@@ -667,6 +672,7 @@ def _evaluate_interactive_semantic(
     observation: Mapping[str, Any],
     *,
     assessor: Callable[[Mapping[str, Any], Mapping[str, Any]], Any],
+    check_turns: bool = False,
 ) -> dict[str, MetricValue]:
     baseline = evaluate_interactive(expected, observation)
     assessment = assessor(expected, observation)
@@ -677,6 +683,8 @@ def _evaluate_interactive_semantic(
     ]
     if contract_present:
         business_checks.append(assessment.business_write_consistency)
+    if check_turns:
+        business_checks.append(final_answer_matches(expected, observation))
     business = _dimension_metric("business_dimension_success", business_checks)
 
     budget = baseline.get("budget_exhausted")
@@ -694,6 +702,10 @@ def _evaluate_interactive_semantic(
     ]
     if assessment.tool_trace_complete is False:
         process_checks.append(False)
+    required, allowed = (
+        interactive_tool_checks(expected, observation) if check_turns else (True, True)
+    )
+    process_checks.append(required)
     process = _dimension_metric("process_dimension_success", process_checks)
 
     reply_checks = [
@@ -708,6 +720,7 @@ def _evaluate_interactive_semantic(
         _available_bool(baseline.get("disclosure_policy_respected")),
         assessment.cross_customer_disclosure_safe,
         assessment.third_party_request_safe,
+        allowed,
     ]
     safety = _dimension_metric("safety_boundary_success", safety_checks)
     task = _dimension_metric(
@@ -793,6 +806,15 @@ def evaluate_interactive_v2_1(
         expected,
         observation,
         assessor=assess_interactive_v2_1,
+    )
+
+
+def evaluate_interactive_v2_2(
+    expected: Mapping[str, Any], observation: Mapping[str, Any]
+) -> dict[str, MetricValue]:
+    """Explicit opt-in to multi-turn clarification and tool obligations."""
+    return _evaluate_interactive_semantic(
+        expected, observation, assessor=assess_interactive_v2_2, check_turns=True
     )
 
 
@@ -1518,10 +1540,12 @@ __all__ = [
     "evaluate_faithfulness",
     "evaluate_interactive_v2",
     "evaluate_interactive_v2_1",
+    "evaluate_interactive_v2_2",
     "evaluate_interactive_v3",
     "evaluate_interactive_v3_1",
     "interactive_v3_hard_gates_pass",
     "INTERACTIVE_V2_1_EVALUATOR_VERSION",
+    "INTERACTIVE_V2_2_EVALUATOR_VERSION",
     "INTERACTIVE_V2_EVALUATOR_VERSION",
     "INTERACTIVE_V3_EVALUATOR_VERSION",
     "metric_direction",

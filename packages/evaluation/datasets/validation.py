@@ -88,6 +88,7 @@ _CATEGORY_SHAPES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]
                 "forbidden_tools",
                 "interactive_contract",
                 "scenario_id",
+                "answer",
             }
         ),
     ),
@@ -401,6 +402,12 @@ def _validate_category_types(
                 "EVALUATION_DATASET_INVALID", "Failure expected data is invalid.", 422
             )
     if category == "INTERACTIVE":
+        if "answer" in expected_value and (
+            not isinstance(expected_value["answer"], str) or not expected_value["answer"].strip()
+        ):
+            raise AgentHubError(
+                "EVALUATION_DATASET_INVALID", "The required final answer must be text.", 422
+            )
         if not isinstance(input_value["task"], str) or not input_value["task"].strip():
             raise AgentHubError("EVALUATION_DATASET_INVALID", "Interactive task is invalid.", 422)
         from packages.evaluation.environments import ENVIRONMENTS

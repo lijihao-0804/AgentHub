@@ -27,6 +27,7 @@ from packages.evaluation.interactive_protocol import (
     INTERACTIVE_PROTOCOL_KEY,
     interactive_protocol_manifest,
 )
+from packages.evaluation.interactive_semantics import INTERACTIVE_V2_2_EVALUATOR_VERSION
 from packages.evaluation.judge import FrozenJudgeEnsemble, FrozenJudgeProfile
 from packages.evaluation.models import (
     EVIDENCE_LEVELS,
@@ -356,14 +357,25 @@ class ExperimentService:
                 "postcondition_version": "support-scenario-postcondition-v2",
                 "recovery_policy": "fail_closed_no_fixture_replay",
             }
-        inputs = await session.scalars(
-            select(EvaluationDatasetItem.input).where(
+        interactive_items = await session.execute(
+            select(
+                EvaluationDatasetItem.input, EvaluationDatasetItem.expected.has_key("answer")
+            ).where(
                 EvaluationDatasetItem.workspace_id == workspace_id,
                 EvaluationDatasetItem.dataset_version_id == dataset_version.id,
                 EvaluationDatasetItem.split == split,
                 EvaluationDatasetItem.category == "INTERACTIVE",
             )
         )
+        inputs = []
+        for raw, has_answer in interactive_items:
+            if has_answer and interactive_version != INTERACTIVE_V2_2_EVALUATOR_VERSION:
+                raise AgentHubError(
+                    "EXPERIMENT_EVALUATOR_VERSION_MISMATCH",
+                    "A closed interactive answer requires interactive-v2.2.",
+                    409,
+                )
+            inputs.append(raw)
         await _freeze_interactive(
             session,
             evaluator_manifest,
@@ -402,6 +414,10 @@ class ExperimentService:
             from packages.evaluation.scoring.judge_v2 import bind_profile_judge
 
             _, identity = await self._admit_profile(session, experiment)
+            if inputs and interactive_version == INTERACTIVE_V2_2_EVALUATOR_VERSION:
+                from packages.evaluation.scoring.legacy import validate_profile_interactive_manifest
+
+                validate_profile_interactive_manifest(identity.config, evaluator_manifest)
             experiment.evaluator_manifest = bind_profile_judge(
                 experiment.evaluator_manifest, identity.config
             )

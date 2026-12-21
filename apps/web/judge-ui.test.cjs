@@ -180,3 +180,16 @@ test("permission loss hides controls and clears the judge", async () => {
   await f.submit();
   assert.deepEqual(judgeFields(f.posts[0]), {});
 });
+
+test("multi-turn checks are opt-in and do not enable an LLM judge", async () => {
+  const label = "Interactive task evaluator";
+  const legacy = await form();
+  assert.equal(legacy.select(label).value, "");
+  await legacy.submit();
+  assert.equal(Object.hasOwn(legacy.posts[0], "interactive_version"), false);
+  const current = await form();
+  await current.choose(label, "interactive-v2.2");
+  await current.submit();
+  assert.equal(current.posts[0].interactive_version, "interactive-v2.2");
+  assert.deepEqual(judgeFields(current.posts[0]), {});
+});

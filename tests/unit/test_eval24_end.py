@@ -85,11 +85,14 @@ async def test_api_freezes_per_ref_and_separate_simulator(args, monkeypatch):
     )
     session.scalar.side_effect = [dataset, 3, None, price]
     refs = ["ops_service", "analytics_warehouse", "support_customer"]
-    session.scalars.return_value = [
-        dict(
-            task="help",
-            environment_ref=ref,
-            simulator=args["raw"] if i == 0 else {"triggers": {}, "private_facts": {}},
+    session.execute.return_value = [
+        (
+            dict(
+                task="help",
+                environment_ref=ref,
+                simulator=args["raw"] if i == 0 else {"triggers": {}, "private_facts": {}},
+            ),
+            False,
         )
         for i, ref in enumerate(refs)
     ]
