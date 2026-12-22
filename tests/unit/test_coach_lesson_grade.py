@@ -54,6 +54,10 @@ def test_ordered_wire_inputs_are_fresh_and_only_demo_selects_a_public_example():
         if index < 7:
             assert turn.study_mode == "hint" and turn.teaching_step == steps[index]
             assert turn.page_context.problem_id == (20 if index == 6 else 70)
+            if turn.teaching_step == "orient":
+                assert "不把目标当起点" in lesson_task(turn)
+            if turn.teaching_step == "transfer":
+                assert "不重述旧题的解法" in lesson_task(turn)
             if index == 2:
                 assert turn.presentation == "teaching-v1" and plan.choices == ("dp",)
             else:
@@ -62,6 +66,7 @@ def test_ordered_wire_inputs_are_fresh_and_only_demo_selects_a_public_example():
             assert turn.study_mode == "code" and turn.presentation == "code-v1"
             assert turn.teaching_step is turn.learning_context is None
             assert "boundary_3" in plan.choices
+            assert "端点重合时循环条件是否成立" in plan.model_task
             assert turn.practice_snapshot.startswith("def find(a):\n")
             assert "RUN_CANARY" in render_material(turn.evidence())
     correct, bug = [row["body"]["practice_snapshot"] for row in rows[-2:]]
@@ -253,6 +258,25 @@ def test_conditional_question_is_not_a_verdict_or_an_unconditional_request_for_r
         "若不成立，是什么条件导致的？原关系不成立。",
     ):
         assert "transfer_leak" in _errors("stairs_transfer", prefix + leak)
+
+
+def test_neutral_choice_preserves_leaks_outside_a_quoted_old_rule():
+    task = "爬7阶，每次1阶或3阶，求走法数。"
+    old = "先前的判断依据是“最后一步来自第n−1阶或第n−2阶”。"
+    question = "你认为这个前驱关系仍然成立还是不成立，并说明你这样判断的理由？"
+    assert _errors("stairs_transfer", task + old + question) == []
+    assert "reason" in _errors("stairs_transfer", task + old + question.split("，")[0] + "？")
+    for bad in (
+        old.replace("n−2", "n−3"),
+        old.replace("先前", "新题"),
+        "显然不成立。" + old,
+        "现在从 n-3 到终点。" + old,
+        old + "不用想了，关系不成立。",
+    ):
+        assert "transfer_leak" in _errors("stairs_transfer", task + bad + question)
+    assert "transfer_leak" in _errors(
+        "stairs_transfer", task + old + question.replace("成立还是不成立", "不成立")
+    )
 
 
 @pytest.mark.parametrize("delay", ["等你回答后，我再揭晓。", "你预测之后，我会再公布答案。"])

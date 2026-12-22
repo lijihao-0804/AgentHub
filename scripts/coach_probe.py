@@ -32,6 +32,28 @@ def _id(value):
     return value
 
 
+def _client(key):
+    _require(len(key) >= 32 and re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", key))
+    return httpx.Client(
+        headers={"Authorization": "Bearer " + key},
+        trust_env=False,
+        follow_redirects=False,
+        timeout=httpx.Timeout(120, connect=3),
+        transport=httpx.HTTPTransport(retries=0, trust_env=False),
+    )
+
+
+def _validate_run(run, run_id, thread):
+    _require(run["id"] == run_id and run["thread_id"] == thread)
+    _id(run["agent_version_id"])
+    _require(run["status"] == "SUCCEEDED" and run["failure_code"] is None)
+    _require(type(run["tool_call_count"]) is int and run["tool_call_count"] == 0)
+    for field in ("model_step_count", "total_input_tokens", "total_output_tokens", "total_tokens"):
+        _require(type(run[field]) is int and run[field] > 0)
+    _require(run["model_step_count"] == 1)
+    _require(run["total_tokens"] == run["total_input_tokens"] + run["total_output_tokens"])
+
+
 def _signed(key, owner, conversation, body, facts, age=0):
     issued = int(time.time()) - age
     grant = {
@@ -106,19 +128,7 @@ def _case(client, key, sample, subjects, report, *, controls):
             request("changed_facts", "POST", stream, 409, json=conflict)
         receipt = request("receipt", "GET", target)
         run = receipt.json()
-        _require(run["id"] == run_id and run["thread_id"] == thread)
-        _id(run["agent_version_id"])
-        _require(run["status"] == "SUCCEEDED" and run["failure_code"] is None)
-        _require(type(run["tool_call_count"]) is int and run["tool_call_count"] == 0)
-        for field in (
-            "model_step_count",
-            "total_input_tokens",
-            "total_output_tokens",
-            "total_tokens",
-        ):
-            _require(type(run[field]) is int and run[field] > 0)
-        _require(run["model_step_count"] == 1)
-        _require(run["total_tokens"] == run["total_input_tokens"] + run["total_output_tokens"])
+        _validate_run(run, run_id, thread)
         row = {
             "case": sample["case"],
             "subject_id": owner,
@@ -141,19 +151,12 @@ def _case(client, key, sample, subjects, report, *, controls):
 
 def _execute(report):
     key = os.environ["AGENTHUB_COACH_TOKEN"]
-    _require(len(key) >= 32 and re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", key))
     day = datetime.now(UTC).date().isoformat()
     subjects = {account: str(uuid4()) for account in ("A", "B")}
     samples = cases(day)
     _require(len(samples) == 6)
     rows = []
-    with httpx.Client(
-        headers={"Authorization": "Bearer " + key},
-        trust_env=False,
-        follow_redirects=False,
-        timeout=httpx.Timeout(120, connect=3),
-        transport=httpx.HTTPTransport(retries=0, trust_env=False),
-    ) as client:
+    with _client(key) as client:
         for index, sample in enumerate(samples):
             rows.append(_case(client, key, sample, subjects, report, controls=index == 0))
             report["completed"] = len(rows)

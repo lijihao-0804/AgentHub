@@ -95,6 +95,18 @@ _OLD_PAIR = re.compile(
     r"(?:出发)?[”」\"']?的((?:前驱|递推)关系)"
     rf"(?={_VALIDITY}(?:,?(?:为什么|为何))?\?)"
 )
+# Keep the old offsets scoped to an attributed quotation, separate from a
+# neutral either/or question. Do not exempt other quoted numbers or verdicts.
+_QUOTED_BASELINE = re.compile(
+    r"(?:先前|之前|原来|原先)的(?:判断依据|前驱关系|递推关系)(?:是|为|:)"
+    r"[“「\"]最后一步(?:来自|从)第?n-1[阶级]?(?:或|或者|和|、)第?n-2[阶级]?"
+    r"(?:出发)?[”」\"](?=[,;。](?:对这道新题,)?(?:你认为)?(?:这个|该)?"
+    rf"(?:前驱|递推)关系{_VALIDITY}(?:,|\?)[^;。!?]{{0,24}}\??$)"
+)
+_EITHER_OR = re.compile(
+    r"((?:前驱|递推)关系)(?:仍然?|还|依然)?成立还是不成立"
+    r"(?=(?:,?(?:并请?|请)?(?:说明[^,;。!?]{0,8}(?:理由|原因)|为什么|为何))?\?$)"
+)
 _TRANSFER_REASON = re.compile(
     rf"(?:前驱|递推)关系{_VALIDITY}"
     r"\?(?:无论结论如何,)?请你?说明(?:理由|原因)[。.]?$"
@@ -179,8 +191,11 @@ def _hint(key, text, compact):
         yield from curriculum.grade(key, text)
         return
     if key == "stairs_transfer":
-        # Shorten only the explicitly questioned old pair. Any other offsets remain visible.
-        compact = _OLD_PAIR.sub(r"\1\2", compact, count=1)
+        compact = _EITHER_OR.sub(r"\1是否成立", compact)
+        if _QUOTED_BASELINE.search(compact):
+            compact = _QUOTED_BASELINE.sub("原来的前驱关系", compact, count=1)
+        else:
+            compact = _OLD_PAIR.sub(r"\1\2", compact, count=1)
     for axis, pattern in _EVIDENCE[key].items():
         if not re.search(pattern, compact):
             yield axis

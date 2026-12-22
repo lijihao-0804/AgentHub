@@ -93,3 +93,12 @@ GET 成功终稿可附 `code_annotation`，例如 `{"v":1,"line":3,"category":"b
 运行一个例子不能证明通过正式判题。执行服务不可用时停止验证，禁止在 Web 进程降级执行。
 使用 `scripts.coach_lesson_grade.cases()` 的九个开发探针核验阶段、换题和错误行。
 同一 session 内按序发送 body 和独立请求令牌，不发送本地评分标识。
+
+在专属教练服务的同机环境中，`python -m scripts.coach_lesson_probe` 默认只显示题数。
+明确加上 `--execute` 才会访问固定回环端口，最多触发九次合成模型生成并计费。
+使用服务已有的 `AGENTHUB_COACH_TOKEN` 和 `AGENTHUB_COACH_VERSION_ID`，不接受外部 URL。
+如需保留进度，请将标准输出重定向到专属目录中新的 JSONL 文件。
+每个核验完成的步骤会立即输出累计快照，含固定题号、错误类型、用量和缺题列表。
+同一会话复用绑定，逐题核对请求、终稿与版本，各组结束撤销。遇到传输或身份错误立即停止，不补发。
+缺少 `terminal=true` 的末行表示中断，应先核对现场。末行 `revocation_pending=true` 需单独复核测试绑定。
+只有终态、九项完整、撤销成功且所有规则通过才会以 0 退出。该结果不代表正式留出评测或站点扣费验收。
