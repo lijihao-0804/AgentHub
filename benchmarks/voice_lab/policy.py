@@ -18,25 +18,14 @@ BASE = (
     "适合口头播报。把公式、复杂度和比较符改为无歧义的中文读法，保留必要的术语、数字和否定。"
     "若对方只是打招呼，请简短回应。暂停、重复、切换等面试控制请求简短回应，缺少上文要说明，不声称已执行操作。"
 )
-TOOL = dict(
-    type="function",
-    name="expert",
-    description="所有涉及技术知识或判断的提问都必须先调用一次本工具。纯面试控制、闲聊不用。",
-    parameters=dict(
-        type="object",
-        properties={
-            "question": {
-                "type": "string",
-                "description": "仅忠实转写这一句原问题，保留否定词、数字及限制条件。",
-            }
-        },
-        required=["question"],
-    ),
-)
 DIRECT = BASE
 HYBRID = BASE + (
-    "涉及任何专业知识时不得自行作答，先静默调用 expert，拿到结果后只逐字朗读 answer，"
-    "不补充、不评价、不改写数字和否定，禁止第二次调用。"
+    "如果最后一条文字为口播稿，忽略此前的语音问题。严格按口播稿逐字朗读，"
+    "不读标签，不加开场、评价、解释或追问，保留原文的数字、条件和否定。"
+)
+CHAT = re.compile(
+    r"^(?:你好呀?|嗨|您好|我们|咱们|我想|可以|能不能|能|来|陪我|和我|先|一起|随便|随意)*+"
+    r"(?:聊聊天|聊聊|闲聊|聊两句|聊一聊|聊会儿)(?:天|可以吗|好吗|一下|吧|吗|嘛|呀|啊|呗)*$"
 )
 CONTROL = re.compile(
     r"^(?:你好|好的?|那|嗯|麻烦|请|帮我|能否|你|可以|先|能不能|一下|让我们|我想|咱们|我们|给我|把|这个问题|这道题|刚才的问题)*+(?:下一[个道题问]|换[个一道题问题]|跳过|暂停|等一|停[下止一]|停|结束|开始|继续|再[说问读讲来]|重复|重[来复读]|放慢|慢一|快一|说慢|说快|语速|声音|大声|小声|不面了|重新[说问读]|回到上|上一个问题)"
@@ -53,7 +42,7 @@ def intent(text):
     s = re.sub(r"[\s，,。！？.!?、～~：:]", "", text.lower())
     if not s:
         raise ValueError("missing transcript")
-    if SOCIAL.fullmatch(s):
+    if SOCIAL.fullmatch(s) or CHAT.fullmatch(s):
         return "social"
     if CONTROL.match(s) and (
         not TECH.search(s) or re.search("换.*题|下一道|换个.*问题|重复.*问题", s)
@@ -68,6 +57,8 @@ def simple_answer(text, kind):
             return "不客气，祝你面试顺利。"
         if "听" in text:
             return "能听清你的声音。"
+        if "聊" in text:
+            return "你好呀，当然可以。你想聊点什么？"
         return "你好，我是你的模拟面试助手。"
     if re.search("停|等|结束", text):
         return "好的，先停在这里。"

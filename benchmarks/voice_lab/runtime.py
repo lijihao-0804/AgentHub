@@ -2,7 +2,6 @@
 
 import asyncio
 import base64
-import json
 import re
 from contextlib import suppress
 from time import perf_counter
@@ -12,7 +11,6 @@ from .policy import (
     DIRECT,
     HYBRID,
     OMNI,
-    TOOL,
     TTS,
     VOICE,
     admit,
@@ -98,10 +96,40 @@ class Turn:
         if event.get("usage"):
             self.result["asr_usage"] = event["usage"]
 
+    async def route_hybrid(self, ws):
+        # Do not let the speech model decide whether to bypass the specialist.
+        async with asyncio.timeout(9):
+            while True:
+                event = await receive(ws)
+                if event["type"] == "conversation.item.input_audio_transcription.completed":
+                    self.heard(event)
+                    break
+                if event["type"].endswith("failed"):
+                    raise ProviderError("missing_asr")
+        text = self.result["heard"]
+        kind = intent(text)
+        self.result["intent"] = kind
+        if kind == "tech":
+            async for _ in self.expert(text, False):
+                pass
+            script = "口播稿：" + self.result["draft"]
+            admit(HYBRID, text, script)
+            await send(
+                ws,
+                "conversation.item.create",
+                item={
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": script}],
+                },
+            )
+            self.result["route"] = "expert"
+        else:
+            self.result["route"] = "direct"
+
     async def omni(self, source):
-        use_tool = self.arm == "B"
-        prompt = HYBRID if use_tool else DIRECT
-        admit(prompt, *([json.dumps(TOOL, ensure_ascii=False)] if use_tool else []))
+        prompt = HYBRID if self.arm == "B" else DIRECT
+        admit(prompt)
         config = dict(
             modalities=["text", "audio"],
             voice=VOICE,
@@ -113,13 +141,14 @@ class Turn:
             input_audio_transcription={"model": ASR},
             turn_detection=None,
         )
-        if use_tool:
-            config["tools"] = [TOOL]
         async with self.adapter.realtime(OMNI, config) as ws:
             self.ws = ws
             await self.ingest(source, ws)
+            if self.arm == "B":
+                await self.route_hybrid(ws)
+            else:
+                self.result["route"] = "direct"
             await send(ws, "response.create")
-            call = None
             while True:
                 evt = await receive(ws)
                 kind = evt["type"]
@@ -130,40 +159,13 @@ class Turn:
                 elif kind == "conversation.item.input_audio_transcription.completed":
                     self.heard(evt)
                 elif kind == "response.function_call_arguments.done":
-                    if not use_tool or call or self.result["draft"] or evt.get("name") != "expert":
-                        raise ProviderError("forbidden_tool")
-                    call = evt
-                    self.mark("call")
+                    raise ProviderError("forbidden_tool")
                 elif kind == "response.done":
                     response = evt["response"]
                     self.result["usage"].append(response.get("usage"))
                     if response.get("status") not in (None, "completed"):
                         raise ProviderError("incomplete")
-                    if not call:
-                        self.result["route"] = "expert" if self.result["draft"] else "direct"
-                        break
-                    question = json.loads(call["arguments"])
-                    if set(question) != {"question"} or not isinstance(question["question"], str):
-                        raise ProviderError("tool_schema")
-                    self.result["tool_question"] = question["question"]
-                    self.result["pre_tool_bytes"] = self.out
-                    async for _ in self.expert(question["question"], False):
-                        pass
-                    output = json.dumps({"answer": self.result["draft"]}, ensure_ascii=False)
-                    admit(
-                        prompt, json.dumps(TOOL, ensure_ascii=False), question["question"], output
-                    )
-                    await send(
-                        ws,
-                        "conversation.item.create",
-                        item={
-                            "type": "function_call_output",
-                            "call_id": call["call_id"],
-                            "output": output,
-                        },
-                    )
-                    call = None
-                    await send(ws, "response.create")
+                    break
 
     async def pipeline(self, source):
         asr_config = {

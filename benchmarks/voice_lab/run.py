@@ -27,6 +27,10 @@ OUT = ROOT / ".review-local" / "voice-hybrid31"
 LAB = Path(__file__).resolve().parent
 ARM = "ABC"
 MAX_SLOTS = 68
+VALIDATION = (
+    "fd1b98809c504489c585d2060bb84b6d6f94849dcabb33b62a4581bb02eac73e",
+    "296633141303ccc1d32646f175a2bf0582401a7c4fc6647872e8a7245e43dc2d",
+)
 RATES = {
     "omni_per_million": [3.3, 27, 20, 107],
     "asr_s": 0.00033,
@@ -168,18 +172,25 @@ def revision(root):
 
 
 async def compare(opts, site, client, deploy):
-    hold = opts.mode == "holdout"
+    hold = opts.mode in ("holdout", "validation")
+    validation = opts.mode == "validation"
     out = OUT / opts.tag
     out.mkdir(parents=True, exist_ok=False)
     base = site.parents[1] / "output" / "voice-lab"
     inputs = base / "inputs"
+    q_sha, key_sha = client.Q_SHA, client.KEY_SHA
+    ids = ["detail"]
     if hold:
-        private = base / "holdout31"
-        for file, sha in (("questions.json", client.Q_SHA), ("key.json", client.KEY_SHA)):
+        private = base / ("holdout32" if validation else "holdout31")
+        if validation:
+            q_sha, key_sha = VALIDATION
+        for file, sha in (("questions.json", q_sha), ("key.json", key_sha)):
             if digest((private / file).read_bytes()) != sha:
                 raise RuntimeError("dataset drift")
         inputs = private / "inputs"
-    ids = [f"h{i:02}" for i in range(1, 11)] if hold else ["detail"]
+        ids = (
+            [f"s{i:02}" for i in range(1, 8)] if validation else [f"h{i:02}" for i in range(1, 11)]
+        )
     frames = {i: client.clip(inputs / (i + ".wav")) for i in ids}
     subjects = [secrets.token_urlsafe(32) for _ in range(2)]
     plan = []
@@ -203,8 +214,9 @@ async def compare(opts, site, client, deploy):
         knowledge=digest((site / "public_cards.py").read_bytes()),
         pricing=RATES,
         evaluator=RUBRIC,
-        dataset=client.Q_SHA if hold else "dev",
-        key=client.KEY_SHA if hold else None,
+        dataset=q_sha if hold else "dev",
+        key=key_sha if hold else None,
+        paired_concurrency=1 if validation else 3,
         models=[policy.OMNI, policy.EXPERT, policy.ASR, policy.TTS, policy.VOICE],
         started=time.time(),
         pcm={q: digest(b"".join(frames[q])) for q in ids},
@@ -213,7 +225,7 @@ async def compare(opts, site, client, deploy):
     dump(out / "manifest.json", manifest)
     reserve(len(plan))
     if hold:
-        dump(OUT / ("exposure-" + client.Q_SHA + ".json"), manifest)
+        dump(OUT / ("exposure-" + q_sha + ".json"), manifest)
     proc = launch(deploy, blob, grants, 640 if hold else 195)
     try:
         await client.deny(19588, subjects[1], plan[0][2])
@@ -239,8 +251,9 @@ async def compare(opts, site, client, deploy):
             )
             await client.deny(19588, subject, ticket)
 
-        for i in range(0, len(plan), 3):
-            await asyncio.gather(*(item(*e) for e in plan[i : i + 3]))
+        width = manifest["paired_concurrency"]
+        for i in range(0, len(plan), width):
+            await asyncio.gather(*(item(*e) for e in plan[i : i + width]))
         print("used tickets denied", flush=True)
     finally:
         proc.stdin.close()
@@ -273,7 +286,7 @@ def listen(out):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("site", type=Path)
-    parser.add_argument("mode", choices=("dev", "barge", "holdout", "listen"))
+    parser.add_argument("mode", choices=("dev", "barge", "holdout", "validation", "listen"))
     parser.add_argument("tag")
     parser.add_argument("--arms", default="ABC", choices=("ABC", "A", "B", "C"))
     opts = parser.parse_args()

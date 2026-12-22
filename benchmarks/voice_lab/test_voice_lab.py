@@ -94,3 +94,40 @@ def test_stream_limits():
 
     with pytest.raises(ValueError):
         asyncio.run(Turn(None, "C", None).ingest(feed, None))
+
+
+@pytest.mark.parametrize(
+    ("question", "expert"),
+    [
+        ("你好呀，我们随便聊聊吧", False),
+        ("暂停一下", False),
+        ("介绍一下层序遍历", True),
+        ("聊聊网络协议的原理", True),
+    ],
+)
+def test_server_route_before_speech(question, expert):
+    from time import perf_counter
+
+    sent = []
+
+    async def recv():
+        return json.dumps(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "transcript": question,
+            }
+        )
+
+    async def write(raw):
+        sent.append(json.loads(raw))
+
+    async def complete(messages, result):
+        yield "专家答复"
+
+    turn = Turn(SimpleNamespace(expert=complete), "B", None)
+    turn.end = perf_counter()
+    asyncio.run(turn.route_hybrid(SimpleNamespace(recv=recv, send=write)))
+    assert turn.result["route"] == ("expert" if expert else "direct")
+    assert len(sent) == int(expert)
+    if expert:
+        assert sent[0]["item"]["content"][0]["text"] == "口播稿：专家答复"
