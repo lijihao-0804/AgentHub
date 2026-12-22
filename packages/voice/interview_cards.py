@@ -51,6 +51,14 @@ _CARDS = (
         "也可能是与身份无关的访问策略拒绝。不能从四零三推断已经登录或认证成功。",
     ),
     _Card(
+        "interview.dns_ttl",
+        "https://www.rfc-editor.org/rfc/rfc2181.html#section-8",
+        "dns&ttl 域名&ttl 解析器&ttl dns&旧地址 域名&旧地址 域名&旧记录 域名&缓存时间",
+        "DNS 记录的 TTL 以秒计，是通常可当作新鲜记录复用的时长上限。"
+        "权威记录更新后，客户端或递归解析器仍可能复用未过期的旧地址。"
+        "允许提前刷新、淘汰或缩短缓存时长，不能说必须等到期才查询，也不能保证届时全网同步。",
+    ),
+    _Card(
         "interview.retry_after",
         "https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3",
         "retryafter&http retryafter&响应 retryafter&头 retryafter&header retryafter&格式 "

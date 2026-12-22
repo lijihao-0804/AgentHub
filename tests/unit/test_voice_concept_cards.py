@@ -10,7 +10,7 @@ from packages.voice import interview_cards, policy, practice, public_cards
 
 def test_catalog_size_identity_and_cue_alignment():
     cards = interview_cards._CARDS
-    assert (len(public_cards._CARDS), len(cards)) == (70, 58)
+    assert (len(public_cards._CARDS), len(cards)) == (70, 59)
     combined = (*public_cards._CARDS, *cards)
     assert len({c.id for c in combined}) == len(combined)
     for card, cues in zip(cards, interview_cards._CUES, strict=True):
@@ -172,3 +172,10 @@ def test_money_storage_and_float_representation_do_not_compete_for_unrelated_slo
         "interview.money",
         "interview.binary_float",
     }
+
+
+def test_dns_record_lifetime_is_a_bound_not_a_refresh_schedule():
+    facts = interview_evidence("为什么修改域名后仍可能出现旧地址，DNS 的 TTL 是固定刷新时间吗？")
+    assert facts[0]["id"] == "interview.dns_ttl"
+    assert all(x in facts[0]["fact"] for x in ("上限", "提前刷新", "秒", "淘汰"))
+    assert not any(c["id"] == "interview.dns_ttl" for c in interview_evidence("Redis TTL 是什么"))

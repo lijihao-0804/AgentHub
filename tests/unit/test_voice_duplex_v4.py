@@ -180,3 +180,12 @@ def test_second_proposal_is_grounded_separately_and_only_one_line_can_be_spoken(
     assert not foreground.accept(
         Q, json.dumps({"short": "先看二十毫秒。", "line": "肯定成立。"}, ensure_ascii=False)
     )
+
+
+@pytest.mark.parametrize("clause", ["只要服务扩容就会更快吗", "只要命中更多就一定更省时吗"])
+def test_logical_condition_is_not_a_request_to_skip_the_foreground(clause):
+    q = clause + "，举个反例"
+    assert policy.needs_reasoning(q)
+    assert policy.allow_foreground(q)
+    for terse in ["只要答案", "只要结论", "只要一个反例", "直接回答"]:
+        assert not policy.allow_foreground(q + "，" + terse)

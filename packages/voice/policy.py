@@ -530,7 +530,8 @@ def needs_reasoning(text: str) -> bool:
 def allow_foreground(text: str) -> bool:
     """No competing voice when the user explicitly asks for a terse reply."""
     return not re.search(
-        r"不用推导|直接(?:给|说|回答|答)|不要铺垫|只要|只给|只说|不用说|"
+        r"不用推导|直接(?:给|说|回答|答)|不要铺垫|只给|只说|不用说|"
+        r"只要(?:(?:一?[个句道条])?(?:结论|结果|回答|答案|提示|反例|例子|数字|数值|重点|思路))|"
         r"别解释|不要解释|简短回答|简答|一句话|无需铺垫|不用铺垫|不需要铺垫|"
         r"不要开场|别铺垫|不说开场|不要寒暄|先别说话|直接算|仅回答",
         _request(text),
