@@ -31,6 +31,7 @@ _FLAGS = {
     "script_matched",
     "usage_complete",
     "fact_pass",
+    "fact_corrected",
     "project_probe_pass",
 }
 _COUNTS = {

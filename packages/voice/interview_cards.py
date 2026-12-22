@@ -220,6 +220,139 @@ _CARDS = (
         "Redis 延迟排查先区分客户端往返和服务器执行耗时。慢日志可查耗时命令，"
         "同时核对持久化分叉、系统调度和交换分区活动。慢日志为空也不能排除网络或宿主机抖动。",
     ),
+    _Card(
+        "interview.spring_proxy",
+        "https://docs.spring.io/spring-framework/reference/core/aop/proxying.html",
+        "spring&自调用 spring&内部调用 spring&事务失效 spring&同类调用 spring&aop&代理 "
+        "transactional&自调用 transactional&失效 spring&事务&不生效 spring&事务&自己调用",
+        "Spring 代理模式下，目标对象用 this 调自己的方法会绕过代理，"
+        "内层事务注解不会单独生效，外层已有事务仍可能存在。可拆到另一个 Bean 并通过代理调用。"
+        "换成类代理也不能修复自调用。",
+    ),
+    _Card(
+        "interview.spring_propagation",
+        "https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/"
+        "tx-propagation.html",
+        "spring&事务&传播 spring&传播行为 spring&requiresnew spring&nested&事务 transactional&传播 "
+        "事务&requiresnew required&requiresnew 事务&unexpectedrollbackexception",
+        "Spring 的 REQUIRED 通常加入外层事务，内层标为仅回滚时，外层提交可能收到 "
+        "UnexpectedRollbackException。REQUIRES_NEW "
+        "独立提交或回滚，外层仍占连接，要考虑连接池耗尽。NESTED "
+        "在支持时用同一物理事务的保存点局部回滚。",
+    ),
+    _Card(
+        "interview.spring_rollback",
+        "https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/"
+        "rolling-back.html",
+        "spring&事务&回滚 spring&异常&回滚 spring&受检异常 transactional&回滚 "
+        "transactional&异常 transactional&rollbackfor",
+        "Spring 声明式事务按默认规则对抛出到拦截器的 RuntimeException 和 "
+        "Error 回滚，受检异常默认不触发回滚。可用 rollbackFor 指定异常类型。"
+        "方法内部捕获后正常返回，拦截器看不到该异常，还要查事务是否已标成仅回滚。",
+    ),
+    _Card(
+        "interview.class_init",
+        "https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.4.1",
+        "jvm&类初始化 java&类初始化 java&静态初始化 java&静态代码块 jvm&静态代码块 "
+        "java&静态常量&初始化 jvm&静态常量&初始化",
+        "Java 类加载和初始化是两个阶段。"
+        "首次创建实例、调用该类声明的静态方法或读取它声明的非常量静态字段会触发初始化。"
+        "通过子类名读取父类声明的字段不会因此初始化子类。读取编译期常量也不触发声明类初始化。",
+    ),
+    _Card(
+        "interview.java_wait",
+        "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html#wait()",
+        "java&wait&锁 java&wait&唤醒 java&wait&循环 java&wait&notify objectwait&锁 wait&notifyall "
+        "java&虚假唤醒",
+        "Java 调用 Object.wait 须先持有该对象的监视器。等待时只释放这个监视器，"
+        "返回前重新竞争它。notify 只选择一个等待者，通知者仍持锁。条件可能已变化，"
+        "也可能虚假唤醒，所以用 while 重新检查条件。",
+    ),
+    _Card(
+        "interview.implicit_commit",
+        "https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html",
+        "mysql&隐式提交 mysql&ddl&事务 mysql&ddl&回滚 mysql&truncate&回滚 "
+        "mysql&建表&回滚 mysql&临时表&事务",
+        "MySQL 8.4 中，普通 CREATE TABLE、ALTER TABLE 和 "
+        "TRUNCATE TABLE 会先隐式提交当前事务，之后回滚也撤不回此前的写入。CREATE "
+        "TEMPORARY TABLE 不会隐式提交，但回滚也不会移除刚建的临时表。",
+    ),
+    _Card(
+        "interview.redis_eviction",
+        "https://redis.io/docs/latest/develop/reference/eviction/",
+        "redis&淘汰 redis&内存满 redis&内存打满 redis&maxmemory redis&noeviction redis&内存&不够",
+        "Redis 达到内存上限后按策略处理。allkeys 从全部键中选，volatile "
+        "只选设了过期时间的键，没有候选时表现如 noeviction，需增加内存的写命令会报错。"
+        "LRU 近似看最近使用时间，LFU 近似看访问频率。淘汰可发生在到期前。",
+    ),
+    _Card(
+        "interview.fork_cow",
+        "https://man7.org/linux/man-pages/man2/fork.2.html",
+        "linux&fork&内存 linux&fork&复制 fork&写时复制 fork&copyonwrite fork&页表 fork&cow",
+        "Linux 的 fork 为子进程建立独立地址空间，复制页表并用写时复制共享私有页。"
+        "父或子写入仍共享的私有页时才需要分离，不能据此认为 fork 零成本。"
+        "共享映射的写入仍可被另一方看到。",
+    ),
+    _Card(
+        "interview.http_idempotence",
+        "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2",
+        "http&幂等 put&delete&幂等 post&put&幂等 http&重复删除",
+        "HTTP 幂等看多次相同请求对服务器的预期效果是否与一次相同。PUT 和 DELETE "
+        "具有幂等语义，重复删除时响应码可以不同。POST 默认没有这一保证，"
+        "连接中断后自动重试需要额外依据。",
+    ),
+    _Card(
+        "interview.kafka_order",
+        "https://kafka.apache.org/41/configuration/producer-configs/",
+        "kafka&顺序消息 kafka&消息顺序 kafka&保序 kafka&有序 kafka&乱序 kafka&顺序消费 "
+        "kafka&分区&顺序 kafka&顺序发送 kafka&maxinflight kafka&保证顺序",
+        "Kafka 同一生产者向同一分区发送时，若未启用幂等且允许多个请求在途，"
+        "前批失败重试可能晚于后批写入。可启用符合配置约束的幂等生产，或限制在途请求为一。"
+        "这个保证不跨分区，也不保证并发业务处理的完成顺序。",
+    ),
+    _Card(
+        "interview.rank_fusion",
+        "https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion",
+        "rag&混合检索 rag&混合召回 rag&rrf rrf&融合 rrf&检索 bm25&向量&融合 "
+        "混合检索&融合 倒数排名融合",
+        "混合检索可用倒数排名融合。每路把文档名次加上排名常数，再取倒数，"
+        "最后对同一文档的各路贡献求和。名次从一开始，未入该路候选窗口贡献为零。"
+        "这样无需直接相加量纲不同的原始分数。",
+    ),
+    _Card(
+        "interview.rerank",
+        "https://www.sbert.net/examples/sentence_transformer/applications/retrieve_rerank/"
+        "README.html",
+        "rag&重排 rag&rerank rag&reranker 检索&重排 召回&重排 向量检索&reranker 双塔&交叉编码器",
+        "两阶段检索先快速取候选，再让交叉编码器联合读取问题和每个候选并打分重排。"
+        "重排无法找回候选集外的证据。先看相关片段是否进候选，再查精排后位置。"
+        "扩大候选集会增加重排开销。",
+    ),
+    _Card(
+        "interview.mcp_errors",
+        "https://modelcontextprotocol.io/specification/2025-06-18/server/tools",
+        "mcp&工具&失败 mcp&工具&错误 mcp&iserror mcp&工具&异常 mcp&错误处理 mcp&错误码",
+        "MCP 2025 年 6 月版区分协议错误和工具执行错误。未知工具等协议错误走 "
+        "JSON-RPC 错误响应。业务执行失败可在工具结果里标记 isError 为真，供模型理解。"
+        "只看传输成功不能判定工具操作成功。",
+    ),
+    _Card(
+        "interview.prefix_cache",
+        "https://docs.vllm.ai/en/stable/features/automatic_prefix_caching/",
+        "vllm&前缀缓存 vllm&前缀复用 vllm&prefixcaching 大模型&前缀缓存 "
+        "推理&前缀缓存 kv缓存&前缀 kvcache&前缀",
+        "vLLM 自动前缀缓存复用相同词元前缀的 KV 计算，节省预填充时间，"
+        "不直接减少逐词元解码时间。把稳定内容放在前面，检查实际词元命中率。共享前缀短或生成很长时，"
+        "端到端收益可能很小。",
+    ),
+    _Card(
+        "interview.chunked_prefill",
+        "https://docs.vllm.ai/en/stable/configuration/optimization/",
+        "vllm&分块预填 vllm&chunkedprefill vllm&maxnumbatchedtokens 分块预填充&解码",
+        "vLLM V1 开启分块预填充时优先调度解码，用剩余词元预算处理预填充，放不下的长提示分块。"
+        "较小的批次词元预算通常有利于降低输出词元间延迟，较大预算可改善首词元延迟。"
+        "要按实际负载同时测两者。",
+    ),
 )
 
 _CUES = tuple(tuple(tuple(cue.split("&")) for cue in card.cues.split()) for card in _CARDS)

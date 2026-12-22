@@ -35,7 +35,11 @@ router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
 def interview_evidence(text):
     cards = lookup_interview(text)
     if len(cards) < 2:
-        cards = [*cards, *lookup(text)]
+        topics = {card["id"].rsplit(".", 1)[-1] for card in cards}
+        cards = [
+            *cards,
+            *(card for card in lookup(text) if card["id"].rsplit(".", 1)[-1] not in topics),
+        ]
     return cards[:2]
 
 
@@ -226,6 +230,7 @@ class Media:
             "expert_called": stats.expert_called,
             "script_matched": stats.script_matched,
             "evidence_count": stats.evidence_count,
+            "fact_corrected": stats.fact_corrected,
             "usage_complete": amount is not None,
         }
         if reason != "cancelled":

@@ -39,6 +39,26 @@ from packages.voice.policy import expert_messages
         ("工作流和智能体选哪个？", "agent_design"),
         ("如何评测智能体的成功率？", "agent_eval"),
         ("Redis 延迟突增如何定位？", "redis_latency"),
+        ("Spring 同类调用为什么事务不生效？", "spring_proxy"),
+        ("@Transactional 自调用失效怎么办？", "spring_proxy"),
+        ("Spring 事务的传播行为有哪些？", "spring_propagation"),
+        ("REQUIRED 和 REQUIRES_NEW 有何区别？", "spring_propagation"),
+        ("Spring 遇到受检异常会回滚吗？", "spring_rollback"),
+        ("J V M 类初始化什么时候触发？", "class_init"),
+        ("Java 读静态常量一定会初始化吗？", "class_init"),
+        ("Java 的 wait 会释放哪把锁？", "java_wait"),
+        ("MySQL 的 D D L 能跟事务一起回滚吗？", "implicit_commit"),
+        ("Redis 内存满了怎么淘汰？", "redis_eviction"),
+        ("Linux fork 时是不是复制所有内存？", "fork_cow"),
+        ("fork 和 C O W 有什么关系？", "fork_cow"),
+        ("HTTP DELETE 第二次响应不同还算幂等吗？", "http_idempotence"),
+        ("Kafka 生产者重试会导致乱序吗？", "kafka_order"),
+        ("混合检索中的 R R F 如何融合？", "rank_fusion"),
+        ("BM25 和向量分数怎么融合？", "rank_fusion"),
+        ("ＲＡＧ 的 reranker 能找回丢掉的文档吗？", "rerank"),
+        ("Ｍ Ｃ Ｐ 工具执行失败怎么上报？", "mcp_errors"),
+        ("vLLM 的前缀缓存能加速输出吗？", "prefix_cache"),
+        ("V L L M 的 chunked prefill 对首字延迟的影响？", "chunked_prefill"),
     ],
 )
 def test_topic_and_expert_admission(query, topic):
@@ -77,6 +97,26 @@ def test_topic_and_expert_admission(query, topic):
         "语速有点慢",
         "项目排期",
         "TCP 重传超时",
+        "Spring Boot 版本回滚",
+        "Spring MVC 的 nested 属性",
+        "事务传播",
+        "JavaScript 的静态代码块",
+        "Python 的 wait 会释放锁吗",
+        "PostgreSQL 的 DDL 可以回滚吗",
+        "MySQL 的 DDLX 事务",
+        "Redistributable 内存满了",
+        "GitHub fork 仓库怎么同步",
+        "fork cowboy",
+        "HTTPX 幂等",
+        "Kafka 服务启动顺序",
+        "RocketMQ 如何保证顺序",
+        "drag 的重排",
+        "MRRF 融合",
+        "SMCP 工具执行失败",
+        "MCPServer 工具执行失败",
+        "vLLMServer 前缀缓存",
+        "R https://example.org/model A G 重排",
+        "https://example.org/mcp/工具执行失败",
     ],
 )
 def test_no_weak_or_cross_domain_hit(query):
@@ -101,3 +141,20 @@ def test_project_evidence_does_not_assume_personal_results():
     assert {r["id"] for r in results} == {"interview.decision", "interview.attribution"}
     assert "98765" not in str(results)
     assert "保持未知" in str(results) and "基线" in str(results)
+
+
+@pytest.mark.parametrize(
+    ("query", "source", "limits"),
+    [
+        ("Spring 自调用", "docs.spring.io", ("绕过代理", "外层已有事务")),
+        ("MySQL 隐式提交", "dev.mysql.com", ("TEMPORARY", "不会移除")),
+        ("Kafka 保序", "kafka.apache.org", ("同一分区", "重试", "完成顺序")),
+        ("RAG 重排", "www.sbert.net", ("交叉编码器", "候选集外")),
+        ("MCP 工具错误", "modelcontextprotocol.io", ("JSON-RPC", "isError")),
+        ("vLLM 前缀缓存", "docs.vllm.ai", ("预填充", "不直接减少")),
+    ],
+)
+def test_mechanism_keeps_its_scope(query, source, limits):
+    (result,) = lookup_interview(query)
+    assert result["source"].startswith(f"https://{source}/")
+    assert all(term in result["fact"] for term in limits)

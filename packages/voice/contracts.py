@@ -48,6 +48,7 @@ class TurnStats:
     expert_called: bool = False
     classifier_called: bool = False
     evidence_count: int = 0
+    fact_corrected: bool = False
     script_matched: bool | None = None
     timings: dict[str, float] = field(default_factory=dict)
 

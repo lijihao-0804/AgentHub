@@ -43,6 +43,8 @@ def voice_profile_hash() -> str:
                     "public_cards.py",
                     "interview_cards.py",
                     "policy.py",
+                    "lexicon.py",
+                    "fact_guard.py",
                     "provider.py",
                     "runtime.py",
                     "contracts.py",

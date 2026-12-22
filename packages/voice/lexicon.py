@@ -1,0 +1,132 @@
+"""Conservative ASR corrections shared by visible transcripts and routing.
+
+Use a spelling dictionary and complete hotwords, inspired by
+https://github.com/openai/whisper/blob/main/whisper/normalizers/english.py
+https://github.com/wenet-e2e/wenet/blob/main/wenet/utils/context_graph.py
+No fuzzy matching, number rewriting or cross-turn state.
+"""
+
+import re
+
+# Match spelled letters, not arbitrary word splits ("red is", "a pi").
+# Longer spellings win over a prefix such as HTTP inside HTTPS.
+_WORDS = (
+    "HTTPS HTTP TCP UDP DNS TLS SSL RPC gRPC REST API URL URI CDN IP NAT "
+    "SSE JWT JSON XML CORS CSRF XSS JVM JDK JRE JIT JMM JDBC JPA AQS CAS "
+    "GC CPU GPU GIL IO NIO AIO OOM SQL MySQL NoSQL PostgreSQL MVCC ACID "
+    "WAL RDB AOF TTL LRU LFU MQ ACK QPS TPS RTT BFS DFS RAG LLM Redis Kafka"
+).split()
+_SPELLINGS = {" ".join(word.lower()): word for word in _WORDS}
+_SPELLINGS.update(
+    {
+        "my s q l": "MySQL",
+        "my sql": "MySQL",
+        "m y sql": "MySQL",
+        "postgre sql": "PostgreSQL",
+        "postgre s q l": "PostgreSQL",
+        "no s q l": "NoSQL",
+        "http s": "HTTPS",
+        "g rpc": "gRPC",
+        "rabbit mq": "RabbitMQ",
+        "rabbit m q": "RabbitMQ",
+        "rocket mq": "RocketMQ",
+        "rocket m q": "RocketMQ",
+        "spring boot": "Spring Boot",
+        "web socket": "WebSocket",
+    }
+)
+_SPELLING = re.compile(
+    r"(?<![a-z0-9_])(?:"
+    + "|".join(key.replace(" ", r"[ \t　]+") for key in sorted(_SPELLINGS, key=len, reverse=True))
+    + r")(?![a-z0-9_])",
+    re.I | re.ASCII,
+)
+# Only use folded ASCII for searching. Unmatched spans retain their width.
+_WIDTH = str.maketrans({n: n - 0xFEE0 for n in range(0xFF01, 0xFF5F)})
+
+
+def _spell(value: str) -> str:
+    parts = []
+    start = 0
+    for match in _SPELLING.finditer(value.translate(_WIDTH)):
+        parts.extend((value[start : match.start()], _SPELLINGS[" ".join(match[0].lower().split())]))
+        start = match.end()
+    return "".join(parts) + value[start:]
+
+
+# Require a specific neighbour for common words. Keep the neighbour unchanged.
+_COMPOUNDS = (
+    # A pool operation disambiguates only this occurrence, even in a
+    # government system. Keep the geographical veto for weaker cues below.
+    (
+        r"(?:县城|线成|现成)(?=池[ \t　]*的?(?:阻塞|死锁|饱和|拒绝策略|任务队列|"
+        r"核心线程|最大线程|队列积压|线程数|调优|扩容|缩容|打满))",
+        "线程",
+    ),
+    (
+        r"(?:哈西|哈细|哈稀)(?=表(?!演|彰|示|达|态|现)|冲突|碰撞|函数|映射|桶|算法|值|码|索引)",
+        "哈希",
+    ),
+    (r"(?<!新)事物(?=隔离|回滚|提交|传播|一致性|原子性|日志|管理器)", "事务"),
+    (r"(?:死琐|死所)(?=检测|预防|避免|产生|解除|条件)", "死锁"),
+    (r"(?<=数据库)事物|(?<=分布式)事物|(?<=本地)事物(?=表|提交|回滚)", "事务"),
+    (r"(?<=消息)对列|(?<=阻塞)对列|(?<=无界)对列|(?<=有界)对列|(?<=栈和)对列", "队列"),
+    (r"(?<=三次)握首", "握手"),
+    (r"(?<=四次)挥首", "挥手"),
+    (r"线程持(?=参数|的|拒绝|满了|队列|大小|配置|调优|核心|$)", "线程池"),
+    (r"(互斥|悲观|乐观|分布式|读写)琐", r"\1锁"),
+    (r"(?<=线程)安[权泉]", "安全"),
+    (r"(?<=线程和)进城|进城(?=[和与]线程)", "进程"),
+)
+_GEO = re.compile(
+    r"城市|县域|乡镇|农村|地理|政府|政务|县市|城乡|县城之间|区域|地方|县里|"
+    r"城镇|乡村|交通|就业|旅游|居民|市民|治安|社区|扶贫|山区|街道|县委|发展|招商|"
+    r"县城(?:锁匠|锁店|通信(?:基站|网络|设施))"
+)
+_THREAD = re.compile(
+    r"面试|考官|出题|一道|编程|开发|并发|多线程|进程|锁|技术题|操作系统|"
+    r"(?<![a-z0-9_])(?:Java|JVM|CPU)(?![a-z0-9_])",
+    re.I,
+)
+
+
+def _clause(match: re.Match[str]) -> str:
+    text = match[0]
+    for pattern, replacement in _COMPOUNDS:
+        text = re.sub(pattern, replacement, text)
+    if not _GEO.search(text):
+        text = re.sub(
+            r"(?:县城|线成)(?=池(?!塘|水)|锁|上下文|调度器|安全性|阻塞|唤醒|死锁|切换|同步机制)"
+            r"|现成(?=池(?!塘|水))",
+            "线程",
+            text,
+        )
+        if _THREAD.search(text):
+            text = re.sub(
+                r"(?:县城|线成)(?=协作|通信|协同|调度|同步|互斥|安全|共享|数(?!据|量))"
+                r"|(?<=进程和)(?:县城|线成)|(?<=进程与)(?:县城|线成)"
+                r"|(?:县城|线成)(?=[和与]进程)",
+                "线程",
+                text,
+            )
+    if re.search(
+        r"数据库|脏读|幻读|可重复读|(?<![a-z0-9_])(?:MySQL|SQL|InnoDB|MVCC|ACID)(?![a-z0-9_])",
+        text,
+        re.I,
+    ):
+        text = re.sub(r"(?<!新)事物(?=的?四大特性|的?隔离|的?提交|的?回滚|边界|开启)", "事务", text)
+        text = re.sub(r"幻渡|幻度", "幻读", text)
+    if re.search(r"消息|接口|支付|消费端|重试|去重|扣款|请求|重复投递", text):
+        text = re.sub(r"(?:密等|幂灯|米等)(?=性|键|校验|设计|处理|保证)", "幂等", text)
+    if re.search(r"缓存|分布式锁|持久化|哨兵模式|AOF|RDB|SETNX|过期策略", text, re.I):
+        text = re.sub(r"瑞迪斯|雷迪斯|瑞地斯|瑞得斯", "Redis", text)
+    if re.search(
+        r"消息队列|偏移量|消费者组|重复消费|消息积压|分区副本|投递语义", text
+    ) and not re.search(r"小说|作家|文学|作品|变形记|城堡|阅读|作者", text):
+        text = text.replace("卡夫卡", "Kafka")
+    return text
+
+
+def correct_terms(value: str) -> str:
+    """Correct known technical spellings without normalizing surrounding prose."""
+    return re.sub(r"[^。！？!?；;，,\r\n]+", _clause, _spell(value))

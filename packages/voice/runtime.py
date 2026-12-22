@@ -18,6 +18,7 @@ from .contracts import (
     VoiceError,
     VoiceProvider,
 )
+from .fact_guard import check_answer
 
 
 @asynccontextmanager
@@ -157,12 +158,15 @@ async def run_turn(
         return kind
 
     async def produce() -> str:
+        nonlocal previous
         async with _stream(audio()) as source:
             raw = await provider.recognize(source, stats.usage)
         mark("asr_final_ms")
         text = policy.normalize(raw)
         if not text.strip():
             raise VoiceError("empty_transcript")
+        if previous and policy.resets_topic(text):
+            previous = None
         await send(dict(type="transcript", text=policy.correct_terms(raw)))
         kind = await route(text)
         if kind != "tech":
@@ -185,6 +189,22 @@ async def run_turn(
             first = True
             asking = stats.interview_mode in ("project", "interview")
             candidate = ""
+
+            async def publish(segment: str) -> None:
+                nonlocal answer, first
+                # Check complete clauses before either text or audio leaves the
+                # process. Never splice a correction onto a known bad claim.
+                replacement = check_answer(text, segment, cards)
+                if replacement:
+                    stats.fact_corrected = True
+                    segment = replacement
+                policy.admit_speech(segment)
+                policy.admit_speech(answer + segment)
+                answer += segment
+                await send(dict(type="answer", text=answer))
+                await segments.put(segment)
+                first = False
+
             async with _stream(
                 provider.generate(messages, purpose="expert", max_tokens=240, usage=stats.usage)
             ) as stream:
@@ -206,7 +226,10 @@ async def run_turn(
                             await send(dict(type="answer", text=answer))
                             await segments.put(answer)
                         continue
-                    if len(answer) + len(whitespace) + len(part) > MAX_SPEECH_CHARS:
+                    if stats.fact_corrected:
+                        # Finish consuming the original stream for billing.
+                        continue
+                    if len(answer) + len(pending) + len(whitespace) + len(part) > MAX_SPEECH_CHARS:
                         raise VoiceError("speech_limit")
                     # Hold trailing whitespace until the next word. A final newline
                     # after an already committed clause cannot form a TTS request.
@@ -215,26 +238,24 @@ async def run_turn(
                     whitespace = chunk[len(part) :]
                     if not part:
                         continue
-                    answer += part
                     pending += part
-                    await send(dict(type="answer", text=answer))
                     while cut := _boundary(pending, first):
                         segment, pending = pending[:cut], pending[cut:]
-                        policy.admit_speech(segment)
-                        await segments.put(segment)
-                        first = False
+                        await publish(segment)
+                        if stats.fact_corrected:
+                            pending = ""
+                            break
             if asking and not answer and candidate.strip():
                 # An imperative such as "请先简述你的职责。" is a legitimate opener.
                 answer = candidate.strip()
                 policy.admit_speech(answer)
                 await send(dict(type="answer", text=answer))
                 await segments.put(answer)
+            if pending:
+                await publish(pending)
             if not answer.strip():
                 raise VoiceError("empty_answer")
             policy.admit_speech(answer)
-            if pending:
-                policy.admit_speech(pending)
-                await segments.put(pending)
         await segments.put(None)
         return answer
 

@@ -253,9 +253,10 @@ class AliyunVoiceProvider:
                                 raise VoiceError("voice_output_limit")
                             yield pcm
                         elif kind == "response.done":
-                            usage.tts_characters += _count(
-                                response.get("usage"), "characters", usage
-                            )
+                            characters = _count(response.get("usage"), "characters", usage)
+                            if not characters:
+                                usage.complete = False
+                            usage.tts_characters += characters
                             if response.get("status") != "completed" or total == before:
                                 raise VoiceError("voice_tts_incomplete")
                             if current:

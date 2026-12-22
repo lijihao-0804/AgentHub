@@ -11,6 +11,7 @@ from apps.api.coach_privacy import check_private_input
 from apps.api.voice_access import VoiceGrant, recheck_voice
 from packages.core.errors.exceptions import AgentHubError
 from packages.voice.contracts import VoiceError, VoiceProvider
+from packages.voice.policy import normalize
 from packages.voice.profile import RESERVATION, voice_profile_hash
 
 
@@ -71,6 +72,7 @@ class AuthorizedProvider:
         await self.check()
         heard = await self.provider.recognize(frames, usage)
         check_private_input(heard, {})
+        check_private_input(normalize(heard), {})
         return heard
 
     @asynccontextmanager
