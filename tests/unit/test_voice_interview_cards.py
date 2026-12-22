@@ -11,6 +11,8 @@ from packages.voice.policy import expert_messages
 @pytest.mark.parametrize(
     ("query", "topic"),
     [
+        ("TCP 拆包后怎么继续读？", "framing"),
+        ("字节流和消息边界的关系？", "framing"),
         ("至少投递一次会不会导致重复扣款？", "delivery"),
         ("正向代理和反向代理的核心区别？", "proxy"),
         ("慢 S Q L 怎么优化？", "sql_plan"),

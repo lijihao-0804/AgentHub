@@ -8,6 +8,15 @@ from packages.voice.public_cards import _TOKENS, _URL, _Card, _contains
 # co-occurrence. Only the fact, never the URL or the cue, goes into expert_messages.
 _CARDS = (
     _Card(
+        "interview.framing",
+        "https://docs.python.org/3/howto/sockets.html#using-a-socket",
+        "字节流&消息 字节流&边界 字节流&写 字节流&分帧 tcp&粘包 tcp&拆包 "
+        "半包&缓冲 套接字&边界 socket&半包 读写&消息边界",
+        "可靠有序字节流不保留发送边界，一次读取可能只有半条消息或含多条。"
+        "按长度前缀、固定长度或可转义分隔符定界。接收端先累积数据，循环取出完整帧，"
+        "不完整的头部或正文要保留在缓冲区，等下次读取再拼接。",
+    ),
+    _Card(
         "interview.delivery",
         "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/"
         "standard-queues-at-least-once-delivery.html",
