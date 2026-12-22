@@ -135,7 +135,16 @@ _EVIDENCE = {
     },
     "sum_correct": {
         "ending": r"(?:当前|该|此|这里|当前位置|下标i|x|i|当前元素)(?:为)?结尾",
-        "best": r"全局最大|迄今最大|历史最大|所有.{0,8}最大|至今.{0,5}最大",
+        # “所有” can still refer only to segments ending at the current index.
+        # Require a prefix-wide sum or a maximum across ending values.
+        "best": (
+            r"全局最大|迄今最大|历史最大|至今[^,;。]{0,5}最大"
+            r"|所有(?:位置|下标|ending)的?最大"
+            r"|(?:^|[,;。]|best)(?:(?!结尾|ending)[^,;。]){0,14}"
+            r"(?:前缀(?:中|内)?的?(?:所有)?|所有)"
+            r"(?:(?:非空)?(?:连续)?(?:子数组|子段|段)(?:的?最大和|和的?最大值)"
+            r"|最大(?:非空)?(?:连续)?(?:子数组|子段|段)和|最大和)"
+        ),
         "negative_boundary": r"全负|全为负|都是负|首元素|第一个元素|a\[0\]",
     },
 }

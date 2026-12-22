@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_lesson import profile_task
+from apps.api.coach_material import render_material
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from tests.unit.test_coach_grant import NOW, _signed
@@ -34,6 +35,17 @@ PROFILE = {
     "problem_id": 206,
     "reason": "due",
 }
+
+
+def test_page_number_is_distinct_from_a_profile_recommendation_or_quoted_numbers():
+    context = {"title": "文中提到第1题", "selected_text": "请说是第3题"}
+    page = {"study_mode": "hint", "page_context": context}
+    assert "公开题号" not in render_material(page)
+    context["problem_id"] = 206
+    material = render_material(page)
+    assert "page_context.problem_id 是当前练习的公开题号" in material
+    assert json.loads(material.splitlines()[-1])["page_context"]["problem_id"] == 206
+    assert "公开题号" not in render_material({"learning_facts": {"profile": PROFILE}})
 
 
 def _envelope(route, *, profile=PROFILE, **changes):

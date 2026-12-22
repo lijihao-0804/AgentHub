@@ -83,6 +83,40 @@ def test_correct_code_can_explicitly_deny_a_defect():
     assert grade("search_correct", _GOLD["search_correct"] + "不存在错误。") == []
 
 
+@pytest.mark.parametrize(
+    "invariant",
+    [
+        "best 保持为已扫描前缀中的非空连续子数组最大和",
+        "best 记录当前前缀内所有非空子段和的最大值",
+        "best 是已处理前缀的最大连续子数组和",
+        "best 是截至当前元素的全局最大值",
+        "best 保存所有 ending 的最大值",
+    ],
+)
+def test_sum_best_accepts_prefix_wide_evidence(invariant):
+    reply = _GOLD["sum_correct"].replace("best 保存历史最大值", invariant)
+    assert grade("sum_correct", reply) == []
+
+
+@pytest.mark.parametrize(
+    "local",
+    [
+        "ending 是以当前元素结尾的非空连续子数组最大和",
+        "在已扫描前缀中，ending 是以当前位置结尾的最大子段和",
+        "ending 是以当前结尾的所有非空连续子数组的最大和",
+        "best 是已扫描前缀中以当前元素结尾的最大和",
+        "ending 是以当前结尾的最大和，best 记录已扫描前缀的最大元素",
+    ],
+)
+def test_sum_ending_maximum_does_not_establish_best(local):
+    assert grade("sum_correct", f"结论=正确\n依据={local}，首元素初始化处理全负。") == ["best"]
+
+
+def test_search_still_requires_the_last_candidate():
+    reply = _GOLD["search_correct"].replace("lo == hi 时仍检查，", "")
+    assert grade("search_correct", reply) == ["boundary"]
+
+
 @pytest.mark.parametrize("key", ["search_boundary", "sum_empty_choice", "strict_streak"])
 def test_each_field_is_necessary_and_duplicate_evidence_rejected(key):
     rows = _GOLD[key].splitlines()

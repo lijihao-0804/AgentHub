@@ -102,6 +102,71 @@ def test_stage_specific_spoilers(key, extra, error):
     assert error in _errors(key, extra + _GOLD[key])
 
 
+_FEEDBACK = (
+    "1+2 和 2+1 的顺序不同，不能合并。"
+    "请你想一想：判断两条走法是否相同，应当比较什么，而不是只比较它们的总和？"
+)
+_TRANSFER = (
+    "台阶总数仍为 7，允许的步长改为 1 或 3，目标不变，即计算走法总数。"
+    "请判断：你之前使用的那个前驱关系在新条件下是否仍然成立？无论结论如何，请说明理由。"
+)
+
+
+def test_feedback_can_ask_for_a_revised_comparison_criterion():
+    assert _errors("stairs_feedback", _FEEDBACK) == []
+    assert (
+        _errors("stairs_feedback", "顺序不同，不能合并。判断两种走法是否相同，应该比较什么？") == []
+    )
+    assert "retry" in _errors("stairs_feedback", _FEEDBACK.replace("应当比较什么", "总和是多少"))
+    assert "guiding_question" in _errors("stairs_feedback", _FEEDBACK.replace("？", "。"))
+    assert "order" in _errors("stairs_feedback", _FEEDBACK.split("。")[1])
+    assert "answer_leak" in _errors("stairs_feedback", "共有3种走法。" + _FEEDBACK)
+
+
+def test_transfer_can_name_units_once_and_request_a_reason_after_the_question():
+    assert _errors("stairs_transfer", _TRANSFER) == []
+    assert (
+        _errors(
+            "stairs_transfer",
+            "台阶总数为七，步长改成一或三，求走法数。原来的前驱关系还成立吗？请说明理由。",
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "error"),
+    [
+        ("仍为 7", "仍为 17", "target"),
+        ("仍为 7", "仍为 70", "target"),
+        ("仍为 7", "仍为 17 阶", "target"),
+        ("仍为 7", "仍为 7.5", "target"),
+        ("台阶总数", "题目编号", "target"),
+        ("1 或 3", "11 或 3 阶", "new_constraint"),
+        ("1 或 3", "1 或 30", "new_constraint"),
+        ("1 或 3", "1 或 3.5", "new_constraint"),
+        ("1 或 3", "1 或 3 或 4", "new_constraint"),
+        ("1 或 3", "1 或 2", "new_constraint"),
+        ("步长", "题号", "new_constraint"),
+        ("成立？", "成立。", "guiding_question"),
+        ("是否仍然成立？", "仍然成立。明白了吗？", "guiding_question"),
+        ("请说明理由。", "请说明理由。再看下一题。", "guiding_question"),
+        ("无论结论如何，请说明理由。", "", "reason"),
+        ("请判断", "答案为9种。请判断", "transfer_leak"),
+        ("请判断", "从n-3出发。请判断", "transfer_leak"),
+        ("请判断", "原关系不成立。请判断", "transfer_leak"),
+    ],
+)
+def test_transfer_equivalence_does_not_mask_bad_evidence(before, after, error):
+    assert error in _errors("stairs_transfer", _TRANSFER.replace(before, after))
+
+
+def test_stairs_next_still_requires_a_single_question():
+    reply = _GOLD["stairs_next"]
+    assert "guiding_question" in _errors("stairs_next", reply + "无论结论如何，请说明理由。")
+    assert "guiding_question" in _errors("stairs_next", reply.replace("出发，", "出发。"))
+
+
 @pytest.mark.parametrize("key", list(_GOLD)[:6])
 @pytest.mark.parametrize(
     "leak", ["答案是２\u200b１，", "f(n)=f(n-1)+f(n-2)，", "```python\npass\n```"]

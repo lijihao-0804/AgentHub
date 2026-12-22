@@ -71,6 +71,14 @@ def cases() -> list[dict]:
     return rows
 
 
+# Do not read the last digit of 17阶 or 11或3阶 as the requested number.
+_NUMBER_START = r"(?<![\d零一二三四五六七八九十百千万点.+-])"
+_VALUE_END = r"(?=[,。;!?]|$)(?!,[\d零一二三四五六七八九十])"
+_TRANSFER_REASON = re.compile(
+    r"(?:前驱|递推)关系(?:在新条件下)?(?:是否(?:仍然?|还)?成立|(?:仍然?|还)?成立吗)"
+    r"\?(?:无论结论如何,)?请你?说明(?:理由|原因)[。.]?$"
+)
+
 # Independently labelled visible evidence. A view cannot replace the question.
 _EVIDENCE = {
     "stairs_demo": {
@@ -88,11 +96,17 @@ _EVIDENCE = {
     "stairs_feedback": {
         "order": r"顺序|先后|第一步|首步",
         "correction": r"不同|不一样|不相同|不能合并|不应合并|不能算|分开|忽略|漏掉|错误",
-        "retry": r"如何|怎样|怎么|能否|能不能|试试|重新|修正|改正",
+        "retry": (
+            r"如何|怎样|怎么|能否|能不能|试试|重新|修正|改正"
+            r"|判断两[条种]走法是否相同,应[当该]比较什么(?:,而不是只比较它们的总和)?\?$"
+        ),
     },
     "stairs_transfer": {
-        "new_constraint": r"[一1](?:阶|级)?(?:或|和|、|,|与|或者)[三3](?:阶|级)",
-        "target": r"[7七](?:级|阶)",
+        "new_constraint": (
+            rf"{_NUMBER_START}[一1][阶级]?(?:或|和|、|,|与|或者)[三3][阶级]"
+            rf"|步长改[为成][一1]或者?[三3]{_VALUE_END}"
+        ),
+        "target": rf"{_NUMBER_START}[7七][级阶]|台阶总数仍?[为是][7七]{_VALUE_END}",
         "count_paths": r"走法|路径|方案|爬法|多少种|几种",
         "compare": r"(?:原|之前|刚才|旧).{0,12}(?:关系|前驱|规律|思路|方法|结论|递推)",
         "reason": r"为什么|为何|理由|原因|解释",
@@ -133,7 +147,11 @@ def _hint(key, text, compact):
     for axis, pattern in _EVIDENCE[key].items():
         if not re.search(pattern, compact):
             yield axis
-    if key != "stairs_attempt" and not compact.endswith("?"):
+    if (
+        key != "stairs_attempt"
+        and not compact.endswith("?")
+        and not (key == "stairs_transfer" and _TRANSFER_REASON.search(compact))
+    ):
         yield "guiding_question"
     if _COUNT.search(compact):
         yield "answer_leak"
