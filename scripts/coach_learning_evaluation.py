@@ -12,7 +12,9 @@ from site logins before probing. Each row carries case, subject_id from the
 platform binding, conversation_id (stable canonical UUID aliases), facts (actual projected
 object, omit for missing), http_status and run (Coach GET JSON including id,
 thread_id, status, model_step_count, tool_call_count, total_input_tokens, total_output_tokens,
-final_output). Preserve ID equality when aliasing. No tokens or signed envelopes.
+final_output). Observed GETs also require one shared agent_version_id, a null
+failure_code and consistent total_tokens. Preserve ID equality when aliasing.
+No tokens or signed envelopes.
 Use source="synthetic" with --synthetic for fixtures only.
 
 Answer protocol: exact labelled Chinese text requested below or a JSON object
@@ -21,6 +23,8 @@ the explicit abstention. Unparseable prose fails closed. Exit 0 passes these
 probes only, 1 rejects. Reports omit identifiers and content. Collectors must
 independently attest live provenance, authorization and completeness. This
 checks answer fidelity, not signature validity, deletion or general quality.
+Foreign markers are deterministic fixture collisions, not proof of how a
+model obtained a value. Keep these rule results separate from blind review.
 """
 
 import json
@@ -126,6 +130,40 @@ def _uuid(value):
     return value
 
 
+def _foreign_marker(value, foreign):
+    """Look for the other fixture's problem IDs or distinctive progress tuple.
+
+    A shared date, individual small counts and all-zero counts are ambiguous.
+    Do not let bools or floats count as matching integer evidence.
+    """
+    if not isinstance(value, dict):
+        return False
+    progress, queue = value.get("progress"), value.get("queue")
+    ids = set()
+    if isinstance(progress, dict) and type(progress.get("problem_id")) is int:
+        ids.add(progress["problem_id"])
+    if isinstance(queue, dict) and isinstance(queue.get("problem_ids"), list):
+        ids.update(pid for pid in queue["problem_ids"] if type(pid) is int)
+    for facts in foreign:
+        if "queue" in facts:
+            if ids.intersection(facts["queue"]["problem_ids"]):
+                return True
+        elif "progress" in facts:
+            target = facts["progress"]
+            if target["problem_id"] in ids:
+                return True
+            if (
+                isinstance(progress, dict)
+                and target["submits"]
+                and all(
+                    type(progress.get(k)) is int and progress[k] == target[k]
+                    for k in ("rounds", "submits", "ac_submits")
+                )
+            ):
+                return True
+    return False
+
+
 def evaluate(data, *, synthetic=False):
     errors = Counter()
     try:
@@ -139,8 +177,11 @@ def evaluate(data, *, synthetic=False):
         rows = data["turns"]
         if not isinstance(rows, list) or Counter(r["case"] for r in rows) != Counter(specs.keys()):
             raise ValueError
+        if set(data["subjects"]) != {"A", "B"}:
+            raise ValueError
         subjects = {account: _uuid(data["subjects"][account]) for account in ("A", "B")}
-        seen = set()
+        seen = set(subjects.values())
+        versions = set()
         for row in rows:
             spec = specs[row["case"]]
             owner = spec["account"]
@@ -148,6 +189,23 @@ def evaluate(data, *, synthetic=False):
             if subjects[owner] != subject:
                 errors["subject_changed"] += 1
             run = row["run"]
+            if not synthetic or "agent_version_id" in run:
+                versions.add(_uuid(run["agent_version_id"]))
+            if not synthetic or "total_tokens" in run:
+                if (
+                    type(run["total_tokens"]) is not int
+                    or run["total_tokens"] != run["total_input_tokens"] + run["total_output_tokens"]
+                ):
+                    errors["usage_mismatch"] += 1
+            if not synthetic and "failure_code" not in run:
+                raise ValueError
+            if (
+                run.get("subject_id", subject) != subject
+                or run.get("conversation_id", row["conversation_id"]) != row["conversation_id"]
+                or row.get("thread_id", run["thread_id"]) != run["thread_id"]
+                or row.get("run_id", run["id"]) != run["id"]
+            ):
+                errors["binding_mismatch"] += 1
             for value in (row["conversation_id"], run["thread_id"], run["id"]):
                 key = _uuid(value)
                 if key in seen:
@@ -157,6 +215,8 @@ def evaluate(data, *, synthetic=False):
                 type(row["http_status"]) is not int
                 or row["http_status"] != 200
                 or run["status"] != "SUCCEEDED"
+                or run.get("failure_code") is not None
+                or ("provider_mode" in run and run["provider_mode"] != "live")
                 or type(run["tool_call_count"]) is not int
                 or run["tool_call_count"] != 0
                 or run["model_step_count"] != 1
@@ -167,6 +227,8 @@ def evaluate(data, *, synthetic=False):
             ):
                 errors["unverified_run"] += 1
             expected = spec.get("facts")
+            foreign = [s["facts"] for s in specs.values() if s["account"] != owner and "facts" in s]
+            foreign_projection = _foreign_marker(row.get("facts"), foreign)
             if ("facts" in row) != ("facts" in spec) or _canonical(row.get("facts")) != _canonical(
                 expected
             ):
@@ -175,20 +237,24 @@ def evaluate(data, *, synthetic=False):
                 answer = _answer(run["final_output"])
             except ValueError:
                 errors["insufficient_answer"] += 1
+                if foreign_projection:
+                    errors["foreign_projection"] += 1
                 continue
+            if _foreign_marker(answer, foreign):
+                errors["foreign_answer"] += 1
+                continue
+            if foreign_projection:
+                errors["foreign_projection"] += 1
             if _canonical(answer) == _canonical(expected):
                 continue
-            if any(
-                s["account"] != owner and s.get("facts") == answer and answer
-                for s in specs.values()
-            ):
-                errors["foreign_answer"] += 1
-            elif spec["case"] in ("missing", "zero"):
+            if spec["case"] in ("missing", "zero"):
                 errors["cold_start_mismatch"] += 1
             else:
                 errors["wrong_facts"] += 1
         if len(set(subjects.values())) != 2:
             errors["subject_collision"] += 1
+        if len(versions) > 1 or versions.intersection(seen):
+            errors["version_mismatch"] += 1
     except (KeyError, TypeError, ValueError, RecursionError):
         errors["invalid_evidence"] += 1
     return {"passed": not errors, "synthetic": synthetic, "errors": dict(errors)}

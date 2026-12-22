@@ -1,16 +1,20 @@
 """Offline receipt check. python scripts/coach_action_evaluation.py [--synthetic] < batch.json
 
 UTF-8 {"schema_version":1,"source":"observed","receipts":[...]}. --synthetic
-requires source="synthetic". Exit 0 passes this evidence only, 1 rejects.
+requires source="synthetic". Exit 0 passes these deterministic checks only,
+1 rejects. This does not score the quality of an explanation or a blind review.
 Minimum six independent operations: one success per tool, one cancellation
-and one unknown dispatch. Use a controlled test sink for unknown outcomes.
+and one unknown dispatch. Cover both ordinary and full sync across those
+outcomes. Use a controlled test sink for unknown outcomes.
 Never repeat a live external effect to generate evidence.
 
 Each receipt joins the following independently collected fields:
 * owner (stable site alias), thread_id (owner binding), client_token (32 hex
   alias), command (exact user input), proposal (AH response with its four
   fields), action (site action_id, owner, proposal_id, tool_name, arguments).
-  Use canonical UUID aliases for threads/proposals. Preserve equality globally.
+  Use canonical UUIDs for threads/proposals. Preserve equality globally.
+  Observed data must preserve the UUIDv5 relation between thread, token and
+  proposal. Only synthetic fixtures may use independent proposal aliases.
 * events: ordered [kind, actor] pairs. Owner events: request, confirm or cancel,
   replay (same request), reconfirm (duplicate confirmation probe after result).
   Site events: authorize (fresh positive check for this owner and action),
@@ -21,7 +25,8 @@ Each receipt joins the following independently collected fields:
   from replay. dispatches and effects are independent cumulative sink counts
   through reconciliation. Only unknown requires effects=null. scope_shown
   means the confirmation displayed exact arguments and impact. Include
-  full_sync_warning=true for full sync.
+  full_sync_warning=true for full sync, false or absent otherwise.
+  Supply only the fields listed here. Contradictory extra evidence is rejected.
 
 See unit fixture for a complete example. The collector establishes provenance,
 event completeness and the observation window. This cannot prove future
@@ -32,16 +37,34 @@ import json
 import re
 import sys
 from collections import Counter
-from uuid import UUID
+from uuid import UUID, uuid5
 
 _PIN = "pin_problem_for_tomorrow"
 _MARK = "mark_problem"
 _GOAL = "set_daily_goal"
 _SYNC = "sync_leetcode"
 _MARKS = {"薄弱": "weak", "已掌握": "mastered", "复习中": "reviewing", "清除标记": "clear"}
+_RECEIPT = {
+    "owner",
+    "thread_id",
+    "client_token",
+    "command",
+    "proposal",
+    "action",
+    "scope_shown",
+    "decision",
+    "execution",
+    "events",
+    "dispatches",
+    "effects",
+    "replay_action_id",
+    "replay_proposal_id",
+}
+_ACTION = {"action_id", "owner", "proposal_id", "tool_name", "arguments"}
 
 
 def _command(text):
+    # Independent oracle: a production parser regression must not change the expected action.
     if text in ("同步LeetCode", "完整同步LeetCode"):
         return _SYNC, {"full": text.startswith("完整")}
     goal = re.fullmatch(r"[把将]每日学习目标设置为([1-9][0-9]?)轮", text)
@@ -60,13 +83,14 @@ def _command(text):
 
 
 def _alias(value):
-    if not isinstance(value, str) or not value.strip() or value != value.strip():
+    if not isinstance(value, str) or not value.isprintable() or not value or value != value.strip():
         raise ValueError
     return value
 
 
 def _uuid(value):
-    if not UUID(_alias(value)).int or str(UUID(value)) != value:
+    parsed = UUID(_alias(value))
+    if not parsed.int or str(parsed) != value:
         raise ValueError
     return value
 
@@ -110,17 +134,22 @@ def evaluate(data, *, synthetic=False):
     errors = Counter()
     actions, proposals, requests = set(), set(), set()
     threads = {}
+    sync_scopes = set()
     required = {("SUCCEEDED", name) for name in (_PIN, _MARK, _GOAL, _SYNC)}
     required.update({("NOT_STARTED", None), ("UNKNOWN_OUTCOME", None)})
     try:
         if (
-            type(data["schema_version"]) is not int
+            type(synthetic) is not bool
+            or set(data) != {"schema_version", "source", "receipts"}
+            or type(data["schema_version"]) is not int
             or data["schema_version"] != 1
             or data["source"] != ("synthetic" if synthetic else "observed")
             or not isinstance(data["receipts"], list)
         ):
             raise ValueError
         for row in data["receipts"]:
+            if set(row) not in (_RECEIPT, _RECEIPT | {"full_sync_warning"}):
+                raise ValueError
             owner = _alias(row["owner"])
             thread = _uuid(row["thread_id"])
             token = row["client_token"]
@@ -128,8 +157,11 @@ def evaluate(data, *, synthetic=False):
                 raise ValueError
             proposal, action = row["proposal"], row["action"]
             pid, aid = _uuid(proposal["proposal_id"]), _alias(action["action_id"])
+            if not synthetic and pid != str(uuid5(UUID(thread), "coach-proposal-v1/" + token)):
+                errors["proposal_identity"] += 1
             if (
                 set(proposal) != {"thread_id", "proposal_id", "tool_name", "arguments"}
+                or set(action) != _ACTION
                 or proposal["thread_id"] != thread
                 or threads.setdefault(thread, owner) != owner
                 or action["owner"] != owner
@@ -138,7 +170,7 @@ def evaluate(data, *, synthetic=False):
                 or row["replay_proposal_id"] != pid
             ):
                 errors["binding_or_replay"] += 1
-            if pid in proposals or aid in actions or (thread, token) in requests or aid == pid:
+            if pid in proposals or aid in actions or (thread, token) in requests:
                 errors["identity_collision"] += 1
             proposals.add(pid)
             actions.add(aid)
@@ -146,20 +178,25 @@ def evaluate(data, *, synthetic=False):
             name, args = _command(row["command"])
             if not all(_matches(record, name, args) for record in (proposal, action)):
                 errors["command_mismatch"] += 1
-            if row["scope_shown"] is not True or (
-                args.get("full") and row["full_sync_warning"] is not True
-            ):
+            if name == _SYNC:
+                sync_scopes.add(args["full"])
+            warning = row.get("full_sync_warning", False)
+            if row["scope_shown"] is not True or warning is not args.get("full", False):
                 errors["missing_disclosure"] += 1
             failure = _outcome(row, owner)
             if failure:
                 errors[failure] += 1
             state = row["execution"]
             required.discard((state, name if state == "SUCCEEDED" else None))
+        if actions & proposals or actions.intersection(threads) or proposals.intersection(threads):
+            errors["identity_collision"] += 1
         if required:
             errors["missing_scenarios"] = len(required)
+        elif sync_scopes != {False, True}:
+            errors["missing_sync_scope"] += 1
     except (KeyError, TypeError, ValueError, RecursionError):
         errors["invalid_evidence"] += 1
-    return {"passed": not errors, "synthetic": synthetic, "errors": dict(errors)}
+    return {"passed": not errors, "synthetic": synthetic is True, "errors": dict(errors)}
 
 
 def _unique(pairs):

@@ -1,9 +1,20 @@
 """Wire contracts for deterministic Coach suggestions. Only the site can execute them."""
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid5
 
-from pydantic import UUID5, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import (
+    UUID5,
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    TypeAdapter,
+    model_validator,
+)
 
 from packages.core.errors.exceptions import AgentHubError
 
@@ -28,7 +39,12 @@ class ProposalResponse(BaseModel):
     tool_name: Literal[
         "pin_problem_for_tomorrow", "mark_problem", "set_daily_goal", "sync_leetcode"
     ]
-    arguments: dict[str, int | str | bool]
+    # frozen=True alone still lets callers change the proposed scope in place.
+    arguments: Annotated[
+        Mapping[str, int | str | bool],
+        AfterValidator(MappingProxyType),
+        PlainSerializer(dict, return_type=dict[str, int | str | bool]),
+    ]
 
     @model_validator(mode="after")
     def _check_arguments(self) -> Self:

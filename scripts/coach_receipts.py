@@ -8,14 +8,17 @@ turns. After a real IF retry supply UTF-8 JSON with these four fields:
   replay: subject, conversation_id, thread_id, turn_id, run_id, client_token,
     request_id, same_input=true, status=200, extra_quota_debits=0, extra_settlements=0.
     Optional v2 extra_runs=0 and extra_model_calls=0 are recomputed from AH.
-  other_subject: another synthetic user's UUID.
+    For host verification include final_matches=true (same IF final on retry)
+    and extra_assistant_messages=0. Old exports support offline checks only.
+  other_subject: another synthetic user's UUID with an active Coach binding.
   other_conversation_id: a second active conversation owned by the first user.
 Use the service environment (AGENTHUB_DATABASE_URL and AGENTHUB_COACH_{TOKEN,
-WORKSPACE_ID,ACTOR_ID,AGENT_ID}). Only aggregate results go to stdout.
+WORKSPACE_ID,ACTOR_ID,AGENT_ID,VERSION_ID,SPEC_HASH}). Only aggregate results go to stdout.
 
 Counts measure persisted excess over one Run and MODEL per original turn.
 They cannot prove billing, unrecorded provider attempts or the IF retry itself.
 Disconnect probes exercise historical SSE, never an in-flight generation.
+For an AH snapshot both cross-scope status and SSE reads must be denied.
 """
 
 import json
@@ -57,11 +60,18 @@ def decode(raw):
 def parse(raw):
     require(len(raw) <= 65536)
     data = decode(raw.decode("utf-8-sig"))
+    _validate(data)
+    return data
+
+
+def _validate(data):
     require(set(data) == {"site", "replay", "other_subject", "other_conversation_id"})
     rows, replay = data["site"], data["replay"]
     require(isinstance(rows, list) and len(rows) == 3)
-    require(set(replay) in (_REPLAY, _REPLAY | {"extra_runs", "extra_model_calls"}))
-    require(all(gate._count(replay, k) == 0 for k in set(replay) - _REPLAY))
+    fields = set(replay) - {"final_matches", "extra_assistant_messages"}
+    require(fields in (_REPLAY, _REPLAY | {"extra_runs", "extra_model_calls"}))
+    require("final_matches" not in replay or replay["final_matches"] is True)
+    require(all(gate._count(replay, k) == 0 for k in set(replay) - _REPLAY - {"final_matches"}))
     keys = [gate._turn_key(row) for row in rows]
     require(len({k[:3] for k in keys}) == 1)
     require(all(len({k[i] for k in keys}) == 3 for i in (3, 4, 5)))
@@ -69,13 +79,11 @@ def parse(raw):
     require(gate._uuid(data, "other_conversation_id") != keys[0][1])
     for row in rows:
         require(set(row) == _SITE and row["backend"] == "agenthub")
-        require(isinstance(row["request_id"], str) and 0 < len(row["request_id"].strip()) <= 128)
         require(all(gate._count(row, k) == 1 for k in _SITE - _KEY - {"backend"}))
-    require(len({row["request_id"] for row in rows}) == 3)
+    require(len({gate._request_id(row) for row in rows}) == 3)
     require(any(all(row[k] == replay[k] for k in _KEY) for row in rows))
     require(replay["same_input"] is True and gate._count(replay, "status") == 200)
     require(all(gate._count(replay, k) == 0 for k in ("extra_quota_debits", "extra_settlements")))
-    return data
 
 
 # Count the whole thread independently of the join. A missing reverse pointer
@@ -84,7 +92,18 @@ _ROWS = text("""
 SELECT b.subject_id AS subject, b.conversation_id, b.thread_id, t.id AS turn_id,
        t.client_token, t.sequence, r.id AS run_id, r.agent_version_id, r.status,
        r.final_output, r.model_step_count, r.total_input_tokens, r.total_output_tokens,
+       r.total_tokens, r.resolved_spec_hash,
        s.status AS step_status, s.kind, s.safe_metadata,
+       EXISTS (SELECT 1 FROM coach_bindings peer
+         JOIN agent_threads p ON p.id=peer.thread_id AND p.workspace_id=peer.workspace_id
+          AND p.created_by=peer.actor_id AND p.agent_id=peer.agent_id
+         WHERE peer.workspace_id=b.workspace_id AND peer.actor_id=b.actor_id
+          AND peer.agent_id=b.agent_id AND peer.subject_id=:other_subject
+          AND peer.subject_id<>b.subject_id AND peer.revoked_at IS NULL) AS peer_bound,
+       (SELECT jsonb_agg(jsonb_build_array(e.sequence,e.event_type,e.event_id)
+                         ORDER BY e.sequence)
+          FROM agent_run_events e WHERE e.agent_run_id=r.id
+           AND e.workspace_id=r.workspace_id) AS event_keys,
        (SELECT count(*) FROM agent_runs x WHERE x.thread_id=b.thread_id) AS runs,
        (SELECT count(*) FROM run_steps m JOIN agent_runs a ON a.id=m.agent_run_id
         WHERE a.thread_id=b.thread_id AND m.kind IN ('MODEL','AUXILIARY_MODEL')) AS calls,
@@ -105,7 +124,10 @@ JOIN run_steps s ON s.agent_run_id=r.id AND s.workspace_id=r.workspace_id
 WHERE b.workspace_id=:workspace AND b.actor_id=:actor AND b.agent_id=:agent
  AND b.subject_id=:subject AND b.conversation_id=:conversation AND b.thread_id=:thread
  AND b.revoked_at IS NULL AND NOT t.legacy_recovery_required AND NOT r.is_evaluation
- AND r.completed_at IS NOT NULL AND r.tool_call_count=0
+ AND r.completed_at IS NOT NULL AND r.tool_call_count=0 AND r.failure_code IS NULL
+ AND r.total_tokens=r.total_input_tokens+r.total_output_tokens
+ AND NOT EXISTS (SELECT 1 FROM run_steps x WHERE x.agent_run_id=r.id
+                  AND x.kind IN ('TOOL_PROPOSAL','TOOL_EXECUTE','ACTION'))
  AND EXISTS (
    SELECT 1 FROM jsonb_array_elements(
      jsonb_build_array(v.resolved_spec->'model') ||
@@ -113,7 +135,9 @@ WHERE b.workspace_id=:workspace AND b.actor_id=:actor AND b.agent_id=:agent
    ) AS route(profile)
    WHERE route.profile->>'provider'=s.safe_metadata->>'provider'
      AND route.profile->>'model'=s.safe_metadata->>'model')
- AND EXISTS (SELECT 1 FROM coach_bindings alt WHERE alt.workspace_id=b.workspace_id
+ AND EXISTS (SELECT 1 FROM coach_bindings alt JOIN agent_threads a ON a.id=alt.thread_id
+   AND a.workspace_id=alt.workspace_id AND a.created_by=alt.actor_id AND a.agent_id=alt.agent_id
+   WHERE alt.workspace_id=b.workspace_id
    AND alt.agent_id=b.agent_id AND alt.actor_id=b.actor_id AND alt.subject_id=b.subject_id
    AND alt.conversation_id=:other AND alt.revoked_at IS NULL)
 ORDER BY t.sequence
@@ -131,6 +155,7 @@ def read_rows(data):
         conversation=UUID(first["conversation_id"]),
         thread=UUID(first["thread_id"]),
         other=UUID(data["other_conversation_id"]),
+        other_subject=UUID(data["other_subject"]) if "other_subject" in data else None,
     )
     url = make_url(os.environ["AGENTHUB_DATABASE_URL"])
     require(url.get_backend_name() == "postgresql")
@@ -143,19 +168,38 @@ def read_rows(data):
         engine.dispose()
 
 
+def _check_snapshot(rows):
+    """Require the positive control and frozen service configuration before HTTP."""
+    version = os.environ["AGENTHUB_COACH_VERSION_ID"].lower()
+    spec_hash = os.environ["AGENTHUB_COACH_SPEC_HASH"]
+    require(re.fullmatch("[0-9a-f]{64}", spec_hash))
+    require(len(rows) == 3)
+    for row in rows:
+        require(row["peer_bound"] is True)
+        require(str(row["agent_version_id"]) == version and row["resolved_spec_hash"] == spec_hash)
+        events = row["event_keys"]
+        require(events and events[0][1] == "run.started" and events[-1][1] == "run.completed")
+        require(len({event[2] for event in events}) == len(events))
+
+
 def platform(row):
     meta = row["safe_metadata"]
-    require(row["runs"] == row["turns"] == row["calls"] == 3 and row["model_step_count"] == 1)
+    require(all(gate._count(row, k) == 3 for k in ("runs", "turns", "calls")))
+    require(gate._count(row, "model_step_count") == 1)
     require(row["kind"] == "MODEL" and row["step_status"] == row["status"] == "SUCCEEDED")
     require(meta["usage_source"] == "generation" and row["final_output"].strip())
     for field in ("provider", "model"):
         name = meta[field].strip().lower()
         require(name and not re.search(r"mock|stub|fake|replay|synthetic|dummy|\btest\b", name))
     usage = {k: gate._count(meta, k) for k in ("input_tokens", "output_tokens")}
-    require(all(value and value == row["total_" + k] for k, value in usage.items()))
+    require(all(value and value == gate._count(row, "total_" + k) for k, value in usage.items()))
+    for source in (meta, row):
+        if "total_tokens" in source:
+            require(gate._count(source, "total_tokens") == sum(usage.values()))
     return {
         **{k: str(row[k]) for k in _KEY - {"request_id"}},
         "agent_version_id": str(row["agent_version_id"]),
+        "sequence": gate._count(row, "sequence"),
         "status": row["status"],
         "provider_mode": "live",
         "model_steps": row["model_step_count"],
@@ -186,6 +230,18 @@ def frames(response, run):
     require(name is None and payload is None)
 
 
+def _require_denied(client, path, subject, code, message):
+    rid = str(uuid4())
+    headers = {"X-Coach-Subject": subject, "X-Request-ID": rid}
+    with client.stream("GET", path, headers=headers) as response:
+        require(response.status_code == 404)
+        require(
+            decode(response.read())
+            == {"error": {"code": code, "message": message, "request_id": rid}}
+        )
+        return response.status_code
+
+
 def probe(client, data, row):
     item = data["replay"]
     run, conv = item["run_id"], item["conversation_id"]
@@ -196,6 +252,15 @@ def probe(client, data, row):
     require(owner.status_code == 200 and body["id"] == run and body["status"] == "SUCCEEDED")
     require(body["thread_id"] == item["thread_id"] and body["final_output"] == row["final_output"])
     require(body["agent_version_id"] == str(row["agent_version_id"]))
+    if "event_keys" in row:
+        require(body["failure_code"] is None and gate._count(body, "tool_call_count") == 0)
+        for key in (
+            "model_step_count",
+            "total_input_tokens",
+            "total_output_tokens",
+            "total_tokens",
+        ):
+            require(gate._count(body, key) == gate._count(row, key))
     denial = dict(
         run_id=run,
         conversation_id=conv,
@@ -219,27 +284,35 @@ def probe(client, data, row):
             "The agent run was not found.",
         ),
     ):
-        rid = str(uuid4())
-        response = client.get(
-            f"{conversation}/runs/{run}", headers={"X-Coach-Subject": subject, "X-Request-ID": rid}
-        )
-        require(
-            response.status_code == 404
-            and decode(response.content)
-            == {"error": {"code": code, "message": message, "request_id": rid}}
-        )
-        denial[field] = response.status_code
+        target = f"{conversation}/runs/{run}"
+        denial[field] = _require_denied(client, target, subject, code, message)
+        if "event_keys" in row:
+            _require_denied(client, target + "/stream?after_sequence=0", subject, code, message)
     denial["disclosed"] = False
     with client.stream("GET", path + "/stream?after_sequence=0", headers=headers) as first:
         event = next(frames(first, run))
-        require(event["type"] not in {"run.completed", "run.failed", "run.cancelled"})
+        require(event["type"] == "run.started")
         cursor = event["sequence"]
     with client.stream("GET", path + f"/stream?after_sequence={cursor}", headers=headers) as second:
         events = list(frames(second, run))
+    require(events)
     last = events[-1]
     require(last["type"] == "run.completed" and last["payload"]["status"] == "SUCCEEDED")
+    # Deltas are not persisted. Compare to the ordered structural events rather
+    # than requiring contiguous sequence numbers or accepting a missing frame.
+    history = [event, *events]
+    for frame in history:
+        if "event_keys" in row or "agent_version_id" in frame:
+            require(frame["agent_version_id"] == body["agent_version_id"])
+    if "event_keys" in row:
+        require([[e["sequence"], e["type"], e["event_id"]] for e in history] == row["event_keys"])
+        require(gate._count(last["payload"], "model_step_count") == 1)
+        require(gate._count(last["payload"], "tool_call_count") == 0)
     require(
-        not any(e["type"] in {"run.completed", "run.failed", "run.cancelled"} for e in events[:-1])
+        not any(
+            e["type"] in {"run.started", "run.completed", "run.failed", "run.cancelled"}
+            for e in events[:-1]
+        )
     )
     return denial, dict(
         run_id=run,
@@ -255,8 +328,14 @@ def probe(client, data, row):
     )
 
 
-def verify(data, rows, client):
+def verify(data, rows, client, *, require_snapshot=False):
+    """Check the full SQL snapshot on host. Legacy offline fixtures omit its columns."""
+    _validate(data)
+    if require_snapshot or any("peer_bound" in r or "event_keys" in r for r in rows):
+        require({"final_matches", "extra_assistant_messages"} <= data["replay"].keys())
+        _check_snapshot(rows)
     require(len(rows) == 3 and [r["sequence"] for r in rows] == [1, 2, 3])
+    require(len({str(r["agent_version_id"]) for r in rows}) == 1)
     turns = []
     for site, row in zip(data["site"], rows, strict=True):
         evidence = platform(row)
@@ -294,7 +373,7 @@ def main():
             timeout=10,
             headers={"Authorization": f"Bearer {token}"},
         ) as client:
-            report = verify(data, rows, client)
+            report = verify(data, rows, client, require_snapshot=True)
     except Exception:
         print(json.dumps({"passed": False, "errors": {reason: 1}}))
         return 2 if reason == "invalid_input" else 1

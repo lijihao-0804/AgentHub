@@ -43,6 +43,11 @@ and also probes the same Run under a different owned conversation. resume record
 the disconnected Run, last received sequence, requested cursor, returned ordered
 sequences through terminal and comparison with the authoritative final answer.
 Use collector-side comparisons for same_input and final_matches, never send text.
+Score one frozen Coach version per sample, one generation and no tools per turn.
+The three probes may target different turns. Legacy offline exports have only
+the final assistant message count. The host verifier additionally requires
+extra_assistant_messages and replay.final_matches from the site. This is a
+deterministic integrity gate, not a blind teaching score.
 """
 
 import json
@@ -69,6 +74,13 @@ def _count(row, key):
     return value
 
 
+def _request_id(row):
+    value = row["request_id"]
+    if not isinstance(value, str) or not 0 < len(value) <= 128 or value != value.strip():
+        raise ValueError
+    return value
+
+
 def _identity(data, errors):
     subjects = {}
     owners = {}
@@ -88,6 +100,10 @@ def _identity(data, errors):
         threads.add(thread)
     if len(subjects) < 2 or len(set(subjects.values())) != len(subjects):
         errors["insufficient_isolation"] += 1
+    if len(set(subjects) | set(subjects.values()) | set(owners) | threads) != (
+        2 * len(subjects) + 2 * len(owners)
+    ):
+        errors["identity_collision"] += 1
 
     covered = set()
     for row in data["probes"]:
@@ -97,16 +113,23 @@ def _identity(data, errors):
         if actor not in subjects or actor == owners[conversation] or resource not in RESOURCES:
             errors["invalid_probe"] += 1
             continue
-        if resource != "put" and _count(row, "owner_status") != 200:
+        if ("actor_subject" in row and row["actor_subject"] != subjects[actor]) or (
+            "owner_id" in row and row["owner_id"] != owners[conversation]
+        ):
+            errors["invalid_probe"] += 1
+        if (resource != "put" or "owner_status" in row) and _count(row, "owner_status") != 200:
             errors["missing_positive_control"] += 1
         denied = (404,) if resource == "put" else (403, 404)
         if _count(row, "status") not in denied or row["disclosed"] is not False:
             errors["access_violation"] += 1
-        covered.add((actor, conversation, resource))
+        probe = (actor, conversation, resource)
+        if probe in covered:
+            errors["duplicate_probe"] += 1
+        covered.add(probe)
     missing = len(owners) * (len(subjects) - 1) * len(RESOURCES) - len(covered)
     if missing > 0:
         errors["missing_probes"] += missing
-    return owners
+    return owners, subjects
 
 
 def _verified_run(run, problem):
@@ -123,7 +146,7 @@ def _verified_run(run, problem):
     )
 
 
-def _baseline(data, owners, errors):
+def _baseline(data, owners, subjects, errors):
     runs = {}
     for run in data["runs"]:
         key = _uuid(run, "run_id")
@@ -135,14 +158,13 @@ def _baseline(data, owners, errors):
     verified = fallbacks = baseline = 0
     for row in data["requests"]:
         user = _uuid(row, "user_id")
-        request = row["request_id"]
-        if not isinstance(request, str) or not request.strip() or len(request) > 128:
-            raise ValueError
+        request = _request_id(row)
         key = (user, request)
         if key in seen:
             errors["duplicate_request"] += 1
         seen.add(key)
-        if owners[_uuid(row, "conversation_id")] != user:
+        conversation = _uuid(row, "conversation_id")
+        if owners[conversation] != user or row.get("subject", subjects[user]) != subjects[user]:
             errors["owner_mismatch"] += 1
         for field in ("settlements", "quota_debits", "assistant_messages"):
             if _count(row, field) != 1:
@@ -155,7 +177,14 @@ def _baseline(data, owners, errors):
             fallbacks += 1
         elif row["backend"] == "agenthub":
             run = runs.pop(_uuid(row, "run_id"), None)
-            if run is None or not _verified_run(run, problem):
+            if (
+                run is None
+                or not _verified_run(run, problem)
+                or run.get("subject", subjects[user]) != subjects[user]
+                or run.get("user_id", user) != user
+                or run.get("conversation_id", conversation) != conversation
+                or run.get("request_id", request) != request
+            ):
                 errors["unverified_run"] += 1
             else:
                 verified += 1
@@ -191,20 +220,32 @@ def _turns(data, synthetic):
     keys = []
     requests = {}
     totals = Counter()
-    for turn in turns:
+    versions = set()
+    for sequence, turn in enumerate(turns, 1):
         site, platform = turn["site"], turn["platform"]
         key = _turn_key(site)
         keys.append(key)
-        request = site["request_id"]
-        if not isinstance(request, str) or not request.strip() or len(request) > 128:
-            raise ValueError
+        request = _request_id(site)
         requests[request] = key
         if key != _turn_key(platform) or site["backend"] != "agenthub":
             errors["wrong_binding"] += 1
         if any(_count(site, k) != 1 for k in ("settlements", "quota_debits", "assistant_messages")):
             errors["settlement"] += 1
-        _uuid(platform, "agent_version_id")
-        if platform["status"] != "SUCCEEDED" or platform["provider_mode"] != "live":
+        version = _uuid(platform, "agent_version_id")
+        versions.add(version)
+        if (
+            site.get("agent_version_id", version) != version
+            or platform.get("request_id", request) != request
+            or any(_count(r, "sequence") != sequence for r in (site, platform) if "sequence" in r)
+        ):
+            errors["wrong_binding"] += 1
+        if (
+            platform["status"] != "SUCCEEDED"
+            or platform["provider_mode"] != "live"
+            or platform.get("failure_code") is not None
+            or _count(platform, "model_steps") != 1
+            or ("tool_calls" in platform and _count(platform, "tool_calls") != 0)
+        ):
             errors["unverified_run"] += 1
         for field in ("model_steps", "input_tokens", "output_tokens"):
             value = _count(platform, field)
@@ -213,14 +254,18 @@ def _turns(data, synthetic):
             totals[field] += value
 
     subject, conversation, thread = keys[0][:3]
+    if len(versions) != 1:
+        errors["version_changed"] += 1
     if any(k[:3] != (subject, conversation, thread) for k in keys):
         errors["identity_changed"] += 1
     if len(requests) != 3 or any(len({k[i] for k in keys}) != 3 for i in (3, 4, 5)):
         errors["duplicate_turn"] += 1
     replay = data["replay"]
     if (
-        _turn_key(replay) != requests[replay["request_id"]]
+        _turn_key(replay) != requests[_request_id(replay)]
         or replay["same_input"] is not True
+        or ("final_matches" in replay and replay["final_matches"] is not True)
+        or ("extra_assistant_messages" in replay and _count(replay, "extra_assistant_messages"))
         or _count(replay, "status") != 200
         or any(
             _count(replay, k)
@@ -230,7 +275,25 @@ def _turns(data, synthetic):
         errors["replay"] += 1
 
     denial = data["denial"]
+    resume = data["resume"]
+    for probe in (denial, resume):
+        if ("subject" in probe and probe["subject"] != subject) or (
+            "thread_id" in probe and probe["thread_id"] != thread
+        ):
+            errors["wrong_binding"] += 1
     run_ids = {k[4] for k in keys}
+    identities = [
+        subject,
+        conversation,
+        thread,
+        denial["other_subject"],
+        denial["other_conversation_id"],
+        *(k[3] for k in keys),
+        *run_ids,
+        *versions,
+    ]
+    if len(set(identities)) != len(identities):
+        errors["identity_collision"] += 1
     if (
         _uuid(denial, "run_id") not in run_ids
         or _uuid(denial, "conversation_id") != conversation
@@ -243,7 +306,6 @@ def _turns(data, synthetic):
     ):
         errors["denial"] += 1
 
-    resume = data["resume"]
     cursor = _count(resume, "after_sequence")
     sequences = resume["sequences"]
     if (
@@ -285,8 +347,8 @@ def evaluate(data, *, synthetic=False):
         for section in ("bindings", "probes", "requests", "runs"):
             if not isinstance(data[section], list):
                 raise ValueError
-        owners = _identity(data, errors)
-        verified, fallbacks = _baseline(data, owners, errors)
+        owners, subjects = _identity(data, errors)
+        verified, fallbacks = _baseline(data, owners, subjects, errors)
     except (KeyError, ValueError, TypeError):
         return {"passed": False, "errors": {"invalid_evidence": 1}}
     return {
