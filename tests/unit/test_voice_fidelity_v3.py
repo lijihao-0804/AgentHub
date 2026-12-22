@@ -31,7 +31,7 @@ def test_notation_is_a_sidecar_not_a_rescore(reference, actual):
     assert old["number_changed"] and old["cer"] > 0
     for pair in ((reference, actual), (actual, reference)):
         result = score_fidelity_v3(*pair)
-        assert result["version"] == FIDELITY_VERSION == "voice-fidelity-v3"
+        assert result["version"] == FIDELITY_VERSION == "voice-fidelity-v3.1"
         assert result["number_notation_only"] is True
         assert result["number_value_changed"] is False
         assert result["number_matches"] == result["number_notation_changes"] == 1
@@ -90,11 +90,75 @@ def test_mixed_changes_and_unit():
     assert result["number_notation_only"] is result["number_value_changed"] is False
 
 
-@pytest.mark.parametrize("ambiguous", ["一百二", "一千三", "三万", "十十", "三百四五"])
+@pytest.mark.parametrize("ambiguous", ["一百二", "一千三", "一万二", "十十", "三百四五"])
 def test_no_guessing(ambiguous):
     result = score_fidelity_v3(ambiguous, "120")
     assert result["number_unresolved"] == 1
-    assert result["number_value_changed"] is True
+    assert result["number_value_changed"] is result["number_notation_only"] is None
+
+
+@pytest.mark.parametrize(
+    ("spoken", "written", "count"),
+    [
+        ("五分之二乘三分之一", "2/5乘1/3", 2),
+        ("负七分之四乘以九分之二", "−4/7 × 2/9", 2),
+        ("十一分之负六", "-6/11", 1),
+        ("每次三十二位", "32位/次", 1),
+        ("每秒八字节", "8字节/s", 1),
+        ("每次十六位每次八位", "16位/次 8位/次", 2),
+        ("三万", "30,000", 1),
+        ("一万零三十次", "10,030次", 1),
+        ("一百二十三万四千五百六十七", "1,234,567", 1),
+        ("负二千零九点五秒", "-2,009.5s", 1),
+        ("四乘以三千等于一万二千", "4×3,000=12,000", 3),
+        ("七乘负八", "7 * -8", 2),
+    ],
+)
+def test_ordered_operands_and_rates(spoken, written, count):
+    for pair in ((spoken, written), (written, spoken)):
+        result = score_fidelity_v3(*pair)
+        assert result["number_matches"] == count
+        assert result["number_notation_only"] is True
+        assert result["number_unresolved"] == 0
+        assert result["number_value_changed"] is False
+
+
+@pytest.mark.parametrize(
+    ("spoken", "written"),
+    [
+        ("七分之三", "7/3"),
+        ("负七分之三", "3/7"),
+        ("七分之三", "3/-7"),
+        ("四分之二", "1/2"),
+        ("七分之三乘五分之二", "2/5×3/7"),
+        ("三乘四", "4×3"),
+        ("三乘四", "3÷4"),
+        ("三乘负四", "3×4"),
+        ("二千零五", "2,050"),
+        ("每次负十六位", "16位/次"),
+        ("一千二再负四", "1200再4"),
+        ("负一千二", "1200"),
+    ],
+)
+def test_changed_operand_is_not_notation(spoken, written):
+    for pair in ((spoken, written), (written, spoken)):
+        result = score_fidelity_v3(*pair)
+        assert result["number_value_changed"] is True
+        assert result["number_notation_only"] is False
+
+
+@pytest.mark.parametrize("written", ["16位/秒", "16字节/次", "16位", "16/次"])
+def test_rate_unit_changed(written):
+    result = score_fidelity_v3("每次十六位", written)
+    assert result["unit_changed"] is True
+    assert result["number_notation_only"] is False
+
+
+@pytest.mark.parametrize("value", ["3/0", "零分之三", "1,23,456", "万", "一万零"])
+def test_unsupported_operands_abstain(value):
+    result = score_fidelity_v3(value, "123456")
+    assert result["number_unresolved"] > 0
+    assert result["number_value_changed"] is result["number_notation_only"] is None
 
 
 @pytest.mark.parametrize(

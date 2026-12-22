@@ -157,13 +157,13 @@ def score_transcript(reference: str, actual: str) -> dict[str, int | float | boo
 # Chinese ITN distinction between digit strings, positional units and signs:
 # https://github.com/wenet-e2e/WeTextProcessing/blob/master/itn/chinese/rules/cardinal.py
 # https://docs.python.org/3/library/unicodedata.html#unicodedata.decimal
-FIDELITY_VERSION = "voice-fidelity-v3"
+FIDELITY_VERSION = "voice-fidelity-v3.1"
 _DECIMAL = str.maketrans("零〇一二两三四五六七八九", "001223456789")
 _PLACES = {"千": 1000, "百": 100, "十": 10}
 _FIGURE = r"[\d零〇一二两三四五六七八九]"
 _QUANTITY = re.compile(
     rf"(?P<sign>[正负+-]?)(?P<percent>百分之)?(?P<inner>[正负+-]?)"
-    rf"(?P<whole>[\d{_DIGITS}]+|(?=\.\d))(?P<tail>(?:[点.]{_FIGURE}+)*)"
+    rf"(?P<whole>\d+(?:,\d+)+|[\d{_DIGITS}]+|(?=\.\d))(?P<tail>(?:[点.]{_FIGURE}+)*)"
     r"(?P<suffix> *%)?"
 )
 # Avoid treating common non-count words as standalone numbers or negatives.
@@ -173,10 +173,15 @@ _POLARITY = re.compile(
     r"(?<![a-z0-9_])(?:not|no|never|without|cannot|[a-z]+n't)(?![a-z0-9_])"
 )
 _UNIT = re.compile(
-    r" *(毫秒|微秒|纳秒|秒|分钟|小时|字节|比特|次|个|天|"
+    r" *(毫秒|微秒|纳秒|秒|分钟|小时|字节|比特|位|次|个|天|"
     r"(?:ms|us|ns|s|min|h|gb|mb|kb|b)(?![a-z]))"
 )
 _TIME_UNITS = {"毫秒": "ms", "微秒": "us", "纳秒": "ns", "秒": "s", "分钟": "min", "小时": "h"}
+_PER = r"次|毫秒|秒|分钟|小时|天|个"
+_RATE_PREFIX = re.compile(rf"每({_PER}) *")
+_RATE_SUFFIX = re.compile(rf" */ *({_PER}|ms|s|min|h)(?![a-z])")
+_PRODUCT = re.compile(r" *(乘以|乘|×|\*) *")
+_FRACTION = re.compile(r" *(分之|/) *")
 _BOUND = re.compile(
     r"(?:不超过|不少于|不低于|不高于|不大于|不小于|不等于|至少|至多|超过|低于|高于|"
     r"大于等于|小于等于|大于|小于|等于|>=|<=|!=|==|[≥≤≠<>=])$"
@@ -190,8 +195,29 @@ def _figures(text: str) -> str:
 
 
 def _cardinal(text: str) -> str | None:
-    """Accept positional readings below 10000 only with explicit place evidence."""
+    """Only canonical groups, with explicit zeroes across missing places."""
     digits = _figures(text)
+    if not digits:
+        return None
+    if "," in digits:
+        if re.fullmatch(r"[1-9]\d{0,2}(?:,\d{3})+", digits):
+            return digits.replace(",", "")
+        return None
+    if "万" in digits:
+        if digits.count("万") != 1:
+            return None
+        high, low = digits.split("万")
+        upper = _cardinal(high)
+        if not upper or len(upper) > 4 or upper.startswith("0"):
+            return None
+        if not low:
+            return upper + "0000"
+        lower = _cardinal(low.removeprefix("0"))
+        if not lower or len(lower) > 4 or lower.startswith("0"):
+            return None
+        if low.startswith("0") != (len(lower) < 4):
+            return None  # 一万二 does not determine a value.
+        return upper + lower.zfill(4)
     if digits.isdecimal():
         return digits  # Keep leading zeros in codes.
     if not re.fullmatch(r"(?:[1-9]千)?(?:0?[1-9]百)?(?:0?[1-9]?十)?(?:0?[1-9])?", digits):
@@ -227,35 +253,81 @@ def _quantity_key(match: re.Match[str]) -> str | None:
     return sign + whole + tail + ("%" if match["percent"] or match["suffix"] else "")
 
 
+def _operand(text: str, first: re.Match[str]) -> tuple[str | None, int]:
+    """Treat a simple fraction as one ordered operand, never evaluate or reduce it."""
+    key = _quantity_key(first)
+    end = first.end()
+    sep = _FRACTION.match(text, end)
+    if not sep or not (second := _QUANTITY.match(text, sep.end())):
+        return key, end
+    other = _quantity_key(second)
+    end = second.end()
+    if not key or not other or not all(re.fullmatch(r"[+-]?\d+", n) for n in (key, other)):
+        return None, end
+    sign = key[0] if key[0] in "+-" else ""
+    numerator, denominator = key[len(sign) :], other
+    if sep[1] == "分之":
+        numerator, denominator = denominator, numerator
+        if numerator[0] in "+-":
+            if sign:
+                return None, end
+            sign, numerator = numerator[0], numerator[1:]
+    if denominator.lstrip("+-").startswith("0") or re.match(r" *(?:/|分之) *\d", text[end:]):
+        return None, end
+    return f"{sign}{numerator}/{denominator}", end
+
+
 def _fidelity_text(text: str):
     # Preserve token boundaries before removing spaces for character alignment.
     text = unicodedata.normalize("NFKC", text).casefold().replace("−", "-").replace("’", "'")
     text = re.sub(rf"(?<=[正负+-])\s+(?=[\d{_DIGITS}.])", "", text)
-    text = re.sub(r"[^\w.+#%<>=!/'≥≤≠-]", " ", text)
+    text = re.sub(r"[^\w.,+×*#%<>=!/'≥≤≠-]", " ", text)
     ignored = {i for m in _WORDS.finditer(text) for i in range(*m.span())}
     numbers = {}
     negatives = set()
     chars = []
-    pos = unresolved = 0
+    pos = 0
+    unresolved = set()
+    after_number = False
     while pos < len(text):
         if text[pos] == " ":
             pos += 1
             continue
         start = len(chars)
-        quantity = _QUANTITY.match(text, pos) if pos not in ignored else None
+        product = _PRODUCT.match(text, pos) if after_number else None
+        prefix = _RATE_PREFIX.match(text, pos)
+        offset = product.end() if product else prefix.end() if prefix else pos
+        quantity = _QUANTITY.match(text, offset) if offset not in ignored else None
+        after_number = False
         if quantity:
-            key = _quantity_key(quantity)
-            unresolved += key is None
-            chars.extend(key or quantity[0])
-            pos = quantity.end()
-            unit = _UNIT.match(text, pos)
+            key, end = _operand(text, quantity)
+            unit = _UNIT.match(text, end)
             label = unit[1] if unit else ""
+            suffix = _RATE_SUFFIX.match(text, unit.end() if unit else end)
+            per = prefix[1] if prefix else suffix[1] if suffix else ""
+            if prefix and suffix:
+                key = None
+            raw = text[pos : suffix.end() if suffix else end]
+            if product and key:
+                key = "×" + key
+            chars.extend(key or raw)
+            if key is None:
+                unresolved.add((start, len(chars)))
+            pos = end
+            after_number = not per
             bound = _BOUND.search("".join(chars[max(0, start - 4) : start]))
+            normalized_unit = _TIME_UNITS.get(label, label)
+            if per:
+                normalized_unit += "/" + _TIME_UNITS.get(per, per)
+                pos = suffix.end() if suffix else unit.end() if unit else end
             numbers[start, len(chars)] = (
-                quantity[0],
-                _TIME_UNITS.get(label, label),
-                bound[0] if bound else "",
+                raw,
+                normalized_unit,
+                "=" if bound and bound[0] == "等于" else bound[0] if bound else "",
+                (quantity["sign"] or quantity["inner"]) in ("-", "负"),
             )
+            if per:
+                chars.extend(normalized_unit)
         elif pos not in ignored and (negative := _POLARITY.match(text, pos)):
             chars.extend(negative[0])
             negatives.add((start, len(chars)))
@@ -272,7 +344,7 @@ def score_fidelity_v3(reference: str, actual: str) -> dict[str, int | bool | str
     Compare complete aligned number and negation occurrences. Value includes
     order, signs, precision and percent. Unit and bound changes concern matched numbers
     only. Notation-only concerns numbers, not the rest of the utterance.
-    Unsupported numerals retain literal comparison and increment unresolved.
+    Unsupported numerals abstain unless an independent change is established.
     No evidence gives null flags. These are lexical alerts, not semantic grades.
     """
     result: dict[str, int | bool | str | None] = {
@@ -305,8 +377,27 @@ def score_fidelity_v3(reference: str, actual: str) -> dict[str, int | bool | str
         end = hits[a] + b - a
         return (hits[a], end) if hits[a:b] == list(range(hits[a], end)) else (-1, -1)
 
-    pairs = [(item, right[key]) for span, item in left.items() if (key := aligned(*span)) in right]
-    changed = not len(left) == len(pairs) == len(right)
+    pairs = [
+        (item, right[key])
+        for span, item in left.items()
+        if span not in unknown_left
+        and (key := aligned(*span)) in right
+        and key not in unknown_right
+    ]
+    unresolved = len(unknown_left) + len(unknown_right)
+    changed: bool | None = not len(left) == len(pairs) == len(right)
+    if unresolved:
+        # Only compare independently resolved positions. Never certify an
+        # entire utterance from a partial match or ignore a separate sign flip.
+        changed = None
+        if len(left) == len(right):
+            for a, b in zip(left, right, strict=True):
+                x, y = ref[slice(*a)], hyp[slice(*b)]
+                if a not in unknown_left and b not in unknown_right:
+                    if x != y:
+                        changed = True
+                elif left[a][3] != right[b][3]:
+                    changed = True
     notation = sum(a[0] != b[0] for a, b in pairs)
     units = any(a[1] != b[1] for a, b in pairs)
     bounds = any(a[2] != b[2] for a, b in pairs)
@@ -316,11 +407,11 @@ def score_fidelity_v3(reference: str, actual: str) -> dict[str, int | bool | str
         number_reference=len(left),
         number_actual=len(right),
         number_matches=len(pairs),
-        number_unresolved=unknown_left + unknown_right,
+        number_unresolved=unresolved,
         number_value_changed=changed if left or right else None,
         number_notation_changes=notation,
         number_notation_only=bool(notation and not changed and not units and not bounds)
-        if left or right
+        if (left or right) and changed is not None
         else None,
         unit_changed=units if any(a[1] or b[1] for a, b in pairs) else None,
         bound_changed=bounds if any(a[2] or b[2] for a, b in pairs) else None,
