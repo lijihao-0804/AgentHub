@@ -101,6 +101,12 @@ def _clause(match: re.Match[str]) -> str:
             r"\1\2点积",
             text,
         )
+    if re.search(r"快递|快件|包裹|投递|分拣", text) and not re.search(
+        r"变量名|字段名|术语|物头镜|头部", text
+    ):
+        text = re.sub(
+            r"(?<![动货实宠生植食物])物头(?=监控|追踪|告警|率|统计|识别|事件)", "误投", text
+        )
     if re.search(r"订单量|转化率|成交率|支付率|退款率", text) and not re.search(
         r"变量名|字段名|术语|比分|比数量|比数据", text
     ):

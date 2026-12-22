@@ -76,6 +76,19 @@ def test_transaction_volume_corrections_are_contextual(spoken, expected):
     assert policy.normalize(spoken) == expected
 
 
+def test_delivery_errors_require_both_domain_and_metric():
+    assert policy.normalize("统计包裹物头率") == "统计包裹误投率"
+    assert policy.normalize("快件物头告警") == "快件误投告警"
+    for text in (
+        "物头监控",
+        "物头镜校准",
+        "快递记录的字段名是物头统计",
+        "包裹内有动物头骨",
+        "分拣线动物头识别",
+    ):
+        assert policy.normalize(text) == text
+
+
 @pytest.mark.parametrize(
     "text",
     [
