@@ -233,12 +233,26 @@ def test_feedback_asks_to_change_the_basis_for_equality():
     for question in (
         "你会把走法相同的判定标准改成依据什么？",
         "判断两条路径是否相同的标准应该改为看什么？",
+        "你打算把“两条走法相同”的判断标准改成什么？",
     ):
         assert _errors(key, reason + question) == []
         assert "order" in _errors(key, question)
         assert "guiding_question" in _errors(key, reason + question.replace("？", "。"))
     for question in ("你会把走法总数改成什么？", "你的依据是什么？", "你会把目标改成依据什么？"):
         assert "retry" in _errors(key, reason + question)
+
+
+def test_conditional_question_is_not_a_verdict_or_an_unconditional_request_for_reasons():
+    prefix = "爬7阶，每次走1或3阶，求走法数。原来的前驱关系还成立吗？"
+    question = "若不成立，是题中哪个条件改变导致的？"
+    assert _errors("stairs_transfer", prefix + question) == ["reason"]
+    for leak in (
+        "原关系不成立。",
+        "如果不成立，就从 n-3 出发吗？",
+        "假如不成立，答案是什么，九种吗？",
+        "若不成立，是什么条件导致的？原关系不成立。",
+    ):
+        assert "transfer_leak" in _errors("stairs_transfer", prefix + leak)
 
 
 @pytest.mark.parametrize("delay", ["等你回答后，我再揭晓。", "你预测之后，我会再公布答案。"])

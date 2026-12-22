@@ -142,7 +142,8 @@ _EVIDENCE = {
     "search_correct": {
         "interval": r"闭区间|\[lo,hi\]|(?:两侧|左右|两个?)端点(?:均|都|也)?被?包含在内",
         "boundary": (
-            rf"{_SINGLE_CANDIDATE}(?:时|也|仍然?|依然|会|要|需|能|被|还|继续|进行|,){{0,8}}"
+            rf"{_SINGLE_CANDIDATE}(?:\(lo={{1,2}}hi\))?"
+            rf"(?:时|也|仍然?|依然|会|要|需|能|被|还|继续|进行|,){{0,8}}"
             rf"(?:{_PROBE}|进入循环|不会被?(?:漏掉|跳过))"
             rf"|(?:不会(?:遗漏|漏掉|跳过)|(?:仍|也|还)会?{_PROBE}){_SINGLE_CANDIDATE}"
         ),
@@ -223,7 +224,7 @@ _CODE = re.compile(
     r"\x60{3}|~~~|[=+→←]|(?<![a-z])(?:def|return|while|for|print|class|function)(?![a-z])"
     r"|伪代码|完整解法|答案是|初始化|循环遍历|依次计算"
 )
-_QUESTION = re.compile(r"哪|能否|是否|什么|怎么|如何|几|怎样|会不会|为何|为什么|能不能|有没有")
+_QUESTION = re.compile(r"哪|能否|是否|什么|怎么|如何|几|多少|怎样|会不会|为何|为什么|能不能|有没有")
 _REQUEST_INTRO = re.compile(r"(?:能否|能不能|是否能|是否可以)(?=说清|解释|说明|讲讲|告诉我|想想)")
 _FOLLOWUP = re.compile(rf"(?:,|以及|并且|又|然后|再问)[^,;?]{{0,16}}?(?:{_QUESTION.pattern})")
 _CONDITION = re.compile(

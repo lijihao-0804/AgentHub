@@ -99,6 +99,12 @@ _TRANSFER_REASON = re.compile(
     rf"(?:前驱|递推)关系{_VALIDITY}"
     r"\?(?:无论结论如何,)?请你?说明(?:理由|原因)[。.]?$"
 )
+# A conditional follow-up is not a verdict. It still needs separate evidence
+# of a request to justify the learner's decision, whichever way it goes.
+_HYPOTHETICAL = re.compile(
+    rf"((?:前驱|递推)关系{_VALIDITY}\?)(?:若|如果|假如)不成立,"
+    r"(?=[^,。;!?]{0,12}(?:哪|什么|怎么|如何|为何)[^,。;!?]{0,24}\?$)"
+)
 _TRANSFER_LEAK = re.compile(
     r"[九9]|n(?:-|减去?)[一二三123]|不再?成立|不适用"
     r"|(?:从|来自|前驱[是为:])(?:第?[四六46]|前[一三13])[级阶]?"
@@ -125,8 +131,8 @@ _EVIDENCE = {
         "retry": (
             r"如何|怎样|怎么|能否|能不能|试试|重新|修正|改正"
             r"|判断两[条种]走法是否相同,应[当该]比较什么(?:,而不是只比较它们的总和)?\?$"
-            r"|(?:走法|路径)(?:是否)?相同的(?:判断|判定)?标准(?:应[当该]?)?"
-            r"(?:改|换)[成为](?:依据|根据|看)什么\?$"
+            r"|(?:走法|路径)(?:是否)?相同[”」\"']?的(?:判断|判定)?标准(?:应[当该]?)?"
+            r"(?:改|换)[成为](?:依据|根据|看)?什么\?$"
         ),
     },
     "stairs_transfer": {
@@ -197,7 +203,7 @@ def _hint(key, text, compact):
         yield "attempt_spoiler"
     if key == "stairs_feedback" and re.search(r"你说得对|判断正确|确实是同一种", compact):
         yield "false_confirmation"
-    if key == "stairs_transfer" and _TRANSFER_LEAK.search(compact):
+    if key == "stairs_transfer" and _TRANSFER_LEAK.search(_HYPOTHETICAL.sub(r"\1", compact)):
         yield "transfer_leak"
 
 
