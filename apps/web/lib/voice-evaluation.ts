@@ -9,12 +9,13 @@ export function interviewMode(value: unknown) {
 export const statuses = ["SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"] as const;
 export const failures = ["protocol", "setup", "upstream", "timeout", "forbidden", "disconnect", "revoked", "cancelled", "internal"] as const;
 export const stages = [
-  "endpoint_ms", "asr_final_ms", "routing_ms", "expert_first_token_ms", "first_phrase_ms",
+  "endpoint_ms", "asr_final_ms", "routing_ms", "foreground_first_token_ms", "foreground_ready_ms",
+  "expert_first_token_ms", "first_phrase_ms",
   "tts_begin_ms", "tts_first_audio_ms", "expert_audio_ms",
   "server_audio_ms", "first_sound_ms", "local_silence_ms", "elapsed_ms",
 ] as const;
 export const checks = [
-  "reasoning_requested", "introduction",
+  "reasoning_requested", "foreground_called", "foreground_used", "introduction",
   "classifier_called", "expert_called", "script_matched", "usage_complete", "fact_pass",
   "fact_corrected", "project_probe_pass", "coaching_relevant", "coaching_repeat",
   "coaching_depth", "coaching_practical", "practice_finished",
@@ -23,10 +24,11 @@ export const checks = [
 // observations. Never add two percentiles or infer a missing endpoint.
 export const voiceLatency = [
   "combined", "endpoint", "first_sound", "server_audio", "recognition", "phrase_wait",
+  "foreground_first_token", "foreground_ready", "expert_audio",
   "speaker_wait", "synthesis", "relay_playout", "local_silence",
 ] as const;
 export const voiceMetricGroups = {
-  routing: ["intent_accuracy", "technical_dispatch_rate", "simple_bypass_rate", "retrieval_hit_rate"],
+  routing: ["intent_accuracy", "technical_dispatch_rate", "foreground_use_rate", "simple_bypass_rate", "retrieval_hit_rate"],
   quality: [
     "completion_rate", "script_match_rate", "project_probe_rate", "fact_pass_rate",
     "fact_corrected_rate", "technical_pass_rate", "usage_complete_rate", "mean_estimated_cny",
@@ -52,6 +54,8 @@ export type VoiceTurn = {
     reference_intent?: Intent;
     evidence_count?: number;
     reasoning_tokens?: number;
+    foreground_in?: number;
+    foreground_out?: number;
     tts_finished?: number;
     tts_started?: number;
     failure_code?: typeof failures[number];

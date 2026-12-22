@@ -182,6 +182,8 @@ function Turn({ turn }: { turn: VoiceTurn }) {
   const mode = interviewMode(m.interview_mode);
   const flag = (item?: boolean) => typeof item === "boolean"
     ? t(item ? "evaluation.voice.yes" : "evaluation.voice.no") : "—";
+  const tokenCount = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : "—";
   const intent = (item?: VoiceTurn["metrics"]["intent"]) => item && intents.includes(item)
     ? t(`evaluation.voice.${item}`) : "—";
   return (
@@ -213,6 +215,8 @@ function Turn({ turn }: { turn: VoiceTurn }) {
           <div><dt>{t("evaluation.voice.tts_timeout")}</dt><dd>{t(`evaluation.voice.wait_${m.tts_wait}`)}</dd></div>}
         {m.reasoning_requested && <div><dt>{t("evaluation.voice.reasoning_tokens")}</dt>
           <dd>{m.reasoning_tokens ?? "—"}</dd></div>}
+        {m.foreground_called === true && <div><dt>{t("evaluation.voice.foreground_tokens")}</dt>
+          <dd>{tokenCount(m.foreground_in)} / {tokenCount(m.foreground_out)}</dd></div>}
         {m.tts_started != null && <div><dt>{t("evaluation.voice.speech_segments")}</dt>
           <dd>{m.tts_finished ?? "—"} / {m.tts_started}</dd></div>}
         {checks.map(key => <div key={key}><dt>{t(`evaluation.voice.${key}`)}</dt><dd>{flag(m[key])}</dd></div>)}
