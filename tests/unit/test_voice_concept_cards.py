@@ -10,7 +10,7 @@ from packages.voice import interview_cards, policy, practice, public_cards
 
 def test_catalog_size_identity_and_cue_alignment():
     cards = interview_cards._CARDS
-    assert (len(public_cards._CARDS), len(cards)) == (70, 50)
+    assert (len(public_cards._CARDS), len(cards)) == (70, 52)
     combined = (*public_cards._CARDS, *cards)
     assert len({c.id for c in combined}) == len(combined)
     for card, cues in zip(cards, interview_cards._CUES, strict=True):
@@ -24,6 +24,18 @@ def test_catalog_size_identity_and_cue_alignment():
 @pytest.mark.parametrize(
     ("query", "topic", "domain", "terms"),
     [
+        (
+            "四零三能证明认证成功了吗？",
+            "http_denial",
+            "www.rfc-editor.org",
+            ("挑战", "拒绝履行", "不能从四零三推断"),
+        ),
+        (
+            "分支覆盖和语句覆盖有什么区别？",
+            "coverage",
+            "coverage.readthedocs.io",
+            ("执行", "假路径", "两处"),
+        ),
         ("左外连接中过滤放在哪里？", "join", "www.postgresql.org", ("补空", "为真", "补不回")),
         (
             "浏览器缓存到期如何验证？",

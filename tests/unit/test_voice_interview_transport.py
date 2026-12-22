@@ -267,6 +267,7 @@ def test_question_answer_and_explicit_spoken_review(panel):
     assert done["text"] == SUMMARY
     assert QUESTION in panel.prompts[1]
     assert ANSWER_MARKER in panel.prompts[-1]
+    assert "如何验证重复投递" not in panel.prompts[-1]
     assert panel.ledger.finish.await_count == 3
     assert len({c.kwargs["request_key"] for c in panel.ledger.reserve.await_args_list}) == 3
     ledger = str(panel.ledger.finish.await_args_list)

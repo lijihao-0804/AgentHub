@@ -57,9 +57,9 @@ def test_final_payload_is_exactly_the_budgeted_payload(monkeypatch, text):
     builder.assert_called_once()
     [(categories, admitted)] = seen
     assert output == admitted
-    expected = [ContextCategory.SYSTEM_PROMPT, ContextCategory.CONVERSATION]
+    expected = [ContextCategory.SYSTEM_PROMPT]
     if text != FINISH:
-        expected.append(ContextCategory.RAG_EVIDENCE)
+        expected.extend([ContextCategory.CONVERSATION, ContextCategory.RAG_EVIDENCE])
     assert categories == [*expected, ContextCategory.CURRENT_USER_TASK]
 
 
@@ -204,6 +204,21 @@ def test_switch_drops_original_material_and_history_on_this_turn_and_next():
     for messages in (before, prompt(after, "到达时间不同。")):
         assert "展馆" not in str(messages) and "木偶展柜" not in str(messages)
         assert user_data(messages)[-1]["material"] == ""
+
+
+@pytest.mark.parametrize("turns", [1, 2, 12])
+def test_explicit_end_never_attributes_pending_question_to_earlier_reply(turns):
+    state = panel(style="fundamentals")
+    for i in range(turns):
+        state = delivered(state, START if not i else f"答复{i}。", f"问法{i + 1}？")
+    output = prompt(state, FINISH)
+    assert f"问法{turns}？" not in str(output)
+    assert all("previous_question" not in item for item in user_data(output))
+    history = user_data(output)[-1]["history"]
+    assert len(history) == min(2, turns - 1)
+    if history:
+        assert history[-1] == {"asked": f"问法{turns - 1}？", "reply": f"答复{turns - 1}。"}
+    assert all(pair.response for pair in delivered(state, FINISH, "练习建议。").history)
 
 
 def test_twelfth_response_is_available_to_review_without_brief_or_public_cards():

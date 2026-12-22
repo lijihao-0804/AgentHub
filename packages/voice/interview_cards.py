@@ -7,6 +7,26 @@ from packages.voice.public_cards import _TOKENS, _URL, _Card, _contains
 # Same cue language and word boundaries as public_cards. An ampersand denotes
 # co-occurrence. Only the fact, never the URL or the cue, goes into expert_messages.
 _CARDS = (
+    _Card(
+        "interview.http_denial",
+        "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4",
+        "401&403 四零一&四零三 401&四零三 403&四零一 "
+        "403&登录 四零三&登录 403&权限 四零三&权限 403&认证 四零三&认证 "
+        "401&认证 四零一&认证 401&鉴权 403&鉴权 认证失败&拒绝访问",
+        "HTTP 四零一表示缺少对目标资源有效的认证凭据，服务器必须给出认证挑战。"
+        "四零三表示服务器理解请求但拒绝履行。身份已知但权限不足只是一个例子，"
+        "也可能是与身份无关的访问策略拒绝。不能从四零三推断已经登录或认证成功。",
+    ),
+    _Card(
+        "interview.coverage",
+        "https://coverage.readthedocs.io/en/latest/branch.html",
+        "分支覆盖 语句覆盖 代码覆盖&条件 可执行语句&分支 所有语句&分支 "
+        "测试&行覆盖 覆盖率&分支 全部语句&判断 branchcoverage",
+        "语句覆盖关注各处可执行语句是否执行，分支覆盖还要求每个可能的跳转都走过。"
+        "例如先令计数为零，若开关打开就加一，最后返回计数。没有否则分支的语句。"
+        "只测打开就执行了全部语句，但从判断直接跳到返回的假路径没测。"
+        "在两个分支里各写一遍相同语句仍然算两处，不能用它举这个反例。",
+    ),
     # Match the topic suffix of db.join and net.http_cache. The API keeps the
     # more specific explanation instead of spending both slots on one topic.
     _Card(

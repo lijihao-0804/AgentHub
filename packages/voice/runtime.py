@@ -223,7 +223,7 @@ async def run_turn(
             # the interview. Only consult the local public reference catalog.
             cards = []
             for item in reversed(state.history):
-                response = item.response or (text if state.round == 12 else "")
+                response = item.response or practice.last_reply(state, text)
                 if not response:
                     continue
                 for card in lookup(item.question + " " + response):

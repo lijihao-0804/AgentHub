@@ -247,6 +247,8 @@ def plan(state: PracticeState, text: str) -> Step:
     )
     if final:
         advice: Advice = "verify" if state.evidence or concrete else "example"
+        if style == "fundamentals" or track == "interview":
+            advice = "boundary"
         return Step("answer", "summary", True, advice, action, concrete, use_material)
 
     # The initial scope question establishes responsibility. Subsequent
@@ -307,6 +309,9 @@ def advance(state: PracticeState, text: str, answer: str, step: Step) -> Practic
     history = state.history
     if step.action == "switch":
         history = ()
+    elif history and step.finished and not last_reply(state, text):
+        # An instruction to stop is neither a reply nor evidence of a mistake.
+        history = history[:-1]
     elif history:
         prior = history[-1]
         history = (*history[:-1], _Exchange(prior.question, _clip(_plain(text, 300), 160)))
@@ -336,15 +341,20 @@ def report(state: PracticeState) -> dict[str, int | str | bool]:
     }
 
 
+def last_reply(state: PracticeState, text: str) -> str:
+    """At the question limit a substantive reply can itself trigger the review."""
+    if state.round == _LIMIT and not _END.fullmatch(_PUNCTUATION.sub("", text)):
+        return text
+    return ""
+
+
 def _review_facts(state: PracticeState, text: str, cards: list[dict[str, str]]) -> list[str]:
     """Re-derive provenance from actual exchanges, never from the supplied brief or card ID."""
     if not cards:
         return []
     by_id = {}
     for item in reversed(state.history):
-        reply = item.response
-        if not reply and state.round == _LIMIT and not _END.fullmatch(_PUNCTUATION.sub("", text)):
-            reply = text
+        reply = item.response or last_reply(state, text)
         if not reply:
             continue
         query = item.question + " " + reply
@@ -400,6 +410,8 @@ def messages(
             "没有可评回答时明说证据不足，只给练习建议。没有提及不代表不会，禁止打分或猜测。"
             "尚未作答的最后一问只能作为练习方向，不得归为答错。不要为了找优点而表扬错误作答。"
         )
+        if not last_reply(state, text):
+            system += "本轮只是结束口令。只评价历史中成对的提问与作答，拓展建议不得倒推成漏答。"
         system += (
             "基础知识面试请给出最小例子或对照实验，不要求本人有生产经历。"
             if state.brief.style == "fundamentals" or step.track == "interview"
@@ -430,5 +442,9 @@ def messages(
         system,
         json.dumps(packet, ensure_ascii=False, separators=(",", ":")),
         facts,
-        previous_question=history[-1].question if history else "",
+        previous_question=(
+            history[-1].question
+            if history and (not step.finished or last_reply(state, text))
+            else ""
+        ),
     )
