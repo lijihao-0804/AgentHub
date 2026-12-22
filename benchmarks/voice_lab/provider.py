@@ -60,11 +60,11 @@ class Beijing:
                 pass
             yield ws
 
-    async def expert(self, messages, result):
+    async def expert(self, messages, result, *, max_tokens=240):
         payload = dict(
             model=EXPERT,
             messages=messages,
-            max_tokens=240,
+            max_tokens=max_tokens,
             enable_thinking=False,
             stream=True,
             stream_options={"include_usage": True},

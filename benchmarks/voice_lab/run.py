@@ -180,6 +180,10 @@ async def compare(opts, site, client, deploy):
     inputs = base / "inputs"
     q_sha, key_sha = client.Q_SHA, client.KEY_SHA
     ids = ["detail"]
+    probes = {"f01": "B", "f02": "C", "f03": "C"} if opts.mode == "probes" else {}
+    if probes:
+        ids = list(probes)
+        inputs = base / "repairs" / "inputs"
     if hold:
         private = base / ("holdout32" if validation else "holdout31")
         if validation:
@@ -197,7 +201,7 @@ async def compare(opts, site, client, deploy):
     grants = {}
     rng = random.Random(3107)
     for i, q in enumerate(ids):
-        arms = list(ARM if hold else opts.arms)
+        arms = list(ARM if hold else probes.get(q, opts.arms))
         rng.shuffle(arms)
         for arm in arms:
             ticket = secrets.token_urlsafe(32)
@@ -216,7 +220,7 @@ async def compare(opts, site, client, deploy):
         evaluator=RUBRIC,
         dataset=q_sha if hold else "dev",
         key=key_sha if hold else None,
-        paired_concurrency=1 if validation else 3,
+        paired_concurrency=1 if validation or probes else 3,
         models=[policy.OMNI, policy.EXPERT, policy.ASR, policy.TTS, policy.VOICE],
         started=time.time(),
         pcm={q: digest(b"".join(frames[q])) for q in ids},
@@ -233,7 +237,7 @@ async def compare(opts, site, client, deploy):
         print("foreign subject/origin denied", flush=True)
 
         async def item(q, arm, ticket, subject):
-            dest = out / (q + arm if hold else arm)
+            dest = out / (q + arm if hold or probes else arm)
             interrupt = client.clip(base / "inputs" / "barge.wav") if opts.mode == "barge" else None
             try:
                 async with asyncio.timeout(70):
@@ -286,7 +290,9 @@ def listen(out):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("site", type=Path)
-    parser.add_argument("mode", choices=("dev", "barge", "holdout", "validation", "listen"))
+    parser.add_argument(
+        "mode", choices=("dev", "barge", "holdout", "validation", "listen", "probes")
+    )
     parser.add_argument("tag")
     parser.add_argument("--arms", default="ABC", choices=("ABC", "A", "B", "C"))
     opts = parser.parse_args()

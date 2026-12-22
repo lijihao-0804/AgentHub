@@ -24,6 +24,9 @@ def cost(row):
         for u in row.get("usage", []):
             if not u:
                 continue
+            if "characters" in u:
+                amount += u["characters"] * RATES["tts_character"]
+                continue
             inputs = u["input_tokens_details"]
             outputs = u["output_tokens_details"]
             counts = [
@@ -35,8 +38,9 @@ def cost(row):
             amount += (
                 sum(x * y for x, y in zip(counts, RATES["omni_per_million"], strict=True)) / 1e6
             )
-    usage = row.get("expert_usage")
-    if usage:
+    for usage in (row.get("expert_usage"), row.get("classifier_usage")):
+        if not usage:
+            continue
         a, b = RATES["expert_peak_per_million"]
         amount += (a * usage["prompt_tokens"] + b * usage["completion_tokens"]) / 1e6
     duration = row.get("asr_usage", {}).get("duration", math.ceil(row.get("input_s", 0)))
