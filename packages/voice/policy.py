@@ -33,7 +33,8 @@ SPOKEN_ACCURACY = (
 )
 _EXPERT = (
     "你是中文技术面试助手。回答最后的 question，不延续出题。用一到三句自然口语，"
-    "尽量一百字内，不寒暄，不用列表、代码块或链接。只求提示就给一条线索，不揭底。"
+    "通常一百字内，不寒暄，不用列表、代码块或链接。只求提示就给一条线索，不揭底。"
+    "多问逐项作答。问两种分支及其原因时，分别核对两种分支，不能因简短漏掉共同条件或结果。"
     "开口前先核对前提。前提有误先纠正，再给关键原因。区分必要与充分、常见与必然、"
     "平均与最坏、局部保证与最终结果。用最小反例检验绝对断言，给反例前核对同一条件下"
     "前提成立而结论确实不成立。只说核实后的要点，不展开自检过程。"
@@ -65,7 +66,7 @@ _EVIDENCE = (
 )
 _INTERVIEW = (
     "你是中文技术面试官。只输出一句简短的问句，问号结束，尽量不超过四十个字。"
-    "一次只问一个可回答的点，不列选项，不点评，不暗示答案。"
+    "你负责发问，用户负责作答，不要求用户来当面试官。一次只问一个可回答的点，不列选项，不点评，不暗示答案。"
     "若要求带样本、数据或代码，保留能独立验算的最短样本和必要条件，用逗号接一个问题，"
     "不另起句，不给解法或提示。长英文只留必要术语，不复述要求或拼读长标识。"
     "要求解读结果时，只用一句中文口述一条结果再问它的含义。原样术语最多三个英文单词。"
@@ -329,8 +330,19 @@ _SWITCH = re.compile(
     r"(?:换|改|转|切)(?:一?个)?(?:方向|主题|考点)|(?:来|出|问|考|练)(?:一?道|一?个)?"
     r"(?:非算法|八股|基础题|知识题|原理题|理论题)"
 )
+# In compact ASR text a noun such as 区别 can touch the next command.
+# A role plus an explicit question order outranks an embedded topic (how,
+# what differs), but never overrides refusal, quotation or a request for advice.
+_EXAMINER = re.compile(
+    r"(?:请(?:你|您)?|你|您|麻烦你|现在你)(?:来)?(?:当|做|扮演|充当|模拟)"
+    r"(?:一[名位个])?(?:技术|资深|后端|前端)?(?:面试官|考官)"
+)
+_QUESTION_ORDER = re.compile(
+    r"(?:出|来|给我|问我)(?:一?[道个]|一题)|(?:向我|对我)?(?:追问|提问|考考我|考我|深挖)"
+    r"|只(?:提|问)一[个道]|等我(?:作答|回答|答)"
+)
 _DECLINE = re.compile(
-    r"(?:别|不要|不用|不必|不想|不需要|拒绝|停止|无需|不是(?:想|要)?)(?:再|继续)?"
+    r"(?:(?<![区差分特])别|不要|不用|不必|不想|不需要|拒绝|停止|无需|不是(?:想|要)?)(?:再|继续)?"
     r"(?:让|请|叫|被)?(?:你|您)?(?:再|继续)?(?:来)?"
     r"(?:问我|考我|考考我|提问|追问|深挖|模拟|面(?:试)?(?:一下|一面|面)?我|扮演|出题|当面试官|给我(?:出|来)?一?道)"
 )
@@ -386,6 +398,20 @@ def _interview_mode(s: str, previous: bool) -> str:
         return "answer"
     if _REVIEW.search(request) or _DIRECT.search(request) or _DECLINE.search(request):
         return "answer"
+    role = _EXAMINER.search(request)
+    if role and _QUESTION_ORDER.search(request, role.end()):
+        # Only the candidate's experience makes an operational topic a project.
+        # A hypothetical outage, for instance, can be a general interview task.
+        if not re.search(
+            r"如何让|怎么让|为什么要|假如|如果|该不该|要不要", request[: role.start()]
+        ):
+            personal = (
+                _PROJECT.search(request)
+                or _EXPERIENCE.search(request)
+                or _WORK_ARTIFACT.search(request)
+                or re.search(r"我的(?:项目|简历)|我当时|本人负责", request)
+            )
+            return "project" if personal else "interview"
     directive = _PROBE_DIRECTIVE.search(request)
     if directive and re.search(
         r"面试官(?:会|通常|可能)|解释|介绍|讲讲|(?:怎么|如何)让(?:别人|他人)|会怎样|会怎么|"

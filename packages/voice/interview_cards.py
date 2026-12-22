@@ -19,6 +19,14 @@ _CARDS = (
         "并列由窗口的全部排序键决定，不要加唯一编号打散同分组。",
     ),
     _Card(
+        "interview.go_append",
+        "https://go.dev/ref/spec#Appending_and_copying_slices",
+        "go&append golang&append go&切片&追加 golang&切片&追加 切片&append&底层数组",
+        "Go 的 append 返回追加后的切片。容量够时复用原底层数组，不够时分配新数组并复制。"
+        "只要追加了元素，两种情况下都要使用返回的切片才能取得新长度，原切片变量不会自动变长。"
+        "扩容后返回值还会指向新数组。",
+    ),
+    _Card(
         "interview.array_view",
         "https://numpy.org/doc/stable/user/basics.copies.html",
         "numpy&切片 numpy&视图 numpy&拷贝 numpy&索引 数组&切片&原数组",

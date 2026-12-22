@@ -28,6 +28,7 @@ from packages.voice.policy import expert_messages
         ("J V M 内存泄漏如何定位？", "jvm_diag"),
         ("G1 的巨型对象会造成什么问题？", "g1"),
         ("Kafka 怎样避免重复消费？", "kafka"),
+        ("Go 追加一个元素时 append 返回什么？", "go_append"),
         ("本地消息表如何防双写失败？", "outbox"),
         ("RabbitMQ 确认机制呢？", "rabbit"),
         ("接口超时后如何重试？", "retry"),
