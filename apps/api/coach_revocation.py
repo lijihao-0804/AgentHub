@@ -96,17 +96,18 @@ async def guarded_stream(
 
     try:
         async with aclosing(stream):
-            try:
-                await check()
-            except AgentHubError:
-                return
-            if stop.is_set():
-                return
-            # A silent upstream can otherwise keep a revoked subscription and
-            # its admission slot indefinitely. Cancel only this pending read.
+            # Both the initial ownership query and a silent upstream can
+            # otherwise hold a revoked subscription and its admission slot.
+            pending: asyncio.Future[AgentEvent | None] = asyncio.ensure_future(check())
             revoked = asyncio.create_task(stop.wait())
-            pending = None
             try:
+                await asyncio.wait((pending, revoked), return_when=asyncio.FIRST_COMPLETED)
+                if stop.is_set():
+                    return
+                try:
+                    pending.result()
+                except AgentHubError:
+                    return
                 while not stop.is_set():
                     pending = asyncio.create_task(read())
                     await asyncio.wait((pending, revoked), return_when=asyncio.FIRST_COMPLETED)
@@ -114,7 +115,7 @@ async def guarded_stream(
                         return
                     yield event
             finally:
-                tasks = [revoked] if pending is None else [revoked, pending]
+                tasks = [revoked, pending]
                 for task in tasks:
                     task.cancel()
                 with CancelScope(shield=True):

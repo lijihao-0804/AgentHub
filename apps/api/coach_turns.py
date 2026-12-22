@@ -41,6 +41,10 @@ async def coach_events(
                 return
             cursor = event.sequence
             yield event
+            # Neither a live producer nor replay may append text after the
+            # durable outcome. A cancellation request alone is not terminal.
+            if event.type in {"run.completed", "run.failed", "run.cancelled"}:
+                return
 
 
 def _missing() -> AgentHubError:
@@ -111,7 +115,11 @@ async def submit_coach_turn(
     await check_binding()
     service = coach_threads(factory, runtime=runtime)
     thread, version_id = await service.resolve_agent_version(context, thread_id)
-    if thread.agent_id != access.agent_id or thread.created_by != actor_id:
+    if (
+        thread.id != thread_id
+        or thread.agent_id != access.agent_id
+        or thread.created_by != actor_id
+    ):
         raise _missing()
     await require_coach_version(factory, access, version_id)
     turn = await service.open_turn(
@@ -122,7 +130,12 @@ async def submit_coach_turn(
         agent_version_id=version_id,
     )
     # A retried token can predate the current active version.
-    if turn.agent_version_id is None or turn.user_input != input_text.strip():
+    if (
+        turn.thread_id != thread_id
+        or turn.client_token != client_token
+        or turn.agent_version_id is None
+        or turn.user_input != input_text.strip()
+    ):
         raise _missing()
     if turn.agent_version_id != version_id:
         await require_coach_version(factory, access, turn.agent_version_id)
@@ -135,7 +148,8 @@ async def submit_coach_turn(
             factory, context, thread_id=thread_id, agent_id=access.agent_id, run_id=prepared.run_id
         )
         if (
-            current.thread_turn_id != turn.id
+            current.thread_id != thread_id
+            or current.thread_turn_id != turn.id
             or current.agent_version_id != turn.agent_version_id
             or current.id != prepared.run_id
             or turn.agent_run_id != current.id
@@ -262,5 +276,11 @@ async def submit_coach_turn(
         events(),
         check_start,
         on_unstarted=on_unstarted,
-        headers={"X-AgentHub-Run-Id": str(run.id), "X-AgentHub-Turn-Id": str(turn.id)},
+        # Only the scoped Run can identify the version of a replayed turn.
+        headers={
+            "X-AgentHub-Run-Id": str(run.id),
+            "X-AgentHub-Turn-Id": str(run.thread_turn_id),
+            "X-AgentHub-Thread-Id": str(run.thread_id),
+            "X-AgentHub-Agent-Version-Id": str(run.agent_version_id),
+        },
     )

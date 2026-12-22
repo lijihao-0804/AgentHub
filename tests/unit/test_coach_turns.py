@@ -19,8 +19,17 @@ def case(monkeypatch):
     context = NS(user_id=str(actor), execution_origin="API")
     access = CoachAccess(context=context, agent_id=uuid4(), subject_id=uuid4())
     thread = NS(id=uuid4(), agent_id=access.agent_id, created_by=actor)
-    turn = NS(id=uuid4(), agent_run_id=uuid4(), agent_version_id=version, user_input="question")
-    run = NS(id=turn.agent_run_id, thread_turn_id=turn.id, agent_version_id=version)
+    turn = NS(
+        id=uuid4(),
+        thread_id=thread.id,
+        client_token=uuid4().hex,
+        agent_run_id=uuid4(),
+        agent_version_id=version,
+        user_input="question",
+    )
+    run = NS(
+        id=turn.agent_run_id, thread_id=thread.id, thread_turn_id=turn.id, agent_version_id=version
+    )
     prepared = NS(run=run, run_id=run.id, turn=turn)
     settings = NS(run_execution_in_worker=False, sse_heartbeat_seconds=5)
     request = Request(
@@ -42,7 +51,7 @@ def case(monkeypatch):
     monkeypatch.setattr(sut, "ThreadService", Mock(return_value=service))
     monkeypatch.setattr(sut, "require_coach_version", AsyncMock())
     monkeypatch.setattr(sut, "require_coach_run", AsyncMock(return_value=run))
-    args = (request, access, thread.id, " question ", uuid4().hex)
+    args = (request, access, thread.id, " question ", turn.client_token)
     return NS(
         args=args,
         context=context,
@@ -64,6 +73,8 @@ async def test_execute_and_unstarted_disconnect(case):
     response = await sut.submit_coach_turn(*c.args)
     assert response.headers["X-AgentHub-Run-Id"] == str(c.run.id)
     assert response.headers["X-AgentHub-Turn-Id"] == str(c.turn.id)
+    assert response.headers["X-AgentHub-Thread-Id"] == str(c.thread.id)
+    assert response.headers["X-AgentHub-Agent-Version-Id"] == str(c.version)
     assert response.media_type == "text/event-stream"
     assert isinstance(sut.ThreadService.call_args.kwargs["thread_protection"], ThreadProtection)
     c.service.open_turn.assert_awaited_once_with(
@@ -108,7 +119,8 @@ async def test_retry_pinned_version_and_attach(case):
     c.prepared.run = None
     old = uuid4()
     c.turn.agent_version_id = c.run.agent_version_id = old
-    await sut.submit_coach_turn(*c.args)
+    response = await sut.submit_coach_turn(*c.args)
+    assert response.headers["X-AgentHub-Agent-Version-Id"] == str(old)
     assert sut.require_coach_version.await_args_list == [
         call(c.runtime.session_factory, c.access, v) for v in (c.version, old, old)
     ]
@@ -116,10 +128,17 @@ async def test_retry_pinned_version_and_attach(case):
     c.runtime.stream.assert_not_called()
 
 
-@pytest.mark.parametrize("reason", ["agent_id", "created_by", "binding", "version", "origin"])
+@pytest.mark.parametrize(
+    "reason", ["thread", "agent_id", "created_by", "binding", "version", "origin"]
+)
 async def test_denied_before_open(case, reason):
     c = case
-    if reason == "binding":
+    if reason == "thread":
+        c.service.resolve_agent_version.return_value = (
+            NS(**(vars(c.thread) | {"id": uuid4()})),
+            c.version,
+        )
+    elif reason == "binding":
         c.bindings.require.return_value = uuid4()
     elif reason == "version":
         sut.require_coach_version.side_effect = AgentHubError("DENIED", "Denied", 403)
@@ -130,6 +149,15 @@ async def test_denied_before_open(case, reason):
     with pytest.raises(AgentHubError):
         await sut.submit_coach_turn(*c.args)
     c.service.open_turn.assert_not_awaited()
+
+
+@pytest.mark.parametrize("field", ["thread_id", "client_token"])
+async def test_misbound_turn_denied_before_prepare(case, field):
+    setattr(case.turn, field, uuid4().hex if field == "client_token" else uuid4())
+    with pytest.raises(AgentHubError) as caught:
+        await sut.submit_coach_turn(*case.args)
+    assert caught.value.status_code == 404
+    case.service.ensure_stream_run.assert_not_awaited()
 
 
 @pytest.mark.parametrize("attach", [True, False])

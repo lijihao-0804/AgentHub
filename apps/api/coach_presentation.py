@@ -192,6 +192,66 @@ def concise_reply(payload: CoachTurn) -> str | None:
     return evidence_task(payload)
 
 
+# A false positive here removes a capability. Match a whole standalone request,
+# not a greeting prefix or the absence of known algorithm / chart keywords.
+_GREETING = (
+    r"你好[呀啊]?|您好|哈[喽啰罗]|嗨|hi|hello|hey|早安|早上好|中午好|下午好|晚上好|晚安|"
+    r"在吗|在不在|谢谢你?|多谢|感谢你?|辛苦了|再见|拜拜|thanks?|thank you|bye"
+)
+_SMALL_TALK = re.compile(
+    rf"(?:(?:老师|教练|助手|小助手)[, ]*)?(?:(?:{_GREETING})[ ,!。]+)?"
+    rf"(?:(?:{_GREETING})|你是谁|你叫什么名字?|你(?:都)?(?:可以|能)(?:帮我)?做什么|"
+    r"你有哪些功能|介绍一下你自己|你好吗|最近怎么样|how are you|who are you)",
+    re.I,
+)
+# Only allow known prose subjects in the noun slots. An open-ended capture
+# would also swallow an exercise title, a data series or a requested UI.
+_SUBJECT = (
+    r"(?:(?:Java|Python|JVM|MySQL|Redis|Spring|操作系统|数据库|网络|计算机|分布式)(?:中|里)?的?)?"
+    r"(?:进程|线程池?|协程|并发|并行|死锁|互斥锁|乐观锁|悲观锁|锁|多线程|"
+    r"事务(?:隔离(?:级别)?|特性|一致性)?|隔离级别|脏读|幻读|不可重复读|ACID|MVCC|"
+    r"索引|数据库|缓存|持久化|消息队列|幂等性?|一致性|微服务|分布式系统|"
+    r"面向对象|多态|继承|封装|抽象类|接口|泛型|反射|注解|异常|内存模型|垃圾回收|"
+    r"操作系统|计算机网络|网络安全|TCP(?:三次握手|四次挥手)?|UDP|HTTPS?|DNS|TLS|IP|"
+    r"Java|Python|JVM|JDK|MySQL|Redis|Spring(?:Boot)?|Docker|Linux|SQL|GC|GIL|"
+    r"人工智能|机器学习|深度学习|大语言模型|大模型|自然语言处理|云计算|"
+    r"光合作用|光速|重力|万有引力|相对论|量子力学|量子纠缠|黑洞|太阳|地球|月亮|"
+    r"通货膨胀|经济学|机会成本|哲学|历史|文学|唐诗|宋词)"
+)
+_TOPIC = rf"{_SUBJECT}(?:(?:和|与|跟){_SUBJECT})?"
+_ENGLISH_DEFINITION = re.compile(
+    rf"(?:please )?(?:what (?:is|are)|explain|define) (?:an? )?{_SUBJECT}", re.I
+)
+_KNOWLEDGE = re.compile(
+    rf"(?:(?:{_GREETING})[,!。]?)?(?:请[你问]?|麻烦你?)?(?:帮我|给我|为我)?"
+    r"(?:(?:简单|简要|通俗|详细)地?)?"
+    rf"(?:(?:什么是|什么叫做?|如何理解|怎么理解|讲讲|说说|(?:介绍|解释|讲解|科普)(?:一下|下)?)"
+    rf"{_TOPIC}(?:的?(?:概念|定义|原理|作用|区别|区别与联系|区别和联系|优缺点))?"
+    rf"|{_TOPIC}(?:是(?:什么|啥)(?:意思)?|有什么(?:用|作用|区别|不同|特点|联系)|"
+    r"有何(?:区别|不同|联系)|的(?:区别|原理|作用|概念)(?:是什么)?|为什么重要)"
+    r"|(?:为什么天空|天空为什么)是蓝色的?|(?:为什么会|怎么会)下雨)"
+    r"(?:吗|呢|吧)?",
+    re.I,
+)
+
+
+def _plain_turn(payload: CoachTurn, text: str, lesson: str | None) -> bool:
+    if (
+        lesson is not None
+        or payload.study_mode != "auto"
+        or payload.page_context is not None
+        or payload.view_event is not None
+        or len(text) > 80
+        or "\n" in text
+        or "\r" in text
+    ):
+        return False
+    phrase = text.strip().rstrip("!?。.~").strip()
+    if _SMALL_TALK.fullmatch(phrase) or _ENGLISH_DEFINITION.fullmatch(phrase):
+        return True
+    return bool(_KNOWLEDGE.fullmatch(phrase.replace(" ", "")))
+
+
 def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> PresentationPlan | None:
     """Call after privacy, name projection and full-source checks at the route.
 
@@ -200,6 +260,8 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
     """
     if payload.presentation == "interactive-v1":
         text = scan_variants(payload.input_text)[-1]
+        if _plain_turn(payload, text, lesson):
+            return None
         references = _references(payload, text)
         if concise_reply(payload) or references is None or any(len(n) > 9 for n in references):
             return None
