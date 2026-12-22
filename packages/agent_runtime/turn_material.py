@@ -8,7 +8,12 @@ from hashlib import sha256
 from uuid import UUID
 
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.presentation import PROBLEM_BY_KIND, is_presentation_kind_v1
+from packages.core.presentation import (
+    MAX_CODE_CHOICES,
+    PROBLEM_BY_KIND,
+    is_presentation_kind_v1,
+    parse_code_label,
+)
 from packages.model_gateway.contracts import ModelMessage
 
 
@@ -33,13 +38,19 @@ class TurnMaterial:
         if not isinstance(self.text, str) or (not self.text.strip() and self.model_task is None):
             raise _invalid()
         choices = self.presentation_choices
-        if type(choices) is not tuple or len(choices) > len(PROBLEM_BY_KIND):
+        if type(choices) is not tuple:
             raise _invalid()
-        if choices and (
-            self.model_task is None
-            or not all(is_presentation_kind_v1(kind) for kind in choices)
-            or len(set(choices)) != len(choices)
-        ):
+        if not choices:
+            return
+        if is_presentation_kind_v1(choices[0]):
+            valid = len(choices) <= len(PROBLEM_BY_KIND) and all(
+                is_presentation_kind_v1(kind) for kind in choices
+            )
+        else:
+            valid = len(choices) <= MAX_CODE_CHOICES and all(
+                parse_code_label(label) is not None for label in choices
+            )
+        if self.model_task is None or not valid or len(set(choices)) != len(choices):
             raise _invalid()
 
 

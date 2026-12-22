@@ -13,7 +13,8 @@ from apps.api.coach_auth import CoachAccess, coach_access
 from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
-from apps.api.coach_material import project_hidden_name, render_material
+from apps.api.coach_lesson import lesson_task
+from apps.api.coach_material import contains_full_source, project_hidden_name, render_material
 from apps.api.coach_presentation import plan_presentation
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
@@ -187,12 +188,23 @@ async def stream_turn(
     identity = {"input_text": payload.input_text, "evidence": evidence}
     if payload.presentation is not None:
         identity["presentation"] = payload.presentation
-    task = (
+    material = render_material(evidence)
+    hidden = (
         project_hidden_name(payload.input_text)
         if payload.study_mode == "auto" and payload.learning_context is None
         else None
     )
-    plan = plan_presentation(payload) if payload.presentation and task is None else None
+    lesson = lesson_task(payload)
+    plan = None
+    if (
+        payload.presentation
+        and hidden is None
+        and (
+            payload.presentation != "code-v1"
+            or contains_full_source(material, payload.practice_snapshot)
+        )
+    ):
+        plan = plan_presentation(payload, lesson=lesson)
     await reserve_request(
         factory,
         access.context,
@@ -206,7 +218,7 @@ async def stream_turn(
         thread_id=thread_id,
         input_text=payload.input_text,
         client_token=payload.client_token,
-        material_text=render_material(evidence),
-        model_task=plan.model_task if plan else task,
+        material_text=material,
+        model_task=plan.model_task if plan else hidden or lesson,
         presentation_choices=plan.choices if plan else (),
     )

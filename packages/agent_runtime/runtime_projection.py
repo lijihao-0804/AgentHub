@@ -31,7 +31,7 @@ from packages.agent_runtime.models import AgentRun
 from packages.approvals import ApprovalExecutionStatus
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.core.presentation import is_presentation_kind_v1
+from packages.core.presentation import is_presentation_label_v1
 from packages.memory.contracts import (
     SelectedMemory,
 )
@@ -737,7 +737,7 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in metadata.items():
         if key == "presentation_v1":
-            if is_presentation_kind_v1(value):
+            if is_presentation_label_v1(value):
                 result[key] = value
             continue
         if key not in allowed:

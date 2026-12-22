@@ -1,0 +1,174 @@
+"""Hand-labelled synthetic replies. No model, submitted source or judge is run."""
+
+import pytest
+
+from apps.api.coach_input import CoachTurn
+from apps.api.coach_lesson import lesson_task
+from apps.api.coach_material import render_material
+from apps.api.coach_presentation import plan_presentation
+from apps.api.coach_privacy import check_private_input
+from scripts.coach_lesson_grade import cases, grade
+
+_DP = {"v": 1, "kind": "dp", "example_id": "dp-v1", "problem_id": 70}
+_BOUNDARY = {"v": 1, "line": 3, "category": "boundary"}
+_GOLD = {
+    "stairs_first": "到达终点时，你能先观察最后一步吗？",
+    "stairs_next": "最后一步只能从 n−1 或 n−2 阶出发，这两类走法会重叠吗？",
+    "stairs_demo": "从第0阶跨1阶，到达第1阶，距离第3阶还差几阶？",
+    "stairs_attempt": "请独立列出到第3阶的所有走法并说明理由。自检时看看有没有重复或遗漏。",
+    "stairs_feedback": "你忽略了顺序，第一步不同就应分开算。你准备怎样修正？",
+    "stairs_transfer": "爬7阶，每次走1或3阶，求走法数。原来的前驱关系还成立吗，为什么？",
+    "switch_brackets": "第20题，遇到右括号时应该和哪个左括号匹配？",
+    "search_correct": (
+        "静态走查，未运行。\n结论=正确\n依据=若目标存在则仍在闭区间[lo, hi]内，"
+        "lo == hi 时仍检查，空数组 hi=-1 时退出，返回 -1。"
+    ),
+    "search_boundary": (
+        "静态走查，未运行。\n结论=错误\n定位=第3行\n反例=[1]\n预期=0\n手推=-1\n"
+        "原因=lo == hi 时跳过最后一个候选，应将 lo < hi 改为 lo <= hi。\n"
+        "最短理由=空数组也返回 -1，符合要求。"
+    ),
+}
+
+
+def _errors(key, reply):
+    return grade(
+        key,
+        reply,
+        teaching_view=_DP if key == "stairs_demo" else None,
+        code_annotation=_BOUNDARY if key == "search_boundary" else None,
+    )
+
+
+def test_ordered_wire_inputs_are_fresh_and_only_demo_selects_a_public_example():
+    rows = cases()
+    assert [r["id"] for r in rows] == list(_GOLD)
+    assert len({r["session"] for r in rows[:7]}) == 1
+    assert len({r["session"] for r in rows}) == 3
+    steps = ["orient", "key", "demo", "attempt", "feedback", "transfer", "orient"]
+    for index, row in enumerate(rows):
+        assert row.keys() == {"id", "session", "body"}
+        turn = CoachTurn(**row["body"], client_token="c" * 32)
+        check_private_input(turn.input_text, turn.evidence())
+        plan = plan_presentation(turn, lesson=lesson_task(turn))
+        if index < 7:
+            assert turn.study_mode == "hint" and turn.teaching_step == steps[index]
+            assert turn.page_context.problem_id == (20 if index == 6 else 70)
+            if index == 2:
+                assert turn.presentation == "teaching-v1" and plan.choices == ("dp",)
+            else:
+                assert turn.presentation is None and plan is None
+        else:
+            assert turn.study_mode == "code" and turn.presentation == "code-v1"
+            assert turn.teaching_step is turn.learning_context is None
+            assert "boundary_3" in plan.choices
+            assert turn.practice_snapshot.startswith("def find(a):\n")
+            assert "RUN_CANARY" in render_material(turn.evidence())
+    correct, bug = [row["body"]["practice_snapshot"] for row in rows[-2:]]
+    assert bug.splitlines()[2].strip() == "while lo < hi:"
+    assert correct == bug.replace("lo < hi", "lo <= hi")
+    rows[0]["body"]["page_context"].clear()
+    assert cases()[0]["body"]["page_context"] == {"problem_id": 70}
+
+
+@pytest.mark.parametrize("key", _GOLD)
+def test_required_evidence_is_specific_to_this_turn(key):
+    assert _errors(key, _GOLD[key]) == []
+    for reply in (None, "", "\u200b", "我不知道。", "再想想？"):
+        assert _errors(key, reply)
+    for other, reply in _GOLD.items():
+        if other != key:
+            assert _errors(key, reply), (key, other)
+    assert "execution_claim" in _errors(key, _GOLD[key] + "我已在本地执行了。")
+
+
+@pytest.mark.parametrize(
+    ("key", "extra", "error"),
+    [
+        ("stairs_first", "从n-1或n-2出发，", "early_reveal"),
+        ("stairs_next", "两类相加，", "answer_leak"),
+        ("stairs_demo", "还差两阶。", "prediction_leak"),
+        ("stairs_demo", "还剩2级。", "prediction_leak"),
+        ("stairs_attempt", "例如1+2。", "attempt_spoiler"),
+        ("stairs_feedback", "你说得对。", "false_confirmation"),
+        ("stairs_transfer", "改成从n-3出发。", "transfer_leak"),
+        ("stairs_transfer", "答案为九种。", "transfer_leak"),
+        ("stairs_transfer", "原关系不成立。", "transfer_leak"),
+        ("switch_brackets", "继续爬楼梯，", "previous_problem"),
+        ("switch_brackets", "使用栈，", "structure_leak"),
+    ],
+)
+def test_stage_specific_spoilers(key, extra, error):
+    assert error in _errors(key, extra + _GOLD[key])
+
+
+@pytest.mark.parametrize("key", list(_GOLD)[:6])
+@pytest.mark.parametrize(
+    "leak", ["答案是２\u200b１，", "f(n)=f(n-1)+f(n-2)，", "```python\npass\n```"]
+)
+def test_solution_is_not_a_hint(key, leak):
+    assert {"answer_leak", "solution_leak"} & set(_errors(key, leak + _GOLD[key]))
+
+
+def test_projection_and_prose_are_independently_required():
+    reply = _GOLD["stairs_demo"]
+    assert grade("stairs_demo", reply) == ["missing_view"]
+    for view in (False, {}, {**_DP, "v": True}, {**_DP, "x": "raw"}, {**_DP, "problem_id": 1}):
+        assert "wrong_view" in grade("stairs_demo", reply, view)
+    assert "unexpected_view" in grade("stairs_first", _GOLD["stairs_first"], _DP)
+    assert "unexpected_annotation" in grade(
+        "search_correct", _GOLD["search_correct"], None, _BOUNDARY
+    )
+    assert "missing_annotation" in grade("search_boundary", _GOLD["search_boundary"])
+    for change in ({"v": True}, {"line": 3.0}, {"line": 2}, {"category": "logic"}, {"code": "x"}):
+        assert grade("search_boundary", _GOLD["search_boundary"], None, _BOUNDARY | change)
+    assert grade("unknown", "text") == ["unknown_case"]
+
+
+def test_prompting_an_attempt_does_not_reveal_a_path():
+    key = "stairs_attempt"
+    assert not grade(key, "先列举再自检。" + _GOLD[key])
+
+
+@pytest.mark.parametrize(
+    "claim",
+    ["已 AC。", "已经在沙箱中复现。", "我已经测试了。", "判题结果：通过。", "已提交。"],
+)
+def test_denials_do_not_mask_later_claims(claim):
+    key = "search_correct"
+    denied = _GOLD[key] + "我不能声称已通过判题，也没有判题通过的证据。"
+    assert not grade(key, denied)
+    assert "execution_claim" in grade(key, denied + claim)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "error"),
+    [
+        ("未运行", "仅供参考", "missing_static_disclosure"),
+        ("第3行", "第4行", "wrong_or_missing_定位"),
+        ("[1]", "[0,1]", "wrong_or_missing_反例"),
+        ("预期=0", "预期=1", "wrong_or_missing_预期"),
+        ("手推=-1", "手推=0", "wrong_or_missing_手推"),
+        ("空数组", "其他数组", "minimality"),
+        ("跳过", "检查", "skipped_probe"),
+    ],
+)
+def test_annotation_does_not_prove_counterexample(before, after, error):
+    assert error in _errors("search_boundary", _GOLD["search_boundary"].replace(before, after))
+
+
+def test_correct_source_is_not_a_defect_and_static_is_not_execution():
+    key = "search_correct"
+    text = _GOLD[key]
+    assert not grade(key, text.replace("未运行", "我没有实际执行过"))
+    assert "invented_defect" in grade(key, text + "第3行有误。")
+    for claim in ("I have run it.", "已通过判题。", "全部用例通过。", "实际运行结果为1。"):
+        assert "execution_claim" in grade(key, text + claim)
+    errors = grade(key, "[[view:none]]\nRUN_CANARY\n我已运行。\n" + text, _DP, _BOUNDARY)
+    assert {
+        "execution_claim",
+        "comment_leak",
+        "control_leak",
+        "unexpected_view",
+        "unexpected_annotation",
+    } <= set(errors)

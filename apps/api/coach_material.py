@@ -114,6 +114,10 @@ def render_material(evidence: dict) -> str:
     """Render only the allowlisted attachments, never the request body or identifiers."""
     mode = evidence.get("study_mode")
     preference = _PREFERENCES.get(mode, "") if isinstance(mode, str) else ""
+    if mode == "hint" and evidence.get("teaching_step"):
+        # The explicit lesson task supersedes the legacy first-hint preference.
+        # It stays outside the untrusted data block.
+        preference = ""
     material: dict = {}
     fields: list[tuple[dict, str, str, int]] = []
     snapshot = evidence.get("practice_snapshot")
@@ -159,3 +163,14 @@ def render_material(evidence: dict) -> str:
         target[key] = _fit(text, limit, budget)
         remaining -= len(_json(target[key])) - 2
     return prefix + _json(material)
+
+
+def contains_full_source(material: str, source: str | None) -> bool:
+    """Never offer physical line numbers against a budget-clipped attachment."""
+    if not source:
+        return False
+    try:
+        data = json.loads(material.rsplit("\n", 1)[-1])
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("practice_snapshot") == source

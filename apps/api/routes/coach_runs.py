@@ -1,10 +1,11 @@
 """Subject-scoped run status, replay and cancellation for Coach."""
 
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Row
 
 from apps.api.coach_revocation import CoachStreamResponse
@@ -15,7 +16,7 @@ from apps.api.routes.coach import Access, binding_keys
 from packages.agent_runtime.models import AgentRun
 from packages.agent_templates.teaching import TeachingView, public_example
 from packages.core.errors.exceptions import AgentHubError
-from packages.core.presentation import is_presentation_kind_v1
+from packages.core.presentation import MAX_CODE_LINES, is_presentation_kind_v1, parse_code_label
 from packages.threads.coach_binding import CoachBindings
 
 router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
@@ -36,8 +37,19 @@ class CoachRunResponse(BaseModel):
     failure_code: str | None
 
 
+class CodeAnnotation(BaseModel):
+    """Static source location only. No source text, patch or execution claim."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+    v: int = Field(ge=1, le=1)
+    line: int = Field(ge=1, le=MAX_CODE_LINES)
+    category: Literal["boundary", "logic", "implementation", "complexity", "syntax"]
+
+
 class CoachRunStatusResponse(CoachRunResponse):
     teaching_view: TeachingView | None = None
+    code_annotation: CodeAnnotation | None = None
 
 
 def _project(run: AgentRun | Row) -> CoachRunResponse:
@@ -91,14 +103,17 @@ async def get_coach_run(
 ) -> CoachRunStatusResponse:
     run = await _owned_run(request, access, conversation_id, run_id, status_only=True)
     response = CoachRunStatusResponse(**_project(run).model_dump())
-    kind = getattr(run, "presentation_kind", None)
     if (
         response.status == "SUCCEEDED"
         and response.tool_call_count == 0
         and (response.final_output or "").strip()
-        and is_presentation_kind_v1(kind)
     ):
-        response.teaching_view = public_example(kind)
+        label = getattr(run, "presentation_kind", None)
+        if parsed := parse_code_label(label):
+            category, line = parsed
+            response.code_annotation = CodeAnnotation(v=1, line=line, category=category)
+        elif is_presentation_kind_v1(label):
+            response.teaching_view = public_example(label)
     return response
 
 

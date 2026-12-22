@@ -9,7 +9,6 @@ from sqlalchemy.orm import aliased
 from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.core.presentation import PROBLEM_BY_KIND
 from packages.threads.coach_models import CoachBinding
 from packages.threads.coach_requests import CoachRequest
 from packages.threads.models import AgentThread, ThreadTurn
@@ -96,17 +95,18 @@ def _live_runs(context: WorkspaceExecutionContext, thread_id: UUID, agent_id: UU
 def _status_columns():
     # Limit first by MODEL order, never by the presence of a marker. A later
     # unmarked or unsuccessful attempt must not revive a stale choice.
-    kind = RunStep.safe_metadata["presentation_v1"].as_string()
+    # Return only a bounded label. The API validates the complete value, never a prefix.
+    label = RunStep.safe_metadata["presentation_v1"].as_string()
     # A recorded tool proposal also disqualifies the step if execution never
     # incremented the Run counter. Never cast untrusted JSON text to an integer.
     tools = RunStep.safe_metadata["tool_count"].as_string()
     eligible = and_(
         RunStep.status == "SUCCEEDED",
-        kind.in_(tuple(PROBLEM_BY_KIND)),
+        func.length(label).between(1, 24),
         func.coalesce(cast(tools, String), "0") == "0",
     )
     final_choice = (
-        select(case((eligible, kind)))
+        select(case((eligible, label)))
         .where(
             RunStep.workspace_id == AgentRun.workspace_id,
             RunStep.agent_run_id == AgentRun.id,

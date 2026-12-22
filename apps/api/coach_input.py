@@ -74,7 +74,10 @@ class CoachTurn(_CoachInput):
     client_token: str = Field(pattern=r"^[a-f0-9]{32}$", repr=False)
     study_mode: Literal["auto", "hint", "review", "code"] = "auto"
     # The site advertises a renderer, never a selected component or layout.
-    presentation: Literal["teaching-v1"] | None = None
+    presentation: Literal["teaching-v1", "code-v1"] | None = None
+    teaching_step: (
+        Literal["orient", "key", "demo", "attempt", "feedback", "transfer", "solution"] | None
+    ) = None
     practice_snapshot: str | None = Field(default=None, max_length=8_000, repr=False)
     page_context: CoachPageContext | None = Field(default=None, repr=False)
     learning_context: LearningGrant | None = Field(default=None, repr=False)
@@ -83,10 +86,18 @@ class CoachTurn(_CoachInput):
     def _check_snapshot(self) -> Self:
         if self.practice_snapshot is not None and self.study_mode != "code":
             raise ValueError("practice_snapshot requires code mode.")
+        if self.teaching_step is not None and (
+            self.study_mode != "hint" or self.learning_context is not None
+        ):
+            raise ValueError("A teaching step requires hint mode without a learning grant.")
+        if self.presentation == "code-v1" and (
+            self.practice_snapshot is None or self.learning_context is not None
+        ):
+            raise ValueError("Line review requires a source attachment without a learning grant.")
         return self
 
     def evidence(self) -> dict:
         return self.model_dump(
-            include={"study_mode", "practice_snapshot", "page_context"},
+            include={"study_mode", "teaching_step", "practice_snapshot", "page_context"},
             exclude_defaults=True,
         )

@@ -260,7 +260,8 @@ async def test_fastapi_only_advertises_optional_view_on_get(site):
 
     status = response_model(path, "get")
     cancel = response_model(path + "/cancel", "post")
-    assert status["properties"].keys() == cancel["properties"].keys() | {"teaching_view"}
-    assert "teaching_view" not in cancel["properties"]
-    assert "teaching_view" not in status["required"]
+    display = {"teaching_view", "code_annotation"}
+    assert status["properties"].keys() == cancel["properties"].keys() | display
+    assert display.isdisjoint(cancel["properties"])
+    assert display.isdisjoint(status["required"])
     assert set(status["required"]) == set(cancel["required"])
