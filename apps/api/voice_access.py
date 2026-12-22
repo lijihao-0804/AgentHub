@@ -1,0 +1,188 @@
+"""Backend-only voice admission. No media, credentials or session cache in a grant.
+
+Like Django Channels' long-lived consumer guidance, re-read authorization while
+idle (https://channels.readthedocs.io/en/stable/topics/authentication.html).
+The socket owner must also recheck at dispatch and delivery boundaries and
+race pending I/O against the event. Polling cannot retract in-flight bytes.
+"""
+
+import asyncio
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
+from uuid import UUID, uuid4
+
+from anyio import CancelScope
+from fastapi import Request, WebSocket
+
+from apps.api.coach_auth import CoachAccess, _single_header, coach_access
+from apps.api.coach_boundary import voice_conversation
+from apps.api.coach_revocation import _subscriptions
+from apps.api.coach_turns import coach_threads
+from apps.api.coach_version import require_coach_version
+from apps.api.dependencies import get_db_session_factory
+from packages.control_plane.rbac import WORKSPACE_READ
+from packages.core.errors.exceptions import AgentHubError
+from packages.core.workspace_rls import workspace_scope
+from packages.threads.coach_binding import CoachBindings
+
+_POLL_SECONDS = 1.0
+_CHECK_TIMEOUT = 3.0
+
+
+@dataclass(frozen=True)
+class VoiceGrant:
+    access: CoachAccess
+    conversation_id: UUID
+    thread_id: UUID
+    request_key: str
+    agent_version_id: UUID
+
+
+def _request(ws: WebSocket) -> Request:
+    # Starlette's Request requires an HTTP scope. Project only the shared
+    # HTTPConnection fields used by Coach; never consume a websocket frame.
+    if not getattr(ws.state, "request_id", None):
+        ws.state.request_id = str(uuid4())
+    return Request(
+        {
+            "type": "http",
+            "app": ws.app,
+            "state": ws.scope["state"],
+            "headers": ws.scope.get("headers", []),
+        }
+    )
+
+
+def _denied() -> AgentHubError:
+    return AgentHubError("FORBIDDEN", "Voice access denied.", 403)
+
+
+async def _resolve(ws: WebSocket, conversation_id: UUID) -> VoiceGrant:
+    if not isinstance(conversation_id, UUID) or voice_conversation(ws.scope) != conversation_id:
+        raise _denied()
+    request = _request(ws)
+    key = _single_header(request, b"x-voice-request")
+    if not re.fullmatch("[0-9a-f]{32}", key):
+        raise AgentHubError("VALIDATION_ERROR", "Invalid voice request.", 422)
+
+    access = await coach_access(request)
+    context = access.context
+    if context.execution_origin != "API" or "agent_run" not in context.permissions:
+        raise _denied()
+    context = context.model_copy(
+        update={"permissions": context.permissions & {"agent_run", WORKSPACE_READ}}
+    )
+    access = replace(access, context=context)
+    factory = get_db_session_factory(request)
+    with workspace_scope(context):
+        bindings = CoachBindings(factory)
+        keys = dict(
+            subject_id=access.subject_id, agent_id=access.agent_id, conversation_id=conversation_id
+        )
+        thread_id = await bindings.require(context, **keys)
+        thread, version = await coach_threads(factory).resolve_agent_version(context, thread_id)
+        if (
+            thread.id != thread_id
+            or thread.agent_id != access.agent_id
+            or thread.created_by != UUID(context.user_id or "")
+            or thread.workspace_id != UUID(context.workspace_id)
+        ):
+            raise _denied()
+        await require_coach_version(factory, access, version)
+        # A DELETE can commit during resolution of the published snapshot.
+        if await bindings.require(context, **keys) != thread_id:
+            raise _denied()
+    return VoiceGrant(access, conversation_id, thread_id, key, version)
+
+
+async def authorize_voice(ws: WebSocket, conversation_id: UUID) -> VoiceGrant:
+    """Authenticate before accept. Never reserve or create a conversation."""
+    try:
+        async with asyncio.timeout(_CHECK_TIMEOUT):
+            return await _resolve(ws, conversation_id)
+    except AgentHubError as exc:
+        if exc.status_code < 500:
+            raise
+    except Exception:
+        pass
+    raise AgentHubError("VOICE_UNAVAILABLE", "Voice is unavailable.", 503) from None
+
+
+async def recheck_voice(ws: WebSocket, grant: VoiceGrant) -> None:
+    """Reject identity, binding, permissions or publication drift on a live socket."""
+    if await authorize_voice(ws, grant.conversation_id) != grant:
+        raise _denied()
+
+
+async def recheck_delivery(ws: WebSocket, grant: VoiceGrant) -> None:
+    """One fresh binding read between full admission, dispatch and idle checks."""
+    try:
+        async with asyncio.timeout(_CHECK_TIMEOUT):
+            access = grant.access
+            request = _request(ws)
+            if (
+                voice_conversation(ws.scope) != grant.conversation_id
+                or request.state.request_id != access.context.request_id
+                or _single_header(request, b"x-voice-request") != grant.request_key
+                or _single_header(request, b"x-coach-subject").lower() != str(access.subject_id)
+            ):
+                raise _denied()
+            with workspace_scope(access.context):
+                thread_id = await CoachBindings(get_db_session_factory(request)).require(
+                    access.context,
+                    subject_id=access.subject_id,
+                    agent_id=access.agent_id,
+                    conversation_id=grant.conversation_id,
+                )
+                if thread_id != grant.thread_id:
+                    raise _denied()
+                return
+    except AgentHubError as exc:
+        if exc.status_code < 500:
+            raise
+    except Exception:
+        pass
+    raise AgentHubError("VOICE_UNAVAILABLE", "Voice is unavailable.", 503) from None
+
+
+@asynccontextmanager
+async def watch_voice(ws: WebSocket, grant: VoiceGrant) -> AsyncIterator[asyncio.Event]:
+    """Share Coach's after-commit signal; independently detect other workers' commits."""
+    revoked = asyncio.Event()
+    registry = _subscriptions(_request(ws))
+    listeners = registry.setdefault(grant.thread_id, set())
+    listeners.add(revoked)
+
+    async def monitor() -> None:
+        while not revoked.is_set():
+            try:
+                await asyncio.wait_for(revoked.wait(), _POLL_SECONDS)
+                return
+            except TimeoutError:
+                pass
+            try:
+                await recheck_voice(ws, grant)
+            except Exception:
+                revoked.set()
+                return
+
+    task = None
+    try:
+        # Subscribe before checking to close the handshake-to-watch gap.
+        try:
+            await recheck_voice(ws, grant)
+        except AgentHubError:
+            revoked.set()
+        if not revoked.is_set():
+            task = asyncio.create_task(monitor())
+        yield revoked
+    finally:
+        listeners.discard(revoked)
+        if not listeners:
+            del registry[grant.thread_id]
+        if task is not None:
+            task.cancel()
+            with CancelScope(shield=True):
+                await asyncio.gather(task, return_exceptions=True)

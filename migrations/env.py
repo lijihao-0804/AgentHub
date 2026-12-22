@@ -35,6 +35,7 @@ from packages.threads import models as _thread_models  # noqa: F401
 from packages.threads import summary_eligibility as _summary_eligibility  # noqa: F401
 from packages.threads import summary_review_models as _summary_review_models  # noqa: F401
 from packages.tools import models as _tool_models  # noqa: F401
+from packages.voice import models as _voice_models  # noqa: F401
 from packages.wiki import models as _wiki_models  # noqa: F401
 
 config = context.config

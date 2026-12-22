@@ -25,6 +25,9 @@ def _subscriptions(request: Request) -> dict[UUID, set[Event]]:
 
 
 def revoke_subscribers(request: Request, thread_id: UUID) -> None:
+    questions = getattr(request.app.state, "voice_questions", None)
+    if questions is not None:
+        questions.discard(thread_id)
     # The boundary tracks requests that may still be resolving a Thread or Run.
     for stop in getattr(request, "scope", {}).get("agenthub.coach.pending", ()):
         stop.set()

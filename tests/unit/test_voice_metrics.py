@@ -1,3 +1,4 @@
+from copy import deepcopy
 from types import SimpleNamespace as Row
 from uuid import uuid4
 
@@ -126,3 +127,81 @@ def test_missing_and_legacy():
     )
     item.expected = {}
     assert voice_metrics([(sample, item, variant)]) == {}
+
+
+def test_case_identity_deduplicates_only_voice_and_preserves_legacy_trials():
+    row = case()
+    duplicate = deepcopy(row)
+    duplicate[0].id = str(row[0].id)
+    rows = [row, duplicate, case(spoken_pass=False)]
+    result = foundation_metrics(rows)
+    assert result["voice_technical_pass_rate"].value == 0.5
+    assert result["voice_first_sound_p50_ms"].sample_count == 2
+    assert result["voice_mean_estimated_cny"].sample_count == 2
+    assert {k: v for k, v in result.items() if not k.startswith("voice_")} == foundation_metrics(
+        [(s, Row(expected={}), v) for s, _, v in rows]
+    )
+    legacy = (Row(observation=row[0].observation), Row(expected=row[1].expected), None)
+    score = voice_metrics([legacy, legacy])["voice_technical_pass_rate"]
+    assert score.numerator == score.denominator == 2
+
+
+@pytest.mark.parametrize("field", ["receipt", "invalid", "status", "item", "variant", "label"])
+def test_conflicting_copies_remain_unverified_in_either_order(field):
+    original = case()
+    other = deepcopy(original)
+    sample, item, variant = other
+    if field == "receipt":
+        sample.observation[KEY]["first_sound_ms"] = 1
+    elif field == "invalid":
+        sample.observation[KEY]["completed"] = 1
+    elif field == "status":
+        sample.status = "FAILED"
+    elif field == "item":
+        item.id = uuid4()
+    elif field == "variant":
+        variant.id = uuid4()
+    else:
+        item.expected[KEY]["intent"] = "social"
+    for a, b in [(original, other), (other, original)]:
+        output = voice_metrics([a, b, a])
+        assert output["voice_receipt_coverage"].denominator == 1
+        assert output["voice_receipt_coverage"].value == 0
+        assert output["voice_completion_rate"].value == 0
+        assert output["voice_mean_estimated_cny"].status == MetricStatus.NOT_AVAILABLE
+        assert output["voice_first_sound_p50_ms"].status == MetricStatus.NOT_AVAILABLE
+        assert output["voice_technical_pass_rate"].value in (None, 0)
+
+
+@pytest.mark.parametrize(
+    "source,field,value",
+    [
+        ("case", "status", "FAILED"),
+        ("case", "status", "CANCELLED"),
+        ("case", "status", "RUNNING"),
+        ("case", "observed_agent_status", "FAILED"),
+        ("case", "failure_code", "TIMEOUT"),
+        ("obs", "observed_agent_status", "NEEDS_ATTENTION"),
+        ("obs", "observed_agent_failure_code", "TIMEOUT"),
+        ("obs", "status", "FAILED"),
+    ],
+)
+def test_failure_overrides_delivery_without_mutating_receipt(source, field, value):
+    rows = [case(behavior="tech"), case("social"), case("interrupt", late_audio_blocked=True)]
+    for sample, _, _ in rows:
+        if source == "case":
+            setattr(sample, field, value)
+        else:
+            sample.observation[field] = value
+    output = voice_metrics(rows)
+    for name in (
+        "completion_rate",
+        "technical_pass_rate",
+        "simple_pass_rate",
+        "behavior_accuracy",
+        "late_audio_blocked_rate",
+    ):
+        assert output["voice_" + name].value == 0
+    assert output["voice_first_sound_p95_ms"].status == MetricStatus.NOT_AVAILABLE
+    assert output["voice_mean_estimated_cny"].value == pytest.approx(0.015)
+    assert all(s.observation[KEY]["completed"] for s, _, _ in rows)

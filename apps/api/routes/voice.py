@@ -1,0 +1,332 @@
+"""One authorized, bounded PCM stream per connection. No replayable transcript."""
+
+import asyncio
+import json
+from contextlib import suppress
+from dataclasses import asdict
+from time import perf_counter
+from uuid import UUID
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from apps.api.coach_privacy import check_private_input
+from apps.api.voice_access import (
+    VoiceGrant,
+    authorize_voice,
+    recheck_delivery,
+    recheck_voice,
+    watch_voice,
+)
+from apps.api.voice_interview import questions
+from apps.api.voice_service import AuthorizedProvider, caps, get_provider
+from packages.core.errors.exceptions import AgentHubError
+from packages.core.workspace_rls import workspace_scope
+from packages.evaluation.online.voice import project_check, reference_check
+from packages.voice.contracts import MAX_INPUT_BYTES, TurnStats, VoiceError
+from packages.voice.interview_cards import lookup_interview
+from packages.voice.ledger import VoiceLedger
+from packages.voice.profile import RESERVATION, estimate, voice_profile_hash
+from packages.voice.public_cards import lookup
+from packages.voice.runtime import run_turn
+
+router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
+
+
+def interview_evidence(text):
+    cards = lookup_interview(text)
+    if len(cards) < 2:
+        cards = [*cards, *lookup(text)]
+    return cards[:2]
+
+
+def _unique(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise VoiceError("protocol")
+    return dict(pairs)
+
+
+def _command(text):
+    if not isinstance(text, str) or len(text) > 160:
+        raise VoiceError("protocol")
+    try:
+        obj = json.loads(text, object_pairs_hook=_unique)
+    except ValueError:
+        raise VoiceError("protocol") from None
+    if not isinstance(obj, dict):
+        raise VoiceError("protocol")
+    return obj
+
+
+class Media:
+    def __init__(self, ws: WebSocket, grant: VoiceGrant, stop: asyncio.Event):
+        self.ws, self.grant, self.stop = ws, grant, stop
+        self.queue = asyncio.Queue[bytes | None](maxsize=32)
+        self.input_size = 0
+        self.output_size = 0
+        self.started = perf_counter()
+        self.committed = None
+        self.transcript = ""
+        self.delivery = {}
+        self.played = asyncio.Event()
+        self.stats = TurnStats()
+
+    async def receive(self):
+        while True:
+            event = await self.ws.receive()
+            if event["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect()
+            data = event.get("bytes")
+            if data is not None:
+                self.input_size += len(data)
+                if (
+                    self.committed
+                    or not 0 < len(data) <= 3200
+                    or len(data) % 2
+                    or self.input_size > MAX_INPUT_BYTES
+                ):
+                    raise VoiceError("protocol")
+                # A blocked ASR upload must not trap cancel behind an unbounded wait.
+                try:
+                    self.queue.put_nowait(data)
+                except asyncio.QueueFull:
+                    raise VoiceError("protocol") from None
+                continue
+            obj = _command(event.get("text"))
+            if obj == {"type": "cancel"}:
+                return "cancelled"
+            if obj == {"type": "commit"} and not self.committed and self.input_size >= 3200:
+                self.committed = perf_counter()
+                try:
+                    self.queue.put_nowait(None)
+                except asyncio.QueueFull:
+                    raise VoiceError("protocol") from None
+                continue
+            if self.output_size:
+                for kind, key, limit in (
+                    ("playback", "first_sound_ms", 120000),
+                    ("mute", "local_silence_ms", 5000),
+                ):
+                    if (
+                        obj.get("type") == kind
+                        and set(obj) == {"type", key}
+                        and key not in self.delivery
+                        and type(obj[key]) is int
+                        and 0 <= obj[key] <= limit
+                    ):
+                        self.delivery[key] = obj[key]
+                        if kind == "playback":
+                            self.played.set()
+                        break
+                else:
+                    raise VoiceError("protocol")
+                continue
+            raise VoiceError("protocol")
+
+    async def frames(self):
+        async with asyncio.timeout(40):
+            while (frame := await self.queue.get()) is not None:
+                if self.stop.is_set():
+                    raise VoiceError("revoked")
+                yield frame
+
+    async def emit(self, item):
+        if self.stop.is_set():
+            raise VoiceError("revoked")
+        # Check the durable binding before *every* delivery. Re-resolve the
+        # full privilege/snapshot at stream boundaries and on the idle timer.
+        if (isinstance(item, bytes) and not self.output_size) or (
+            isinstance(item, dict) and item["type"] == "transcript"
+        ):
+            await recheck_voice(self.ws, self.grant)
+        else:
+            await recheck_delivery(self.ws, self.grant)
+        if self.stop.is_set():
+            raise VoiceError("revoked")
+        async with asyncio.timeout(4):
+            if isinstance(item, bytes):
+                if self.committed is None:
+                    raise VoiceError("protocol")
+                await self.ws.send_bytes(item)
+                self.output_size += len(item)
+                self.delivery.setdefault(
+                    "server_audio_ms", round(1000 * (perf_counter() - self.committed), 2)
+                )
+            else:
+                check_private_input(item["text"], {})
+                if item["type"] == "transcript":
+                    self.transcript = item["text"]
+                await self.ws.send_json(item)
+
+    async def run(self, provider, previous):
+        runner = asyncio.create_task(
+            run_turn(
+                provider=AuthorizedProvider(provider, self.ws, self.grant, self.stop),
+                frames=self.frames(),
+                emit=self.emit,
+                stats=self.stats,
+                lookup=interview_evidence,
+                previous=previous,
+            )
+        )
+        read = asyncio.create_task(self.receive())
+        revoked = asyncio.create_task(self.stop.wait())
+        try:
+            finished, _ = await asyncio.wait(
+                (runner, read, revoked), return_when=asyncio.FIRST_COMPLETED
+            )
+            if self.stop.is_set():
+                raise VoiceError("revoked")
+            if read in finished:
+                raise VoiceError(read.result())
+            answer = runner.result()
+            # Some short replies finish synthesis before the client has played its
+            # first non-silent buffer. A missing optional report is not zero latency.
+            if not self.played.is_set() and self.output_size:
+                playback = asyncio.create_task(self.played.wait())
+                try:
+                    await asyncio.wait(
+                        (read, revoked, playback),
+                        timeout=0.18,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if self.stop.is_set():
+                        raise VoiceError("revoked")
+                    if read.done():
+                        raise VoiceError(read.result())
+                finally:
+                    playback.cancel()
+                    await asyncio.gather(playback, return_exceptions=True)
+            return answer
+        finally:
+            for job in (runner, read, revoked):
+                if not job.done():
+                    job.cancel()
+            await asyncio.gather(runner, read, revoked, return_exceptions=True)
+
+    def receipt(self, reason, answer):
+        stats = self.stats
+        usage = stats.usage
+        amount = (
+            None
+            if reason
+            else estimate(usage, classifier=stats.classifier_called, expert=stats.expert_called)
+        )
+        counts = asdict(usage)
+        counts.pop("complete")
+        metrics = {
+            **counts,
+            **stats.timings,
+            **self.delivery,
+            "input_bytes": self.input_size,
+            "output_bytes": self.output_size,
+            "elapsed_ms": round((perf_counter() - self.started) * 1000, 2),
+            "intent": stats.intent,
+            "interview_mode": stats.interview_mode,
+            "classifier_called": stats.classifier_called,
+            "expert_called": stats.expert_called,
+            "script_matched": stats.script_matched,
+            "evidence_count": stats.evidence_count,
+            "usage_complete": amount is not None,
+        }
+        if reason != "cancelled":
+            # An unsolicited mute report on a successful turn is not a barge-in.
+            metrics.pop("local_silence_ms", None)
+        if reason:
+            metrics["failure_code"] = reason
+        elif answer and self.transcript:
+            if stats.interview_mode == "project":
+                metrics.update(project_check(self.transcript, answer))
+            elif stats.interview_mode != "interview":
+                metrics.update(reference_check(self.transcript, answer))
+        return metrics, amount
+
+
+async def _serve(ws, grant, provider, ledger, turn_id):
+    reason = "internal"
+    answer = None
+    async with watch_voice(ws, grant) as stop:
+        media = Media(ws, grant, stop)
+        history = questions(ws.app)
+        panel, previous = history.begin(grant)
+        try:
+            if stop.is_set():
+                raise VoiceError("revoked")
+            await ws.send_json({"type": "ready", "input_rate": 16000, "output_rate": 24000})
+            async with asyncio.timeout(90):
+                answer = await media.run(provider, previous)
+            await recheck_voice(ws, grant)
+            if stop.is_set():
+                raise VoiceError("revoked")
+            reason = None
+        except WebSocketDisconnect:
+            reason = "disconnect"
+        except AgentHubError:
+            reason = "forbidden"
+        except TimeoutError:
+            reason = "timeout"
+        except VoiceError as e:
+            reason = e.code if e.code in ("protocol", "revoked", "cancelled") else "upstream"
+        finally:
+            metrics, amount = media.receipt(reason, answer)
+            status = (
+                "SUCCEEDED"
+                if not reason
+                else ("CANCELLED" if reason in ("cancelled", "revoked", "disconnect") else "FAILED")
+            )
+            actual = await asyncio.shield(
+                ledger.finish(turn_id, status=status, metrics=metrics, estimated_cny=amount)
+            )
+            if actual != status:
+                reason = "revoked" if actual == "CANCELLED" else "unconfirmed"
+        if reason == "disconnect":
+            return
+        if reason == "cancelled":
+            await ws.send_json({"type": "cancelled"})
+        elif reason or stop.is_set():
+            await ws.send_json({"type": "error", "code": "VOICE_UNAVAILABLE"})
+        else:
+            await recheck_voice(ws, grant)
+            if not stop.is_set():
+                await ws.send_json({"type": "done", "text": answer, "intent": media.stats.intent})
+                if not stop.is_set():
+                    history.finish(grant.thread_id, panel, media.stats, answer)
+
+
+@router.websocket("/{conversation_id}/voice")
+async def voice(ws: WebSocket, conversation_id: UUID):
+    accepted = False
+    try:
+        grant = await authorize_voice(ws, conversation_id)
+        provider = get_provider(ws)
+        global_cap, user_cap = caps()
+        factory = ws.app.state.db_session_factory
+        ledger = VoiceLedger(factory)
+        with workspace_scope(grant.access.context):
+            turn_id = await ledger.reserve(
+                workspace_id=UUID(grant.access.context.workspace_id),
+                subject_id=grant.access.subject_id,
+                conversation_id=conversation_id,
+                thread_id=grant.thread_id,
+                agent_version_id=grant.agent_version_id,
+                request_key=grant.request_key,
+                profile_hash=voice_profile_hash(),
+                cap_cny=global_cap,
+                subject_cap_cny=user_cap,
+                reserve_cny=RESERVATION,
+            )
+            try:
+                await ws.accept()
+            except BaseException:
+                # This code path precedes watch, ready, ASR and TTS setup.
+                await asyncio.shield(ledger.abort_setup(turn_id))
+                raise
+            accepted = True
+            await _serve(ws, grant, provider, ledger, turn_id)
+    except Exception:
+        # No provider, database, prompt or credential details in ASGI errors.
+        if accepted:
+            with suppress(Exception):
+                await ws.send_json({"type": "error", "code": "VOICE_UNAVAILABLE"})
+    finally:
+        with suppress(Exception):
+            await ws.close(code=1000 if accepted else 1008)

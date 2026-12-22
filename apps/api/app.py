@@ -39,6 +39,8 @@ from apps.api.routes.runs import router as runs_router
 from apps.api.routes.support import router as support_router
 from apps.api.routes.tenancy import router as tenancy_router
 from apps.api.routes.threads import router as threads_router
+from apps.api.routes.voice import router as voice_router
+from apps.api.routes.voice_evaluation import router as voice_evaluation_router
 from apps.api.routes.wiki import router as wiki_router
 from packages.agent_runtime.adapters.langgraph import configure_windows_asyncio_policy
 from packages.approvals.notifications import ApprovalWebhook
@@ -121,6 +123,13 @@ async def lifespan(app: FastAPI):
                 # when workspace quotas are disabled. Flush before DB disposal.
                 await coach.stream_registry.aclose()
                 app.state.coach_run_service = None
+            questions = getattr(app.state, "voice_questions", None)
+            if questions is not None:
+                questions.close()
+            voice_provider = getattr(app.state, "voice_provider", None)
+            if voice_provider is not None:
+                await voice_provider.aclose()
+                app.state.voice_provider = None
             close_production_retrieval_components()
             await close_production_mcp_clients()
             await close_provider_http_pools()
@@ -179,6 +188,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(coach_router)
     app.include_router(coach_recovery_router)
     app.include_router(coach_runs_router)
+    app.include_router(voice_router)
+    app.include_router(voice_evaluation_router)
     app.include_router(evaluation_router)
     app.include_router(evaluation_v2_router)
     app.include_router(judge_calibration_router)

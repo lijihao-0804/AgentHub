@@ -1,0 +1,106 @@
+"""Composition and delivery guards for an internal Coach speech turn."""
+
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from decimal import Decimal, InvalidOperation
+
+from fastapi import WebSocket
+
+from apps.api.coach_privacy import check_private_input
+from apps.api.voice_access import VoiceGrant, recheck_voice
+from packages.core.errors.exceptions import AgentHubError
+from packages.voice.contracts import VoiceError, VoiceProvider
+from packages.voice.profile import RESERVATION, voice_profile_hash
+
+
+def caps() -> tuple[Decimal, Decimal]:
+    try:
+        global_cap = Decimal(os.getenv("AGENTHUB_VOICE_DAILY_CNY", "5"))
+        user_cap = Decimal(os.getenv("AGENTHUB_VOICE_SUBJECT_DAILY_CNY", "1"))
+        if (
+            global_cap.is_finite()
+            and user_cap.is_finite()
+            and RESERVATION <= user_cap <= global_cap <= 50
+        ):
+            return global_cap, user_cap
+    except InvalidOperation:
+        pass
+    raise AgentHubError("VOICE_NOT_CONFIGURED", "Invalid speech budget.", 503)
+
+
+def get_provider(ws: WebSocket) -> VoiceProvider:
+    # Injection is local to an ASGI app instance. No test-mode HTTP header or env switch.
+    factory = getattr(ws.app.state, "voice_provider_factory", None)
+    if factory is not None:
+        return factory()
+    cached = getattr(ws.app.state, "voice_provider", None)
+    if cached is None:
+        from packages.voice.provider import AliyunVoiceProvider
+
+        if os.getenv("AGENTHUB_VOICE_PROFILE_HASH") != voice_profile_hash():
+            raise AgentHubError("VOICE_NOT_CONFIGURED", "Voice profile unavailable.", 503)
+        try:
+            cached = AliyunVoiceProvider(
+                os.environ["AGENTHUB_VOICE_HOST"], os.environ["AGENTHUB_VOICE_KEY"]
+            )
+        except (KeyError, ValueError, VoiceError):
+            raise AgentHubError("VOICE_NOT_CONFIGURED", "Speech unavailable.", 503) from None
+        ws.app.state.voice_provider = cached
+    return cached
+
+
+class AuthorizedProvider:
+    """A new external dispatch requires live authority, even after ASR."""
+
+    def __init__(
+        self, provider: VoiceProvider, ws: WebSocket, grant: VoiceGrant, stop: asyncio.Event
+    ):
+        self.provider = provider
+        self.ws = ws
+        self.grant = grant
+        self.stop = stop
+
+    async def check(self):
+        if not self.stop.is_set():
+            await recheck_voice(self.ws, self.grant)
+        if self.stop.is_set():
+            raise VoiceError("revoked")
+
+    async def recognize(self, frames, usage):
+        await self.check()
+        heard = await self.provider.recognize(frames, usage)
+        check_private_input(heard, {})
+        return heard
+
+    @asynccontextmanager
+    async def speaker(self, usage):
+        await self.check()
+        async with self.provider.speaker(usage) as speech:
+
+            async def expose(text):
+                check_private_input(text, {})
+                await self.check()
+                async with _closing(speech(text)) as pcm:
+                    async for data in pcm:
+                        yield data
+
+            yield expose
+
+    async def generate(self, messages, *, purpose, max_tokens, usage):
+        await self.check()
+        async with _closing(
+            self.provider.generate(messages, purpose=purpose, max_tokens=max_tokens, usage=usage)
+        ) as stream:
+            async for chunk in stream:
+                yield chunk
+
+
+@asynccontextmanager
+async def _closing(iterator):
+    try:
+        yield iterator
+    finally:
+        close = getattr(iterator, "aclose", None)
+        if close is not None:
+            await close()

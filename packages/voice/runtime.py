@@ -1,0 +1,279 @@
+"""One authorized turn. All stream state and backpressure are local to this call."""
+
+import asyncio
+import re
+from collections.abc import AsyncIterable, AsyncIterator
+from contextlib import asynccontextmanager
+from time import perf_counter
+
+from . import policy
+from .contracts import (
+    MAX_INPUT_BYTES,
+    MAX_OUTPUT_BYTES,
+    MAX_SPEECH_CHARS,
+    Emit,
+    InterviewCue,
+    Lookup,
+    TurnStats,
+    VoiceError,
+    VoiceProvider,
+)
+
+
+@asynccontextmanager
+async def _stream[T](iterator: AsyncIterator[T]):
+    """Also close a suspended upstream generator on downstream failure."""
+    try:
+        yield iterator
+    finally:
+        close = getattr(iterator, "aclose", None)
+        if close is not None:
+            await close()
+
+
+def _boundary(text: str, first: bool) -> int:
+    # Keep decimal points, identifiers, parenthesized arguments and quoted text intact.
+    pairs = {"(": ")", "（": "）", "[": "]", "【": "】", "“": "”", "`": "`", '"': '"'}
+    stack = []
+    for i, char in enumerate(text, 1):
+        if stack and char == stack[-1]:
+            stack.pop()
+        elif char in pairs:
+            stack.append(pairs[char])
+        elif not stack:
+            if char in "。！？；!?;\n" and i >= (5 if first else 20):
+                return i
+            if char == "，" and i >= (12 if first else 36):
+                return i
+    return 0
+
+
+def _first_question(text: str) -> str:
+    """Do not speak a second probe or leak a trailing answer into the next turn."""
+    end = re.search(r"[?？]", text)
+    if not end:
+        return ""
+    question = text[: end.end()].strip()
+    # Trim only an independent second question. Do not split a list of objects
+    # ("如何对比吞吐量以及延时？") or a dependent conditional clause.
+    clauses = re.split(
+        r"[,，；;]\s*(?:以及|还有|另外|同时|其次|并且|再问一下)", question, maxsplit=1
+    )
+    ask = r"如何|怎么|怎样|哪|什么|为何|为什么|是否|能否|多少|吗|还是"
+    if len(clauses) == 2 and all(re.search(ask, clause) for clause in clauses):
+        return clauses[0].rstrip() + "？"
+    # A single question mark may still hide two independent requests.
+    pieces = re.split(r"[,，；;]", question)
+    for i in range(1, len(pieces)):
+        if (
+            re.search(ask, pieces[i - 1])
+            and not pieces[i - 1].endswith(
+                ("时", "时候", "的话", "情况下", "之后", "之前", "前提下")
+            )
+            and re.match(
+                r"(?:具体|那|又|你又|当时|后续|可以|再|依据|原因|理由|为什么|如何|怎么)",
+                pieces[i],
+            )
+            and re.search(ask, pieces[i])
+        ):
+            return "，".join(pieces[:i]).rstrip() + "？"
+    return question
+
+
+async def run_turn(
+    *,
+    provider: VoiceProvider,
+    frames: AsyncIterable[bytes],
+    emit: Emit,
+    stats: TurnStats,
+    lookup: Lookup,
+    previous: InterviewCue | None = None,
+) -> str:
+    segments: asyncio.Queue[str | None] = asyncio.Queue(maxsize=2)
+    input_end: float | None = None
+    emitted = asyncio.Lock()
+    synthesized = ""
+
+    def mark(key: str) -> None:
+        if input_end is None:
+            raise VoiceError("incomplete_input")
+        stats.timings.setdefault(key, round((perf_counter() - input_end) * 1000, 3))
+
+    async def send(item: dict[str, str] | bytes) -> None:
+        async with emitted:
+            await emit(item)
+
+    async def audio() -> AsyncIterator[bytes]:
+        nonlocal input_end
+        total = 0
+        async for frame in frames:
+            if not isinstance(frame, bytes) or not frame or len(frame) % 2:
+                raise VoiceError("invalid_input_pcm")
+            total += len(frame)
+            if total > MAX_INPUT_BYTES:
+                raise VoiceError("input_limit")
+            yield frame
+        if not total:
+            raise VoiceError("empty_input")
+        input_end = perf_counter()
+
+    async def route(text: str) -> str:
+        question = previous.question if previous else ""
+        mode = policy.interview_mode(text, question)
+        kind = policy.intent(text)
+        if mode in ("interview", "project") and kind not in ("control", "social"):
+            # A candidate's short answer need not look like a technical question.
+            kind = "tech"
+        if kind == "ambiguous":
+            messages = policy.classification_messages(text)
+            stats.classifier_called = True
+            label = ""
+            async with _stream(
+                provider.generate(messages, purpose="classifier", max_tokens=4, usage=stats.usage)
+            ) as stream:
+                async for part in stream:
+                    label += part
+                    if len(label) > 16:
+                        raise VoiceError("invalid_intent")
+            label = label.strip()
+            if label in ("4", "5"):
+                kind = "tech"
+                mode = "project" if label == "4" else "interview"
+            else:
+                kind = {"1": "tech", "2": "control", "3": "social"}.get(label)
+        if kind not in ("tech", "control", "social"):
+            raise VoiceError("invalid_intent")
+        stats.intent = kind
+        if kind == "tech":
+            stats.interview_mode = mode
+            if (
+                previous
+                and previous.mode == "project"
+                and mode == "interview"
+                and policy.continue_project(text)
+            ):
+                stats.interview_mode = "project"
+        mark("routing_ms")
+        return kind
+
+    async def produce() -> str:
+        async with _stream(audio()) as source:
+            raw = await provider.recognize(source, stats.usage)
+        mark("asr_final_ms")
+        text = policy.normalize(raw)
+        if not text.strip():
+            raise VoiceError("empty_transcript")
+        await send(dict(type="transcript", text=raw))
+        kind = await route(text)
+        if kind != "tech":
+            answer = policy.simple_answer(text, kind)
+            policy.admit_speech(answer)
+            await send(dict(type="answer", text=answer))
+            await segments.put(answer)
+        else:
+            cards = lookup(text)[:2]
+            messages = policy.expert_messages(
+                text,
+                cards,
+                mode=stats.interview_mode,
+                previous_question=previous.question if previous else "",
+            )
+            stats.evidence_count = len(cards)
+            stats.expert_called = True
+            answer = pending = ""
+            whitespace = ""
+            first = True
+            asking = stats.interview_mode in ("project", "interview")
+            candidate = ""
+            async with _stream(
+                provider.generate(messages, purpose="expert", max_tokens=240, usage=stats.usage)
+            ) as stream:
+                async for part in stream:
+                    if not part:
+                        continue
+                    mark("expert_first_token_ms")
+                    if asking:
+                        # Start synthesis at the first complete question and
+                        # drain the stream for billing without voicing a second.
+                        if answer:
+                            continue
+                        candidate += part
+                        if len(candidate) > MAX_SPEECH_CHARS:
+                            raise VoiceError("speech_limit")
+                        answer = _first_question(candidate)
+                        if answer:
+                            policy.admit_speech(answer)
+                            await send(dict(type="answer", text=answer))
+                            await segments.put(answer)
+                        continue
+                    if len(answer) + len(whitespace) + len(part) > MAX_SPEECH_CHARS:
+                        raise VoiceError("speech_limit")
+                    # Hold trailing whitespace until the next word. A final newline
+                    # after an already committed clause cannot form a TTS request.
+                    chunk = whitespace + part
+                    part = chunk.rstrip()
+                    whitespace = chunk[len(part) :]
+                    if not part:
+                        continue
+                    answer += part
+                    pending += part
+                    await send(dict(type="answer", text=answer))
+                    while cut := _boundary(pending, first):
+                        segment, pending = pending[:cut], pending[cut:]
+                        policy.admit_speech(segment)
+                        await segments.put(segment)
+                        first = False
+            if asking and not answer and candidate.strip():
+                # An imperative such as "请先简述你的职责。" is a legitimate opener.
+                answer = candidate.strip()
+                policy.admit_speech(answer)
+                await send(dict(type="answer", text=answer))
+                await segments.put(answer)
+            if not answer.strip():
+                raise VoiceError("empty_answer")
+            policy.admit_speech(answer)
+            if pending:
+                policy.admit_speech(pending)
+                await segments.put(pending)
+        await segments.put(None)
+        return answer
+
+    async def consume() -> None:
+        nonlocal synthesized
+        total = 0
+        async with provider.speaker(stats.usage) as speak:
+            while (segment := await segments.get()) is not None:
+                audible = False
+                async with _stream(speak(segment)) as stream:
+                    async for pcm in stream:
+                        if not isinstance(pcm, bytes) or not pcm or len(pcm) % 2:
+                            raise VoiceError("invalid_output_pcm")
+                        total += len(pcm)
+                        if total > MAX_OUTPUT_BYTES:
+                            raise VoiceError("output_limit")
+                        if not audible:
+                            start = len(pcm) - len(pcm.lstrip(b"\x00"))
+                            if start == len(pcm):
+                                continue
+                            pcm = pcm[start - start % 2 :]
+                            audible = True
+                            mark("tts_first_audio_ms")
+                        await send(pcm)
+                if not audible:
+                    raise VoiceError("silent_audio")
+                synthesized += segment
+
+    # Start the speaker independently of ASR. Neither side can outlive the turn.
+    speaker = asyncio.create_task(consume())
+    producer = asyncio.create_task(produce())
+    try:
+        answer, _ = await asyncio.gather(producer, speaker)
+        stats.script_matched = synthesized == answer
+        if not stats.script_matched:
+            raise VoiceError("script_mismatch")
+        return answer
+    finally:
+        for task in (producer, speaker):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(producer, speaker, return_exceptions=True)

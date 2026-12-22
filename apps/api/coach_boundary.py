@@ -24,6 +24,26 @@ def _valid_id(value: str) -> bool:
     return bool(parsed.int) and str(parsed) == value.lower()
 
 
+def voice_conversation(scope: Scope) -> UUID | None:
+    """Only the server relay may upgrade this exact, unmounted path."""
+    path = scope.get("path", "")
+    if (
+        scope["type"] != "websocket"
+        or os.getenv("AGENTHUB_VOICE_ENABLED") != "1"
+        or scope.get("root_path")
+        or scope.get("query_string")
+        or not path.startswith(_CONVERSATIONS)
+        or not path.isascii()
+        or scope.get("raw_path") != path.encode()
+        or any(k.lower() in (b"origin", b"cookie") for k, _ in scope.get("headers", ()))
+    ):
+        return None
+    conversation, _, tail = path[len(_CONVERSATIONS) :].partition("/")
+    if tail != "voice" or not _valid_id(conversation):
+        return None
+    return UUID(conversation)
+
+
 class CoachBoundary:
     """Limit reachable routes. Authentication remains mandatory inside each protected route."""
 
@@ -123,6 +143,9 @@ class CoachBoundary:
                 await self.app(scope, receive, send)
             return
         if scope["type"] == "websocket":
+            if voice_conversation(scope) is not None:
+                await self.app(scope, receive, send)
+                return
             if "websocket.http.response" not in scope.get("extensions", {}):
                 await send({"type": "websocket.close", "code": 1008})
                 return
