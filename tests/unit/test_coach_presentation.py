@@ -41,6 +41,8 @@ def test_no_page_offers_public_catalog_without_guessing_from_words(text):
     assert plan is not None
     assert plan.choices == tuple(PROBLEM_BY_KIND)
     assert markers(plan.model_task) == [*plan.choices, "none"]
+    for kind in (*plan.choices, "none"):
+        assert f"[[view:{kind}]]" in plan.model_task.splitlines()
     assert plan.model_task.count(text) == 1
     assert "首行" in plan.model_task and "换行" in plan.model_task
     assert "第二行" in plan.model_task and "独立" in plan.model_task

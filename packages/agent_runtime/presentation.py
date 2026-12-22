@@ -5,6 +5,9 @@ import re
 _PREFIX = "[[view:"
 _MAX_LINE = 64  # Includes LF or CRLF. Never buffer an entire model answer.
 _HEADER = re.compile(r"\[\[view:([^\[\]\r\n]*)\]\]\r?")
+# A model may echo a catalog heading on the marker line. Keep the
+# heading as text, without granting a view to a malformed control line.
+_CATALOG_ECHO = re.compile(r"\[\[view:([a-z][a-z0-9_]{0,23})\]\][ \t]+(?=#[0-9]{1,9}[ \t])")
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,23}")
 
 
@@ -43,6 +46,9 @@ class PresentationParser:
         self._pending = None
         match = _HEADER.fullmatch(pending + chunk[:end])
         if match is None:
+            echo = _CATALOG_ECHO.match(pending + chunk[:end])
+            if echo and echo[1] in self._choices:
+                return (pending + chunk)[echo.end() :]
             return pending + chunk
         kind = match[1]
         if kind != "none" and _IDENTIFIER.fullmatch(kind) and kind in self._choices:

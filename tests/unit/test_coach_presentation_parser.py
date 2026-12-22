@@ -69,6 +69,14 @@ def test_literal_prose_and_incomplete_headers(text):
     _check(text, text, None)
 
 
+def test_same_line_catalog_echo_exposes_only_the_heading_without_a_view():
+    heading = "#283 移动零·数组双指针\r\n" + BODY
+    raw = "[[view:array]] " + heading
+    _check(raw, heading, None, ("array",))
+    _check(raw, raw, None, ())
+    _check(raw, raw, None, ("tree",))
+
+
 def test_empty_choices_never_delay_or_strip_text():
     parser = PresentationParser(())
     chunks = ["", "[[", "view:tree]]", "\r", "\n", BODY]
