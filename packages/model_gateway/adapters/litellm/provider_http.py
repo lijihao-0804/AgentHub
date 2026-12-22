@@ -357,6 +357,7 @@ async def guarded_sdk_client(
     policy: ProviderEgressPolicy,
     transport_factory: TransportFactory | None = None,
     response_hook: Callable[[httpx.Response], Awaitable[None]] | None = None,
+    streaming: bool = False,
 ) -> AsyncIterator[GuardedSDKClient]:
     endpoint = parse_provider_endpoint(effective_provider_base_url(provider, base_url))
     transport = (
@@ -369,6 +370,9 @@ async def guarded_sdk_client(
     transport.single_dispatch = True
     async with httpx.AsyncClient(
         transport=transport,
+        # A gzip encoder can withhold the entire first SSE event until a
+        # later flush. Keep HTTPX decoding enabled if the server ignores this.
+        headers={"Accept-Encoding": "identity"} if streaming else None,
         timeout=timeout,
         follow_redirects=False,
         trust_env=False,

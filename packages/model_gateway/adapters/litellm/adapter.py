@@ -584,12 +584,23 @@ class _StreamEnd:
 
     async def observe(self, response):
         self.http = True
+        if not response.is_success:
+            return  # Leave provider error bodies untouched for SDK error handling.
         decoded = response.aiter_bytes
 
         async def tapped(*args, **kwargs):
             async for block in decoded(*args, **kwargs):
+                previous_cr = self._cr
                 self.feed(block)
-                yield block
+                # The OpenAI SDK only recognizes a subset of SSE blank-line
+                # combinations. Normalize for the SDK after observing the wire.
+                # Emit CR immediately, suppressing only its optional paired LF.
+                if previous_cr and block.startswith(b"\n"):
+                    block = block[1:]
+                if b"\r" in block:
+                    block = block.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                if block:
+                    yield block
 
         # Both guarded clients consume HTTPX's decoded bytes (including
         # aiter_lines via aiter_text). Leave compression and closing to HTTPX.
@@ -716,7 +727,7 @@ class LiteLLMProviderAdapter:
         )
         self.egress_transport_factory = egress_transport_factory
 
-    def _guarded_client(self, profile, credential, *, response_hook=None):
+    def _guarded_client(self, profile, credential, *, response_hook=None, streaming=False):
         return guarded_sdk_client(
             credential.provider,
             credential.base_url,
@@ -725,6 +736,7 @@ class LiteLLMProviderAdapter:
             policy=self.egress_policy,
             transport_factory=self.egress_transport_factory,
             response_hook=response_hook,
+            streaming=streaming,
         )
 
     @staticmethod
@@ -788,7 +800,7 @@ class LiteLLMProviderAdapter:
         end = _StreamEnd()
         try:
             async with self._guarded_client(
-                profile, credential, response_hook=end.observe
+                profile, credential, response_hook=end.observe, streaming=True
             ) as bound:
                 payload.update(client=bound.client, api_base=bound.base_url)
                 inner = self._stream_payload(profile, credential, payload, end=end)

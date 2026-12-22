@@ -56,6 +56,7 @@ from packages.knowledge.composition import (
 )
 from packages.mcp.production import close_production_mcp_clients
 from packages.model_gateway.adapters.litellm.provider_http import close_provider_http_pools
+from packages.model_gateway.adapters.litellm.warmup import warm_coach_sdk
 from packages.model_gateway.quota import WorkspaceQuotas
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,10 @@ async def lifespan(app: FastAPI):
     app.state.redis = None
 
     if not settings.testing:
+        if app.state.dedicated_coach:
+            # Finish offline imports before startup succeeds, before opening
+            # resources or starting any other warmup threads.
+            warm_coach_sdk()
         app.state.db_engine, app.state.db_session_factory = create_database(
             settings.database_url, settings=settings, workspace_rls=settings.workspace_rls_enabled
         )
@@ -172,7 +177,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         RequestIdMiddleware,
         request_id_header=app_settings.request_id_header,
     )
-    if "AGENTHUB_COACH_TOKEN" in os.environ:
+    app.state.dedicated_coach = "AGENTHUB_COACH_TOKEN" in os.environ
+    if app.state.dedicated_coach:
         from apps.api.coach_boundary import CoachBoundary
 
         app.add_middleware(CoachBoundary)
