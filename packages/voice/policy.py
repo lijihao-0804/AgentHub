@@ -72,7 +72,9 @@ _PROMPTS = {
     ),
     "project": _INTERVIEW
     + (
-        "深挖项目实践。职责不明先问本人负责的具体工作，允许脱敏。"
+        "深挖项目实践。指定追问角度优先，在给出的事实之上深入一个可验证的细节，"
+        "不要只是把对方的要求改成问句。涉及度量，问清取数边界、统计期或基准如何匹配。"
+        "未指定角度且职责不明先问本人负责的具体工作，允许脱敏。"
         "职责明确就沿已陈述的工作，追问一次决策的依据、一次验证的方法或一个异常边界。"
         "不预设技术选型、收益或故障，不把团队工作归给个人。"
     ),
@@ -246,6 +248,15 @@ _ASK = re.compile(
     r"|(?:出|来|换|问|考)(?:一?[道个]).{1,30}(?:问题|题目?|场景)(?:吧|吗)?$"
     r"|(?:考考|考察|挑战|面一面|面面)我|请你?提问|往下问|接着提问"
 )
+# An imperative can contain an embedded "how" clause. Keep reported speech
+# and advice about interviewing outside this narrow override.
+_PROBE_DIRECTIVE = re.compile(
+    r"请你?(?:就|从|围绕|针对).{1,42}(?<!怎么)(?<!如何)(?<!不要)(?<!别)(?:追问我|向我提问)"
+    r"(?:一[句题]|一[个道]问题)?(?:吧|好吗)?$"
+)
+_WORK_ARTIFACT = re.compile(
+    r"我(?:们)?的.{0,20}(?:模型|平台|服务|系统|产品|流程|方案|工具|组件|报表|看板|设备|实验|应用)"
+)
 # Require both a personal anchor and an invitation, without enumerating industries.
 _EXPERIENCE = re.compile(
     r"(?:我|我们)(?:当时|主要|现在|正在|最近)?做(?!为|梦|题|练习|题目|错|对|一道|一题|面试官)"
@@ -319,19 +330,30 @@ def _interview_mode(s: str, previous: bool) -> str:
         return "answer"
     if _REVIEW.search(request) or _DIRECT.search(request) or _DECLINE.search(request):
         return "answer"
+    directive = _PROBE_DIRECTIVE.search(request)
+    if directive and re.search(
+        r"面试官(?:会|通常|可能)|解释|介绍|讲讲|(?:怎么|如何)让(?:别人|他人)|会怎样|会怎么|"
+        r"(?:别人|对方|同事)(?:为什么|为何)?追问我",
+        directive.group(),
+    ):
+        return "answer"
     if re.search(
         r"面试官(?:会|通常|一般|刚才|可能|常|怎么|如何|为什么)|模拟面试系统|"
         r"^(?:面试官问我|请问我(?:该|的|要|在|如何|怎么|能|应|想|用|做))|"
         r"(?:有人|老师|同事|他|她|^考官|^面试官)(?:刚才|之前|曾经|曾|会|经常|又)?(?:追问|问我|考我)|"
         r"(?:如何|怎么|为什么|什么是|解释|介绍).{0,18}(?:追问|深挖|模拟面试|面试官)",
-        request,
+        request[: directive.start()] if directive else request,
     ):
         return "answer"
     if _SOCIAL.fullmatch(request) or _CHAT.fullmatch(request) or _PERSONAL.fullmatch(request):
         return "answer"
     if _command(request) in {"stop", "hint", "speed"}:
         return "answer"
-    project = _PROJECT.search(request) or (_EXPERIENCE.search(request) and _PROBE.search(request))
+    project = (
+        _PROJECT.search(request)
+        or (_EXPERIENCE.search(request) and _PROBE.search(request))
+        or (directive and _WORK_ARTIFACT.search(request))
+    )
     switch = _SWITCH.search(request)
     ask = _ASK.search(request) or switch
     inquiry = (
@@ -345,8 +367,10 @@ def _interview_mode(s: str, previous: bool) -> str:
     )
     if _CHECK_CLAIM.search(inquiry) and not re.search(r"考我|问我|出一道|考考我", request):
         return "answer"
-    if _QUESTION.search(inquiry) and not (
-        ask and re.search(r"问我|考我|考考我|请追问|继续追问|扮演|充当|出一道", request)
+    if (
+        _QUESTION.search(inquiry)
+        and not directive
+        and not (ask and re.search(r"问我|考我|考考我|请追问|继续追问|扮演|充当|出一道", request))
     ):
         return "answer"
     if ask and ("八股" in request or (switch and not project and "项目" not in request)):
