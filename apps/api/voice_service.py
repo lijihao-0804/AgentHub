@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
 
@@ -69,22 +70,32 @@ class AuthorizedProvider:
     """A new external dispatch requires live authority, even after ASR."""
 
     def __init__(
-        self, provider: VoiceProvider, ws: WebSocket, grant: VoiceGrant, stop: asyncio.Event
+        self,
+        provider: VoiceProvider,
+        ws: WebSocket,
+        grant: VoiceGrant,
+        stop: asyncio.Event,
+        closed: Callable[[], bool] | None = None,
     ):
         self.provider = provider
         self.ws = ws
         self.grant = grant
         self.stop = stop
+        self.closed = closed
 
     async def check(self):
-        if not self.stop.is_set():
-            await recheck_voice(self.ws, self.grant)
-        if self.stop.is_set():
+        self.ensure_open()
+        await recheck_voice(self.ws, self.grant)
+        self.ensure_open()
+
+    def ensure_open(self):
+        if self.stop.is_set() or (self.closed is not None and self.closed()):
             raise VoiceError("revoked")
 
     async def recognize(self, frames, usage):
         await self.check()
         heard = await self.provider.recognize(frames, usage)
+        self.ensure_open()
         check_private_input(heard, {})
         check_private_input(normalize(heard), {})
         return heard
@@ -99,6 +110,7 @@ class AuthorizedProvider:
                 await self.check()
                 async with _closing(speech(text)) as pcm:
                     async for data in pcm:
+                        self.ensure_open()
                         yield data
 
             yield expose
@@ -109,6 +121,7 @@ class AuthorizedProvider:
             self.provider.generate(messages, purpose=purpose, max_tokens=max_tokens, usage=usage)
         ) as stream:
             async for chunk in stream:
+                self.ensure_open()
                 yield chunk
 
 

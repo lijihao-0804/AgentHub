@@ -20,6 +20,7 @@ from websockets.exceptions import ConnectionClosed
 from .contracts import (
     ASR,
     EXPERT,
+    FOREGROUND,
     MAX_INPUT_BYTES,
     MAX_OUTPUT_BYTES,
     MAX_SPEECH_CHARS,
@@ -100,7 +101,31 @@ def _response_id(event: dict) -> str | None:
 
 async def _close(ws, usage: Usage) -> None:
     with _boundary(usage, "voice_close"):
-        await ws.close()
+        try:
+            # Allow the websocket's own close timeout (at most 1s) to fire first.
+            async with asyncio.timeout(1.25):
+                await ws.close()
+        except TimeoutError:
+            transport = getattr(ws, "transport", None)
+            if transport is not None:
+                transport.abort()
+            raise
+
+
+async def _join_close(task: asyncio.Task[None], usage: Usage) -> None:
+    # A second cancel must not interrupt cleanup either. Observe any close
+    # failure even when the caller's cancellation takes precedence.
+    joined = asyncio.gather(task, return_exceptions=True)
+    cancelled = None
+    while not joined.done():
+        try:
+            await asyncio.shield(joined)
+        except asyncio.CancelledError as exc:
+            usage.complete = False
+            cancelled = exc
+    if cancelled is not None:
+        raise cancelled
+    task.result()
 
 
 async def _lines(response: httpx.Response) -> AsyncIterator[bytes]:
@@ -164,13 +189,7 @@ class AliyunVoiceProvider:
         finally:
             task = self._asr_closes.pop(key)
             if task is not None:
-                try:
-                    await asyncio.shield(task)
-                except asyncio.CancelledError:
-                    # Never leave an unobserved close racing final accounting.
-                    usage.complete = False
-                    await asyncio.gather(task, return_exceptions=True)
-                    raise
+                await _join_close(task, usage)
 
     @asynccontextmanager
     async def _session(self, model, config, usage):
@@ -218,7 +237,7 @@ class AliyunVoiceProvider:
                     self._asr_closes[key] = None
                     task.result()
             else:
-                await _close(ws, usage)
+                await _join_close(asyncio.create_task(_close(ws, usage)), usage)
 
     async def recognize(self, frames: AsyncIterable[bytes], usage: Usage) -> str:
         config = dict(
@@ -389,19 +408,34 @@ class AliyunVoiceProvider:
         self,
         messages: list[dict[str, str]],
         *,
-        purpose: Literal["classifier", "expert", "reasoning"],
+        purpose: Literal["classifier", "expert", "reasoning", "foreground"],
         max_tokens: int,
         usage: Usage,
     ) -> AsyncIterator[str]:
         if (
-            purpose not in ("classifier", "expert", "reasoning")
+            type(purpose) is not str
+            or purpose not in ("classifier", "expert", "reasoning", "foreground")
             or type(max_tokens) is not int
             or not 1 <= max_tokens <= 2048
             or (purpose == "reasoning" and max_tokens != 2048)
+            or (purpose == "foreground" and max_tokens != 80)
         ):
             raise VoiceError("voice_generation")
+        foreground = purpose == "foreground"
+        if foreground and (
+            type(messages) is not list
+            or any(
+                type(m) is not dict
+                or m.keys() != {"role", "content"}
+                or m["role"] not in ("system", "user", "assistant")
+                or type(m["content"]) is not str
+                for m in messages
+            )
+        ):
+            raise VoiceError("voice_generation")
+        model = FOREGROUND if foreground else EXPERT
         payload = dict(
-            model=EXPERT,
+            model=model,
             messages=messages,
             max_tokens=max_tokens,
             enable_thinking=purpose == "reasoning",
@@ -434,7 +468,7 @@ class AliyunVoiceProvider:
                             usage.complete = False
                         return
                     event = json.loads(data)
-                    if event.get("model") != EXPERT or "error" in event:
+                    if event.get("model") != model or "error" in event:
                         raise VoiceError("voice_model")
                     if event.get("usage") is not None:
                         if billed:
@@ -442,7 +476,16 @@ class AliyunVoiceProvider:
                         billed = True
                         incoming = _count(event["usage"], "prompt_tokens", usage)
                         outgoing = _count(event["usage"], "completion_tokens", usage)
-                        if purpose != "classifier":
+                        if foreground:
+                            details = event["usage"].get("completion_tokens_details")
+                            if isinstance(details, dict) and "reasoning_tokens" in details:
+                                if _count(details, "reasoning_tokens", usage):
+                                    raise VoiceError("voice_model")
+                            if not incoming or not outgoing or outgoing > max_tokens:
+                                usage.complete = False
+                            usage.foreground_in += incoming
+                            usage.foreground_out += outgoing
+                        elif purpose != "classifier":
                             usage.expert_in += incoming
                             usage.expert_out += outgoing
                             details = event["usage"].get("completion_tokens_details")
@@ -461,7 +504,12 @@ class AliyunVoiceProvider:
                     if stopped or choice.get("finish_reason") not in (None, "stop"):
                         raise VoiceError("voice_incomplete")
                     stopped = choice.get("finish_reason") == "stop"
-                    text = choice["delta"].get("content")
+                    delta = choice["delta"]
+                    if foreground and any(
+                        delta.get(k) for k in ("reasoning_content", "tool_calls", "function_call")
+                    ):
+                        raise VoiceError("voice_content")
+                    text = delta.get("content")
                     if text:
                         if not isinstance(text, str):
                             raise VoiceError("voice_content")

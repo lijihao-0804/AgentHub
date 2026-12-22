@@ -100,18 +100,18 @@ def summarize_voice(turns: list[dict], *, include_empty_v2: bool = False) -> dic
     )
     emit("technical_pass_rate", len(tech), 0, None, unavailable="independent_listening_required")
 
-    for field, cohort, ranks in (
-        ("first_sound_ms", completed, (50, 95)),
-        ("server_audio_ms", completed, (50, 95)),
-        (
-            "local_silence_ms",
-            [m for s, m in rows if s == "CANCELLED" or "local_silence_ms" in m],
-            (50,),
-        ),
-    ):
+    def latency(field, cohort, ranks=(50, 95)):
         times = [m[field] for m in cohort if _number(m.get(field))]
         for rank in ranks:
             emit(f"{field[:-3]}_p{rank}_ms", len(cohort), len(times), percentile(times, rank / 100))
+
+    latency("first_sound_ms", completed)
+    latency("server_audio_ms", completed)
+    latency(
+        "local_silence_ms",
+        [m for s, m in rows if s == "CANCELLED" or "local_silence_ms" in m],
+        (50,),
+    )
 
     costs = [
         t["estimated_cny"]
@@ -124,10 +124,19 @@ def summarize_voice(turns: list[dict], *, include_empty_v2: bool = False) -> dic
     if not rows and not include_empty_v2:
         return result
 
-    # A server mark is relative to the end of the drained ASR input. The
-    # client and server commit clocks are independent; compare durations
-    # only, on the same turn. The residual also includes relay and playout.
     if rows:
+        # A discarded opening still consumed a call and may have timing evidence.
+        # V3 introductions also have conclusion audio, without any foreground call.
+        called = [m for m in completed if m.get("foreground_called") is True]
+        introduced = [m for m in completed if m.get("introduction") is True]
+        rate("foreground_use_rate", called, (m.get("foreground_used") for m in called))
+        latency("foreground_first_token_ms", called)
+        latency("foreground_ready_ms", called)
+        latency("expert_audio_ms", introduced)
+
+        # A server mark is relative to the end of the drained ASR input. The
+        # client and server commit clocks are independent; compare durations
+        # only, on the same turn. The residual also includes relay and playout.
         for label, start, stop in (
             ("recognition", None, "asr_final_ms"),
             ("phrase_wait", "asr_final_ms", "first_phrase_ms"),

@@ -452,7 +452,7 @@ def needs_reasoning(text: str) -> bool:
         return False
     if re.search(
         r"举.{0,8}反例|构造.{0,8}(?:例子|样例|示例)|举.{0,6}(?:数值|数字|数据)例子"
-        r"|给.{0,6}(?:反例|数值例子)|严格证明|推导.{0,12}(?:公式|上界|下界)|逐步验算",
+        r"|给.{0,6}(?:反例|数值例子)|严格证明|推导.{0,12}(?:公式|上界|下界)|逐步验算|分步推导|证明.{0,12}(?:成立|不成立)|详细推导|分析.{0,10}(?:复杂度|最坏情况).{0,10}(?:证明|推导)",
         request,
     ):
         return True
@@ -467,22 +467,14 @@ def needs_reasoning(text: str) -> bool:
     )
 
 
-def reasoning_intro(text: str) -> str:
-    """Short, independently valid methods. Never guess an answer or reuse user strings."""
-    request = _request(text)
-    if re.search("不要铺垫|只要答案|直接给结果|别解释|不要解释|简短回答", request):
-        return ""
-    if re.search("总转化率|总体比例|合并后的比例|合并转化率", request):
-        return "合并比例要用总数重新加权。"
-    if "平均" in request and re.search("以内|超过|达到|分位|百分之|毫秒内|秒内|%|九成", request):
-        return "平均值和达标比例要分开算。"
-    if "概率" in request and re.search("抽到|已知|条件概率|来自", request):
-        return "先确定条件限定的样本范围。"
-    if "反例" in request:
-        return "反例必须满足原来的全部前提。"
-    if re.search("降幅|相对变化|增幅", request):
-        return "算相对变化要先确认基数。"
-    return ""
+def allow_foreground(text: str) -> bool:
+    """No competing voice when the user explicitly asks for a terse reply."""
+    return not re.search(
+        r"不用推导|直接(?:给|说|回答|答)|不要铺垫|只要|只给|只说|不用说|"
+        r"别解释|不要解释|简短回答|简答|一句话|无需铺垫|不用铺垫|不需要铺垫|"
+        r"不要开场|别铺垫|不说开场|不要寒暄|先别说话|直接算|仅回答",
+        _request(text),
+    )
 
 
 def simple_answer(text: str, kind: str) -> str:
@@ -572,9 +564,7 @@ def expert_messages(
             facts.append(fact)
     system = _PROMPTS[mode] + _BOUNDARY
     if mode == "answer" and needs_reasoning(text):
-        intro = reasoning_intro(text)
-        if intro:
-            system += f"已播报方法「{intro}」。接着直接给验算后的答案，不重复开场。"
+        system += "直接从结论或最关键的条件开始，口语化地说出依据。不要打招呼、重复铺垫或复述问题。"
         system += "给出反例或数值前先回代所有条件，只说确认无误的结果。"
     if facts:
         system += _EVIDENCE

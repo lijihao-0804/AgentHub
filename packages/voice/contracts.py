@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 
 ASR = "qwen3-asr-flash-realtime"
 EXPERT = "deepseek-v4.1-flash-1214"
+FOREGROUND = "qwen-flash"
 TTS = "qwen3-tts-flash-realtime"
 VOICE = "Ethan"
 MAX_INPUT_BYTES = 16000 * 2 * 30
@@ -40,6 +41,8 @@ class Usage:
     classifier_in: int = 0
     classifier_out: int = 0
     complete: bool = True
+    foreground_in: int = 0
+    foreground_out: int = 0
 
 
 @dataclass(slots=True)
@@ -57,6 +60,8 @@ class TurnStats:
     fact_corrected: bool = False
     script_matched: bool | None = None
     timings: dict[str, float] = field(default_factory=dict)
+    foreground_called: bool = False
+    foreground_used: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +81,7 @@ class VoiceProvider(Protocol):
         self,
         messages: list[dict[str, str]],
         *,
-        purpose: Literal["classifier", "expert", "reasoning"],
+        purpose: Literal["classifier", "expert", "reasoning", "foreground"],
         max_tokens: int,
         usage: Usage,
     ) -> AsyncIterator[str]: ...

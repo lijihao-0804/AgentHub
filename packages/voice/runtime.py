@@ -6,7 +6,7 @@ from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import asynccontextmanager
 from time import perf_counter
 
-from . import policy, practice
+from . import duplex, policy, practice
 from .brief import check_candidate
 from .contracts import (
     MAX_INPUT_BYTES,
@@ -353,9 +353,19 @@ async def run_turn(
         await send(dict(type="transcript", text=policy.correct_terms(raw)))
         if exercise and exercise.state is not None:
             return await conduct(text, exercise)
-        kind = await route(text)
+        chat = duplex.conversation(text)
+        if chat:
+            kind = stats.intent = "social"
+            stats.interview_mode = None
+            mark("routing_ms")
+        else:
+            kind = await route(text)
         if kind != "tech":
-            answer = policy.simple_answer(text, kind)
+            answer = (
+                await duplex.converse(provider, text, stats, mark)
+                if chat
+                else policy.simple_answer(text, kind)
+            )
             policy.admit_speech(answer)
             await send(dict(type="answer", text=answer))
             await enqueue(answer)
@@ -378,16 +388,7 @@ async def run_turn(
             asking = stats.interview_mode in ("project", "interview")
             reason = not asking and policy.needs_reasoning(text)
             stats.reasoning_requested = reason
-            intro = policy.reasoning_intro(text) if reason else ""
-            if intro:
-                # A verified method can play while the expert is calculating.
-                # It remains part of the transcript, never a successful answer on its own.
-                policy.admit_speech(intro)
-                stats.introduction = True
-                answer = intro
-                await send(dict(type="answer", text=intro))
-                await enqueue(intro)
-                tts_count = 1
+            intro = ""
             candidate = ""
 
             async def publish(segment: str, *, tentative: bool = False) -> bool:
@@ -424,15 +425,30 @@ async def run_turn(
                 first = False
                 return True
 
-            async with _stream(
-                provider.generate(
-                    messages,
-                    purpose="reasoning" if reason else "expert",
-                    max_tokens=2048 if reason else 240,
-                    usage=stats.usage,
-                )
-            ) as stream:
-                async for part in stream:
+            expert = provider.generate(
+                messages,
+                purpose="reasoning" if reason else "expert",
+                max_tokens=2048 if reason else 240,
+                usage=stats.usage,
+            )
+            relay = duplex.relay(
+                provider,
+                text,
+                expert,
+                stats,
+                mark,
+                enabled=reason and policy.allow_foreground(text),
+            )
+            async with _stream(expert), _stream(relay):
+                async for opener, part in relay:
+                    if opener:
+                        policy.admit_speech(part)
+                        stats.foreground_used = stats.introduction = True
+                        answer = intro = part
+                        await send(dict(type="answer", text=answer))
+                        await enqueue(answer)
+                        tts_count = 1
+                        continue
                     if not part:
                         continue
                     mark("expert_first_token_ms")
@@ -463,6 +479,8 @@ async def run_turn(
                     if not part:
                         continue
                     pending += part
+                    if intro and first and pending.startswith(intro):
+                        pending = pending[len(intro) :].lstrip()
                     while cut := _boundary(pending, first, hard_only=bool(held_cut)):
                         if not await publish(
                             pending[:cut], tentative=pending[cut - 1] not in _STOPS

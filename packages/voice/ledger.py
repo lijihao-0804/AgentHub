@@ -26,6 +26,8 @@ _LEASE = timedelta(minutes=5)
 _UNIT = Decimal("0.0000000001")
 _FINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"}
 _FLAGS = {
+    "foreground_called",
+    "foreground_used",
     "expert_called",
     "classifier_called",
     "reasoning_requested",
@@ -49,6 +51,8 @@ _COUNTS = {
     "tts_characters",
     "expert_in",
     "expert_out",
+    "foreground_in",
+    "foreground_out",
     "reasoning_tokens",
     "tts_started",
     "tts_finished",
@@ -56,13 +60,19 @@ _COUNTS = {
     "classifier_out",
 }
 _CLIENT_TIMES = {"endpoint_ms": 10000, "first_sound_ms": 120000, "local_silence_ms": 5000}
-_TIMES = {
-    "asr_final_ms",
-    "routing_ms",
-    "expert_first_token_ms",
-    "first_phrase_ms",
-    "tts_begin_ms",
-    "tts_first_audio_ms",
+RUNTIME_TIMES = frozenset(
+    {
+        "asr_final_ms",
+        "routing_ms",
+        "expert_first_token_ms",
+        "foreground_first_token_ms",
+        "foreground_ready_ms",
+        "first_phrase_ms",
+        "tts_begin_ms",
+        "tts_first_audio_ms",
+    }
+)
+_TIMES = RUNTIME_TIMES | {
     "server_audio_ms",
     "expert_audio_ms",
     "elapsed_ms",

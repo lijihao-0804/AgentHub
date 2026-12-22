@@ -7,7 +7,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from packages.voice import policy
+from packages.voice import foreground, policy
 from packages.voice.contracts import EXPERT, Usage, VoiceError
 from packages.voice.ledger import safe_metrics
 from packages.voice.profile import estimate
@@ -35,65 +35,107 @@ def test_fast_path(text):
     assert not policy.needs_reasoning(text)
 
 
-def test_method_is_independent_of_private_user_values():
+def test_foreground_requires_a_grounded_opener_without_a_verdict():
     assert policy.needs_reasoning(COUNTER)
-    intro = policy.reasoning_intro(COUNTER)
-    assert intro and intro in policy.expert_messages(COUNTER, [])[0]["content"]
-    assert "二十" not in intro and "毫秒" not in intro
+    assert policy.allow_foreground(COUNTER)
+    assert not foreground.accept(COUNTER.replace("二十", "20"), "先看20毫秒。")
+    assert not foreground.accept(COUNTER, "先看平均，不能保证。")
+    assert not foreground.accept(COUNTER, "从水箱说起。")
     assert policy.needs_reasoning("两个水箱分别每分钟流入一升和三升，注满要多久？")
-    assert not policy.reasoning_intro("不要铺垫，举个反例。")
+    assert not policy.allow_foreground("不要铺垫，举个反例。")
+
+
+def _start_with_blocked_expert(lab, ws, opener, *, answer=""):
+    """Release the expert only after the client receives actual foreground PCM."""
+    lab.provider.text = COUNTER
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def generate(messages, *, purpose, max_tokens, usage):
+        lab.provider.calls.append(purpose)
+        if purpose == "foreground":
+            assert max_tokens == 80
+            async with asyncio.timeout(2):
+                await started.wait()
+            yield opener[:2]
+            yield opener[2:]
+            usage.foreground_in, usage.foreground_out = 100, 10
+            return
+        assert purpose == "reasoning" and max_tokens == 2048
+        assert opener not in messages[0]["content"]
+        started.set()
+        try:
+            async with asyncio.timeout(3):
+                await release.wait()
+        except asyncio.CancelledError:
+            lab.provider.calls.append("expert_cancelled")
+            raise
+        if answer:
+            yield answer
+        usage.expert_in, usage.expert_out = 140, 30
+
+    lab.provider.generate = generate
+    route.start(ws)
+    first = route.until(ws, "answer")["text"]
+    assert first == opener
+    assert "二十" not in first and "毫秒" not in first
+    route.until(ws, "pcm")
+    assert lab.provider.calls.count("foreground") == lab.provider.calls.count("reasoning") == 1
+    lab.ledger.finish.assert_not_awaited()
+    return release
 
 
 def test_intro_is_streamed_while_the_expert_is_blocked_and_cancel_stops_both(lab):
-    lab.provider.text = COUNTER
-    closed = []
-
-    async def blocked(messages, *, purpose, max_tokens, usage):
-        assert purpose == "reasoning" and max_tokens == 2048
-        try:
-            await asyncio.sleep(2)
-            yield "不该送到浏览器"
-        finally:
-            closed.append(True)
-
-    lab.provider.generate = blocked
     with lab.open() as ws:
-        route.start(ws)
-        assert route.until(ws, "answer")["text"] == policy.reasoning_intro(COUNTER)
-        route.until(ws, "pcm")
+        _start_with_blocked_expert(lab, ws, "先看平均的含义。")
         ws.send_json({"type": "cancel"})
         route.until(ws, "cancelled")
-    m = route.result(lab, "CANCELLED")["metrics"]
-    assert closed and m["introduction"] and m["reasoning_requested"]
+    receipt = route.result(lab, "CANCELLED")
+    m = receipt["metrics"]
+    assert lab.provider.calls.count("expert_cancelled") == 1
+    assert receipt["estimated_cny"] is None
+    assert m["foreground_used"] and m["introduction"] and m["reasoning_requested"]
+    assert m["tts_started"] == 1 and m.get("script_matched") is None
     assert "expert_audio_ms" not in m and not m["usage_complete"]
 
 
-def test_intro_contains_no_final_verdict_and_is_not_double_counted(lab):
-    lab.provider.text = COUNTER
+@pytest.mark.parametrize("opener", ["先看平均的含义。", "从数字反例说起。"])
+def test_intro_contains_no_final_verdict_and_is_not_double_counted(lab, opener):
     lab.provider.answer = "不能保证。十个请求中两个超限，平均值仍可达标。"
     with lab.open() as ws:
-        route.start(ws)
+        release = _start_with_blocked_expert(lab, ws, opener, answer=lab.provider.answer)
+        ws.portal.call(release.set)
+        assert route.until(ws, "answer")["text"].startswith(opener + "不能保证。")
         done = route.until(ws, "done")
-    assert done["text"] == policy.reasoning_intro(COUNTER) + lab.provider.answer
-    metrics = route.result(lab, "SUCCEEDED")["metrics"]
+    assert done["text"] == opener + lab.provider.answer
+    receipt = route.result(lab, "SUCCEEDED")
+    metrics = receipt["metrics"]
+    assert metrics["foreground_called"] and metrics["foreground_used"] and metrics["introduction"]
+    assert metrics["usage_complete"]
+    assert (metrics["foreground_in"], metrics["foreground_out"]) == (100, 10)
+    assert (metrics["expert_in"], metrics["expert_out"]) == (140, 30)
+    assert metrics["tts_characters"] == 2 * len(done["text"])
+    # One ASR second, one foreground and one expert receipt, plus metered speech.
+    speech_cost = Decimal("0.0001") * metrics["tts_characters"]
+    assert receipt["estimated_cny"] == Decimal("0.000880") + speech_cost
     assert 0 < metrics["server_audio_ms"] < metrics["expert_audio_ms"]
     assert metrics["script_matched"]
     assert metrics["tts_started"] == metrics["tts_finished"] >= 2
     assert metrics["reasoning_requested"]
     assert "reasoning_tokens" not in metrics
-    assert lab.provider.calls.count("reasoning") == 1
+    assert lab.provider.calls.count("foreground") == lab.provider.calls.count("reasoning") == 1
 
 
 def test_intro_alone_never_becomes_a_final_response(lab):
-    lab.provider.text = COUNTER
-    lab.provider.answer = ""
     with lab.open() as ws:
-        route.start(ws)
+        release = _start_with_blocked_expert(lab, ws, "从数字反例说起。", answer="")
+        ws.portal.call(release.set)
         route.until(ws, "error")
-    lab.ledger.finish.assert_awaited_once()
-    receipt = lab.ledger.finish.await_args.kwargs
-    assert receipt["status"] == "FAILED"
+    receipt = route.result(lab, "FAILED")
+    assert receipt["estimated_cny"] is None
     metrics = receipt["metrics"]
+    assert metrics["foreground_used"] and metrics["introduction"]
+    assert metrics.get("script_matched") is None and "expert_audio_ms" not in metrics
     assert not metrics["usage_complete"]
 
 

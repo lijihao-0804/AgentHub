@@ -1,0 +1,156 @@
+"""Turn-local foreground and concurrent expert. No shared dialogue or detached work."""
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
+
+from packages.voice import foreground, policy
+from packages.voice.contracts import TurnStats, VoiceError, VoiceProvider
+
+# Keep provider completion order independent of the order of speech.
+# https://openai.com/index/continuous-voice-interaction-with-gpt-live/
+# https://docs.livekit.io/agents/logic/turns/
+_FRONT_DEADLINE = 1.65
+_CONVERSATION = re.compile(
+    r"(?:(?:你好|面试官好|我|今天|现在|面试前|有点|有些|很|太|挺|还是|第一次|马上|要|"
+    r"开始|参加|技术|面试|紧张|焦虑|怕答错|没信心|怎么办|能不能|可以|陪我|跟我|先|帮我|"
+    r"放松|聊聊|聊两句|热身|鼓励我|打个招呼|打打气|一下|吗|吧|啊|呢|了)\s*)++"
+)
+
+
+def conversation(text: str) -> bool:
+    """Only small talk and interview warm-ups. Never replace a factual reply."""
+    s = policy._compact(text)
+    return bool(
+        (_CONVERSATION.fullmatch(s) and re.search("紧张|怕答错|没信心|热身|打打气|鼓励我", s))
+        or policy._CHAT.fullmatch(s)
+        or re.fullmatch(r"你好[呀啊]?|您好|面试官好|你是谁|早上好|晚上好|嗨", s)
+    )
+
+
+def welcome_messages(text: str) -> list[dict[str, str]]:
+    return policy._messages(
+        "你是中文语音面试搭档。像同事一样简短自然地回应当前这句话。"
+        "对方问身份就介绍自己；想聊聊就问他想聊什么；面试热身可以请他用一句话介绍熟悉的项目。"
+        "只在对方提到紧张时安抚，不给医疗建议。只用汉字和中文标点，不用表情符号。"
+        "合计不超过四十字。不要评价胜算或能力，不猜测任何经历，不索取隐私，"
+        "不要声称已读取资料、保存信息或完成操作。只说适合朗读的中文。",
+        json.dumps({"utterance": text}, ensure_ascii=False),
+        [],
+    )
+
+
+async def _foreground(provider, text, messages, stats, mark, *, dialogue=False) -> str:
+    stats.foreground_called = True
+    candidate = ""
+    try:
+        async with asyncio.timeout(3.0 if dialogue else _FRONT_DEADLINE):
+            stream = provider.generate(
+                messages, purpose="foreground", max_tokens=80, usage=stats.usage
+            )
+            async with aclosing(stream):
+                async for fragment in stream:
+                    if not fragment:
+                        continue
+                    if not candidate:
+                        mark("foreground_first_token_ms")
+                    candidate += fragment
+                    if len(candidate) > 160:
+                        raise VoiceError("speech_limit")
+            mark("foreground_ready_ms")
+        if dialogue:
+            line = re.sub(r"[~～〜]+", "，", candidate.strip()).strip("， ")
+            if (
+                not re.search(r"[一-鿿]{2}", line)
+                or not re.fullmatch(r"[一-鿿，。！？、：；,.?!“”‘’—…（）()「」 ]{2,65}", line)
+                or re.search(
+                    r"保证|肯定能|必过|一定能|已经|手机号|微信|身份证|邮箱|密码|真实姓名|上传", line
+                )
+            ):
+                raise VoiceError("invalid_voice_text")
+            return line
+        return foreground.accept(text, candidate)
+    except (VoiceError, TimeoutError) as exc:
+        if isinstance(exc, VoiceError) and exc.code == "revoked":
+            raise
+        stats.usage.complete = False
+        if dialogue:
+            raise VoiceError("voice_generate") from None
+        return ""
+
+
+async def converse(provider, text, stats, mark) -> str:
+    line = await _foreground(provider, text, welcome_messages(text), stats, mark, dialogue=True)
+    stats.foreground_used = True
+    return line
+
+
+async def _first(stream: AsyncIterator[str]) -> str:
+    async for chunk in stream:
+        if chunk and chunk.strip():
+            return chunk
+    raise VoiceError("empty_answer")
+
+
+async def relay(
+    provider: VoiceProvider,
+    text: str,
+    expert: AsyncIterator[str],
+    stats: TurnStats,
+    mark: Callable[[str], None],
+    *,
+    enabled: bool,
+) -> AsyncIterator[tuple[bool, str]]:
+    """Only a complete, accepted foreground utterance can precede visible expert text.
+
+    Never charge for a second speech channel or synthesize speculative expert output.
+    If the expert wins, any late opener is discarded. Allow its receipt to arrive
+    while the expert streams, but never wait for it to end a turn.
+    """
+    messages = []
+    if enabled:
+        try:
+            messages = foreground.messages(text)
+        except VoiceError:
+            # Narrower than expert admission. Do not delegate sensitive prompts.
+            pass
+    if not messages:
+        async for chunk in expert:
+            yield False, chunk
+        return
+    first = asyncio.create_task(_first(expert))
+    front = asyncio.create_task(_foreground(provider, text, messages, stats, mark))
+    try:
+        await asyncio.wait((first, front), return_when=asyncio.FIRST_COMPLETED)
+        if front.done():
+            line = front.result()
+            if line and not first.done():
+                yield True, line
+        chunk = await first
+        if front.done():
+            front.result()
+        yield False, chunk
+        # A late opener is silent, but a denial on its authorization path
+        # invalidates the whole turn, including a currently stalled expert.
+        while not front.done():
+            first = asyncio.ensure_future(anext(expert))
+            await asyncio.wait((first, front), return_when=asyncio.FIRST_COMPLETED)
+            if front.done():
+                front.result()
+            try:
+                yield False, await first
+            except StopAsyncIteration:
+                return
+        front.result()
+        async for chunk in expert:
+            yield False, chunk
+    finally:
+        for task in (front, first):
+            if not task.done():
+                if task is front and stats.foreground_called:
+                    stats.usage.complete = False
+                if not task.cancelling():
+                    task.cancel()
+        await asyncio.gather(front, first, return_exceptions=True)
