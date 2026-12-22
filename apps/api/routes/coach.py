@@ -13,7 +13,7 @@ from apps.api.coach_auth import CoachAccess, coach_access
 from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
-from apps.api.coach_lesson import lesson_task
+from apps.api.coach_lesson import lesson_task, profile_task
 from apps.api.coach_material import contains_full_source, project_hidden_name, render_material
 from apps.api.coach_presentation import plan_presentation
 from apps.api.coach_privacy import check_private_input
@@ -173,6 +173,7 @@ async def stream_turn(
         access.context, **binding_keys(access, conversation_id)
     )
     evidence = payload.evidence()
+    personal = None
     if payload.learning_context is not None:
         # Bind retry identity to authorized facts. A renewed time window and
         # signature must never create another charge or enter the model.
@@ -183,6 +184,7 @@ async def stream_turn(
             client_token=payload.client_token,
             problem_id=payload.page_context.problem_id if payload.page_context else None,
         )
+        personal = profile_task(payload.input_text, evidence["learning_facts"])
     check_private_input(payload.input_text, evidence)
     # Keep the pre-v1 digest byte-for-byte stable for sites without a renderer.
     identity = {"input_text": payload.input_text, "evidence": evidence}
@@ -219,6 +221,6 @@ async def stream_turn(
         input_text=payload.input_text,
         client_token=payload.client_token,
         material_text=material,
-        model_task=plan.model_task if plan else hidden or lesson,
+        model_task=plan.model_task if plan else hidden or lesson or personal,
         presentation_choices=plan.choices if plan else (),
     )

@@ -35,12 +35,14 @@ pytestmark = [
 
 
 class ClassroomModel:
+    answer = "Think about recency."
+
     def __init__(self):
         self.requests = []
 
     async def stream_resolved(self, context, plan, request):
         self.requests.append(request)
-        answer = "Think about recency."
+        answer = self.answer
         yield ModelStreamEvent(ModelStreamEventType.MESSAGE_DELTA, message_delta=answer)
         usage = ModelUsage(input_tokens=8, output_tokens=4, total_tokens=12, cached_tokens=0)
         yield ModelStreamEvent(ModelStreamEventType.USAGE, usage=usage)

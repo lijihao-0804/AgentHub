@@ -2,6 +2,21 @@
 
 from apps.api.coach_input import CoachTurn
 
+
+def profile_task(question: str, facts: dict) -> str | None:
+    """Use the current signed snapshot only. Never promote model output to a study record."""
+    if "profile" not in facts:
+        return None
+    return (
+        f"学习者本轮请求：\n{question}\n\n"
+        "个人统计只使用本轮 learning_facts.profile。不要从往轮回答、提问中的数字或示例补齐记录。"
+        "区分站点提交统计、本人标记和建议。不推断未记录的成绩，不宣布已经掌握或操作成功。"
+        "仅可引用本次推荐的题号，不编题名。若指定输出格式，严格依格式据实填写。"
+        "否则注明来源、日期和统计区间，比较上一等长周期，根据可用时间和证据给出一个"
+        "可操作的小目标、独立尝试及自检办法。证据少时明确说明局限，不把建议写成事实。"
+    )
+
+
 # Like futurecoder's separate hints and solution, each prompt includes only
 # the current step. Never infer advancement from the question or page text.
 _HINTS = {

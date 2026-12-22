@@ -45,6 +45,7 @@ def verify_learning(
         and grant.subject_id == str(subject_id)
         and grant.conversation_id == str(conversation_id)
         and grant.client_token == client_token
+        and (problem_id is None or "profile" not in facts)
         and (
             problem_id is None
             or "progress" not in facts

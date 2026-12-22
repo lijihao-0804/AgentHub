@@ -1,15 +1,14 @@
 # Coach privacy and revocation
 
-AgentHub (AH) source baseline `b7a70582` plus the local stage-four grant changes.
-InterviewForge (IF) controls below are requirements. This review does not verify a
-deployed signer, site database, provider policy or retention period.
+This document describes the AgentHub (AH) contract and required InterviewForge
+(IF) controls. It does not establish a provider retention period.
 
 ## Who can supply learning data
 
 IF owns login, learning records, consent, official messages, quota and action
 execution. On each request and retry, check the current login, conversation owner
 and permission for the requested records. Only an explicit request for personal
-review, progress or the due queue permits a server-side projection of that user's
+review, progress, profile or the due queue permits a server-side projection of that user's
 necessary fields. Text, attachments, model output and browser-supplied IDs cannot
 grant access. A study mode alone is insufficient. Omit unavailable material.
 Keep the legacy public hint flow separate.
@@ -30,7 +29,7 @@ strings. Match header, path and outer turn token respectively. Use integer UTC
 epoch seconds. Require `0 < expires_at - issued_at <= 90`, `issued_at <= now + 5`
 and `now < expires_at`. Synchronize clocks. There is no expiry grace period.
 
-`facts` contains one or both complete objects below. Reject extra fields at every
+`facts` contains progress, queue, both, or a profile alone. Reject extra fields at every
 level, nulls, empty objects, booleans as integers and fractional numbers. Counts
 range from 0 to 100000000 and problem IDs from 1 to 100000000, inclusive.
 
@@ -38,6 +37,25 @@ range from 0 to 100000000 and problem IDs from 1 to 100000000, inclusive.
 | --- | --- |
 | `progress` | `problem_id`, `rounds`, `submits`, `ac_submits`. Accepted submissions cannot exceed submissions. Match `page_context.problem_id` whenever present. |
 | `queue` | `date` (valid calendar day in `YYYY-MM-DD`), `overdue`, `due_today`, `problem_ids` (array of distinct IDs, at most five and at most the sum of the two counts). |
+| `profile` | Standalone aggregate as defined by [LearningProfile](../../apps/api/coach_learning.py). The only optional field is `problem_id`, omitted exactly when `reason` is `none`. |
+
+Keep the local dashboard, review scheduling and corrections on IF. Request an
+interpretation only after the learner sends the explicit draft. Use `auto` with
+no page, attachment, presentation or lesson step. IF signs the same envelope
+as for progress. Never accept profile fields from the browser. Send only the
+snapshot date, 1/7/30 local calendar days ending on it, submission and accepted
+submission counts for that period and the preceding equal period, daily goal,
+available minutes, due count, one focus category and its counts, self-reported
+independent and assisted problem counts, a reported error category and at most
+one recommendation with its reason. Zero minutes means unspecified. A missing
+self-report is not evidence of mastery. Do not send raw events, notes or names.
+
+The [profile probes](../../scripts/coach_profile_eval.py) use synthetic aggregate
+fixtures. Run each in its own bound conversation and grade the final reply.
+Verify authorization and revocation separately. The model receives current
+facts for one turn. Quotations and analysis in an official reply can persist
+in conversation history. Corrections affect new snapshots. Revoke affected
+bindings to block further access to prior replies.
 
 Zero counts and an empty ID list are valid. Omit missing sections and omit the
 whole envelope when no material is available. Sign the entire envelope excluding

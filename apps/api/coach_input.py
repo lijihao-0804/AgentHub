@@ -83,7 +83,7 @@ class CoachTurn(_CoachInput):
     learning_context: LearningGrant | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
-    def _check_snapshot(self) -> Self:
+    def _check_capabilities(self) -> Self:
         if self.practice_snapshot is not None and self.study_mode != "code":
             raise ValueError("practice_snapshot requires code mode.")
         if self.teaching_step is not None and (
@@ -94,6 +94,18 @@ class CoachTurn(_CoachInput):
             self.practice_snapshot is None or self.learning_context is not None
         ):
             raise ValueError("Line review requires a source attachment without a learning grant.")
+        if (
+            self.learning_context is not None
+            and self.learning_context.facts.profile is not None
+            and (
+                self.study_mode != "auto"
+                or self.presentation is not None
+                or self.page_context is not None
+                or self.practice_snapshot is not None
+                or self.teaching_step is not None
+            )
+        ):
+            raise ValueError("A learning profile is a standalone, text-only request.")
         return self
 
     def evidence(self) -> dict:

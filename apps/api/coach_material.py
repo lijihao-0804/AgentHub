@@ -5,7 +5,7 @@ import re
 
 from pydantic import ValidationError
 
-from apps.api.coach_learning import LearningProgress, LearningQueue
+from apps.api.coach_learning import LearningProfile, LearningProgress, LearningQueue
 
 MAX_MATERIAL_CHARS = 12_000
 
@@ -55,6 +55,42 @@ _LEARNING_NOTICE = (
     "只据实描述，不编造学情。无数据、证据不足或零记录时明确说明，"
     "不得推断练习经历、掌握程度或当前状态，也不得用旧回复补齐。"
 )
+_PROFILE_NOTICE = (
+    "learning_facts.profile 来自 InterviewForge 站点按本人授权提供的学习快照，仅反映提取时点。"
+    "按指定格式回答时只填所需字段。自由回答时说明来源、快照当地日期 date、时间窗和证据量。"
+    "本期为截至 date 的最近 days 个自然日（含当日），previous_ 对应紧邻的前一等长时段。"
+    "submits 是提交次数，ac_submits 是通过提交次数。比较时区分两期分母，零提交不算通过率。"
+    "independent 和 assisted 分别统计本人主动标记为独立完成和在帮助下完成的不同题数。"
+    "这是自报，不能当作提交或通过次数，零也可能只是未记录。"
+    "topic 是本期重点练习类别，结合 topic_submits 和 topic_ac_submits 说明样本量。"
+    "error 是本人标记的主要错因。none 表示没有对应记录。"
+    "少量证据不足以诊断知识缺陷，不推断掌握程度，不计算掌握分或复习间隔。"
+    "goal 为日目标，0 表示未设置。minutes 为本次可用分钟数，0 表示未提供。"
+    "due 为快照日逾期及当天到期的题数。区分事实与建议。"
+    "仅可引用站点推荐的 problem_id，不推断该题属于重点类别或对应某个错因。"
+    "reason 为 due 表示到期，weak 表示推荐题有未通过提交，"
+    "practice 表示一般练习，none 表示未推荐具体题目。"
+    "不得补写题名、其他题号或用旧对话补齐事实。建议须由本人决定，不得声称操作成功。"
+)
+_PROFILE_FIELDS = {
+    "date",
+    "days",
+    "goal",
+    "minutes",
+    "submits",
+    "ac_submits",
+    "previous_submits",
+    "previous_ac_submits",
+    "independent",
+    "assisted",
+    "due",
+    "topic",
+    "topic_submits",
+    "topic_ac_submits",
+    "error",
+    "problem_id",
+    "reason",
+}
 _PAGE_LIMITS = {
     "title": 200,
     "heading": 300,
@@ -77,6 +113,16 @@ def _learning_facts(facts: object) -> dict:
     """Project verified facts only. Never copy a signed envelope or arbitrary nested values."""
     if not isinstance(facts, dict):
         return {}
+    if "profile" in facts:
+        # Validate before projecting. Never salvage part of a mixed snapshot or
+        # accept a preconstructed model that could bypass field validation.
+        if len(facts) != 1 or type(facts["profile"]) is not dict:
+            return {}
+        try:
+            profile = LearningProfile.model_validate(facts["profile"], strict=True)
+        except ValidationError:
+            return {}
+        return {"profile": profile.model_dump(include=_PROFILE_FIELDS, exclude_none=True)}
     result = {}
     # Keep a model-facing allowlist even if the wire schema gains additional fields.
     for key, schema, fields in (
@@ -118,6 +164,15 @@ def render_material(evidence: dict) -> str:
         # The explicit lesson task supersedes the legacy first-hint preference.
         # It stays outside the untrusted data block.
         preference = ""
+    raw_facts = evidence.get("learning_facts")
+    # CoachTurn.evidence() omits the default auto mode. An incompatible
+    # profile must not fall through to the page, code or legacy facts path.
+    if isinstance(raw_facts, dict) and "profile" in raw_facts:
+        if evidence.get("study_mode", "auto") != "auto" or any(
+            key in evidence
+            for key in ("page_context", "practice_snapshot", "presentation", "teaching_step")
+        ):
+            return preference
     material: dict = {}
     fields: list[tuple[dict, str, str, int]] = []
     snapshot = evidence.get("practice_snapshot")
@@ -141,7 +196,7 @@ def render_material(evidence: dict) -> str:
                 selected[key] = ""
         if selected:
             material["page_context"] = selected
-    facts = _learning_facts(evidence.get("learning_facts"))
+    facts = _learning_facts(raw_facts)
     if facts:
         material["learning_facts"] = facts
     if not material:
@@ -153,7 +208,7 @@ def render_material(evidence: dict) -> str:
     if "page_context" in material:
         sources += "page_context 来源于站点页面。"
     if facts:
-        sources += _LEARNING_NOTICE
+        sources += _PROFILE_NOTICE if "profile" in facts else _LEARNING_NOTICE
     prefix = (preference + "\n" if preference else "") + sources + _NOTICE + "\n"
     # Charge the exact envelope first. Prioritize code and selection while reserving
     # space for both ends of every later field, even with heavy JSON escaping.
