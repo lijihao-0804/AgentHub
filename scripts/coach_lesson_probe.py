@@ -83,7 +83,7 @@ def main():
 
     report = {
         "split": "dev",
-        "grader_version": "coach-lesson-v2",
+        "grader_version": "coach-lesson-v3",
         "cases_hash": canonical_json_hash(samples),
         "planned": len(samples),
         "attempted": 0,

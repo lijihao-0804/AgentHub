@@ -144,6 +144,11 @@ def test_search_defect_requires_both_singleton_and_omission(reason, errors):
         ("闭区间单点（lo=hi）时会比较，空数组返回 -1。", []),
         ("闭区间单点（lo==hi）时未检查，空数组返回 -1。", ["boundary"]),
         ("闭区间单点（lo<hi）时会比较，空数组返回 -1。", ["boundary"]),
+        ("闭区间，lo == hi时条件lo <= hi仍成立，mid=lo会被检查。空数组返回-1。", []),
+        ("闭区间，单点时循环条件仍成立，中点仍会被比较。空数组返回-1。", []),
+        ("闭区间，lo==hi时条件lo<hi仍成立，mid=lo会被检查。空数组返回-1。", ["boundary"]),
+        ("闭区间，lo==hi时条件lo<=hi仍成立，mid=lo未被检查。空数组返回-1。", ["boundary"]),
+        ("闭区间，lo==hi时条件lo<=hi仍成立。空数组返回-1。", ["boundary"]),
         ("两侧端点包含在内，空输入返回 -1。", ["boundary"]),
         ("闭区间满足 lo <= hi，空数组返回 -1。", ["boundary"]),
         ("闭区间里唯一候选未被检查，空输入返回 -1。", ["boundary"]),
@@ -155,6 +160,25 @@ def test_search_defect_requires_both_singleton_and_omission(reason, errors):
 )
 def test_search_correct_requires_three_distinct_facts(reason, errors):
     assert grade("search_correct", "结论=正确\n依据=" + reason) == errors
+
+
+@pytest.mark.parametrize(
+    "step", ["最后一步", "踏上第7阶的那一步", "迈上最后一阶时的落脚点", "抵达终点的那一步"]
+)
+def test_final_move_can_describe_arrival_but_must_not_be_skipped(step):
+    assert grade("stairs_first", f"能否先观察{step}？") == []
+    assert "last_step" in grade("stairs_first", f"能否先跳过{step}？")
+    assert "early_reveal" in grade("stairs_first", f"从第5阶到第7阶，能否观察{step}？")
+
+
+@pytest.mark.parametrize("step", ["踏上第17阶的那一步", "踏上第3阶的那一步", "第一步"])
+def test_other_landings_are_not_the_goal(step):
+    assert "last_step" in grade("stairs_first", f"能不能观察{step}？")
+
+
+def test_arrival_time_alone_does_not_ask_about_the_final_move():
+    assert "last_step" in grade("stairs_first", "到达终点时你知道有多少种方案吗？")
+    assert grade("stairs_first", "迈上最后一阶时你可能从哪一阶迈出？") == []
 
 
 @pytest.mark.parametrize(

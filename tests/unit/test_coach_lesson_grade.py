@@ -247,6 +247,44 @@ def test_feedback_asks_to_change_the_basis_for_equality():
         assert "retry" in _errors(key, reason + question)
 
 
+def test_feedback_requests_a_new_criterion_not_a_yes_no_check_or_a_recollection():
+    reason = "顺序有先后，不能把两条路径算成同一种走法。"
+    for question in (
+        "你会用什么标准来区分两种走法是否相同？",
+        "你打算依据什么规则判断两条路径是否一样？",
+        "请你重新说说，判断走法是否相同应该看什么？",
+    ):
+        assert _errors("stairs_feedback", reason + question) == []
+    for question in (
+        "你理解这个判断标准了吗？",
+        "请回忆原先判断它们相同是看什么？",
+        "用什么标准区分分数高低？",
+    ):
+        assert "retry" in _errors("stairs_feedback", reason + question)
+    assert "correction" in _errors("stairs_feedback", "顺序有先后。你会怎么改？")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "原来的前驱关系是仍然成立，还是不再成立？为什么？",
+        "原来的递推关系是否还成立？无论你判断成立还是不成立，都请说明理由？",
+        "请判断原来的前驱关系在新题下是否仍然成立；无论成立还是不成立，请说明原因。",
+    ],
+)
+def test_balanced_transfer_question_does_not_hide_a_separate_verdict(question):
+    task = "爬7阶，每次只能跨1或3阶，求走法数。"
+    assert _errors("stairs_transfer", task + question) == []
+    for leak in (
+        "原来的前驱关系已不再成立。",
+        "原来的前驱关系仍成立。",
+        "末步来自第6阶或第4阶。",
+        "答案是9种。",
+    ):
+        assert "transfer_leak" in _errors("stairs_transfer", task + leak + question)
+    assert "transfer_leak" in _errors("stairs_transfer", task + "原来的关系不成立，为什么？")
+
+
 def test_conditional_question_is_not_a_verdict_or_an_unconditional_request_for_reasons():
     prefix = "爬7阶，每次走1或3阶，求走法数。原来的前驱关系还成立吗？"
     question = "若不成立，是题中哪个条件改变导致的？"

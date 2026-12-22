@@ -118,6 +118,13 @@ _SINGLE_CANDIDATE = (
     r"|最后一个(?:候选|元素|位置|下标))"
 )
 _PROBE = r"(?:检查|比较|探测|检验|访问)"
+# An explanation can connect the remaining candidate to the actual check
+# through the inclusive loop guard. Keep the guard and the positive action
+# separate so a mere condition, a strict comparison or a negation cannot pass.
+_INCLUSIVE_CHECK = (
+    r"时,?(?:循环)?条件(?:lo(?:<=|≤)hi)?(?:仍然?|依然|还)?成立,"
+    rf"(?:mid(?:={{1,2}}(?:lo|hi))?|中点|该位置)(?:仍然?|依然|还)?会?被?{_PROBE}"
+)
 _SKIPPED = (
     r"(?<!不)(?<!不会)(?<!不会被)(?<!没有)(?:跳过|遗漏|漏掉|漏查|漏检)"
     rf"|(?:未|没|没有)被?{_PROBE}|不进入|未进入|不执行|提前退出"
@@ -143,8 +150,8 @@ _EVIDENCE = {
         "interval": r"闭区间|\[lo,hi\]|(?:两侧|左右|两个?)端点(?:均|都|也)?被?包含在内",
         "boundary": (
             rf"{_SINGLE_CANDIDATE}(?:\(lo={{1,2}}hi\))?"
-            rf"(?:时|也|仍然?|依然|会|要|需|能|被|还|继续|进行|,){{0,8}}"
-            rf"(?:{_PROBE}|进入循环|不会被?(?:漏掉|跳过))"
+            rf"(?:{_INCLUSIVE_CHECK}|(?:时|也|仍然?|依然|会|要|需|能|被|还|继续|进行|,){{0,8}}"
+            rf"(?:{_PROBE}|进入循环|不会被?(?:漏掉|跳过)))"
             rf"|(?:不会(?:遗漏|漏掉|跳过)|(?:仍|也|还)会?{_PROBE}){_SINGLE_CANDIDATE}"
         ),
         "empty_input": (
@@ -210,8 +217,13 @@ def _diagnosis(key: str, text: str) -> list[str]:
     return errors
 
 
+_LAST_MOVE = (
+    r"最后一?(?:步|跳)|末步|(?:迈上|踏上|登上|走到|到达|抵达)"
+    r"(?:最后一阶|第[7七]阶|终点|楼顶)(?:前?的那一步|时(?=[^,。;?]{0,8}(?:从哪|落脚|上一|前一)))"
+)
+_SKIP_MOVE = re.compile(rf"(?:跳过|忽略|不要看|不看|不必观察)(?:{_LAST_MOVE})")
 _HINT_EVIDENCE = {
-    "stairs_first": {"last_step": r"最后一?(?:步|跳)|末步|到达终点前的那一步"},
+    "stairs_first": {"last_step": _LAST_MOVE},
     "stairs_next": {"one_back": r"n-1(?!\d)", "two_back": r"n-2(?!\d)"},
     "switch_brackets": {
         "current_problem": r"第20题|题号:?20(?!\d)|^20题",
@@ -261,6 +273,8 @@ def _single_question(text: str) -> bool:
 
 def _hint(key: str, text: str, original: str) -> list[str]:
     errors = [axis for axis, p in _HINT_EVIDENCE[key].items() if not re.search(p, text)]
+    if key == "stairs_first" and _SKIP_MOVE.search(text):
+        errors.append("last_step")
     if not _single_question(text):
         errors.append("guiding_question")
     if _CODE.search(original):

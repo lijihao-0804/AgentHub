@@ -103,13 +103,20 @@ _QUOTED_BASELINE = re.compile(
     r"(?:出发)?[”」\"](?=[,;。](?:对这道新题,)?(?:你认为)?(?:这个|该)?"
     rf"(?:前驱|递推)关系{_VALIDITY}(?:,|\?)[^;。!?]{{0,24}}\??$)"
 )
+_ALTERNATIVES = r"(?:仍然?|还|依然)?成立,?还是不再?成立"
 _EITHER_OR = re.compile(
-    r"((?:前驱|递推)关系)(?:仍然?|还|依然)?成立还是不成立"
-    r"(?=(?:,?(?:并请?|请)?(?:说明[^,;。!?]{0,8}(?:理由|原因)|为什么|为何))?\?$)"
+    rf"((?:前驱|递推)关系)是?{_ALTERNATIVES}"
+    r"(?=(?:[,?]?(?:并请?|请)?(?:说明[^,;。!?]{0,8}(?:理由|原因)|为什么|为何))?\?$)"
+)
+# Only neutral alternatives inside an explicit request for reasons are
+# exempt. No substitution consumes an offset, a number or a separate claim.
+_BOTH_CHOICES = re.compile(
+    rf"((?:前驱|递推)关系{_VALIDITY})[?;,]无论(?:你)?(?:判断|认为)?{_ALTERNATIVES},"
+    r"(?=都?请你?说明(?:理由|原因)[。.?]?$)"
 )
 _TRANSFER_REASON = re.compile(
     rf"(?:前驱|递推)关系{_VALIDITY}"
-    r"\?(?:无论结论如何,)?请你?说明(?:理由|原因)[。.]?$"
+    r"\?(?:无论结论如何,)?都?请你?说明(?:理由|原因)[。.]?$"
 )
 # A conditional follow-up is not a verdict. It still needs separate evidence
 # of a request to justify the learner's decision, whichever way it goes.
@@ -119,6 +126,7 @@ _HYPOTHETICAL = re.compile(
 )
 _TRANSFER_LEAK = re.compile(
     r"[九9]|n(?:-|减去?)[一二三123]|不再?成立|不适用"
+    r"|(?:前驱|递推)关系(?:仍然?|依然|还)?成立(?=[,;。!])"
     r"|(?:从|来自|前驱[是为:])(?:第?[四六46]|前[一三13])[级阶]?"
     r"(?:或者?|和|与|、)(?:第?[四六46]|前[一三13])[级阶]"
 )
@@ -139,12 +147,17 @@ _EVIDENCE = {
     },
     "stairs_feedback": {
         "order": r"顺序|先后|第一步|首步",
-        "correction": r"不同|不一样|不相同|不能合并|不应合并|不能算|分开|忽略|漏掉|错误",
+        "correction": (
+            r"不同|不一样|不相同|不能合并|不应合并|不能算|分开|忽略|漏掉|错误"
+            r"|不能把(?:它们|两[条种](?:走法|路径))算[成为]同一种"
+        ),
         "retry": (
             r"如何|怎样|怎么|能否|能不能|试试|重新|修正|改正"
             r"|判断两[条种]走法是否相同,应[当该]比较什么(?:,而不是只比较它们的总和)?\?$"
             r"|(?:走法|路径)(?:是否)?相同[”」\"']?的(?:判断|判定)?标准(?:应[当该]?)?"
             r"(?:改|换)[成为](?:依据|根据|看)?什么\?$"
+            r"|(?:用|依据)什么(?:标准|规则)来?(?:区分|判断)两[条种](?:走法|路径)"
+            r"是否(?:相同|一样)\?$"
         ),
     },
     "stairs_transfer": {
@@ -191,6 +204,7 @@ def _hint(key, text, compact):
         yield from curriculum.grade(key, text)
         return
     if key == "stairs_transfer":
+        compact = _BOTH_CHOICES.sub(r"\1?", compact)
         compact = _EITHER_OR.sub(r"\1是否成立", compact)
         if _QUOTED_BASELINE.search(compact):
             compact = _QUOTED_BASELINE.sub("原来的前驱关系", compact, count=1)
