@@ -188,6 +188,19 @@ def _current_claim(text: str) -> str:
     return text[start:]
 
 
+# A self-attributed operation with an explicit key is a practice clue even
+# without a numeric outcome. A proposed rule or a job title is not a claim.
+_APPLIED_METHOD = re.compile(
+    r"^(?:我|本人)(?:当时|实际|亲自|在.{1,12}中)?(?:按(?:照)?|依照)"
+    r"(?!时(?:完成|进行)|计划|要求|规定|建议|惯例|流程)"
+    r".{2,32}?(?:合并|聚合|分组|拆分|归档|分配|路由|去重|分流|分桶|过滤|排序|对账)"
+)
+_UNCERTAIN_METHOD = re.compile(
+    r"能否|可否|是否|能不能|怎么|如何|建议|计划|考虑|可以|应该|打算|可能|准备|尝试过吗|"
+    r"负责|要求|交给|让|安排|未|不|别|待定|或者|还是|假设|比如|需要|吗$"
+)
+
+
 def _concrete(text: str) -> bool:
     """One signal per reply. A bare number, a proposed method or a job title is insufficient."""
     for sentence in re.split(r"[。；;！？?!]", _current_claim(text)):
@@ -205,6 +218,8 @@ def _concrete(text: str) -> bool:
                 personal = not re.match(
                     r"(?:我|本人)(?:让|请|安排|要求|建议|听说|听到|听见|看到|认为|不|未)", clause
                 )
+            if personal and _APPLIED_METHOD.search(clause) and not _UNCERTAIN_METHOD.search(clause):
+                return True
             if personal and len(clause) >= 6 and _ACTION_TAKEN.search(clause):
                 return True
     return False

@@ -121,6 +121,33 @@ def test_counterquestion_does_not_count_as_a_completed_practical_action(text):
 @pytest.mark.parametrize(
     ("reply", "count"),
     [
+        ("我负责工单分配，为了避免重复派单，我按设备编号和时间窗口合并告警。", 1),
+        ("我按照渠道编号分组记录。", 1),
+        ("我当时按货架位置拆分清单。", 1),
+        ("我按订单号去重。", 1),
+        ("我负责合并告警。", 0),
+        ("假如是我，我按部门分配任务。", 0),
+        ("我按计划合并告警。", 0),
+        ("大家按设备编号合并告警。", 0),
+        ("我按站点编码分组可以吗？", 0),
+        ("我按合同要求让供应商合并账单。", 0),
+        ("我按站点编号分配，口误，是同事分配的。", 0),
+        ("我并没有按照订单号去重。", 0),
+        ("我按设备号还是日期分组呢？", 0),
+    ],
+)
+def test_attributed_method_moves_to_decision_only_on_personal_action(reply, count):
+    state = _started_project()
+    step = practice.plan(state, reply)
+    next_state = practice.advance(state, reply, "你做决定时有什么约束？", step)
+    assert practice.report(next_state)["evidence"] == count
+    if count:
+        assert step.focus == "decision"
+
+
+@pytest.mark.parametrize(
+    ("reply", "count"),
+    [
         ("同事抽检了三十份记录，我不负责这块。", 0),
         ("不是我做的，是师傅复核了三十份日志，我没有参与。", 0),
         ("我没有核对过任何阀门日志。", 0),
