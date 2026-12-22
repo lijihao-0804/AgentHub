@@ -242,7 +242,10 @@ async def run_turn(
         async def deliver(value: str) -> str:
             if not value:
                 raise VoiceError("empty_answer")
+            original = value
             value = turn.complete(text, value, step)
+            if step.finished and value != original:
+                stats.fact_corrected = True
             await send(dict(type="answer", text=value))
             await segments.put(value)
             return value

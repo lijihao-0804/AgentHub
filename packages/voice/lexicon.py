@@ -133,7 +133,7 @@ _ENGINEERING_ROLE = re.compile(
     re.I,
 )
 _POOL_REQUEST = re.compile(
-    r"(?:请|麻烦|能不能|可以|再|你|帮我|想让你|我想|我想让你)*"
+    r"(?:请|麻烦|能不能|可以|再|你|帮我|想让你|我想|我想让你){0,4}"
     r"(?:考我|问我|给我出|出|来|聊聊|讲讲)(?:一下|一[道个]|个|道)?(?:关于|有关)?"
     r"(?P<term>现成词|县城池|线成词|线程词|现成持)"
     r"(?:的|相关的?)?(?:面试题|问题|技术题|题目|题|原理|参数|拒绝策略|工作原理)"
@@ -145,6 +145,8 @@ def interview_terms(value: str, role: str) -> str:
     """Disambiguate only an explicit topic request in an opted-in software role."""
     if _ENGINEERING_ROLE.search(role) and (match := _POOL_REQUEST.fullmatch(value.strip())):
         return value.replace(match["term"], "线程池", 1)
+    if _ENGINEERING_ROLE.search(role) and re.search(r"队列|线程池|入队|扩容", value):
+        return re.sub(r"^(\s*)和新线程(?=都?忙|数|已满)", r"\1核心线程", value)
     return value
 
 

@@ -92,6 +92,8 @@ def _done(panel, event=EVENT, *, text=OPEN, answer=QUESTION):
         ("语言学教师", "请考我一个现成词的问题。", "请考我一个现成词的问题。"),
         ("后端开发", "我负责现成词的语料检索。", "我负责现成词的语料检索。"),
         ("后端开发", "别考我现成词的问题。", "别考我现成词的问题。"),
+        ("后端开发", "和新线程都忙时先入队", "核心线程都忙时先入队"),
+        ("后端开发", "我和新线程都忙于入队", "我和新线程都忙于入队"),
     ],
 )
 def test_scoped_topic_repair_updates_both_visible_transcript_and_prompt(
@@ -272,6 +274,27 @@ def test_question_answer_and_explicit_spoken_review(panel):
     assert len({c.kwargs["request_key"] for c in panel.ledger.reserve.await_args_list}) == 3
     ledger = str(panel.ledger.finish.await_args_list)
     assert not any(s in ledger for s in [BRIEF_MARKER, ANSWER_MARKER, QUESTION, done["text"]])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "你说“核心线程都忙就扩容”不正确，还缺少拒绝策略。",
+        "你上一轮没有回答拒绝策略，应该补充验证。",
+        "你说“会直接扩容”不对。",
+        "你认为「队列满了该怎么办」这个说法正确。",
+    ],
+)
+def test_unsubstantiated_review_does_not_escape_to_text_or_audio(panel, bad):
+    brief = dict(EVENT, style="fundamentals", material="")
+    _done(panel, brief, text="考我线程池。", answer="什么时候会扩容？")
+    _done(panel, brief, text="不会直接扩容，无界队列先入队。", answer="队列满了该怎么办？")
+    heard = len(panel.spoken)
+    done = _done(panel, brief, text=END, answer=bad)
+    assert "对照实验" in done["text"] and "扩容" not in done["text"]
+    assert "队列满了" not in panel.prompts[-1]
+    assert panel.ledger.finish.await_args.kwargs["metrics"]["fact_corrected"] is True
+    assert bad not in "".join(panel.spoken[heard:])
 
 
 def test_twelfth_answer_reviews_without_a_thirteenth_question(panel):
