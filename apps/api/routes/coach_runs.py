@@ -1,5 +1,6 @@
 """Subject-scoped run status, replay and cancellation for Coach."""
 
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -35,6 +36,21 @@ class CoachRunResponse(BaseModel):
     tool_call_count: int
     final_output: str | None
     failure_code: str | None
+
+
+# Body text cannot create or redirect an annotation. An explicit contradictory
+# verdict or root location can veto a stale or inaccurate model marker.
+_LOCATION = re.compile(
+    r"(?m)^[ \t>*#\x60_-]*(?:根因行?|错误定位|定位)[ \t*\x60]*[:：=][ \t*\x60]*"
+    r"第?[ \t]*([0-9]{1,9})[ \t]*行"
+)
+_CORRECT = re.compile(r"(?m)^[ \t>*#\x60_-]*结论[ \t*\x60]*[:：=][ \t*\x60]*(?:代码)?正确")
+
+
+def _consistent_location(text: str, line: int) -> bool:
+    return not _CORRECT.search(text) and all(
+        int(match[1]) == line for match in _LOCATION.finditer(text)
+    )
 
 
 class CodeAnnotation(BaseModel):
@@ -111,7 +127,8 @@ async def get_coach_run(
         label = getattr(run, "presentation_kind", None)
         if parsed := parse_code_label(label):
             category, line = parsed
-            response.code_annotation = CodeAnnotation(v=1, line=line, category=category)
+            if _consistent_location(response.final_output, line):
+                response.code_annotation = CodeAnnotation(v=1, line=line, category=category)
         elif is_presentation_kind_v1(label):
             response.teaching_view = public_example(label)
     return response

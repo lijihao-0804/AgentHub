@@ -95,6 +95,30 @@ async def test_bad_final_label_never_revives_previous_annotation(site, choice):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "visible"),
+    [
+        ("静态分析\n定位=第3行\n原因=未检查唯一候选，第11行才返回。", True),
+        ("定位=第11行", False),
+        ("**根因行：** 第 11 行", False),
+        ("定位=第3行\n定位=第11行", False),
+        ("结论=正确\n依据=闭区间包含端点。", False),
+    ],
+)
+async def test_reply_can_veto_but_never_redirect_the_annotation(site, body, visible):
+    site.step(1, "boundary_3")
+    with site.store.engine.begin() as db:
+        db.execute(site.store.tables[AgentRun].update().values(final_output=body))
+    response = await site.client.get(site.path)
+    data = response.json()
+    assert data["final_output"] == body
+    if visible:
+        assert data["code_annotation"]["line"] == 3
+    else:
+        assert "code_annotation" not in data
+
+
+@pytest.mark.asyncio
 async def test_long_label_is_dropped_before_api_parsing(site, monkeypatch):
     site.step(1, "syntax_1" + "private" * 50)
     parsed = []
