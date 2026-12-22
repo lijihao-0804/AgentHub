@@ -14,6 +14,7 @@ from packages.evaluation.metrics import (
     _not_available,
     percentile,
 )
+from packages.evaluation.voice_metrics import voice_metrics
 
 
 def _finite(value: Any) -> bool:
@@ -278,4 +279,5 @@ def foundation_metrics(rows: Sequence[tuple[Any, Any, Any]]) -> dict[str, Metric
         if reasoning_observed_cases > 0
         else _not_available("reasoning_tokens", "reasoning_tokens_not_observed", version="v2")
     )
+    output.update(voice_metrics(rows))
     return output

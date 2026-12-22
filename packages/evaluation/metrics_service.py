@@ -916,15 +916,20 @@ class EvaluationMetricsService:
                 }
         if self.registry.version_for("RETRIEVAL") == "v2":
             for name, metric in foundation_metrics(rows).items():
+                cost_metric = (
+                    name.startswith("effective_task_cost_") or name == "voice_mean_estimated_cny"
+                )
                 self.registry.register_metric_definition(
                     name,
                     MetricDirection.LOWER_IS_BETTER
-                    if name.startswith("effective_task_cost_") or name.endswith("_ms")
+                    if cost_metric or name.endswith("_ms")
                     else MetricDirection.HIGHER_IS_BETTER,
                     MetricAggregationKind.COST
-                    if name.startswith("effective_task_cost_")
+                    if cost_metric
+                    else MetricAggregationKind.RATE
+                    if name.startswith("voice_") and not name.endswith("_ms")
                     else MetricAggregationKind.SCALAR,
-                    version="v2",
+                    version=metric.evaluator_version if name.startswith("voice_") else "v2",
                 )
                 output[name] = metric.to_dict()
         output["cost_by_currency"] = cost_groups
