@@ -1,5 +1,6 @@
 """Prepare and replay Coach turns exclusively through the dedicated inline runtime."""
 
+import re
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from functools import partial
@@ -50,6 +51,26 @@ def coach_threads(factory, *, runtime=None) -> ThreadService:
     return ThreadService(factory, run_service=runtime, thread_protection=ThreadProtection())
 
 
+_FORMAT_REQUEST = re.compile(
+    r"只需|只用|仅|只[给答回写说输要]|一句|[一1]行|简短|简答|不要|不加|限定|标题|格式|"
+    r"\d+\s*[字句行]|原样|逐字|翻译|代码|[\r\n`@]|https?://|\d{6}|"
+    r"\b(?:json|xml|yaml|csv|only|verbatim|translate|briefly)\b",
+    re.I,
+)
+
+
+def _first_topic(task: str, question: str) -> str:
+    """A normal heading doubles as the session name. Never add another model call."""
+    if _FORMAT_REQUEST.search(question):
+        return task
+    return task + (
+        "\n保留原首行视图规则。若适合展开讲解，正文开头用一个 Markdown 二级标题"
+        "（## 后加空格和 4 至 16 字主题）概括具体知识点，便于在对话列表找到。"
+        "不要写人名、账号、私密数据、网址或示例数值。寒暄、澄清、短答、限定格式"
+        "或不宜公开概括的问题直接回答，省略标题。"
+    )
+
+
 async def submit_coach_turn(
     request: Request,
     access: CoachAccess,
@@ -62,6 +83,7 @@ async def submit_coach_turn(
     view_problem_id: int | None = None,
     redact_interactive: bool = False,
     requested_view: str | None = None,
+    suggest_topic: bool = False,
 ) -> RunStreamResponse:
     context = access.context
     if context.execution_origin != "API":
@@ -156,6 +178,8 @@ async def submit_coach_turn(
     if prepared.run is None:
         stream = runtime.attach_stream(context, run_id=run.id)
     else:
+        if suggest_topic and model_task and turn.sequence == 1:
+            model_task = _first_topic(model_task, turn.user_input)
 
         async def with_material():
             # Only the producer inherits the material. Attach/replay reads persisted events.

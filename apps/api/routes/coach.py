@@ -242,4 +242,11 @@ async def stream_turn(
         view_problem_id=plan.view_problem_id if plan else None,
         requested_view=plan.requested_view if plan else None,
         redact_interactive=text_only,
+        suggest_topic=bool(
+            plan
+            and payload.presentation == "interactive-v1"
+            and not evidence
+            and payload.view_event is None
+            and plan.requested_view is None
+        ),
     )
