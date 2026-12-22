@@ -1,8 +1,12 @@
 """Durable coach reservations. The caller authenticates the configured service account."""
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import with_loader_criteria
@@ -12,6 +16,20 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 
 from .coach_models import CoachBinding
+
+_on_revoked: ContextVar[Callable[[UUID], None] | None] = ContextVar(
+    "coach_revocation_listener", default=None
+)
+
+
+@contextmanager
+def notify_on_revoke(listener: Callable[[UUID], None]) -> Iterator[None]:
+    """Scope the local notification to one authenticated revocation transaction."""
+    token = _on_revoked.set(listener)
+    try:
+        yield
+    finally:
+        _on_revoked.reset(token)
 
 
 def _missing() -> AgentHubError:
@@ -99,9 +117,16 @@ class CoachBindings:
     ) -> UUID:
         workspace_id, actor_id = _identity(context, subject_id, agent_id, conversation_id)
         async with self._sessions.begin() as session:
-            return await self._existing(
+            thread_id = await self._existing(
                 session, workspace_id, conversation_id, actor_id, subject_id, agent_id, revoke=True
             )
+            # AsyncSession commits in a shielded task. The requester can be cancelled
+            # before it resumes, even though the database has committed the revocation.
+            listener = _on_revoked.get()
+            sync_session = getattr(session, "sync_session", None)
+            if listener is not None and sync_session is not None:
+                event.listen(sync_session, "after_commit", lambda _: listener(thread_id), once=True)
+            return thread_id
 
     @staticmethod
     async def _existing(

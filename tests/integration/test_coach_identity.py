@@ -8,7 +8,7 @@ import pytest_asyncio
 from sqlalchemy import select
 
 from packages.core.errors.exceptions import AgentHubError
-from packages.threads.coach_binding import CoachBindings
+from packages.threads.coach_binding import CoachBindings, notify_on_revoke
 from packages.threads.coach_models import CoachBinding
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_thread_history_m3 import TEST_DATABASE_URL, db_factory
@@ -89,6 +89,27 @@ async def test_revoke_is_scoped_to_one_conversation(bindings, identity):
     await _not_found(bindings.reserve(ctx, **first))
     await _not_found(bindings.require(ctx, **{**first, "subject_id": uuid4()}))
     assert await bindings.require(ctx, **second) == second_thread
+
+
+async def test_commit_signal_is_local_to_the_revoking_request(bindings, identity):
+    ctx, first = identity
+    second = {**first, "conversation_id": uuid4()}
+    keys = [first, second]
+    expected = [await bindings.reserve(ctx, **key) for key in keys]
+    received = [[], []]
+
+    async def remove(index):
+        with notify_on_revoke(received[index].append):
+            await asyncio.sleep(0)
+            await bindings.revoke(ctx, **keys[index])
+            await _not_found(bindings.require(ctx, **keys[index]))
+
+    await asyncio.gather(remove(0), remove(1))
+    assert received == [[thread] for thread in expected]
+    third = {**first, "conversation_id": uuid4()}
+    await bindings.reserve(ctx, **third)
+    await bindings.revoke(ctx, **third)
+    assert received == [[thread] for thread in expected]
 
 
 async def test_concurrent_retries_reserve_one_thread_id(db_factory, bindings, identity):

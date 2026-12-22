@@ -38,8 +38,8 @@ class _CoachInput(BaseModel):
 
 _PAGE_REFERENCE = re.compile(
     r"[a-z][a-z0-9+.-]{0,31}://|www\.|\b(?:mailto|file|javascript):|\bdata:[^\s,]*,"
-    r"|(?:^|[\s\"'(<:：=])(?:[a-z]:[\\/]|\\\\|//\w|(?:\.{0,2}|~)[\\/][^\s/])"
-    r"|(?:^|[^\w])(?:user|learner|student|subject|actor)[_ -]?(?:id|uuid|name)?[\"']?\s*[:：=]"
+    r"|(?:^|[\s\"'(<:：=,，。；、「『“‘])(?:[a-z]:[\\/]|\\\\|//\w|(?:\.{0,2}|~)[\\/][^\s/])"
+    r"|(?<![a-z0-9_])(?:user|learner|student|subject|actor)[_ -]?(?:id|uuid|name)?[\"']?\s*[:：=]"
     r"|(?:用户|学员|学习者|学生)(?:名|编号|标识|ID)\s*[:：=]"
     r"|(?a:\b(?:conversation|thread|session|run|turn|account)[_ -]?(?:id|uuid)\b)[\"']?\s*[:=]"
     r"|(?a:(?<![a-z0-9])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![a-z0-9]))"

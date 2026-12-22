@@ -7,7 +7,9 @@ from uuid import UUID, uuid4
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from apps.api.coach_revocation import revoke_subscribers
 from packages.core.errors.handlers import error_response
+from packages.threads.coach_binding import notify_on_revoke
 
 _CONVERSATIONS = "/api/v1/coach/conversations/"
 
@@ -99,7 +101,12 @@ class CoachBoundary:
             await send(message)
 
         try:
-            await self.app(scope, receive, deliver)
+            if scope["method"] == "DELETE":
+                # Notify at commit even if the route never resumes to finish cancellation.
+                with notify_on_revoke(lambda thread: revoke_subscribers(Request(scope), thread)):
+                    await self.app(scope, receive, deliver)
+            else:
+                await self.app(scope, receive, deliver)
         finally:
             pending.discard(revoked)
             if not pending:

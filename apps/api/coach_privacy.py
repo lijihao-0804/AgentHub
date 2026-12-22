@@ -36,13 +36,14 @@ _ASSIGNMENT = re.compile(
             |(?:client|app|api)[ _-]?secret
             |(?:access|refresh|session|auth|bearer|service|coach)[ _-]?token
             |authorization(?!["']?\s*[:=]\s*["']?(?:Bearer|Basic)\b)|cookie|sessionid
-            |token(?=["']?\s*[:=]\s*(?:["']|[a-z0-9_.~-]{0,64}[\d.~-]|[a-z]{20,}))
+            |token(?=["'`]?\s*[:=]\s*(?:(?:str|string|bytes)\s*=\s*)?
+                (?:["'`]|[a-z0-9_.~-]{0,64}[\d.~-]|[a-z]{20,}))
         )\b
         |密码|口令|密钥|秘钥|私钥|令牌
     )
-    ["']?\s*(?::=?|=(?!=)|是|\bis\b)\s*
+    ["'`]?\s*(?::\s*(?:str|string|bytes)\s*=(?!=)|:=?|=(?!=)|是|\bis\b)\s*
     (?:
-        "[^"\r\n]{4,}"|'[^'\r\n]{4,}'
+        "[^"\r\n]{4,}"|'[^'\r\n]{4,}'|`[^`\r\n]{4,}`
         |(?![a-z_][a-z0-9_.]*[\[(])[a-z0-9_!@#$%+./~=-]{6,}
     )
     """,
