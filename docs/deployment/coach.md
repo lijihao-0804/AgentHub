@@ -5,7 +5,7 @@
 ## 发布顺序
 
 1. 核对运行版本和待发布提交，备份当前代码、服务配置、专属 PostgreSQL 和站点 SQLite。用隔离数据库恢复备份并核对迁移版本和业务表计数。保留原版本、配置和服务账号。
-2. 在 API 进程以外运行 `alembic upgrade head`，核对 `0104_coach_view`。在已有 `0103_coach_requests` 上只增加一步可空列，不回填旧记录。部署开启工作区行级策略时另见[权限清单](workspace-rls.md)。
+2. 在 API 进程以外运行 `alembic upgrade head`，核对 `0105_voice_turns`。0104 添加可空视图列，0105 添加独立语音账本与日汇总。语音入口默认关闭，单独按[语音接入](voice.md)配置。部署开启工作区行级策略时另见[权限清单](workspace-rls.md)。
 3. 在专属服务环境中设置 `AGENTHUB_COACH_LEGACY_VERSION_ID` 指向原公开提示版本，执行 `python -m scripts.coach_publish`。发布器复用既有提供商凭据，创建独立模型配置和教学版本。自 v2 起输出上限为 3072 Token，模型超时为 42 秒。禁止共享记忆、检索、备用模型和模型工具。已有同名版本必须精确匹配。后续提示变更需要显式发布新版本，不能改写历史快照。
 4. 平台配置项均带前缀 `AGENTHUB_COACH_`。将发布结果固定到 `AGENT_ID`、`VERSION_ID`、`SPEC_HASH`，设置 `WORKSPACE_ID`、`ACTOR_ID`、`LEGACY_VERSION_ID` 和独立高熵 `TOKEN`。站点后端的 `IF_COACH_TOKEN` 与该令牌一致。密钥仅存放于服务私有环境，不放入前端、命令行、凭据回执或代码库。
 5. 仅在回环地址启动单进程专属服务，关闭访问日志、正文追踪和 Worker 分发。配置令牌会启用路由白名单，通用管理 API 无法从该实例访问。确认旧提示可用、未授权访问被拒、同主体幂等、错主体拒绝、撤销后无法重建，再切换站点新会话。保留原有额度和服务熔断。

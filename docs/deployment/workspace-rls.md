@@ -8,9 +8,13 @@ drained cutover because old processes may lose access as soon as RLS is active.
 
 The protected tables are `agent_runs`, `approvals`, `documents`,
 `workspace_memories`, the 34 `evaluation_*` tables listed in 0091,
-`coach_bindings` from 0102 and `coach_requests` from 0103. Both Coach tables
+`coach_bindings` from 0102, `coach_requests` from 0103 and `voice_turns`
+from 0105. All three Coach tables
 inherit enforcement at migration time. Grant the runtime roles access to the new
 tables before cutover. Coach also checks the learner within each workspace.
+The identity-free `voice_daily_totals` row serializes UTC-day reservations
+across workspaces. Only the trusted gateway needs read, insert and update
+access to this counter. No report endpoint returns it. See [voice](voice.md).
 Continue application filters and permission checks everywhere. Other tables,
 checkpoint data, vector indexes and object storage need their own access controls.
 The custom setting protects against missing SQL predicates. A client allowed
