@@ -38,6 +38,22 @@ def _prefix_xor() -> list[dict]:
     ]
 
 
+def _priority_queue() -> list[dict]:
+    data = [6, 9, 4, 7, 1]
+    frames = []
+    for i, value in enumerate(data):
+        # Stable partition of the processed prefix only. Keep an untouched suffix.
+        prefix = sorted(data[: i + 1], key=lambda n: n <= 6)
+        frames.append(
+            {
+                "caption": f"处理任务{value}",
+                "cells": prefix + data[i + 1 :],
+                "active": prefix.index(value),
+            }
+        )
+    return frames
+
+
 def _graph() -> dict:
     # Independent hand-derived oracle. C discovers B before A, but A settles first.
     # B's equal route to D must preserve A as parent. E is never settled.
@@ -80,6 +96,20 @@ def cases() -> list[dict]:
             "A→B(0)、B→A(0)、A→D(2)、B→D(2)。E 是孤立节点。",
             _graph(),
         ),
+        _case(
+            "t04",
+            "用逐帧动画演示队列调度，初始 [6,9,4,7,1]，按原顺序查看每个任务。"
+            "大于 6 的任务立即插到已处理的高优先级队尾，其余任务保持相对顺序。"
+            "每看完一个任务画一帧，保留整个数组，高亮刚看完的任务，恰好五帧。正文只给最后的顺序。",
+            {"type": "trace", "title": "队列调度", "frames": _priority_queue()},
+        ),
+        _case(
+            "t05",
+            "请画有向图演示从 C 出发的最短路，顶点依次是 A、B、C、D、E。"
+            "按顺序给出边：C→B(1)、C→A(1)、C→D(6)、A→B(0)、B→A(0)、A→D(2)、B→D(2)。"
+            "等距先选编号靠前的点。正文只写定型顺序，用箭头连接各字母。",
+            _graph(),
+        ),
     ]
 
 
@@ -116,6 +146,15 @@ def content_errors(sample_id: str, answer: str) -> list[str]:
 def grade(sample: dict, answer: str, view: dict | None) -> list[str]:
     """Require ordered checkpoints or full GET steps, allowing arbitrary valid labels."""
     errors = content_errors(sample["id"], answer)
+    want = sample["expected"]["blocks"][0]
+    if sample["id"] in {"t04", "t05"}:
+        text = unicodedata.normalize("NFKC", answer) if type(answer) is str else ""
+        if sample["id"] == "t05":
+            order = [want["nodes"][step["node"]] for step in want["steps"]]
+            if re.fullmatch(r"\s*(?:→|->|⇒)\s*".join(order), text.strip().rstrip("。.")) is None:
+                errors.append("settlement_order")
+        elif re.findall(r"[-−]?\d+", text) != [str(v) for v in want["frames"][-1]["cells"]]:
+            errors.append("queue_order")
     if (
         type(view) is not dict
         or view.keys() != {"v", "blocks"}
@@ -124,7 +163,6 @@ def grade(sample: dict, answer: str, view: dict | None) -> list[str]:
         or len(view["blocks"]) != 1
     ):
         return [*errors, "view_mismatch"]
-    want = sample["expected"]["blocks"][0]
     got = view["blocks"][0]
     if (
         type(got) is not dict

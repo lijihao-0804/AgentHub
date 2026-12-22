@@ -10,7 +10,7 @@ from scripts.coach_interactive_trace_eval import cases, content_errors, grade
 
 def test_request_and_get_boundaries():
     rows = cases()
-    assert len(rows) == len({s["id"] for s in rows}) == 3
+    assert len(rows) == len({s["id"] for s in rows}) == 5
     for row in rows:
         assert set(row) == {"id", "body", "expected"}
         assert set(row["body"]) == {"presentation", "study_mode", "input_text"}
@@ -30,13 +30,14 @@ def test_request_and_get_boundaries():
             for frame in block["frames"]:
                 frame["caption"] = "观察高亮位置"
             assert normalize_view(view) == view
-        assert grade(row, "正文", view) == []
-        assert grade(row, "正文", None)
+        answer = {"t04": "9,7,6,4,1", "t05": "C → A → B → D"}.get(row["id"], "正文")
+        assert grade(row, answer, view) == []
+        assert grade(row, answer, None)
     assert "5, 6, 0, 2" not in rows[1]["body"]["input_text"]
 
 
 def test_independent_keyframes():
-    sort, prefix, _ = cases()
+    sort, prefix = cases()[:2]
     frames = sort["expected"]["blocks"][0]["frames"]
     assert [(f["cells"], f["active"]) for f in frames] == [
         ([4, 1, 6, 3], 0),
@@ -47,6 +48,29 @@ def test_independent_keyframes():
     frames = prefix["expected"]["blocks"][0]["frames"]
     assert [f["cells"] for f in frames] == [[5], [5, 6], [5, 6, 0], [5, 6, 0, 2]]
     assert [f["active"] for f in frames] == [0, 1, 2, 3]
+
+
+def test_schedule_requires_intermediate_relocations_even_with_correct_final_order():
+    row = cases()[3]
+    view = deepcopy(row["expected"])
+    frames = view["blocks"][0]["frames"]
+    assert [(f["cells"], f["active"]) for f in frames] == [
+        ([6, 9, 4, 7, 1], 0),
+        ([9, 6, 4, 7, 1], 0),
+        ([9, 6, 4, 7, 1], 2),
+        ([9, 7, 6, 4, 1], 1),
+        ([9, 7, 6, 4, 1], 4),
+    ]
+    assert grade(row, "6,9,4,7,1", view) == ["queue_order"]
+    frames[1].update(cells=frames[0]["cells"], active=1)
+    assert grade(row, "[9,7,6,4,1]", view) == ["frame_1_cells", "frame_1_active"]
+
+
+@pytest.mark.parametrize("text", ["C→A→B→A→D", "C→B→A→D", "C→A→B→D→E", ""])
+def test_graph_frames_alone_do_not_prove_the_claimed_order(text):
+    row = cases()[4]
+    assert grade(row, text, row["expected"]) == ["settlement_order"]
+    assert not grade(row, "Ｃ -> A -> B -> D。", row["expected"])
 
 
 @pytest.mark.parametrize(
