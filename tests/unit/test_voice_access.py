@@ -311,3 +311,23 @@ async def test_delivery_fails_closed(case, monkeypatch, timeout):
     with pytest.raises(AgentHubError) as error:
         await voice.recheck_delivery(case.ws, grant)
     assert error.value.status_code == 503 and TOKEN not in str(error.value)
+
+
+async def test_interrupt_waits_for_already_started_authorization_read():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    released = asyncio.Event()
+
+    async def bounded_check():
+        started.set()
+        await release.wait()
+        released.set()
+
+    task = asyncio.create_task(voice._finish_read(bounded_check()))
+    await asyncio.wait_for(started.wait(), 2)
+    task.cancel()
+    await asyncio.sleep(0)
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 2)
+    assert released.is_set()

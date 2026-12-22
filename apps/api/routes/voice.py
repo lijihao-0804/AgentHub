@@ -196,7 +196,7 @@ class Media:
                 # Latch terminal input in the reader itself. A queued cancel
                 # can otherwise lose a scheduling turn to TTS or a new dispatch.
                 self.terminal = True
-                if not runner.done():
+                if not runner.done() and not runner.cancelling():
                     runner.cancel()
 
         read = asyncio.create_task(listen())
@@ -237,7 +237,7 @@ class Media:
             return answer
         finally:
             for job in (runner, read, revoked):
-                if not job.done():
+                if not job.done() and not job.cancelling():
                     job.cancel()
             await asyncio.gather(runner, read, revoked, return_exceptions=True)
 

@@ -110,14 +110,29 @@ async def authorize_voice(ws: WebSocket, conversation_id: UUID) -> VoiceGrant:
     raise AgentHubError("VOICE_UNAVAILABLE", "Voice is unavailable.", 503) from None
 
 
+async def _finish_read(check):
+    """Let bounded reads release their pooled connections on interruption."""
+    task = asyncio.create_task(check)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        with CancelScope(shield=True):
+            await asyncio.gather(task, return_exceptions=True)
+        raise
+
+
 async def recheck_voice(ws: WebSocket, grant: VoiceGrant) -> None:
     """Reject identity, binding, permissions or publication drift on a live socket."""
-    if await authorize_voice(ws, grant.conversation_id) != grant:
+    if await _finish_read(authorize_voice(ws, grant.conversation_id)) != grant:
         raise _denied()
 
 
 async def recheck_delivery(ws: WebSocket, grant: VoiceGrant) -> None:
     """One fresh binding read between full admission, dispatch and idle checks."""
+    await _finish_read(_bound_read(ws, grant))
+
+
+async def _bound_read(ws: WebSocket, grant: VoiceGrant) -> None:
     try:
         async with asyncio.timeout(_CHECK_TIMEOUT):
             access = grant.access
