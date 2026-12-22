@@ -68,6 +68,14 @@ class Round:
         index = kwargs["proposal_ordinal"]
         key = UUID(int=index)
         if key not in self.rows:
+            args_hash = canonical_json_hash(kwargs["arguments"])
+            logical_action_id = compute_logical_action_id(
+                workspace_id=self.run.workspace_id,
+                run_id=self.run.id,
+                tool_revision_id=kwargs["tool_revision_id"],
+                canonical_args_hash=args_hash,
+                proposal_ordinal=index,
+            )
             self.rows[key] = Approval(
                 id=key,
                 proposal_round=index // 1000,
@@ -77,14 +85,9 @@ class Round:
                 tool_revision_id=kwargs["tool_revision_id"],
                 tool_identity=kwargs["tool_identity"],
                 canonical_arguments=dict(kwargs["arguments"]),
-                logical_action_id=compute_logical_action_id(
-                    workspace_id=self.run.workspace_id,
-                    run_id=self.run.id,
-                    tool_revision_id=kwargs["tool_revision_id"],
-                    canonical_args_hash=canonical_json_hash(kwargs["arguments"]),
-                    proposal_ordinal=index,
-                ),
-                canonical_args_hash=canonical_json_hash(kwargs["arguments"]),
+                logical_action_id=logical_action_id,
+                idempotency_key=logical_action_id,
+                canonical_args_hash=args_hash,
                 decision_status="PENDING",
                 execution_status="NOT_STARTED",
             )
