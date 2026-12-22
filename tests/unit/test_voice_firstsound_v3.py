@@ -85,6 +85,42 @@ def test_no_partial_probe_on_any_prefix(probe):
     assert runtime._first_question(probe + "不要读。", imperative=True) == probe
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("panel", [False, True])
+@pytest.mark.parametrize("chunk", [1, 100])
+async def test_example_request_cannot_extend_a_completed_probe(panel, chunk):
+    stub = Stub("请深挖我的项目")
+    exercise = PracticeTurn() if panel else None
+    if panel:
+        exercise.consent(practice.Brief("工程师", "", "project"))
+    first = "在支付对账中，你采用什么方法核实重复扣款"
+    compound = first + "，能否举一个真实案例说明？"
+
+    async def generate(*args, **kwargs):
+        for i in range(0, len(compound), chunk):
+            yield compound[i : i + chunk]
+
+    stub.generate = generate
+    assert await run(stub, exercise) == first + "？"
+    assert stub.spoken == [first + "？"]
+    assert stub.events[1] == {"type": "answer", "text": first + "？"}
+    if panel:
+        assert exercise.result.history[-1].question == first + "？"
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        "如果不清楚该怎么处理，能否举个你遇到过的故障？",
+        "你判断哪个节点异常时，能否举例说明所用证据？",
+        "请结合“如何验收，能否举一个例子”说明你的验收标准？",
+        "关于归档策略，能否举个例子？",
+    ],
+)
+def test_preserve_dependent_examples(probe):
+    assert runtime._first_question(probe) == probe
+
+
 def test_trim_only_the_outer_second_request():
     probe = "你如何验证（包括“怎么查，另外怎么复核？”）原始数据"
     assert runtime._first_question(probe + "，另外如何补发？") == probe + "？"

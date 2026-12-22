@@ -164,6 +164,19 @@ def _trim_probe(question: str, outer: str) -> str:
     cut = 0
     for i in range(1, len(pieces)):
         cut += len(pieces[i - 1]) + 1
+        # A complete question and a request for an example can share a
+        # question mark. Keep the latter when the first clause is conditional.
+        prefix = pieces[i - 1].strip()
+        if (
+            re.search(r"如何|怎么|怎样|哪些|哪个|什么|为何|多少", prefix)
+            and not _DEPENDENT.search(prefix)
+            and not prefix.endswith(("时候", "情况下", "情形下", "要是"))
+            and re.match(
+                r"(?:你)?(?:能否|可否|能不能|可以|请)(?:再)?举(?:一?个|出|例)",
+                pieces[i].lstrip(),
+            )
+        ):
+            return question[: cut - 1].rstrip() + "？"
         if (
             re.search(ask, pieces[i - 1])
             and not re.search(r"不|未|没|无|而非|并非", pieces[i])
