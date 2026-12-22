@@ -64,3 +64,28 @@ def test_ordered_data(index, position, key, bad):
     view = deepcopy(sample["expected"])
     view["blocks"][position][key] = bad
     assert grade(sample, "说明", view) == [f"block_{position}_data"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "put(1,1)、put(2,2)，此时从表头到尾部为 1、2。",
+        "put(8,4)，put(5,3) 后头→尾：[8,5]。",
+    ],
+)
+def test_stale_lru_head_with_correct_cards(text):
+    sample = cases()[3]
+    assert grade(sample, text, sample["expected"]) == ["lru_stale_head"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "put(1,1)、put(2,2)，从表头到尾部为 2、1。",
+        "put(1,1)、put(2,2)，get(1) 后从表头到尾部为 1、2。",
+        "put(1,1)、put(2,2)，从表头到尾部为 1、2 吗？",
+    ],
+)
+def test_lru_order_scope(text):
+    sample = cases()[3]
+    assert grade(sample, text, sample["expected"]) == []

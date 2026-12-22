@@ -50,7 +50,7 @@ def select(block, frame=0, **fields):
     [
         (TABLE, {"columns": TABLE["columns"], "row": ["乙", 0]}),
         (BARS, {"label": "选中", "value": -3}),
-        (SEQUENCE, {"item": "入队", "active": 0}),
+        (SEQUENCE, {"item": "入队", "initial_active": 0}),
     ],
 )
 def test_only_selected_entry(block, selection):

@@ -1,8 +1,11 @@
 """Synthetic interactive-v1 development turns. Send only body and a fresh token.
 
-Grade the projected data and block order after protocol validation. Titles and
-reply quality are outside this score. Keep expected projections evaluator-side.
+Grade projected data, block order and one explicit LRU contradiction.
+Keep expected projections evaluator-side. Other prose needs independent review.
 """
+
+import re
+import unicodedata
 
 from scripts.coach_interactive_eval import _matches
 
@@ -71,15 +74,33 @@ def cases() -> list[dict]:
     ]
 
 
+# Two consecutive writes of different keys cannot leave the older one first.
+_STALE_HEAD = re.compile(
+    r"put\((\d+),-?\d+\)[、,→]put\((\d+),-?\d+\)"
+    r"[,后]*(?:此时)?从?表?头(?:到|至|→)表?尾部?(?:顺序)?[为是:=]?\[?\1[、,→]\2(?!\d)"
+)
+
+
+def content_errors(sample_id: str, answer: str) -> list[str]:
+    if sample_id != "b04" or type(answer) is not str:
+        return []
+    text = re.sub(r"[ \t*`]", "", unicodedata.normalize("NFKC", answer).lower())
+    for clause in re.split(r"[。;!\n]", text):
+        match = _STALE_HEAD.search(clause)
+        if match and match[1] != match[2] and not re.search(r"假设|错误|并非|不是|\?", clause):
+            return ["lru_stale_head"]
+    return []
+
+
 def grade(sample: dict, answer: str, view: dict | None) -> list[str]:
     """Compare ordered data with exact JSON types, ignoring only title wording."""
     expected = sample["expected"]
+    errors = content_errors(sample["id"], answer)
     if type(view) is not dict or type(view.get("blocks")) is not list:
-        return ["view_mismatch"]
+        return [*errors, "view_mismatch"]
     blocks = view["blocks"]
     if len(blocks) != len(expected["blocks"]):
-        return ["block_count"]
-    errors = []
+        return [*errors, "block_count"]
     if not _matches({**expected, "blocks": []}, {**view, "blocks": []}):
         errors.append("view_mismatch")
     for i, (want, got) in enumerate(zip(expected["blocks"], blocks, strict=True)):

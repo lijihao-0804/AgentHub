@@ -1,7 +1,10 @@
 """One optional first-line presentation hint, shared by streaming and final text."""
 
 import re
+import unicodedata
 from io import StringIO
+
+from packages.agent_runtime.interactive import resolve_interactive
 
 _PREFIX = "[[view:"
 _MAX_LINE = 64  # Includes LF or CRLF. Never buffer an entire model answer.
@@ -12,10 +15,15 @@ _CATALOG_ECHO = re.compile(r"\[\[view:([a-z][a-z0-9_]{0,23})\]\][ \t]+(?=#[0-9]{
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,23}")
 _UI_PREFIX = "[[ui:"
 _UI_MAX_LINE = 12_288  # From the marker through LF, including an optional CR.
-_STRUCTURE = re.compile(r'["\\{}\[\]\n]')
+# Alternate spellings are recognized for suppression only, never for selection.
+_UI_OPEN = "[［【"
+_UI_CLOSE = "]］】"
+_UI_TOKENS = (_UI_OPEN, _UI_OPEN, "uUｕＵ", "iIｉＩ", ":：﹕{")
+_STRUCTURE = re.compile(r'["\\{}\[\]［］【】\n]')
 # Permit ordinary JSON whitespace inside the object. Parsing, duplicate-key
 # rejection and semantic validation belong to the resolver.
 _UI_HEADER = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]\]\r?")
+_UI_MISSING_CLOSE = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]?\r?")
 
 
 def is_interactive_choices(choices: object) -> bool:
@@ -33,13 +41,15 @@ class _InteractiveParser:
     def __init__(self) -> None:
         self.choice: str | None = None
         self._eligible = True
-        self._prefix = ""
+        self._prefix: list[StringIO] = []
         self._held = StringIO()
         self._line_start = True
         self._fence = ""
         self._fence_line = False
         self._closing = ""
         self._control: StringIO | None = None
+        self._await_prose = False
+        self._suppress_tail = False
 
     def _hold(self, char: str) -> None:
         if self._held.tell() < _UI_MAX_LINE:
@@ -54,17 +64,45 @@ class _InteractiveParser:
         return text
 
     def _visible(self, char: str, output: StringIO) -> None:
-        # Keep just a possible marker suffix across deltas, including overlapping '['.
-        if self._prefix == "[[ui" and (char.isspace() or char in "\ufeff{"):
-            # A broken delimiter can put the entire private object on the next line.
-            self._eligible = False
-            self._begin_control()
-            if char == "{":
-                self._braces = 1
+        # Keep the original spelling for ordinary prose. Each of the four possible
+        # prefix tokens owns its trailing gap, so overlapping openers stay bounded.
+        if not self._prefix and char not in _UI_OPEN:
+            self._literal(char, output)
             return
-        self._prefix += char
-        while not _UI_PREFIX.startswith(self._prefix):
-            first, self._prefix = self._prefix[0], self._prefix[1:]
+        if self._prefix and (
+            char.isspace()
+            or unicodedata.category(char) in {"Cf", "Cc"}
+            or char in "\u034f\ufe0e\ufe0f"
+        ):
+            token = self._prefix[-1]
+            if token.tell() < _UI_MAX_LINE // 4:
+                token.write(char)
+            return
+
+        if char in _UI_OPEN and len(self._prefix) == 2:
+            self._literal(self._prefix.pop(0).getvalue(), output)
+        if char not in _UI_TOKENS[len(self._prefix)]:
+            for token in self._prefix:
+                self._literal(token.getvalue(), output)
+            self._prefix.clear()
+            if char not in _UI_OPEN:
+                self._literal(char, output)
+                return
+        if len(self._prefix) < 4:
+            token = StringIO()
+            token.write(char)
+            self._prefix.append(token)
+            return
+
+        spelling = "".join(token.getvalue() for token in self._prefix) + char
+        if spelling != _UI_PREFIX:
+            self._eligible = False
+        self._begin_control()
+        if char == "{":
+            self._braces = 1
+
+    def _literal(self, text: str, output: StringIO) -> None:
+        for first in text:
             if self._fence_line:
                 if len(self._fence) < 3 and first == self._fence[0]:
                     self._fence += first
@@ -98,11 +136,9 @@ class _InteractiveParser:
             self._closing = ""
             self._line_start = first == "\n"
             output.write(first)
-        if self._prefix == _UI_PREFIX:
-            self._begin_control()
 
     def _begin_control(self) -> None:
-        self._prefix = ""
+        self._prefix.clear()
         self.choice = None
         fence = self._fence or self._closing
         self._release()
@@ -125,16 +161,28 @@ class _InteractiveParser:
             char = token[0]
             if char == "\n":
                 self._escaped = False
-                if self._brackets or self._braces or self._quoted:
-                    self._eligible = False
-                    continue
                 end = token.start()
-                if self._eligible and control.tell() + end - start < _UI_MAX_LINE:
+                complete = not (self._brackets or self._braces or self._quoted)
+                if (
+                    self._eligible
+                    and not self._braces
+                    and not self._quoted
+                    and control.tell() + end - start < _UI_MAX_LINE
+                ):
                     line = control.getvalue() + chunk[start:end]
-                    match = _UI_HEADER.fullmatch(line)
-                    if match and _UI_PREFIX not in match[1]:
-                        self.choice = match[1]
+                    if complete:
+                        match = _UI_HEADER.fullmatch(line)
+                        if match and _UI_PREFIX not in match[1]:
+                            self.choice = match[1]
+                    elif self._brackets in (1, 2):
+                        # A validated single-line object can lose its outer delimiter.
+                        # Never repair it into a choice or resume on a JSON fragment.
+                        match = _UI_MISSING_CLOSE.fullmatch(line)
+                        if match and resolve_interactive(match[1], None) is not None:
+                            self._await_prose = True
                 self._eligible = False
+                if not complete and not self._await_prose:
+                    continue
                 self._control = None
                 self._line_start = True
                 return end + 1
@@ -144,9 +192,9 @@ class _InteractiveParser:
                 self._escaped = char == "\\" and not self._escaped
             elif char == '"':
                 self._quoted = True
-            elif char == "[":
+            elif char in _UI_OPEN:
                 self._brackets += 1
-            elif char == "]":
+            elif char in _UI_CLOSE:
                 self._brackets = max(0, self._brackets - 1)
             elif char == "{":
                 self._braces += 1
@@ -166,6 +214,18 @@ class _InteractiveParser:
         output = StringIO()
         pos = 0
         while pos < len(chunk):
+            if self._suppress_tail:
+                break
+            if self._await_prose:
+                char = chunk[pos]
+                if char in " \t":
+                    self._hold(char)
+                    pos += 1
+                    continue
+                self._await_prose = False
+                if not "\u3400" <= char <= "\u9fff":
+                    self._suppress_tail = True
+                    break
             if self._control is not None:
                 pos = self._consume(chunk, pos, self._control)
             else:
@@ -174,12 +234,17 @@ class _InteractiveParser:
         return output.getvalue()
 
     def finish(self) -> str:
-        if self._control is not None or self._prefix.startswith("[[u"):
+        if (
+            self._control is not None
+            or self._await_prose
+            or self._suppress_tail
+            or len(self._prefix) >= 3
+        ):
             self.choice = None
             return ""
         if self._closing and self._closing == self._fence:
             return ""
-        return self._release() + self._prefix
+        return self._release() + "".join(token.getvalue() for token in self._prefix)
 
 
 class PresentationParser:

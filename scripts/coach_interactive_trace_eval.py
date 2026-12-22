@@ -91,13 +91,21 @@ _STILL = re.compile(
 
 
 def content_errors(sample_id: str, answer: str) -> list[str]:
-    """Flag a stationary shifted key only in the last insertion, not the third frame."""
-    if sample_id != "t01" or type(answer) is not str:
+    """Check explicit contradictions with the insertion or cumulative XOR frames."""
+    if sample_id not in {"t01", "t02"} or type(answer) is not str:
         return []
     text = re.sub(r"[ \t*`]", "", unicodedata.normalize("NFKC", answer))
     # Inserting 3 into [1, 4, 6] moves both 4 and 6 one position to the right.
     for clause in re.split(r"[。;!\n]|(?=第[一二三四1-4][轮帧])", text):
         if re.search(r"如果|假设|并非|不是|错误说法|[?]", clause):
+            continue
+        if sample_id == "t02":
+            if re.search(
+                r"每(?:一)?帧只(?:保留|显示|展示)(?:截至\w{1,4}的|最新的?)?"
+                r"[一1](?:项|个值|个结果)(?!高亮|突出)",
+                clause,
+            ):
+                return ["xor_single_item"]
             continue
         start = _LAST_INSERT.search(clause)
         if start and _STILL.search(clause, start.end()):

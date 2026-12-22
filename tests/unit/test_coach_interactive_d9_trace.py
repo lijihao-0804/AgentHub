@@ -133,3 +133,22 @@ def test_correct_frames_do_not_mask_wrong_shift(answer):
 def test_round_and_frame_scoping(answer):
     row = cases()[0]
     assert grade(row, answer, row["expected"]) == []
+
+
+@pytest.mark.parametrize("text", ["每帧只保留截至当时的一项对应值。", "每一帧只显示最新一个值。"])
+def test_xor_wrong_frame_size_with_correct_data(text):
+    sample = cases()[1]
+    assert grade(sample, text, sample["expected"]) == ["xor_single_item"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "每帧只高亮最新一项，保留全部前缀值。",
+        "第一帧只显示一个值。",
+        "不是每帧只保留一项，而是每次增加一项。",
+    ],
+)
+def test_xor_one_highlight_or_first_frame(text):
+    sample = cases()[1]
+    assert grade(sample, text, sample["expected"]) == []

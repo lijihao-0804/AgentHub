@@ -359,6 +359,13 @@ def test_data_integers(bad):
         "httPs://x",
         "www.x",
         "例子 example.org/a",
+        "例子.com",
+        "example。org",
+        "例子．ＣＯＭ/路径",
+        "example｡org",
+        "ＤＰ：例子.com",
+        "ｊａｖａｓｃｒｉｐｔ：x",
+        "data：text/plain,x",
         "ＥＸＡＭＰＬＥ．ＯＲＧ",
         "127.0.0.1",
         "//x",
@@ -392,3 +399,10 @@ def test_plain_text_preserves_code_points():
         assert not valid_label(s, len(s) - 1)
         value = view({**SEQUENCE, "title": s})
         assert normalize_view(value) == value
+
+
+@pytest.mark.parametrize("title", ["DP：A 到 B", "状态：A → B", "DP：数组[0]", "平均值 3.14"])
+def test_chinese_titles_and_numeric_labels(title):
+    value = view({**TABLE, "title": title})
+    assert valid_label(title, 48)
+    assert normalize_view(value) == value

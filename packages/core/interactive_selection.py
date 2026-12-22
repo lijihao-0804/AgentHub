@@ -120,7 +120,7 @@ def selected_state(view: dict, event: dict) -> dict | None:
     if kind == "bars":
         return {**state, "label": block["labels"][frame], "value": entries[frame]}
     if kind == "sequence":
-        return {**state, "item": entries[frame], "active": block["active"]}
+        return {**state, "item": entries[frame], "initial_active": block["active"]}
     if frame:
         state["previous"] = entries[frame - 1]
     return {**state, "current": entries[frame], "source": "模型推演，未运行"}

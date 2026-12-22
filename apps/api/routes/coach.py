@@ -218,6 +218,11 @@ async def stream_turn(
     task = plan.model_task if plan else hidden or lesson or personal or concise_reply(payload)
     if payload.view_event is not None:
         task = feedback_task(task or payload.input_text)
+    # A text-only veto must not disable stream redaction. It also must not
+    # grant a renderer just because the provider returned a valid header.
+    text_only = payload.presentation == "interactive-v1" and plan is None
+    if text_only:
+        task = (task or payload.input_text) + "\n本轮仅用正文作答，不输出任何组件或控制标记。"
     await reserve_request(
         factory,
         access.context,
@@ -235,4 +240,5 @@ async def stream_turn(
         model_task=task,
         presentation_choices=plan.choices if plan else (),
         view_problem_id=plan.view_problem_id if plan else None,
+        redact_interactive=text_only,
     )

@@ -3,8 +3,9 @@
 import json
 
 from packages.core.animation_catalog import show_animation
-from packages.core.interactive import custom_requested, normalize_view
+from packages.core.interactive import normalize_view
 from packages.core.interactive_graph import graph_steps
+from packages.core.interactive_intent import matches_input
 from packages.core.presentation import PROBLEM_BY_KIND
 
 
@@ -34,9 +35,8 @@ def resolve_interactive(choice: str | None, problem: int | None, question: str =
     view = normalize_view(value)
     if view is None:
         return None
-    custom = custom_requested(question)
     for i, block in enumerate(view["blocks"]):
-        if custom and block["type"] in ("animation", "example") and "input" not in block:
+        if not matches_input(question, block):
             return None
         if block["type"] == "animation":
             actual = block["problem_id"]

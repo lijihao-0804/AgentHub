@@ -12,10 +12,10 @@ _WINDOW = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]{0,12}")
 # Printable Unicode also includes blank fillers and invisible variation selectors.
 _UNSAFE = re.compile(
     r"[<>\x60\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
-    r"\U000e0100-\U000e01ef]|\[\[|\]\]|\]\s*\(|(?<!\w)\[[^]]+\]\s*\[|^\[[^]]+\]\s*:"
+    r"\U000e0100-\U000e01ef]|\[\[|\]\]|\]\s*\(|(?<!\w)\[[^]]+\]\s*\[|^\[[^]]+\]\s*[:：]"
     r"|//|\\\\|www\.|(?:^|[^a-z0-9+.-])[a-z][a-z0-9+.-]*:(?=[!-~])"
-    r"|(?:^|[^a-z0-9+.-])(?:https?|ftp|file|data|javascript|vbscript|mailto|tel|blob)\s*:"
-    r"|(?:[a-z0-9-]+\.)+[a-z]{2,}\b|(?:\d{1,3}\.){3}\d{1,3}"
+    r"|(?:^|[^a-z0-9+.-])(?:https?|ftp|file|data|javascript|vbscript|mailto|tel|blob)\s*[:：]"
+    r"|(?u:[^\W_]|-)\.[a-z]{2,}\b|(?:\d{1,3}\.){3}\d{1,3}"
     r"|\b(?:on[a-z]+\s*=|(?:alert|prompt|confirm|eval|function|setTimeout)\s*\()"
     r"|&(?:lt|gt|#(?:0*6[02]|x0*3[ce]));",
     re.IGNORECASE | re.ASCII,
@@ -28,7 +28,10 @@ def valid_label(s: object, limit: int) -> bool:
         return False
     if any(unicodedata.category(c).startswith("C") or c in "\u2028\u2029" for c in s):
         return False
-    return not (_UNSAFE.search(s) or _UNSAFE.search(unicodedata.normalize("NFKC", s)))
+    # Preserve Chinese title punctuation in the generic scheme check (e.g. DP：A 到 B).
+    # NFKC folds both width variants of the dot, but leaves the ideographic stop.
+    folded = "：".join(unicodedata.normalize("NFKC", part) for part in s.split("："))
+    return not (_UNSAFE.search(s) or _UNSAFE.search(folded.replace("。", ".")))
 
 
 def _labels(items: object, maximum: int, *, unique: bool) -> bool:
@@ -218,25 +221,3 @@ def normalize_view(value: object) -> dict | None:
     if len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))) > 12_280:
         return None
     return result
-
-
-# Hard veto a fixed example for explicit substitutions. Semantic composition
-# and choosing the actual technique remain the model's responsibility.
-_CUSTOM = re.compile(
-    r"自定义|自选数据|换成|改用|(?:别|不用|不要)(?:用|播放)?(?:原题|预设|默认)"
-    r"|(?:用|按|换|拿|试|输入|改|看|数组|初始值|序列|字符串).{0,16}[\[「“][^]\n」”]{0,150}[]」”]"
-    r"|\[\s*[+-]?\d{1,9}\s*[,，、]"
-    r"|(?:采用|使用|请用|要求用|指定|换用|用)(?:一个)?(?:大顶堆|小顶堆|最大堆|最小堆|优先队列|桶排序)"
-    r"|(?:设|取|用|容量|上限|大小|capacity)\s*(?:为|=|是|成|改成|改为)?\s*\d+\s*(?:的|来|演示|$)",
-    re.I,
-)
-
-
-def custom_requested(text: str) -> bool:
-    """Do not silently swap a learner's requested data for a public preset."""
-    text = unicodedata.normalize("NFKC", text)
-    if re.search(r"(?:先|同时|也|另).{0,16}原题动画", text) and re.search(
-        r"表格|柱图|柱状图|步骤序列", text
-    ):
-        return False
-    return bool(_CUSTOM.search(text))

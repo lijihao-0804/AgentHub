@@ -211,3 +211,16 @@ def test_overridden_method_not_injected_into_animation_prompt():
     )
     task = plan_presentation(turn).model_task
     assert "桶排序" not in task and "禁止固定动画" in task
+
+
+def test_model_cannot_substitute_literal_user_data_or_an_unrelated_animation():
+    def resolve(block, question):
+        return resolve_interactive(json.dumps(dict(v=1, blocks=[block])), None, question)
+
+    assert not resolve(dict(type="animation", problem_id=146), "用动画演示最大栈")
+    assert not resolve(dict(type="animation", problem_id=3), "第3题，用 abba 逐步演示滑窗")
+    assert not resolve(dict(type="example", kind="array", input=[9, 0]), "用[0,2]演示移零")
+    assert resolve(dict(type="example", kind="array", input=[0, 2]), "用[0,2]演示移零")
+    for case in cases()[:5]:
+        view = case["expected"]
+        assert resolve(view["blocks"][0], case["body"]["input_text"]) == view

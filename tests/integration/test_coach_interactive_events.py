@@ -190,3 +190,22 @@ async def test_event_source_and_bounds_checked_before_dispatch(db_factory, monke
         await _reject(client, path, owner, _body(run), 404)
         assert len(model.requests) == 1
         assert await _usage(db_factory, thread, second, third) == {run: (1, 12)}
+
+
+async def test_text_only_event_keeps_stream_filter_without_authorizing_a_new_view(
+    db_factory, monkeypatch
+):
+    client, owner, model = await classroom(db_factory, monkeypatch)
+    _script(monkeypatch, model, _chunks(_SOURCE, _ANSWER), _chunks(_REPLY, "只回答这一项。"))
+    async with client:
+        path, _ = await _open(client, owner)
+        run, _, _ = await _post(client, path, owner, _body())
+        body = _body(run, block=0, frame=1)
+        body["input_text"] = "只用文字回答，别画图。"
+        second, _, events = await _post(client, path, owner, body)
+        _check_text(events, "只回答这一项。", live=True)
+        _absent(("[[ui:", "检查符号"), events)
+        status = await client.get(f"{path}/runs/{second}", headers=owner)
+        assert status.status_code == 200
+        assert status.json()["final_output"] == "只回答这一项。"
+        assert "interactive_view" not in status.json()

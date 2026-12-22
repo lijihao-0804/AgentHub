@@ -5,7 +5,7 @@ import re
 from packages.agent_templates.animation_tool import animation_menu
 from packages.core.animation_catalog import ANIMATIONS
 from packages.core.animation_methods import ANIMATION_METHODS
-from packages.core.interactive import custom_requested
+from packages.core.interactive_intent import custom_requested, intended_problem
 
 _CATALOG = re.compile(r"动画|动图|演示|图解|可视化|播放|展示|看一遍|animate|visuali[sz]e", re.I)
 
@@ -18,7 +18,7 @@ _DATA_REQUEST = re.compile(r"表格|柱(?:状|形)?图|折线|步骤(?:条|序�
 _COMPOSITION = (
     "还可按用户数据和意图直接创作组件，适用算法外的流程、对比与教学。"
     "可组合不同组件或同一类型的不同实例，按用户指定的顺序、数值、单位和名称排列。"
-    "只提供用户所需的数据，不能照抄格式示范或杜撰事实。"
+    "只提供用户所需的数据，不能照抄格式示范或杜撰事实。混排时每块只解释用户要求的内容。"
     '表格 {"type":"table","title":"成本","columns":["项目","元"],"rows":[["材料",3],["运输",5]]}，'
     "1到5列，1到8行，行宽等于列数，单元格为文本或整数。"
     '柱图 {"type":"bars","title":"增减","labels":["东","西"],"values":[-2,4]}，'
@@ -44,7 +44,7 @@ _SIMULATION = (
     '{"caption":"交换后","cells":[1,2],"active":1}]}。'
     "生成2到12帧，每帧caption用简短自然语言，建议二十字内。不要写代码或比较符号，小于和大于用汉字，不能写尖括号。cells按顺序放1到12个整数或短文本，"
     "每项最多24字。active填当前帧应突出显示的格子下标，从0起且不能越界。"
-    "逐步根据上一帧计算，保留用户原始数据，并按要求控制粒度。先对照每两帧的位置和值再写说明，移动一个元素时核对沿途所有受影响的位置。正文和帧只说明核对过的变化，不要猜测哪个元素没有移动。"
+    "逐步根据上一帧计算，保留用户原始数据，并按要求控制粒度。短例优先3到6帧，避免反复枚举。先对照每两帧的位置和值再写说明，移动一个元素时核对沿途所有受影响的位置。正文和帧只说明核对过的变化，不要猜测哪个元素没有移动。明示各帧是保留累计过程还是仅显示最新值，须与数据格数量一致。"
     "推演没有运行代码，不能称为实测。若数据过长则解释限制，不得默默缩减或换成无关示例。\n"
 )
 
@@ -77,6 +77,8 @@ def _menu(text: str, problem: int | None) -> str:
 
 def rendering_task(question: str, text: str, problem: int | None) -> str:
     """The command is budgeted as part of this turn, never a persistent chat message."""
+    if problem is None:
+        problem = intended_problem(text)
     menu = _menu(text, problem)
     if custom_requested(text):
         menu = "这轮有指定输入或做法，禁止固定动画和预设。动态参数组件无法表示时用trace或graph。"
@@ -88,11 +90,15 @@ def rendering_task(question: str, text: str, problem: int | None) -> str:
         "先判断用户意图。仅当用户请求直观演示或确实有助于理解时生成交互视图。"
         "普通聊天、拒绝配图、信息不足或不匹配时首行写 [[ui:none]]。"
         "其他情况用一行紧凑JSON，格式须严格满足，不用围栏或注解。"
-        '[[ui:{"v":1,"blocks":[组件对象]}]]。blocks含1到4个对象，animation、example、graph、trace四类合计最多一块。\n'
-        '已有题解优先调用 show_animation，组件 {"type":"animation","problem_id":题号整数}。'
+        '完整首行示例 [[ui:{"v":1,"blocks":[{"type":"animation","problem_id":146}]}]]\n'
+        "只替换blocks数组内的对象。检查JSON闭合后还要写两个右方括号，立即换行写正文。"
+        "blocks含1到4个对象，animation、example、graph、trace四类合计最多一块。\n"
+        "已有题解优先调用 show_animation，使用animation并将problem_id填为该题的整数编号。"
         "已有题目若明确要求不同输入或算法，优先用自定义演示，不给固定原题动画。只匹配确切的题目，不猜相似题，不写网址。提供动画采用的解法时，正文只按该解法讲。"
         f"{menu}\n{_COMPOSITION}{_SIMULATION}"
-        '用户要求自定义数据时优先原样传值。移零 {"type":"example","kind":"array","input":[0,2]}，'
+        "用户给出数据时，以下三种标准算法优先选可编辑的example，原样传值。"
+        "只有指定其他做法或需要不同展示时才改用trace。"
+        '移零 {"type":"example","kind":"array","input":[0,2]}，'
         '二分查找 {"type":"example","kind":"binary_search","input":[1,4],"target":4}，'
         '无重复字符最长子串 {"type":"example","kind":"sliding_window","input":"aba"}。'
         "长度至多12，整数-999到999，移零非空，二分非降序，字符串仅中英文和数字。"
@@ -102,7 +108,7 @@ def rendering_task(question: str, text: str, problem: int | None) -> str:
         "移零按R顺扫，遇非零与W处互换后W加一，仅W<R时W处必是零，W=R原位不变。"
         "二分闭区间，中点向下取整，首次命中即返回，不讨论其他取整方式。"
         "滑窗先查看候选R和已有区间[L,R)，再更新L=max(L,旧位置+1)，加入后为[L,R+1)。"
-        "引用原题动画时不要臆测播放器的预设输入、步骤或高亮，举例注明另举。"
+        "引用原题动画时不要臆测播放器的预设输入、步骤或高亮。未要求举例时不要另编案例。"
         "\n首行后必须换行，从第二行起用中文完整作答，简明解释关键变化和依据。一般不超过六行，不加题外扩展。"
         "假设用户无法看到任何组件，正文必须独立包含所问数据、关键步骤或操作结果。小表格用文字复述各行。遵守本轮提示层级，除非明确要求展开，不堆砌延伸变体和附加练习。"
         "从学习者的视角说清要点，不提协议、组件字段名、内部下标或页面位置。不要声称视图已显示、代码已运行。除非另有要求，条目按第几项描述，程序下标仍从0算。"

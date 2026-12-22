@@ -29,6 +29,7 @@ class TurnMaterial:
     model_task: str | None = field(default=None, repr=False)
     presentation_choices: tuple[str, ...] = field(default=(), repr=False)
     view_problem_id: int | None = field(default=None, repr=False)
+    redact_interactive: bool = field(default=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, UUID) or not self.run_id.int:
@@ -40,6 +41,8 @@ class TurnMaterial:
         if not isinstance(self.text, str) or (not self.text.strip() and self.model_task is None):
             raise _invalid()
         choices = self.presentation_choices
+        if type(self.redact_interactive) is not bool or (self.redact_interactive and choices):
+            raise _invalid()
         if type(choices) is not tuple:
             raise _invalid()
         if is_interactive_choices(choices):

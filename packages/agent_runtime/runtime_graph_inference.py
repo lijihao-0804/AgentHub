@@ -238,6 +238,8 @@ class _RuntimeGraphInferenceMixin:
         material = current_turn_material()
         if material is None or material.run_id != self.run.id:
             return ()
+        if material.redact_interactive:
+            return ("interactive_v1",)
         return material.presentation_choices
 
     async def _model_receipt_step(self):
@@ -729,7 +731,11 @@ class _RuntimeGraphInferenceMixin:
             ):
                 if is_interactive_choices(choices):
                     material = current_turn_material()
-                    if material is not None and material.run_id == self.run.id:
+                    if (
+                        material is not None
+                        and not material.redact_interactive
+                        and material.run_id == self.run.id
+                    ):
                         coach_view = resolve_interactive(
                             choice,
                             material.view_problem_id,
