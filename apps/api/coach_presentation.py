@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 
 from apps.api.coach_input import CoachTurn, scan_variants
+from apps.api.coach_interactive import interactive_task
 from packages.agent_templates.teaching import KIND_BY_PROBLEM, PROBLEM_BY_KIND
 from packages.core.presentation import code_choices
 
@@ -12,6 +13,7 @@ from packages.core.presentation import code_choices
 class PresentationPlan:
     model_task: str = field(repr=False)
     choices: tuple[str, ...]
+    view_problem_id: int | None = None
 
 
 # Descriptions are for the model only. Never classify a question by matching its
@@ -86,14 +88,14 @@ _CODE = re.compile(
 )
 
 
-def _choices(payload: CoachTurn, text: str) -> tuple[str, ...]:
+def _references(payload: CoachTurn, text: str) -> set[str] | None:
+    """Return an empty set without a topic, or None for an ambiguous request."""
     page = payload.page_context
     references = [text]
     ids = set()
     if page is not None:
-        if page.problem_id not in KIND_BY_PROBLEM or page.selected_text or page.chapter_excerpt:
-            return ()
-        ids.add(str(page.problem_id))
+        if page.problem_id is not None:
+            ids.add(str(page.problem_id))
         for value in (page.title, page.heading):
             if value:
                 heading = scan_variants(value)[-1]
@@ -103,8 +105,20 @@ def _choices(payload: CoachTurn, text: str) -> tuple[str, ...]:
 
     for source in references:
         if _AMBIGUOUS_PROBLEM.search(source):
-            return ()
+            return None
         ids.update(m[1] or m[2] for m in _PROBLEM.finditer(source))
+    return ids
+
+
+def _choices(payload: CoachTurn, text: str) -> tuple[str, ...]:
+    page = payload.page_context
+    if page is not None and (
+        page.problem_id not in KIND_BY_PROBLEM or page.selected_text or page.chapter_excerpt
+    ):
+        return ()
+    ids = _references(payload, text)
+    if ids is None:
+        return ()
     if not ids:
         return tuple(PROBLEM_BY_KIND)
     # Compare as strings: no unbounded integer conversion on untrusted text.
@@ -180,6 +194,17 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
     An explicit demo retains the lesson's stopping point. Never insert the
     learner's original question a second time or offer the solution step.
     """
+    if payload.presentation == "interactive-v1":
+        text = scan_variants(payload.input_text)[-1]
+        references = _references(payload, text)
+        if concise_reply(payload) or references is None or any(len(n) > 8 for n in references):
+            return None
+        ids = {int(n) for n in references}
+        if len(ids) > 1 or 0 in ids:
+            return None
+        problem = next(iter(ids), None)
+        task = interactive_task(payload, text, problem, lesson)
+        return PresentationPlan(task, ("interactive_v1",), problem) if task else None
     if payload.presentation == "code-v1":
         return code_plan(payload)
     demo = payload.study_mode == "hint" and payload.teaching_step == "demo"

@@ -27,6 +27,7 @@ from packages.agent_runtime.context_calibration import (
 )
 from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
+from packages.agent_runtime.interactive import resolve_interactive
 from packages.agent_runtime.micro_compact import micro_compact_tool_observations
 from packages.agent_runtime.paper_quotes import (
     current_paper_registry,
@@ -41,7 +42,11 @@ from packages.agent_runtime.paper_sentences import (
     render_sentence_selection,
     sentence_target,
 )
-from packages.agent_runtime.presentation import PresentationParser, split_presentation
+from packages.agent_runtime.presentation import (
+    PresentationParser,
+    is_interactive_choices,
+    split_presentation,
+)
 from packages.agent_runtime.run_governance import require_governance
 from packages.agent_runtime.runtime_projection import (
     AgentRunState,
@@ -711,17 +716,23 @@ class _RuntimeGraphInferenceMixin:
         # The completed response is authoritative for both generation modes.
         # Keep provider accounting intact, but never checkpoint the control line.
         presentation = {}
+        coach_view = None
         choices = self._presentation_choices()
         if choices:
             body, choice = split_presentation(response.content, choices)
             response = replace(response, content=body)
             if (
-                choice in choices
-                and body.strip()
+                body.strip()
                 and not response.tool_calls
-                and response.finish_reason not in {"refusal", "content_filter", "tool_calls"}
+                and response.finish_reason
+                not in {"length", "refusal", "content_filter", "tool_calls"}
             ):
-                presentation = {"presentation_v1": choice}
+                if is_interactive_choices(choices):
+                    material = current_turn_material()
+                    if material is not None and material.run_id == self.run.id:
+                        coach_view = resolve_interactive(choice, material.view_problem_id)
+                elif choice in choices:
+                    presentation = {"presentation_v1": choice}
         messages = list(state["messages"])
         table_only = self._wants_warehouse_table(state)
         if (
@@ -920,6 +931,7 @@ class _RuntimeGraphInferenceMixin:
                 **context_policy_metadata,
                 **({"support_state": support_state_metadata} if support_state_metadata else {}),
             },
+            **({"coach_view": coach_view} if coach_view is not None else {}),
         )
         next_calibration_scale = update_calibration_scale(
             previous_scale=float(state.get("token_calibration_scale", 1.0)),

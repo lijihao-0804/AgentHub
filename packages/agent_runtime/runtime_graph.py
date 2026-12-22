@@ -1098,12 +1098,9 @@ class _AgentRunGraph(
                         }
             except asyncio.CancelledError:
                 if (
-                    (
-                        (write_fence is not None and write_fence.refused)
-                        or (read_fence is not None and read_fence.lost)
-                    )
-                    and not asyncio.current_task().cancelling()
-                ):
+                    (write_fence is not None and write_fence.refused)
+                    or (read_fence is not None and read_fence.lost)
+                ) and not asyncio.current_task().cancelling():
                     self._active_approval_id = None
                     return await self._dispatch_refused(executed)
                 # A deadline may interrupt the second permission check or
@@ -1343,6 +1340,7 @@ class _AgentRunGraph(
         metadata: Mapping[str, Any],
         *,
         dispatch_scope: str | None = None,
+        coach_view: dict | None = None,
     ) -> None:
         self.sequence += 1
         await self.service._append_step(
@@ -1353,4 +1351,5 @@ class _AgentRunGraph(
             status=status,
             safe_metadata=_safe_step_metadata(metadata),
             dispatch_scope=dispatch_scope,
+            **({"coach_view": coach_view} if coach_view is not None else {}),
         )

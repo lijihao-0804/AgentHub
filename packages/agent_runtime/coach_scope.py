@@ -95,18 +95,17 @@ def _live_runs(context: WorkspaceExecutionContext, thread_id: UUID, agent_id: UU
 def _status_columns():
     # Limit first by MODEL order, never by the presence of a marker. A later
     # unmarked or unsuccessful attempt must not revive a stale choice.
-    # Return only a bounded label. The API validates the complete value, never a prefix.
+    # The API validates the complete label or view before exposing it.
     label = RunStep.safe_metadata["presentation_v1"].as_string()
     # A recorded tool proposal also disqualifies the step if execution never
     # incremented the Run counter. Never cast untrusted JSON text to an integer.
     tools = RunStep.safe_metadata["tool_count"].as_string()
     eligible = and_(
         RunStep.status == "SUCCEEDED",
-        func.length(label).between(1, 24),
         func.coalesce(cast(tools, String), "0") == "0",
     )
-    final_choice = (
-        select(case((eligible, label)))
+    last_model = (
+        select(RunStep.id)
         .where(
             RunStep.workspace_id == AgentRun.workspace_id,
             RunStep.agent_run_id == AgentRun.id,
@@ -115,9 +114,15 @@ def _status_columns():
         .order_by(RunStep.sequence_number.desc())
         .limit(1)
         .correlate(AgentRun)
-        .scalar_subquery()
     )
+    final_choice = last_model.with_only_columns(
+        case((and_(eligible, func.length(label).between(1, 24)), label))
+    ).scalar_subquery()
+    final_view = last_model.with_only_columns(
+        case((eligible, RunStep.coach_view))
+    ).scalar_subquery()
     succeeded = AgentRun.status == "SUCCEEDED"
+    presentable = and_(succeeded, AgentRun.tool_call_count == 0)
     return (
         AgentRun.id,
         AgentRun.thread_id,
@@ -130,9 +135,8 @@ def _status_columns():
         AgentRun.tool_call_count,
         case((succeeded, AgentRun.final_output)).label("final_output"),
         AgentRun.failure_code,
-        case((and_(succeeded, AgentRun.tool_call_count == 0), final_choice)).label(
-            "presentation_kind"
-        ),
+        case((presentable, final_choice)).label("presentation_kind"),
+        case((presentable, final_view)).label("interactive_view"),
     )
 
 

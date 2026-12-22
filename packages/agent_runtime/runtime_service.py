@@ -563,10 +563,7 @@ class AgentRunService:
                 if run.status != "WAITING_APPROVAL":
                     normal_return = True
                     return _run_result(run)
-                if (
-                    run.waiting_approval_id is not None
-                    and run.waiting_approval_id != approval_id
-                ):
+                if run.waiting_approval_id is not None and run.waiting_approval_id != approval_id:
                     inactive_approval_request = True
                     raise AgentHubError(
                         "APPROVAL_RESUME_MISMATCH",
@@ -2644,6 +2641,7 @@ class AgentRunService:
         status: str,
         safe_metadata: Mapping[str, Any] | None = None,
         dispatch_scope: str | None = None,
+        coach_view: dict | None = None,
     ) -> None:
         async with self.session_factory() as session:
             if kind == "PREPARE" and getattr(context, "execution_origin", "API") == "EVALUATION":
@@ -2656,6 +2654,7 @@ class AgentRunService:
                     kind=kind,
                     status=status,
                     safe_metadata=dict(safe_metadata or {}),
+                    coach_view=coach_view,
                 )
             )
             if (

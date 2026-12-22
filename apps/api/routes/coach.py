@@ -225,4 +225,5 @@ async def stream_turn(
         if plan
         else hidden or lesson or personal or concise_reply(payload),
         presentation_choices=plan.choices if plan else (),
+        view_problem_id=plan.view_problem_id if plan else None,
     )

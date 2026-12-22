@@ -565,6 +565,10 @@ class RunStep(Base):
     safe_metadata: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
+    # May contain learner inputs. Only the authorized Coach status projection reads it.
+    coach_view: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True, deferred=True, deferred_raiseload=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

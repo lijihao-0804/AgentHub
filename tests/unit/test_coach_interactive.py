@@ -1,0 +1,114 @@
+"""Exercise the real stream and sync model node, not only the view parser."""
+
+import json
+from dataclasses import replace
+
+import pytest
+
+from apps.api.coach_input import CoachTurn
+from apps.api.coach_lesson import lesson_task
+from apps.api.coach_presentation import plan_presentation
+from packages.agent_runtime.interactive import resolve_interactive
+from packages.agent_runtime.turn_material import bind_turn_material
+from scripts.coach_interactive_eval import cases
+from tests.unit.test_coach_presentation_inference import BODY, _case, _deltas, _metadata
+
+
+@pytest.mark.parametrize("sample", cases())
+@pytest.mark.parametrize("mode", ["stream", "sync"])
+@pytest.mark.asyncio
+async def test_one_model_round_view_is_private(mode, sample):
+    payload = CoachTurn(client_token="e" * 32, **sample["body"])
+    plan = plan_presentation(payload, lesson=lesson_task(payload))
+    wanted = sample["expected"]
+    if wanted is None:
+        assert plan is None
+        return
+    assert plan and payload.input_text in plan.model_task
+    marker = "[[ui:" + json.dumps(wanted, ensure_ascii=False) + "]]\n"
+    case = _case(mode, marker + BODY)
+    material = replace(
+        case.material,
+        model_task=plan.model_task,
+        presentation_choices=plan.choices,
+        view_problem_id=plan.view_problem_id,
+    )
+    with bind_turn_material(material):
+        result = await case.graph.model(case.state)
+    assert result["final_output"] == BODY
+    assert "[[ui:" not in repr(result)
+    assert "".join(_deltas(case.graph)) == (BODY if mode == "stream" else "")
+    assert "coach_view" not in _metadata(case.graph)
+    assert case.graph.service._append_step.await_args.kwargs["coach_view"] == wanted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "别给我动画，解释 LRU",
+        "不需要图解。",
+        "只用文字解释",
+        "第146题和第3题一起演示",
+        "请播放#-1。",
+        "请播放#0。",
+        "第1.5题",
+        "题号" + "1" * 100,
+        "no animation please",
+    ],
+)
+def test_plain_answer_veto(text):
+    turn = CoachTurn(input_text=text, presentation="interactive-v1", client_token="e" * 32)
+    assert plan_presentation(turn) is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"v":1,"blocks":[{"type":"animation","problem_id":1,"problem_id":146}]}',
+        '{"v":1,"blocks":[{"type":"animation","problem_id":146.0}]}',
+        '{"v":1,"blocks":[{"type":"animation","problem_id":3}]}',
+        '{"v":1,"blocks":[{"type":"example","kind":"binary_search"}]}',
+        '{"v":1,"blocks":[{"type":"animation","problem_id":NaN}]}',
+        '{"v":1,"blocks":[{"type":"animation","problem_id":146,"url":"file:"}]}',
+        "[" * 5000 + "]" * 5000,
+    ],
+)
+def test_reject_forged_or_wrong_problem(raw):
+    assert resolve_interactive(raw, 146) is None
+
+
+@pytest.mark.parametrize("title", ["3. 无重复字符的最长子串", "LC460", "第1题"])
+def test_disagreeing_page_title_is_not_a_topic(title):
+    turn = CoachTurn(
+        input_text="用动画解释本题",
+        page_context={"title": title, "problem_id": 146},
+        presentation="interactive-v1",
+        client_token="e" * 32,
+    )
+    assert plan_presentation(turn) is None
+
+
+@pytest.mark.parametrize(("label", "fact"), [("第716题", "最大堆"), ("LRU缓存", "移头")])
+def test_animation_uses_the_real_renderer_method(label, fact):
+    payload = CoachTurn(
+        input_text=f"演示{label}", presentation="interactive-v1", client_token="e" * 32
+    )
+    plan = plan_presentation(payload)
+    assert plan and fact in plan.model_task
+
+
+def test_catalog_comparison_requires_titles_and_checks_duplicates(tmp_path):
+    from packages.core.animation_catalog import ANIMATIONS
+    from scripts.coach_interactive_probe import check_catalog
+
+    path = tmp_path / "catalog.json"
+    mapping = {str(k): [v, "", "", ""] for k, v in ANIMATIONS.items()}
+    path.write_text(json.dumps(mapping), "utf8")
+    assert check_catalog(path) == len(mapping)
+    mapping["716"][0] = "incorrect"
+    path.write_text(json.dumps(mapping), "utf8")
+    with pytest.raises(ValueError, match="mismatch"):
+        check_catalog(path)
+    path.write_text('{"1":[],"1":[]}', "utf8")
+    with pytest.raises(ValueError, match="duplicate"):
+        check_catalog(path)

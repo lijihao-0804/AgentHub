@@ -74,7 +74,7 @@ class CoachTurn(_CoachInput):
     client_token: str = Field(pattern=r"^[a-f0-9]{32}$", repr=False)
     study_mode: Literal["auto", "hint", "review", "code"] = "auto"
     # The site advertises a renderer, never a selected component or layout.
-    presentation: Literal["teaching-v1", "code-v1"] | None = None
+    presentation: Literal["teaching-v1", "code-v1", "interactive-v1"] | None = None
     teaching_step: (
         Literal["orient", "key", "demo", "attempt", "feedback", "transfer", "solution"] | None
     ) = None
@@ -94,6 +94,18 @@ class CoachTurn(_CoachInput):
             self.practice_snapshot is None or self.learning_context is not None
         ):
             raise ValueError("Line review requires a source attachment without a learning grant.")
+        if self.presentation == "interactive-v1":
+            page = self.page_context
+            if (
+                (self.study_mode, self.teaching_step) not in {("auto", None), ("hint", "demo")}
+                or self.learning_context is not None
+                or self.practice_snapshot is not None
+                or (
+                    page is not None
+                    and (page.selected_text is not None or page.chapter_excerpt is not None)
+                )
+            ):
+                raise ValueError("Interactive views require auto or hint/demo with public context.")
         if (
             self.learning_context is not None
             and self.learning_context.facts.profile is not None

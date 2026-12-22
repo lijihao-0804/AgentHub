@@ -197,6 +197,11 @@ def infer(client, version, groups, emit):
                         thread=thread,
                         answer=result["final_output"],
                         view=result.get("teaching_view"),
+                        **(
+                            {"interactive_view": result["interactive_view"]}
+                            if "interactive_view" in result
+                            else {}
+                        ),
                         line=result.get("code_annotation"),
                         input_tokens=result["total_input_tokens"],
                         output_tokens=result["total_output_tokens"],

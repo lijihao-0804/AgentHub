@@ -17,6 +17,7 @@ from apps.api.routes.coach import Access, binding_keys
 from packages.agent_runtime.models import AgentRun
 from packages.agent_templates.teaching import TeachingView, public_example
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.interactive import normalize_view
 from packages.core.presentation import MAX_CODE_LINES, is_presentation_kind_v1, parse_code_label
 from packages.threads.coach_binding import CoachBindings
 
@@ -64,6 +65,7 @@ class CodeAnnotation(BaseModel):
 
 
 class CoachRunStatusResponse(CoachRunResponse):
+    interactive_view: dict | None = None
     teaching_view: TeachingView | None = None
     code_annotation: CodeAnnotation | None = None
 
@@ -131,6 +133,8 @@ async def get_coach_run(
                 response.code_annotation = CodeAnnotation(v=1, line=line, category=category)
         elif is_presentation_kind_v1(label):
             response.teaching_view = public_example(label)
+        elif label is None and (view := normalize_view(getattr(run, "interactive_view", None))):
+            response.interactive_view = view
     return response
 
 

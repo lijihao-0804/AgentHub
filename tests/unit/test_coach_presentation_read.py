@@ -35,7 +35,7 @@ async def site(store):
         RunStep.__tablename__,
         MetaData(),
         *(
-            Column(c.name, JSON() if c.name == "safe_metadata" else c.type)
+            Column(c.name, JSON() if c.name in {"safe_metadata", "coach_view"} else c.type)
             for c in RunStep.__table__.columns
         ),
     )
@@ -260,7 +260,7 @@ async def test_fastapi_only_advertises_optional_view_on_get(site):
 
     status = response_model(path, "get")
     cancel = response_model(path + "/cancel", "post")
-    display = {"teaching_view", "code_annotation"}
+    display = {"teaching_view", "code_annotation", "interactive_view"}
     assert status["properties"].keys() == cancel["properties"].keys() | display
     assert display.isdisjoint(cancel["properties"])
     assert display.isdisjoint(status["required"])
