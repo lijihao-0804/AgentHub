@@ -203,7 +203,10 @@ async def run_turn(
     previous: InterviewCue | None = None,
     exercise: PracticeTurn | None = None,
 ) -> str:
-    segments: asyncio.Queue[str | None] = asyncio.Queue(maxsize=2)
+    # The producer admits at most seven clauses and a final tail, with at
+    # most MAX_SPEECH_CHARS in total. Let it finish validating the tail
+    # while the first audio plays instead of blocking at the third clause.
+    segments: asyncio.Queue[str | None] = asyncio.Queue(maxsize=8)
     input_end: float | None = None
     emitted = asyncio.Lock()
     synthesized = ""
@@ -518,13 +521,13 @@ async def run_turn(
                 # Do not wait for the next clause. After first sound, coalesce
                 # already admitted text accumulated during playout to avoid
                 # repeated commits and re-billing of the same prefix.
-                if synthesized and not segments.empty():
+                while synthesized and not segments.empty():
                     following = segments.get_nowait()
                     if following is None:
                         done = True
-                    else:
-                        segment += following
-                        policy.admit_speech(segment)
+                        break
+                    segment += following
+                    policy.admit_speech(segment)
                 stats.tts_started += 1
                 audible = False
                 if not synthesized:
