@@ -39,6 +39,16 @@ from packages.model_gateway.contracts import (
 pytest_plugins = ("tests.support.deepseek_assets",)
 
 
+def test_historical_tool_arguments_keep_canonical_replay_bytes() -> None:
+    prefix = build_stable_prefix_a("fixture")
+    assert (
+        "Deterministic Historical Tool Call Arguments Sample:\n"
+        '{"alpha_section":"Asynchronous Progress Tracking",'
+        '"nested":{"beta_Source":"kafka","delta_Sink":"kafka"},'
+        '"zebra_option":"asyncProgressTrackingCheckpointIntervalMs"}\n\n'
+    ) in prefix
+
+
 def test_stable_prefix_a_and_control_prefix_b_satisfy_m5_token_and_byte_contracts(
     deepseek_v41_tokenizer_path: Path,
 ) -> None:

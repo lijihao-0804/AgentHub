@@ -45,16 +45,14 @@ from packages.agent_runtime.frozen import (
     SUMMARY_NON_THINKING_COUNTER_REVISION,
 )
 from packages.core.canonical.json_hash import canonical_json, canonical_json_hash
-from packages.model_gateway.adapters.litellm.adapter import (
-    LiteLLMProviderAdapter,
-    _tool_arguments_payload,
-)
+from packages.model_gateway.adapters.litellm.adapter import LiteLLMProviderAdapter
 from packages.model_gateway.cache_capability import CacheSupport, prompt_cache_capability
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
     ModelMessage,
     ModelRequest,
     ModelStreamEventType,
+    ModelToolCall,
     ModelUsage,
     RetryPolicy,
 )
@@ -215,7 +213,9 @@ def _extract_reference_excerpt(source_document_text: str) -> str:
 def build_stable_prefix_a(source_document_text: str) -> str:
     """Build deterministic Prefix A (>1024 tokens) from fixed instructions and public text."""
     serialized_tools = canonical_json({"tools": list(FROZEN_TOOL_SCHEMAS)})
-    serialized_args = _tool_arguments_payload(FROZEN_HISTORICAL_TOOL_CALL_SAMPLE)
+    serialized_args = ModelToolCall(
+        name="historical_sample", arguments=FROZEN_HISTORICAL_TOOL_CALL_SAMPLE
+    ).arguments_json()
     excerpt = _extract_reference_excerpt(source_document_text)
     return (
         "System Instruction (Prefix Variant A - Deterministic Prefix Contract):\n"
