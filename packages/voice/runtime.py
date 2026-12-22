@@ -45,6 +45,8 @@ _PAIRS = {
     "‘": "’",
     "「": "」",
     "『": "』",
+    "《": "》",
+    "〈": "〉",
     "`": "`",
     '"': '"',
 }
@@ -101,25 +103,70 @@ def _boundary(text: str, first: bool, *, hard_only: bool = False) -> int:
     return 0
 
 
-def _first_question(text: str) -> str:
-    """Do not speak a second probe or leak a trailing answer into the next turn."""
-    end = re.search(r"[?？]", text)
-    if not end:
+# Streaming references (no dependency): LiveKit's buffered context and
+# Pipecat's punctuation lookahead. Apply only to a complete, standalone ask.
+# https://github.com/livekit/agents/blob/main/livekit-agents/livekit/agents/tokenize/basic.py
+# https://github.com/pipecat-ai/pipecat/blob/main/src/pipecat/utils/text/simple_text_aggregator.py
+_REQUEST = re.compile(
+    r"请(?:你)?(?:先)?(?:简述|描述|介绍|说明|解释|讲讲|说说|谈谈|举例|比较|分析|讲一下|说一下)"
+    r"|(?:please\s+)?(?:describe|explain|compare|outline|walk me through)\s+",
+    re.I,
+)
+
+
+def _first_question(text: str, *, imperative: bool = False) -> str:
+    """Only outer punctuation can end a probe, including when tokens split pairs."""
+    if not any(c in text for c in ("?", "？", "。", ".")):
         return ""
-    question = text[: end.end()].strip()
+    text = text.lstrip()
+    stack = []
+    outer = list(text)
+    request = _REQUEST.match(text) if imperative else None
+    for i, char in enumerate(text):
+        if stack and char == stack[-1]:
+            stack.pop()
+        elif char in _PAIRS:
+            stack.append(_PAIRS[char])
+        elif not stack:
+            if char in "?？":
+                return _trim_probe(text[: i + 1], "".join(outer[: i + 1]))
+            if request and (char == "。" or char == "." and _boundary(text, True) == i + 1):
+                clause = text[:i].strip()
+                # Require an object. Never release an introductory instruction
+                # or condition while waiting for the actual question.
+                obj = clause[request.end() :].strip()
+                if (
+                    sum(c.isalnum() for c in obj) >= 3
+                    and not _DEPENDENT.search(clause)
+                    and not re.fullmatch(r"(?:一下)?(?:这个|以下|下列|如下)(?:问题|内容|情况)", obj)
+                ):
+                    return text[: i + 1].strip()
+                request = None
+        if stack:
+            outer[i] = "_"
+    return ""
+
+
+def _trim_probe(question: str, outer: str) -> str:
+    """Avoid turning an inner list or a qualification into a separate probe."""
     # Trim only an independent second question. Do not split a list of objects
     # ("如何对比吞吐量以及延时？") or a dependent conditional clause.
-    clauses = re.split(
-        r"[,，；;]\s*(?:以及|还有|另外|同时|其次|并且|再问一下)", question, maxsplit=1
-    )
+    clauses = re.split(r"[,，；;]\s*(?:以及|还有|另外|同时|其次|并且|再问一下)", outer, maxsplit=1)
     ask = r"如何|怎么|怎样|哪|什么|为何|为什么|是否|能否|多少|吗|还是"
-    if len(clauses) == 2 and all(re.search(ask, clause) for clause in clauses):
-        return clauses[0].rstrip() + "？"
+    if (
+        len(clauses) == 2
+        and all(re.search(ask, clause) for clause in clauses)
+        and not _DEPENDENT.search(clauses[0].rstrip())
+    ):
+        return question[: len(clauses[0])].rstrip() + "？"
     # A single question mark may still hide two independent requests.
-    pieces = re.split(r"[,，；;]", question)
+    pieces = re.split(r"[,，；;]", outer)
+    cut = 0
     for i in range(1, len(pieces)):
+        cut += len(pieces[i - 1]) + 1
         if (
             re.search(ask, pieces[i - 1])
+            and not re.search(r"不|未|没|无|而非|并非", pieces[i])
             and not pieces[i - 1].endswith(
                 ("时", "时候", "的话", "情况下", "之后", "之前", "前提下")
             )
@@ -129,7 +176,7 @@ def _first_question(text: str) -> str:
             )
             and re.search(ask, pieces[i])
         ):
-            return "，".join(pieces[:i]).rstrip() + "？"
+            return question[: cut - 1].rstrip() + "？"
     return question
 
 
@@ -147,6 +194,7 @@ async def run_turn(
     input_end: float | None = None
     emitted = asyncio.Lock()
     synthesized = ""
+    first_commit = True
 
     def mark(key: str) -> None:
         if input_end is None:
@@ -156,6 +204,17 @@ async def run_turn(
     async def send(item: dict[str, str] | bytes) -> None:
         async with emitted:
             await emit(item)
+
+    async def enqueue(segment: str) -> None:
+        nonlocal first_commit
+        if first_commit:
+            mark("first_phrase_ms")
+        await segments.put(segment)
+        if first_commit:
+            first_commit = False
+            # A non-full queue.put and a buffered model iterator need not
+            # suspend. Give the warm speaker a turn before draining usage.
+            await asyncio.sleep(0)
 
     async def audio() -> AsyncIterator[bytes]:
         nonlocal input_end
@@ -247,7 +306,7 @@ async def run_turn(
             if step.finished and value != original:
                 stats.fact_corrected = True
             await send(dict(type="answer", text=value))
-            await segments.put(value)
+            await enqueue(value)
             return value
 
         # Only one question at a time. A review must be checked in full before
@@ -265,7 +324,7 @@ async def run_turn(
                 if len(content) > MAX_SPEECH_CHARS:
                     raise VoiceError("speech_limit")
                 if not step.finished and step.mode in ("interview", "project"):
-                    answer = _first_question(content)
+                    answer = _first_question(content, imperative=True)
                     if answer:
                         answer = await deliver(answer)
         if not answer:
@@ -295,7 +354,7 @@ async def run_turn(
             answer = policy.simple_answer(text, kind)
             policy.admit_speech(answer)
             await send(dict(type="answer", text=answer))
-            await segments.put(answer)
+            await enqueue(answer)
         else:
             cards = lookup(text)[:2]
             messages = policy.expert_messages(
@@ -342,7 +401,7 @@ async def run_turn(
                 # Some providers include earlier context in later usage counts.
                 # Bound fan-out without skipping any per-clause checks.
                 if tts_count < 7:
-                    await segments.put(segment)
+                    await enqueue(segment)
                     tts_count += 1
                 else:
                     tts_tail += segment
@@ -364,11 +423,11 @@ async def run_turn(
                         candidate += part
                         if len(candidate) > MAX_SPEECH_CHARS:
                             raise VoiceError("speech_limit")
-                        answer = _first_question(candidate)
+                        answer = _first_question(candidate, imperative=True)
                         if answer:
                             policy.admit_speech(answer)
                             await send(dict(type="answer", text=answer))
-                            await segments.put(answer)
+                            await enqueue(answer)
                         continue
                     if stats.fact_corrected:
                         # Finish consuming the original stream for billing.
@@ -399,7 +458,7 @@ async def run_turn(
                 answer = candidate.strip()
                 policy.admit_speech(answer)
                 await send(dict(type="answer", text=answer))
-                await segments.put(answer)
+                await enqueue(answer)
             if pending:
                 await publish(pending)
             if not answer.strip():
@@ -417,6 +476,8 @@ async def run_turn(
         async with provider.speaker(stats.usage) as speak:
             while (segment := await segments.get()) is not None:
                 audible = False
+                if not synthesized:
+                    mark("tts_begin_ms")
                 async with _stream(speak(segment)) as stream:
                     async for pcm in stream:
                         if not isinstance(pcm, bytes) or not pcm or len(pcm) % 2:

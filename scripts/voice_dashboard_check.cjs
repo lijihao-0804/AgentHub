@@ -73,6 +73,8 @@ function metrics(group, total, success) {
   const times = {
     first_sound: [first, group ? group.first_p95_ms : 1349],
     server_audio: [group ? group.server_p50_ms : 641, 896],
+    recognition: [112, 175], phrase_wait: [254, 536], speaker_wait: [0, 18],
+    synthesis: [246, 389], relay_playout: [135, 428],
     endpoint: [213, 331], combined: complete ? [981, 1576] : [null, null],
     local_silence: complete ? [41, 87] : [null, null],
   };
@@ -245,6 +247,9 @@ async function exercise(browser, origin, out, width) {
     await checkTotal(72);
     await group(a).waitFor();
     await group(b).waitFor();
+    for (const [stage, latency] of [["phrase_wait", "254 ms"], ["relay_playout", "428 ms"]]) {
+      assert.ok((await main.locator('[data-stage="' + stage + '"]').innerText()).includes(latency));
+    }
     const online = await main.innerText();
     for (const s of ["在参考范围内", "建议复核", "981 ms", "87 ms", "用量记录完整率",
       "事实纠正率", "主题相关追问占比", "重复提问占比", "待独立回听"]) {

@@ -9,7 +9,8 @@ export function interviewMode(value: unknown) {
 export const statuses = ["SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"] as const;
 export const failures = ["protocol", "setup", "upstream", "timeout", "forbidden", "disconnect", "revoked", "cancelled", "internal"] as const;
 export const stages = [
-  "endpoint_ms", "asr_final_ms", "routing_ms", "expert_first_token_ms", "tts_first_audio_ms",
+  "endpoint_ms", "asr_final_ms", "routing_ms", "expert_first_token_ms", "first_phrase_ms",
+  "tts_begin_ms", "tts_first_audio_ms",
   "server_audio_ms", "first_sound_ms", "local_silence_ms", "elapsed_ms",
 ] as const;
 export const checks = [
@@ -19,7 +20,10 @@ export const checks = [
 ] as const;
 // Each duration has both p50 and p95. Combined is a server aggregate of paired
 // observations. Never add two percentiles or infer a missing endpoint.
-export const voiceLatency = ["first_sound", "server_audio", "endpoint", "combined", "local_silence"] as const;
+export const voiceLatency = [
+  "combined", "endpoint", "first_sound", "server_audio", "recognition", "phrase_wait",
+  "speaker_wait", "synthesis", "relay_playout", "local_silence",
+] as const;
 export const voiceMetricGroups = {
   routing: ["intent_accuracy", "technical_dispatch_rate", "simple_bypass_rate", "retrieval_hit_rate"],
   quality: [

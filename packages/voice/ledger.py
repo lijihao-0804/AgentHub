@@ -55,6 +55,8 @@ _TIMES = {
     "asr_final_ms",
     "routing_ms",
     "expert_first_token_ms",
+    "first_phrase_ms",
+    "tts_begin_ms",
     "tts_first_audio_ms",
     "server_audio_ms",
     "elapsed_ms",

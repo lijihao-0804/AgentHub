@@ -111,6 +111,8 @@ async def test_overlap_and_order():
         "asr_final_ms",
         "routing_ms",
         "expert_first_token_ms",
+        "first_phrase_ms",
+        "tts_begin_ms",
         "tts_first_audio_ms",
     ]
 

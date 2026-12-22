@@ -6,9 +6,11 @@ import json
 import logging
 import re
 import ssl
+import unicodedata
 import uuid
 from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import asynccontextmanager, contextmanager
+from time import monotonic as _clock
 from typing import Literal
 
 import httpx
@@ -31,6 +33,7 @@ from .contracts import (
 # Frame-level debug logging can include both Authorization and speech.
 _SILENT = logging.Logger("voice.transport", level=logging.CRITICAL + 1)
 _SILENT.disabled = True
+_TTS_PROGRESS_SECONDS = 12
 
 
 class _Direct(connect):
@@ -80,6 +83,19 @@ async def _receive(ws, timeout=12):
     if event["type"] == "error" or event["type"].endswith(".failed"):
         raise VoiceError("voice_upstream")
     return event
+
+
+def _response_id(event: dict) -> str | None:
+    # Qwen uses response.id on created/done and response_id on deltas.
+    # Validate both when present, before emitting PCM or charging a receipt.
+    response = event.get("response", {})
+    if not isinstance(response, dict):
+        raise VoiceError("voice_response")
+    rid = event.get("response_id", response.get("id"))
+    if "response_id" in event or "id" in response or event["type"].startswith("response."):
+        if not isinstance(rid, str) or not rid.strip() or response.get("id", rid) != rid:
+            raise VoiceError("voice_response")
+    return rid
 
 
 async def _close(ws, usage: Usage) -> None:
@@ -280,37 +296,58 @@ class AliyunVoiceProvider:
                     raise VoiceError("voice_speaker_unavailable")
                 if (
                     not isinstance(text, str)
-                    or not text.strip()
                     or (chars + len(text) > MAX_SPEECH_CHARS)
+                    or not any(
+                        not c.isspace() and unicodedata.category(c) not in ("Cf", "Cc")
+                        for c in text
+                    )
                 ):
                     raise VoiceError("voice_text")
                 ready = False
                 chars += len(text)
                 with _boundary(usage, "voice_tts"):
                     await _send(ws, "input_text_buffer.append", text=text)
+                    if closed:
+                        raise VoiceError("voice_speaker_unavailable")
+                    deadline = _clock() + _TTS_PROGRESS_SECONDS
                     await _send(ws, "input_text_buffer.commit")
                     current = None
+                    audio_done = False
                     before = total
                     for _ in range(4096):
                         if closed:
                             raise VoiceError("voice_speaker_unavailable")
-                        event = await _receive(ws)
+                        # A control message or silent block is not first sound.
+                        # Keep the deadline across recv calls, never across a
+                        # downstream yield of audible PCM (backpressure).
+                        remaining = deadline - _clock()
+                        if remaining <= 0:
+                            raise TimeoutError
+                        event = await _receive(ws, remaining)
                         if closed:
                             raise VoiceError("voice_speaker_unavailable")
                         kind = event["type"]
-                        response = event.get("response", {})
-                        rid = event.get("response_id") or response.get("id")
+                        if kind == "session.finished":
+                            raise VoiceError("voice_tts_incomplete")
+                        rid = _response_id(event)
                         if rid:
                             if rid in seen or current not in (None, rid):
                                 raise VoiceError("voice_response")
                             current = rid
                         if kind == "response.audio.delta":
+                            if audio_done:
+                                raise VoiceError("voice_response")
                             pcm = base64.b64decode(event["delta"], validate=True)
                             total += len(pcm)
                             if not pcm or len(pcm) % 2 or total > MAX_OUTPUT_BYTES:
                                 raise VoiceError("voice_output_limit")
                             yield pcm
+                            if pcm.count(0) != len(pcm):
+                                deadline = _clock() + _TTS_PROGRESS_SECONDS
+                        elif kind == "response.audio.done":
+                            audio_done = True
                         elif kind == "response.done":
+                            response = event.get("response", {})
                             characters = _count(response.get("usage"), "characters", usage)
                             if not characters:
                                 usage.complete = False

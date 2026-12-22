@@ -151,3 +151,184 @@ def score_transcript(reference: str, actual: str) -> dict[str, int | float | boo
             not (len(expected) == matched == len(observed)) if expected or observed else None
         )
     return result
+
+
+# Independent sidecar only. The archived benchmark validates the exact v1 keys.
+# Chinese ITN distinction between digit strings, positional units and signs:
+# https://github.com/wenet-e2e/WeTextProcessing/blob/master/itn/chinese/rules/cardinal.py
+# https://docs.python.org/3/library/unicodedata.html#unicodedata.decimal
+FIDELITY_VERSION = "voice-fidelity-v3"
+_DECIMAL = str.maketrans("零〇一二两三四五六七八九", "001223456789")
+_PLACES = {"千": 1000, "百": 100, "十": 10}
+_FIGURE = r"[\d零〇一二两三四五六七八九]"
+_QUANTITY = re.compile(
+    rf"(?P<sign>[正负+-]?)(?P<percent>百分之)?(?P<inner>[正负+-]?)"
+    rf"(?P<whole>[\d{_DIGITS}]+|(?=\.\d))(?P<tail>(?:[点.]{_FIGURE}+)*)"
+    r"(?P<suffix> *%)?"
+)
+# Avoid treating common non-count words as standalone numbers or negatives.
+_WORDS = re.compile(r"一致|一定|一起|一般|一样|唯一|统一|二叉|万一|非常|未来|是否")
+_POLARITY = re.compile(
+    r"没有|禁止|严禁|拒绝|避免|[不没未无非否勿]|"
+    r"(?<![a-z0-9_])(?:not|no|never|without|cannot|[a-z]+n't)(?![a-z0-9_])"
+)
+_UNIT = re.compile(
+    r" *(毫秒|微秒|纳秒|秒|分钟|小时|字节|比特|次|个|天|"
+    r"(?:ms|us|ns|s|min|h|gb|mb|kb|b)(?![a-z]))"
+)
+_TIME_UNITS = {"毫秒": "ms", "微秒": "us", "纳秒": "ns", "秒": "s", "分钟": "min", "小时": "h"}
+_BOUND = re.compile(
+    r"(?:不超过|不少于|不低于|不高于|不大于|不小于|不等于|至少|至多|超过|低于|高于|"
+    r"大于等于|小于等于|大于|小于|等于|>=|<=|!=|==|[≥≤≠<>=])$"
+)
+
+
+def _figures(text: str) -> str:
+    return "".join(
+        str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text.translate(_DECIMAL)
+    )
+
+
+def _cardinal(text: str) -> str | None:
+    """Accept positional readings below 10000 only with explicit place evidence."""
+    digits = _figures(text)
+    if digits.isdecimal():
+        return digits  # Keep leading zeros in codes.
+    if not re.fullmatch(r"(?:[1-9]千)?(?:0?[1-9]百)?(?:0?[1-9]?十)?(?:0?[1-9])?", digits):
+        return None
+    value = 0
+    for digit, unit in re.findall(r"([1-9]?)([千百十])", digits):
+        value += int(digit or 1) * _PLACES[unit]
+    if digits[-1].isdigit():
+        value += int(digits[-1])
+    # Require the standard reading. In particular 一百二 may mean 120 or 102.
+    reading = ""
+    gap = False
+    for unit, place in (*_PLACES.items(), ("", 1)):
+        digit = value // place % 10
+        if digit:
+            reading += ("0" if gap else "") + str(digit) + unit
+            gap = False
+        elif reading:
+            gap = True
+    if digits == reading or (10 <= value < 20 and digits == reading[1:]):
+        return str(value)
+    return None
+
+
+def _quantity_key(match: re.Match[str]) -> str | None:
+    whole = _cardinal(match["whole"] or "0")
+    if whole is None or (match["percent"] and match["suffix"]):
+        return None
+    if match["sign"] and match["inner"]:
+        return None
+    sign = (match["sign"] or match["inner"]).replace("负", "-").replace("正", "+")
+    tail = _figures(match["tail"]).replace("点", ".")
+    return sign + whole + tail + ("%" if match["percent"] or match["suffix"] else "")
+
+
+def _fidelity_text(text: str):
+    # Preserve token boundaries before removing spaces for character alignment.
+    text = unicodedata.normalize("NFKC", text).casefold().replace("−", "-").replace("’", "'")
+    text = re.sub(rf"(?<=[正负+-])\s+(?=[\d{_DIGITS}.])", "", text)
+    text = re.sub(r"[^\w.+#%<>=!/'≥≤≠-]", " ", text)
+    ignored = {i for m in _WORDS.finditer(text) for i in range(*m.span())}
+    numbers = {}
+    negatives = set()
+    chars = []
+    pos = unresolved = 0
+    while pos < len(text):
+        if text[pos] == " ":
+            pos += 1
+            continue
+        start = len(chars)
+        quantity = _QUANTITY.match(text, pos) if pos not in ignored else None
+        if quantity:
+            key = _quantity_key(quantity)
+            unresolved += key is None
+            chars.extend(key or quantity[0])
+            pos = quantity.end()
+            unit = _UNIT.match(text, pos)
+            label = unit[1] if unit else ""
+            bound = _BOUND.search("".join(chars[max(0, start - 4) : start]))
+            numbers[start, len(chars)] = (
+                quantity[0],
+                _TIME_UNITS.get(label, label),
+                bound[0] if bound else "",
+            )
+        elif pos not in ignored and (negative := _POLARITY.match(text, pos)):
+            chars.extend(negative[0])
+            negatives.add((start, len(chars)))
+            pos = negative.end()
+        else:
+            chars.append(text[pos])
+            pos += 1
+    return "".join(chars), numbers, negatives, unresolved
+
+
+def score_fidelity_v3(reference: str, actual: str) -> dict[str, int | bool | str | None]:
+    """Call alongside score_transcript, never as a replacement in a v1 packet.
+
+    Compare complete aligned number and negation occurrences. Value includes
+    order, signs, precision and percent. Unit and bound changes concern matched numbers
+    only. Notation-only concerns numbers, not the rest of the utterance.
+    Unsupported numerals retain literal comparison and increment unresolved.
+    No evidence gives null flags. These are lexical alerts, not semantic grades.
+    """
+    result: dict[str, int | bool | str | None] = {
+        "version": FIDELITY_VERSION,
+        "available": False,
+        "number_reference": None,
+        "number_actual": None,
+        "number_matches": None,
+        "number_unresolved": None,
+        "number_value_changed": None,
+        "number_notation_changes": None,
+        "number_notation_only": None,
+        "unit_changed": None,
+        "bound_changed": None,
+        "negation_reference": None,
+        "negation_actual": None,
+        "negation_matches": None,
+        "negation_changed": None,
+    }
+    for value in (reference, actual):
+        if not 0 < len(_normalize(value).replace(" ", "")) <= _MAX_CHARS:
+            return result
+    ref, left, neg_ref, unknown_left = _fidelity_text(reference)
+    hyp, right, neg_hyp, unknown_right = _fidelity_text(actual)
+    if max(len(ref), len(hyp)) > _MAX_CHARS:
+        return result
+    hits, *_ = _align(ref, hyp)
+
+    def aligned(a: int, b: int) -> tuple[int, int]:
+        end = hits[a] + b - a
+        return (hits[a], end) if hits[a:b] == list(range(hits[a], end)) else (-1, -1)
+
+    pairs = [(item, right[key]) for span, item in left.items() if (key := aligned(*span)) in right]
+    changed = not len(left) == len(pairs) == len(right)
+    notation = sum(a[0] != b[0] for a, b in pairs)
+    units = any(a[1] != b[1] for a, b in pairs)
+    bounds = any(a[2] != b[2] for a, b in pairs)
+    neg_hits = sum(aligned(*span) in neg_hyp for span in neg_ref)
+    result.update(
+        available=True,
+        number_reference=len(left),
+        number_actual=len(right),
+        number_matches=len(pairs),
+        number_unresolved=unknown_left + unknown_right,
+        number_value_changed=changed if left or right else None,
+        number_notation_changes=notation,
+        number_notation_only=bool(notation and not changed and not units and not bounds)
+        if left or right
+        else None,
+        unit_changed=units if any(a[1] or b[1] for a, b in pairs) else None,
+        bound_changed=bounds if any(a[2] or b[2] for a, b in pairs) else None,
+        negation_reference=len(neg_ref),
+        negation_actual=len(neg_hyp),
+        negation_matches=neg_hits,
+        negation_changed=(
+            not len(neg_ref) == neg_hits == len(neg_hyp) if neg_ref or neg_hyp else None
+        ),
+    )
+    return result

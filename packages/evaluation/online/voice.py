@@ -124,6 +124,34 @@ def summarize_voice(turns: list[dict], *, include_empty_v2: bool = False) -> dic
     if not rows and not include_empty_v2:
         return result
 
+    # A server mark is relative to the end of the drained ASR input. The
+    # client and server commit clocks are independent; compare durations
+    # only, on the same turn. The residual also includes relay and playout.
+    if rows:
+        for label, start, stop in (
+            ("recognition", None, "asr_final_ms"),
+            ("phrase_wait", "asr_final_ms", "first_phrase_ms"),
+            ("speaker_wait", "first_phrase_ms", "tts_begin_ms"),
+            ("synthesis", "tts_begin_ms", "tts_first_audio_ms"),
+            ("relay_playout", "server_audio_ms", "first_sound_ms"),
+        ):
+            values = []
+            for m in completed:
+                a = m.get(start) if start else 0
+                b = m.get(stop)
+                if not (_number(a) and _number(b) and a <= b <= 120000):
+                    continue
+                if stop == "first_sound_ms" and type(b) is not int:
+                    continue
+                values.append(round(b - a, 3))
+            for rank in (50, 95):
+                emit(
+                    f"{label}_p{rank}_ms",
+                    len(completed),
+                    len(values),
+                    percentile(values, rank / 100),
+                )
+
     # Keep client measurements on the same turn and within the bounds of
     # VoiceLedger's wire projection. Never add two independently ranked p95s.
     endpoint = [
