@@ -15,7 +15,7 @@ from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
 from apps.api.coach_lesson import lesson_task, profile_task
 from apps.api.coach_material import contains_full_source, project_hidden_name, render_material
-from apps.api.coach_presentation import plan_presentation
+from apps.api.coach_presentation import concise_reply, plan_presentation
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
 from apps.api.coach_revocation import revoke_subscribers
@@ -221,6 +221,8 @@ async def stream_turn(
         input_text=payload.input_text,
         client_token=payload.client_token,
         material_text=material,
-        model_task=plan.model_task if plan else hidden or lesson or personal,
+        model_task=plan.model_task
+        if plan
+        else hidden or lesson or personal or concise_reply(payload),
         presentation_choices=plan.choices if plan else (),
     )
