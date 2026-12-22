@@ -4,7 +4,7 @@ import asyncio
 from uuid import UUID, uuid4
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from apps.run_policies import run_policies
@@ -21,6 +21,7 @@ from packages.threads.context import SqlAlchemyThreadContextProvider
 from scripts.coach_publish import publish_coach
 from tests.integration.test_coach_http import (
     TEST_DATABASE_URL,
+    CoachTransport,
     coach_app,
     db_factory,
     migrated_database,
@@ -81,7 +82,7 @@ async def classroom(db_factory, monkeypatch):
         thread_context_provider=SqlAlchemyThreadContextProvider(db_factory),
         **run_policies(),
     )
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test"), headers, model
+    return AsyncClient(transport=CoachTransport(app=app), base_url="http://test"), headers, model
 
 
 async def test_pin_published_version_and_fail_closed(db_factory, monkeypatch):

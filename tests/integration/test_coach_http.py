@@ -22,6 +22,18 @@ pytestmark = [
 ]
 
 
+class CoachTransport(ASGITransport):
+    """ASGITransport does not run application shutdown on client exit."""
+
+    async def aclose(self):
+        try:
+            await super().aclose()
+        finally:
+            service = getattr(self.app.state, "coach_run_service", None)
+            if service is not None:
+                await service.stream_registry.aclose()
+
+
 async def coach_app(factory, monkeypatch):
     async with factory() as session:
         base = await _seed(session, label="coach-" + uuid4().hex)

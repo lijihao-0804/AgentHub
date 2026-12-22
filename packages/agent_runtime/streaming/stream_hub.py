@@ -80,6 +80,11 @@ class RunStreamHub:
         return self._closed
 
     @property
+    def draining(self) -> bool:
+        # EOF is visible to clients before the durable recorder has been flushed.
+        return self._closed and self._pump is not None and not self._pump.done()
+
+    @property
     def last_sequence(self) -> int:
         return self._last_sequence
 
@@ -136,10 +141,12 @@ class RunStreamHub:
         self._cancel_grace()
         self._broadcast(None)
         self._subscribers.clear()
-        if self._recorder is not None:
-            await self._recorder.aclose()
-        if self._on_closed is not None:
-            self._on_closed(self._run_id)
+        try:
+            if self._recorder is not None:
+                await self._recorder.aclose()
+        finally:
+            if self._on_closed is not None:
+                self._on_closed(self._run_id)
 
     async def subscribe(self) -> AsyncIterator[AgentEvent]:
         """Watch the live run. Leaving does not end it; being last to leave might."""
@@ -205,6 +212,10 @@ class RunStreamHub:
         """Stop the hub without waiting for the grace window (shutdown path)."""
 
         self._cancel_grace()
+        if self.draining:
+            # Cancellation here would interrupt the final completeness write.
+            await self.wait_closed()
+            return
         pump = self._pump
         self._pump = None
         if pump is not None and not pump.done():
@@ -240,7 +251,8 @@ class RunStreamRegistry:
     def get(self, run_id: UUID) -> RunStreamHub | None:
         hub = self._hubs.get(run_id)
         if hub is not None and hub.closed:
-            self._hubs.pop(run_id, None)
+            if not hub.draining:
+                self._hubs.pop(run_id, None)
             return None
         return hub
 

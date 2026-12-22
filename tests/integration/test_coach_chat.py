@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select
 
 from apps.run_policies import run_policies
@@ -22,7 +22,12 @@ from packages.model_gateway.contracts import (
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.threads.models import ThreadTurn
 from scripts import coach_receipts
-from tests.integration.test_coach_http import coach_app, db_factory, migrated_database
+from tests.integration.test_coach_http import (
+    CoachTransport,
+    coach_app,
+    db_factory,
+    migrated_database,
+)
 from tests.integration.test_m4c_agent_runtime import ScriptedGateway
 from tests.integration.test_m5a_approval_runtime import TEST_DATABASE_URL
 
@@ -67,7 +72,7 @@ async def chat(db_factory, monkeypatch):
         **run_policies(),
     )
     async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test", headers=headers
+        transport=CoachTransport(app=app), base_url="http://test", headers=headers
     ) as client:
         path = f"/api/v1/coach/conversations/{uuid4()}"
         created = await client.put(path)

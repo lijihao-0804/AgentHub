@@ -115,6 +115,12 @@ async def lifespan(app: FastAPI):
                     app.state.agent_run_service = None
                 app.state.workspace_run_admission = None
                 app.state.workspace_model_quota = None
+            coach = getattr(app.state, "coach_run_service", None)
+            if coach is not None:
+                # The dedicated Coach runtime owns a separate registry, even
+                # when workspace quotas are disabled. Flush before DB disposal.
+                await coach.stream_registry.aclose()
+                app.state.coach_run_service = None
             close_production_retrieval_components()
             await close_production_mcp_clients()
             await close_provider_http_pools()
