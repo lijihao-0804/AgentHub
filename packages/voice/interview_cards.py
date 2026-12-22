@@ -193,7 +193,7 @@ _CARDS = (
         "interview.pool",
         "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html",
         "线程池&拒绝 线程池&队列 线程池&参数 线程池&打满 线程池&满了 线程池&调优 "
-        "threadpoolexecutor",
+        "核心线程&无界队列 核心线程&入队 threadpoolexecutor",
         "Java 线程池通常先补到核心线程数，再尝试入队，队列满才继续扩到最大值，"
         "饱和后触发拒绝策略。无界队列可能积压，最大线程数难以发挥作用。"
         "评审时同时看排队时间和下游容量。",

@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from packages.voice import policy, practice
+from packages.voice import interview_cards, policy, practice
 from packages.voice.brief import guard_reply
 from packages.voice.contracts import VoiceError
 
@@ -32,6 +32,13 @@ def _ground_review(state: practice.PracticeState, text: str, answer: str) -> str
     quotes = _QUOTED.findall(answer)
     if _BLAME.search(answer) or any(q.strip() not in clauses for q in quotes):
         if state.brief.style == "fundamentals" or state.track == "interview":
+            # Use only the last actual reply, never an unanswered question,
+            # a résumé, a caller-provided fact, or the rejected model text.
+            matches = interview_cards.lookup_interview(replies[-1])
+            if len(matches) == 1:
+                fact = matches[0]["fact"]
+                if len(fact) <= 150 and not re.search(r"[<>\x60\n]|://", fact):
+                    return "这轮先不判对错。可以对照这条知识点复查。" + fact
             return (
                 "这轮先不判对错。建议做一个对照实验，"
                 "只改变一个前提，分别预测结果并核对判断的适用边界。"

@@ -88,6 +88,8 @@ def _done(panel, event=EVENT, *, text=OPEN, answer=QUESTION):
     ("role", "utterance", "expected"),
     [
         ("后端开发", "请考我一个现成词的问题。", "请考我一个线程池的问题。"),
+        ("后端开发", "请考我一个现成值的问题。", "请考我一个线程池的问题。"),
+        ("后端开发", "表里有现成值，为什么还要计算？", "表里有现成值，为什么还要计算？"),
         ("软件工程师", "给我出一道关于线程词的面试题", "给我出一道关于线程池的面试题"),
         ("语言学教师", "请考我一个现成词的问题。", "请考我一个现成词的问题。"),
         ("后端开发", "我负责现成词的语料检索。", "我负责现成词的语料检索。"),
@@ -107,7 +109,8 @@ def test_scoped_topic_repair_updates_both_visible_transcript_and_prompt(
         ws.send_json({"type": "commit"})
         assert until(ws, "transcript")["text"] == expected
         until(ws, "done")
-    assert expected in panel.prompts[-1]
+    question = json.loads(json.loads(panel.prompts[-1])[-1]["content"])["question"]
+    assert question == expected.translate(str.maketrans("，？", ",?"))
 
 
 def _practice(done, number, *, finished=False):
@@ -295,6 +298,15 @@ def test_unsubstantiated_review_does_not_escape_to_text_or_audio(panel, bad):
     assert "队列满了" not in panel.prompts[-1]
     assert panel.ledger.finish.await_args.kwargs["metrics"]["fact_corrected"] is True
     assert bad not in "".join(panel.spoken[heard:])
+
+
+def test_grounded_alternative_uses_the_reply_and_never_the_pending_question(panel):
+    brief = dict(EVENT, style="fundamentals", material="")
+    _done(panel, brief, text="请考我一个现成值的问题。", answer="线程池何时扩容？")
+    _done(panel, brief, text="核心线程都忙时，无界队列先入队。", answer="数据库的左连接如何过滤？")
+    done = _done(panel, brief, text=END, answer="你说“忙了就扩容”不准确。")
+    assert "线程池" in done["text"] and "无界队列" in done["text"]
+    assert "左连接" not in done["text"] and "忙了就扩容" not in done["text"]
 
 
 def test_twelfth_answer_reviews_without_a_thirteenth_question(panel):
