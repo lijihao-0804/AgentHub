@@ -20,6 +20,7 @@ from .contracts import (
     VoiceProvider,
 )
 from .fact_guard import check_answer
+from .lexicon import interview_terms
 from .practice_turn import PracticeTurn
 
 
@@ -277,6 +278,7 @@ async def run_turn(
         mark("asr_final_ms")
         if exercise and exercise.state is not None:
             check_candidate(raw)
+            raw = interview_terms(raw, exercise.state.brief.role)
         text = policy.normalize(raw)
         if not text.strip():
             raise VoiceError("empty_transcript")

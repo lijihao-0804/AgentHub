@@ -7,6 +7,82 @@ from packages.voice.public_cards import _TOKENS, _URL, _Card, _contains
 # Same cue language and word boundaries as public_cards. An ampersand denotes
 # co-occurrence. Only the fact, never the URL or the cue, goes into expert_messages.
 _CARDS = (
+    # Match the topic suffix of db.join and net.http_cache. The API keeps the
+    # more specific explanation instead of spending both slots on one topic.
+    _Card(
+        "interview.join",
+        "https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-JOIN",
+        "左连接&条件 左外连接&条件 左联接&条件 左外联接&条件 左连接&过滤 左外连接&过滤 "
+        "左连接&筛选 左外连接&筛选 左连接&右表 左外连接&右表 左连接&where 左外连接&where "
+        "左连接&丢行 左外连接&丢行 leftjoin&where leftouterjoin&where leftjoin&过滤 "
+        "leftjoin&条件 外连接&on&where 左表&右表&保留 左表&右表&过滤 连接后&右表&条件",
+        "左外连接先按连接条件找匹配。把右表的状态限制放在匹配条件里，"
+        "没有合格匹配的左行仍保留，右侧补空值。放到连接后的过滤条件里，"
+        "只保留判断为真的行。要求右侧状态等于某个值会滤掉补空行，允许空值的条件则未必。"
+        "如果右表有匹配行却都不合格，事后再允许空值也补不回被过滤的左行。",
+    ),
+    _Card(
+        "interview.http_cache",
+        "https://www.rfc-editor.org/rfc/rfc9111.html#section-4.3.4",
+        "缓存&304 http&304 浏览器&304 状态码&304 响应码&304 304&响应体 "
+        "缓存&三零四 状态码&三零四 浏览器&三零四 缓存再验证 缓存重新验证 协商缓存&过期 "
+        "浏览器&缓存&过期 浏览器&缓存&到期 浏览器&缓存&失效 http&缓存&过期 "
+        "http&缓存&到期 缓存&条件请求 etag&过期 etag&304 ifnonematch&304",
+        "缓存过期只说明副本不再新鲜，资源可能没变。浏览器可带原实体标签或最后修改时间发条件请求。"
+        "验证通过时，三零四响应不带正文，缓存按响应头更新匹配条目的元数据并复用已有正文。"
+        "资源已变时，普通条件读取通常返回二百和新正文。再验证仍有网络往返。",
+    ),
+    _Card(
+        "interview.visibility_timeout",
+        "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/"
+        "sqs-visibility-timeout.html",
+        "可见性超时 消息&不可见时间 队列&visibilitytimeout sqs&可见性 sqs&续期 "
+        "队列&消息&隐藏&一段时间 消息&领走&隐藏 领取消息&隐藏 消息被领取&隐藏 "
+        "消息&隐藏&消费者 队列&领取&隐藏 队列&领走&看不见 消息&消费者&看不到 "
+        "队列&消息&不可见 队列&消息&再次可见 队列&领走&再领 队列&领走&其他消费者 "
+        "队列&消息&又能拿到 消息&隐藏&超时 消息&消费&可见时间 "
+        "消息&领走&消费者 消息&其他消费者&领取 消息&消费者&再领 任务&消费者&又被领 "
+        "队列&超时&续期 消息&超时&续期 消费者&消息&续期 队列&长任务&续期 "
+        "消息队列&续租 消息&没处理完&再领 队列&没做完&又被领 消息&超时&重新领取 "
+        "队列&长时间&重复拿到 队列&重复领取 长任务&重复领取 长任务&重复消费 "
+        "消息&处理超时&重复 消息&消费超时&重复 消息&重复&处理太久",
+        "在采用可见性超时的队列中，领取后消息暂时隐藏，其他消费者通常领不到。到期仍未删除，"
+        "其他消费者就可能再次领取，原任务也可能还在运行。长任务可按进度定期续期，"
+        "业务提交成功后再确认删除。续期不能保证只执行一次，消费端仍需按稳定业务键做幂等。",
+    ),
+    _Card(
+        "interview.scaling_leakage",
+        "https://scikit-learn.org/stable/common_pitfalls.html#data-leakage",
+        "标准化&训练集 标准化&测试集 标准化&验证集 标准化&数据泄漏 标准化&数据泄露 "
+        "标准化&交叉验证 标准化&划分数据 标准化&切分数据 标准化&数据集&划分 "
+        "归一化&训练集 归一化&测试集 归一化&验证集 "
+        "特征缩放&泄漏 训练集&测试集&均值 训练集&标准差 standardscaler&泄漏 "
+        "standardscaler&训练集 standardscaler&测试集",
+        "按特征做标准化时，先划分数据，只用训练集估计均值和标准差，"
+        "再用同一组参数变换验证集、测试集和新样本。先在全量数据上估计参数，"
+        "即使没用标签也会泄漏测试集的分布信息，使评估可能偏乐观。"
+        "交叉验证时每一折都只在该折的训练部分重新拟合。",
+    ),
+    _Card(
+        "interview.binary_float",
+        "https://docs.python.org/3/tutorial/floatingpoint.html#representation-error",
+        "浮点&误差 浮点&精度 浮点&表示 浮点&舍入 浮点&不相等 浮点&相加 "
+        "二进制&小数&精确 二进制&小数&表示 二进制&十分之一 double&精度 float&精度",
+        "有限位二进制浮点数只能精确表示一部分数。比如二分之一能精确表示，"
+        "十分之一在二进制中无限循环，只能取邻近的可表示值。运算时还可能再次舍入，"
+        "所以结果与十进制直算可能有细微差别。格式化只改变显示，不能恢复丢失的精度。",
+    ),
+    _Card(
+        "interview.money",
+        "https://www.postgresql.org/docs/current/datatype-numeric.html#DATATYPE-NUMERIC-DECIMAL",
+        "金额&浮点 金额&存储 金额&存到 金额&类型 金额&数据库 金额&精度 金额&小数 金额&字段 "
+        "金额&double 金额&float 金额&decimal 金额&整数 货币&浮点 货币&精度 "
+        "价格&浮点 价格&字段 价格&decimal 钱&浮点数 钱&double 余额&浮点 余额&精度",
+        "金额需要精确到约定单位。可用精确十进制类型，明确总位数和小数位数，"
+        "或按币种约定的最小单位存整数，检查范围。二进制浮点数无法精确表示某些十进制金额，"
+        "反复计算可能累积误差。"
+        "税费和分摊仍需约定舍入时点、规则和尾差处理，超出列的小数位数也可能被舍入。",
+    ),
     _Card(
         "interview.key_expiry",
         "https://redis.io/docs/latest/commands/set/",

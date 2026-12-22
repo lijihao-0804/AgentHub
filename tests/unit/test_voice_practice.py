@@ -123,6 +123,9 @@ def test_mixed_topic_selection_and_clarification_keep_the_pending_question():
     state = deliver(panel(), "先从八股问起。", "声波频率会影响什么？")
     assert practice.plan(state, "频率决定音调。").mode == "interview"
     user = "我没听懂，请解释一下频率。"
+    assert policy.SPOKEN_ACCURACY in policy.expert_messages(user, [])[0]["content"]
+    assert policy.SPOKEN_ACCURACY in document(state, user)[0]["content"]
+    assert policy.SPOKEN_ACCURACY not in document(state, "频率决定音调。")[0]["content"]
     assert deliver(state, user, "频率是一秒内振动的次数。") == state
     switch = "换个方向，回到我的项目经历"
     step = practice.plan(state, switch)

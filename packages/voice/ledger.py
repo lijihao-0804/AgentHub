@@ -70,6 +70,7 @@ _FAILURES = {
     "cancelled",
     "internal",
 }
+_TIMEOUT_STAGES = {"connect", "handshake", "asr", "generate", "tts", "close"}
 
 
 def safe_metrics(raw: dict[str, Any]) -> dict[str, Any]:
@@ -93,6 +94,10 @@ def safe_metrics(raw: dict[str, Any]) -> dict[str, Any]:
                 result[key] = value
             elif key == "failure_code" and value in _FAILURES:
                 result[key] = value
+            elif key == "failure_stage" and value in _TIMEOUT_STAGES:
+                result[key] = value
+    if result.get("failure_code") != "timeout":
+        result.pop("failure_stage", None)
     return result
 
 
@@ -343,6 +348,7 @@ class VoiceLedger:
                 ):
                     status = "CANCELLED"
                     safe["failure_code"] = "revoked"
+                    safe.pop("failure_stage", None)
                 elif status == "SUCCEEDED" and estimate is not None and complete:
                     charge = estimate
                 total.charged_cny += charge - turn.charged_cny

@@ -84,6 +84,30 @@ def _done(panel, event=EVENT, *, text=OPEN, answer=QUESTION):
     return done
 
 
+@pytest.mark.parametrize(
+    ("role", "utterance", "expected"),
+    [
+        ("后端开发", "请考我一个现成词的问题。", "请考我一个线程池的问题。"),
+        ("软件工程师", "给我出一道关于线程词的面试题", "给我出一道关于线程池的面试题"),
+        ("语言学教师", "请考我一个现成词的问题。", "请考我一个现成词的问题。"),
+        ("后端开发", "我负责现成词的语料检索。", "我负责现成词的语料检索。"),
+        ("后端开发", "别考我现成词的问题。", "别考我现成词的问题。"),
+    ],
+)
+def test_scoped_topic_repair_updates_both_visible_transcript_and_prompt(
+    panel, role, utterance, expected
+):
+    panel.provider.text, panel.provider.answer = utterance, QUESTION
+    with _request(panel) as ws:
+        assert ws.receive_json() == READY
+        ws.send_json(dict(EVENT, role=role, style="fundamentals", material=""))
+        ws.send_bytes(PCM)
+        ws.send_json({"type": "commit"})
+        assert until(ws, "transcript")["text"] == expected
+        until(ws, "done")
+    assert expected in panel.prompts[-1]
+
+
 def _practice(done, number, *, finished=False):
     assert set(done) == {"type", "intent", "text", "practice"}
     p = done["practice"]

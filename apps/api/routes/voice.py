@@ -40,6 +40,17 @@ router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
 _ASR_QUEUE_FRAMES = 400
 _ASR_QUEUE_BYTES = 16000 * 2 * 8
 
+# Only exact provider boundary codes establish a stage. ASR and TTS can run
+# concurrently, so neither the last timing nor a usage count identifies it.
+_TIMEOUT_STAGES = {
+    "voice_connect_timeout": "connect",
+    "voice_handshake_timeout": "handshake",
+    "voice_asr_timeout": "asr",
+    "voice_generate_timeout": "generate",
+    "voice_tts_timeout": "tts",
+    "voice_close_timeout": "close",
+}
+
 
 def interview_evidence(text):
     cards = lookup_interview(text)
@@ -319,6 +330,7 @@ class Media:
 
 async def _serve(ws, grant, provider, ledger, turn_id):
     reason = "internal"
+    failure_stage = None
     answer = None
     async with watch_voice(ws, grant) as stop:
         media = Media(ws, grant, stop)
@@ -341,9 +353,16 @@ async def _serve(ws, grant, provider, ledger, turn_id):
         except TimeoutError:
             reason = "timeout"
         except VoiceError as e:
-            reason = e.code if e.code in ("protocol", "revoked", "cancelled") else "upstream"
+            code = e.code if type(e.code) is str else None
+            failure_stage = _TIMEOUT_STAGES.get(code)
+            if failure_stage is not None:
+                reason = "timeout"
+            else:
+                reason = code if code in ("protocol", "revoked", "cancelled") else "upstream"
         finally:
             metrics, amount = media.receipt(reason, answer)
+            if failure_stage is not None:
+                metrics["failure_stage"] = failure_stage
             status = (
                 "SUCCEEDED"
                 if not reason
