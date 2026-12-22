@@ -5,6 +5,7 @@ import re
 from packages.agent_templates.animation_tool import animation_menu
 from packages.core.animation_catalog import ANIMATIONS
 from packages.core.animation_methods import ANIMATION_METHODS
+from packages.core.interactive import custom_requested
 
 _CATALOG = re.compile(r"动画|动图|演示|图解|可视化|播放|展示|看一遍|animate|visuali[sz]e", re.I)
 
@@ -27,6 +28,24 @@ _COMPOSITION = (
     "表格、柱图、步骤条都要title，至多48字，单元格最多64字，其他文本最多32字。"
     "列名或标签不重复。文本非空、单行、首尾无空格，无链接、尖括号、反引号或控制串。"
     "整数绝对值至多999999。\n"
+)
+
+
+_SIMULATION = (
+    "目录外或用户指定新输入时，可按要求直接设计动态过程。"
+    '带非负权有向图的单源最短路优先用 {"type":"graph","title":"最短路",'
+    '"nodes":["甲","乙","丙"],"edges":[[0,1,5],[1,2,2]],"start":0}。'
+    "按用户给定顺序保留节点与边。节点名唯一，2到8个，每个最多12字。"
+    "一到16条边，每条为源下标、目的下标、权重整数0到999。禁止自环、重复边。"
+    "起点start与所有下标从0起。此模式仅提交输入，由平台计算Dijkstra过程，严禁提供steps。"
+    "等距先定型下标小者，只有严格更短才更新前驱。\n"
+    '需展示其他新算法的连续变化时，逐帧生成 {"type":"trace","title":"交换",'
+    '"frames":[{"caption":"初态","cells":[2,1],"active":0},'
+    '{"caption":"交换后","cells":[1,2],"active":1}]}。'
+    "生成2到12帧，每帧caption用简短自然语言，建议二十字内。不要写代码或比较符号，小于和大于用汉字，不能写尖括号。cells按顺序放1到12个整数或短文本，"
+    "每项最多24字。active填当前帧应突出显示的格子下标，从0起且不能越界。"
+    "逐步根据上一帧计算，保留用户原始数据，并按要求控制粒度。先对照每两帧的位置和值再写说明，移动一个元素时核对沿途所有受影响的位置。正文和帧只说明核对过的变化，不要猜测哪个元素没有移动。"
+    "推演没有运行代码，不能称为实测。若数据过长则解释限制，不得默默缩减或换成无关示例。\n"
 )
 
 
@@ -59,15 +78,20 @@ def _menu(text: str, problem: int | None) -> str:
 def rendering_task(question: str, text: str, problem: int | None) -> str:
     """The command is budgeted as part of this turn, never a persistent chat message."""
     menu = _menu(text, problem)
+    if custom_requested(text):
+        menu = "这轮有指定输入或做法，禁止固定动画和预设。动态参数组件无法表示时用trace或graph。"
+        if problem is not None:
+            menu += f"目标 #{problem} {ANIMATIONS.get(problem, '')}。"
+
     return (
         f"{question}\n\n"
         "先判断用户意图。仅当用户请求直观演示或确实有助于理解时生成交互视图。"
         "普通聊天、拒绝配图、信息不足或不匹配时首行写 [[ui:none]]。"
         "其他情况用一行紧凑JSON，格式须严格满足，不用围栏或注解。"
-        '[[ui:{"v":1,"blocks":[组件对象]}]]。blocks含1到4个对象，animation和example合计最多一块。\n'
+        '[[ui:{"v":1,"blocks":[组件对象]}]]。blocks含1到4个对象，animation、example、graph、trace四类合计最多一块。\n'
         '已有题解优先调用 show_animation，组件 {"type":"animation","problem_id":题号整数}。'
-        "只匹配确切的题目，不猜相似题，不写网址。提供动画采用的解法时，正文只按该解法讲。"
-        f"{menu}\n{_COMPOSITION}"
+        "已有题目若明确要求不同输入或算法，优先用自定义演示，不给固定原题动画。只匹配确切的题目，不猜相似题，不写网址。提供动画采用的解法时，正文只按该解法讲。"
+        f"{menu}\n{_COMPOSITION}{_SIMULATION}"
         '用户要求自定义数据时优先原样传值。移零 {"type":"example","kind":"array","input":[0,2]}，'
         '二分查找 {"type":"example","kind":"binary_search","input":[1,4],"target":4}，'
         '无重复字符最长子串 {"type":"example","kind":"sliding_window","input":"aba"}。'

@@ -8,7 +8,7 @@ import pytest
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_lesson import lesson_task
 from apps.api.coach_presentation import plan_presentation
-from packages.agent_runtime.interactive import resolve_interactive
+from packages.agent_runtime.interactive import project_interactive, resolve_interactive
 from packages.agent_runtime.turn_material import bind_turn_material
 from scripts.coach_interactive_eval import cases
 from tests.unit.test_coach_presentation_inference import BODY, _case, _deltas, _metadata
@@ -145,3 +145,69 @@ async def test_composed_view_uses_ordered_model_output_only(poison):
     assert private == (None if poison else view)
     assert result["final_output"] == BODY == "".join(_deltas(case.graph))
     assert "库存增减" not in repr(_metadata(case.graph)) + repr(result)
+
+
+def test_real_calculation_is_distinct_from_generated_frames():
+    block = dict(
+        type="graph",
+        title="线路",
+        nodes=["东", "西", "南", "北"],
+        edges=[[0, 1, 3], [0, 2, 1], [2, 1, 1]],
+        start=0,
+    )
+    raw = {"v": 1, "blocks": [block]}
+    from_model = resolve_interactive(json.dumps(raw), None)
+    assert raw == from_model
+    projected = project_interactive(from_model)
+    steps = projected["blocks"][0]["steps"]
+    assert [s["node"] for s in steps] == [0, 2, 1]
+    assert steps[-1]["distances"] == [0, 2, 1, None]
+    assert steps[-1]["parents"] == [None, 2, 0, None]
+    assert "steps" not in from_model["blocks"][0]
+    assert resolve_interactive(json.dumps(projected), None) is None
+    assert project_interactive(projected) is None
+
+
+def test_unknown_topic_can_render_custom_frames_but_not_a_different_exercise():
+    payload = CoachTurn(
+        input_text="演示第9999题，逐轮把2和1按升序交换。",
+        presentation="interactive-v1",
+        client_token="e" * 32,
+    )
+    plan = plan_presentation(payload)
+    assert plan.view_problem_id == 9999
+    assert '"type":"trace"' in plan.model_task and '"type":"graph"' in plan.model_task
+    value = dict(
+        v=1,
+        blocks=[
+            dict(
+                type="trace",
+                title="排序",
+                frames=[
+                    dict(caption="初始", cells=[2, 1], active=0),
+                    dict(caption="交换", cells=[1, 2], active=1),
+                ],
+            )
+        ],
+    )
+    assert resolve_interactive(json.dumps(value), 9999) == value
+    assert resolve_interactive(json.dumps(cases()[0]["expected"]), 9999) is None
+
+
+@pytest.mark.parametrize(
+    "question", ["用 [0,9,1] 演示移动零", "演示移动零，改用覆盖", "请用小顶堆处理"]
+)
+def test_existing_player_cannot_override_custom_intent(question):
+    raw = json.dumps({"v": 1, "blocks": [dict(type="animation", problem_id=283)]})
+    assert resolve_interactive(raw, 283, question) is None
+    assert resolve_interactive(raw, 283, "请播放原题动画")
+    raw = json.dumps({"v": 1, "blocks": [dict(type="example", kind="array", input=[0, 9, 1])]})
+    assert resolve_interactive(raw, 283, "用 [0,9,1] 演示移动零")
+
+
+def test_overridden_method_not_injected_into_animation_prompt():
+    turn = CoachTurn(
+        input_text="第347题请用小顶堆演示。", client_token="a" * 32, presentation="interactive-v1"
+    )
+    task = plan_presentation(turn).model_task
+    assert "桶排序" not in task and "禁止固定动画" in task

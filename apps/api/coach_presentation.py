@@ -197,10 +197,10 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
     if payload.presentation == "interactive-v1":
         text = scan_variants(payload.input_text)[-1]
         references = _references(payload, text)
-        if concise_reply(payload) or references is None or any(len(n) > 8 for n in references):
+        if concise_reply(payload) or references is None or any(len(n) > 9 for n in references):
             return None
         ids = {int(n) for n in references}
-        if len(ids) > 1 or 0 in ids:
+        if len(ids) > 1 or any(not 1 <= n <= 100_000_000 for n in ids):
             return None
         problem = next(iter(ids), None)
         task = interactive_task(payload, text, problem, lesson)

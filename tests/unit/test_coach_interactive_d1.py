@@ -117,9 +117,22 @@ TABLE = {"type": "table", "title": "变化：计数", "columns": ["位置", "值
 BARS = {"type": "bars", "title": "差值", "labels": ["甲", "乙"], "values": [-2, 0]}
 SEQUENCE = {"type": "sequence", "title": "遍历", "items": ["a", "a"], "active": 1}
 ANIMATION = {"type": "animation", "problem_id": next(iter(animation_catalog.ANIMATIONS))}
+FRAME = {"caption": "插入", "cells": [-999999, "顶", 999999], "active": 2}
+TRACE = {
+    "type": "trace",
+    "title": "栈变化",
+    "frames": [FRAME, {"caption": "弹出", "cells": [0], "active": 0}],
+}
+GRAPH = {
+    "type": "graph",
+    "title": "有向图",
+    "nodes": ["甲", "乙", "孤立"],
+    "edges": [[0, 1, 0], [1, 0, 0]],
+    "start": 1,
+}
 
 
-@pytest.mark.parametrize("player", [ANIMATION, example("array", input=[0, 1]), BARS])
+@pytest.mark.parametrize("player", [ANIMATION, example("array", input=[0, 1]), BARS, TRACE, GRAPH])
 def test_ordered_composition_and_detached_data(player):
     blocks = [TABLE, player, SEQUENCE, BARS]
     value = {"v": 1, "blocks": blocks}
@@ -134,10 +147,127 @@ def test_ordered_composition_and_detached_data(player):
     assert normalize_view({"v": 1, "blocks": blocks + [TABLE]}) is None
 
 
-@pytest.mark.parametrize("first", [ANIMATION, example("tree")])
-@pytest.mark.parametrize("last", [ANIMATION, example("dp")])
+@pytest.mark.parametrize("first", [ANIMATION, example("tree"), TRACE, GRAPH])
+@pytest.mark.parametrize("last", [ANIMATION, example("dp"), TRACE, GRAPH])
 def test_one_player_across_all_positions(first, last):
     assert normalize_view({"v": 1, "blocks": [first, TABLE, last]}) is None
+
+
+@pytest.mark.parametrize("block", [TRACE, GRAPH])
+def test_model_player_exact_fields_and_title(block):
+    for key in block:
+        assert normalize_view(view({k: v for k, v in block.items() if k != key})) is None
+    for title in ("", "[[ui:none]]", "文" * 49, 1):
+        assert normalize_view(view({**block, "title": title})) is None
+    for steps in ([], None, [{"node": 0, "distances": [0, 1], "parents": [None, 0]}]):
+        assert normalize_view(view({**block, "steps": steps})) is None
+
+
+def test_max_trace_and_nested_detachment():
+    frame = {"caption": "𠮷" * 80, "cells": ["字" * 24] * 12, "active": 11}
+    value = view({**TRACE, "title": "图" * 48, "frames": [frame] * 12})
+    result = normalize_view(value)
+    assert result == value
+    frames = result["blocks"][0]["frames"]
+    frames[0]["cells"][0] = "改"
+    assert frames[1] == frame and frame["cells"][0] == "字" * 24
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        [],
+        {},
+        {**FRAME, "extra": 1},
+        *({k: v for k, v in FRAME.items() if k != key} for key in FRAME),
+        *({**FRAME, "caption": s} for s in ("", "a" * 81, "x.com", True)),
+        *({**FRAME, "cells": cells, "active": 0} for cells in (None, [], [0] * 13, (1,), "x")),
+        *(
+            {"caption": "移", "active": 0, "cells": [v]}
+            for v in (
+                "",
+                "x" * 25,
+                "<b>",
+                1000000,
+                -1000000,
+                True,
+                1.0,
+                None,
+                [],
+                {},
+            )
+        ),
+        *({**FRAME, "cells": [0], "active": n} for n in (1, -1, False, 0.0, "0", None)),
+    ],
+)
+def test_bad_later_frame_rejects_all(bad):
+    trace = {**TRACE, "frames": [FRAME, bad]}
+    assert normalize_view({"v": 1, "blocks": [BARS, trace, TABLE]}) is None
+
+
+@pytest.mark.parametrize("frames", [[], [FRAME], [FRAME] * 13, (FRAME, FRAME), None])
+def test_trace_frame_count(frames):
+    assert normalize_view(view({**TRACE, "frames": frames})) is None
+
+
+def test_max_graph_and_nested_detachment():
+    nodes = [str(i) * 12 for i in range(8)]
+    edges = [[i, (i + offset) % 8, 999] for i in range(8) for offset in (1, 2)]
+    value = view({**GRAPH, "title": "图" * 48, "nodes": nodes, "start": 7, "edges": edges})
+    result = normalize_view(value)
+    assert result == value
+    result["blocks"][0]["edges"][0][2] = 1
+    assert edges[0][2] == 999
+    edges.append([0, 3, 0])
+    assert normalize_view(value) is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        *(
+            {"nodes": nodes}
+            for nodes in (
+                [],
+                ["A"],
+                ["A", "A"],
+                list("123456789"),
+                ["A", "x" * 13],
+                ["A", []],
+                ["A", ""],
+                ["A", "x.com"],
+                ("A", "B"),
+            )
+        ),
+        *({"start": start} for start in (-1, 3, True, 1.0, "1", None)),
+        *({"edges": edges} for edges in ([], None, ([0, 1, 0],), [[0, 1, 0], [0, 1, 999]])),
+        *(
+            {"edges": [edge]}
+            for edge in (
+                None,
+                (0, 1, 0),
+                [0, 1],
+                [0, 1, 1, 1],
+                [0, 0, 0],
+                [-1, 0, 0],
+                [0, 3, 0],
+                [3, 1, 0],
+                [0, 1, -1],
+                [0, 1, 1000],
+                [True, 0, 1],
+                [0, True, 1],
+                [0, 1, False],
+                [0, 1, 1.0],
+                [0, "1", 1],
+                [[], 1, 0],
+                [0, 1, None],
+            )
+        ),
+    ],
+)
+def test_invalid_graph_rejects_all(changes):
+    assert normalize_view({"v": 1, "blocks": [TABLE, {**GRAPH, **changes}]}) is None
 
 
 @pytest.mark.parametrize(

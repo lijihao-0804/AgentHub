@@ -3,7 +3,8 @@
 import json
 
 from packages.core.animation_catalog import show_animation
-from packages.core.interactive import normalize_view
+from packages.core.interactive import custom_requested, normalize_view
+from packages.core.interactive_graph import graph_steps
 from packages.core.presentation import PROBLEM_BY_KIND
 
 
@@ -18,7 +19,7 @@ def _invalid_number(_: str):
     raise ValueError("non-integral number")
 
 
-def resolve_interactive(choice: str | None, problem: int | None) -> dict | None:
+def resolve_interactive(choice: str | None, problem: int | None, question: str = "") -> dict | None:
     if not choice or len(choice) > 12288:
         return None
     try:
@@ -33,7 +34,10 @@ def resolve_interactive(choice: str | None, problem: int | None) -> dict | None:
     view = normalize_view(value)
     if view is None:
         return None
+    custom = custom_requested(question)
     for i, block in enumerate(view["blocks"]):
+        if custom and block["type"] in ("animation", "example") and "input" not in block:
+            return None
         if block["type"] == "animation":
             actual = block["problem_id"]
             if problem is not None and problem != actual:
@@ -45,4 +49,17 @@ def resolve_interactive(choice: str | None, problem: int | None) -> dict | None:
         elif block["type"] == "example":
             if problem is not None and PROBLEM_BY_KIND[block["kind"]] != problem:
                 return None
+    return view
+
+
+def project_interactive(value: object) -> dict | None:
+    """Recompute verified steps from the stored input, never trust a model trace as a receipt."""
+    view = normalize_view(value)
+    if view is None:
+        return None
+    for block in view["blocks"]:
+        if block["type"] == "graph":
+            block["steps"] = graph_steps(block)
+    # Only the model-authored header counts against the limit. The projection
+    # adds at most eight snapshots of eight distances and parents.
     return view
