@@ -1,9 +1,10 @@
 """Model instructions for the opt-in, declarative coaching renderer."""
 
+import json
 import re
 
 from packages.agent_templates.animation_tool import animation_menu
-from packages.core.animation_catalog import ANIMATIONS
+from packages.core.animation_catalog import ANIMATIONS, show_animation
 from packages.core.animation_methods import ANIMATION_METHODS
 from packages.core.interactive_intent import custom_requested, intended_problem
 
@@ -79,21 +80,35 @@ def rendering_task(question: str, text: str, problem: int | None) -> str:
     """The command is budgeted as part of this turn, never a persistent chat message."""
     if problem is None:
         problem = intended_problem(text)
-    menu = _menu(text, problem)
+    # Give the provider a complete, well-formed envelope without suggesting an
+    # unrelated player (especially on a short "show the animation" follow-up).
+    sample = show_animation(problem) if problem is not None else None
     if custom_requested(text):
+        sample = None
         menu = "这轮有指定输入或做法，禁止固定动画和预设。动态参数组件无法表示时用trace或graph。"
         if problem is not None:
             menu += f"目标 #{problem} {ANIMATIONS.get(problem, '')}。"
+    else:
+        menu = _menu(text, problem)
+    example = sample or {
+        "type": "sequence",
+        "title": "阶段",
+        "items": ["准备", "检查"],
+        "active": 0,
+    }
+    header = json.dumps({"v": 1, "blocks": [example]}, ensure_ascii=False, separators=(",", ":"))
 
     return (
         f"{question}\n\n"
         "先判断用户意图。仅当用户请求直观演示或确实有助于理解时生成交互视图。"
         "普通聊天、拒绝配图、信息不足或不匹配时首行写 [[ui:none]]。"
         "其他情况用一行紧凑JSON，格式须严格满足，不用围栏或注解。"
-        '完整首行示例 [[ui:{"v":1,"blocks":[{"type":"animation","problem_id":146}]}]]\n'
+        f"完整首行示例 [[ui:{header}]]\n"
         "只替换blocks数组内的对象。检查JSON闭合后还要写两个右方括号，立即换行写正文。"
         "blocks含1到4个对象，animation、example、graph、trace四类合计最多一块。\n"
         "已有题解优先调用 show_animation，使用animation并将problem_id填为该题的整数编号。"
+        "用户明确要求演示时直接用可交互组件，追问沿用本会话最近明确指定的题目。"
+        "若题意不明确先澄清。不要用文字画假播放器、输出网页源码或让学习者保存文件打开。"
         "已有题目若明确要求不同输入或算法，优先用自定义演示，不给固定原题动画。只匹配确切的题目，不猜相似题，不写网址。提供动画采用的解法时，正文只按该解法讲。"
         f"{menu}\n{_COMPOSITION}{_SIMULATION}"
         "用户给出数据时，以下三种标准算法优先选可编辑的example，原样传值。"

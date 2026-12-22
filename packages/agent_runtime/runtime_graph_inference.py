@@ -735,6 +735,9 @@ class _RuntimeGraphInferenceMixin:
                         material is not None
                         and not material.redact_interactive
                         and material.run_id == self.run.id
+                        # Some adapters omit the reason on a confirmed completion.
+                        # Never promote partial output from an unfamiliar error trailer.
+                        and response.finish_reason in (None, "stop")
                     ):
                         coach_view = resolve_interactive(
                             choice,

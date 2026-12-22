@@ -1,10 +1,11 @@
-"""Brief cues for the primary IF animations at 1659fcbab959d409b855e60ef1dff9454f26eb90.
+"""Brief cues for the primary IF animations verified at a310205302874c9d8a2890363f1c6565cc21b1b1.
 
 Follow the solution frames cited in animation_catalog. For Hot 100 and its additions,
 check the selected DemoKit mode tag and steps or native panel narration. For Hot 200,
 check problemExample.frames (label/state/why) and the matching execution trace.
 Prefer the visible algorithm over broad topic tags or alternative replay solutions:
 347 animates frequency buckets even though its Python replay uses a heap.
+Only include fixed player inputs. A selected frame does not identify a local preset.
 """
 
 from collections.abc import Mapping
@@ -31,12 +32,12 @@ ANIMATION_METHODS: Mapping[int, str] = MappingProxyType(
         31: "从右找左小右大的相邻对，换入后继再反转后缀",
         32: "DP记录以当前位置结尾的最长有效段",
         33: "二分先判有序半边再定位目标",
-        34: "半开区间二分找首个不小于和首个大于",
+        34: "半开区间二分找首个不小于，命中后取首个大于的下标减一作右端",
         35: "半开区间二分找首个不小于目标的位置",
         39: "回溯允许复用当前数，按剩余和剪枝",
         41: "原地哈希把正数x放到下标x−1",
         42: "双指针夹逼，维护左右最高挡板",
-        45: "贪心到达本跳边界再扩至最远点",
+        45: "贪心逐项更新最远可达点，到本层边界才计跳并换层",
         46: "回溯标记已用下标，返回时撤销",
         48: "矩阵转置后逐行反转",
         49: "排序后的字符串作哈希分组键",
@@ -75,7 +76,7 @@ ANIMATION_METHODS: Mapping[int, str] = MappingProxyType(
         139: "DP按词典匹配推进可达前缀",
         141: "Floyd快慢指针相遇判环",
         142: "Floyd相遇后一指针回表头，同速找入口",
-        146: "哈希表定位双向链表，写入和命中移头，头新尾旧，超容淘汰尾部",
+        146: "容量2，哈希表加双向链表，写入或命中移头，满时插新键淘汰尾部",
         148: "链表分半递归排序再归并",
         152: "DP同时保留结尾最大和最小乘积",
         153: "二分比较中点与右端收缩最小值范围",
@@ -91,7 +92,7 @@ ANIMATION_METHODS: Mapping[int, str] = MappingProxyType(
         206: "三指针反转，先存后继再改边",
         207: "Kahn拓扑排序，入度归零才入队",
         208: "Trie逐字符走边，词尾标记区分前缀",
-        215: "快速选择降序分区，只保留目标一侧",
+        215: "快速选择k=2，每轮以区间首元素为基准降序分区，只查目标侧",
         221: "遇1取上、左、左上最小边长加一",
         226: "递归交换左右子树",
         230: "BST中序遍历计到第K个",
@@ -155,7 +156,7 @@ ANIMATION_METHODS: Mapping[int, str] = MappingProxyType(
         339: "队列逐层取值，按当前深度加权",
         340: "滑窗计频，种类超过K就收左界",
         346: "维护窗口和，除以当前有效项数",
-        347: "哈希计数后按频率分桶，从高到低取",
+        347: "哈希计数后按频率分桶，从高到低取前k个，k=2",
         348: "双方记正负一，检查行列和对角线净和",
         351: "回溯检查跨越点，按角、边中点、中心对称计数",
         353: "未进食先腾尾格，再判新头碰撞",
@@ -168,7 +169,7 @@ ANIMATION_METHODS: Mapping[int, str] = MappingProxyType(
         364: "逐层把截至本层的整数累计和再加一次",
         366: "按自底向上高度分桶，同高同轮移除",
         369: "最右非九位加一，后缀清零，哨兵处理全九",
-        370: "差分标记区间起止，前缀累加还原",
+        370: "差分在左端加增量，右端后一位未越界则反向抵消，前缀和还原",
         379: "空闲链表头分配号码，释放时接回",
         380: "数组配哈希下标，删除时与末项交换",
         394: "双栈保存次数与外层串，右括号处展开",
@@ -184,10 +185,10 @@ ANIMATION_METHODS: Mapping[int, str] = MappingProxyType(
         438: "定长滑窗更新字符频次",
         439: "从右向左用栈归约内层三元表达式",
         444: "每步必须只有一个零入度点且符合目标顺序",
-        460: "最低频次桶淘汰，同频按LRU",
+        460: "命中或更新升频移至桶尾，满时按LRU淘汰最低频次桶首",
         465: "先算个人净额，回溯合并异号余额",
         469: "连续三点看叉积，非零转向须同号",
-        470: "两次抽样组成49格，拒绝41至49后重抽",
+        470: "两次抽样组成49格，拒绝41至49，预设拒绝48后取23输出3",
         471: "区间DP比较原串、切分和周期压缩长度",
         489: "回溯清扫，返回时恢复位置与朝向",
         543: "后序合并左右深度更新直径",

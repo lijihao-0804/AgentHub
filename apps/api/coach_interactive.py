@@ -6,20 +6,46 @@ from apps.api.coach_input import CoachTurn
 from packages.agent_templates.interactive import rendering_task
 
 _TEXT_ONLY = re.compile(
-    r"(?:不(?:要|想|用|需要|希望|必)?|无须|无需|别|禁止|请勿)(?:给我|任何|再|用|生成|显示|展示|加|出|带|配|看|画|做|放|发|打开){0,4}"
-    r"(?:图|动画|演示|卡片|视图|表格|可视化|动图|交互|组件|ui)"
-    r"|(?:只|纯|仅|限)(?:需|用|给|要|看|有|以|通过)?(?:文字|文本|纯文本|一句话|代码)"
-    r"|(?:文字|文本)(?:即可|版|就好)|无图|不要画|别画|无需画|一句话"
-    r"|(?:no|without)(?:any)?(?:ui|animation|diagram|visual)|(?:plain)?textonly"
+    r"(?:不(?:要|想|用|需要|希望|必)?|无须|无需|别|禁止|请勿|取消|拒绝)"
+    r"(?:给我|任何|再|用|提供|附上?|生成|显示|展示|加|出|带|含|配|看|画|做|放|发|打开|呈现|形式的){0,5}"
+    r"(?:图|动画|演示|卡片|视图|表格|可视化|动图|交互|组件|播放器|动效|柱状?图|流程图|ui)"
+    r"|(?:只|纯|仅|限)(?:需|用|给|要|看|有|以|通过|使用|保留|显示|输出|提供|想|回答){0,3}(?:文字|文本|纯文本|代码)"
+    r"|(?:文字|文本)(?:即可|版|就好)|无图|不要画|别画|无需画"
+    r"|(?:no|without)(?:any)?(?:ui|animation|diagram|visual|widget|chart|table)|(?:plain)?text-?only"
     r"|\[\[(?:ui|view):|interactive_view|<script|(?:https?|javascript):",
     re.I,
 )
+_POSITIVE = re.compile(
+    r"(?<!动)画(?:出|图|个|一|张|下)|绘制|图示|动态图|(?:播放|展示|给出).{0,8}动画|用动画"
+    r"|演示|做(?:一)?(?:个|张)表|给(?:我)?(?:一)?(?:个|张).{0,6}图"
+    r"|(?:用|给|附|做|加|生成|展示|配)(?:一?[张个])?(?:柱状?图|表格|流程图|步骤条)"
+)
+_NOT_TEXT_ALONE = re.compile(
+    r"(?:不要|别|不必|不用)(?:只|仅)(?:用|给|给我|提供|输出)?(?:文字|文本)"
+)
+
+
+def _declines_view(text: str) -> bool:
+    compact = "".join(text.split())
+    # Length can qualify the accompanying prose rather than the entire reply.
+    if _POSITIVE.search(compact):
+        compact = _NOT_TEXT_ALONE.sub("", compact)
+    elif "一句话" in compact:
+        return True
+    return bool(_TEXT_ONLY.search(compact))
 
 
 def interactive_task(
     payload: CoachTurn, text: str, problem: int | None, lesson: str | None
 ) -> str | None:
-    if _TEXT_ONLY.search("".join(text.split())):
+    if _declines_view(text):
         return None
     question = lesson or f"本轮问题：\n{payload.input_text}"
-    return rendering_task(question, text, problem)
+    task = rendering_task(question, text, problem)
+    if lesson is not None:
+        task += (
+            "\n本轮是小例演示。上文要求的完整作答仅限已演示的部分。"
+            "正文和动态帧都停在待预测的操作之前，最后只问一个具体的预测问题。"
+            "不要在标题、说明或表格里透露待预测的答案。"
+        )
+    return task

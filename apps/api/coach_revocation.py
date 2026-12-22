@@ -49,7 +49,7 @@ class CoachStreamResponse(RunStreamResponse):
         super().__init__(
             guarded_stream(request, thread_id, stream, check, on_unstarted, self._revoked),
             request,
-            headers=headers,
+            headers={**(headers or {}), "Cache-Control": "no-store"},
             on_unstarted=on_unstarted,
         )
 

@@ -34,12 +34,18 @@ def valid_label(s: object, limit: int) -> bool:
     return not (_UNSAFE.search(s) or _UNSAFE.search(folded.replace("。", ".")))
 
 
+def _unique_labels(items: list[str]) -> bool:
+    # Canonical equivalents identify the same label. Keep the original spelling
+    # in the view and keep compatibility symbols such as ① and 1 distinct.
+    return len({unicodedata.normalize("NFC", item) for item in items}) == len(items)
+
+
 def _labels(items: object, maximum: int, *, unique: bool) -> bool:
     return (
         type(items) is list
         and 1 <= len(items) <= maximum
         and all(valid_label(item, 32) for item in items)
-        and (not unique or len(set(items)) == len(items))
+        and (not unique or _unique_labels(items))
     )
 
 
@@ -79,7 +85,7 @@ def _normalize_graph(block: dict) -> dict | None:
     nodes, edges, start = block["nodes"], block["edges"], block["start"]
     if not valid_label(block["title"], 48) or type(nodes) is not list or not 2 <= len(nodes) <= 8:
         return None
-    if not all(valid_label(node, 12) for node in nodes) or len(set(nodes)) != len(nodes):
+    if not all(valid_label(node, 12) for node in nodes) or not _unique_labels(nodes):
         return None
     if not _index(start, len(nodes)) or type(edges) is not list or not 1 <= len(edges) <= 16:
         return None

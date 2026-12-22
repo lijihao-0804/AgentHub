@@ -4,7 +4,7 @@ import re
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Row
@@ -117,8 +117,9 @@ async def _owned_run(
 
 @router.get(_RUN, response_model_exclude_unset=True)
 async def get_coach_run(
-    conversation_id: UUID, run_id: UUID, request: Request, access: Access
+    conversation_id: UUID, run_id: UUID, request: Request, access: Access, http_response: Response
 ) -> CoachRunStatusResponse:
+    http_response.headers["Cache-Control"] = "no-store"
     run = await _owned_run(request, access, conversation_id, run_id, status_only=True)
     response = CoachRunStatusResponse(**_project(run).model_dump())
     if (
@@ -163,8 +164,9 @@ async def follow_coach_run(
 
 @router.post(_RUN + "/cancel")
 async def cancel_coach_run(
-    conversation_id: UUID, run_id: UUID, request: Request, access: Access
+    conversation_id: UUID, run_id: UUID, request: Request, access: Access, http_response: Response
 ) -> CoachRunResponse:
+    http_response.headers["Cache-Control"] = "no-store"
     run = await _owned_run(request, access, conversation_id, run_id)
     if run.status not in {"RUNNING", "WAITING_APPROVAL", "CANCEL_REQUESTED"}:
         return _project(run)

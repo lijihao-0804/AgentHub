@@ -18,8 +18,21 @@ _UI_MAX_LINE = 12_288  # From the marker through LF, including an optional CR.
 # Alternate spellings are recognized for suppression only, never for selection.
 _UI_OPEN = "[［【"
 _UI_CLOSE = "]］】"
-_UI_TOKENS = (_UI_OPEN, _UI_OPEN, "uUｕＵ", "iIｉＩ", ":：﹕{")
-_STRUCTURE = re.compile(r'["\\{}\[\]［］【】\n]')
+_OBJECT_OPEN = "{｛"
+_EQUALS = "=＝﹦"
+_UI_TOKENS = (
+    _UI_OPEN,
+    _UI_OPEN,
+    "uUｕＵ",
+    "iIｉＩ",
+    ":：﹕" + _OBJECT_OPEN + _EQUALS,
+    _OBJECT_OPEN,
+)
+_INVISIBLE = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    r"\U000e0100-\U000e01ef]"
+)
+_STRUCTURE = re.compile(r'["\\{}｛｝\[\]［］【】\n]')
 # Permit ordinary JSON whitespace inside the object. Parsing, duplicate-key
 # rejection and semantic validation belong to the resolver.
 _UI_HEADER = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]\]\r?")
@@ -64,7 +77,7 @@ class _InteractiveParser:
         return text
 
     def _visible(self, char: str, output: StringIO) -> None:
-        # Keep the original spelling for ordinary prose. Each of the four possible
+        # Keep the original spelling for ordinary prose. Each possible
         # prefix tokens owns its trailing gap, so overlapping openers stay bounded.
         if not self._prefix and char not in _UI_OPEN:
             self._literal(char, output)
@@ -72,10 +85,14 @@ class _InteractiveParser:
         if self._prefix and (
             char.isspace()
             or unicodedata.category(char) in {"Cf", "Cc"}
-            or char in "\u034f\ufe0e\ufe0f"
+            or _INVISIBLE.fullmatch(char)
         ):
             token = self._prefix[-1]
-            if token.tell() < _UI_MAX_LINE // 4:
+            limit = _UI_MAX_LINE // 4
+            if len(self._prefix) == 5:
+                # The optional equals sign shares the fourth token's gap budget.
+                limit -= self._prefix[-2].tell()
+            if token.tell() < limit:
                 token.write(char)
             return
 
@@ -88,7 +105,8 @@ class _InteractiveParser:
             if char not in _UI_OPEN:
                 self._literal(char, output)
                 return
-        if len(self._prefix) < 4:
+        # An equals sign alone can be an ordinary comparison. Require an object.
+        if len(self._prefix) < 4 or char in _EQUALS:
             token = StringIO()
             token.write(char)
             self._prefix.append(token)
@@ -100,6 +118,12 @@ class _InteractiveParser:
         self._begin_control()
         if char == "{":
             self._braces = 1
+        elif char == "｛":
+            self._wide_braces = 1
+
+    def _is_closing_fence(self) -> bool:
+        # A language tag starts a new, visible code block.
+        return bool(self._closing and self._held.getvalue().strip() == self._closing)
 
     def _literal(self, text: str, output: StringIO) -> None:
         for first in text:
@@ -116,7 +140,7 @@ class _InteractiveParser:
                 if first == "\n":
                     self._fence_line = False
                     self._line_start = True
-                    if self._closing == self._fence:
+                    if self._is_closing_fence():
                         self._release()
                 continue
             if self._line_start and (first.isspace() or first == "\ufeff"):
@@ -147,6 +171,7 @@ class _InteractiveParser:
         self._control.write(_UI_PREFIX)
         self._brackets = 2
         self._braces = 0
+        self._wide_braces = 0
         self._quoted = False
         self._escaped = False
 
@@ -162,13 +187,9 @@ class _InteractiveParser:
             if char == "\n":
                 self._escaped = False
                 end = token.start()
-                complete = not (self._brackets or self._braces or self._quoted)
-                if (
-                    self._eligible
-                    and not self._braces
-                    and not self._quoted
-                    and control.tell() + end - start < _UI_MAX_LINE
-                ):
+                closed_object = not (self._braces or self._wide_braces or self._quoted)
+                complete = not self._brackets and closed_object
+                if self._eligible and closed_object and control.tell() + end - start < _UI_MAX_LINE:
                     line = control.getvalue() + chunk[start:end]
                     if complete:
                         match = _UI_HEADER.fullmatch(line)
@@ -193,6 +214,9 @@ class _InteractiveParser:
             elif char == '"':
                 self._quoted = True
             elif char in _UI_OPEN:
+                if not self._brackets:
+                    # A second envelope on the same line, even with a variant prefix.
+                    self._eligible = False
                 self._brackets += 1
             elif char in _UI_CLOSE:
                 self._brackets = max(0, self._brackets - 1)
@@ -200,6 +224,10 @@ class _InteractiveParser:
                 self._braces += 1
             elif char == "}":
                 self._braces = max(0, self._braces - 1)
+            elif char == "｛":
+                self._wide_braces += 1
+            elif char == "｝":
+                self._wide_braces = max(0, self._wide_braces - 1)
         if previous < len(chunk):
             self._escaped = False
         if self._eligible:
@@ -242,7 +270,7 @@ class _InteractiveParser:
         ):
             self.choice = None
             return ""
-        if self._closing and self._closing == self._fence:
+        if self._is_closing_fence():
             return ""
         return self._release() + "".join(token.getvalue() for token in self._prefix)
 

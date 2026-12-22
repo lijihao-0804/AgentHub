@@ -40,6 +40,7 @@ _PROBLEM = re.compile(
     re.IGNORECASE,
 )
 _PAGE_NUMBER = re.compile(r"^\s*(\d+)\s*[.、:](?!\d)")
+_SWITCH_ID = re.compile(r"\s*[,。]?\s*(?:切换到|切到|改成|换成|换到)\s*第?\s*")
 _AMBIGUOUS_PROBLEM = re.compile(
     rf"{_PREFIX}(?:[+\-−.]\s*\d|\d+\.\d|[零〇一二三四五六七八九十百千万两])"
     r"|(?:[+\-−]\s*\d+|(?<!\d)\d+\.\d+|第\s*[零〇一二三四五六七八九十百千万两]+)\s*(?:道|号)?题"
@@ -200,6 +201,18 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         if concise_reply(payload) or references is None or any(len(n) > 9 for n in references):
             return None
         ids = {int(n) for n in references}
+        # Only a clear substitution selects one of two IDs. Keep ambiguous
+        # comparisons and contradictory page context on the text-only path.
+        if (
+            len(ids) == 2
+            and payload.page_context is None
+            and all(1 <= n <= 100_000_000 for n in ids)
+        ):
+            matches = list(_PROBLEM.finditer(text))
+            if len(matches) == 2 and _SWITCH_ID.fullmatch(
+                text[matches[0].end() : matches[1].start()]
+            ):
+                ids = {int(matches[1][1] or matches[1][2])}
         if len(ids) > 1 or any(not 1 <= n <= 100_000_000 for n in ids):
             return None
         problem = next(iter(ids), None)
