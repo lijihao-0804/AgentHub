@@ -50,9 +50,11 @@ _PERSONAL = re.compile(
     r"|(?<!\d)(?:0\d{2,3}-|\(0\d{2,3}\)\s*)\d{7,8}(?!\d)"
     # A copied résumé often puts a field on one line and its value on
     # the next. LF is already a space here, so reject both layouts.
-    r"|(?:家庭住址|住址|姓名|真实姓名|家庭地址|联系地址|出生日期|联系邮箱|联系电话"
-    r"|护照号|证件号|身份证号|银行卡号|微信号|手机号|工号|学号"
-    r"|(?a:\b(?:home address|full name|date of birth|passport number)\b))\s+\S"
+    r"|(?:家庭住址|住址|姓名|真实姓名|家庭地址|联系地址|现居地址|出生日期|联系邮箱|联系电话"
+    r"|护照号?|证件号?|身份证件?号?|银行卡号?|微信号?|手机号?|工号|学号|电话|联系方式|邮箱"
+    r"|(?a:\b(?:home address|full name|date of birth|passport number|phone"
+    r"|mobile|e-?mail|ssn|id card)\b))"
+    r"(?:号码?| number| no\.?)?['\x22]?(?:\s+|[|,，、;-]\s*)\S"
     r"|(?:本人名叫|我的名字叫|我的姓名|我家住在)\s*\S"
     r"|wxid_[a-z0-9_-]{5,}"
     r"|(?:手机|电话|联系方式|微信|身份证件?|证件|护照|社保|银行卡"

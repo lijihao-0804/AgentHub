@@ -213,7 +213,14 @@ def test_brief_domain_rejection_is_a_protocol_error(monkeypatch):
 
 @pytest.mark.parametrize(
     "material",
-    ["家庭住址\n合成市虚构路", "姓名\n合成甲", "Full name  Example Tester", "护照号　A123456"],
+    [
+        "家庭住址\n合成市虚构路",
+        "姓名\n合成甲",
+        "Full name  Example Tester",
+        "护照号　A123456",
+        "姓名|合成乙",
+        "现居地址，合成市虚构路",
+    ],
 )
 def test_copied_resume_fields_without_punctuation_never_pass(material):
     from packages.voice.brief import check_candidate
