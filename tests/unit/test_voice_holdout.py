@@ -179,6 +179,18 @@ def test_rewrapped_question_is_not_fresh(tmp_path):
     assert set(h.audit(tmp_path, key)) == {"sealed", "exposed"}
 
 
+def test_separate_packet_location_does_not_reset_exposure(tmp_path):
+    source = tmp_path / "another-packet"
+    source.mkdir()
+    key = h.seal(tmp_path, write(source), CANDIDATE)
+    assert h.expose(tmp_path, key, packet_root=source)[0]["id"] == "case1"
+    assert not (source / h._DB).exists()
+    with pytest.raises(ValueError):
+        h.expose(tmp_path, key)
+    with pytest.raises(ValueError):
+        h.seal(tmp_path, write(tmp_path), {**CANDIDATE, "plan": "f" * 64})
+
+
 def test_single_winner(tmp_path):
     def race(fn, *args):
         def attempt(_):

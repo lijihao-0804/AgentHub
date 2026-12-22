@@ -10,6 +10,7 @@ import pytest
 
 from apps.api import voice_service
 from apps.api.routes import voice
+from packages.voice.contracts import MAX_INPUT_BYTES
 from tests.voice_fake import FakeProvider
 
 pytestmark = pytest.mark.asyncio
@@ -129,6 +130,40 @@ async def test_buffered_terminal_frame_closes_dispatch_before_asr_drain(
     assert (turn.ws.sent, set(turn.provider.calls) - {"asr"}) == (expected, set())
 
 
+async def test_cold_asr_accepts_over_six_seconds_then_drains_exact_pcm_and_commit(turn):
+    # Hold the recognizer until even the commit has arrived. Prebuffering
+    # exercises the backlog without a real-time sleep between frames.
+    commit_read = asyncio.Event()
+    receive = turn.ws.receive
+    recognize = turn.provider.recognize
+    expected = [i.to_bytes(2, "little") * 320 for i in range(350)]  # 7 s of PCM16
+    observed = []
+
+    async def read():
+        event = await receive()
+        if event.get("text"):
+            commit_read.set()
+        return event
+
+    async def cold(frames, usage):
+        await commit_read.wait()
+
+        async def capture():
+            async for data in frames:
+                observed.append(data)
+                yield data
+
+        return await recognize(capture(), usage)
+
+    turn.ws.receive = read
+    turn.provider.recognize = cold
+    turn.ws.push(*expected, {"type": "commit", "endpoint_ms": 21})
+    metrics = await asyncio.wait_for(turn.serve(), 3)
+    assert observed == expected
+    assert metrics["input_bytes"] == 7 * 16000 * 2
+    assert metrics["endpoint_ms"] == 21 and turn.ws.sent[-1] == "done"
+
+
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_full_asr_queue_cannot_publish_a_rejected_commit(turn, cancel):
     closed = asyncio.Event()
@@ -145,12 +180,71 @@ async def test_full_asr_queue_cannot_publish_a_rejected_commit(turn, cancel):
     async with asyncio.timeout(2), asyncio.TaskGroup() as group:
         task = group.create_task(turn.serve())
         await started.wait()
-        turn.ws.push(*([PCM] * 32))
+        turn.ws.push(*([PCM[:640]] * voice._ASR_QUEUE_FRAMES))
         turn.ws.push({"type": "cancel"} if cancel else {"type": "commit", "endpoint_ms": 123})
     metrics = task.result()
     assert closed.is_set()
     assert metrics["failure_code"] == ("cancelled" if cancel else "protocol")
     assert "endpoint_ms" not in metrics
+
+
+@pytest.mark.parametrize("size", [2, 640, 3200])
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_stalled_consumer_is_bounded_by_frame_count_and_pcm_duration(turn, size, cancel):
+    consumed = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def stalled(frames, usage):
+        try:
+            assert await anext(frames) == PCM
+            consumed.set()
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
+
+    turn.provider.recognize = stalled
+    turn.ws.push(PCM)
+    async with asyncio.timeout(2), asyncio.TaskGroup() as group:
+        task = group.create_task(turn.serve())
+        await consumed.wait()
+        capacity = min(400, 8 * 16000 * 2 // size)
+        turn.ws.push(*([bytes(size)] * capacity))
+        turn.ws.push({"type": "cancel"} if cancel else bytes(size))
+    metrics = task.result()
+    assert closed.is_set()
+    assert metrics["failure_code"] == ("cancelled" if cancel else "protocol")
+    assert turn.ws.sent == ["ready", "cancelled" if cancel else "error"]
+    assert metrics["output_bytes"] == 0 and "endpoint_ms" not in metrics
+
+
+@pytest.mark.parametrize("extra", [False, True])
+async def test_draining_frees_buffer_but_never_resets_thirty_second_limit(extra):
+    ws = Socket()
+    media = voice.Media(ws, None, ws.stop)
+    async with asyncio.timeout(2):
+        reader = asyncio.create_task(media.receive())
+        source = media.frames()
+        try:
+            for _ in range(30 * 10):
+                ws.push(PCM)
+                assert await anext(source) == PCM
+            assert media.input_size == MAX_INPUT_BYTES == 30 * 16000 * 2
+            if extra:
+                ws.push(b"\x01\x00")
+                with pytest.raises(voice.VoiceError, match="protocol"):
+                    await reader
+                assert media.committed is None
+            else:
+                ws.push({"type": "commit"})
+                with pytest.raises(StopAsyncIteration):
+                    await anext(source)
+                ws.push({"type": "cancel"})
+                assert await reader == "cancelled"
+                assert media.committed is not None
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+            await source.aclose()
 
 
 async def test_playback_received_after_revocation_is_not_measurement(turn):

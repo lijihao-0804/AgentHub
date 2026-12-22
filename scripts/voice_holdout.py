@@ -181,7 +181,8 @@ def _inputs(questions, rubrics):
     return inputs
 
 
-def expose(root, seal_id):
+def expose(root, seal_id, *, packet_root=None):
+    """Share one spent ledger across immutable, separately stored packets."""
     with _transaction(root) as db:
         events = _read(db, seal_id)
         _check(events.keys() == {"sealed"})
@@ -194,7 +195,8 @@ def expose(root, seal_id):
         _check({row[0] for row in spent} == set(files.values()))
         _append(db, seal_id, "exposed", exposure=1)
     # No transaction spanning packet I/O. A read error cannot roll back exposure.
-    inputs = _inputs(_packet(root, "q", files["q"]), _packet(root, "r", files["r"]))
+    source = root if packet_root is None else packet_root
+    inputs = _inputs(_packet(source, "q", files["q"]), _packet(source, "r", files["r"]))
     rows = [dict(id=k, question=v) for k, v in inputs.items()]
     with _transaction(root) as db:
         # Prevent rewrapping the same questions with different IDs/order or rubrics.

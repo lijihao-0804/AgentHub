@@ -35,6 +35,11 @@ from packages.voice.runtime import run_turn
 
 router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
 
+# ASR connects after ready. Allow eight seconds at the usual 20 ms cadence,
+# bounded separately by PCM duration for large frames and count for tiny ones.
+_ASR_QUEUE_FRAMES = 400
+_ASR_QUEUE_BYTES = 16000 * 2 * 8
+
 
 def interview_evidence(text):
     cards = lookup_interview(text)
@@ -68,7 +73,8 @@ def _command(text):
 class Media:
     def __init__(self, ws: WebSocket, grant: VoiceGrant, stop: asyncio.Event):
         self.ws, self.grant, self.stop = ws, grant, stop
-        self.queue = asyncio.Queue[bytes | None](maxsize=32)
+        self.queue = asyncio.Queue[bytes | None](maxsize=_ASR_QUEUE_FRAMES)
+        self._drained_bytes = 0
         self.input_size = 0
         self.output_size = 0
         self.started = perf_counter()
@@ -96,6 +102,7 @@ class Media:
                     or not 0 < len(data) <= 3200
                     or len(data) % 2
                     or self.input_size > MAX_INPUT_BYTES
+                    or self.input_size - self._drained_bytes > _ASR_QUEUE_BYTES
                 ):
                     raise VoiceError("protocol")
                 # A blocked ASR upload must not trap cancel behind an unbounded wait.
@@ -160,6 +167,7 @@ class Media:
                     raise VoiceError("revoked")
                 if frame is None:
                     return
+                self._drained_bytes += len(frame)
                 yield frame
 
     async def emit(self, item):

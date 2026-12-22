@@ -156,6 +156,27 @@ async def test_profile_hash_is_exact_lowercase_ascii_hex(api, bad):
     api.read.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "bad",
+    ["PRIVATE_PROFILE_TEXT", P1.upper(), P1[:-1], P1 + "a", P1[:-1] + "\n", "０" * 64, None],
+)
+async def test_malformed_stored_profile_never_leaves_report_but_failure_still_counts(api, bad):
+    api.reports[A] = [_benchmark(OFFLINE, bad), _benchmark(V1, P1)]
+    api.add(profile=bad, status="FAILED", age=1)
+    valid_id = api.add(profile=P1, age=2)
+    response = await api.get()
+    assert response.status_code == 200
+    data = response.json()
+    assert data["profiles"] == [P1]
+    assert data["versions"] == [str(V1)]
+    assert data["benchmarks"] == [api.reports[A][1]]
+    assert [(t["turn_id"], t["profile_hash"]) for t in data["turns"]] == [(valid_id, P1)]
+    assert [c["profile_hash"] for c in data["cohorts"]] == [P1]
+    assert "PRIVATE" not in response.text
+    assert data["total"] == 2 and data["statuses"] == {"FAILED": 1, "SUCCEEDED": 1}
+    assert data["metrics"]["voice_completion_rate"]["value"] == 0.5
+
+
 @pytest.mark.parametrize("other", [P1, P2])
 async def test_duplicate_profile_is_never_last_value_wins(api, other):
     response = await api.get(params=[("profile_hash", P1), ("profile_hash", other)])

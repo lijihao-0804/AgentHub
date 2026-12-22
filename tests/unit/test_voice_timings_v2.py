@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from apps.api.routes import voice
 from packages.voice.ledger import safe_metrics
 from tests.unit import test_voice_transport as transport
 
@@ -114,12 +115,12 @@ def test_invalid_command_cannot_commit_or_supply_evidence(lab, wire):
 @pytest.mark.parametrize("full", [False, True], ids=["short-input", "full-queue"])
 def test_rejected_commit_never_records_endpoint(lab, monkeypatch, full):
     if full:
-        # Hold ASR before its first read so the 32 frames leave no room for EOF.
+        # Hold ASR before its first read so the queue leaves no room for EOF.
         monkeypatch.setattr(lab.provider, "recognize", _stalled_asr)
     with lab.open() as ws:
-        _input(ws, 3200 if full else 3198)
+        _input(ws, 640 if full else 3198)
         if full:
-            for _ in range(31):
+            for _ in range(voice._ASR_QUEUE_FRAMES - 1):
                 ws.send_bytes(bytes(640))
         ws.send_json({"type": "commit", "endpoint_ms": 412})
         _protocol_error(ws)

@@ -26,13 +26,18 @@ from packages.voice.models import VoiceTurn
 
 router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}/evaluations", tags=["evaluation"])
 _MAX_TURNS = 2000
+_PROFILE_HASH = r"^[a-f0-9]{64}$"
+
+
+def _valid_profile(value: object) -> bool:
+    return type(value) is str and re.fullmatch(_PROFILE_HASH, value) is not None
 
 
 class Window(BaseModel):
     model_config = ConfigDict(extra="forbid")
     hours: Literal["24", "168", "720"] = "24"
     agent_version_id: UUID | None = None
-    profile_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    profile_hash: str | None = Field(default=None, pattern=_PROFILE_HASH)
     intent: Literal["tech", "social", "control"] | None = None
     interview_mode: Literal["project", "interview", "answer"] | None = None
     status: Literal["SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"] | None = None
@@ -55,7 +60,7 @@ def _view(turn):
         agent_version_id=str(turn.agent_version_id),
         created_at=turn.created_at.isoformat(),
         status=turn.status,
-        profile_hash=turn.profile_hash,
+        profile_hash=turn.profile_hash if _valid_profile(turn.profile_hash) else None,
         metrics=safe_metrics(turn.metrics),
         estimated_cny=float(turn.estimated_cny) if turn.estimated_cny is not None else None,
     )
@@ -109,7 +114,7 @@ async def voice_summary(
                     .order_by(VoiceTurn.profile_hash)
                     .limit(200)
                 )
-                if isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+                if _valid_profile(value)
             ]
             result = list(
                 await session.scalars(
@@ -122,6 +127,8 @@ async def voice_summary(
     # by live success, intent, time or playback status.
     benchmarks = []
     for row in await asyncio.to_thread(read_benchmarks, workspace_id):
+        if not _valid_profile(row.get("profile_hash")):
+            continue
         version = UUID(row["agent_version_id"])
         if version not in versions:
             versions.append(version)
@@ -133,6 +140,8 @@ async def voice_summary(
             continue
         benchmarks.append(row)
     turns = [_view(t) for t in result[:_MAX_TURNS]]
+    # Keep failures in overall metrics even when the profile cannot identify a valid turn.
+    identified = [turn for turn in turns if turn["profile_hash"] is not None]
     response.headers["Cache-Control"] = "private, no-store"
     return jsonable_encoder(
         dict(
@@ -140,7 +149,7 @@ async def voice_summary(
             hours=int(window.hours),
             versions=versions,
             profiles=profiles,
-            cohorts=build_cohorts(turns),
+            cohorts=build_cohorts(identified),
             benchmarks=benchmarks,
             limited=len(result) > _MAX_TURNS,
             total=len(turns),
@@ -149,6 +158,6 @@ async def voice_summary(
                 Counter(t["metrics"]["intent"] for t in turns if "intent" in t["metrics"])
             ),
             metrics=summarize_voice(turns),
-            turns=turns[:50],
+            turns=identified[:50],
         )
     )

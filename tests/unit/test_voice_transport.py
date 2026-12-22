@@ -218,14 +218,15 @@ def test_closed_report_filters(query):
     assert exc.value.status_code == 422
 
 
-def test_full_input_queue_does_not_block_cancel(lab, monkeypatch):
+def test_input_queue_overflow_fails_without_waiting_for_asr(lab, monkeypatch):
     async def stuck(frames, usage):
-        await asyncio.Event().wait()
+        async with asyncio.timeout(3):
+            await asyncio.Event().wait()
 
     monkeypatch.setattr(lab.provider, "recognize", stuck)
     with lab.open() as ws:
         assert ws.receive_json()["type"] == "ready"
-        for _ in range(33):
+        for _ in range(voice._ASR_QUEUE_FRAMES + 1):
             ws.send_bytes(bytes(640))
         assert ws.receive_json() == {"type": "error", "code": "VOICE_UNAVAILABLE"}
     assert result(lab, "FAILED")["metrics"]["failure_code"] == "protocol"

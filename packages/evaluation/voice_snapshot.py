@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from uuid import UUID
 
 from packages.core.canonical.json_hash import canonical_json
@@ -25,6 +26,9 @@ _MAX_BYTES = 4096
 _MAX_ENTRIES = 128
 _LATEST = 12
 _PENDING = ".publishing"
+# Windows can report EACCES instead of EEXIST when another thread removes
+# the exclusive staging file. Keep the filesystem lock for other processes.
+_WRITERS = tuple(Lock() for _ in range(32))
 _NAME = re.compile(r"[0-9a-f]{64}\.json")
 _HASHES = {"profile_hash", "dataset_hash", "evaluator_hash", "seal_id"}
 _IDS = {"agent_version_id", "experiment_id"}
@@ -230,7 +234,10 @@ def publish_benchmark(workspace_id: UUID, row: dict) -> Path:
     # Use the frozen bytes for the uniqueness check, even if the caller reuses its dict.
     row = load_unique_json(data.decode("utf-8"))["report"]
     name = hashlib.sha256(data).hexdigest() + ".json"
-    with _directory(workspace_id, create=True) as directory:
+    with (
+        _WRITERS[workspace_id.int % len(_WRITERS)],
+        _directory(workspace_id, create=True) as directory,
+    ):
         staging = directory.entry(_PENDING)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(staging, flags, 0o600, dir_fd=directory.fd)
