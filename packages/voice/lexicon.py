@@ -101,6 +101,12 @@ def _clause(match: re.Match[str]) -> str:
             r"\1\2点积",
             text,
         )
+    if re.search(r"订单量|转化率|成交率|支付率|退款率", text) and not re.search(
+        r"变量名|字段名|术语|比分|比数量|比数据", text
+    ):
+        text = re.sub(
+            r"(成交|交易|支付|退款)比数(?=算|计算|作为|作分|除以|统计|来算|$)", r"\1笔数", text
+        )
     if re.search("重排|召回|嵌入|相似度|近邻", text) and not re.search("人名|历史|史记", text):
         text = re.sub("项梁(?=检索|搜索|数据库)", "向量", text)
     if re.search("数组|矩阵|切片|广播机制|ndarray", text, re.I) and not re.search(

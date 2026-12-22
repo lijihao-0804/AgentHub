@@ -63,6 +63,20 @@ def test_project_interview(text):
 
 
 @pytest.mark.parametrize(
+    ("spoken", "expected"),
+    [
+        ("按交易比数来算退款率", "按交易笔数来算退款率"),
+        ("用支付比数算转化率", "用支付笔数算转化率"),
+        ("支付率统计字段名是支付比数", "支付率统计字段名是支付比数"),
+        ("对比数量和成交率", "对比数量和成交率"),
+        ("成交比数", "成交比数"),
+    ],
+)
+def test_transaction_volume_corrections_are_contextual(spoken, expected):
+    assert policy.normalize(spoken) == expected
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "请你当面试官",
