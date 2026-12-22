@@ -163,7 +163,7 @@ async def run_turn(
         text = policy.normalize(raw)
         if not text.strip():
             raise VoiceError("empty_transcript")
-        await send(dict(type="transcript", text=raw))
+        await send(dict(type="transcript", text=policy.correct_terms(raw)))
         kind = await route(text)
         if kind != "tech":
             answer = policy.simple_answer(text, kind)

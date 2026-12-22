@@ -218,6 +218,20 @@ def _single_probe(source: str, probe: str) -> bool:
     evidence = _EVIDENCE.search(body)
     if _OWNERSHIP.search(body):
         return bool(re.search(r"哪|代码|模块|改动|部分|职责|贡献|组件|功能|任务|方案", body))
+    # A counterfactual should test a specific failure mode in the candidate's
+    # mechanism, including domains outside the predefined technology names.
+    if (
+        re.search(r"如果|若|一旦|遇到", body)
+        and re.search(r"怎么|如何|怎样", body)
+        and re.search(r"处理|避免|保证|解决|应对|恢复|兜底|检测|发现", body)
+    ):
+        shared_phrase = any(
+            token in source
+            for token in re.findall(r"(?=([\u4e00-\u9fff]{4}))", body)
+            if token not in ("如果出现", "这种情况", "怎么处理", "如何处理")
+        )
+        if shared_phrase:
+            return True
     if _DECISION.search(body):
         return bool(
             re.search(r"为什么|为何|依据|约束|代价|取舍|权衡|考虑|标准", body)

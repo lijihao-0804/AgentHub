@@ -18,6 +18,7 @@ def routing(monkeypatch):
         "policy",
         SimpleNamespace(
             normalize=str.strip,
+            correct_terms=lambda raw: raw,
             intent=lambda text: text,
             simple_answer=lambda text, kind: kind,
             classification_messages=lambda text: [],

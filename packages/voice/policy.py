@@ -23,6 +23,7 @@ _EXPERT = (
     "再说关键机制和成立条件，通常两三句，尽量一百字内。若只要提示，给一条线索，不揭底。"
     "先纠正错误前提，区分必要与充分、平均与最坏、时间与空间。保留否定、数量、单位和版本。"
     "分清协议语义和端到端业务保证，说明关键前提，避免绝对化。"
+    "反问和否定问句要用完整陈述句直接说清结论，别用孤立的是、不是、会或不会起头。"
     "先回答直接相关的风险与防护，勿擅自扩大保证范围。"
     "复杂度、公式、比较符用准确中文口述。不要寒暄、代码块、链接或列表。"
     "仅在请求点评时点评，指出一处具体依据和一项可验证的改进，缺少原回答就请对方简述。"
@@ -86,8 +87,21 @@ def normalize(text: str) -> str:
     _check(text, 300)
     value = " ".join(text.translate(_WIDTH).split())
     value = _INITIALS.sub(lambda m: m[0].replace(" ", "").upper(), value)
+    return correct_terms(value)
+
+
+def correct_terms(value: str) -> str:
+    """Preserve visible punctuation while applying the same domain corrections."""
     for variant, canonical, anchor in _ALIASES:
         value = re.sub(f"(?:{variant})(?={anchor})", canonical, value)
+    # Preserve genuine geographical references. Only fold the ambiguous
+    # homophone when both a software compound and the domain are explicit.
+    if not re.search(r"城市|县域|乡镇|农村|地理|政府|政务|县市|城乡|县城之间|区域|地方", value):
+        value = re.sub(
+            r"县城(?=池|锁|上下文|调度器|安全性|阻塞|唤醒|死锁|切换|同步机制)", "线程", value
+        )
+        if re.search(r"面试|考官|出题|一道|编程|开发|并发|多线程|进程|锁|技术题", value):
+            value = re.sub(r"县城(?=协作|通信|协同|调度|同步|互斥|安全问题)", "线程", value)
     return value
 
 
@@ -142,6 +156,8 @@ _REPEAT = re.compile(
     r"(?:一下|一遍|一次)?(?:刚才的?|上一个|上一道|这个|这道)?(?:问题|题目?|回答)?|回到上一题"
 )
 _TECH = re.compile(
+    r"字节流|报文|套接字|分帧|粘包|拆包|流量控制|拥塞控制|负载均衡|反向代理|正向代理|"
+    r"分区容错|连接池|尾延迟|慢查询|读已提交|可重复读|幻读|脏读|一致性|可观测性|"
     r"为什么|为啥|原理|解释|讲讲|说说|复杂度|什么是|是什么|什么意思|有何|有什么|区别|差异|"
     r"怎么|如何|哪些|多少|等于几|什么叫|指什么|是啥|是否|对吗|对不对|举例|举个例|谈谈|介绍|"
     r"原子性|死锁|互斥|读写锁|线程|进程|协程|事务|隔离级别|索引|队列|内存|数据库|缓存|"
@@ -176,6 +192,8 @@ def _command(s: str) -> str | None:
 # Require a request to ask questions. Mentioning a topic or an interviewer is
 # insufficient: "面试官问我如何压测" is commonly a request for help answering.
 _PROJECT = re.compile(
+    r"(?:我做过|我负责|我参与|我们开发|我开发|我主导).{2,70}(?:想先了解|想了解哪|从哪问|从哪开始问)"
+    r"|"
     r"(?:我|我们).{0,50}(?:技术选型|实践|负责|做过|做了|开发|方案|上线).{0,40}(?:深挖|拷打|盘问)"
     r"|(?:盘问|深挖|追问|拷打).{0,40}(?:我负责|我在.{0,20}负责|我的实践|我的经历)"
     r"|(?:深挖|挖一挖|挖挖|挖|追问|拷打|盘问|考察)(?:一下)?(?:我的?|这份|这个|这段)?(?:简历|项目)"
@@ -184,6 +202,8 @@ _PROJECT = re.compile(
     r"|^(?:请|聊聊|练习)?(?:我的?)?(?:项目经历|项目经验)$"
 )
 _ASK = re.compile(
+    r"(?:坐|做|当|换你|扮演)(?:个|我的|一名)?考官|(?:抛|出|问)(?:给我)?一道.{1,24}题"
+    r"|"
     r"(?:扮演|充当|作为|模拟|当|做)(?:一[个名位]|我的?|一下)?(?:技术|后端|资深|java)?面试官"
     r"|模拟(?:一场|一下|一次)?(?:技术|后端|java)?面试|面试官(?:模拟|模式)|面试我|当考官"
     r"|问我|考考我|考我|向我提问|对我提问|继续问|接着问|追问|再问一题|出一道题"
