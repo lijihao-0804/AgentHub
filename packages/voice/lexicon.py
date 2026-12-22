@@ -93,6 +93,20 @@ _THREAD = re.compile(
 
 def _clause(match: re.Match[str]) -> str:
     text = match[0]
+    # Keep the historical name and the mathematical constant intact outside
+    # the technical compound. Never use homophones as global substitutions.
+    if "余弦" in text and not re.search("点击率|点击量|点击数|点击信号|点击行为|点击数据", text):
+        text = re.sub(
+            r"(?<=余弦)(相似度)?(换成|换为|改用|改为|改成)点击(?=后|之后|相似度|$)",
+            r"\1\2点积",
+            text,
+        )
+    if re.search("重排|召回|嵌入|相似度|近邻", text) and not re.search("人名|历史|史记", text):
+        text = re.sub("项梁(?=检索|搜索|数据库)", "向量", text)
+    if re.search("数组|矩阵|切片|广播机制|ndarray", text, re.I) and not re.search(
+        "圆周率|常量|变量名|函数名", text
+    ):
+        text = re.sub(r"(?<![a-z0-9_])num(?:ber)?\s+pi(?![a-z0-9_])", "NumPy", text, flags=re.I)
     for pattern, replacement in _COMPOUNDS:
         text = re.sub(pattern, replacement, text)
     if not _GEO.search(text):

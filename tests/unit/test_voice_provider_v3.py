@@ -48,11 +48,12 @@ async def test_control_and_silence_cannot_extend_audio_wait(adapter, monkeypatch
 
         ws.recv = delayed
         heard = []
-        with pytest.raises(VoiceError, match="^voice_tts_timeout$"):
+        with pytest.raises(VoiceError, match="^voice_tts_timeout$") as failure:
             async for pcm in speak("第二句"):
                 if any(pcm):
                     heard.append(pcm)
         assert heard == ([b"\x01\x02"] if partial else [])
+        assert failure.value.tts_wait == ("more_audio" if partial else "first_audio")
         assert now == (16 if partial else 12)
         with pytest.raises(VoiceError, match="voice_speaker_unavailable"):
             await base.collect(speak("不得重发"))

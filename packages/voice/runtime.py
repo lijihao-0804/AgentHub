@@ -277,20 +277,11 @@ async def run_turn(
         stats.intent = "tech"
         stats.interview_mode = step.mode
         mark("routing_ms")
-        if step.finished and state.history:
-            # Look up the actual answer, not the spoken instruction to end
-            # the interview. Only consult the local public reference catalog.
-            cards = []
-            for item in reversed(state.history):
-                response = item.response or practice.last_reply(state, text)
-                if not response:
-                    continue
-                for card in lookup(item.question + " " + response):
-                    if card not in cards:
-                        cards.append(card)
-                if len(cards) >= 2:
-                    break
-            cards = cards[:2]
+        if step.finished:
+            # Retrieve against exactly the exchange admitted for review. An
+            # earlier or superseded claim must not supply an unrelated fact.
+            pairs = practice.review_pairs(state, text)
+            cards = lookup(pairs[-1].question + " " + pairs[-1].response)[:2] if pairs else []
         else:
             cards = lookup(text)[:2]
         messages = practice.messages(state, text, step, cards)
@@ -372,6 +363,18 @@ async def run_turn(
             tts_tail = ""
             held_cut = 0
             asking = stats.interview_mode in ("project", "interview")
+            reason = not asking and policy.needs_reasoning(text)
+            stats.reasoning_requested = reason
+            intro = policy.reasoning_intro(text) if reason else ""
+            if intro:
+                # A verified method can play while the expert is calculating.
+                # It remains part of the transcript, never a successful answer on its own.
+                policy.admit_speech(intro)
+                stats.introduction = True
+                answer = intro
+                await send(dict(type="answer", text=intro))
+                await enqueue(intro)
+                tts_count = 1
             candidate = ""
 
             async def publish(segment: str, *, tentative: bool = False) -> bool:
@@ -409,7 +412,12 @@ async def run_turn(
                 return True
 
             async with _stream(
-                provider.generate(messages, purpose="expert", max_tokens=240, usage=stats.usage)
+                provider.generate(
+                    messages,
+                    purpose="reasoning" if reason else "expert",
+                    max_tokens=2048 if reason else 240,
+                    usage=stats.usage,
+                )
             ) as stream:
                 async for part in stream:
                     if not part:
@@ -461,7 +469,7 @@ async def run_turn(
                 await enqueue(answer)
             if pending:
                 await publish(pending)
-            if not answer.strip():
+            if not answer.strip() or answer == intro:
                 raise VoiceError("empty_answer")
             policy.admit_speech(answer)
         if kind == "tech" and tts_tail:
@@ -474,7 +482,19 @@ async def run_turn(
         nonlocal synthesized
         total = 0
         async with provider.speaker(stats.usage) as speak:
-            while (segment := await segments.get()) is not None:
+            done = False
+            while not done and (segment := await segments.get()) is not None:
+                # Do not wait for the next clause. After first sound, coalesce
+                # already admitted text accumulated during playout to avoid
+                # repeated commits and re-billing of the same prefix.
+                if synthesized and not segments.empty():
+                    following = segments.get_nowait()
+                    if following is None:
+                        done = True
+                    else:
+                        segment += following
+                        policy.admit_speech(segment)
+                stats.tts_started += 1
                 audible = False
                 if not synthesized:
                     mark("tts_begin_ms")
@@ -495,6 +515,7 @@ async def run_turn(
                         await send(pcm)
                 if not audible:
                     raise VoiceError("silent_audio")
+                stats.tts_finished += 1
                 synthesized += segment
 
     # Start the speaker independently of ASR. Neither side can outlive the turn.

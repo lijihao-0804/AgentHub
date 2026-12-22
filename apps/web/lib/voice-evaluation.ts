@@ -10,10 +10,11 @@ export const statuses = ["SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"] 
 export const failures = ["protocol", "setup", "upstream", "timeout", "forbidden", "disconnect", "revoked", "cancelled", "internal"] as const;
 export const stages = [
   "endpoint_ms", "asr_final_ms", "routing_ms", "expert_first_token_ms", "first_phrase_ms",
-  "tts_begin_ms", "tts_first_audio_ms",
+  "tts_begin_ms", "tts_first_audio_ms", "expert_audio_ms",
   "server_audio_ms", "first_sound_ms", "local_silence_ms", "elapsed_ms",
 ] as const;
 export const checks = [
+  "reasoning_requested", "introduction",
   "classifier_called", "expert_called", "script_matched", "usage_complete", "fact_pass",
   "fact_corrected", "project_probe_pass", "coaching_relevant", "coaching_repeat",
   "coaching_depth", "coaching_practical", "practice_finished",
@@ -50,7 +51,11 @@ export type VoiceTurn = {
     interview_mode?: typeof interviewModes[number];
     reference_intent?: Intent;
     evidence_count?: number;
+    reasoning_tokens?: number;
+    tts_finished?: number;
+    tts_started?: number;
     failure_code?: typeof failures[number];
+    tts_wait?: "response" | "first_audio" | "more_audio" | "receipt";
   };
 };
 

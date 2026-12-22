@@ -192,4 +192,7 @@ async def test_short_clauses_do_not_spawn_unbounded_tts_requests():
 
     stream.generate = generate
     assert await stream.run() == original == "".join(stream.spoken)
-    assert len(stream.spoken) == 8
+    # The first phrase remains immediate. Adjacent queued phrases may now
+    # share a commit when the speaker is busy playing an earlier phrase.
+    assert stream.spoken[0] == "先检查是否有对应的业务记录。"
+    assert 1 < len(stream.spoken) <= 8

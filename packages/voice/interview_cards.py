@@ -8,6 +8,39 @@ from packages.voice.public_cards import _TOKENS, _URL, _Card, _contains
 # co-occurrence. Only the fact, never the URL or the cue, goes into expert_messages.
 _CARDS = (
     _Card(
+        "interview.ranking",
+        "https://www.postgresql.org/docs/current/functions-window.html",
+        "排名&并列 名次&并列 并列&排名函数 并列&窗口函数 并列&下一位 并列&排第 "
+        "排名&跳号 排名&断档 排名&连续 窗口函数&分数 窗口函数&排名 窗口函数&名次 "
+        "窗口函数&第一 窗口函数&同分 窗口函数&比分 窗口函数&排第 窗口函数&跳号 "
+        "成绩&同分&第二 同分&排名 同分&名次 dense_rank rank&row_number",
+        "需要并列且名次不跳号时，用 DENSE_RANK，密集排名。按分数降序时两人同分第一，"
+        "下个较低分会排第二。RANK 则跳号排第三。ROW_NUMBER 为每行分配单独序号。"
+        "并列由窗口的全部排序键决定，不要加唯一编号打散同分组。",
+    ),
+    _Card(
+        "interview.array_view",
+        "https://numpy.org/doc/stable/user/basics.copies.html",
+        "numpy&切片 numpy&视图 numpy&拷贝 numpy&索引 数组&切片&原数组",
+        "先区分语言和库。NumPy 数组的普通切片生成视图，共享数据，修改元素可能影响原数组。"
+        "需要独立数据可显式复制。NumPy 高级索引读取则产生副本。不能推广至所有语言或容器。",
+    ),
+    _Card(
+        "interview.embedding_similarity",
+        "https://developers.google.com/machine-learning/recommendation/overview/candidate-generation",
+        "余弦&点积 余弦&向量 点积&召回 向量&模长&推荐",
+        "非零向量的点积等于模长乘积乘以夹角余弦。余弦只看方向，点积还受长度影响。"
+        "都归一化为单位向量时两者等价。热门项若模长更大，在正相关时可能更占优势，"
+        "应验证归一化前后排序，不能直接推定成因。",
+    ),
+    _Card(
+        "interview.sql_null",
+        "https://www.postgresql.org/docs/current/functions-comparisons.html",
+        "notin&null notin&空值 sql&空值&不在 sql&空值&集合",
+        "在通常的 SQL 等值语义下，NOT IN 遇到相等值就为假。若没有相等值而列表含空值，"
+        "结果为未知。两种情况都无法通过 WHERE 的真值筛选。需要区分空集合与含空值的集合。",
+    ),
+    _Card(
         "interview.http_denial",
         "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.4",
         "401&403 四零一&四零三 401&四零三 403&四零一 "

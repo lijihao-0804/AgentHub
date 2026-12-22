@@ -22,7 +22,8 @@ Speak = Callable[[str], AsyncIterator[bytes]]
 class VoiceError(Exception):
     """Machine code only. No upstream messages or user data cross this boundary."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, *, tts_wait: str | None = None):
+        self.tts_wait = tts_wait
         self.code = code
         super().__init__(code)
 
@@ -35,6 +36,7 @@ class Usage:
     tts_characters: int = 0
     expert_in: int = 0
     expert_out: int = 0
+    reasoning_tokens: int = 0  # Subset of expert_out, never billed twice.
     classifier_in: int = 0
     classifier_out: int = 0
     complete: bool = True
@@ -46,6 +48,10 @@ class TurnStats:
     intent: str | None = None
     interview_mode: InterviewMode | None = None
     expert_called: bool = False
+    reasoning_requested: bool = False
+    introduction: bool = False
+    tts_started: int = 0
+    tts_finished: int = 0
     classifier_called: bool = False
     evidence_count: int = 0
     fact_corrected: bool = False
@@ -70,7 +76,7 @@ class VoiceProvider(Protocol):
         self,
         messages: list[dict[str, str]],
         *,
-        purpose: Literal["classifier", "expert"],
+        purpose: Literal["classifier", "expert", "reasoning"],
         max_tokens: int,
         usage: Usage,
     ) -> AsyncIterator[str]: ...

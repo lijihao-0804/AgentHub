@@ -209,6 +209,12 @@ function Turn({ turn }: { turn: VoiceTurn }) {
           <div><dt>{t("evaluation.voice.failure")}</dt><dd>{t(`evaluation.voice.${m.failure_code}`)}</dd></div>}
         <div><dt>{t("evaluation.voice.reference")}</dt><dd>{intent(m.reference_intent)}</dd></div>
         <div><dt>{t("evaluation.voice.evidence")}</dt><dd>{m.evidence_count ?? "—"}</dd></div>
+        {m.tts_wait && ["response", "first_audio", "more_audio", "receipt"].includes(m.tts_wait) &&
+          <div><dt>{t("evaluation.voice.tts_timeout")}</dt><dd>{t(`evaluation.voice.wait_${m.tts_wait}`)}</dd></div>}
+        {m.reasoning_requested && <div><dt>{t("evaluation.voice.reasoning_tokens")}</dt>
+          <dd>{m.reasoning_tokens ?? "—"}</dd></div>}
+        {m.tts_started != null && <div><dt>{t("evaluation.voice.speech_segments")}</dt>
+          <dd>{m.tts_finished ?? "—"} / {m.tts_started}</dd></div>}
         {checks.map(key => <div key={key}><dt>{t(`evaluation.voice.${key}`)}</dt><dd>{flag(m[key])}</dd></div>)}
         {stages.map(key => <div key={key}><dt>{t(`evaluation.voice.${key}`)}</dt><dd>{fmt.ms(m[key])}</dd></div>)}
         <div><dt>{t("evaluation.voice.estimate")}</dt><dd>{m.usage_complete ? fmt.cost(turn.estimated_cny) : "—"}</dd></div>

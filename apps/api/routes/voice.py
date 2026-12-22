@@ -200,6 +200,10 @@ class Media:
                     raise VoiceError("protocol")
                 await self.ws.send_bytes(item)
                 self.output_size += len(item)
+                if self.stats.introduction and self.stats.tts_finished:
+                    self.delivery.setdefault(
+                        "expert_audio_ms", round(1000 * (perf_counter() - self.committed), 2)
+                    )
                 self.delivery.setdefault(
                     "server_audio_ms", round(1000 * (perf_counter() - self.committed), 2)
                 )
@@ -284,6 +288,8 @@ class Media:
         )
         counts = asdict(usage)
         counts.pop("complete")
+        if not usage.reasoning_tokens:
+            counts.pop("reasoning_tokens")
         metrics = {
             **counts,
             **stats.timings,
@@ -295,6 +301,10 @@ class Media:
             "interview_mode": stats.interview_mode,
             "classifier_called": stats.classifier_called,
             "expert_called": stats.expert_called,
+            "reasoning_requested": stats.reasoning_requested,
+            "introduction": stats.introduction,
+            "tts_started": stats.tts_started,
+            "tts_finished": stats.tts_finished,
             "script_matched": stats.script_matched,
             "evidence_count": stats.evidence_count,
             "fact_corrected": stats.fact_corrected,
@@ -331,6 +341,7 @@ class Media:
 async def _serve(ws, grant, provider, ledger, turn_id):
     reason = "internal"
     failure_stage = None
+    tts_wait = None
     answer = None
     async with watch_voice(ws, grant) as stop:
         media = Media(ws, grant, stop)
@@ -355,6 +366,8 @@ async def _serve(ws, grant, provider, ledger, turn_id):
         except VoiceError as e:
             code = e.code if type(e.code) is str else None
             failure_stage = _TIMEOUT_STAGES.get(code)
+            if failure_stage == "tts":
+                tts_wait = e.tts_wait
             if failure_stage is not None:
                 reason = "timeout"
             else:
@@ -363,6 +376,8 @@ async def _serve(ws, grant, provider, ledger, turn_id):
             metrics, amount = media.receipt(reason, answer)
             if failure_stage is not None:
                 metrics["failure_stage"] = failure_stage
+                if tts_wait:
+                    metrics["tts_wait"] = tts_wait
             status = (
                 "SUCCEEDED"
                 if not reason

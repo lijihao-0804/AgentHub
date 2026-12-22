@@ -312,7 +312,7 @@ class AliyunVoiceProvider:
                     deadline = _clock() + _TTS_PROGRESS_SECONDS
                     await _send(ws, "input_text_buffer.commit")
                     current = None
-                    audio_done = False
+                    audio_done = audible = False
                     before = total
                     for _ in range(4096):
                         if closed:
@@ -321,9 +321,22 @@ class AliyunVoiceProvider:
                         # Keep the deadline across recv calls, never across a
                         # downstream yield of audible PCM (backpressure).
                         remaining = deadline - _clock()
-                        if remaining <= 0:
-                            raise TimeoutError
-                        event = await _receive(ws, remaining)
+                        try:
+                            if remaining <= 0:
+                                raise TimeoutError
+                            event = await _receive(ws, remaining)
+                        except TimeoutError:
+                            # No event IDs, text or provider messages in a durable receipt.
+                            wait = (
+                                "receipt"
+                                if audio_done
+                                else "more_audio"
+                                if audible
+                                else "first_audio"
+                                if current
+                                else "response"
+                            )
+                            raise VoiceError("voice_tts_timeout", tts_wait=wait) from None
                         if closed:
                             raise VoiceError("voice_speaker_unavailable")
                         kind = event["type"]
@@ -343,6 +356,7 @@ class AliyunVoiceProvider:
                                 raise VoiceError("voice_output_limit")
                             yield pcm
                             if pcm.count(0) != len(pcm):
+                                audible = True
                                 deadline = _clock() + _TTS_PROGRESS_SECONDS
                         elif kind == "response.audio.done":
                             audio_done = True
@@ -375,17 +389,22 @@ class AliyunVoiceProvider:
         self,
         messages: list[dict[str, str]],
         *,
-        purpose: Literal["classifier", "expert"],
+        purpose: Literal["classifier", "expert", "reasoning"],
         max_tokens: int,
         usage: Usage,
     ) -> AsyncIterator[str]:
-        if purpose not in ("classifier", "expert") or type(max_tokens) is not int or max_tokens < 1:
+        if (
+            purpose not in ("classifier", "expert", "reasoning")
+            or type(max_tokens) is not int
+            or not 1 <= max_tokens <= 2048
+            or (purpose == "reasoning" and max_tokens != 2048)
+        ):
             raise VoiceError("voice_generation")
         payload = dict(
             model=EXPERT,
             messages=messages,
             max_tokens=max_tokens,
-            enable_thinking=False,
+            enable_thinking=purpose == "reasoning",
             stream=True,
             stream_options={"include_usage": True},
             temperature=0.1,
@@ -423,9 +442,16 @@ class AliyunVoiceProvider:
                         billed = True
                         incoming = _count(event["usage"], "prompt_tokens", usage)
                         outgoing = _count(event["usage"], "completion_tokens", usage)
-                        if purpose == "expert":
+                        if purpose != "classifier":
                             usage.expert_in += incoming
                             usage.expert_out += outgoing
+                            details = event["usage"].get("completion_tokens_details")
+                            if isinstance(details, dict) and "reasoning_tokens" in details:
+                                n = _count(details, "reasoning_tokens", usage)
+                                if n > outgoing:
+                                    usage.complete = False
+                                else:
+                                    usage.reasoning_tokens += n
                         else:
                             usage.classifier_in += incoming
                             usage.classifier_out += outgoing

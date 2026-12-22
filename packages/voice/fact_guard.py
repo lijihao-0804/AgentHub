@@ -177,6 +177,25 @@ def check_answer(question: str, answer: str, evidence: list[dict]) -> str | None
         text,
     ):
         return None
+    # Only an unambiguous recommendation and explicit tie + contiguous
+    # requirement. "RANK skips places" in an explanation is not a recommendation.
+    # https://www.postgresql.org/docs/current/functions-window.html
+    if (
+        "interview.ranking" in ids
+        and re.search("同分|并列|相同分数|分数相同|比分一样|分数一样", topic)
+        and re.search(
+            r"不跳号|不跳过|不留空|排名连续|名次连续|没有断档"
+            r"|第一.{0,16}(?:紧接|希望|排|下一个|下一位|之后|后面|接着).{0,5}第二",
+            topic,
+        )
+        and not re.search("不连续|不要|不需要|举例|不想|不希望|为什么|第三|相比|对比", topic)
+        and re.match(
+            r"^(?:窗口函数)?(?:应当|应该|应|可以|建议|请|可|需要|要)?"
+            r"(?:选用|选择|选|用|采用|使用)\s*(?:rank|row_number)(?:\s*\(\))?\s*(?:[。!,;]|$)",
+            text,
+        )
+    ):
+        return "并列后名次连续，用 DENSE_RANK 密集排名。并列第一后紧接第二，普通 RANK 会跳号。"
     first = re.split(r"[。!;.]", text, maxsplit=1)[0].strip().removesuffix(",")
     first = re.sub(r"^(?:是的|对|没错|当然|yes|correct),\s*", "", first)
     # A short assertion and its consequence may share one runtime segment.

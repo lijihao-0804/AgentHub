@@ -30,6 +30,15 @@ _EMPTY = re.compile(
 
 def _project_check(reply: str) -> str:
     """Select a testable next exercise without replaying private candidate text."""
+    if (
+        practice._OTHER_OWNER.search(reply)
+        and re.search("唯一约束|去重|幂等|业务编号|防重复", reply)
+        and not practice._HYPOTHETICAL.search(reply)
+    ):
+        return (
+            "下次区分团队方案和本人验证。保持业务编号不变，模拟两次并发写入，"
+            "核对最终记录数和实际生效次数。"
+        )
     if practice._OTHER_OWNER.search(reply) or re.search("不是我|并非我|不负责", reply):
         return "下次分清个人和团队的环节。选一次交接，说明收到什么、核查哪一项、何时退回。"
     if practice._HYPOTHETICAL.search(reply):

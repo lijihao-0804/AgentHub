@@ -26,8 +26,9 @@ class FakeProvider:
 
     async def generate(self, messages, *, purpose, max_tokens, usage):
         self.calls.append(purpose)
-        setattr(usage, purpose + "_in", 140)
-        setattr(usage, purpose + "_out", 30)
+        meter = "expert" if purpose == "reasoning" else purpose
+        setattr(usage, meter + "_in", 140)
+        setattr(usage, meter + "_out", 30)
         text = "1" if purpose == "classifier" else self.answer
         for pos in range(0, len(text), 4):
             await asyncio.sleep(0.005)

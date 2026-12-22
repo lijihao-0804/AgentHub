@@ -28,6 +28,8 @@ _FINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"}
 _FLAGS = {
     "expert_called",
     "classifier_called",
+    "reasoning_requested",
+    "introduction",
     "script_matched",
     "usage_complete",
     "fact_pass",
@@ -47,6 +49,9 @@ _COUNTS = {
     "tts_characters",
     "expert_in",
     "expert_out",
+    "reasoning_tokens",
+    "tts_started",
+    "tts_finished",
     "classifier_in",
     "classifier_out",
 }
@@ -59,6 +64,7 @@ _TIMES = {
     "tts_begin_ms",
     "tts_first_audio_ms",
     "server_audio_ms",
+    "expert_audio_ms",
     "elapsed_ms",
 }
 _FAILURES = {
@@ -94,12 +100,21 @@ def safe_metrics(raw: dict[str, Any]) -> dict[str, Any]:
                 result[key] = value
             elif key == "interview_mode" and value in ("project", "interview", "answer"):
                 result[key] = value
+            elif key == "tts_wait" and value in {
+                "response",
+                "first_audio",
+                "more_audio",
+                "receipt",
+            }:
+                result[key] = value
             elif key == "failure_code" and value in _FAILURES:
                 result[key] = value
             elif key == "failure_stage" and value in _TIMEOUT_STAGES:
                 result[key] = value
     if result.get("failure_code") != "timeout":
         result.pop("failure_stage", None)
+    if result.get("failure_stage") != "tts":
+        result.pop("tts_wait", None)
     return result
 
 

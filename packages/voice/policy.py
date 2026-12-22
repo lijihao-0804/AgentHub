@@ -39,7 +39,7 @@ _EXPERT = (
     "前提成立而结论确实不成立。只说核实后的要点，不展开自检过程。"
     f"{SPOKEN_ACCURACY}"
     "依据题设和可靠通识作答。证据不足不等于结论为假，先说能确定的部分，"
-    "点明还缺哪个条件。仅当缺题干或同音歧义影响判断时简短澄清，不猜版本或数值。"
+    "点明还缺哪个条件。若答案依赖未指定的语言或库，先说明假设或澄清，不猜版本或数值。"
     "只在请求点评时评价实际给出的回答，指出一处依据和一项可验证的改进。"
     "没有原回答就请对方简述，未提及不代表不会。"
     "最后核对第一句能单独听懂。禁止用单独的算、不算、是、不是、对或不对来回应否定问句。"
@@ -165,6 +165,7 @@ _REPEAT = re.compile(
 )
 _TECH = re.compile(
     r"字节流|报文|套接字|分帧|粘包|拆包|流量控制|拥塞控制|负载均衡|反向代理|正向代理|"
+    r"窗口函数|并列排名|条件概率|举.{0,6}反例|用什么方法|举.{0,6}数值例子|"
     r"分区容错|连接池|尾延迟|慢查询|读已提交|可重复读|幻读|脏读|一致性|可观测性|"
     r"为什么|为啥|原理|解释|讲讲|说说|复杂度|什么是|是什么|什么意思|有何|有什么|区别|差异|"
     r"怎么|如何|哪些|多少|等于几|什么叫|指什么|是啥|是否|对吗|对不对|举例|举个例|谈谈|介绍|"
@@ -247,6 +248,9 @@ _ASK = re.compile(
 )
 # Require both a personal anchor and an invitation, without enumerating industries.
 _EXPERIENCE = re.compile(
+    r"(?:我|我们)(?:当时|主要|现在|正在|最近)?做(?!为|梦|题|练习|题目|错|对|一道|一题|面试官)"
+    r".{2,40}(?:改[成为用]|换[成为用]|替换|迁移|切换|接入|改造|部署|上线|投产|调整|优化|试验|发现|观察到)"
+    r"|"
     r"我(?:们)?(?:曾经|曾|之前|以前|最近|当时|主要|亲自|独立|也|还|只|在.{1,24}?)?"
     r"(?:做过|做了|做的|负责|参与|主导|带队|搭建|设计|开发|改造|实现|经手|维护|"
     r"接手|牵头|落地|组织|运营|管理|策划|协调|带过|实习|遇到过)"
@@ -414,6 +418,46 @@ def intent(text: str) -> Intent | Literal["ambiguous"]:
     return "ambiguous"
 
 
+def needs_reasoning(text: str) -> bool:
+    """Only for direct answers. Keep greetings, interviews and lookups on the fast path."""
+    request = _request(text)
+    if re.search(r"不用推导|直接说结论|只要提示|只给线索|不要举例", request):
+        return False
+    if re.search(
+        r"举.{0,8}反例|构造.{0,8}(?:例子|样例|示例)|举.{0,6}(?:数值|数字|数据)例子"
+        r"|给.{0,6}(?:反例|数值例子)|严格证明|推导.{0,12}(?:公式|上界|下界)|逐步验算",
+        request,
+    ):
+        return True
+    # Numerical inference rather than numbers in names such as HTTP 403.
+    quantities = re.findall(
+        r"(?:[0-9]+(?:\.\d+)?|[零一二三四五六七八九十百千万两]+)"
+        r"(?:%|成|倍|分之|件|人|个|次|元|毫秒|秒|分钟|小时|米|天|克|升)",
+        request,
+    )
+    return len(quantities) >= 2 and bool(
+        re.search(r"概率|加权|平均|相对|比例|降幅|增加|减少|分位|最少|最多|至少|多久", request)
+    )
+
+
+def reasoning_intro(text: str) -> str:
+    """Short, independently valid methods. Never guess an answer or reuse user strings."""
+    request = _request(text)
+    if re.search("不要铺垫|只要答案|直接给结果|别解释|不要解释|简短回答", request):
+        return ""
+    if re.search("总转化率|总体比例|合并后的比例|合并转化率", request):
+        return "合并比例要用总数重新加权。"
+    if "平均" in request and re.search("以内|超过|达到|分位|百分之|毫秒内|秒内|%|九成", request):
+        return "平均值和达标比例要分开算。"
+    if "概率" in request and re.search("抽到|已知|条件概率|来自", request):
+        return "先确定条件限定的样本范围。"
+    if "反例" in request:
+        return "反例必须满足原来的全部前提。"
+    if re.search("降幅|相对变化|增幅", request):
+        return "算相对变化要先确认基数。"
+    return ""
+
+
 def simple_answer(text: str, kind: str) -> str:
     s = _request(text)
     if kind == "social":
@@ -500,6 +544,11 @@ def expert_messages(
             _check(fact, 250)
             facts.append(fact)
     system = _PROMPTS[mode] + _BOUNDARY
+    if mode == "answer" and needs_reasoning(text):
+        intro = reasoning_intro(text)
+        if intro:
+            system += f"已播报方法「{intro}」。接着直接给验算后的答案，不重复开场。"
+        system += "给出反例或数值前先回代所有条件，只说确认无误的结果。"
     if facts:
         system += _EVIDENCE
     return _messages(system, question, facts, previous_question)

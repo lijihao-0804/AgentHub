@@ -20,6 +20,7 @@ def routing(monkeypatch):
             normalize=str.strip,
             correct_terms=lambda raw: raw,
             intent=lambda text: text,
+            needs_reasoning=lambda text: False,
             simple_answer=lambda text, kind: kind,
             classification_messages=lambda text: [],
             interview_mode=lambda text, previous: "answer",
