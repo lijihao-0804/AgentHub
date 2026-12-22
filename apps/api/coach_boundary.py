@@ -1,10 +1,11 @@
 """Default-deny ingress for the dedicated, root-mounted Coach deployment."""
 
 import os
+from asyncio import Event
 from uuid import UUID, uuid4
 
 from starlette.requests import Request
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from packages.core.errors.handlers import error_response
 
@@ -26,6 +27,7 @@ class CoachBoundary:
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
+        self._pending: dict[UUID, set[Event]] = {}
         self.allowed = {
             ("GET", "/api/v1/health"),
             ("GET", "/api/v1/ready"),
@@ -53,7 +55,7 @@ class CoachBoundary:
         match method, tail:
             case (("PUT" | "DELETE"), []):
                 return True
-            case "POST", ["turns", "stream"] | ["proposals"]:
+            case "POST", ["turns", "stream" | "resolve"] | ["proposals"]:
                 return True
             case "GET", ["runs", run_id] | ["runs", run_id, "stream"]:
                 return _valid_id(run_id)
@@ -62,9 +64,56 @@ class CoachBoundary:
             case _:
                 return False
 
+    async def _conversation(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # One dedicated workspace per process. A committed DELETE can race
+        # a Run read after its binding check, before it hands off the result.
+        conversation = UUID(scope["path"][len(_CONVERSATIONS) :].split("/", 1)[0])
+        pending = self._pending.setdefault(conversation, set())
+        revoked = Event()
+        pending.add(revoked)
+        if scope["method"] == "DELETE":
+            scope["agenthub.coach.pending"] = pending
+        denied = False
+
+        async def deliver(message: Message) -> None:
+            nonlocal denied
+            if denied:
+                return
+            if (
+                message["type"] == "http.response.start"
+                and scope["method"] != "DELETE"
+                and 200 <= message["status"] < 300
+                and revoked.is_set()
+            ):
+                denied = True
+                request_id = scope.get("state", {}).get("request_id") or str(uuid4())
+                response = error_response(
+                    Request({"type": "http", "state": {"request_id": request_id}}),
+                    "THREAD_NOT_FOUND",
+                    "The thread was not found.",
+                    404,
+                    headers={"X-Request-ID": request_id},
+                )
+                await response(scope, receive, send)
+                return
+            await send(message)
+
+        try:
+            await self.app(scope, receive, deliver)
+        finally:
+            pending.discard(revoked)
+            if not pending:
+                del self._pending[conversation]
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "lifespan" or (scope["type"] == "http" and self._allowed(scope)):
+        if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
+            return
+        if scope["type"] == "http" and self._allowed(scope):
+            if scope["path"].startswith(_CONVERSATIONS):
+                await self._conversation(scope, receive, send)
+            else:
+                await self.app(scope, receive, send)
             return
         if scope["type"] == "websocket":
             if "websocket.http.response" not in scope.get("extensions", {}):

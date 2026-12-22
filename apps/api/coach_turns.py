@@ -1,6 +1,8 @@
 """Prepare and replay Coach turns exclusively through the dedicated inline runtime."""
 
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from functools import partial
 from uuid import UUID
 
 from fastapi import Request
@@ -10,12 +12,34 @@ from apps.api.coach_revocation import CoachStreamResponse
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_version import require_coach_version
 from apps.api.run_stream_response import RunStreamResponse
-from packages.agent_runtime.coach_scope import require_coach_run
+from packages.agent_runtime import coach_scope
+from packages.agent_runtime.events import AgentEvent
+from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.turn_material import TurnMaterial, bind_turn_material
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.thread_adapter import ThreadProtection
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.service import ThreadService
+
+# HTTP reads must include the reservation and live binding in the Run query.
+require_coach_run = partial(coach_scope.require_coach_run, live_request=True)
+
+
+async def coach_events(
+    stream: AsyncGenerator[AgentEvent, None], run: AgentRun, cursor: int = 0
+) -> AsyncGenerator[AgentEvent, None]:
+    """Stop on inconsistent frames. The caller can still query the original Run."""
+    async with aclosing(stream):
+        async for event in stream:
+            if (
+                event.run_id != str(run.id)
+                or event.agent_version_id != str(run.agent_version_id)
+                or type(event.sequence) is not int
+                or event.sequence <= cursor
+            ):
+                return
+            cursor = event.sequence
+            yield event
 
 
 def _missing() -> AgentHubError:
@@ -72,27 +96,50 @@ async def submit_coach_turn(
         agent_version_id=version_id,
     )
     # A retried token can predate the current active version.
-    if turn.agent_version_id is None:
+    if turn.agent_version_id is None or turn.user_input != input_text.strip():
         raise _missing()
     if turn.agent_version_id != version_id:
         await require_coach_version(factory, access, turn.agent_version_id)
     prepared = await service.ensure_stream_run(
         context, thread_id=thread_id, agent_version_id=turn.agent_version_id, turn=turn
     )
-    run = await require_coach_run(
-        factory, context, thread_id=thread_id, agent_id=access.agent_id, run_id=prepared.run_id
-    )
-    if (
-        run.thread_turn_id != turn.id
-        or run.agent_version_id != turn.agent_version_id
-        or run.id != prepared.run_id
-        or turn.agent_run_id != run.id
-        or (
-            prepared.run is not None
-            and (prepared.run.id != run.id or prepared.run.agent_version_id != run.agent_version_id)
+
+    async def checked_run() -> AgentRun:
+        current = await require_coach_run(
+            factory, context, thread_id=thread_id, agent_id=access.agent_id, run_id=prepared.run_id
         )
-    ):
-        raise _missing()
+        if (
+            current.thread_turn_id != turn.id
+            or current.agent_version_id != turn.agent_version_id
+            or current.id != prepared.run_id
+            or turn.agent_run_id != current.id
+            or (
+                prepared.run is not None
+                and (
+                    prepared.run.id != current.id
+                    or prepared.run.agent_version_id != current.agent_version_id
+                )
+            )
+        ):
+            raise _missing()
+        return current
+
+    try:
+        run = await checked_run()
+    except AgentHubError as error:
+        # DELETE may have scanned just before attach_run committed. Never
+        # close a failed ownership check without separate proof of revocation.
+        if (
+            error.code == "AGENT_RUN_NOT_FOUND"
+            and prepared.run is not None
+            and prepared.run_id == turn.agent_run_id
+            and prepared.run_id
+            in await coach_scope.active_coach_runs(
+                factory, context, thread_id=thread_id, agent_id=access.agent_id
+            )
+        ):
+            await runtime.close_unstarted_stream(context, run_id=prepared.run_id)
+        raise
     try:
         await require_coach_version(factory, access, run.agent_version_id)
         await check_binding()
@@ -105,6 +152,7 @@ async def submit_coach_turn(
     if prepared.run is None:
         stream = runtime.attach_stream(context, run_id=run.id)
     else:
+
         async def with_material():
             # Only the producer inherits the material. Attach/replay reads persisted events.
             with bind_turn_material(TurnMaterial(run.id, material_text, model_task)):
@@ -130,14 +178,52 @@ async def submit_coach_turn(
             )
         )
 
+        # Two same-key POSTs can both prepare before the producer claims its
+        # lease. A failed header send must not close the other response's Run.
+        state = request.app.state
+        if not hasattr(state, "coach_preparations"):
+            state.coach_preparations = {}
+        pending = state.coach_preparations
+        pending[run.id] = pending.get(run.id, 0) + 1
+
+        def release() -> bool:
+            pending[run.id] -= 1
+            if pending[run.id]:
+                return False
+            del pending[run.id]
+            return True
+
         async def on_unstarted() -> None:
-            await runtime.close_unstarted_stream(context, run_id=run.id)
+            if release():
+                await runtime.close_unstarted_stream(context, run_id=run.id)
+
+    async def check_start() -> None:
+        nonlocal stream
+        await check_binding()
+        current = await checked_run()
+        # The winner can finish, acquire the lease, or register a live hub
+        # between preparation and ASGI's first read. Follow its durable prefix.
+        if prepared.run is not None and (
+            current.status != "RUNNING"
+            or current.execution_owner is not None
+            or runtime.stream_registry.get(run.id) is not None
+        ):
+            stream = runtime.attach_stream(context, run_id=run.id, prepared_run=current)
+
+    async def events():
+        try:
+            async with aclosing(coach_events(stream, run)) as source:
+                async for event in source:
+                    yield event
+        finally:
+            if prepared.run is not None:
+                release()
 
     return CoachStreamResponse(
         request,
         thread_id,
-        stream,
-        check_binding,
+        events(),
+        check_start,
         on_unstarted=on_unstarted,
         headers={"X-AgentHub-Run-Id": str(run.id), "X-AgentHub-Turn-Id": str(turn.id)},
     )

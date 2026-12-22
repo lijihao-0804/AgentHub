@@ -57,6 +57,7 @@ def _context_only(version: AgentVersion) -> bool:
     retrieval = spec["retrieval"]
     return (
         spec["tools"] == []
+        and not frozen.model_plan.fallbacks
         and set(runtime) <= _RUNTIME_FIELDS
         and runtime.get("working_state_enabled", False) is False
         and set(memory) <= {"long_term_memory", "thread_history_search"}

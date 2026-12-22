@@ -1,5 +1,6 @@
 """Stop local SSE delivery on committed revocation in the single-process Coach service."""
 
+import asyncio
 from asyncio import Event
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
@@ -24,6 +25,9 @@ def _subscriptions(request: Request) -> dict[UUID, set[Event]]:
 
 
 def revoke_subscribers(request: Request, thread_id: UUID) -> None:
+    # The boundary tracks requests that may still be resolving a Thread or Run.
+    for stop in getattr(request, "scope", {}).get("agenthub.coach.pending", ()):
+        stop.set()
     for stop in _subscriptions(request).get(thread_id, ()):
         stop.set()
 
@@ -78,6 +82,15 @@ async def guarded_stream(
     listeners = active.setdefault(thread_id, set())
     listeners.add(stop)
     started = False
+
+    async def read() -> AgentEvent | None:
+        nonlocal started
+        # Revocation may win between scheduling the read and entering the task.
+        if stop.is_set():
+            return None
+        started = True
+        return await anext(stream, None)
+
     try:
         async with aclosing(stream):
             try:
@@ -86,11 +99,23 @@ async def guarded_stream(
                 return
             if stop.is_set():
                 return
-            started = True
-            async for event in stream:
-                if stop.is_set():
-                    return
-                yield event
+            # A silent upstream can otherwise keep a revoked subscription and
+            # its admission slot indefinitely. Cancel only this pending read.
+            revoked = asyncio.create_task(stop.wait())
+            pending = None
+            try:
+                while not stop.is_set():
+                    pending = asyncio.create_task(read())
+                    await asyncio.wait((pending, revoked), return_when=asyncio.FIRST_COMPLETED)
+                    if stop.is_set() or (event := pending.result()) is None:
+                        return
+                    yield event
+            finally:
+                tasks = [revoked] if pending is None else [revoked, pending]
+                for task in tasks:
+                    task.cancel()
+                with CancelScope(shield=True):
+                    await asyncio.gather(*tasks, return_exceptions=True)
     finally:
         listeners.discard(stop)
         if not listeners:

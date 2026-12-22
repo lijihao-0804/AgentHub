@@ -1,6 +1,7 @@
 """Server-to-server teaching integration. A browser never chooses a platform actor."""
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Annotated
 from uuid import UUID
 
@@ -22,6 +23,7 @@ from apps.api.coach_version import require_coach_version
 from apps.api.dependencies import get_db_session_factory
 from apps.api.run_stream_response import run_admission
 from packages.agent_runtime.coach_scope import active_coach_runs
+from packages.control_plane.rbac import WORKSPACE_READ
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.workspace_rls import workspace_scope
@@ -38,10 +40,34 @@ class Conversation(BaseModel):
 
 
 async def scoped_access(
+    request: Request,
     access: Annotated[CoachAccess, Depends(coach_access)],
 ) -> AsyncIterator[CoachAccess]:
-    with workspace_scope(access.context):
-        yield access
+    context = access.context
+    if context.execution_origin != "API" or "agent_run" not in context.permissions:
+        raise AgentHubError("FORBIDDEN", "Coach access denied.", 403)
+    # The service member may also publish versions or approve actions. Only
+    # execution and the read used by attach_stream belong in a Coach request.
+    context = context.model_copy(
+        update={"permissions": context.permissions & {"agent_run", WORKSPACE_READ}}
+    )
+    # A scalar FastAPI query parameter otherwise silently uses the last cursor.
+    if (
+        request.method == "GET"
+        and request.scope["path"].endswith("/stream")
+        and len(request.query_params.getlist("after_sequence")) > 1
+    ):
+        raise AgentHubError("VALIDATION_ERROR", "Request validation failed.", 422)
+    with workspace_scope(context):
+        try:
+            yield replace(access, context=context)
+        except AgentHubError as exc:
+            if exc.status_code < 500:
+                raise
+            # The common handler forwards domain messages and headers verbatim.
+            raise AgentHubError(
+                "COACH_UNAVAILABLE", "Coach is unavailable.", exc.status_code
+            ) from None
 
 
 Access = Annotated[CoachAccess, Depends(scoped_access, scope="request")]

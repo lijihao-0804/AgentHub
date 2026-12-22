@@ -38,17 +38,32 @@ def get_coach_runtime(request: Request) -> AgentRunService:
         service.memory_selector = None
         service.terminal_observer = None
 
+    # A cached runtime can outlive the application lifespan that built it.
+    # Never attach to another database or inherit the ordinary actor's memory.
+    if (
+        service is getattr(state, "agent_run_service", None)
+        or service.session_factory is not factory
+        or service.memory_selector is not None
+        or service.memory_writer is not None
+        or service.terminal_observer is not None
+    ):
+        raise AgentHubError("COACH_NOT_CONFIGURED", "Coach is unavailable.", 503)
+
+    gateway = service.model_gateway_factory
+    if isinstance(gateway, QuotaGatewayFactory) and gateway.quota is not quota:
+        raise QuotaError()
     if isinstance(quota, WorkspaceQuotas):
-        if not isinstance(service, QuotaRunService) or service.quotas is not quota:
+        if (
+            not isinstance(service, QuotaRunService)
+            or service.quotas is not quota
+            or not isinstance(gateway, QuotaGatewayFactory)
+        ):
             raise QuotaError()
-    elif isinstance(quota, WorkspaceModelQuota):
-        gateway = getattr(service, "model_gateway_factory", None)
-        if isinstance(gateway, QuotaGatewayFactory):
-            if gateway.quota is not quota:
-                raise QuotaError()
-        elif callable(gateway):
-            service.model_gateway_factory = QuotaGatewayFactory(gateway, quota)
-        else:
+    elif isinstance(service, QuotaRunService):
+        raise QuotaError()
+    elif isinstance(quota, WorkspaceModelQuota) and not isinstance(gateway, QuotaGatewayFactory):
+        if not callable(gateway):
             raise QuotaError()
+        service.model_gateway_factory = QuotaGatewayFactory(gateway, quota)
     state.coach_run_service = service
     return service

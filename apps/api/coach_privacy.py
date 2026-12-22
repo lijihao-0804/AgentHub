@@ -2,10 +2,9 @@
 
 import os
 import re
-import unicodedata
 from collections.abc import Mapping
 
-from apps.api.coach_input import _PAGE_REFERENCE
+from apps.api.coach_input import _PAGE_REFERENCE, scan_variants
 from packages.core.errors.exceptions import AgentHubError
 
 # Adapt the value signatures from core.redaction and memory.admission. Their full
@@ -19,9 +18,10 @@ _CREDENTIAL = re.compile(
         |(?:AKIA|ASIA)[a-z0-9]{16}
         |AIza[a-z0-9_-]{35}
         |eyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+
-        |Bearer\s+[a-z0-9._~+/=-]{8,}
+        |Bearer\s+[a-z0-9._~+/=-]{6,}
         |Authorization["']?\s*[:=]\s*["']?Basic\s+[a-z0-9+/=]{8,}
         |[a-z][a-z0-9+.-]{0,31}://[^\s/:@]*:[^\s/@]+@
+        |(?:forge_session|leetcode_session|csrftoken)["']?\s*(?::|=(?!=))\s*["']?[^\s"';,]{3,}
     )
     """,
     re.IGNORECASE | re.VERBOSE | re.ASCII,
@@ -64,13 +64,12 @@ def _unsafe(value: object, coach_token: str, *, page: bool = False) -> bool:
         return any(_unsafe(item, coach_token, page=page) for item in value)
     if not isinstance(value, str):
         return False
-    text = unicodedata.normalize("NFKC", value)
-    text = "".join(char for char in text if unicodedata.category(char) != "Cf")
-    return bool(
+    return any(
         (coach_token and coach_token in text)
         or _CREDENTIAL.search(text)
         or _ASSIGNMENT.search(text)
         or (page and _PAGE_REFERENCE.search(text))
+        for text in scan_variants(value)
     )
 
 

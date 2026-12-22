@@ -3,7 +3,7 @@
 import re
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, String, Uuid, select
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, String, Uuid, bindparam, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from packages.core.database import Base
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.threads.models import ThreadTurn
 
 
 class CoachRequest(Base):
@@ -41,18 +42,33 @@ async def reserve_request(
     digest: str,
 ) -> None:
     """Reserve before opening a turn, after the caller verifies Coach ownership."""
-    if not re.fullmatch("[0-9a-f]{32}", client_token) or not re.fullmatch("[0-9a-f]{64}", digest):
+    if (
+        not isinstance(client_token, str)
+        or not re.fullmatch("[0-9a-f]{32}", client_token)
+        or not isinstance(digest, str)
+        or not re.fullmatch("[0-9a-f]{64}", digest)
+    ):
         raise AgentHubError("INVALID_COACH_REQUEST", "Invalid Coach request identity.", 422)
 
     workspace_id = UUID(context.workspace_id)
     async with factory.begin() as session:
+        # Never adopt a pre-existing Turn with a missing reservation. Its text
+        # alone cannot prove the original attachment, grant or proposal digest.
+        workspace = bindparam("workspace_id", workspace_id)
+        thread = bindparam("thread_id", thread_id)
+        token = bindparam("client_token", client_token)
+        existing_turn = select(ThreadTurn.id).where(
+            ThreadTurn.workspace_id == workspace,
+            ThreadTurn.thread_id == thread,
+            ThreadTurn.client_token == token,
+        )
         stored = await session.scalar(
             insert(CoachRequest)
-            .values(
-                workspace_id=workspace_id,
-                thread_id=thread_id,
-                client_token=client_token,
-                digest=digest,
+            .from_select(
+                ["workspace_id", "thread_id", "client_token", "digest"],
+                select(workspace, thread, token, bindparam("digest", digest)).where(
+                    ~existing_turn.exists()
+                ),
             )
             .on_conflict_do_nothing(index_elements=["workspace_id", "thread_id", "client_token"])
             .returning(CoachRequest.digest)

@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import with_loader_criteria
 
 from packages.control_plane.rbac import resolve_permissions
 from packages.core.errors.exceptions import AgentHubError
@@ -17,7 +18,13 @@ def _missing() -> AgentHubError:
     return AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
 
 
-def _identity(context: WorkspaceExecutionContext) -> tuple[UUID, UUID]:
+def _identity(
+    context: WorkspaceExecutionContext, subject_id: UUID, agent_id: UUID, conversation_id: UUID
+) -> tuple[UUID, UUID]:
+    if context.execution_origin != "API" or not all(
+        isinstance(key, UUID) and key.int for key in (subject_id, agent_id, conversation_id)
+    ):
+        raise _missing()
     roles = resolve_permissions(context.organization.org_role, context.workspace_role)
     if "agent_run" not in roles or "agent_run" not in context.permissions:
         raise _missing()
@@ -43,7 +50,7 @@ class CoachBindings:
         agent_id: UUID,
         conversation_id: UUID,
     ) -> UUID:
-        workspace_id, actor_id = _identity(context)
+        workspace_id, actor_id = _identity(context, subject_id, agent_id, conversation_id)
         async with self._sessions.begin() as session:
             statement = (
                 insert(CoachBinding)
@@ -76,7 +83,7 @@ class CoachBindings:
         agent_id: UUID,
         conversation_id: UUID,
     ) -> UUID:
-        workspace_id, actor_id = _identity(context)
+        workspace_id, actor_id = _identity(context, subject_id, agent_id, conversation_id)
         async with self._sessions() as session:
             return await self._existing(
                 session, workspace_id, conversation_id, actor_id, subject_id, agent_id
@@ -90,7 +97,7 @@ class CoachBindings:
         agent_id: UUID,
         conversation_id: UUID,
     ) -> UUID:
-        workspace_id, actor_id = _identity(context)
+        workspace_id, actor_id = _identity(context, subject_id, agent_id, conversation_id)
         async with self._sessions.begin() as session:
             return await self._existing(
                 session, workspace_id, conversation_id, actor_id, subject_id, agent_id, revoke=True
@@ -107,16 +114,27 @@ class CoachBindings:
         *,
         revoke: bool = False,
     ) -> UUID:
-        binding = await session.get(
-            CoachBinding,
-            {"workspace_id": workspace_id, "conversation_id": conversation_id},
-            with_for_update=revoke,
-        )
+        key = {"workspace_id": workspace_id, "conversation_id": conversation_id}
+        if revoke:
+            # Scope the lock itself. A foreign DELETE must not lock the owner's row.
+            owner = with_loader_criteria(
+                CoachBinding,
+                (CoachBinding.actor_id == actor_id)
+                & (CoachBinding.subject_id == subject_id)
+                & (CoachBinding.agent_id == agent_id),
+            )
+            binding = await session.get(CoachBinding, key, with_for_update=True, options=[owner])
+        else:
+            binding = await session.get(CoachBinding, key, with_for_update=False)
         if (
             binding is None
+            or binding.workspace_id != workspace_id
+            or binding.conversation_id != conversation_id
             or binding.actor_id != actor_id
             or binding.subject_id != subject_id
             or binding.agent_id != agent_id
+            or not isinstance(binding.thread_id, UUID)
+            or not binding.thread_id.int
         ):
             raise _missing()
         if binding.revoked_at is not None:

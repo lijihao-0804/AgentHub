@@ -7,15 +7,15 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _Count = Annotated[int, Field(ge=0, le=100_000_000)]
-_ProblemId = Annotated[int, Field(ge=1, le=100_000_000)]
+ProblemId = Annotated[int, Field(ge=1, le=100_000_000)]
 
 
 class _LearningModel(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
+    model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
 
 
 class LearningProgress(_LearningModel):
-    problem_id: _ProblemId
+    problem_id: ProblemId
     rounds: _Count
     submits: _Count
     ac_submits: _Count
@@ -31,7 +31,7 @@ class LearningQueue(_LearningModel):
     date: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     overdue: _Count
     due_today: _Count
-    problem_ids: list[_ProblemId] = Field(max_length=5)
+    problem_ids: list[ProblemId] = Field(max_length=5)
 
     @field_validator("date")
     @classmethod
@@ -66,13 +66,13 @@ class LearningFacts(_LearningModel):
 
 
 class LearningGrant(_LearningModel):
-    subject_id: str
-    conversation_id: str
-    client_token: str = Field(pattern=r"^[0-9a-f]{32}$")
+    subject_id: str = Field(repr=False)
+    conversation_id: str = Field(repr=False)
+    client_token: str = Field(pattern=r"^[0-9a-f]{32}$", repr=False)
     issued_at: int
     expires_at: int
-    facts: LearningFacts
-    signature: str = Field(pattern=r"^[0-9a-f]{64}$")
+    facts: LearningFacts = Field(repr=False)
+    signature: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
 
     @field_validator("subject_id", "conversation_id")
     @classmethod
