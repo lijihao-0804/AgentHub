@@ -186,14 +186,17 @@ async def test_direct_cancel_observed_only_after_commit(method, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("excluded", ["pilot", "evaluation", "case", "turn", "prepare", None])
+@pytest.mark.parametrize(
+    "excluded", ["pilot", "evaluation", "origin", "case", "turn", "prepare", None]
+)
 async def test_online_worker_rechecks_persisted_exclusions(excluded):
     workspace, run, thread = uuid4(), uuid4(), uuid4()
     engine = create_engine("sqlite://")
     with Session(engine) as sql:
         conn = sql.connection()
         conn.exec_driver_sql(
-            "CREATE TABLE agent_runs (workspace_id,id,thread_id,status,started_at,completed_at)"
+            "CREATE TABLE agent_runs "
+            "(workspace_id,id,thread_id,status,started_at,completed_at,is_evaluation)"
         )
         conn.exec_driver_sql("CREATE TABLE evaluation_run_bindings (workspace_id,id,agent_run_id)")
         conn.exec_driver_sql("CREATE TABLE support_pilot_budgets (workspace_id)")
@@ -219,8 +222,8 @@ async def test_online_worker_rechecks_persisted_exclusions(excluded):
             ),
         )
         conn.exec_driver_sql(
-            "INSERT INTO agent_runs VALUES (?,?,?,'SUCCEEDED','2026-01-01','2026-01-02')",
-            (workspace.hex, run.hex, thread.hex),
+            "INSERT INTO agent_runs VALUES (?,?,?,'SUCCEEDED','2026-01-01','2026-01-02',?)",
+            (workspace.hex, run.hex, thread.hex, excluded == "origin"),
         )
         if excluded == "pilot":
             conn.exec_driver_sql("INSERT INTO support_pilot_budgets VALUES (?)", (workspace.hex,))
