@@ -71,6 +71,12 @@ def expose(root: Path, digests: dict[str, str], candidate: dict) -> list[dict]:
     One ledger per source digest, independent of build, path, order and scoring plan.
     Never use mutable development data or put a ledger in a disposable checkout.
     """
+    samples = _consume(root, digests, candidate, VERSION)
+    _validate(samples)
+    return samples
+
+
+def _consume(root: Path, digests: dict[str, str], candidate: dict, schema: str) -> list[dict]:
     _require(bool(digests) and _unique(list(digests.values())))
     for name, digest in digests.items():
         _require(re.fullmatch(r"[a-z0-9_]+", name) and re.fullmatch("[a-f0-9]{64}", digest))
@@ -82,7 +88,7 @@ def expose(root: Path, digests: dict[str, str], candidate: dict) -> list[dict]:
     event = canonical_json(
         dict(
             at=datetime.now(UTC).isoformat(),
-            schema=VERSION,
+            schema=schema,
             files=digests,
             candidate=candidate,
             split="independent-functional",
@@ -104,7 +110,6 @@ def expose(root: Path, digests: dict[str, str], candidate: dict) -> list[dict]:
         rows = _decode(data)
         _require(type(rows) is list)
         samples.extend(rows)
-    _validate(samples)
     return samples
 
 
@@ -116,6 +121,9 @@ def inputs(samples: list[dict]) -> list[list[dict]]:
 
 def projection_matches(sample, result):
     """Strict optional decoration fidelity only. Text needs independent review."""
+    if result and result.get("interactive_view") is not None:
+        # The legacy grader cannot score a generated card or a no-card veto.
+        return False
     if not result or not result.get("answer", "").strip() or "[[view:" in result["answer"]:
         return False
     view, line = result["view"], result["line"]
