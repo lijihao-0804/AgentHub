@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from apps.api.coach_auth import CoachAccess, coach_access
+from apps.api.coach_feedback import feedback_task, selection_material
 from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
@@ -190,7 +191,14 @@ async def stream_turn(
     identity = {"input_text": payload.input_text, "evidence": evidence}
     if payload.presentation is not None:
         identity["presentation"] = payload.presentation
-    material = render_material(evidence)
+    if payload.view_event is not None:
+        # Bind the original selection, not a reconstructed caption or service identifier
+        # in the learning history. A changed source, frame or local input is a new request.
+        event = payload.view_event.model_dump(mode="json", exclude_none=True)
+        identity["view_event"] = event
+        material = await selection_material(factory, access, thread_id, event)
+    else:
+        material = render_material(evidence)
     hidden = (
         project_hidden_name(payload.input_text)
         if payload.study_mode == "auto" and payload.learning_context is None
@@ -207,6 +215,9 @@ async def stream_turn(
         )
     ):
         plan = plan_presentation(payload, lesson=lesson)
+    task = plan.model_task if plan else hidden or lesson or personal or concise_reply(payload)
+    if payload.view_event is not None:
+        task = feedback_task(task or payload.input_text)
     await reserve_request(
         factory,
         access.context,
@@ -221,9 +232,7 @@ async def stream_turn(
         input_text=payload.input_text,
         client_token=payload.client_token,
         material_text=material,
-        model_task=plan.model_task
-        if plan
-        else hidden or lesson or personal or concise_reply(payload),
+        model_task=task,
         presentation_choices=plan.choices if plan else (),
         view_problem_id=plan.view_problem_id if plan else None,
     )

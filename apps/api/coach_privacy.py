@@ -58,7 +58,7 @@ def _unsafe(value: object, coach_token: str, *, page: bool = False) -> bool:
                 return True
             if isinstance(item, str) and _ASSIGNMENT.match(f'{key}="{item}"'):
                 return True
-            if _unsafe(item, coach_token, page=page or key == "page_context"):
+            if _unsafe(item, coach_token, page=page or key in {"page_context", "selected_state"}):
                 return True
         return False
     if isinstance(value, (list, tuple)):

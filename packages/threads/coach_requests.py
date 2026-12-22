@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from packages.core.database import Base
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.threads.coach_models import CoachBinding
 from packages.threads.models import ThreadTurn
 
 
@@ -57,6 +58,18 @@ async def reserve_request(
         workspace = bindparam("workspace_id", workspace_id)
         thread = bindparam("thread_id", thread_id)
         token = bindparam("client_token", client_token)
+        # The caller authenticated the subject against this unique thread. Lock the
+        # same binding as CoachBindings.revoke until commit. SQLite omits FOR SHARE
+        # but still evaluates the live predicate within the INSERT statement.
+        live = (
+            select(CoachBinding.thread_id)
+            .where(
+                CoachBinding.workspace_id == workspace,
+                CoachBinding.thread_id == thread,
+                CoachBinding.revoked_at.is_(None),
+            )
+            .with_for_update(read=True)
+        )
         existing_turn = select(ThreadTurn.id).where(
             ThreadTurn.workspace_id == workspace,
             ThreadTurn.thread_id == thread,
@@ -66,7 +79,7 @@ async def reserve_request(
             insert(CoachRequest)
             .from_select(
                 ["workspace_id", "thread_id", "client_token", "digest"],
-                select(workspace, thread, token, bindparam("digest", digest)).where(
+                live.with_only_columns(workspace, thread, token, bindparam("digest", digest)).where(
                     ~existing_turn.exists()
                 ),
             )
@@ -74,6 +87,10 @@ async def reserve_request(
             .returning(CoachRequest.digest)
         )
         if stored is None:
+            # An existing Turn can short-circuit the INSERT before it locks a row.
+            # Do not disclose even a digest conflict after revocation.
+            if (await session.execute(live)).scalar_one_or_none() is None:
+                raise AgentHubError("THREAD_NOT_FOUND", "The thread was not found.", 404)
             # A separate READ COMMITTED statement sees a concurrent winner.
             stored = await session.scalar(
                 select(CoachRequest.digest).where(

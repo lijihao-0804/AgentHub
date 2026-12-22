@@ -3,10 +3,12 @@
 import re
 import unicodedata
 from typing import Literal, Self
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from apps.api.coach_learning import LearningGrant, ProblemId
+from packages.core.interactive import normalize_view, valid_label
 
 
 def scan_variants(value: str) -> tuple[str, ...]:
@@ -69,6 +71,51 @@ class CoachPageContext(_CoachInput):
         return self
 
 
+class ViewEvent(_CoachInput):
+    """Untrusted selection. The route must bind it to an authorized, completed Run."""
+
+    run_id: str = Field(min_length=36, max_length=36, repr=False)
+    block: int = Field(ge=0, le=3)
+    frame: int = Field(ge=0, le=4095)
+    sample: dict | None = Field(default=None, repr=False)
+    cue: str | None = Field(default=None, max_length=120, repr=False)
+
+    @field_validator("run_id")
+    @classmethod
+    def _canonical_id(cls, value: str) -> str:
+        parsed = UUID(value)
+        if not parsed.int or str(parsed) != value:
+            raise ValueError("Expected a canonical non-nil Run UUID.")
+        return value
+
+    @field_validator("sample")
+    @classmethod
+    def _custom_example(cls, value: dict) -> dict:
+        if (
+            value.get("type") != "example"
+            or value.get("kind") not in ("array", "binary_search", "sliding_window")
+            or "input" not in value
+        ):
+            raise ValueError("Expected a complete custom example.")
+        view = normalize_view({"v": 1, "blocks": [value]})
+        if view is None:
+            raise ValueError("Invalid custom example.")
+        return view["blocks"][0]
+
+    @field_validator("cue")
+    @classmethod
+    def _safe_cue(cls, value: str) -> str:
+        if not valid_label(value, 120):
+            raise ValueError("Expected a plain animation cue.")
+        return value
+
+    @model_validator(mode="after")
+    def _exclusive_context(self) -> Self:
+        if self.sample is not None and self.cue is not None:
+            raise ValueError("A selection cannot include both an example and an animation cue.")
+        return self
+
+
 class CoachTurn(_CoachInput):
     input_text: str = Field(min_length=1, max_length=12_000, repr=False)
     client_token: str = Field(pattern=r"^[a-f0-9]{32}$", repr=False)
@@ -81,9 +128,19 @@ class CoachTurn(_CoachInput):
     practice_snapshot: str | None = Field(default=None, max_length=8_000, repr=False)
     page_context: CoachPageContext | None = Field(default=None, repr=False)
     learning_context: LearningGrant | None = Field(default=None, repr=False)
+    view_event: ViewEvent | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def _check_capabilities(self) -> Self:
+        if self.view_event is not None and (
+            self.presentation != "interactive-v1"
+            or self.study_mode != "auto"
+            or self.page_context is not None
+            or self.learning_context is not None
+            or self.practice_snapshot is not None
+            or self.teaching_step is not None
+        ):
+            raise ValueError("A view selection requires a standalone interactive auto turn.")
         if self.practice_snapshot is not None and self.study_mode != "code":
             raise ValueError("practice_snapshot requires code mode.")
         if self.teaching_step is not None and (
