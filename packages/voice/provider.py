@@ -1,10 +1,11 @@
-"""Beijing voice transport. Only the stateless HTTP pool outlives a turn."""
+"""Beijing voice transport. Only the HTTP pool and TLS settings outlive a turn."""
 
 import asyncio
 import base64
 import json
 import logging
 import re
+import ssl
 import uuid
 from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import asynccontextmanager, contextmanager
@@ -81,6 +82,11 @@ async def _receive(ws, timeout=12):
     return event
 
 
+async def _close(ws, usage: Usage) -> None:
+    with _boundary(usage, "voice_close"):
+        await ws.close()
+
+
 async def _lines(response: httpx.Response) -> AsyncIterator[bytes]:
     # Bound even an unterminated SSE line. Decode only complete data records.
     pending = b""
@@ -106,6 +112,9 @@ class AliyunVoiceProvider:
             raise VoiceError("voice_credential")
         self._host = host
         self._headers = {"Authorization": "Bearer " + api_key}
+        self._tls: ssl.SSLContext | None = None
+        self._tls_lock = asyncio.Lock()
+        self._asr_closes: dict[int, asyncio.Task[None] | None] = {}
         self._http = httpx.AsyncClient(
             trust_env=False,
             follow_redirects=False,
@@ -118,6 +127,35 @@ class AliyunVoiceProvider:
     async def aclose(self) -> None:
         await self._http.aclose()
 
+    async def _tls_context(self) -> ssl.SSLContext:
+        # The first concurrent ASR/TTS pair loads the system trust store once,
+        # off the event loop. Each dial still performs a separate TLS handshake.
+        async with self._tls_lock:
+            if self._tls is None:
+                self._tls = await asyncio.to_thread(ssl.create_default_context)
+            return self._tls
+
+    @asynccontextmanager
+    async def _speaker_scope(self, usage: Usage):
+        # run_turn opens the speaker concurrently with recognition. Both paths
+        # hold the same live per-turn Usage, whose counters are not a unique key.
+        key = id(usage)
+        if key in self._asr_closes:
+            raise VoiceError("voice_speaker_unavailable")
+        self._asr_closes[key] = None
+        try:
+            yield
+        finally:
+            task = self._asr_closes.pop(key)
+            if task is not None:
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    # Never leave an unobserved close racing final accounting.
+                    usage.complete = False
+                    await asyncio.gather(task, return_exceptions=True)
+                    raise
+
     @asynccontextmanager
     async def _session(self, model, config, usage):
         with _boundary(usage, "voice_connect"):
@@ -127,13 +165,14 @@ class AliyunVoiceProvider:
                 f"wss://{self._host}/api-ws/v1/realtime?model={model}",
                 additional_headers=self._headers,
                 proxy=None,
+                ssl=await self._tls_context(),
                 compression=None,
                 logger=_SILENT,
                 open_timeout=6,
-                # ASR teardown is on the critical path from final transcript to routing.
                 close_timeout=0.08 if model == ASR else 1,
                 max_size=1 << 20,
             )
+        finished = False
         try:
             with _boundary(usage, "voice_handshake"):
                 async with asyncio.timeout(6):
@@ -143,10 +182,27 @@ class AliyunVoiceProvider:
                     if (await _receive(ws))["type"] != "session.updated":
                         raise VoiceError("voice_session")
             yield ws
+            finished = True
         finally:
-            # Never reuse a stateful connection, including on barge-in.
-            with _boundary(usage, "voice_close"):
-                await ws.close()
+            # Only overlap the close handshake after final + receipt processing
+            # and a successful session.finish. Standalone calls and failures
+            # still close inline. No websocket is ever handed to another turn.
+            key = id(usage)
+            if (
+                finished
+                and model == ASR
+                and key in self._asr_closes
+                and self._asr_closes[key] is None
+            ):
+                task = asyncio.create_task(_close(ws, usage))
+                self._asr_closes[key] = task
+                # Start closing now and surface synchronous close failures here.
+                await asyncio.sleep(0)
+                if task.done() and self._asr_closes.get(key) is task:
+                    self._asr_closes[key] = None
+                    task.result()
+            else:
+                await _close(ws, usage)
 
     async def recognize(self, frames: AsyncIterable[bytes], usage: Usage) -> str:
         config = dict(
@@ -185,6 +241,9 @@ class AliyunVoiceProvider:
                         if event["type"] == "conversation.item.input_audio_transcription.completed":
                             if not committed:
                                 raise VoiceError("voice_early_final")
+                            # Retain the receipt even if the upload is cancelled
+                            # while draining the already dispatched commit.
+                            usage.asr_seconds += _count(event.get("usage"), "duration", usage)
                             return event
 
                 tasks = [asyncio.create_task(upload()), asyncio.create_task(listen())]
@@ -194,7 +253,6 @@ class AliyunVoiceProvider:
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
-                usage.asr_seconds += _count(final.get("usage"), "duration", usage)
                 text = final["transcript"]
                 if not isinstance(text, str) or not text.strip():
                     raise VoiceError("voice_transcript")
@@ -210,7 +268,7 @@ class AliyunVoiceProvider:
             response_format="pcm",
             sample_rate=24000,
         )
-        async with self._session(TTS, config, usage) as ws:
+        async with self._speaker_scope(usage), self._session(TTS, config, usage) as ws:
             closed = False
             ready = True
             total = chars = 0

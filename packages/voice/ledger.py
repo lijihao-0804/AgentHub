@@ -45,14 +45,13 @@ _COUNTS = {
     "classifier_in",
     "classifier_out",
 }
+_CLIENT_TIMES = {"endpoint_ms": 10000, "first_sound_ms": 120000, "local_silence_ms": 5000}
 _TIMES = {
     "asr_final_ms",
     "routing_ms",
     "expert_first_token_ms",
     "tts_first_audio_ms",
     "server_audio_ms",
-    "first_sound_ms",
-    "local_silence_ms",
     "elapsed_ms",
 }
 _FAILURES = {
@@ -77,6 +76,8 @@ def safe_metrics(raw: dict[str, Any]) -> dict[str, Any]:
         if key in _FLAGS and type(value) is bool:
             result[key] = value
         elif key in _COUNTS and type(value) is int and 0 <= value < 2**63:
+            result[key] = value
+        elif key in _CLIENT_TIMES and type(value) is int and 0 <= value <= _CLIENT_TIMES[key]:
             result[key] = value
         elif key in _TIMES and type(value) in (float, int) and 0 <= value < 1e12:
             result[key] = value
@@ -104,8 +105,12 @@ def _amount(value: Decimal) -> Decimal:
 
 
 async def _lock_day(session: AsyncSession, day: date) -> VoiceDailyTotal:
-    # Every writer locks the global, identity-free row before any turn. A subsequent
-    # READ COMMITTED statement sees the last admitted turn, even after a lock wait.
+    # Serialize all writers, including settlements for a prior UTC day and the
+    # first admission after midnight. A day row alone cannot protect the sum.
+    # Read totals in subsequent READ COMMITTED statements after the lock wait.
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended("voice_daily_totals", 0)))
+    )
     return (
         await session.scalars(
             select(VoiceDailyTotal).where(VoiceDailyTotal.budget_day == day).with_for_update()
@@ -134,6 +139,7 @@ class VoiceLedger:
         cap_cny: Decimal,
         subject_cap_cny: Decimal,
         reserve_cny: Decimal,
+        lifetime_cap_cny: Decimal | None = None,
     ) -> UUID:
         ids = (workspace_id, subject_id, conversation_id, thread_id, agent_version_id)
         if (
@@ -145,6 +151,10 @@ class VoiceLedger:
         ):
             raise _invalid()
         if any(_amount(v) != v or v <= 0 for v in (cap_cny, subject_cap_cny, reserve_cny)):
+            raise _invalid()
+        if lifetime_cap_cny is not None and (
+            _amount(lifetime_cap_cny) != lifetime_cap_cny or lifetime_cap_cny <= 0
+        ):
             raise _invalid()
         digest = sha256(request_key.encode("ascii")).hexdigest()
         turn_id = uuid4()
@@ -214,6 +224,15 @@ class VoiceLedger:
                     denial = AgentHubError(
                         "VOICE_BUDGET_EXCEEDED", "Voice daily limit reached.", 429
                     )
+                elif lifetime_cap_cny is not None and (
+                    # Daily totals already include reservations, uncertain outcomes
+                    # and any one-time settlement adjustment. Never net them twice.
+                    await session.scalar(select(func.sum(VoiceDailyTotal.charged_cny)))
+                    > lifetime_cap_cny - reserve_cny
+                ):
+                    denial = AgentHubError(
+                        "VOICE_BUDGET_EXCEEDED", "Voice total limit reached.", 429
+                    )
                 else:
                     total.charged_cny += reserve_cny
                     session.add(
@@ -279,7 +298,7 @@ class VoiceLedger:
     ) -> str:
         try:
             async with self._factory.begin() as session:
-                # Read immutable coordinates only. Lock binding -> original day -> turn,
+                # Lock binding -> global budget -> original day -> turn,
                 # never cache the status before a competing settlement has committed.
                 key = (
                     await session.execute(

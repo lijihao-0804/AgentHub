@@ -18,7 +18,7 @@ from apps.api.voice_access import (
     watch_voice,
 )
 from apps.api.voice_interview import questions
-from apps.api.voice_service import AuthorizedProvider, caps, get_provider
+from apps.api.voice_service import AuthorizedProvider, caps, get_provider, lifetime_cap
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.workspace_rls import workspace_scope
 from packages.evaluation.online.voice import project_check, reference_check
@@ -72,11 +72,14 @@ class Media:
         self.transcript = ""
         self.delivery = {}
         self.played = asyncio.Event()
+        self.terminal = False
         self.stats = TurnStats()
 
     async def receive(self):
         while True:
             event = await self.ws.receive()
+            if self.stop.is_set():
+                raise VoiceError("revoked")
             if event["type"] == "websocket.disconnect":
                 raise WebSocketDisconnect()
             data = event.get("bytes")
@@ -98,12 +101,21 @@ class Media:
             obj = _command(event.get("text"))
             if obj == {"type": "cancel"}:
                 return "cancelled"
-            if obj == {"type": "commit"} and not self.committed and self.input_size >= 3200:
-                self.committed = perf_counter()
+            if obj.get("type") == "commit" and not self.committed and self.input_size >= 3200:
+                if obj.keys() - {"type", "endpoint_ms"}:
+                    raise VoiceError("protocol")
+                if "endpoint_ms" in obj:
+                    elapsed = obj["endpoint_ms"]
+                    if type(elapsed) is not int or not 0 <= elapsed <= 10000:
+                        raise VoiceError("protocol")
                 try:
                     self.queue.put_nowait(None)
                 except asyncio.QueueFull:
                     raise VoiceError("protocol") from None
+                self.committed = perf_counter()
+                # Keep client observations only for accepted commits.
+                if "endpoint_ms" in obj:
+                    self.delivery["endpoint_ms"] = obj["endpoint_ms"]
                 continue
             if self.output_size:
                 for kind, key, limit in (
@@ -128,9 +140,13 @@ class Media:
 
     async def frames(self):
         async with asyncio.timeout(40):
-            while (frame := await self.queue.get()) is not None:
-                if self.stop.is_set():
+            while True:
+                frame = await self.queue.get()
+                # EOF itself authorizes the ASR commit. Guard it like PCM.
+                if self.stop.is_set() or self.terminal:
                     raise VoiceError("revoked")
+                if frame is None:
+                    return
                 yield frame
 
     async def emit(self, item):
@@ -172,7 +188,18 @@ class Media:
                 previous=previous,
             )
         )
-        read = asyncio.create_task(self.receive())
+
+        async def listen():
+            try:
+                return await self.receive()
+            finally:
+                # Latch terminal input in the reader itself. A queued cancel
+                # can otherwise lose a scheduling turn to TTS or a new dispatch.
+                self.terminal = True
+                if not runner.done():
+                    runner.cancel()
+
+        read = asyncio.create_task(listen())
         revoked = asyncio.create_task(self.stop.wait())
         try:
             finished, _ = await asyncio.wait(
@@ -180,7 +207,7 @@ class Media:
             )
             if self.stop.is_set():
                 raise VoiceError("revoked")
-            if read in finished:
+            if read in finished or read.done():
                 raise VoiceError(read.result())
             answer = runner.result()
             # Some short replies finish synthesis before the client has played its
@@ -200,6 +227,13 @@ class Media:
                 finally:
                     playback.cancel()
                     await asyncio.gather(playback, return_exceptions=True)
+            # Keep listening through the final authorization round-trip. Once
+            # this decision is made the settlement is durable and idempotent.
+            await recheck_voice(self.ws, self.grant)
+            if self.stop.is_set():
+                raise VoiceError("revoked")
+            if read.done():
+                raise VoiceError(read.result())
             return answer
         finally:
             for job in (runner, read, revoked):
@@ -259,9 +293,6 @@ async def _serve(ws, grant, provider, ledger, turn_id):
             await ws.send_json({"type": "ready", "input_rate": 16000, "output_rate": 24000})
             async with asyncio.timeout(90):
                 answer = await media.run(provider, previous)
-            await recheck_voice(ws, grant)
-            if stop.is_set():
-                raise VoiceError("revoked")
             reason = None
         except WebSocketDisconnect:
             reason = "disconnect"
@@ -304,6 +335,7 @@ async def voice(ws: WebSocket, conversation_id: UUID):
         grant = await authorize_voice(ws, conversation_id)
         provider = get_provider(ws)
         global_cap, user_cap = caps()
+        overall = lifetime_cap()
         factory = ws.app.state.db_session_factory
         ledger = VoiceLedger(factory)
         with workspace_scope(grant.access.context):
@@ -317,6 +349,7 @@ async def voice(ws: WebSocket, conversation_id: UUID):
                 profile_hash=voice_profile_hash(),
                 cap_cny=global_cap,
                 subject_cap_cny=user_cap,
+                lifetime_cap_cny=overall,
                 reserve_cny=RESERVATION,
             )
             try:

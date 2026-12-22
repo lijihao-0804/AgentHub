@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import ssl
 
 import httpx
 import pytest
@@ -21,6 +22,8 @@ class Socket:
         self.sent = []
         self.events = asyncio.Queue()
         self.closed = False
+        self.model = None
+        self.tls = None
         self.push("session.created")
 
     def push(self, kind, **fields):
@@ -49,8 +52,13 @@ class Socket:
         self.push("response.done", response=dict(id=rid, status="completed", usage=usage))
 
 
+@pytest.fixture(scope="module")
+def tls():
+    return ssl.create_default_context()
+
+
 @pytest_asyncio.fixture
-async def adapter(monkeypatch):
+async def adapter(monkeypatch, tls):
     sockets = []
 
     async def dial(url, **kwargs):
@@ -58,11 +66,14 @@ async def adapter(monkeypatch):
         assert kwargs["proxy"] is None and kwargs["logger"].disabled
         assert kwargs["close_timeout"] == (0.08 if url.endswith(ASR) else 1)
         ws = Socket()
+        ws.model = url.split("model=")[1]
+        ws.tls = kwargs["ssl"]
         sockets.append(ws)
         return ws
 
     monkeypatch.setattr(p, "_Direct", dial)
     service = p.AliyunVoiceProvider(HOST, "st-synthetic")
+    service._tls = tls
     try:
         yield service, sockets
     finally:
@@ -119,6 +130,208 @@ async def test_commit_at_eof(adapter):
         "session.finish",
     ]
     assert ws.sent[0]["session"]["turn_detection"] is None
+
+
+async def _frames():
+    yield b"12"
+
+
+@pytest.mark.asyncio
+async def test_parallel_dials_only_share_verified_tls_settings(adapter):
+    service, sockets = adapter
+    service._tls = None
+
+    async def speaker(usage):
+        async with service.speaker(usage):
+            pass
+
+    usages = [Usage(), Usage()]
+    await asyncio.gather(
+        *(speaker(u) for u in usages), *(service.recognize(_frames(), u) for u in usages)
+    )
+    assert sorted(s.model for s in sockets) == sorted([ASR, TTS] * 2)
+    assert len({id(s) for s in sockets}) == 4
+    assert all(s.closed and s.tls is service._tls for s in sockets)
+    assert service._tls.check_hostname and service._tls.verify_mode == ssl.CERT_REQUIRED
+    assert not service._asr_closes
+
+
+@pytest.mark.asyncio
+async def test_first_audio_does_not_wait_for_asr_close_or_tts_receipt(adapter):
+    service, sockets = adapter
+    usage = Usage()
+    release = asyncio.Event()
+    closing = asyncio.Event()
+    heard = asyncio.Event()
+
+    async def frames():
+        ws = sockets[-1]
+        close = ws.close
+
+        async def slow_close():
+            assert ws.sent[-1]["type"] == "session.finish"
+            closing.set()
+            await release.wait()
+            await close()
+
+        ws.close = slow_close
+        yield b"12"
+
+    async def turn():
+        async with service.speaker(usage) as speak:
+            tts = sockets[0]
+            assert await service.recognize(frames(), usage) == "最终"
+            assert usage == Usage(asr_seconds=2)
+            assert [e["type"] for e in tts.sent] == ["session.update"]
+            tts.push("response.audio.delta", response_id="a", delta="AQI=")
+            audio = speak("第一句")
+            assert await anext(audio) == b"\x01\x02"
+            heard.set()
+            assert await collect(audio) == []
+
+    task = asyncio.create_task(turn())
+    try:
+        await asyncio.wait_for(heard.wait(), 1)
+        assert closing.is_set() and not sockets[1].closed
+        assert usage.tts_characters == 0
+        tts = sockets[0]
+        assert [e["type"] for e in tts.sent[1:]] == [
+            "input_text_buffer.append",
+            "input_text_buffer.commit",
+        ]
+        tts.push(
+            "response.done", response=dict(id="a", status="completed", usage={"characters": 3})
+        )
+        async with asyncio.timeout(1):
+            while not tts.closed:
+                await asyncio.sleep(0)
+        assert usage == Usage(asr_seconds=2, tts_characters=3)
+        assert not task.done()
+    finally:
+        release.set()
+        await asyncio.wait_for(task, 1)
+    assert all(s.closed for s in sockets) and not service._asr_closes
+
+
+@pytest.mark.asyncio
+async def test_cancelling_turn_exit_still_joins_asr_close(adapter):
+    service, sockets = adapter
+    usage = Usage()
+    release = asyncio.Event()
+    tts_closed = asyncio.Event()
+
+    async def frames():
+        ws = sockets[-1]
+        close = ws.close
+
+        async def slow_close():
+            await release.wait()
+            await close()
+
+        ws.close = slow_close
+        yield b"12"
+
+    async def turn():
+        async with service.speaker(usage):
+            tts = sockets[0]
+            close = tts.close
+
+            async def notify():
+                await close()
+                tts_closed.set()
+
+            tts.close = notify
+            await service.recognize(frames(), usage)
+
+    task = asyncio.create_task(turn())
+    try:
+        await asyncio.wait_for(tts_closed.wait(), 1)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+    assert all(s.closed for s in sockets) and not service._asr_closes
+    assert not usage.complete and usage.asr_seconds == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delayed", [False, True])
+async def test_asr_close_error_is_observed_and_sanitized(adapter, delayed):
+    service, sockets = adapter
+    usage = Usage()
+    release = asyncio.Event()
+
+    async def frames():
+        async def fail():
+            if delayed:
+                await asyncio.wait_for(release.wait(), 1)
+            raise TimeoutError("private")
+
+        sockets[-1].close = fail
+        yield b"12"
+
+    with pytest.raises(VoiceError, match="^voice_close_timeout$"):
+        async with service.speaker(usage):
+            assert await service.recognize(frames(), usage) == "最终"
+            assert delayed
+            release.set()
+    assert not usage.complete and usage.asr_seconds == 2
+    assert not service._asr_closes
+
+
+@pytest.mark.asyncio
+async def test_early_final_cancels_open_input_without_commit(adapter):
+    service, sockets = adapter
+    usage = Usage()
+
+    async def frames():
+        yield b"12"
+        sockets[-1].push("conversation.item.input_audio_transcription.completed", transcript="早")
+        await asyncio.Future()
+
+    async with service.speaker(usage):
+        with pytest.raises(VoiceError, match="voice_early_final"):
+            await asyncio.wait_for(service.recognize(frames(), usage), 1)
+        assert sockets[-1].closed
+        assert [e["type"] for e in sockets[-1].sent] == [
+            "session.update",
+            "input_audio_buffer.append",
+        ]
+    assert not usage.complete
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_commit_drain_retains_completed_receipt(adapter):
+    service, sockets = adapter
+    usage = Usage()
+
+    async def frames():
+        ws = sockets[-1]
+        send = ws.send
+
+        async def slow_send(raw):
+            await send(raw)
+            if json.loads(raw)["type"] == "input_audio_buffer.commit":
+                await asyncio.Future()
+
+        ws.send = slow_send
+        yield b"12"
+
+    task = asyncio.create_task(service.recognize(frames(), usage))
+    try:
+        async with asyncio.timeout(1):
+            while not usage.asr_seconds:
+                await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert sockets[0].closed and not usage.complete and usage.asr_seconds == 2
+    assert [e["type"] for e in sockets[0].sent].count("input_audio_buffer.commit") == 1
 
 
 @pytest.mark.asyncio

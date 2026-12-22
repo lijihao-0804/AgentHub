@@ -30,6 +30,20 @@ def caps() -> tuple[Decimal, Decimal]:
     raise AgentHubError("VOICE_NOT_CONFIGURED", "Invalid speech budget.", 503)
 
 
+def lifetime_cap() -> Decimal | None:
+    """Explicit non-resetting limit for a metered installation."""
+    raw = os.getenv("AGENTHUB_VOICE_TOTAL_CNY")
+    if raw is None:
+        return None
+    try:
+        value = Decimal(raw)
+        if value.is_finite() and RESERVATION <= value <= Decimal(50):
+            return value
+    except InvalidOperation:
+        pass
+    raise AgentHubError("VOICE_NOT_CONFIGURED", "Invalid cumulative speech limit.", 503)
+
+
 def get_provider(ws: WebSocket) -> VoiceProvider:
     # Injection is local to an ASGI app instance. No test-mode HTTP header or env switch.
     factory = getattr(ws.app.state, "voice_provider_factory", None)

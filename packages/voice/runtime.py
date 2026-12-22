@@ -32,20 +32,69 @@ async def _stream[T](iterator: AsyncIterator[T]):
             await close()
 
 
-def _boundary(text: str, first: bool) -> int:
-    # Keep decimal points, identifiers, parenthesized arguments and quoted text intact.
-    pairs = {"(": ")", "（": "）", "[": "]", "【": "】", "“": "”", "`": "`", '"': '"'}
+_PAIRS = {
+    "(": ")",
+    "（": "）",
+    "[": "]",
+    "【": "】",
+    "{": "}",
+    "“": "”",
+    "‘": "’",
+    "「": "」",
+    "『": "』",
+    "`": "`",
+    '"': '"',
+}
+# At a soft pause keep conditions, negations and incomplete predicates attached
+# to their object. In particular the fact guard must see the whole assertion.
+_DEPENDENT = re.compile(
+    r"^(?:当|若|假如|如果|只有|只要|除非|仅当|虽然|即使|尽管|对于|在|因为|要是|无论|不管)"
+    r"|(?:不能|不会|并非|无法|不是|而非|并不|不一定|未必|没有|不|没|未|无|否|"
+    r"可以|能够|必须|需要|可能|应该|是|为|能|会|让|保证|意味着|包括|比如|例如|"
+    r"隔离级别|读已提交|读提交|执行计划|生成计划|估算|队列|前提下|时|下|之前|之后|的话)$"
+)
+_TRANSITION = re.compile(r"因此|所以|然后|接下来|与此同时|但是|不过|否则")
+_WORD_END = re.compile(r"[a-zA-Z]{4,}$")
+_STOPS = "。！？；!?;\n"
+
+
+def _boundary(text: str, first: bool, *, hard_only: bool = False) -> int:
+    """Release clear stops immediately, and use lookahead for ambiguous ones.
+
+    Like Pipecat's SimpleTextAggregator, decide on the stream of characters,
+    independently of where the provider happens to split its tokens. The
+    pending buffer is already bounded by MAX_SPEECH_CHARS.
+    """
     stack = []
     for i, char in enumerate(text, 1):
         if stack and char == stack[-1]:
             stack.pop()
-        elif char in pairs:
-            stack.append(pairs[char])
+        elif char in _PAIRS:
+            stack.append(_PAIRS[char])
         elif not stack:
-            if char in "。！？；!?;\n" and i >= (5 if first else 20):
-                return i
-            if char == "，" and i >= (12 if first else 36):
-                return i
+            # No lookahead needed for an unambiguous Mandarin full stop.
+            # Batch short subsequent sentences to avoid tiny TTS commits.
+            if char in _STOPS and i >= (2 if first else 12):
+                if any(c.isalnum() for c in text[: i - 1]):
+                    return i
+            if hard_only:
+                continue
+            if char == "." and i >= (5 if first else 12):
+                # A trailing dot alone might be part of 3.14, a.b or U.S.
+                word = _WORD_END.search(text[: i - 1])
+                if (
+                    word
+                    and word[0].lower() not in {"prof", "dept", "approx", "misc"}
+                    and re.match(r"\s+[A-Z一-鿿]", text[i:])
+                ):
+                    return i
+            # Never split at an arbitrary character budget, a space in an
+            # English phrase, or an ASCII comma (numbers and argument lists).
+            comma = char == "，" and i >= (8 if first else 24)
+            if comma or (i >= (19 if first else 33) and _TRANSITION.match(text, i - 1)):
+                prefix = text[: i - 1].strip()
+                if prefix and "一" <= prefix[-1] <= "鿿" and not _DEPENDENT.search(prefix):
+                    return i if comma else i - 1
     return 0
 
 
@@ -187,23 +236,45 @@ async def run_turn(
             answer = pending = ""
             whitespace = ""
             first = True
+            tts_count = 0
+            tts_tail = ""
+            held_cut = 0
             asking = stats.interview_mode in ("project", "interview")
             candidate = ""
 
-            async def publish(segment: str) -> None:
-                nonlocal answer, first
+            async def publish(segment: str, *, tentative: bool = False) -> bool:
+                nonlocal answer, first, tts_count, tts_tail
                 # Check complete clauses before either text or audio leaves the
                 # process. Never splice a correction onto a known bad claim.
                 replacement = check_answer(text, segment, cards)
+                if not replacement and held_cut and segment[held_cut - 1] == "，":
+                    # The guard also accepts semicolon-delimited assertions.
+                    # Preserve the flagged clause boundary for its full-match
+                    # rules while letting it see refutations in the rest. The
+                    # punctuation in the output itself is never rewritten.
+                    marked = segment[: held_cut - 1] + "；" + segment[held_cut:]
+                    replacement = check_answer(text, marked, cards)
                 if replacement:
+                    # A provisional pause can precede a refutation such as
+                    # "这个说法不成立". Recheck at a full stop or EOF.
+                    if tentative:
+                        return False
                     stats.fact_corrected = True
                     segment = replacement
                 policy.admit_speech(segment)
                 policy.admit_speech(answer + segment)
                 answer += segment
                 await send(dict(type="answer", text=answer))
-                await segments.put(segment)
+                # Keep the tail intact once seven commits have gone out.
+                # Some providers include earlier context in later usage counts.
+                # Bound fan-out without skipping any per-clause checks.
+                if tts_count < 7:
+                    await segments.put(segment)
+                    tts_count += 1
+                else:
+                    tts_tail += segment
                 first = False
+                return True
 
             async with _stream(
                 provider.generate(messages, purpose="expert", max_tokens=240, usage=stats.usage)
@@ -239,9 +310,14 @@ async def run_turn(
                     if not part:
                         continue
                     pending += part
-                    while cut := _boundary(pending, first):
-                        segment, pending = pending[:cut], pending[cut:]
-                        await publish(segment)
+                    while cut := _boundary(pending, first, hard_only=bool(held_cut)):
+                        if not await publish(
+                            pending[:cut], tentative=pending[cut - 1] not in _STOPS
+                        ):
+                            held_cut = cut
+                            continue
+                        held_cut = 0
+                        pending = pending[cut:]
                         if stats.fact_corrected:
                             pending = ""
                             break
@@ -256,6 +332,9 @@ async def run_turn(
             if not answer.strip():
                 raise VoiceError("empty_answer")
             policy.admit_speech(answer)
+        if kind == "tech" and tts_tail:
+            policy.admit_speech(tts_tail)
+            await segments.put(tts_tail)
         await segments.put(None)
         return answer
 

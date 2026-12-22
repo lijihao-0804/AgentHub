@@ -11,6 +11,7 @@ from packages.voice.profile import estimate
 from tests.unit import test_voice_provider, test_voice_transport
 
 lab = test_voice_transport.lab
+tls = test_voice_provider.tls
 adapter = test_voice_provider.adapter
 
 
