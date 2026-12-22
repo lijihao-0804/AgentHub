@@ -8,6 +8,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.presentation import PROBLEM_BY_KIND, is_presentation_kind_v1
 from packages.model_gateway.contracts import ModelMessage
 
 
@@ -20,6 +21,7 @@ class TurnMaterial:
     run_id: UUID
     text: str = field(repr=False)
     model_task: str | None = field(default=None, repr=False)
+    presentation_choices: tuple[str, ...] = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, UUID) or not self.run_id.int:
@@ -29,6 +31,15 @@ class TurnMaterial:
         ):
             raise _invalid()
         if not isinstance(self.text, str) or (not self.text.strip() and self.model_task is None):
+            raise _invalid()
+        choices = self.presentation_choices
+        if type(choices) is not tuple or len(choices) > len(PROBLEM_BY_KIND):
+            raise _invalid()
+        if choices and (
+            self.model_task is None
+            or not all(is_presentation_kind_v1(kind) for kind in choices)
+            or len(set(choices)) != len(choices)
+        ):
             raise _invalid()
 
 

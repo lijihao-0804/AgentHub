@@ -73,6 +73,8 @@ class CoachTurn(_CoachInput):
     input_text: str = Field(min_length=1, max_length=12_000, repr=False)
     client_token: str = Field(pattern=r"^[a-f0-9]{32}$", repr=False)
     study_mode: Literal["auto", "hint", "review", "code"] = "auto"
+    # The site advertises a renderer, never a selected component or layout.
+    presentation: Literal["teaching-v1"] | None = None
     practice_snapshot: str | None = Field(default=None, max_length=8_000, repr=False)
     page_context: CoachPageContext | None = Field(default=None, repr=False)
     learning_context: LearningGrant | None = Field(default=None, repr=False)

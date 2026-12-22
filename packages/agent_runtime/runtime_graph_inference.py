@@ -41,6 +41,7 @@ from packages.agent_runtime.paper_sentences import (
     render_sentence_selection,
     sentence_target,
 )
+from packages.agent_runtime.presentation import PresentationParser, split_presentation
 from packages.agent_runtime.run_governance import require_governance
 from packages.agent_runtime.runtime_projection import (
     AgentRunState,
@@ -228,6 +229,12 @@ def _context_policy_metadata(
 
 
 class _RuntimeGraphInferenceMixin:
+    def _presentation_choices(self) -> tuple[str, ...]:
+        material = current_turn_material()
+        if material is None or material.run_id != self.run.id:
+            return ()
+        return material.presentation_choices
+
     async def _model_receipt_step(self):
         # Keep one immutable identity per round or auxiliary batch, including retries.
         if getattr(self.context, "execution_origin", "API") != "EVALUATION":
@@ -701,6 +708,20 @@ class _RuntimeGraphInferenceMixin:
         # total only the other, priced rounds.
         self.usage_records.append(usage_record or {"usage": None, "cost": None})
         state["usage_records"] = list(self.usage_records)
+        # The completed response is authoritative for both generation modes.
+        # Keep provider accounting intact, but never checkpoint the control line.
+        presentation = {}
+        choices = self._presentation_choices()
+        if choices:
+            body, choice = split_presentation(response.content, choices)
+            response = replace(response, content=body)
+            if (
+                choice in choices
+                and body.strip()
+                and not response.tool_calls
+                and response.finish_reason not in {"refusal", "content_filter", "tool_calls"}
+            ):
+                presentation = {"presentation_v1": choice}
         messages = list(state["messages"])
         table_only = self._wants_warehouse_table(state)
         if (
@@ -881,6 +902,7 @@ class _RuntimeGraphInferenceMixin:
             {
                 "model_round": next_round,
                 "tool_count": len(response.tool_calls),
+                **presentation,
                 **({"model_purpose": "paper_sentence_selection"} if sentence_selection else {}),
                 **({"paper_sentence_selection_scheduled": True} if schedule_selector else {}),
                 "context_limit": usage.context_limit,
@@ -1239,21 +1261,27 @@ class _RuntimeGraphInferenceMixin:
         *,
         buffer_text: bool = False,
     ):
+        # One parser per physical attempt. A hidden header must not trip the
+        # visible-text retry fence or leak a pending prefix into a retry.
+        choices = self._presentation_choices()
+        parser = PresentationParser(choices) if choices else None
         stream = gateway.stream_resolved(self.context, state["spec"].model_plan, request)
         self.active_model_stream = stream
         table_only = self._wants_warehouse_table(state)
-        content_parts: list[str] = []
         tool_parts: dict[int, dict[str, Any]] = {}
         usage = None
         response: ModelResponse | None = None
+
+        async def emit_text(delta: str) -> None:
+            if delta and not table_only and not buffer_text:
+                self._model_visible_text_emitted = True
+                await self._emit(AgentEventType.MESSAGE_DELTA, {"delta": delta})
+
         try:
             async for event in stream:
                 if event.event_type is ModelStreamEventType.MESSAGE_DELTA:
                     delta = event.message_delta or ""
-                    content_parts.append(delta)
-                    if delta and not table_only and not buffer_text:
-                        self._model_visible_text_emitted = True
-                        await self._emit(AgentEventType.MESSAGE_DELTA, {"delta": delta})
+                    await emit_text(parser.feed(delta) if parser is not None else delta)
                 elif event.event_type is ModelStreamEventType.TOOL_CALL_DELTA:
                     delta = event.tool_call_delta
                     if delta is not None:
@@ -1273,6 +1301,8 @@ class _RuntimeGraphInferenceMixin:
                     response = event.response
             if response is None:
                 raise ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
+            if parser is not None:
+                await emit_text(parser.finish())
             if usage is not None and response.usage is None:
                 response = replace(response, usage=usage)
             return response

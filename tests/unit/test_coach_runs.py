@@ -104,6 +104,7 @@ def test_status_allowlist_and_scope(api, status):
             thread_id=api.run.thread_id,
             agent_id=api.access.agent_id,
             run_id=api.run.id,
+            status_only=True,
         ),
     ]
 

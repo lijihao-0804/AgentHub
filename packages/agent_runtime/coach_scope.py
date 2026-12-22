@@ -2,13 +2,14 @@
 
 from uuid import UUID
 
-from sqlalchemy import and_, select
+from sqlalchemy import Row, String, and_, case, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
-from packages.agent_runtime.models import AgentRun, AgentVersion
+from packages.agent_runtime.models import AgentRun, AgentVersion, RunStep
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.core.presentation import PROBLEM_BY_KIND
 from packages.threads.coach_models import CoachBinding
 from packages.threads.coach_requests import CoachRequest
 from packages.threads.models import AgentThread, ThreadTurn
@@ -92,6 +93,49 @@ def _live_runs(context: WorkspaceExecutionContext, thread_id: UUID, agent_id: UU
     return _reserved_runs(context, thread_id, agent_id).where(CoachBinding.revoked_at.is_(None))
 
 
+def _status_columns():
+    # Limit first by MODEL order, never by the presence of a marker. A later
+    # unmarked or unsuccessful attempt must not revive a stale choice.
+    kind = RunStep.safe_metadata["presentation_v1"].as_string()
+    # A recorded tool proposal also disqualifies the step if execution never
+    # incremented the Run counter. Never cast untrusted JSON text to an integer.
+    tools = RunStep.safe_metadata["tool_count"].as_string()
+    eligible = and_(
+        RunStep.status == "SUCCEEDED",
+        kind.in_(tuple(PROBLEM_BY_KIND)),
+        func.coalesce(cast(tools, String), "0") == "0",
+    )
+    final_choice = (
+        select(case((eligible, kind)))
+        .where(
+            RunStep.workspace_id == AgentRun.workspace_id,
+            RunStep.agent_run_id == AgentRun.id,
+            RunStep.kind == "MODEL",
+        )
+        .order_by(RunStep.sequence_number.desc())
+        .limit(1)
+        .correlate(AgentRun)
+        .scalar_subquery()
+    )
+    succeeded = AgentRun.status == "SUCCEEDED"
+    return (
+        AgentRun.id,
+        AgentRun.thread_id,
+        AgentRun.agent_version_id,
+        AgentRun.status,
+        AgentRun.total_tokens,
+        AgentRun.total_input_tokens,
+        AgentRun.total_output_tokens,
+        AgentRun.model_step_count,
+        AgentRun.tool_call_count,
+        case((succeeded, AgentRun.final_output)).label("final_output"),
+        AgentRun.failure_code,
+        case((and_(succeeded, AgentRun.tool_call_count == 0), final_choice)).label(
+            "presentation_kind"
+        ),
+    )
+
+
 async def resolve_coach_turn(
     factory: async_sessionmaker[AsyncSession],
     context: WorkspaceExecutionContext,
@@ -121,12 +165,16 @@ async def require_coach_run(
     agent_id: UUID,
     run_id: UUID,
     live_request: bool = False,
-) -> AgentRun:
+    status_only: bool = False,
+) -> AgentRun | Row:
     """Require both links. HTTP readers also require an active reserved Coach request."""
-    scope = _live_runs if live_request else _owned_runs
+    scope = _live_runs if live_request or status_only else _owned_runs
     query = scope(context, thread_id, agent_id).where(AgentRun.id == run_id)
     async with session_factory() as session:
-        run = await session.scalar(query)
+        if status_only:
+            run = (await session.execute(query.with_only_columns(*_status_columns()))).one_or_none()
+        else:
+            run = await session.scalar(query)
     if run is None:
         raise _not_found()
     return run

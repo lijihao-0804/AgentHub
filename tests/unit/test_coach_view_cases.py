@@ -1,5 +1,7 @@
 """Independent labels for the ten fixed examples and their near misses."""
 
+from apps.api.coach_input import CoachTurn
+from apps.api.coach_presentation import plan_presentation
 from scripts.coach_view_cases import cases
 
 # kind -> page, contextual question, standalone question, abstention
@@ -15,6 +17,23 @@ _GOLD = {
     "stack_queue": (20, "q29", "q19", "q09"),
     "code_trace": (1, "q10", "q30", "q20"),
 }
+
+
+def test_admission_does_not_hide_a_valid_example_from_the_model():
+    """Coverage of the offer only. Abstention and actual choice need a model."""
+    for row in cases():
+        page = row["problem_id"]
+        turn = CoachTurn(
+            client_token="1" * 32,
+            input_text=row["input_text"],
+            presentation="teaching-v1",
+            **({"page_context": {"problem_id": page}} if page else {}),
+        )
+        plan = plan_presentation(turn)
+        if row["expected"]:
+            assert plan and row["expected"] in plan.choices, row["id"]
+        if page and plan:
+            assert len(plan.choices) == 1
 
 
 def test_exact_schema_unique_questions_and_no_template_names():

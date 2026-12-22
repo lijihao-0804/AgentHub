@@ -1,28 +1,12 @@
 """Public teaching examples. No student state, rendering instructions or executable actions."""
 
-from types import MappingProxyType
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from packages.core.canonical.json_hash import canonical_json_hash
-
-# A v1 key identifies one stable public example. Changing the worked example
-# requires a new identifier, so an old answer never silently points elsewhere.
-_EXAMPLES = (
-    ("lru_cache", 146),
-    ("binary_search", 704),
-    ("sliding_window", 3),
-    ("array", 283),
-    ("linked_list", 206),
-    ("tree", 94),
-    ("graph", 207),
-    ("dp", 70),
-    ("stack_queue", 20),
-    ("code_trace", 1),
-)
-PROBLEM_BY_KIND = MappingProxyType(dict(_EXAMPLES))
-KIND_BY_PROBLEM = MappingProxyType({problem: kind for kind, problem in _EXAMPLES})
+from packages.core.presentation import KIND_BY_PROBLEM as KIND_BY_PROBLEM
+from packages.core.presentation import PROBLEM_BY_KIND as PROBLEM_BY_KIND
 
 
 class TeachingView(BaseModel):

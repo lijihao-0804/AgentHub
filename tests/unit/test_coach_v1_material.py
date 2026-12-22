@@ -12,6 +12,7 @@ from apps.api.coach_input import CoachTurn
 from apps.api.coach_material import render_material
 from apps.api.coach_privacy import check_private_input
 from apps.api.routes import coach
+from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from tests.unit.test_coach_grant import KEY, NOW, _signed
 
@@ -157,3 +158,54 @@ async def test_only_signed_matching_facts_reach_material_and_bind_retries(route)
     assert "learning_facts" not in route.submit.await_args.kwargs["material_text"]
     first, second, missing = (call.kwargs["digest"] for call in route.reserve.await_args_list)
     assert first == second != missing
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"presentation": None},
+        {"presentation": 1},
+        {"presentation": "teaching-v2"},
+        {"presentation": {"kind": "lru_cache"}},
+        {"teaching_view": {"v": 1, "kind": "lru_cache"}},
+    ],
+)
+def test_request_advertises_a_catalog_never_a_selection(payload):
+    with pytest.raises(ValidationError):
+        CoachTurn(**BASE, **payload)
+
+
+@pytest.mark.asyncio
+async def test_rendering_capability_is_reserved_even_if_answer_is_text_only(route):
+    text = "只要文字说明 LRU 的复杂度，别用图。"
+    await route.send(input_text=text)
+    for _ in range(2):
+        await route.send(input_text=text, presentation="teaching-v1")
+    prior, first, second = (c.kwargs["digest"] for c in route.reserve.await_args_list)
+    assert prior == canonical_json_hash({"input_text": text, "evidence": {}})
+    assert prior != first == second
+    for call in route.submit.await_args_list:
+        assert call.kwargs["input_text"] == text
+        assert call.kwargs["material_text"] == ""
+        assert not call.kwargs["presentation_choices"]
+
+
+@pytest.mark.asyncio
+async def test_opt_in_cannot_restore_a_withheld_alias_or_select_from_personal_facts(route):
+    text = "我给LRU缓存起名「远山」。不要写出别名，请演示读写和淘汰过程。"
+    page = {"problem_id": 146}
+    await route.send(input_text=text, page_context=page, presentation="teaching-v1")
+    sent = route.submit.await_args.kwargs
+    assert "远山" not in sent["model_task"] and "LRU缓存" in sent["model_task"]
+    assert sent["input_text"] == text and not sent["presentation_choices"]
+    facts = {"progress": {"problem_id": 146, "rounds": 1, "submits": 1, "ac_submits": 0}}
+    grant = _signed(route.scope, facts=facts).model_dump(exclude_none=True)
+    await route.send(
+        input_text="用图解演示 LRU 缓存读写和淘汰。",
+        page_context=page,
+        learning_context=grant,
+        presentation="teaching-v1",
+    )
+    sent = route.submit.await_args.kwargs
+    assert "learning_facts" in sent["material_text"]
+    assert not sent["presentation_choices"]

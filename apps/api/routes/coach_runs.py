@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from sqlalchemy import Row
 
 from apps.api.coach_revocation import CoachStreamResponse
 from apps.api.coach_runtime import get_coach_runtime
@@ -12,7 +13,9 @@ from apps.api.coach_turns import coach_events, require_coach_run
 from apps.api.dependencies import get_db_session_factory
 from apps.api.routes.coach import Access, binding_keys
 from packages.agent_runtime.models import AgentRun
+from packages.agent_templates.teaching import TeachingView, public_example
 from packages.core.errors.exceptions import AgentHubError
+from packages.core.presentation import is_presentation_kind_v1
 from packages.threads.coach_binding import CoachBindings
 
 router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
@@ -33,7 +36,11 @@ class CoachRunResponse(BaseModel):
     failure_code: str | None
 
 
-def _project(run: AgentRun) -> CoachRunResponse:
+class CoachRunStatusResponse(CoachRunResponse):
+    teaching_view: TeachingView | None = None
+
+
+def _project(run: AgentRun | Row) -> CoachRunResponse:
     response = CoachRunResponse.model_validate(run, from_attributes=True)
     if response.status != "SUCCEEDED":
         response.final_output = None
@@ -47,13 +54,20 @@ async def _owned_run(
     run_id: UUID,
     *,
     expected: AgentRun | None = None,
-) -> AgentRun:
+    status_only: bool = False,
+) -> AgentRun | Row:
     factory = get_db_session_factory(request)
     thread_id = await CoachBindings(factory).require(
         access.context, **binding_keys(access, conversation_id)
     )
+    # Attach and cancellation need the full prepared Run, never a step lookup.
     run = await require_coach_run(
-        factory, access.context, thread_id=thread_id, agent_id=access.agent_id, run_id=run_id
+        factory,
+        access.context,
+        thread_id=thread_id,
+        agent_id=access.agent_id,
+        run_id=run_id,
+        status_only=status_only,
     )
     if (
         run.id != run_id
@@ -71,11 +85,21 @@ async def _owned_run(
     return run
 
 
-@router.get(_RUN)
+@router.get(_RUN, response_model_exclude_unset=True)
 async def get_coach_run(
     conversation_id: UUID, run_id: UUID, request: Request, access: Access
-) -> CoachRunResponse:
-    return _project(await _owned_run(request, access, conversation_id, run_id))
+) -> CoachRunStatusResponse:
+    run = await _owned_run(request, access, conversation_id, run_id, status_only=True)
+    response = CoachRunStatusResponse(**_project(run).model_dump())
+    kind = getattr(run, "presentation_kind", None)
+    if (
+        response.status == "SUCCEEDED"
+        and response.tool_call_count == 0
+        and (response.final_output or "").strip()
+        and is_presentation_kind_v1(kind)
+    ):
+        response.teaching_view = public_example(kind)
+    return response
 
 
 @router.get(_RUN + "/stream", response_class=StreamingResponse)

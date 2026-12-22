@@ -14,6 +14,7 @@ from apps.api.coach_grant import verify_learning
 from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
 from apps.api.coach_material import project_hidden_name, render_material
+from apps.api.coach_presentation import plan_presentation
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
 from apps.api.coach_revocation import revoke_subscribers
@@ -182,12 +183,22 @@ async def stream_turn(
             problem_id=payload.page_context.problem_id if payload.page_context else None,
         )
     check_private_input(payload.input_text, evidence)
+    # Keep the pre-v1 digest byte-for-byte stable for sites without a renderer.
+    identity = {"input_text": payload.input_text, "evidence": evidence}
+    if payload.presentation is not None:
+        identity["presentation"] = payload.presentation
+    task = (
+        project_hidden_name(payload.input_text)
+        if payload.study_mode == "auto" and payload.learning_context is None
+        else None
+    )
+    plan = plan_presentation(payload) if payload.presentation and task is None else None
     await reserve_request(
         factory,
         access.context,
         thread_id=thread_id,
         client_token=payload.client_token,
-        digest=canonical_json_hash({"input_text": payload.input_text, "evidence": evidence}),
+        digest=canonical_json_hash(identity),
     )
     return await submit_coach_turn(
         request=request,
@@ -196,9 +207,6 @@ async def stream_turn(
         input_text=payload.input_text,
         client_token=payload.client_token,
         material_text=render_material(evidence),
-        model_task=(
-            project_hidden_name(payload.input_text)
-            if payload.study_mode == "auto" and not evidence
-            else None
-        ),
+        model_task=plan.model_task if plan else task,
+        presentation_choices=plan.choices if plan else (),
     )
