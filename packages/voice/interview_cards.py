@@ -51,6 +51,27 @@ _CARDS = (
         "也可能是与身份无关的访问策略拒绝。不能从四零三推断已经登录或认证成功。",
     ),
     _Card(
+        "interview.retry_after",
+        "https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3",
+        "retryafter&http retryafter&响应 retryafter&头 retryafter&header retryafter&格式 "
+        "retryafter&日期 retryafter&秒 retryafter&等待 retryafter&过期 retryafter&解析 "
+        "retryafter&429 retryafter&503 http&重试&响应头&等待 http&重试&响应头&日期",
+        "HTTP 响应头 Retry-After 有两种格式。秒数是只含数字的非负十进制整数，从收到响应时起算，"
+        "零秒有效，负数和小数无效。HTTP 日期表示绝对时刻，等到该时刻即可。"
+        "如果日期已过，这个字段的剩余等待时间为零。是否能安全重试还要另行判断。",
+    ),
+    _Card(
+        "interview.python_csv",
+        "https://docs.python.org/3/library/csv.html#csv.reader",
+        "python&csv&换行 python&csv&跨行 python&csv&多行 python&csv&newline "
+        "python&csv&回车 python&csv&crlf csvreader&newline csvreader&换行 "
+        "csvreader&跨行 csvreader&多行 csvreader&crlf csvreader&open csv&open&newline",
+        "Python 用 csv.reader 读文件时，按文本模式打开文件，把 open 的 newline 参数设为空字符串。"
+        "这样文本层识别各种行尾，但保留原始换行符。默认值 None 会把回车和回车换行统一成换行符。"
+        "把文件对象交给解析器。按当前 CSV 格式正确加引号的字段可以跨行，字段内的换行属于数据，"
+        "一条记录可能占多行。",
+    ),
+    _Card(
         "interview.coverage",
         "https://coverage.readthedocs.io/en/latest/branch.html",
         "分支覆盖 语句覆盖 代码覆盖&条件 可执行语句&分支 所有语句&分支 "
@@ -504,8 +525,27 @@ _CARDS = (
 )
 
 _CUES = tuple(tuple(tuple(cue.split("&")) for cue in card.cues.split()) for card in _CARDS)
-# Do not infer a JVM or storage engine from a different named platform.
+# Do not infer a library, JVM or storage engine from a different named platform.
 _OTHER = {
+    "interview.retry_after": (
+        ("sql", "mysql", "postgresql", "redis", "kafka", "rabbitmq"),
+        ("http", "响应头", "header"),
+    ),
+    "interview.python_csv": (
+        (
+            "java",
+            "opencsv",
+            "golang",
+            "go",
+            "rust",
+            "javascript",
+            "csharp",
+            "dotnet",
+            "php",
+            "csvhelper",
+        ),
+        ("python",),
+    ),
     "interview.pool": (("python", "golang", "go", "rust", "c加加", "dotnet"), ("java", "jvm")),
     "interview.sql_plan": (("postgresql", "postgres", "sqlite", "oracle"), ("mysql",)),
     "interview.sql_lock": (("postgresql", "postgres", "sqlite", "oracle"), ("mysql", "innodb")),
@@ -530,6 +570,8 @@ def lookup_interview(query: str) -> list[dict[str, str]]:
         boundaries.add(end)
 
     def has(term: str) -> bool:
+        if term == "csvreader" and _contains(compact, "csv点reader", boundaries):
+            return True
         return _contains(compact, term, boundaries)
 
     ranked = []
@@ -539,6 +581,12 @@ def lookup_interview(query: str) -> list[dict[str, str]]:
             default=0,
         )
         if not score:
+            continue
+        if (
+            card.id == "interview.python_csv"
+            and not has("csvreader")
+            and any(map(has, ("pandas", "readcsv", "csvwriter", "dictwriter", "写入", "写出")))
+        ):
             continue
         if card.id in _OTHER:
             exclude, include = _OTHER[card.id]

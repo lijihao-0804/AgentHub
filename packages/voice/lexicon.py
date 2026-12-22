@@ -178,4 +178,16 @@ def interview_terms(value: str, role: str) -> str:
 
 def correct_terms(value: str) -> str:
     """Correct known technical spellings without normalizing surrounding prose."""
+    # The end of a claim often sounds like a request for a rebate. Require
+    # both a logical assertion and a final example request, never a sales context.
+    if re.search(r"一定|必然|肯定|是否成立|保证|总是|永远", value) and not re.search(
+        r"优惠|促销|返现|消费|折扣|满减|佣金|返款|电商|购物|商家|会员|补贴|活动|下单|购买|返点",
+        value,
+    ):
+        value = re.sub(
+            r"([吧吗么?？!！，,。]\s*(?:请)?(?:举|给|构造|提供)(?:我)?(?:一?个)?(?:数字|数值)?)"
+            r"返利(?=(?:吧|吗)?[。！？?! ]*$)",
+            r"\1反例",
+            value,
+        )
     return re.sub(r"[^。！？!?；;，,\r\n]+", _clause, _spell(value))

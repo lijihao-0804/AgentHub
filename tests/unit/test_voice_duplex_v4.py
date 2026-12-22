@@ -11,7 +11,7 @@ from packages.voice.contracts import TurnStats, VoiceError
 
 Q = "平均响应时间二十毫秒能保证所有请求都不超时吗？举个反例。"
 LINE = "先看平均响应时间与单个响应时间的关系。"
-DATA = json.dumps({"terms": ["平均响应时间", "响应时间"], "line": LINE}, ensure_ascii=False)
+DATA = json.dumps({"short": "先看数据库。", "line": LINE}, ensure_ascii=False)
 
 
 class Front:
@@ -162,7 +162,7 @@ async def test_greeting_is_spoken_verbatim_and_checked():
         DATA.replace("单个响应时间", "数据库"),
         DATA.replace("单个响应时间", "必然正确"),
         DATA.replace("先看", "结论是"),
-        DATA.replace("terms", "thinking"),
+        DATA.replace("short", "thinking"),
         DATA[:-1],
         DATA.replace('"line"', '"extra":0, "line"'),
         DATA.replace("平均响应时间", "未来收入", 1),
@@ -170,3 +170,13 @@ async def test_greeting_is_spoken_verbatim_and_checked():
 )
 def test_json_annotations_are_never_spoken_or_trusted(candidate):
     assert not foreground.accept(Q, candidate)
+
+
+def test_second_proposal_is_grounded_separately_and_only_one_line_can_be_spoken():
+    short = "从平均响应时间说起。"
+    data = json.dumps({"short": short, "line": "先看一个不在原题的凭据。"}, ensure_ascii=False)
+    assert foreground.accept(Q, data) == short
+    assert foreground.accept(Q, DATA.replace("数据库", "平均响应时间")) == LINE
+    assert not foreground.accept(
+        Q, json.dumps({"short": "先看二十毫秒。", "line": "肯定成立。"}, ensure_ascii=False)
+    )

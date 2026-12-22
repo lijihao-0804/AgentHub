@@ -42,6 +42,12 @@ _EXPERT = (
     "点明还缺哪个条件。若答案依赖未指定的语言或库，先说明假设或澄清，不猜版本或数值。"
     "只在请求点评时评价实际给出的回答，指出一处依据和一项可验证的改进。"
     "没有原回答就请对方简述，未提及不代表不会。"
+    "若对方把项目经历归给你并追问做法或成效，先简短澄清你没有亲历，"
+    "再用假设口吻给出能执行的关键步骤和具体验证依据。不要虚构履历或实测结果，"
+    "不反问对方，不转成出题。项目验收要讲清同条件下的参照基线、指标、取证来源和达标条件，"
+    "未给阈值就说明判据，不编数字。"
+    "问合法格式时说明适用的取值域、单位与起算点。精确参数中的空字符串、大小写、否定和符号"
+    "用中文说清，区分空串、空格和未传。避免念长日期、网址、代码或补充无关例子。"
     "最后核对第一句能单独听懂。禁止用单独的算、不算、是、不是、对或不对来回应否定问句。"
     "题目没要求精确计算时，用可听清的数量或大小关系说明原理，不要念长串小数或代码。"
 )
@@ -60,6 +66,10 @@ _EVIDENCE = (
 _INTERVIEW = (
     "你是中文技术面试官。只输出一句简短的问句，问号结束，尽量不超过四十个字。"
     "一次只问一个可回答的点，不列选项，不点评，不暗示答案。"
+    "若要求带样本、数据或代码，保留能独立验算的最短样本和必要条件，用逗号接一个问题，"
+    "不另起句，不给解法或提示。长英文只留必要术语，不复述要求或拼读长标识。"
+    "要求解读结果时，只用一句中文口述一条结果再问它的含义。原样术语最多三个英文单词。"
+    "不要念完整命令、查询语句或多行代码，不要说答案。要求预测输出时不能给出结果。"
     "指定主题时紧扣该领域，明确换题就放下前题。对方作答后，结合上一题和实际回答，"
     "选择一处可核实的细节追问，不重复原题，不把待证说法当成前提。"
 )
@@ -196,6 +206,8 @@ def _core(s: str) -> str:
 def _request(text: str) -> str:
     """Resolve explicit spoken repairs for routing only. Keep the ASR text for the expert."""
     s = _compact(text)
+    # Quoted invitations are data. Keep quoted subjects and any real request outside.
+    s = _QUOTED.sub(lambda m: _QUOTED_ASK if _invitation(m[0][1:-1]) else m[0], s)
     # A bare negation or a technical contrast ("不是 A 而是 B") is not a reset.
     repaired = re.split(
         r"(?:说错了|说反了|口误了?|改口|更正一下|不对不对|不对我是说)"
@@ -205,7 +217,8 @@ def _request(text: str) -> str:
     # Keep the original role if the repair only replaces a noun or number.
     if repaired != s and (
         _command(repaired)
-        or _ASK.search(repaired)
+        or _invitation(repaired)
+        or _DECLINE.search(repaired)
         or _SWITCH.search(repaired)
         or _QUESTION.search(repaired)
         or _DIRECT.search(repaired)
@@ -251,6 +264,36 @@ _ASK = re.compile(
     r"|(?:出|来|换|问|考)(?:一?[道个]).{1,30}(?:问题|题目?|场景)(?:吧|吗)?$"
     r"|(?:考考|考察|挑战|面一面|面面)我|请你?提问|往下问|接着提问"
 )
+_QUOTED = re.compile(r"""“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|'[^']*'""")
+_QUOTED_ASK = "「引述邀约」"
+# Match the invitation itself, irrespective of the length of the spoken topic.
+# Bare 面我 needs a boundary so that e.g. “下面我来解释” is not an invitation.
+_BE_EXAMINED = re.compile(
+    r"(?:^|你|您|来|请|帮忙|麻烦|能否|可以|能不能|你能|您能)面(?:试)?(?:一下|一面|面)?我(?!们)"
+    r"|(?:给我|为我)(?:出|来|准备)?一?道[^题]*题"
+)
+
+
+def _invitation(s: str) -> bool:
+    return bool(_BE_EXAMINED.search(s) or _ASK.search(s))
+
+
+_ASK_ABOUT = re.compile(
+    r"转述|原话|这句话|这段话|话术|^(?:请|帮我)?(?:翻译|复述)|"
+    r"(?:同事|老师|朋友|别人|有人|对方|他|她|^面试官|^考官)(?:刚才|之前|曾经|会|又)?"
+    r"(?:对我)?(?:说|问|让|要|请|来面|面试|给我)|"
+    r"(?:教我|指导我|如何让|怎么让|怎样让|该怎么|应该如何|怎么才能|如果|假如|要是)"
+    r".{0,18}(?:面我|面试我|考我|考考我|问我|给我|出题)|"
+    r"怎么说|如何说|怎么提要求|怎么邀请|如何邀请|怎么开口|怎么应对|如何应对|"
+    r"会怎么问|会如何问|会问什么|怎么练习|怎么表达|什么意思|"
+    r"(?:面试?我|考我|问我)(?:的?时候|时)(?:应当|应该|该|要|会|能|我)"
+)
+# A claim about the assistant's purported work is not a candidate's answer,
+# even when it follows a project probe and contains no standard question word.
+_ATTRIBUTED_WORK = re.compile(
+    r"(?:你|您)(?:刚才|刚刚|之前|刚|曾经|曾)?(?:说|提到|声称|讲过)过?"
+    r"(?:自己|你|您)?(?:曾经|曾|之前|以前|亲自)?(?:做过|负责|参与|主导|开发|实施|带过|搭建)"
+)
 # An imperative can contain an embedded "how" clause. Keep reported speech
 # and advice about interviewing outside this narrow override.
 _PROBE_DIRECTIVE = re.compile(
@@ -286,8 +329,9 @@ _SWITCH = re.compile(
     r"(?:非算法|八股|基础题|知识题|原理题|理论题)"
 )
 _DECLINE = re.compile(
-    r"(?:别|不要|不用|不必|不想|拒绝|停止|无需|不是(?:想|要)?(?:让|请|叫)你)(?:再|继续)?"
-    r"(?:问我|考我|考考我|提问|追问|深挖|模拟|面试我|扮演|出题|当面试官)"
+    r"(?:别|不要|不用|不必|不想|不需要|拒绝|停止|无需|不是(?:想|要)?)(?:再|继续)?"
+    r"(?:让|请|叫|被)?(?:你|您)?(?:再|继续)?(?:来)?"
+    r"(?:问我|考我|考考我|提问|追问|深挖|模拟|面(?:试)?(?:一下|一面|面)?我|扮演|出题|当面试官|给我(?:出|来)?一?道)"
 )
 _CHECK_CLAIM = re.compile(
     r"(?:能|可以|足以|可否|是否能)(?:直接|据此|就此)?(?:断言|推断|推导出|证明|认定|推出).{1,60}(?:吗|么|吧)$|"
@@ -317,7 +361,8 @@ _RESPONSE = re.compile(
 def _interview_mode(s: str, previous: bool) -> str:
     # Negative constraints on the interviewer are not requests for a solution.
     request = re.sub(
-        r"(?:不要|不用|别|不必|无需|不)(?:先|直接|提前)?(?:给我|给|说出|说|提供|告诉我|透露|公布)?"
+        r"(?:先)?(?:不要|不用|别|不必|无需|不)(?:先|直接|提前)?"
+        r"(?:给我|给出?|说出?|讲解?|提供|告诉我|透露|公布|揭晓|展示|解释|附上|泄露)?"
         r"(?:参考|标准|正确)?(?:答案|点评|评价|提示|回答|解析|讲解)",
         "",
         s,
@@ -330,6 +375,12 @@ def _interview_mode(s: str, previous: bool) -> str:
         request,
     )
     if not request:
+        return "answer"
+    direct_ask = _BE_EXAMINED.search(request)
+    invited = direct_ask or _ASK.search(request)
+    if not invited and (_QUOTED_ASK in request or _ATTRIBUTED_WORK.search(request)):
+        return "answer"
+    if invited and _ASK_ABOUT.search(request):
         return "answer"
     if _REVIEW.search(request) or _DIRECT.search(request) or _DECLINE.search(request):
         return "answer"
@@ -358,7 +409,7 @@ def _interview_mode(s: str, previous: bool) -> str:
         or (directive and _WORK_ARTIFACT.search(request))
     )
     switch = _SWITCH.search(request)
-    ask = _ASK.search(request) or switch
+    ask = invited or switch
     inquiry = (
         re.sub(
             r"^(?:能不能|可以|能否)|能不能(?=深挖|追问|提问)|(?:可以吗|好吗|行吗|吗)$",
@@ -368,11 +419,16 @@ def _interview_mode(s: str, previous: bool) -> str:
         if (project or ask)
         else request
     )
-    if _CHECK_CLAIM.search(inquiry) and not re.search(r"考我|问我|出一道|考考我", request):
+    if (
+        _CHECK_CLAIM.search(inquiry)
+        and not direct_ask
+        and not re.search(r"考我|问我|出一道|考考我", request)
+    ):
         return "answer"
     if (
         _QUESTION.search(inquiry)
         and not directive
+        and not direct_ask
         and not (ask and re.search(r"问我|考我|考考我|请追问|继续追问|扮演|充当|出一道", request))
     ):
         return "answer"
@@ -434,6 +490,9 @@ def intent(text: str) -> Intent | Literal["ambiguous"]:
         return "control"
     if (
         _TECH.search(s)
+        or _invitation(s)
+        or _QUOTED_ASK in s
+        or _ATTRIBUTED_WORK.search(s)
         or _CHECK_CLAIM.search(s)
         or _DECLINE.search(s)
         or _RESPONSE.search(s)
@@ -451,7 +510,8 @@ def needs_reasoning(text: str) -> bool:
     if re.search(r"不用推导|直接说结论|只要提示|只给线索|不要举例", request):
         return False
     if re.search(
-        r"举.{0,8}反例|构造.{0,8}(?:例子|样例|示例)|举.{0,6}(?:数值|数字|数据)例子"
+        r"(?:举|构造|提供).{0,8}反例|构造.{0,8}(?:例子|样例|示例)|"
+        r"举.{0,6}(?:数值|数字|数据)例子"
         r"|给.{0,6}(?:反例|数值例子)|严格证明|推导.{0,12}(?:公式|上界|下界)|逐步验算|分步推导|证明.{0,12}(?:成立|不成立)|详细推导|分析.{0,10}(?:复杂度|最坏情况).{0,10}(?:证明|推导)",
         request,
     ):
@@ -568,6 +628,12 @@ def expert_messages(
         system += "给出反例或数值前先回代所有条件，只说确认无误的结果。"
     if facts:
         system += _EVIDENCE
+    if mode == "interview" and re.search("输出|样本|片段|日志|执行计划", text):
+        system += (
+            "这是语音出题。样本优先选一项短观测值或一个关键操作名。"
+            "用中文转述必要的上下文，不带表名、变量名、反引号或完整语句，"
+            "保留一个能听清的原始关键词即可，接一个解读问题。"
+        )
     return _messages(system, question, facts, previous_question)
 
 

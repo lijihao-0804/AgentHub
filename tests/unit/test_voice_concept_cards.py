@@ -10,7 +10,7 @@ from packages.voice import interview_cards, policy, practice, public_cards
 
 def test_catalog_size_identity_and_cue_alignment():
     cards = interview_cards._CARDS
-    assert (len(public_cards._CARDS), len(cards)) == (70, 56)
+    assert (len(public_cards._CARDS), len(cards)) == (70, 58)
     combined = (*public_cards._CARDS, *cards)
     assert len({c.id for c in combined}) == len(combined)
     for card, cues in zip(cards, interview_cards._CUES, strict=True):
