@@ -269,6 +269,22 @@ def _request_payload(
         # the per-run cost ceiling with nothing to measure -- it would pass every
         # check while reading as a guarantee.
         payload["stream_options"] = {"include_usage": True}
+        # Recheck the actual route on each attempt, including fallbacks. An
+        # implicit SDK endpoint or a compatible proxy isn't an opt-in target.
+        if (
+            request.prefer_immediate_text is True
+            and request.request_mode is AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+            and credential.provider == "deepseek"
+            and payload["model"] == "deepseek/deepseek-flash"
+            and credential.base_url in ("https://api.deepseek.com", "https://api.deepseek.com/v1")
+            and not request.tools
+            and request.response_schema is None
+            and request.required_capabilities.required.isdisjoint(
+                ("tool_calling", "structured_output")
+            )
+            and all(m.role != "tool" and not m.tool_calls for m in request.messages)
+        ):
+            payload["thinking"] = {"type": "disabled"}
     if credential.base_url:
         payload["api_base"] = credential.base_url
     if _explicit_prompt_cache_enabled(profile):

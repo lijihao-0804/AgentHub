@@ -16,7 +16,7 @@ from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
 from apps.api.coach_lesson import lesson_task, profile_task
 from apps.api.coach_material import contains_full_source, project_hidden_name, render_material
-from apps.api.coach_presentation import concise_reply, plan_presentation
+from apps.api.coach_presentation import concise_reply, plan_presentation, prefer_immediate_text
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
 from apps.api.coach_revocation import revoke_subscribers
@@ -223,6 +223,18 @@ async def stream_turn(
     text_only = payload.presentation == "interactive-v1" and plan is None
     if text_only:
         task = (task or payload.input_text) + "\n本轮仅用正文作答，不输出任何组件或控制标记。"
+    # The client cannot select a provider mode. Only an uncomplicated, standalone
+    # question may opt in, after all presentation and consent decisions.
+    immediate = (
+        plan is None
+        and not material
+        and hidden is None
+        and lesson is None
+        and personal is None
+        and prefer_immediate_text(payload)
+    )
+    if immediate and task is None:
+        task = payload.input_text
     await reserve_request(
         factory,
         access.context,
@@ -242,6 +254,7 @@ async def stream_turn(
         view_problem_id=plan.view_problem_id if plan else None,
         requested_view=plan.requested_view if plan else None,
         redact_interactive=text_only,
+        prefer_immediate_text=immediate,
         suggest_topic=bool(
             plan
             and payload.presentation == "interactive-v1"

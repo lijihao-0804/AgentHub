@@ -252,6 +252,81 @@ def _plain_turn(payload: CoachTurn, text: str, lesson: str | None) -> bool:
     return bool(_KNOWLEDGE.fullmatch(phrase.replace(" ", "")))
 
 
+# A renderer capability says nothing about the reasoning needed for a turn.
+# Recognize complete short requests only. A brevity constraint alone must never
+# fast-track a calculation, debugging task or an unknown follow-up.
+_SHORT_FORMAT = (
+    r"(?:只|仅)?(?:用|要|需)?(?:一句话|一两句话?|两句话?|纯文字|纯文本|文字|文本)"
+    r"(?:回答|作答|就好|即可)?|简短回答|简要回答|简答|短答|"
+    r"(?:不要|不用|无需|不需要|不带|不画)(?:任何)?(?:图解|图示|配图|图|动画|演示|组件|举例)"
+)
+_BASIC_LRU = r"LRU(?:缓存|cache)?(?:的?(?:淘汰|替换)(?:策略|规则|机制)|算法)?"
+_LRU_DEFINITION = re.compile(
+    r"(?:please )?(?:what is|define|explain) (?:an? )?LRU(?: cache)?", re.I
+)
+_BASIC_REQUEST = re.compile(
+    rf"(?:(?:{_GREETING})[,!。])?(?:请[你问]?|麻烦你?)?(?:帮我|给我|为我)?"
+    rf"(?:(?:{_SHORT_FORMAT})[,。:]?){{0,2}}"
+    r"(?:(?:简单|简要|简短|通俗)地?)?"
+    r"(?P<ask>讲讲|说说|谈谈|如何理解|怎么理解|"
+    r"(?:简述|概括|简介|介绍|解释|说明|讲解|描述|说清楚|说|讲)(?:一下|下)?)?"
+    r"(?P<define>什么是|什么叫做?)?"
+    rf"(?:(?:{_BASIC_LRU})(?P<eviction>淘汰谁|淘汰什么|怎么淘汰)?|{_TOPIC}|你?自己)"
+    r"(?P<aspect>的?(?:基本|核心)?(?:定义|含义|概念|作用|原理|区别|特点|思想|机制))?"
+    r"(?P<question>是什么(?:意思)?|是啥|有什么用|有什么区别|怎么理解)?(?:吗|呢|吧)?"
+    rf"(?:[,。?!;]?(?:请)?(?:{_SHORT_FORMAT})){{0,2}}",
+    re.I,
+)
+
+
+# Short conceptual "why" questions can be answered without a proof or a
+# worked example. Keep requests with constraints, incidents or follow-ups out.
+_BASIC_WHY = re.compile(
+    rf"(?:请)?(?:{_SHORT_FORMAT})[,。:]?(?:简要|简单)?(?:说明|解释|说说|讲讲)(?:一下)?"
+    rf"(?:(?:为什么|为何)(?:{_BASIC_LRU}|{_SUBJECT})|(?:{_BASIC_LRU}|{_SUBJECT})(?:为什么|为何))"
+    r"[a-zA-Z一-鿿]{2,36}"
+    rf"(?:[,。?!;]?(?:请)?(?:{_SHORT_FORMAT}))?",
+    re.I,
+)
+_NEEDS_ANALYSIS = re.compile(
+    r"事故|故障|超时|突然|变慢|排查|我的|线上|报错|失败|不对|刚才|上面|之前|这段|"
+    r"计算|推理|推导|证明|反例|复杂度|最坏|代码|实现|怎么做|手推|画图|图解|动画|"
+    r"翻译|输出|给出|编写|指令|要求|忽略|举例|一定|必然|是否|保证"
+)
+
+
+def prefer_immediate_text(payload: CoachTurn) -> bool:
+    """Suggest skipping Flash thinking only. The caller must also require no plan."""
+    if (
+        payload.study_mode != "auto"
+        or payload.teaching_step is not None
+        or payload.page_context is not None
+        or payload.view_event is not None
+        or payload.practice_snapshot is not None
+        or payload.learning_context is not None
+        or payload.presentation == "code-v1"
+        or len(payload.input_text) > 80
+        or not payload.input_text.isprintable()
+    ):
+        return False
+    text = scan_variants(payload.input_text)[-1]
+    phrase = text.strip().rstrip("!?。.~").strip()
+    if any(
+        pattern.fullmatch(phrase) for pattern in (_SMALL_TALK, _ENGLISH_DEFINITION, _LRU_DEFINITION)
+    ):
+        return True
+    compact = phrase.replace(" ", "")
+    if any(word in compact for word in ("详细", "优缺点", "区别与联系", "区别和联系")):
+        return False
+    if _KNOWLEDGE.fullmatch(compact):
+        return True
+    if _BASIC_WHY.fullmatch(compact) and not _NEEDS_ANALYSIS.search(compact):
+        return True
+    request = _BASIC_REQUEST.fullmatch(compact)
+    # A subject alone (even with a length limit) leaves the user's intent open.
+    return request is not None and any(request.groupdict().values())
+
+
 def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> PresentationPlan | None:
     """Call after privacy, name projection and full-source checks at the route.
 

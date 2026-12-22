@@ -29,6 +29,7 @@ from packages.agent_runtime.events import AgentEventType
 from packages.agent_runtime.evidence_registry import visible_evidence_registry
 from packages.agent_runtime.interactive import resolve_interactive
 from packages.agent_runtime.micro_compact import micro_compact_tool_observations
+from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.paper_quotes import (
     current_paper_registry,
     current_paper_sources,
@@ -234,6 +235,39 @@ def _context_policy_metadata(
 
 
 class _RuntimeGraphInferenceMixin:
+    def _prefer_immediate_text(
+        self,
+        state: AgentRunState,
+        request: ModelRequest,
+        *,
+        stream: bool,
+        selector: bool,
+        experiment: bool,
+    ) -> bool:
+        material = current_turn_material()
+        return (
+            material is not None
+            and material.prefer_immediate_text is True
+            and isinstance(self.run, AgentRun)
+            and material.run_id == self.run.id
+            and state.get("run_id", str(self.run.id)) == str(self.run.id)
+            and self.run.is_evaluation is False
+            and getattr(self.context, "execution_origin", None) == "API"
+            and stream
+            and not selector
+            and not experiment
+            and not state["tool_definitions"]
+            and not request.tools
+            and request.response_schema is None
+            and request.request_mode is AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+            and request.required_capabilities.required.isdisjoint(
+                ("tool_calling", "structured_output")
+            )
+            and all(
+                message.role != "tool" and not message.tool_calls for message in request.messages
+            )
+        )
+
     def _presentation_choices(self) -> tuple[str, ...]:
         material = current_turn_material()
         if material is None or material.run_id != self.run.id:
@@ -522,6 +556,28 @@ class _RuntimeGraphInferenceMixin:
                         gateway.attempt_budget = pilot_attempt
                         use_stream = False
                 experiment_attempt_budget = getattr(gateway, "attempt_budget", None)
+
+                # Pilot reservation can change stream to generate. Decide only
+                # after that choice and before preparing this Run's gateway.
+                def eligible(candidate: ModelRequest) -> bool:
+                    return self._prefer_immediate_text(
+                        state,
+                        candidate,
+                        stream=use_stream,
+                        selector=(
+                            selector_admission is not None
+                            or sentence_selection is not None
+                            or bool(quotes or target)
+                        ),
+                        experiment=(
+                            budget_factory is not None
+                            or experiment_attempt_budget is not None
+                            or getattr(self.service, "local_summary_experiment", None) is not None
+                        ),
+                    )
+
+                if eligible(request):
+                    request = replace(request, prefer_immediate_text=True)
                 prepared_gateway = gateway
                 prepare_resolved = getattr(gateway, "prepare_resolved", None)
                 if prepare_resolved is not None:
@@ -623,9 +679,12 @@ class _RuntimeGraphInferenceMixin:
                         await _safe_end_span(
                             retry_span, retry_trace, status="ok", failure_code=None
                         )
-                        response = await invoke_model(
-                            replace(request, messages=retry.messages, tools=retry.tool_definitions)
+                        retry_request = replace(
+                            request, messages=retry.messages, tools=retry.tool_definitions
                         )
+                        if request.prefer_immediate_text and not eligible(retry_request):
+                            retry_request = replace(retry_request, prefer_immediate_text=False)
+                        response = await invoke_model(retry_request)
                 except EmptyModelResponseError as error:
                     if error.response is not None and all(
                         receipt is not error.response for receipt in rejected_responses

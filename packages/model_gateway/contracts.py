@@ -143,6 +143,7 @@ class ModelRequest:
     required_capabilities: CapabilityRequirements = field(default_factory=CapabilityRequirements)
     retry_policy: RetryPolicy = field(default_factory=RetryPolicy)
     request_mode: AliyunDeepSeekRequestMode = AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+    prefer_immediate_text: bool = False
 
     def __post_init__(self) -> None:
         messages = tuple(self.messages)
@@ -157,6 +158,8 @@ class ModelRequest:
             raise TypeError("retry_policy must be RetryPolicy")
         if not isinstance(self.request_mode, AliyunDeepSeekRequestMode):
             raise TypeError("request_mode must be an AliyunDeepSeekRequestMode")
+        if type(self.prefer_immediate_text) is not bool:
+            raise TypeError("prefer_immediate_text must be a bool")
         object.__setattr__(self, "messages", messages)
         object.__setattr__(self, "tools", tools)
 
