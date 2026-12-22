@@ -128,3 +128,20 @@ async def test_stage_uses_supplied_constraints_without_advancing(route, step, ph
     await route.send(study_mode="hint", teaching_step=step)
     task = route.submit.await_args.kwargs["model_task"]
     assert phrase in task and "不提供完整解法" in task
+
+
+@pytest.mark.asyncio
+async def test_attempt_can_request_a_task_without_solution_specific_checks(route):
+    await route.send(
+        input_text="请给一道只需要自己尝试的排列题，只布置任务。",
+        study_mode="hint",
+        teaching_step="attempt",
+    )
+    sent = route.submit.await_args.kwargs
+    assert "省略自检" in sent["model_task"] and "不能暗示" in sent["model_task"]
+    assert not sent["presentation_choices"]
+
+
+def test_position_walkthrough_uses_explicit_bounds_without_alignment():
+    plan = _plan("用图解展示有序数组每次丢弃的区间")
+    assert "带下标" in plan.model_task and "长度须逐行一致" in plan.model_task
