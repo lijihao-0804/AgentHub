@@ -174,21 +174,39 @@ _HYPOTHETICAL = re.compile(
     r"(?:我们?)(?:会|可以|打算|计划|准备|可能|应该|想|将|愿意|希望)|"
     r"没(?:有|能)?|并非|不是我|尚未|未曾|从未|不负责|不确定|不方便|不曾|未做|未核|未测"
 )
-_OTHER_OWNER = re.compile(r"同事|同学|主管|上级|队友|师傅|老师|别人|其他人|对方|他们|她们")
+_OTHER_OWNER = re.compile(
+    r"同事|同学|主管|上级|队友|师傅|老师|别人|其他人|对方|他们|她们|我们|咱们|团队|小组|部门|大家"
+)
+_CORRECTION = re.compile(r"更正|口误|说错了|说反了|纠正一下|准确地说|我的意思是|不是我|并非我")
+
+
+def _current_claim(text: str) -> str:
+    """Discard superseded claims for attribution, never rewrite the transcript."""
+    start = 0
+    for match in _CORRECTION.finditer(text):
+        start = match.start()
+    return text[start:]
 
 
 def _concrete(text: str) -> bool:
     """One signal per reply. A bare number, a proposed method or a job title is insufficient."""
-    personal = False
-    for clause in re.split(r"[，,。；;！？?!]", text):
-        clause = clause.strip()
-        if _OTHER_OWNER.search(clause) or _HYPOTHETICAL.search(clause):
-            personal = False
+    for sentence in re.split(r"[。；;！？?!]", _current_claim(text)):
+        personal = False
+        if re.search(r"如果|假如|假设|要是|将来|下次|本来打算|本可以", sentence):
             continue
-        if re.search(r"我|本人|亲自|实际操作", clause):
-            personal = True
-        if personal and len(clause) >= 6 and _ACTION_TAKEN.search(clause):
-            return True
+        for clause in re.split(r"[，,]", sentence):
+            clause = clause.strip()
+            if _OTHER_OWNER.search(clause) or _HYPOTHETICAL.search(clause):
+                personal = False
+                continue
+            actor = re.search(r"我(?!们|的|方|司)|本人", clause)
+            if actor:
+                clause = clause[actor.start() :]
+                personal = not re.match(
+                    r"(?:我|本人)(?:让|请|安排|要求|建议|听说|听到|听见|看到|认为|不|未)", clause
+                )
+            if personal and len(clause) >= 6 and _ACTION_TAKEN.search(clause):
+                return True
     return False
 
 
@@ -249,7 +267,7 @@ def plan(state: PracticeState, text: str) -> Step:
         advice: Advice = "verify" if state.evidence or concrete else "example"
         if style == "fundamentals" or track == "interview":
             advice = "boundary"
-        return Step("answer", "summary", True, advice, action, concrete, use_material)
+        return Step("answer", "summary", True, advice, action, concrete, use_material, track)
 
     # The initial scope question establishes responsibility. Subsequent
     # questions test mechanisms and reasoning, then change a constraint.
@@ -343,24 +361,42 @@ def report(state: PracticeState) -> dict[str, int | str | bool]:
 
 def last_reply(state: PracticeState, text: str) -> str:
     """At the question limit a substantive reply can itself trigger the review."""
-    if state.round == _LIMIT and not _END.fullmatch(_PUNCTUATION.sub("", text)):
+    s = _PUNCTUATION.sub("", text)
+    if (
+        state.round == _LIMIT
+        and state.history
+        and not (
+            _END.fullmatch(s) or _EXPLAIN.search(s) or _CHANGE.search(s) or _OFF_TOPIC.search(s)
+        )
+    ):
         return text
     return ""
 
 
-def _review_facts(state: PracticeState, text: str, cards: list[dict[str, str]]) -> list[str]:
+def review_pairs(state: PracticeState, text: str) -> tuple[_Exchange, ...]:
+    """Only delivered, answered prompts. A correction supersedes earlier evidence."""
+    pairs = []
+    for item in state.history:
+        reply = item.response
+        if not reply and item is state.history[-1]:
+            reply = last_reply(state, text)
+        if _CORRECTION.search(reply):
+            pairs.clear()
+        if reply and not _OFF_TOPIC.search(_PUNCTUATION.sub("", reply)):
+            pairs.append(_Exchange(item.question, reply))
+    return tuple(pairs)
+
+
+def _review_facts(pairs: tuple[_Exchange, ...], cards: list[dict[str, str]]) -> list[str]:
     """Re-derive provenance from actual exchanges, never from the supplied brief or card ID."""
-    if not cards:
+    if not cards or not pairs:
         return []
+    item = pairs[-1]
+    query = item.question + " " + _current_claim(item.response)
     by_id = {}
-    for item in reversed(state.history):
-        reply = item.response or last_reply(state, text)
-        if not reply:
-            continue
-        query = item.question + " " + reply
-        for lookup in (interview_cards.lookup_interview, public_cards.lookup):
-            for hit in lookup(query):
-                by_id[hit["id"]] = hit
+    for lookup in (interview_cards.lookup_interview, public_cards.lookup):
+        for hit in lookup(query):
+            by_id[hit["id"]] = hit
     facts = []
     for card in cards[:2]:
         key = card.get("id")
@@ -403,17 +439,24 @@ def messages(
     system = _BOUNDARY
     facts = []
     if step.finished:
+        pairs = review_pairs(state, text) if not reset else ()
+        facts = _review_facts(pairs, cards)
+        final = not reset and last_reply(state, text)
+        packet["history"] = [
+            {"asked": h.question, "reply": h.response} for h in (pairs[:-1] if final else pairs)
+        ]
         system += (
-            "结束面试，只做三句以内的口头复盘，约一百字，不再提问。仅依据可见的实际回答和最新更正，"
-            "说明一个有依据的观察和一个可执行的改进动作。不要为了点评而找错。"
-            "每个 reply 只回答配对的 asked。不要引述、猜测或补写候选人观点。"
-            "额外知识只作为下次练习建议，不说候选人漏答。"
-            "对照公开资料核验候选人说法，用明确反例纠正错误前提。存疑时指出需验证的条件。"
-            "没有可评回答时明说证据不足，只给练习建议。没有提及不代表不会，禁止打分或猜测。"
-            "禁止把参考资料或面试官的假设当作用户回答。不要为了找优点而表扬错误作答。"
+            "结束面试，口头复盘两三句，不再提问。只评最后一对有效问答，reply只对应同项asked。"
+            "第一句点出答复中的具体做法或判断及其适用条件。第二句给一项可操作的核验，"
+            "说清改变什么、观察什么结果能区分两种解释。已给验证就推进到失效边界。"
+            "不引述、不代述观点、不判漏答、不打分。区分个人与团队、实做与设想。"
+            "不得把面试官假设、公开资料或未回答的问题归给候选人。"
+            "按公开依据纠错，给最小反例，不表扬错误结论。没有作答就说明证据不足。"
         )
-        if not last_reply(state, text):
-            system += "本轮只是结束口令。只评价历史中成对的提问与作答，拓展建议不得倒推成漏答。"
+        if not final:
+            system += "本轮不作评价依据。只评价历史中成对的提问与作答，拓展建议不得倒推成漏答。"
+        else:
+            system += "最后一对是previous_question与question，反问或跳过不算回答。"
         system += (
             "基础知识面试请给出最小例子或对照实验，不要求本人有生产经历。"
             if state.brief.style == "fundamentals" or step.track == "interview"
@@ -433,9 +476,12 @@ def messages(
             + _ACTION[step.action]
             + _FOCUS[step.focus]
         )
-    if step.finished:
-        facts = [] if reset else _review_facts(state, text, cards)
-    else:
+        if step.mode == "project" and step.action in {"probe", "repair"}:
+            system += (
+                "问题直接带上本轮的对象或操作。分工不清先问本人环节；只做执行就问一次具体判断，"
+                "不要假定有决策权。按岗位追问原始记录或验收标准，不套软件场景。"
+            )
+    if not step.finished:
         for card in cards[:2]:
             fact = card.get("fact")
             if isinstance(fact, str) and fact.strip() and len(fact) <= 250:

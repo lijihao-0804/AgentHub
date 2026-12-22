@@ -33,7 +33,9 @@ _CARDS = (
         "interview.join",
         "https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-JOIN",
         "左连接&条件 左外连接&条件 左联接&条件 左外联接&条件 左连接&过滤 左外连接&过滤 "
-        "左连接&筛选 左外连接&筛选 左连接&右表 左外连接&右表 左连接&where 左外连接&where "
+        "左连接&筛 左外连接&筛 左联接&筛 左外联接&筛 左连接&右表 左外连接&右表 "
+        "左连接&where 左外连接&where "
+        "左连接&消失 左连接&保留 左外连接&保留 左联接&保留 左外联接&保留 "
         "左连接&丢行 左外连接&丢行 leftjoin&where leftouterjoin&where leftjoin&过滤 "
         "leftjoin&条件 外连接&on&where 左表&右表&保留 左表&右表&过滤 连接后&右表&条件",
         "左外连接先按连接条件找匹配。把右表的状态限制放在匹配条件里，"
@@ -97,7 +99,8 @@ _CARDS = (
         "https://www.postgresql.org/docs/current/datatype-numeric.html#DATATYPE-NUMERIC-DECIMAL",
         "金额&浮点 金额&存储 金额&存到 金额&类型 金额&数据库 金额&精度 金额&小数 金额&字段 "
         "金额&double 金额&float 金额&decimal 金额&整数 货币&浮点 货币&精度 "
-        "价格&浮点 价格&字段 价格&decimal 钱&浮点数 钱&double 余额&浮点 余额&精度",
+        "价格&浮点 价格&字段 价格&decimal 钱&浮点数 钱&double 余额&浮点 余额&精度 "
+        "账本&浮点 记账&浮点 货款&浮点 单价&浮点 账务&小数",
         "金额需要精确到约定单位。可用精确十进制类型，明确总位数和小数位数，"
         "或按币种约定的最小单位存整数，检查范围。二进制浮点数无法精确表示某些十进制金额，"
         "反复计算可能累积误差。"

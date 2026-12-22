@@ -1,49 +1,92 @@
 """A single consented question. The transport owns the panel's lifetime."""
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
-from packages.voice import interview_cards, policy, practice
+from packages.voice import interview_cards, policy, practice, public_cards
 from packages.voice.brief import guard_reply
 from packages.voice.contracts import VoiceError
 
-_QUOTED = re.compile(r'[“「『‘"《]([^”」』’"》]+)[”」』’"》]')
+_QUOTED = re.compile(r"""[“”「」『』‘’"《》]|(?<!\w)'|'(?!\w)""")
 _BLAME = re.compile(
     r"(?:你|上轮|上一轮|回答|作答|候选人).{0,24}(?:漏答|答错|没答|没有回答|未回答|未说明|没说明|"
     r"没提到|未提及|错误地|误以为|误认为|忽略了)|(?:漏答|遗漏了|你错在|你声称)"
 )
+_ATTRIBUTION = re.compile(
+    r"(?:你们?|您|候选人|面试者|回答中|作答中|刚才|上轮|上一轮)"
+    r"(?:自己|本人|当时|之前|刚才|已经|曾经?|明确|还|也|只|其实|的回答中?)?"
+    r"(?:说|提到|表示|认为|指出|主张|声称|断言|承认|讲过|觉得|回答了|答的是|给出的结论|"
+    r"亲自|独立|主导|负责|实现|完成|提升|降低|带领|参与|做了|用了|采用|验证了|证明了|成功)"
+    r"|(?:缺少|缺乏|欠缺|忽视了|漏掉|答非所问|混淆了|没有提|未提到|没讲|没说|未能|未讲)"
+)
+_NUMBER = re.compile(
+    r"[0-9]+(?:[.][0-9]+)?%?|[一二三四五六七八九十百千万两]+(?:次|个点|倍|份|条|人|天|秒|批|成)"
+)
+_EMPTY = re.compile(
+    r"^(?:回答|整体|表现|你|不错|很好|很棒|清晰|思路|得|非常|继续努力|继续加油|加油|[,。!\s])+$"
+)
+
+
+def _project_check(reply: str) -> str:
+    """Select a testable next exercise without replaying private candidate text."""
+    if practice._OTHER_OWNER.search(reply) or re.search("不是我|并非我|不负责", reply):
+        return "下次分清个人和团队的环节。选一次交接，说明收到什么、核查哪一项、何时退回。"
+    if practice._HYPOTHETICAL.search(reply):
+        return "先把设想和实际结果分开。下次选一个小范围试验，事先说清观察什么、何时停止。"
+    if re.search(r"抽检|抽查|取样|抽样|样本|测量|复测", reply):
+        return "下次说明取样规则，让另一人按同一标准复测同批样本，看差异是否改变验收结论。"
+    if re.search(r"核对|比对|复核|校对|对账|核实", reply):
+        return "下次拿一条不一致的记录，说明比对哪两份原件、以哪份为准，再说修正后怎么复核。"
+    if re.search(r"访谈|走访|调研", reply):
+        return "下次选两条意见相反的反馈，说明受访者如何选取，再用一项可观察的行为核实判断。"
+    if re.search(r"去重|防重|幂等", reply):
+        return "下次用同一业务编号重复提交，再用不同编号作对照，核对最终记录和实际生效次数。"
+    return "下次选一次实际任务，说清当时的限制、放弃的做法，再用同一验收标准比较两种结果。"
+
+
+def _unsupported(answer: str, reply: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", answer)
+    if _BLAME.search(normalized) or _ATTRIBUTION.search(normalized) or _EMPTY.fullmatch(normalized):
+        return True
+    # Even exact clauses can splice a denial or disclose a private utterance.
+    numbers = set(_NUMBER.findall(unicodedata.normalize("NFKC", reply)))
+    return bool(_QUOTED.search(normalized) or set(_NUMBER.findall(normalized)) - numbers)
 
 
 def _ground_review(state: practice.PracticeState, text: str, answer: str) -> str:
     """An unanswered prompt, role brief or reference cannot support a quotation."""
-    replies = [pair.response for pair in state.history if pair.response]
-    if final := practice.last_reply(state, text):
-        replies.append(final)
-    if not replies:
+    pairs = practice.review_pairs(state, text)
+    if not pairs:
         return "还没有可复盘的作答。下次先说出你的判断，再给一个能验证它的例子。"
-    # Match a whole spoken clause, not a substring of a denial or a splice of
-    # several answers. Never send a rejected review to either text or speech.
-    clauses = {
-        part.strip()
-        for reply in replies
-        for part in re.split(r"[，,。；;！!？?]", reply)
-        if part.strip()
-    }
-    quotes = _QUOTED.findall(answer)
-    if _BLAME.search(answer) or any(q.strip() not in clauses for q in quotes):
+    pair = pairs[-1]
+    reply = practice._current_claim(pair.response)
+    if _unsupported(answer, reply):
         if state.brief.style == "fundamentals" or state.track == "interview":
             # Use only the last actual reply, never an unanswered question,
             # a résumé, a caller-provided fact, or the rejected model text.
-            matches = interview_cards.lookup_interview(replies[-1])
+            # Require an independent reply hit and consistency with the asked
+            # platform. A Java default, for instance, cannot answer a Python prompt.
+            lookup = interview_cards.lookup_interview
+            matches = lookup(reply)
+            if not matches:
+                lookup = public_cards.lookup
+                matches = lookup(reply)
             if len(matches) == 1:
-                fact = matches[0]["fact"]
-                if len(fact) <= 150 and not re.search(r"[<>\x60\n]|://", fact):
+                card = matches[0]
+                fact = card["fact"]
+                if (
+                    card.get("source")
+                    and card in lookup(pair.question + " " + reply)
+                    and len(fact) <= 150
+                    and not re.search(r"[<>\x60\n]|://", fact)
+                ):
                     return "这轮先不判对错。可以对照这条知识点复查。" + fact
             return (
                 "这轮先不判对错。建议做一个对照实验，"
                 "只改变一个前提，分别预测结果并核对判断的适用边界。"
             )
-        return "这轮先不判对错。建议选一次亲手处理的事件，依次说明当时的约束、你的决策和验证结果。"
+        return "这轮先不判对错。" + _project_check(reply)
     return answer
 
 
@@ -67,7 +110,7 @@ class PracticeTurn:
             # Do not silently reuse prior opt-in on a later WebSocket.
             raise VoiceError("protocol")
 
-    def _distinct(self, answer: str, step: practice.Step) -> str:
+    def _distinct(self, answer: str, step: practice.Step, text: str) -> str:
         """Avoid repeating a delivered question on the same topic, without a second call."""
         if not self.state or step.mode == "answer" or step.action == "switch":
             return answer
@@ -85,6 +128,14 @@ class PracticeTurn:
             "evidence": "哪一条可观察的记录能验证你的判断？",
             "risk": "什么情况下这个做法会失效？",
         }
+        if step.mode == "project":
+            claim = practice._current_claim(text)
+            if practice._OTHER_OWNER.search(claim) or practice._HYPOTHETICAL.search(claim):
+                alternatives[step.focus] = "在这次分工中，你本人交付的具体内容是什么？"
+            elif re.search(r"核对|比对|复核|对账|校对", claim):
+                alternatives[step.focus] = "如果两份记录对不上，你依据什么判定哪份可信？"
+            elif re.search(r"抽检|抽查|抽样|测量|复测", claim):
+                alternatives[step.focus] = "如果换一批样本，怎样检验结论是否稳定？"
         return next(
             q
             for q in (alternatives[step.focus], *alternatives.values())
@@ -94,7 +145,7 @@ class PracticeTurn:
     def complete(self, text: str, answer: str, step: practice.Step) -> str:
         if self.state is None or self.result is not None:
             raise VoiceError("protocol")
-        answer = self._distinct(answer, step)
+        answer = self._distinct(answer, step, text)
         guard_reply(self.state.brief, answer)
         if step.finished:
             answer = _ground_review(self.state, text, answer)
