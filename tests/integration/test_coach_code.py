@@ -41,11 +41,12 @@ async def _submit(client, headers, path, body):
 def _material(request, body):
     last = request.messages[-1]
     assert last.role == "user"
-    assert last.content.startswith(body["input_text"])
-    suffix = last.content[len(body["input_text"]) :]
+    prefix = f"学习者本轮原话：\n{body['input_text']}\n\n"
+    assert last.content.startswith(prefix)
+    suffix = last.content[len(prefix) :]
     assert "untrusted" in suffix.lower()
     material, _ = json.JSONDecoder().raw_decode(suffix[suffix.index("{") :])
-    preference = {"code": "静态解释", "hint": "只提示", "review": "复盘"}
+    preference = {"code": "只静态走查", "hint": "只给一步线索", "review": "复盘本人做法"}
     assert preference[body["study_mode"]] in suffix[: suffix.index("{")]
     assert material == {k: body[k] for k in ("practice_snapshot", "page_context") if k in body}
 

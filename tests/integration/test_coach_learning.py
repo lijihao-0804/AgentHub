@@ -72,7 +72,9 @@ async def test_facts_only_for_one_turn_and_renewal_reuses_run(db_factory, monkey
         run, turn = await _submit(client, headers, path, body)
         messages = model.requests[0].messages
         last = messages[-1]
-        assert last.role == "user" and last.content.startswith(body["input_text"])
+        assert last.role == "user"
+        assert last.content.startswith(f"学习者本轮原话：\n{body['input_text']}\n\n")
+        assert "站点记录只取本轮材料最外层的 learning_facts" in last.content.split("<UNTRUSTED_")[0]
         material, _ = json.JSONDecoder().raw_decode(last.content[last.content.index("{") :])
         assert material == {"page_context": body["page_context"], "learning_facts": FACTS}
         _absent(MARKERS, messages[:-1])
