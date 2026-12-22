@@ -96,7 +96,12 @@ export default function EvaluationOverviewPage() {
     <div className="page operations-page operations-evaluations">
       <CatalogPageHeader
         title={t("evaluation.overview.title")}
-        actions={<Link className="button button-ghost" href="/evaluations/platform">{copy.openPlatform}</Link>}
+        actions={
+          <>
+            <Link className="button button-ghost" href="/evaluations/voice">{t("evaluation.voice.title")}</Link>
+            <Link className="button button-ghost" href="/evaluations/platform">{copy.openPlatform}</Link>
+          </>
+        }
       />
 
       {error && (

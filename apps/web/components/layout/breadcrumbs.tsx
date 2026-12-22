@@ -69,6 +69,7 @@ const SEGMENT_LABELS: Record<string, MessageKey> = {
   playground: "nav.retrievalPlayground",
   tools: "nav.tools",
   evaluations: "nav.evaluations",
+  voice: "evaluation.voice.title",
   datasets: "nav.datasets",
   experiments: "nav.experiments",
   "release-gates": "nav.releaseGates",
