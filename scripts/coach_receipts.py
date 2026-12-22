@@ -126,6 +126,10 @@ WHERE b.workspace_id=:workspace AND b.actor_id=:actor AND b.agent_id=:agent
  AND b.revoked_at IS NULL AND NOT t.legacy_recovery_required AND NOT r.is_evaluation
  AND r.completed_at IS NOT NULL AND r.tool_call_count=0 AND r.failure_code IS NULL
  AND r.total_tokens=r.total_input_tokens+r.total_output_tokens
+ AND EXISTS (SELECT 1 FROM agent_run_events e WHERE e.agent_run_id=r.id
+             AND e.workspace_id=r.workspace_id AND e.event_type='run.completed'
+             AND e.payload=jsonb_build_object('status','SUCCEEDED','output',r.final_output,
+                        'model_step_count',1,'tool_call_count',0))
  AND NOT EXISTS (SELECT 1 FROM run_steps x WHERE x.agent_run_id=r.id
                   AND x.kind IN ('TOOL_PROPOSAL','TOOL_EXECUTE','ACTION'))
  AND EXISTS (
@@ -174,12 +178,20 @@ def _check_snapshot(rows):
     spec_hash = os.environ["AGENTHUB_COACH_SPEC_HASH"]
     require(re.fullmatch("[0-9a-f]{64}", spec_hash))
     require(len(rows) == 3)
+    seen = set()
     for row in rows:
         require(row["peer_bound"] is True)
         require(str(row["agent_version_id"]) == version and row["resolved_spec_hash"] == spec_hash)
         events = row["event_keys"]
         require(events and events[0][1] == "run.started" and events[-1][1] == "run.completed")
-        require(len({event[2] for event in events}) == len(events))
+        previous = 0
+        for i, (sequence, kind, event_id) in enumerate(events):
+            require(type(sequence) is int and sequence > previous)
+            require(isinstance(event_id, str) and event_id.strip() and event_id not in seen)
+            if 0 < i < len(events) - 1:
+                require(not kind.startswith(("run.", "tool.", "approval.")))
+            previous = sequence
+            seen.add(event_id)
 
 
 def platform(row):
@@ -187,12 +199,18 @@ def platform(row):
     require(all(gate._count(row, k) == 3 for k in ("runs", "turns", "calls")))
     require(gate._count(row, "model_step_count") == 1)
     require(row["kind"] == "MODEL" and row["step_status"] == row["status"] == "SUCCEEDED")
+    require(row.get("failure_code") is None)
+    require("tool_call_count" not in row or gate._count(row, "tool_call_count") == 0)
+    require("tool_count" not in meta or gate._count(meta, "tool_count") == 0)
+    require("model_round" not in meta or gate._count(meta, "model_round") == 1)
     require(meta["usage_source"] == "generation" and row["final_output"].strip())
     for field in ("provider", "model"):
         name = meta[field].strip().lower()
         require(name and not re.search(r"mock|stub|fake|replay|synthetic|dummy|\btest\b", name))
     usage = {k: gate._count(meta, k) for k in ("input_tokens", "output_tokens")}
     require(all(value and value == gate._count(row, "total_" + k) for k, value in usage.items()))
+    if meta.get("cached_tokens") is not None:
+        require(gate._count(meta, "cached_tokens") <= usage["input_tokens"])
     for source in (meta, row):
         if "total_tokens" in source:
             require(gate._count(source, "total_tokens") == sum(usage.values()))

@@ -1,7 +1,8 @@
 """Local operator probe. python -m scripts.coach_probe --execute incurs model usage.
 
 Simulates the site signer for fixed synthetic facts, not site authorization.
-Only aggregate evidence leaves memory. Revocation blocks access, not storage.
+Only aggregate evidence leaves memory. Token totals cover verified GETs, not billing.
+Revocation blocks access, not storage.
 """
 
 import hashlib
@@ -16,6 +17,7 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from scripts.coach_evaluation import _count, _reject_constant, _unique_object
 from scripts.coach_learning_evaluation import cases, evaluate
 
 _ROOT = "http://127.0.0.1:18084/api/v1/coach/conversations/"
@@ -50,7 +52,8 @@ def _validate_run(run, run_id, thread):
     _require(type(run["tool_call_count"]) is int and run["tool_call_count"] == 0)
     for field in ("model_step_count", "total_input_tokens", "total_output_tokens", "total_tokens"):
         _require(type(run[field]) is int and run[field] > 0)
-    _require(run["model_step_count"] == 1)
+    _require(run["model_step_count"] == 1 and run.get("provider_mode", "live") == "live")
+    _require(isinstance(run["final_output"], str) and run["final_output"].strip())
     _require(run["total_tokens"] == run["total_input_tokens"] + run["total_output_tokens"])
 
 
@@ -71,22 +74,89 @@ def _signed(key, owner, conversation, body, facts, age=0):
     return {**body, "learning_context": grant}
 
 
-def _receipt(response):
+def _decode(data):
+    return json.loads(data, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+
+
+def _receipt(response, *, api=False):
+    _require(response.status_code == 200)
     _require(response.headers["content-type"].split(";")[0] == "text/event-stream")
     run = _id(response.headers["x-agenthub-run-id"])
     turn = _id(response.headers["x-agenthub-turn-id"])
     _require(run != turn)
     events = []
-    for frame in response.text.replace("\r\n", "\n").split("\n\n"):
-        if not frame or frame.startswith(":"):
+    text = response.content.decode("utf-8").replace("\r\n", "\n")
+    _require(text.endswith("\n\n"))
+    for frame in text.split("\n\n"):
+        lines = [line for line in frame.split("\n") if line and not line.startswith(":")]
+        if not lines:
             continue
-        name, data = frame.split("\n")
+        name, data = lines
         _require(data.startswith("data: "))
-        event = json.loads(data[6:])
+        event = _decode(data[6:])
         _require(name == "event: " + event["type"] and event["run_id"] == run)
-        events.append(event["type"])
-    _require(events and events[-1] == "run.completed" and events.count("run.completed") == 1)
-    return run, turn
+        events.append(event)
+    _require(events and events[-1]["type"] == "run.completed")
+    # Legacy offline streams have only an ID pair and no API request envelope.
+    if (
+        not api
+        and "x-request-id" not in response.headers
+        and events == [{"type": "run.completed", "run_id": run}]
+    ):
+        return run, turn, None
+    _require(len(events) >= 2 and events[0]["type"] == "run.started")
+    version = _id(events[0]["agent_version_id"])
+    cursor, seen = 0, set()
+    usage = None
+    for i, event in enumerate(events):
+        _require(_count(event, "sequence") > cursor and event["agent_version_id"] == version)
+        cursor = event["sequence"]
+        event_id = _id(event["event_id"])
+        _require(event_id not in seen)
+        seen.add(event_id)
+        kind = event["type"]
+        if 0 < i < len(events) - 1:
+            _require(not kind.startswith(("run.", "tool.", "approval.")))
+        if kind == "usage":
+            _require(usage is None)
+            usage = event["payload"]
+    final = events[-1]["payload"]
+    _require(final["status"] == "SUCCEEDED" and _count(final, "model_step_count") == 1)
+    _require(_count(final, "tool_call_count") == 0)
+    return run, turn, (version, final["output"], usage)
+
+
+def _match_stream(evidence, result):
+    if evidence is None:
+        return
+    version, output, usage = evidence
+    _require(version == result["agent_version_id"] and output == result["final_output"])
+    if usage is not None:
+        if usage.get("cached_tokens") is not None:
+            _require(_count(usage, "cached_tokens") <= result["total_input_tokens"])
+        for field in ("input_tokens", "output_tokens", "total_tokens"):
+            key = "total_" + field if field != "total_tokens" else field
+            _require(_count(usage, field) == result[key])
+
+
+_DENIALS = {
+    404: ("THREAD_NOT_FOUND", "The thread was not found."),
+    403: ("FORBIDDEN", "Coach access denied."),
+    409: (
+        "THREAD_TURN_IDEMPOTENCY_CONFLICT",
+        "The submission token is already bound to different input.",
+    ),
+}
+
+
+def _check_denial(response, rid, *, api=False):
+    if not api and not response.content and "x-request-id" not in response.headers:
+        return
+    code, message = _DENIALS[response.status_code]
+    _require(
+        _decode(response.content)
+        == {"error": {"code": code, "message": message, "request_id": rid}}
+    )
 
 
 def _case(client, key, sample, subjects, report, *, controls):
@@ -99,37 +169,64 @@ def _case(client, key, sample, subjects, report, *, controls):
 
     def request(stage, method, suffix="", expected=200, *, subject=owner, **kwargs):
         report["stage"] = stage
+        rid = str(uuid4())
+        if suffix == stream:
+            report["stream_requests"] += 1
         response = client.request(
-            method, path + suffix, headers={"X-Coach-Subject": subject}, **kwargs
+            method,
+            path + suffix,
+            headers={"X-Coach-Subject": subject, "X-Request-ID": rid},
+            **kwargs,
         )
         _require(response.status_code == expected)
+        if expected in _DENIALS:
+            _check_denial(response, rid, api=api)
         return response
 
     def signed(**options):
         return _signed(key, owner, conversation, body, sample["facts"], **options)
 
+    api = False
     report["revocation_pending"] = True
     try:
-        binding = request("open", "PUT").json()
+        opened = request("open", "PUT")
+        api = "x-request-id" in opened.headers
+        binding = _decode(opened.content)
         _require(binding["conversation_id"] == conversation)
         thread = _id(binding["thread_id"])
         payload = signed(age=10) if "facts" in sample else body
-        run_id, turn_id = _receipt(request("stream", "POST", stream, json=payload))
+        report["attempted"] += 1
+        original = _receipt(request("stream", "POST", stream, json=payload), api=api)
+        run_id, turn_id, evidence = original
+        if evidence is not None:
+            resolved = request(
+                "resolve", "POST", "/turns/resolve", json={"client_token": body["client_token"]}
+            )
+            _require(
+                _decode(resolved.content) == dict(thread_id=thread, run_id=run_id, turn_id=turn_id)
+            )
         target = "/runs/" + run_id
+        receipt = request("receipt", "GET", target)
+        run = _decode(receipt.content)
+        _validate_run(run, run_id, thread)
+        _match_stream(evidence, run)
+        for field in ("total_input_tokens", "total_output_tokens", "total_tokens"):
+            report[field] += run[field]
         if controls:
             request("foreign_read", "GET", target, 404, subject=other)
             request("expired", "POST", stream, 403, json=signed(age=100))
             foreign = _signed(key, other, conversation, body, sample["facts"])
             request("foreign_grant", "POST", stream, 403, json=foreign)
             replay = request("renewal", "POST", stream, json=signed())
-            _require(_receipt(replay) == (run_id, turn_id))
+            _require(_receipt(replay, api=api) == original)
             changed = {"progress": {**sample["facts"]["progress"], "rounds": 3}}
             conflict = _signed(key, owner, conversation, body, changed)
             request("changed_facts", "POST", stream, 409, json=conflict)
-        receipt = request("receipt", "GET", target)
-        run = receipt.json()
-        _validate_run(run, run_id, thread)
+            replay_run = _decode(request("replay_receipt", "GET", target).content)
+            _validate_run(replay_run, run_id, thread)
+            _require(replay_run == run)
         row = {
+            "turn_id": turn_id,
             "case": sample["case"],
             "subject_id": owner,
             "conversation_id": conversation,
@@ -155,13 +252,23 @@ def _execute(report):
     subjects = {account: str(uuid4()) for account in ("A", "B")}
     samples = cases(day)
     _require(len(samples) == 6)
+    version = os.environ.get("AGENTHUB_COACH_VERSION_ID")
+    if version is not None:
+        _id(version)
     rows = []
+    seen = set(subjects.values())
     with _client(key) as client:
         for index, sample in enumerate(samples):
             rows.append(_case(client, key, sample, subjects, report, controls=index == 0))
+            row = rows[-1]
+            run = row["run"]
+            version = version or run["agent_version_id"]
+            _require(run["agent_version_id"] == version)
+            for identity in (row["conversation_id"], row["turn_id"], run["thread_id"], run["id"]):
+                _require(identity not in seen and identity != version)
+                seen.add(identity)
             report["completed"] = len(rows)
     report["stage"] = "evaluation"
-    _require(len({row["run"]["agent_version_id"] for row in rows}) == 1)
     result = evaluate(
         {
             "schema_version": 1,
@@ -172,7 +279,6 @@ def _execute(report):
         }
     )
     report.update(result)
-    report["total_tokens"] = sum(row["run"]["total_tokens"] for row in rows)
 
 
 def main():
@@ -180,6 +286,9 @@ def main():
         print(json.dumps({"executed": False, "requires": "--execute", "cases": 6}))
         return 2 if sys.argv[1:] else 0
     report = {"passed": False, "stage": "configuration", "completed": 0, "synthetic_facts": True}
+    report.update(
+        attempted=0, stream_requests=0, total_tokens=0, total_input_tokens=0, total_output_tokens=0
+    )
     try:
         _execute(report)
     except (Exception, KeyboardInterrupt):

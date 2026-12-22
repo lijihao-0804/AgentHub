@@ -132,11 +132,25 @@ def _identity(data, errors):
     return owners, subjects
 
 
+def _consistent_usage(run):
+    # Optional raw GET columns must agree with the normalized export.
+    counts = {
+        "total_tokens": _count(run, "input_tokens") + _count(run, "output_tokens"),
+        "total_input_tokens": run["input_tokens"],
+        "total_output_tokens": run["output_tokens"],
+        "model_step_count": _count(run, "model_steps"),
+        "tool_call_count": _count(run, "tool_calls") if "tool_calls" in run else 0,
+    }
+    return all(_count(run, k) == value for k, value in counts.items() if k in run)
+
+
 def _verified_run(run, problem):
     _uuid(run, "agent_version_id")
     return (
         run["status"] == "SUCCEEDED"
         and run["provider_mode"] == "live"
+        and run.get("failure_code") is None
+        and _consistent_usage(run)
         and _count(run, "model_steps") > 0
         and _count(run, "input_tokens") > 0
         and _count(run, "output_tokens") > 0
@@ -243,6 +257,7 @@ def _turns(data, synthetic):
             platform["status"] != "SUCCEEDED"
             or platform["provider_mode"] != "live"
             or platform.get("failure_code") is not None
+            or not _consistent_usage(platform)
             or _count(platform, "model_steps") != 1
             or ("tool_calls" in platform and _count(platform, "tool_calls") != 0)
         ):
@@ -276,12 +291,20 @@ def _turns(data, synthetic):
 
     denial = data["denial"]
     resume = data["resume"]
+    by_run = {key[4]: key for key in keys}
     for probe in (denial, resume):
         if ("subject" in probe and probe["subject"] != subject) or (
             "thread_id" in probe and probe["thread_id"] != thread
         ):
             errors["wrong_binding"] += 1
-    run_ids = {k[4] for k in keys}
+        key = by_run.get(_uuid(probe, "run_id"))
+        if key and (
+            probe.get("turn_id", key[3]) != key[3]
+            or probe.get("client_token", key[5]) != key[5]
+            or ("request_id" in probe and requests.get(_request_id(probe)) != key)
+        ):
+            errors["wrong_binding"] += 1
+    run_ids = set(by_run)
     identities = [
         subject,
         conversation,
