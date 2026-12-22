@@ -31,6 +31,9 @@ def plan(text, **extras):
 async def test_only_explicit_request_selects_layout_after_success(mode, reason, header):
     material = plan(QUESTION)
     assert json.loads(material.requested_view) == SAMPLE["expected"]
+    assert json.loads(material.model_task.splitlines()[2]) == SAMPLE["expected"]["blocks"][1]
+    assert "第一句直接讲解算法要点" in material.model_task
+    assert "原题动画" not in material.model_task
     case = _case(mode, header + BODY, finish_reason=reason)
     case.graph.run.input_text = QUESTION
     with bind_turn_material(
