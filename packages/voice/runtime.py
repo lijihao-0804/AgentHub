@@ -6,7 +6,8 @@ from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import asynccontextmanager
 from time import perf_counter
 
-from . import policy
+from . import policy, practice
+from .brief import check_candidate
 from .contracts import (
     MAX_INPUT_BYTES,
     MAX_OUTPUT_BYTES,
@@ -19,6 +20,7 @@ from .contracts import (
     VoiceProvider,
 )
 from .fact_guard import check_answer
+from .practice_turn import PracticeTurn
 
 
 @asynccontextmanager
@@ -138,6 +140,7 @@ async def run_turn(
     stats: TurnStats,
     lookup: Lookup,
     previous: InterviewCue | None = None,
+    exercise: PracticeTurn | None = None,
 ) -> str:
     segments: asyncio.Queue[str | None] = asyncio.Queue(maxsize=2)
     input_end: float | None = None
@@ -206,17 +209,82 @@ async def run_turn(
         mark("routing_ms")
         return kind
 
+    async def conduct(text: str, turn: PracticeTurn) -> str:
+        state = turn.state
+        if state is None:
+            raise VoiceError("protocol")
+        step = practice.plan(state, text)
+        stats.intent = "tech"
+        stats.interview_mode = step.mode
+        mark("routing_ms")
+        if step.finished and state.history:
+            # Look up the actual answer, not the spoken instruction to end
+            # the interview. Only consult the local public reference catalog.
+            cards = []
+            for item in reversed(state.history):
+                response = item.response or (text if state.round == 12 else "")
+                if not response:
+                    continue
+                for card in lookup(item.question + " " + response):
+                    if card not in cards:
+                        cards.append(card)
+                if len(cards) >= 2:
+                    break
+            cards = cards[:2]
+        else:
+            cards = lookup(text)[:2]
+        messages = practice.messages(state, text, step, cards)
+        stats.evidence_count = len(cards)
+        stats.expert_called = True
+        content = answer = ""
+
+        async def deliver(value: str) -> str:
+            if not value:
+                raise VoiceError("empty_answer")
+            value = turn.complete(text, value, step)
+            await send(dict(type="answer", text=value))
+            await segments.put(value)
+            return value
+
+        # Only one question at a time. A review must be checked in full before
+        # sharing any of it, even when a provider streams fragments of a brief.
+        async with _stream(
+            provider.generate(messages, purpose="expert", max_tokens=300, usage=stats.usage)
+        ) as stream:
+            async for part in stream:
+                if not part:
+                    continue
+                mark("expert_first_token_ms")
+                if answer:
+                    continue
+                content += part
+                if len(content) > MAX_SPEECH_CHARS:
+                    raise VoiceError("speech_limit")
+                if not step.finished and step.mode in ("interview", "project"):
+                    answer = _first_question(content)
+                    if answer:
+                        answer = await deliver(answer)
+        if not answer:
+            answer = content.strip()
+            answer = await deliver(answer)
+        await segments.put(None)
+        return answer
+
     async def produce() -> str:
         nonlocal previous
         async with _stream(audio()) as source:
             raw = await provider.recognize(source, stats.usage)
         mark("asr_final_ms")
+        if exercise and exercise.state is not None:
+            check_candidate(raw)
         text = policy.normalize(raw)
         if not text.strip():
             raise VoiceError("empty_transcript")
         if previous and policy.resets_topic(text):
             previous = None
         await send(dict(type="transcript", text=policy.correct_terms(raw)))
+        if exercise and exercise.state is not None:
+            return await conduct(text, exercise)
         kind = await route(text)
         if kind != "tech":
             answer = policy.simple_answer(text, kind)

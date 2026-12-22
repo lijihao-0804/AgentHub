@@ -22,9 +22,13 @@ from apps.api.voice_service import AuthorizedProvider, caps, get_provider, lifet
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.workspace_rls import workspace_scope
 from packages.evaluation.online.voice import project_check, reference_check
+from packages.voice.brief import validate_brief
+from packages.voice.coaching_signals import signals
 from packages.voice.contracts import MAX_INPUT_BYTES, TurnStats, VoiceError
 from packages.voice.interview_cards import lookup_interview
 from packages.voice.ledger import VoiceLedger
+from packages.voice.practice import report
+from packages.voice.practice_turn import PracticeTurn
 from packages.voice.profile import RESERVATION, estimate, voice_profile_hash
 from packages.voice.public_cards import lookup
 from packages.voice.runtime import run_turn
@@ -50,13 +54,13 @@ def _unique(pairs):
 
 
 def _command(text):
-    if not isinstance(text, str) or len(text) > 160:
+    if not isinstance(text, str) or len(text) > 12000:
         raise VoiceError("protocol")
     try:
         obj = json.loads(text, object_pairs_hook=_unique)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise VoiceError("protocol") from None
-    if not isinstance(obj, dict):
+    if not isinstance(obj, dict) or (len(text) > 160 and obj.get("type") != "interview"):
         raise VoiceError("protocol")
     return obj
 
@@ -74,6 +78,7 @@ class Media:
         self.played = asyncio.Event()
         self.terminal = False
         self.stats = TurnStats()
+        self.exercise = PracticeTurn()
 
     async def receive(self):
         while True:
@@ -84,6 +89,7 @@ class Media:
                 raise WebSocketDisconnect()
             data = event.get("bytes")
             if data is not None:
+                self.exercise.check_input()
                 self.input_size += len(data)
                 if (
                     self.committed
@@ -99,6 +105,13 @@ class Media:
                     raise VoiceError("protocol") from None
                 continue
             obj = _command(event.get("text"))
+            if obj.get("type") == "interview":
+                if self.input_size or self.committed:
+                    raise VoiceError("protocol")
+                brief = validate_brief(obj)
+                check_private_input(brief.role, {"material": brief.material})
+                self.exercise.consent(brief)
+                continue
             if obj == {"type": "cancel"}:
                 return "cancelled"
             if obj.get("type") == "commit" and not self.committed and self.input_size >= 3200:
@@ -186,6 +199,7 @@ class Media:
                 stats=self.stats,
                 lookup=interview_evidence,
                 previous=previous,
+                exercise=self.exercise,
             )
         )
 
@@ -273,9 +287,24 @@ class Media:
         if reason:
             metrics["failure_code"] = reason
         elif answer and self.transcript:
+            if self.exercise.result is not None:
+                metrics["practice_finished"] = self.exercise.result.finished
+            if stats.interview_mode in ("interview", "project"):
+                metrics.update(
+                    signals(
+                        self.transcript,
+                        answer,
+                        previous=self.exercise.previous,
+                        material=(
+                            self.exercise.state.brief.material
+                            if self.exercise.state and self.exercise.result.use_material
+                            else ""
+                        ),
+                    )
+                )
             if stats.interview_mode == "project":
                 metrics.update(project_check(self.transcript, answer))
-            elif stats.interview_mode != "interview":
+            elif stats.interview_mode != "interview" and not self.exercise.result:
                 metrics.update(reference_check(self.transcript, answer))
         return metrics, amount
 
@@ -287,6 +316,9 @@ async def _serve(ws, grant, provider, ledger, turn_id):
         media = Media(ws, grant, stop)
         history = questions(ws.app)
         panel, previous = history.begin(grant)
+        media.exercise.prior = getattr(panel, "practice", None)
+        if previous:
+            media.exercise.previous = previous.question
         try:
             if stop.is_set():
                 raise VoiceError("revoked")
@@ -323,9 +355,16 @@ async def _serve(ws, grant, provider, ledger, turn_id):
         else:
             await recheck_voice(ws, grant)
             if not stop.is_set():
-                await ws.send_json({"type": "done", "text": answer, "intent": media.stats.intent})
+                response = {"type": "done", "text": answer, "intent": media.stats.intent}
+                state = media.exercise.result
+                if state is not None:
+                    response["practice"] = report(state)
+                await ws.send_json(response)
                 if not stop.is_set():
-                    history.finish(grant.thread_id, panel, media.stats, answer)
+                    if state is not None:
+                        history.finish_practice(grant.thread_id, panel, state)
+                    else:
+                        history.finish(grant.thread_id, panel, media.stats, answer)
 
 
 @router.websocket("/{conversation_id}/voice")

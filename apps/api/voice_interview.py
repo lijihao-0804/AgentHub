@@ -1,11 +1,17 @@
-"""Ephemeral, at-most-one-question continuity for the dedicated Coach process."""
+"""Ephemeral continuity for ordinary voice and opt-in interview practice."""
+
+from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from apps.api.voice_access import VoiceGrant
 from packages.voice.contracts import MAX_SPEECH_CHARS, InterviewCue, TurnStats
+
+if TYPE_CHECKING:
+    from packages.voice.practice import PracticeState
 
 _MAX_PANELS = 1024
 _IDLE_SECONDS = 180
@@ -16,12 +22,13 @@ class _Panel:
     owner: tuple[UUID, ...]
     timer: asyncio.TimerHandle = field(repr=False)
     cue: InterviewCue | None = field(default=None, repr=False)
+    practice: PracticeState | None = field(default=None, repr=False)
 
 
 class InterviewQuestions:
-    """Do not retain user audio, a transcript, a token, or a chain of answers.
+    """Keep the ordinary single cue or the opted-in state only within this panel.
 
-    One process owns the slots. New turns consume the previous question once.
+    One process owns the slots. The route checks consent and consumes practice.
     Superseded, expired or revoked slots cannot be repopulated by a late send.
     """
 
@@ -32,10 +39,24 @@ class InterviewQuestions:
         panel = self._slots.pop(thread, None)
         if panel:
             panel.timer.cancel()
+            panel.practice = None
 
     def close(self) -> None:
         for thread in list(self._slots):
             self.discard(thread)
+
+    def _current(self, thread: UUID, panel: _Panel) -> bool:
+        # Panel identity is the generation token. Never discard a newer slot.
+        if self._slots.get(thread) is not panel:
+            return False
+        if panel.timer.cancelled() or panel.timer.when() <= asyncio.get_running_loop().time():
+            self.discard(thread)
+            return False
+        return True
+
+    def _refresh(self, thread: UUID, panel: _Panel) -> None:
+        panel.timer.cancel()
+        panel.timer = asyncio.get_running_loop().call_later(_IDLE_SECONDS, self.discard, thread)
 
     def begin(self, grant: VoiceGrant) -> tuple[_Panel, InterviewCue | None]:
         access = grant.access
@@ -51,17 +72,21 @@ class InterviewQuestions:
         prior = self._slots.get(thread)
         loop = asyncio.get_running_loop()
         cue = None
-        if prior and prior.owner == owner and prior.timer.when() > loop.time():
+        practice = None
+        if prior and prior.owner == owner and self._current(thread, prior):
             cue = prior.cue
+            practice = prior.practice
         self.discard(thread)
         if len(self._slots) >= _MAX_PANELS:
             self.discard(next(iter(self._slots)))
-        panel = _Panel(owner, loop.call_later(_IDLE_SECONDS, self.discard, thread))
+        panel = _Panel(
+            owner, loop.call_later(_IDLE_SECONDS, self.discard, thread), practice=practice
+        )
         self._slots[thread] = panel
         return panel, cue
 
     def finish(self, thread: UUID, panel: _Panel, stats: TurnStats, answer: str) -> None:
-        if self._slots.get(thread) is not panel:
+        if not self._current(thread, panel):
             return
         mode = stats.interview_mode
         if stats.intent == "control" and answer.startswith("下一题"):
@@ -75,8 +100,19 @@ class InterviewQuestions:
             self.discard(thread)
             return
         panel.cue = InterviewCue(mode, answer)
-        panel.timer.cancel()
-        panel.timer = asyncio.get_running_loop().call_later(_IDLE_SECONDS, self.discard, thread)
+        panel.practice = None
+        self._refresh(thread, panel)
+
+    def finish_practice(self, thread_id: UUID, panel: _Panel, state: PracticeState) -> None:
+        """Publish only after the route rechecks access and successfully sends done."""
+        if not self._current(thread_id, panel):
+            return
+        if state.finished:
+            self.discard(thread_id)
+            return
+        panel.cue = None
+        panel.practice = state
+        self._refresh(thread_id, panel)
 
 
 def questions(app) -> InterviewQuestions:

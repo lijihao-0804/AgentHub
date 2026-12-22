@@ -33,6 +33,11 @@ _FLAGS = {
     "fact_pass",
     "fact_corrected",
     "project_probe_pass",
+    "coaching_relevant",
+    "coaching_repeat",
+    "coaching_depth",
+    "coaching_practical",
+    "practice_finished",
 }
 _COUNTS = {
     "evidence_count",

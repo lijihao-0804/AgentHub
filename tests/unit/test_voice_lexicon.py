@@ -82,3 +82,11 @@ def test_correct_terms(raw, expected):
 )
 def test_keep_ambiguous_or_unrelated_text(raw):
     assert correct_terms(raw) == raw
+
+
+def test_same_transaction_in_write_context_only():
+    raw = "我们采用数据库的唯一约束，同一事物写入读数和编号。"
+    assert correct_terms(raw) == raw.replace("同一事物", "同一事务")
+    assert (
+        correct_terms("同一事物在不同人眼中有不同的意义。") == "同一事物在不同人眼中有不同的意义。"
+    )
