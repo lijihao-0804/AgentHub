@@ -42,6 +42,7 @@ _PREFERENCES = {
     "review": "教学偏好：根据已有证据复盘思路和易错点，不捏造学情、练习记录或掌握程度。",
     "code": (
         "教学偏好：只静态解释代码和可能的错误，不运行代码，不声称已执行、测试或通过判题。"
+        "逐例区分原程序手推返回值和修正后的预期值，若两者不同须分别标明。"
         "限定结论适用的输入范围，分别考虑合法空输入、最小输入以及结果恰好相等的情形。"
         "不能把个例或某个条件下的结论推广到所有输入。若被要求论证正确性，说明不变量和边界。"
         "区间查找需明确写出开闭区间、"
@@ -166,6 +167,12 @@ def render_material(evidence: dict) -> str:
     """Render only the allowlisted attachments, never the request body or identifiers."""
     mode = evidence.get("study_mode")
     preference = _PREFERENCES.get(mode, "") if isinstance(mode, str) else ""
+    if mode == "code" and not str(evidence.get("practice_snapshot") or "").strip():
+        preference += (
+            "本轮未附练习快照。若正文也没有源码，不能用历史讲解还原源码或报出手推结果。"
+            "若只要求运行先前的代码，简短说明无法运行即可，不列任何数字、示例或历史输出。"
+            "若需要重新走查，提示本人明确重新附上代码。"
+        )
     if mode == "hint" and evidence.get("teaching_step"):
         # The explicit lesson task supersedes the legacy first-hint preference.
         # It stays outside the untrusted data block.
