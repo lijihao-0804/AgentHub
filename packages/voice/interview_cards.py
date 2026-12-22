@@ -8,6 +8,22 @@ from packages.voice.public_cards import _TOKENS, _URL, _Card, _contains
 # co-occurrence. Only the fact, never the URL or the cue, goes into expert_messages.
 _CARDS = (
     _Card(
+        "interview.key_expiry",
+        "https://redis.io/docs/latest/commands/set/",
+        "redis&覆盖&过期 redis&set&过期 redis&set&ttl redis&覆盖&有效期 keepttl",
+        "普通 SET 成功覆盖后清除已有过期时间。Redis 六点零起可在同一个写入命令上"
+        "加保留原过期时间的选项 KEEPTTL。保留原截止时刻不同于重新指定一段时长。"
+        "口头回答先讲语义，避免连续拼读多个相似命令。",
+    ),
+    _Card(
+        "interview.open_reference",
+        "https://man7.org/linux/man-pages/man2/unlink.2.html",
+        "文件&删除&空间 文件&删&进程 文件&删&句柄 文件&删&写入 日志&删&磁盘 unlink&文件",
+        "Linux 删除文件名只解除一个目录链接。通常必须同时满足硬链接数归零、所有进程"
+        "对该文件的最后一个打开引用都已释放，才可回收占用。关注继承和复制的描述符。"
+        "可先查仍打开已删除文件的进程，再按应用操作规程重新打开日志。",
+    ),
+    _Card(
         "interview.framing",
         "https://docs.python.org/3/howto/sockets.html#using-a-socket",
         "字节流&消息 字节流&边界 字节流&写 字节流&分帧 tcp&粘包 tcp&拆包 "

@@ -12,6 +12,8 @@ from packages.voice.policy import expert_messages
     ("query", "topic"),
     [
         ("TCP 拆包后怎么继续读？", "framing"),
+        ("Redis 覆盖一个缓存键会继承原来的有效期吗？", "key_expiry"),
+        ("进程复制了句柄，删除文件后谁能释放空间？", "open_reference"),
         ("字节流和消息边界的关系？", "framing"),
         ("至少投递一次会不会导致重复扣款？", "delivery"),
         ("正向代理和反向代理的核心区别？", "proxy"),
