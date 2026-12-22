@@ -15,11 +15,12 @@ def _number(value: object) -> bool:
     return type(value) in (int, float) and 0 <= value < 1e12 and math.isfinite(value)
 
 
-def summarize_voice(turns: list[dict]) -> dict[str, dict]:
+def summarize_voice(turns: list[dict], *, include_empty_v2: bool = False) -> dict[str, dict]:
     """Use observed denominators and expose coverage, never infer a missing grade.
 
     Dispatch describes the actual routed cohort. Only the public checks compare
     against independent labels. No transcript or caller-provided label is echoed.
+    Legacy consumers expect exactly the original keys on an empty window.
     """
     result = {}
     rows = [(t["status"], t.get("metrics") or {}) for t in turns]
@@ -54,11 +55,19 @@ def summarize_voice(turns: list[dict]) -> dict[str, dict]:
             details={"eligible": eligible, **details},
         ).to_dict()
 
-    def rate(key: str, cohort: list, values: Iterable[object]):
+    def rate(key: str, cohort: list, values: Iterable[object], *, full_cohort: bool = False):
         observed = [v for v in values if type(v) is bool]
         n = len(observed)
         passed = sum(observed)
-        emit(key, len(cohort), n, passed / n if n else None, passed=passed if n else None)
+        denominator = len(cohort) if full_cohort else n
+        emit(
+            key,
+            len(cohort),
+            n,
+            passed / denominator if n else None,
+            passed=passed if n else None,
+            denominator=denominator,
+        )
 
     rate("completion_rate", rows, (s == "SUCCEEDED" for s, _ in rows))
     rate("technical_dispatch_rate", tech, (m.get("expert_called") for m in tech))
@@ -78,15 +87,11 @@ def summarize_voice(turns: list[dict]) -> dict[str, dict]:
     # Missing checks cannot raise the success rate. Show no score at all until
     # at least one turn was checked, and keep coverage separate from the target.
     project = [m for m in completed if m.get("interview_mode") == "project"]
-    checks = [m["project_probe_pass"] for m in project if type(m.get("project_probe_pass")) is bool]
-    passed = sum(checks)
-    emit(
+    rate(
         "project_probe_rate",
-        len(project),
-        len(checks),
-        passed / len(project) if checks else None,
-        passed=passed if checks else None,
-        denominator=len(project),
+        project,
+        (m.get("project_probe_pass") for m in project),
+        full_cohort=True,
     )
     rate(
         "retrieval_hit_rate",
@@ -116,6 +121,61 @@ def summarize_voice(turns: list[dict]) -> dict[str, dict]:
     ]
     mean = math.fsum(costs) / len(costs) if costs and len(costs) == len(turns) else None
     emit("mean_estimated_cny", len(turns), len(costs), mean, currency="CNY", invoice=False)
+    if not rows and not include_empty_v2:
+        return result
+
+    # Keep client measurements on the same turn and within the bounds of
+    # VoiceLedger's wire projection. Never add two independently ranked p95s.
+    endpoint = [
+        m for m in completed if type(m.get("endpoint_ms")) is int and 0 <= m["endpoint_ms"] <= 10000
+    ]
+    combined = [
+        m["endpoint_ms"] + m["first_sound_ms"]
+        for m in endpoint
+        if type(m.get("first_sound_ms")) is int and 0 <= m["first_sound_ms"] <= 120000
+    ]
+    for key, values in (("endpoint", [m["endpoint_ms"] for m in endpoint]), ("combined", combined)):
+        for rank in (50, 95):
+            emit(f"{key}_p{rank}_ms", len(completed), len(values), percentile(values, rank / 100))
+
+    # A successful response with an unsolicited mute is not a barge-in.
+    cancelled = [m for status, m in rows if status == "CANCELLED"]
+    silence = [
+        m["local_silence_ms"]
+        for m in cancelled
+        if type(m.get("local_silence_ms")) is int and 0 <= m["local_silence_ms"] <= 5000
+    ]
+    emit("local_silence_p95_ms", len(cancelled), len(silence), percentile(silence, 0.95))
+
+    probes = [
+        m
+        for m in completed
+        if m.get("interview_mode") in ("interview", "project")
+        and m.get("practice_finished") is not True
+    ]
+    # The matcher emits positive links but can abstain. Report established
+    # links / all probes; sample_count counts only actual verdicts. For other
+    # checks an absent verdict must not silently count as a negative.
+    for signal in ("relevant", "repeat", "depth", "practical"):
+        field = "coaching_" + signal
+        rate(
+            field + "_rate",
+            probes,
+            (m.get(field) for m in probes),
+            full_cohort=signal == "relevant",
+        )
+
+    # The fact guard runs on ordinary direct answers only. Neither an
+    # interviewer question nor a practice review can establish correctness.
+    direct = [
+        m
+        for m in completed
+        if m.get("intent") == "tech"
+        and m.get("interview_mode") in (None, "answer")
+        and "practice_finished" not in m
+    ]
+    rate("fact_corrected_rate", direct, (m.get("fact_corrected") for m in direct))
+    rate("usage_complete_rate", rows, (m.get("usage_complete") for m in all_metrics))
     return result
 
 

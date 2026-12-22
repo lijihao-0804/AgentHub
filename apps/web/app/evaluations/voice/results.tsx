@@ -3,29 +3,27 @@ import StatusBadge from "@/components/ui/status-badge";
 import { useI18n } from "@/i18n/provider";
 import type { MetricValueView } from "@/lib/api/evaluation";
 import {
-  checks, failures, intents, interviewMode, measured, stages, statuses, voiceFormat, type VoiceReport, type VoiceTurn,
+  checks, failures, intents, interviewMode, measured, stages, statuses, voiceFormat,
+  voiceLatency, voiceMetricGroups, type VoiceCohort, type VoiceReport, type VoiceTurn,
 } from "@/lib/voice-evaluation";
+import { Review, shortId } from "./review";
 import css from "./voice.module.css";
 
-const latency = ["first_sound", "server_audio", "local_silence"] as const;
-const groups = {
-  routing: ["intent_accuracy", "technical_dispatch_rate", "simple_bypass_rate", "retrieval_hit_rate"],
-  quality: ["completion_rate", "script_match_rate", "project_probe_rate", "fact_pass_rate", "technical_pass_rate", "mean_estimated_cny"],
-} as const;
+type GroupFilter = (version: string, profile: string) => void;
 
 function coverage(metric?: MetricValueView) {
   const target = metric?.details?.eligible;
   return metric && typeof target === "number" ? `${metric.sample_count} / ${target}` : "—";
 }
 
-export default function Results({ data }: { data: VoiceReport }) {
-  const { locale, t, formatDateTime, formatNumber } = useI18n();
+export default function Results({ data, onFilter }: { data: VoiceReport; onFilter: GroupFilter }) {
+  const { locale, t, formatNumber } = useI18n();
   const fmt = voiceFormat(locale);
   const { metrics } = data;
-  const times = latency.map(key => {
+  const times = voiceLatency.map(key => {
     const median = metrics[`voice_${key}_p50_ms`];
-    const p95 = key === "local_silence" ? null : measured(metrics[`voice_${key}_p95_ms`]);
-    return { key, median, p50: measured(median), p95 };
+    const tail = metrics[`voice_${key}_p95_ms`];
+    return { key, median, tail, p50: measured(median), p95: measured(tail) };
   });
   const max = Math.max(1, ...times.flatMap(row => [row.p50 ?? 0, row.p95 ?? 0]));
 
@@ -39,17 +37,20 @@ export default function Results({ data }: { data: VoiceReport }) {
     <div className={css.report}>
       <div className={css.summary}>
         <strong>{t("evaluation.voice.total")} {formatNumber(data.total)}</strong>
-        {statuses.map(s => <span key={s}>{t(`evaluation.voice.${s}`)} {formatNumber(data.statuses[s] ?? 0)}</span>)}
-        <span>{t("evaluation.voice.updated")} {formatDateTime(data.generated_at)}</span>
+        {statuses.map(s => <span key={s} data-status={data.statuses[s] ? s : undefined}>
+          {t(`evaluation.voice.${s}`)} <b>{formatNumber(data.statuses[s] ?? 0)}</b>
+        </span>)}
       </div>
-      <Panel title={t("evaluation.voice.latency")}>
+      <Panel title={t("evaluation.voice.latency")} actions={
+        <span className={css.key}><i />P50 <i />P95</span>
+      }>
         <div className={css.timing}>
           <div className={css.timingRow}>
             <span /><span className={css.trackSpace} />
             <span>P50</span><span>P95</span><span>{t("evaluation.voice.coverage")}</span>
           </div>
-          {times.map(({ key, median, p50, p95 }) => (
-            <div className={css.timingRow} key={key}>
+          {times.map(({ key, median, tail, p50, p95 }) => (
+            <div className={css.timingRow} key={key} data-stage={key}>
               <span>{t(`evaluation.voice.${key}_ms`)}</span>
               <div className={css.trackSpace} aria-hidden="true">
                 {p95 !== null && <div className={css.tail} style={{ width: p95 / max * 100 + "%" }} />}
@@ -57,17 +58,20 @@ export default function Results({ data }: { data: VoiceReport }) {
               </div>
               <strong>{fmt.ms(p50)}</strong>
               <span>{fmt.ms(p95)}</span>
-              <span>{coverage(median)}</span>
+              <span>{tail && coverage(tail) !== coverage(median)
+                ? <>P50 {coverage(median)}<br />P95 {coverage(tail)}</>
+                : coverage(median)}</span>
             </div>
           ))}
         </div>
         <p className={css.note}>{t("evaluation.voice.timingNote")}</p>
       </Panel>
+      <Cohorts rows={data.cohorts ?? []} onFilter={onFilter} />
       <div className={css.groups}>
-        {(["routing", "quality"] as const).map(group => (
-          <Panel key={group} title={t(`evaluation.voice.${group}`)}>
-            <div className={css.legend}>{t("evaluation.voice.coverage")}</div>
-            {groups[group].map(key => {
+        {(["quality", "routing", "coaching"] as const).map(group => (
+          <Panel key={group} title={t(`evaluation.voice.${group}`)}
+            actions={<span className={css.note}>{t("evaluation.voice.coverage")}</span>}>
+            {voiceMetricGroups[group].map(key => {
               const metric = metrics[`voice_${key}`];
               const value = measured(metric);
               return (
@@ -79,11 +83,14 @@ export default function Results({ data }: { data: VoiceReport }) {
                 </div>
               );
             })}
-            {group === "quality" && <p className={css.note}>{t("evaluation.voice.probeNote")}</p>}
+            {group === "quality" && <p className={css.note}>{t("evaluation.voice.probeNote")} {t("evaluation.voice.note")}</p>}
+            {group === "coaching" && <>
+              <p className={css.note}>{t("evaluation.voice.coachingNote")}</p>
+              <PracticeEvidence turns={data.turns.slice(0, 50)} />
+            </>}
           </Panel>
         ))}
       </div>
-      <p className={css.note}>{t("evaluation.voice.note")}</p>
       <Panel title={t("evaluation.voice.recent")} actions={<span className={css.note}>{t("evaluation.voice.limit")}</span>}>
         <div className={css.summary}>
           {intents.map(i => <span key={i}>{t(`evaluation.voice.${i}`)} {formatNumber(data.intents[i] ?? 0)}</span>)}
@@ -95,6 +102,76 @@ export default function Results({ data }: { data: VoiceReport }) {
         {data.turns.slice(0, 50).map(turn => <Turn key={turn.turn_id} turn={turn} />)}
       </Panel>
     </div>
+  );
+}
+
+function PracticeEvidence({ turns }: { turns: VoiceTurn[] }) {
+  const { locale, formatNumber: n } = useI18n();
+  const zh = locale === "zh-CN";
+  // A mode alone cannot establish consent. Count explicit records in the
+  // recent sample only, never infer a session count or a completion rate.
+  const marked = turns.filter(turn => typeof turn.metrics.practice_finished === "boolean");
+  const reviews = marked.filter(turn => turn.metrics.practice_finished).length;
+  return (
+    <div className={css.practice}>
+      <strong>{zh ? "授权模拟面试" : "Opt-in practice"}</strong>
+      <p className={css.note}>{marked.length
+        ? (zh ? `最近 ${n(turns.length)} 轮中，${n(marked.length)} 轮有授权面试记录，其中 ${n(reviews)} 轮进入复盘。`
+          : `In the latest ${n(turns.length)} turns, ${n(marked.length)} have a practice record and ${n(reviews)} reached review.`)
+        : (zh ? "最近轮次中没有授权面试记录。" : "No opt-in practice records in recent turns.")}
+        {zh ? "此处不展示摘要和问答原文。" : " Briefs and dialogue stay out of this report."}
+      </p>
+    </div>
+  );
+}
+
+function Cohorts({ rows, onFilter }: { rows: VoiceCohort[]; onFilter: GroupFilter }) {
+  const { t, locale, formatNumber } = useI18n();
+  const fmt = voiceFormat(locale);
+  const zh = locale === "zh-CN";
+  const labels = zh
+    ? ["版本 / 配置", "成功 / 总数", "首声样本", "首声 P50 / P95", "服务端 P50", "失败率", "均价", "复核提示"]
+    : ["Version / profile", "Success / total", "First sound n", "First sound P50 / P95", "Server P50", "Failure rate", "Mean cost", "Review"];
+  return (
+    <Panel title={t("evaluation.voice.cohorts")} actions={<span className={css.note}>
+      {zh ? "同一时段内最近 12 组" : "Up to 12 latest groups in this window"}
+    </span>}>
+      {rows.length === 0 ? <p className={css.note}>
+        {zh ? "当前轮次没有可比较的版本和配置记录。" : "No version and profile pairs are available for these turns."}
+      </p> : <>
+        <table className={css.cohorts}>
+          <thead><tr>{labels.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{rows.slice(0, 12).map(row => {
+            const { agent_version_id: version, profile_hash: profile } = row;
+            const counts = [
+              `${formatNumber(row.success)} / ${formatNumber(row.total)}`, formatNumber(row.first_n),
+              <span key="latency">{fmt.ms(row.first_p50_ms)}<br />{fmt.ms(row.first_p95_ms)}</span>,
+              fmt.ms(row.server_p50_ms), fmt.rate(row.failure_rate), fmt.cost(row.mean_cost_cny),
+            ];
+            return (
+              <tr key={version + profile}>
+                <th scope="row">
+                  <button type="button" className={css.pair}
+                    aria-label={`${zh ? "筛选本组" : "Filter to group"} ${version} / ${profile}`}
+                    title={`${version} / ${profile}`} onClick={() => onFilter(version, profile)}>
+                    <span>{shortId(version)}</span><span>{shortId(profile)}</span>
+                  </button>
+                </th>
+                {counts.map((value, i) => <td key={labels[i + 1]}>
+                  <span className={css.mobile}>{labels[i + 1]}</span>{value}
+                </td>)}
+                <td><Review gate={row.gate} reasons={row.reasons} /></td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+        <p className={css.note}>
+          {zh ? "点版本或配置可筛选该组。失败率计入结果未知的轮次，排除取消的轮次。"
+            : "Select a pair to filter. Failure rate includes unknown outcomes and excludes cancellations. "}
+          {t("evaluation.voice.gateNote")}
+        </p>
+      </>}
+    </Panel>
   );
 }
 
@@ -117,6 +194,11 @@ function Turn({ turn }: { turn: VoiceTurn }) {
             <span className="sr-only">{t("evaluation.voice.mode")} </span>
             {mode ? t(`evaluation.voice.${mode}`) : "—"}
           </span>
+          {typeof m.practice_finished === "boolean" && <span className={css.mode}>
+            {locale === "zh-CN"
+              ? (m.practice_finished ? "授权面试复盘" : "授权面试")
+              : (m.practice_finished ? "Practice review" : "Opt-in practice")}
+          </span>}
         </span>
         <span><span className={css.mobile}>{t("evaluation.voice.expert_called")} </span>{flag(m.expert_called)}</span>
         <span><span className={css.mobile}>{t("evaluation.voice.first_sound_ms")} </span>{fmt.ms(m.first_sound_ms)}</span>

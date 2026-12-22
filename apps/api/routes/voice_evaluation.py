@@ -1,5 +1,7 @@
 """Read-only operational evidence. The Coach boundary never serves this control API."""
 
+import asyncio
+import re
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -7,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from apps.api.dependencies import get_db_session_factory
@@ -17,6 +19,8 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
 from packages.core.workspace_rls import workspace_scope
 from packages.evaluation.online.voice import summarize_voice
+from packages.evaluation.voice_cohorts import build_cohorts
+from packages.evaluation.voice_snapshot import read_benchmarks
 from packages.voice.ledger import safe_metrics
 from packages.voice.models import VoiceTurn
 
@@ -28,6 +32,7 @@ class Window(BaseModel):
     model_config = ConfigDict(extra="forbid")
     hours: Literal["24", "168", "720"] = "24"
     agent_version_id: UUID | None = None
+    profile_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     intent: Literal["tech", "social", "control"] | None = None
     interview_mode: Literal["project", "interview", "answer"] | None = None
     status: Literal["SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN_OUTCOME"] | None = None
@@ -75,6 +80,8 @@ async def voice_summary(
     stmt = select(VoiceTurn).where(*scope)
     if window.agent_version_id:
         stmt = stmt.where(VoiceTurn.agent_version_id == window.agent_version_id)
+    if window.profile_hash:
+        stmt = stmt.where(VoiceTurn.profile_hash == window.profile_hash)
     if window.intent:
         stmt = stmt.where(VoiceTurn.metrics["intent"].astext == window.intent)
     if window.interview_mode:
@@ -93,6 +100,17 @@ async def voice_summary(
                     .limit(200)
                 )
             )
+            profiles = [
+                value
+                for value in await session.scalars(
+                    select(VoiceTurn.profile_hash)
+                    .where(*scope)
+                    .distinct()
+                    .order_by(VoiceTurn.profile_hash)
+                    .limit(200)
+                )
+                if isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+            ]
             result = list(
                 await session.scalars(
                     stmt.order_by(VoiceTurn.created_at.desc(), VoiceTurn.id.desc()).limit(
@@ -100,6 +118,20 @@ async def voice_summary(
                     )
                 )
             )
+    # The holdout is an independent experiment. Never slice its denominator
+    # by live success, intent, time or playback status.
+    benchmarks = []
+    for row in await asyncio.to_thread(read_benchmarks, workspace_id):
+        version = UUID(row["agent_version_id"])
+        if version not in versions:
+            versions.append(version)
+        if row["profile_hash"] not in profiles:
+            profiles.append(row["profile_hash"])
+        if window.agent_version_id and version != window.agent_version_id:
+            continue
+        if window.profile_hash and row["profile_hash"] != window.profile_hash:
+            continue
+        benchmarks.append(row)
     turns = [_view(t) for t in result[:_MAX_TURNS]]
     response.headers["Cache-Control"] = "private, no-store"
     return jsonable_encoder(
@@ -107,6 +139,9 @@ async def voice_summary(
             generated_at=now,
             hours=int(window.hours),
             versions=versions,
+            profiles=profiles,
+            cohorts=build_cohorts(turns),
+            benchmarks=benchmarks,
             limited=len(result) > _MAX_TURNS,
             total=len(turns),
             statuses=dict(Counter(t["status"] for t in turns)),

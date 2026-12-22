@@ -291,6 +291,14 @@ def smoke(info, voice):
                 response.json()["statuses"] == {"SUCCEEDED": 1, "CANCELLED": 1},
                 "control API settlements",
             )
+            (cohort,) = response.json()["cohorts"]
+            check(cohort["total"] == 2 and cohort["first_n"] == 1, "grouped audio coverage")
+            check(cohort["gate"] == "insufficient", "sparse evidence")
+            profile = cohort["profile_hash"]
+            check(
+                client.get(report + "?profile_hash=" + profile, headers=auth).json()["total"] == 2,
+                "voice profile filter",
+            )
             check(
                 all(
                     name not in response.text
