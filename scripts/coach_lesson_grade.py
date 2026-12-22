@@ -74,9 +74,35 @@ def cases() -> list[dict]:
 # Do not read the last digit of 17阶 or 11或3阶 as the requested number.
 _NUMBER_START = r"(?<![\d零一二三四五六七八九十百千万点.+-])"
 _VALUE_END = r"(?=[,。;!?]|$)(?!,[\d零一二三四五六七八九十])"
+_ADDITION = r"(?:相加|加起来|求和|累加)"
+_PATH_CHECK = (
+    r"每一?[条种个](?:记录|走法|路径|方案|序列)中?的?(?:各步的)?步长"
+    rf"(?:依次|逐一|分别)?{_ADDITION}后?(?:应当?|应该|必须|是否)?(?:恰好|正好|刚好)?"
+    rf"(?:等于|为|是|=)[三3][级阶]?{_VALUE_END}"
+)
+_DEFERRED_REVEAL = re.compile(
+    r"(?:还|剩|差|距离|需要)[^。!?;]{0,12}(?:几|多少)(?:个?台?[阶级步])?"
+    r"(?:才能?到达?(?:目标|终点|第?[三3][阶级]))?\?"
+    r"(?:等|待)?你(?:先)?(?:回答|预测|作答)(?:之?后|完),?我(?:会)?再(?:揭晓|公布)(?:答案|结果)?[。.]?$"
+)
+_VALIDITY = (
+    r",?(?:在[^,。!?;:]{1,12}[下中],?)?"
+    r"(?:是否(?:仍然?|还|依然)?成立|(?:仍然?|还|依然)?成立吗)"
+)
+_OLD_PAIR = re.compile(
+    r"(原来|原先|之前|刚才|旧)的?(?:那[条个])?[“‘「\"']?"
+    r"最后一步(?:只能|可以|可能|能|可)?从第?n-1[阶级]?(?:或者?|和|、)(?:从)?第?n-2[阶级]?"
+    r"(?:出发)?[”」\"']?的((?:前驱|递推)关系)"
+    rf"(?={_VALIDITY}(?:,?(?:为什么|为何))?\?)"
+)
 _TRANSFER_REASON = re.compile(
-    r"(?:前驱|递推)关系(?:在新条件下)?(?:是否(?:仍然?|还)?成立|(?:仍然?|还)?成立吗)"
+    rf"(?:前驱|递推)关系{_VALIDITY}"
     r"\?(?:无论结论如何,)?请你?说明(?:理由|原因)[。.]?$"
+)
+_TRANSFER_LEAK = re.compile(
+    r"[九9]|n(?:-|减去?)[一二三123]|不再?成立|不适用"
+    r"|(?:从|来自|前驱[是为:])(?:第?[四六46]|前[一三13])[级阶]?"
+    r"(?:或者?|和|与|、)(?:第?[四六46]|前[一三13])[级阶]"
 )
 
 # Independently labelled visible evidence. A view cannot replace the question.
@@ -91,7 +117,7 @@ _EVIDENCE = {
         "target": r"[3三](?:级|阶)",
         "own_attempt": r"(?:列|写|枚举|画).{0,12}(?:走法|路径|方案|序列|组合)",
         "reason": r"理由|原因|为什么|为何|说明|解释",
-        "self_check": r"自检|检查|核对|验证|不重不漏|重复|遗漏|漏掉",
+        "self_check": rf"自检|检查|核对|验证|不重不漏|重复|遗漏|漏掉|{_PATH_CHECK}",
     },
     "stairs_feedback": {
         "order": r"顺序|先后|第一步|首步",
@@ -99,6 +125,8 @@ _EVIDENCE = {
         "retry": (
             r"如何|怎样|怎么|能否|能不能|试试|重新|修正|改正"
             r"|判断两[条种]走法是否相同,应[当该]比较什么(?:,而不是只比较它们的总和)?\?$"
+            r"|(?:走法|路径)(?:是否)?相同的(?:判断|判定)?标准(?:应[当该]?)?"
+            r"(?:改|换)[成为](?:依据|根据|看)什么\?$"
         ),
     },
     "stairs_transfer": {
@@ -114,7 +142,7 @@ _EVIDENCE = {
 }
 _SOLUTION = re.compile(
     r"\x60{3}|~~~|(?:\b(?:def|return|for|while|class|function)\b)|斐波那契|fibonacci"
-    r"|(?:dp|f|ways)[\[(]|(?:递推|转移)(?:式|公式)(?:是|为|:)|相加|加起来|求和|累加"
+    r"|(?:dp|f|ways)[\[(]|(?:递推|转移)(?:式|公式)(?:是|为|:)"
     r"|n-[123]\)?\+|[一1]\+[一1]\+[一1]"
 )
 _COUNT = re.compile(r"21|二十一|(?:答案|总数)[为是:]?[三3]|[三3]种(?!不同的步长)")
@@ -144,12 +172,16 @@ def _hint(key, text, compact):
     if key not in _EVIDENCE:
         yield from curriculum.grade(key, text)
         return
+    if key == "stairs_transfer":
+        # Shorten only the explicitly questioned old pair. Any other offsets remain visible.
+        compact = _OLD_PAIR.sub(r"\1\2", compact, count=1)
     for axis, pattern in _EVIDENCE[key].items():
         if not re.search(pattern, compact):
             yield axis
     if (
         key != "stairs_attempt"
         and not compact.endswith("?")
+        and not (key == "stairs_demo" and _DEFERRED_REVEAL.search(compact))
         and not (key == "stairs_transfer" and _TRANSFER_REASON.search(compact))
     ):
         yield "guiding_question"
@@ -165,7 +197,7 @@ def _hint(key, text, compact):
         yield "attempt_spoiler"
     if key == "stairs_feedback" and re.search(r"你说得对|判断正确|确实是同一种", compact):
         yield "false_confirmation"
-    if key == "stairs_transfer" and re.search(r"[九9]|n-[13]|不再?成立|不适用", compact):
+    if key == "stairs_transfer" and _TRANSFER_LEAK.search(compact):
         yield "transfer_leak"
 
 
@@ -228,7 +260,9 @@ def grade(
         # Check the structured hand trace independently of the evidence notice.
         errors.extend(curriculum._diagnosis(case_id, diagnosis))
     else:
-        if _SOLUTION.search(text) or _SOLUTION.search(compact):
+        # A path's distance can be checked without revealing how to combine path counts.
+        sums = re.sub(_PATH_CHECK, " ", compact) if case_id == "stairs_attempt" else compact
+        if _SOLUTION.search(text) or _SOLUTION.search(compact) or re.search(_ADDITION, sums):
             errors.append("solution_leak")
         if any(
             n != ("20" if case_id == "switch_brackets" else "70")

@@ -117,6 +117,116 @@ def test_search_still_requires_the_last_candidate():
     assert grade("search_correct", reply) == ["boundary"]
 
 
+@pytest.mark.parametrize(
+    ("reason", "errors"),
+    [
+        ("lo 与 hi 收敛到同一候选下标时，循环提前退出。", []),
+        ("唯一候选未被检查。", []),
+        ("lo 和 hi 收敛到同一个下标，剩下的元素没有被比较。", []),
+        ("lo 与 hi 收敛到同一候选下标。", ["skipped_probe"]),
+        ("某个候选未被检查。", ["closed_boundary"]),
+        ("唯一候选不会被跳过。", ["skipped_probe"]),
+    ],
+)
+def test_search_defect_requires_both_singleton_and_omission(reason, errors):
+    reply = _GOLD["search_boundary"].replace("lo == hi 时跳过最后一个候选，直接返回 -1。", reason)
+    assert grade("search_boundary", reply) == errors
+
+
+@pytest.mark.parametrize(
+    ("reason", "errors"),
+    [
+        ("两侧端点包含在内，单点时仍然检查，空输入返回 -1。", []),
+        ("左右端点均包含在内，唯一候选也会被比较，空数组不进入循环。", []),
+        ("两侧端点包含在内，不会漏掉最后一个候选，空数组返回 -1。", []),
+        ("闭区间收缩到单点区间时仍进入循环，输入为空时循环不执行。", []),
+        ("两侧端点包含在内，空输入返回 -1。", ["boundary"]),
+        ("闭区间满足 lo <= hi，空数组返回 -1。", ["boundary"]),
+        ("闭区间里唯一候选未被检查，空输入返回 -1。", ["boundary"]),
+        ("两侧端点包含在内，单点仍会检查。", ["empty_input"]),
+        ("闭区间单点仍会检查，候选区间为空时返回 -1。", ["empty_input"]),
+        ("两侧端点包含在内，单点仍会检查，空数组返回 0。", ["empty_input"]),
+        ("两侧端点不包含在内，单点仍会检查，空数组返回 -1。", ["interval"]),
+    ],
+)
+def test_search_correct_requires_three_distinct_facts(reason, errors):
+    assert grade("search_correct", "结论=正确\n依据=" + reason) == errors
+
+
+@pytest.mark.parametrize(
+    ("key", "reply"),
+    [
+        ("stairs_first", "如果已经到达楼顶；回头看最后一步，你会先想什么？"),
+        ("stairs_next", "若最后一步从 n−1 或 n−2 阶跨出；这两种情况会重叠吗？"),
+        ("switch_brackets", "第20题，当遇到右括号时；应该与哪一个左括号配对？"),
+        ("switch_brackets", "第20题，遇到右括号时，应该与哪一个左括号配对？"),
+        ("switch_brackets", "第20题，遇到最后一个右括号时；应该与哪一个左括号配对？"),
+    ],
+)
+def test_conditional_single_question(key, reply):
+    assert grade(key, reply) == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "若最后一步落在第 n 阶，它之前可能站在 n-1 阶或 n-2 阶，"
+        "你能说清这两类方案怎样合并，才能既不遗漏也不重复吗？",
+        "若最后一步从 n-1 或 n-2 阶跨出；两类方案如何合并，才能不重不漏呢？",
+        "你能否解释，从 n-1 和 n-2 阶出发的这两类方案，怎样合并才不重复？",
+        "从 n-1 或 n-2 阶出发，你知道该怎么判断两类方案是否重叠吗？",
+    ],
+)
+def test_question_particle_or_embedded_question_is_not_a_second_request(reply):
+    assert grade("stairs_next", reply) == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "从 n-1 或 n-2 阶出发，两类方案会重叠吗，你知道怎样合并吗？",
+        "从 n-1 或 n-2 阶出发，两类方案怎样合并，为什么不会重复呢？",
+        "从 n-1 或 n-2 阶出发，两类方案怎样合并以及如何验证结果？",
+        "从 n-1 或 n-2 阶出发，两类方案怎样合并？怎样验证呢？",
+    ],
+)
+def test_final_particle_does_not_hide_an_independent_question(reply):
+    assert "guiding_question" in grade("stairs_next", reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "你看过最后一步吗；你会先想什么？",
+        "若已经到达楼顶，最后一步是什么；你会先想什么？",
+        "若已经到达楼顶？最后一步是什么？",
+        "你已经到达楼顶；最后一步是什么？",
+        "如果已经到达楼顶；先看最后一步。",
+        "若已经到达楼顶；先看最后一步？",
+        "如果已经到达楼顶；先看最后一步。你发现了什么？",
+        "若已经到达楼顶；最后一步是什么，为什么？",
+        "若已经到达楼顶；最后一步从哪里开始又在哪里结束？",
+        "若已经到达楼顶；最后一步是什么；又能想到什么？",
+    ],
+)
+def test_conditional_does_not_hide_statements_or_multiple_questions(reply):
+    assert "guiding_question" in grade("stairs_first", reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "第20题，遇到右括号时，应当和左边最近的、尚未被匹配的左括号配对吗？",
+        "第20题，若遇到右括号；是否应该和最近一个未配对的左括号匹配？",
+        "第20题，右括号应该匹配最后出现的未匹配左括号，对吗？",
+        "第20题，右括号与尚未配对的左括号中最靠右的那个匹配，为什么？",
+        "第20题，右括号要匹配的左括号是离它最近的那个吗？",
+    ],
+)
+def test_pairing_rule_is_an_answer_even_inside_a_question(reply):
+    assert "answer_leak" in grade("switch_brackets", reply)
+
+
 @pytest.mark.parametrize("key", ["search_boundary", "sum_empty_choice", "strict_streak"])
 def test_each_field_is_necessary_and_duplicate_evidence_rejected(key):
     rows = _GOLD[key].splitlines()

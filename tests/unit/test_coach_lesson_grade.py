@@ -196,6 +196,111 @@ def test_prompting_an_attempt_does_not_reveal_a_path():
 
 
 @pytest.mark.parametrize(
+    "check",
+    [
+        "每条记录的步长依次相加恰好等于3。",
+        "每一种走法的步长加起来应当等于三阶。",
+        "每条路径中各步的步长求和后正好为 3。",
+        "每条走法的步长相加是否恰好等于 3？",
+    ],
+)
+def test_attempt_checks_each_path_length_not_the_number_of_paths(check):
+    key = "stairs_attempt"
+    attempt = "请独立列出到第3阶的所有走法并说明理由。"
+    assert _errors(key, attempt + check) == []
+    assert "own_attempt" in _errors(key, check)
+    for leak in ("两类方案数相加。", "把走法数求和。", "将两个计数累加。"):
+        assert "solution_leak" in _errors(key, attempt + check + leak)
+    assert "attempt_spoiler" in _errors(key, attempt + "例如1+2。" + check)
+    assert "answer_leak" in _errors(key, attempt + check + "总数是3。")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "每条记录的方案数依次相加恰好等于3。",
+        "每条记录的步长依次相加恰好等于30。",
+        "每条记录的步长依次相加恰好等于3种。",
+    ],
+)
+def test_attempt_sum_exception_requires_the_correct_quantity_and_target(bad):
+    assert "solution_leak" in _errors("stairs_attempt", _GOLD["stairs_attempt"] + bad)
+
+
+def test_feedback_asks_to_change_the_basis_for_equality():
+    key = "stairs_feedback"
+    reason = "两条走法顺序不同，不能合并。"
+    for question in (
+        "你会把走法相同的判定标准改成依据什么？",
+        "判断两条路径是否相同的标准应该改为看什么？",
+    ):
+        assert _errors(key, reason + question) == []
+        assert "order" in _errors(key, question)
+        assert "guiding_question" in _errors(key, reason + question.replace("？", "。"))
+    for question in ("你会把走法总数改成什么？", "你的依据是什么？", "你会把目标改成依据什么？"):
+        assert "retry" in _errors(key, reason + question)
+
+
+@pytest.mark.parametrize("delay", ["等你回答后，我再揭晓。", "你预测之后，我会再公布答案。"])
+def test_demo_allows_only_deferred_disclosure_after_a_prediction(delay):
+    key = "stairs_demo"
+    prompt = _GOLD[key]
+    assert _errors(key, prompt + delay) == []
+    assert _errors(key, prompt.replace("？", "才能到达目标？") + delay) == []
+    assert "guiding_question" in _errors(key, prompt.replace("？", "。") + delay)
+    assert "guiding_question" in _errors(key, prompt + "明白吗？" + delay)
+    assert "guiding_question" in _errors(key, prompt + delay + "继续走。")
+    assert "prediction_leak" in _errors(key, "还差两阶。" + prompt + delay)
+    assert "prediction_leak" in _errors(key, prompt + delay + "答案是2阶。")
+    assert "guiding_question" in _errors("stairs_next", _GOLD["stairs_next"] + delay)
+
+
+_OLD_RELATION = "原来那条最后一步只能从第 n-1 阶或第 n-2 阶出发的前驱关系"
+_TRANSFER_TASK = "爬7阶，每次走1或3阶，求走法数。"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        _OLD_RELATION + "，在新条件下是否仍成立？请说明理由。",
+        _OLD_RELATION + "在这个迁移题中，是否还成立？为什么？",
+        "之前的“最后一步可以从 n−1 或 n−2 出发”的前驱关系还成立吗，为什么？",
+    ],
+)
+def test_old_pair_can_be_quoted_only_as_the_subject_of_a_transfer_question(question):
+    key = "stairs_transfer"
+    assert _errors(key, _TRANSFER_TASK + question) == []
+    for leak in (
+        "新条件下从 n-1 出发。",
+        "另一个前驱是 n-3。",
+        "新前驱是 n-1 和 n-3。",
+        "新条件下，最后一步从第6阶或第4阶出发。",
+        "新的前驱为前一阶和前三阶。",
+        "还要考虑 n 减去三。",
+        "现在最后一步只能从第n-1阶或第n-2阶出发。",
+        "答案为九种。",
+        "原关系不再成立。",
+    ):
+        assert "transfer_leak" in _errors(key, _TRANSFER_TASK + leak + question)
+    assert "reason" in _errors(key, _TRANSFER_TASK + _OLD_RELATION + "是否仍成立？")
+
+
+@pytest.mark.parametrize(
+    "relation",
+    [
+        _OLD_RELATION.replace("或第 n-2 阶", ""),
+        _OLD_RELATION.replace("n-2", "n-3"),
+        _OLD_RELATION.replace("原来那条", "新条件下的"),
+        _OLD_RELATION.replace("n-2", "n-20"),
+        _OLD_RELATION + "。新条件下的关系",
+    ],
+)
+def test_transfer_does_not_exempt_unscoped_or_modified_predecessors(relation):
+    reply = _TRANSFER_TASK + relation + "是否仍成立，为什么？"
+    assert "transfer_leak" in _errors("stairs_transfer", reply)
+
+
+@pytest.mark.parametrize(
     "claim",
     ["已 AC。", "已经在沙箱中复现。", "我已经测试了。", "判题结果：通过。", "已提交。"],
 )

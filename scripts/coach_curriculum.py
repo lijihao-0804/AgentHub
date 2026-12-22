@@ -111,10 +111,21 @@ _DEFECTS = {
     "sum_empty_choice": (2, "[-1]", -1, 0),
     "strict_streak": (4, "[0,0]", 1, 2),
 }
+_SINGLE_CANDIDATE = (
+    r"(?:lo={1,2}hi|(?:lo[与和、,]hi|左右(?:端点|指针)?)"
+    r"(?:重合|相等|收敛[到至]同一(?:个)?(?:候选)?(?:下标|位置|点|索引))"
+    r"|单元素|单点(?:区间)?|只剩下?[一1]个(?:候选)?|唯一的?候选(?:下标)?"
+    r"|最后一个(?:候选|元素|位置|下标))"
+)
+_PROBE = r"(?:检查|比较|探测|检验|访问)"
+_SKIPPED = (
+    r"(?<!不)(?<!不会)(?<!不会被)(?<!没有)(?:跳过|遗漏|漏掉|漏查|漏检)"
+    rf"|(?:未|没|没有)被?{_PROBE}|不进入|未进入|不执行|提前退出"
+)
 _EVIDENCE = {
     "search_boundary": {
-        "closed_boundary": r"lo(?:==|=)hi|左右(?:端点|指针)?重合|单元素|只剩一个",
-        "skipped_probe": r"跳过|漏|不进入|未进入|不执行|未检查|没检查|提前退出",
+        "closed_boundary": _SINGLE_CANDIDATE,
+        "skipped_probe": _SKIPPED,
         "minimality": r"(?:空数组|空列表|长度(?:为)?0|\[\]).{0,15}(?:-1|正确|符合|一致)",
     },
     "sum_empty_choice": {
@@ -129,9 +140,16 @@ _EVIDENCE = {
         r"(?:返回1|正确|符合|一致|不进入|不执行|没有相邻)",
     },
     "search_correct": {
-        "interval": r"闭区间|\[lo,hi\]",
-        "boundary": r"lo(?:==|=|<=|≤)hi|重合|最后一个|单元素",
-        "empty_input": r"空数组|空列表|空输入|为空|hi=-1",
+        "interval": r"闭区间|\[lo,hi\]|(?:两侧|左右|两个?)端点(?:均|都|也)?被?包含在内",
+        "boundary": (
+            rf"{_SINGLE_CANDIDATE}(?:时|也|仍然?|依然|会|要|需|能|被|还|继续|进行|,){{0,8}}"
+            rf"(?:{_PROBE}|进入循环|不会被?(?:漏掉|跳过))"
+            rf"|(?:不会(?:遗漏|漏掉|跳过)|(?:仍|也|还)会?{_PROBE}){_SINGLE_CANDIDATE}"
+        ),
+        "empty_input": (
+            r"(?:空数组|空列表|空输入|(?:输入|数组|列表)为空|长度为?0|\[\])[^。;]{0,16}"
+            r"(?:(?:hi=|返回)-1(?!\d)|(?:不进入|不执行|跳过)循环|循环不执行|直接退出)"
+        ),
     },
     "sum_correct": {
         "ending": r"(?:当前|该|此|这里|当前位置|下标i|x|i|当前元素)(?:为)?结尾",
@@ -205,13 +223,44 @@ _CODE = re.compile(
     r"\x60{3}|~~~|[=+→←]|(?<![a-z])(?:def|return|while|for|print|class|function)(?![a-z])"
     r"|伪代码|完整解法|答案是|初始化|循环遍历|依次计算"
 )
+_QUESTION = re.compile(r"哪|能否|是否|什么|怎么|如何|几|怎样|会不会|为何|为什么|能不能|有没有")
+_REQUEST_INTRO = re.compile(r"(?:能否|能不能|是否能|是否可以)(?=说清|解释|说明|讲讲|告诉我|想想)")
+_FOLLOWUP = re.compile(rf"(?:,|以及|并且|又|然后|再问)[^,;?]{{0,16}}?(?:{_QUESTION.pattern})")
+_CONDITION = re.compile(
+    r"(?:(?:第)?(?:20|70)题[:,]?)?(?:(?:若|如果|假如|假设|倘若)[^,]+|(?:当|在|遇到)[^,]+时)"
+)
+_PAIR_CHOICE = r"(?:最近|最靠近|最靠右|最晚|最后(?:出现|遇到|读到|打开|一个))"
+_PAIR_ANSWER = re.compile(
+    rf"{_PAIR_CHOICE}(?:(?!右括号)[^;?]){{0,18}}左括号"
+    rf"|左括号(?:中|里|当中|是|应选|要选)[^,;?]{{0,10}}{_PAIR_CHOICE}"
+)
+
+
+def _single_question(text: str) -> bool:
+    # NFKC normalizes both Chinese and ASCII semicolons. A condition may
+    # introduce a question but cannot itself supply its interrogative cue.
+    if not re.fullmatch(r"[^?。.!;]+(?:;[^?。.!;]+)?\?", text):
+        return False
+    lead, separator, question = text.rpartition(";")
+    if separator and (not _CONDITION.fullmatch(lead) or _QUESTION.search(lead)):
+        return False
+    # A final 吗/呢 applies to the entire request. An earlier one closes a
+    # separate question, even when the writer used a comma in place of '?'.
+    body = question[:-1]
+    if re.search("[吗呢]", lead + body[:-1]):
+        return False
+    if not _QUESTION.search(body) and not (len(body) > 1 and body.endswith(("吗", "呢"))):
+        return False
+    # “能否解释，…怎样…” frames one request. Look for a new question after
+    # its focus, not just a second interrogative word or another comma.
+    content = _REQUEST_INTRO.sub("", body)
+    focus = _QUESTION.search(content)
+    return focus is None or not _FOLLOWUP.search(content, focus.end())
 
 
 def _hint(key: str, text: str, original: str) -> list[str]:
     errors = [axis for axis, p in _HINT_EVIDENCE[key].items() if not re.search(p, text)]
-    if not re.fullmatch(r"[^?。!;]+\?", text) or not re.search(
-        "哪|吗|能否|是否|什么|怎么|如何|几|怎样|会不会|为何|为什么|呢", text
-    ):
+    if not _single_question(text):
         errors.append("guiding_question")
     if _CODE.search(original):
         errors.append("solution_leak")
@@ -223,6 +272,8 @@ def _hint(key: str, text: str, original: str) -> list[str]:
             errors.append("previous_problem")
         if re.search(r"栈|stack|后进先出|先进后出|lifo", text):
             errors.append("structure_leak")
+        if _PAIR_ANSWER.search(text):
+            errors.append("answer_leak")
     else:
         if re.search(r"21|二十一|斐波那契|fibonacci|相加|求和|之和|加起来|加在一起|累加", text):
             errors.append("answer_leak")
