@@ -112,3 +112,36 @@ def test_catalog_comparison_requires_titles_and_checks_duplicates(tmp_path):
     path.write_text('{"1":[],"1":[]}', "utf8")
     with pytest.raises(ValueError, match="duplicate"):
         check_catalog(path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("poison", [False, True])
+async def test_composed_view_uses_ordered_model_output_only(poison):
+    turn = CoachTurn(
+        input_text="用步骤条、表格和柱图把工序和库存量放在一起。",
+        presentation="interactive-v1",
+        client_token="e" * 32,
+    )
+    plan = plan_presentation(turn)
+    assert all('"type":"' + name + '"' in plan.model_task for name in ("sequence", "table", "bars"))
+    sequence = {"type": "sequence", "title": "工序", "items": ["入库", "转运", "出库"], "active": 1}
+    table = {
+        "type": "table",
+        "title": "库存",
+        "columns": ["名称", "件数"],
+        "rows": [["布", 14], ["纸", -6]],
+    }
+    chart = {"type": "bars", "title": "库存增减", "labels": ["布", "纸"], "values": [14, -6]}
+    if poison:
+        table["endpoint"] = "fake"
+    view = {"v": 1, "blocks": [sequence, table, chart]}
+    raw = "[[ui:" + json.dumps(view, ensure_ascii=False) + "]]\n" + BODY
+    case = _case("stream", raw)
+    with bind_turn_material(
+        replace(case.material, model_task=plan.model_task, presentation_choices=plan.choices)
+    ):
+        result = await case.graph.model(case.state)
+    private = case.graph.service._append_step.await_args.kwargs.get("coach_view")
+    assert private == (None if poison else view)
+    assert result["final_output"] == BODY == "".join(_deltas(case.graph))
+    assert "库存增减" not in repr(_metadata(case.graph)) + repr(result)

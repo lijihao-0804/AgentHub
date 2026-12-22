@@ -12,7 +12,7 @@ _CATALOG_ECHO = re.compile(r"\[\[view:([a-z][a-z0-9_]{0,23})\]\][ \t]+(?=#[0-9]{
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,23}")
 _UI_PREFIX = "[[ui:"
 _UI_MAX_LINE = 12_288  # From the marker through LF, including an optional CR.
-_NONSPACE = re.compile(r"\S")
+_STRUCTURE = re.compile(r'["\\{}\[\]\n]')
 # Permit ordinary JSON whitespace inside the object. Parsing, duplicate-key
 # rejection and semantic validation belong to the resolver.
 _UI_HEADER = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]\]\r?")
@@ -27,12 +27,166 @@ def is_interactive_choices(choices: object) -> bool:
     )
 
 
+class _InteractiveParser:
+    """Only a clean first line can select. Filter private markers even in later prose."""
+
+    def __init__(self) -> None:
+        self.choice: str | None = None
+        self._eligible = True
+        self._prefix = ""
+        self._held = StringIO()
+        self._line_start = True
+        self._fence = ""
+        self._fence_line = False
+        self._closing = ""
+        self._control: StringIO | None = None
+
+    def _hold(self, char: str) -> None:
+        if self._held.tell() < _UI_MAX_LINE:
+            self._held.write(char)
+
+    def _release(self) -> str:
+        text = self._held.getvalue()
+        self._held = StringIO()
+        self._fence = ""
+        self._fence_line = False
+        self._closing = ""
+        return text
+
+    def _visible(self, char: str, output: StringIO) -> None:
+        # Keep just a possible marker suffix across deltas, including overlapping '['.
+        if self._prefix == "[[ui" and (char.isspace() or char in "\ufeff{"):
+            # A broken delimiter can put the entire private object on the next line.
+            self._eligible = False
+            self._begin_control()
+            if char == "{":
+                self._braces = 1
+            return
+        self._prefix += char
+        while not _UI_PREFIX.startswith(self._prefix):
+            first, self._prefix = self._prefix[0], self._prefix[1:]
+            if self._fence_line:
+                if len(self._fence) < 3 and first == self._fence[0]:
+                    self._fence += first
+                elif len(self._fence) < 3 or self._held.tell() >= _UI_MAX_LINE:
+                    # A normal inline code span or long prose must stream as usual.
+                    output.write(self._release())
+                    output.write(first)
+                    self._line_start = first == "\n"
+                    continue
+                self._hold(first)
+                if first == "\n":
+                    self._fence_line = False
+                    self._line_start = True
+                    if self._closing == self._fence:
+                        self._release()
+                continue
+            if self._line_start and (first.isspace() or first == "\ufeff"):
+                if first == "\ufeff":
+                    self._eligible = False
+                self._hold(first)
+                continue
+            if self._line_start and first in ("`", "~"):
+                self._eligible = False
+                self._fence = first
+                self._fence_line = True
+                self._hold(first)
+                continue
+            if self._held.tell():
+                output.write(self._release())
+            self._eligible = False
+            self._closing = ""
+            self._line_start = first == "\n"
+            output.write(first)
+        if self._prefix == _UI_PREFIX:
+            self._begin_control()
+
+    def _begin_control(self) -> None:
+        self._prefix = ""
+        self.choice = None
+        fence = self._fence or self._closing
+        self._release()
+        self._closing = fence
+        self._control = StringIO()
+        self._control.write(_UI_PREFIX)
+        self._brackets = 2
+        self._braces = 0
+        self._quoted = False
+        self._escaped = False
+
+    def _consume(self, chunk: str, start: int, control: StringIO) -> int:
+        # Track JSON strings and nested arrays even after the capture limit.
+        # A physical LF inside an open envelope never releases its continuation.
+        previous = start
+        for token in _STRUCTURE.finditer(chunk, start):
+            if previous != token.start():
+                self._escaped = False
+            previous = token.end()
+            char = token[0]
+            if char == "\n":
+                self._escaped = False
+                if self._brackets or self._braces or self._quoted:
+                    self._eligible = False
+                    continue
+                end = token.start()
+                if self._eligible and control.tell() + end - start < _UI_MAX_LINE:
+                    line = control.getvalue() + chunk[start:end]
+                    match = _UI_HEADER.fullmatch(line)
+                    if match and _UI_PREFIX not in match[1]:
+                        self.choice = match[1]
+                self._eligible = False
+                self._control = None
+                self._line_start = True
+                return end + 1
+            if self._quoted:
+                if char == '"' and not self._escaped:
+                    self._quoted = False
+                self._escaped = char == "\\" and not self._escaped
+            elif char == '"':
+                self._quoted = True
+            elif char == "[":
+                self._brackets += 1
+            elif char == "]":
+                self._brackets = max(0, self._brackets - 1)
+            elif char == "{":
+                self._braces += 1
+            elif char == "}":
+                self._braces = max(0, self._braces - 1)
+        if previous < len(chunk):
+            self._escaped = False
+        if self._eligible:
+            room = _UI_MAX_LINE - control.tell()
+            if len(chunk) - start >= room:
+                self._eligible = False
+            else:
+                control.write(chunk[start:])
+        return len(chunk)
+
+    def feed(self, chunk: str) -> str:
+        output = StringIO()
+        pos = 0
+        while pos < len(chunk):
+            if self._control is not None:
+                pos = self._consume(chunk, pos, self._control)
+            else:
+                self._visible(chunk[pos], output)
+                pos += 1
+        return output.getvalue()
+
+    def finish(self) -> str:
+        if self._control is not None or self._prefix.startswith("[[u"):
+            self.choice = None
+            return ""
+        if self._closing and self._closing == self._fence:
+            return ""
+        return self._release() + self._prefix
+
+
 class PresentationParser:
     """Select at most once from the caller's trusted candidates.
 
-    A complete control line is hidden even when the choice is invalid. Plain
-    prose and everything after the first line stay literal. Unlike legacy
-    markers, a recognized UI prefix stays hidden even on truncation.
+    Legacy markers are considered only on the first line. Interactive controls
+    stay private even when repeated, malformed or truncated.
     The caller separately verifies the outcome, body and absence of tool calls.
     """
 
@@ -40,7 +194,7 @@ class PresentationParser:
         self.choice: str | None = None
         self._choices = choices
         self._pending: str | None = "" if type(choices) is tuple and choices else None
-        self._ui = StringIO() if is_interactive_choices(choices) else None
+        self._ui = _InteractiveParser() if is_interactive_choices(choices) else None
 
     def feed(self, chunk: str) -> str:
         """Emit visible text immediately once the leading marker is ruled out."""
@@ -48,7 +202,9 @@ class PresentationParser:
         if pending is None or not chunk:
             return chunk
         if self._ui is not None:
-            return self._feed_ui(chunk, pending, self._ui)
+            output = self._ui.feed(chunk)
+            self.choice = self._ui.choice
+            return output
 
         if len(pending) < len(_PREFIX):
             prefix = pending + chunk[: len(_PREFIX) - len(pending)]
@@ -75,50 +231,14 @@ class PresentationParser:
             self.choice = kind
         return chunk[end + 1 :]
 
-    def _feed_ui(self, chunk: str, prefix: str, buffer: StringIO) -> str:
-        # Hold indentation only until the first non-space rules a marker in or out.
-        start = 0
-        if not prefix:
-            first = _NONSPACE.search(chunk)
-            start = first.start() if first else len(chunk)
-            buffer.write(chunk[: min(start, _UI_MAX_LINE - buffer.tell())])
-            if not first:
-                return ""
-        if prefix != _UI_PREFIX:
-            stop = start + len(_UI_PREFIX) - len(prefix)
-            candidate = prefix + chunk[start:stop]
-            if not _UI_PREFIX.startswith(candidate):
-                return self.finish() + chunk[start:]
-            self._pending = candidate
-            if candidate != _UI_PREFIX:
-                return ""
-            buffer.seek(0)
-            buffer.truncate()
-            start = stop
-
-        # Once recognized, consume through LF even after overflow. A full
-        # buffer leaves no room for LF and can never yield a selection.
-        end = chunk.find("\n", start)
-        room = _UI_MAX_LINE - len(_UI_PREFIX) - buffer.tell()
-        stop = min(start + room, len(chunk) if end < 0 else end)
-        buffer.write(chunk[start:stop])
-        if end < 0:
-            return ""
-        if end - start < room:
-            match = _UI_HEADER.fullmatch(_UI_PREFIX + buffer.getvalue())
-            if match:
-                self.choice = match[1]
-        self.finish()
-        return chunk[end + 1 :]
-
     def finish(self) -> str:
         """Flush a partial prefix once, without treating EOF as a line break."""
         pending, self._pending = self._pending, None
         if self._ui is not None:
-            buffer, self._ui = self._ui, None
-            if pending == _UI_PREFIX:
-                return ""
-            return buffer.getvalue() + (pending or "")
+            ui, self._ui = self._ui, None
+            output = ui.finish()
+            self.choice = ui.choice
+            return output
         return pending or ""
 
 
