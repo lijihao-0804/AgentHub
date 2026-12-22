@@ -61,6 +61,7 @@ async def submit_coach_turn(
     presentation_choices: tuple[str, ...] = (),
     view_problem_id: int | None = None,
     redact_interactive: bool = False,
+    requested_view: str | None = None,
 ) -> RunStreamResponse:
     context = access.context
     if context.execution_origin != "API":
@@ -165,6 +166,7 @@ async def submit_coach_turn(
                 presentation_choices=presentation_choices,
                 view_problem_id=view_problem_id,
                 redact_interactive=redact_interactive,
+                requested_view=requested_view,
             )
             with bind_turn_material(material):
                 hub = await runtime.open_stream(

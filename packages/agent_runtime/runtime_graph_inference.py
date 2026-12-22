@@ -739,8 +739,10 @@ class _RuntimeGraphInferenceMixin:
                         # Never promote partial output from an unfamiliar error trailer.
                         and response.finish_reason in (None, "stop")
                     ):
+                        # A fully specified layout belongs to the current request.
+                        # A provider header cannot replace it or append extra blocks.
                         coach_view = resolve_interactive(
-                            choice,
+                            material.requested_view or choice,
                             material.view_problem_id,
                             getattr(self.run, "input_text", "") or "",
                         )

@@ -1,9 +1,68 @@
 """Build the bounded UI request in the same budgeted turn as the answer."""
 
+import json
 import re
 
 from apps.api.coach_input import CoachTurn
 from packages.agent_templates.interactive import rendering_task
+from packages.core.animation_catalog import ANIMATIONS, show_animation
+from packages.core.animation_methods import ANIMATION_METHODS
+from packages.core.interactive import normalize_view
+from packages.core.interactive_intent import matches_input
+
+# Resolve only literal requests with a unique focus. A renamed problem, an
+# omitted step, or an extra instruction still needs the general renderer.
+_PLAY_AND_STEPS = re.compile(
+    r"(?:请)?先(?:展示|演示|播放|打开)\s*(?:第\s*(\d{1,8})\s*题|(?:#|LC)\s*(\d{1,8}))"
+    r"(?P<name>[^，,。\n]{0,60}?)的?原题动画\s*[，,。]\s*"
+    r"(?:再|然后|接着)(?:用|以)(?:独立的?)?(?:步骤序列|步骤条)(?:展示|显示|列出)"
+    r"(?:我的)?(?P<title>[^:：，,。\n]{1,48})[:：]"
+    r"(?P<items>[^。；;\n]{1,420})[。；;]\s*"
+    r"(?:突出|高亮|选中)(?:当前的?)?(?P<focus>[^。；;\n]{1,32})[。.]?",
+    re.I,
+)
+
+
+def requested_composition(payload: CoachTurn, problem: int | None) -> tuple[str, str] | None:
+    """Separate a fully specified public player and list from free-form model output."""
+    text = payload.input_text
+    if (
+        problem not in ANIMATIONS
+        or payload.study_mode != "auto"
+        or payload.view_event is not None
+        or len(text) > 640
+        or _declines_view(text)
+    ):
+        return None
+    match = _PLAY_AND_STEPS.fullmatch(text.strip())
+    if not match or int(match[1] or match[2]) != problem:
+        return None
+    name = "".join(match["name"].split()).casefold()
+    if name and name != "".join(ANIMATIONS[problem].split()).casefold():
+        return None
+    player = show_animation(problem)
+    if player is None or not matches_input(text, player):
+        return None
+    items = [s.strip() for s in re.split(r"[、，,→]", match["items"])]
+    focus = match["focus"].strip()
+    if len(items) < 2 or items.count(focus) != 1:
+        return None
+    sequence = dict(
+        type="sequence", title=match["title"].strip(), items=items, active=items.index(focus)
+    )
+    view = normalize_view({"v": 1, "blocks": [player, sequence]})
+    if view is None:
+        return None
+    method = ANIMATION_METHODS.get(problem)
+    method_note = f"动画采用{method}。" if method else ""
+    task = (
+        f"本轮问题：\n{text}\n\n"
+        f"系统已按原文安排第{problem}题《{ANIMATIONS[problem]}》的原题动画和独立步骤条。{method_note}"
+        "仅用简短中文正文说明原题思路和用户列出的步骤，指出当前项。"
+        "不要猜测预设输入、容量或播放位置，不输出控制标记、网址或网页源码。"
+    )
+    return task, json.dumps(view, ensure_ascii=False, separators=(",", ":"))
+
 
 _TEXT_ONLY = re.compile(
     r"(?:不(?:要|想|用|需要|希望|必)?|无须|无需|别|禁止|请勿|取消|拒绝)"

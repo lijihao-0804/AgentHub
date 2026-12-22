@@ -240,5 +240,6 @@ async def stream_turn(
         model_task=task,
         presentation_choices=plan.choices if plan else (),
         view_problem_id=plan.view_problem_id if plan else None,
+        requested_view=plan.requested_view if plan else None,
         redact_interactive=text_only,
     )

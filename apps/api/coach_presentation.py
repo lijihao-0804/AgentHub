@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 
 from apps.api.coach_input import CoachTurn, scan_variants
-from apps.api.coach_interactive import interactive_task
+from apps.api.coach_interactive import interactive_task, requested_composition
 from packages.agent_templates.teaching import KIND_BY_PROBLEM, PROBLEM_BY_KIND
 from packages.core.presentation import code_choices
 
@@ -14,6 +14,7 @@ class PresentationPlan:
     model_task: str = field(repr=False)
     choices: tuple[str, ...]
     view_problem_id: int | None = None
+    requested_view: str | None = field(default=None, repr=False)
 
 
 # Descriptions are for the model only. Never classify a question by matching its
@@ -216,6 +217,9 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         if len(ids) > 1 or any(not 1 <= n <= 100_000_000 for n in ids):
             return None
         problem = next(iter(ids), None)
+        if lesson is None and (composition := requested_composition(payload, problem)):
+            task, requested_view = composition
+            return PresentationPlan(task, ("interactive_v1",), problem, requested_view)
         task = interactive_task(payload, text, problem, lesson)
         return PresentationPlan(task, ("interactive_v1",), problem) if task else None
     if payload.presentation == "code-v1":
