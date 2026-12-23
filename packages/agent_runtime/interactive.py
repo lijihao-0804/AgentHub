@@ -20,7 +20,8 @@ def _invalid_number(_: str):
     raise ValueError("non-integral number")
 
 
-def resolve_interactive(choice: str | None, problem: int | None, question: str = "") -> dict | None:
+def decode_envelope(choice: str | None) -> dict | None:
+    """Require a nonempty, unambiguous object before trusting a header boundary."""
     if not choice or len(choice) > 12288:
         return None
     try:
@@ -31,6 +32,13 @@ def resolve_interactive(choice: str | None, problem: int | None, question: str =
             parse_constant=_invalid_number,
         )
     except (ValueError, RecursionError):
+        return None
+    return value if type(value) is dict and value else None
+
+
+def resolve_interactive(choice: str | None, problem: int | None, question: str = "") -> dict | None:
+    value = decode_envelope(choice)
+    if value is None:
         return None
     view = normalize_view(value)
     if view is None:

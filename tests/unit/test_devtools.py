@@ -13,6 +13,19 @@ from scripts.devtools import report, runner, test_plan
 PROVIDER = "packages/model_gateway/adapters/openai_compatible/providers/deepseek.py"
 
 
+@pytest.mark.parametrize(
+    ("scope", "filename"),
+    [
+        ("coach", "test_presentation_body_recovery.py"),
+        ("gateway", "test_litellm_stream_refusal.py"),
+        ("gateway", "test_stream_accepted_latency.py"),
+    ],
+)
+def test_stream_boundaries_in_local_scope(scope, filename):
+    _, argv = next(iter(test_plan.plan({scope}, set())))
+    assert "tests/unit/" + filename in argv
+
+
 def test_provider_selection_and_overlap():
     scopes, direct = test_plan.select(
         {PROVIDER, "README.md", "tests/unit/test_native_request_g4.py"}

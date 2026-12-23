@@ -1,11 +1,10 @@
 """One optional first-line presentation hint, shared by streaming and final text."""
 
-import json
 import re
 import unicodedata
 from io import StringIO
 
-from packages.agent_runtime.interactive import resolve_interactive
+from packages.agent_runtime.interactive import decode_envelope, resolve_interactive
 from packages.model_gateway.contracts import has_visible_content
 
 _PREFIX = "[[view:"
@@ -58,10 +57,7 @@ def _closed_envelope(value: str) -> bool:
     match = _UI_HEADER.fullmatch(value)
     if not match or _UI_PREFIX in match[1]:
         return False
-    try:
-        return type(json.loads(match[1])) is dict
-    except (ValueError, RecursionError):
-        return False
+    return decode_envelope(match[1]) is not None
 
 
 def is_interactive_choices(choices: object) -> bool:
@@ -281,11 +277,7 @@ class _InteractiveParser:
     def _probe_prose(self, char: str, output: StringIO) -> bool:
         """Consume only non-structural prefixes. Re-scan any ambiguous delimiter."""
         control = self._control
-        if (
-            control is not None
-            and control.getvalue() == "[[ui:none]]"
-            and char not in "\r\n"
-        ):
+        if control is not None and control.getvalue() == "[[ui:none]]" and char not in "\r\n":
             # No JSON payload, so even one word or a number can be an answer.
             # Reprocess the first character to filter any second private control.
             if char in " \t":

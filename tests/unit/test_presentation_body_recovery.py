@@ -42,6 +42,14 @@ def test_unverified_object_never_recovers_inline_text(bad, suffix):
 
 
 @pytest.mark.parametrize(
+    "bad",
+    ['{"parts":{"a":1,"a":2}}', '{"result":NaN}', '{"n":1.0}', '{"a":1,"\\u0061":2}'],
+)
+def test_untrusted_inline_header_cannot_release_text_before_a_line_boundary(bad):
+    _check("[[ui:" + bad + "]]内部片段\n可见正文", "可见正文")
+
+
+@pytest.mark.parametrize(
     "fragment", ['"key":1', "]]", "[[ui:", "1.25", "PRIVATE", "null,", "##", "1.", "{", ""]
 )
 def test_ambiguous_prefix_stays_private(fragment):
