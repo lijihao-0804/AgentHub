@@ -8,10 +8,13 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     Numeric,
@@ -447,6 +450,21 @@ class AgentRun(Base):
         ),
         Index("ix_agent_runs_reconciliation", "status", "started_at", "id"),
         Index("ix_agent_runs_thread", "workspace_id", "thread_id", "started_at"),
+        Index(
+            "ix_agent_runs_expired_lease",
+            "execution_lease_expires_at",
+            "id",
+            postgresql_where=text("execution_owner IS NOT NULL"),
+            sqlite_where=text("execution_owner IS NOT NULL"),
+        ),
+        Index(
+            "ix_agent_runs_retention",
+            "workspace_id",
+            "completed_at",
+            "id",
+            postgresql_where=text("status IN ('SUCCEEDED', 'FAILED', 'CANCELLED')"),
+            sqlite_where=text("status IN ('SUCCEEDED', 'FAILED', 'CANCELLED')"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -533,6 +551,24 @@ class AgentRun(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentRunRetentionArchive(Base):
+    __tablename__ = "agent_run_retention_archives"
+    __table_args__ = (Index("ix_run_archive_workspace_run", "workspace_id", "run_id"),)
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"), Identity(), primary_key=True
+    )
+    workspace_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    run_id: Mapped[UUID] = mapped_column(SQLUuid(as_uuid=True), nullable=False)
+    source_table: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"), nullable=False
+    )
+    archived_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class RunStep(Base):
@@ -636,6 +672,7 @@ __all__ = [
     "AgentVersion",
     "AgentRun",
     "AgentRunEvent",
+    "AgentRunRetentionArchive",
     "RunStep",
     "Tool",
     "ToolRevision",
