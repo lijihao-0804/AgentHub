@@ -27,7 +27,7 @@ from packages.memory.service import MemoryAdminService
 from packages.memory.store import SqlAlchemyMemoryStore, content_hash
 from tests.unit.test_memory_atomic_admission import _admit, _admitted_memory_items
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 
 @pytest_asyncio.fixture

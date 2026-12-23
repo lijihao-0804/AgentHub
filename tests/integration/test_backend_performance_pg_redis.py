@@ -11,6 +11,8 @@ from apps.worker.runtime import WorkerRuntime
 from packages.agent_runtime.event_wakeup import RedisRunEventWakeup
 from packages.core.config.settings import Settings
 
+pytestmark = pytest.mark.integration
+
 PG_URL = os.environ.get(
     "AGENTHUB_TEST_DATABASE_URL",
     "postgresql+asyncpg://agenthub:agenthub@127.0.0.1:5432/agenthub_e25_test",

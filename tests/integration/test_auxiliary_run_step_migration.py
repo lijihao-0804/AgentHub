@@ -31,7 +31,7 @@ from packages.agent_runtime.runtime_service import AgentRunService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.tools.contracts import ToolResult
-from tests.integration.test_m4c_agent_runtime import _seed
+from tests.support.migration_run_seed import seed_migration_run
 from tests.unit.test_complementary_search_product import fixture
 from tests.unit.test_runtime_rag_evidence_projection import _graph
 
@@ -78,31 +78,38 @@ def _snapshot(engine):
         }
 
 
-async def _seed_run(factory):
+def _writer_evidence(engine):
+    # Compare every step and its billed Run on columns common to head and 0056.
+    with engine.connect() as conn:
+        return conn.execute(
+            text("""
+                SELECT s.id, s.workspace_id, s.agent_run_id, s.sequence_number,
+                       s.kind, s.status, s.safe_metadata, s.created_at,
+                       r.status, r.total_input_tokens, r.total_output_tokens,
+                       r.total_tokens, r.total_cost_amount, r.cost_currency
+                FROM run_steps s JOIN agent_runs r ON r.id = s.agent_run_id
+                ORDER BY s.id
+            """)
+        ).all()
+
+
+async def _seed_run(factory, historical=()):
     async with factory() as session:
-        base = await _seed(session, label="auxiliary-step-migration")
-        run = AgentRun(
-            workspace_id=base["workspace_id"],
-            agent_version_id=base["version"].id,
-            status="RUNNING",
-            input_text="Synthetic migration acceptance",
-            created_by=base["user"].id,
-        )
-        session.add(run)
-        await session.flush()
-        ids = run.id, run.workspace_id, run.agent_version_id
-        session.add(
-            RunStep(
-                workspace_id=run.workspace_id,
-                agent_run_id=run.id,
-                sequence_number=0,
-                kind="PREPARE",
-                status="SUCCEEDED",
-                safe_metadata={"synthetic": True},
-            )
+        run = await seed_migration_run(session)
+        await session.execute(
+            text("""
+                INSERT INTO run_steps (id, workspace_id, agent_run_id, sequence_number,
+                    kind, status, safe_metadata)
+                VALUES (:id, :workspace, :run, :sequence, :kind, 'SUCCEEDED',
+                    '{"synthetic": true}')
+            """),
+            [
+                dict(id=uuid4(), workspace=run.workspace_id, run=run.id, sequence=i, kind=kind)
+                for i, kind in enumerate(("PREPARE", *historical))
+            ],
         )
         await session.commit()
-        return ids
+        return run.id, run.workspace_id, run.agent_version_id
 
 
 async def _exercise(factory, mode):
@@ -115,19 +122,16 @@ async def _exercise(factory, mode):
         opt_in=mode != "disabled",
     )
     graph = _graph()
-    graph.context = SimpleNamespace(workspace_id=str(ids[1]))
+    graph.context = SimpleNamespace(workspace_id=str(ids[1]), request_id=uuid4().hex)
     graph.run = SimpleNamespace(id=ids[0], agent_version_id=ids[2], thread_id=None)
-    graph.service.session_factory = factory
-    graph.service._append_step = partial(AgentRunService._append_step, graph.service)
+    graph.service = AgentRunService(
+        factory,
+        model_gateway_factory=lambda _: SimpleNamespace(
+            prepare_resolved=AsyncMock(return_value=gateway)
+        ),
+        summary_request_counter=None,
+    )
     graph.step = partial(_AgentRunGraph.step, graph)
-    graph.service.model_gateway_factory = lambda _: SimpleNamespace(
-        prepare_resolved=AsyncMock(return_value=gateway)
-    )
-    graph.service.artifact_recorder = None
-    graph.service.memory_writer = None
-    graph.service._enqueue_memory_extraction = partial(
-        AgentRunService._enqueue_memory_extraction, graph.service
-    )
 
     async def execute(**kwargs):
         data = await search_knowledge(
@@ -217,7 +221,6 @@ async def _exercise(factory, mode):
 
 
 async def _seed_history(factory):
-    run_id, workspace_id, _ = await _seed_run(factory)
     historical = (
         "MODEL",
         "TOOL_PROPOSAL",
@@ -231,19 +234,7 @@ async def _seed_history(factory):
         "GUARD",
         "FINISH",
     )
-    async with factory() as session:
-        for sequence, kind in enumerate(historical, start=1):
-            session.add(
-                RunStep(
-                    workspace_id=workspace_id,
-                    agent_run_id=run_id,
-                    sequence_number=sequence,
-                    kind=kind,
-                    status="SUCCEEDED",
-                    safe_metadata={"synthetic": True},
-                )
-            )
-        await session.commit()
+    await _seed_run(factory, historical)
 
 
 @pytest.mark.parametrize("path", ["upgrade", "fresh"])
@@ -286,14 +277,22 @@ def test_isolated_postgresql_full_migrations_runtime_and_safe_downgrade(path):
         assert reverted["rows"] == before["rows"] and reverted["indexes"] == before["indexes"]
         assert "AUXILIARY_MODEL" not in reverted["constraint"]
         _migrate(url, "0056_auxiliary_run_steps")
+        # The real writer reads newer run columns and budget tables. Exercise it
+        # at head, then carry its committed evidence back across the 0056 boundary.
+        _migrate(url, "head")
         outputs = {}
         for mode in ("disabled", "selected", "failure", "budget"):
             outputs[mode] = asyncio.run(with_factory(partial(_exercise, mode=mode)))
         assert outputs["disabled"] == outputs["failure"] == outputs["budget"]
+        written = _writer_evidence(engine)
+        _migrate(url, "0056_auxiliary_run_steps", downgrade=True)
+        assert _writer_evidence(engine) == written
         retained = _snapshot(engine)
+        assert retained["version"] == "0056_auxiliary_run_steps"
         with pytest.raises(DBAPIError, match="0056 downgrade refused"):
             _migrate(url, "0055_support_records", downgrade=True)
         assert _snapshot(engine) == retained
+        assert _writer_evidence(engine) == written
         assert retained["indexes"] == before["indexes"]
         assert set(before["rows"]).issubset(retained["rows"])
         old_checkout = os.environ.get("AGENTHUB_OLD_READ_CHECKOUT")

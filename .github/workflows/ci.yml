@@ -8,12 +8,16 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     env:
-      AGENTHUB_TEST_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@localhost:5432/agenthub_test
+      # Match the loopback and disposable-name guards used by the race/lease suites.
+      AGENTHUB_TEST_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@127.0.0.1:5432/p0_test_ci
+      AGENTHUB_TEST_ADMIN_DATABASE_URL: postgresql+psycopg://agenthub:agenthub@127.0.0.1:5432/postgres
       AGENTHUB_CHUNK_MIGRATION_ADMIN_URL: postgresql+psycopg://agenthub:agenthub@localhost:5432/postgres
-      AGENTHUB_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@localhost:5432/agenthub_test
+      AGENTHUB_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@127.0.0.1:5432/p0_test_ci
       AGENTHUB_MIGRATION_TEST_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@localhost:5432/agenthub_hidden_defects_ci_migration
-      AGENTHUB_TEST_REDIS_URL: redis://localhost:6379/0
-      AGENTHUB_REDIS_URL: redis://localhost:6379/0
+      AGENTHUB_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+      AGENTHUB_REDIS_URL: redis://127.0.0.1:6379/0
+      AGENTHUB_G4_TEST_REDIS_URL: redis://127.0.0.1:6379/4
+      PLAT07_DISPOSABLE_ROLE_TEST: "1"
       # Real AE-6b workers must not compete with the shared integration worker.
       AGENTHUB_AE6B_REDIS_URL: redis://localhost:6379/3
       AGENTHUB_TEST_QDRANT_URL: http://localhost:6333
@@ -24,13 +28,13 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: agenthub_test
+          POSTGRES_DB: p0_test_ci
           POSTGRES_USER: agenthub
           POSTGRES_PASSWORD: agenthub
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U agenthub -d agenthub_test"
+          --health-cmd "pg_isready -U agenthub -d p0_test_ci"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
@@ -138,9 +142,17 @@ jobs:
             tests/unit/test_evaluation_memory_composition.py
       - name: Start Celery worker
         run: |
-          uv run --locked python -m tests.support.celery_worker > celery-worker.log 2>&1 &
+          .venv/bin/python -m tests.support.celery_worker > celery-worker.log 2>&1 &
           echo $! > celery-worker.pid
-          sleep 3
+          for attempt in {1..15}; do
+            kill -0 "$(cat celery-worker.pid)" || break
+            if timeout 8 .venv/bin/python -m scripts.local_dev --ping "celery@$(hostname)"; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Test worker did not acknowledge a ping" >&2
+          exit 1
       - name: Run M7-C deterministic execution integration
         run: >-
           uv run --locked pytest tests/integration/test_m7c_experiment_runner.py

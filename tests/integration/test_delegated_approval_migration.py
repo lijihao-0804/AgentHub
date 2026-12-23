@@ -10,11 +10,10 @@ from sqlalchemy import create_engine, insert, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
-from packages.agent_runtime.models import AgentRun
 from packages.approvals.models import Approval
 from packages.core.database import create_database
 from tests.integration.test_auxiliary_run_step_migration import _migrate
-from tests.integration.test_m4c_agent_runtime import _seed
+from tests.support.migration_run_seed import seed_migration_run
 
 ADMIN = os.environ.get("AGENTHUB_TEST_ADMIN_DATABASE_URL", "").strip()
 pytestmark = [
@@ -40,15 +39,7 @@ def test_upgrade_preserves_legacy_decisions_and_downgrade_refuses_to_erase_deleg
         )
         try:
             async with factory() as session:
-                base = await _seed(session, label=uuid4().hex)
-                run = AgentRun(
-                    workspace_id=base["workspace_id"],
-                    agent_version_id=base["version"].id,
-                    input_text="Synthetic",
-                    created_by=base["user"].id,
-                )
-                session.add(run)
-                await session.flush()
+                run = await seed_migration_run(session)
                 for status in ("APPROVED", "PENDING"):
                     key = uuid4().hex
                     # Only write columns available on the deployed 0056 schema.
