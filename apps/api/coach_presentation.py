@@ -193,7 +193,9 @@ def concise_reply(payload: CoachTurn) -> str | None:
         return (
             f"本轮问题：{payload.input_text}\n"
             "首句直接解释原因。用一两句话补足机制和必要条件，区分不同分支的结果。"
-            "只说与问题有关且可核实的结论，不加标题、假设数字或未要求的算例。"
+            "逐项核对题干。先说直接机制，区分必要条件、常见现象和可能后果。"
+            "用最小反例检查是否说得过满，缺少持续变化的条件时不可断言趋势。"
+            "不要把特定实现说成通用规则，不扩展无关结论，不加标题、代码或未要求的算例。"
         )
     return evidence_task(payload)
 
@@ -333,7 +335,7 @@ _CAUSAL_EXCLUDE = re.compile(
     r"排障|诊断|重现|复现|详细|深入|面试|帮我|给我|请再|顺便|以及|另外|同时|"
     r"怎么办|如何|怎样|解决|设计|推测|假设|如果|能否|准确|分别|讨论|场景|还要|"
     r"用户数据|个人|账户|账号|学情|我的|我们|公司|昨天|刚刚|这个|那个|这样|上述|"
-    r"之前|这段|上次|前面|那样|生产环境|私有|原文|不用|不要|不必|不需要|"
+    r"之前|这段|上次|前面|那样|生产环境|私有|原文|不用(?!了)|不要|不必|不需要|"
     r"附件|选区|提示|撤销|删除|授权|读取|运行一下|格式|标记|脚本"
 )
 
@@ -360,7 +362,7 @@ def _causal_question(payload: CoachTurn, *, prose_only: bool = False) -> bool:
     # Arbitrary operands, versions and multi-line requests retain full planning.
     phrase = _VERSIONED_NAME.sub(lambda m: re.sub(r"[./0-9]", "", m[0]), phrase)
     if (
-        not re.fullmatch(r"[a-zA-Z一-鿿]{2,50}(?:,[a-zA-Z一-鿿]{2,32})?", phrase)
+        not re.fullmatch(r"[a-zA-Z一-鿿]{2,50}(?:,[a-zA-Z一-鿿]{2,32}){0,2}", phrase)
         or len(_REASON.findall(phrase)) != 1
         or not _ENGINEERING.search(phrase)
         or _VISUAL_OR_PROBLEM.search(phrase)
@@ -376,6 +378,9 @@ def _causal_question(payload: CoachTurn, *, prose_only: bool = False) -> bool:
     analysis = (
         phrase.replace("变慢", "") if re.search(r"反而|更慢|有时|可能|越", phrase) else phrase
     )
+    # A question about preventing an abrupt effect is not itself a report
+    # of an incident. Leave actual outages and investigation prompts alone.
+    analysis = re.sub(r"((?:避免|防止|减少|预防)[^,]{0,10})突然", r"\1", analysis)
     return not _NEEDS_ANALYSIS.search(analysis) and not _CAUSAL_EXCLUDE.search(phrase)
 
 
