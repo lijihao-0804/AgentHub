@@ -6,9 +6,12 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import select
 
-from benchmarks.evaluation.runner import run_formal_chain
+from benchmarks.evaluation.runner import _async_database_url, run_formal_chain
 from packages.core.config.settings import get_settings
+from packages.core.database import create_database
+from packages.evaluation.models import EvaluationReleaseGateDecision, EvaluationReleaseGatePolicy
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
 pytestmark = [
@@ -61,3 +64,25 @@ async def test_m7h_full_unified_deterministic_acceptance(migrated_database: None
     assert holdout["ablation_factor"] == "PROMPT"
     assert result["formal_pipeline"]["holdout_exposure_count"] == 1
     assert result["formal_pipeline"]["release_gate"]["status"] == "PASS"
+
+    # Check the report against committed holdout evidence in a fresh session.
+    gate = result["formal_pipeline"]["release_gate"]
+    engine, factory = create_database(_async_database_url(TEST_DATABASE_URL))
+    try:
+        async with factory() as session:
+            decision, policy = (
+                await session.execute(
+                    select(EvaluationReleaseGateDecision, EvaluationReleaseGatePolicy)
+                    .join(
+                        EvaluationReleaseGatePolicy,
+                        EvaluationReleaseGatePolicy.id == EvaluationReleaseGateDecision.policy_id,
+                    )
+                    .where(EvaluationReleaseGateDecision.decision_hash == gate["decision_hash"])
+                )
+            ).one()
+            assert decision.status == gate["status"]
+            assert decision.policy_hash == policy.policy_hash == gate["policy_hash"]
+            assert decision.comparison_hash == holdout["comparison_hash"]
+            assert decision.workspace_id == policy.workspace_id
+    finally:
+        await engine.dispose()

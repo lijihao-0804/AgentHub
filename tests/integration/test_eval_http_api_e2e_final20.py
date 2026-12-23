@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -47,6 +47,20 @@ _RESPONSE = ModelResponse(
 )
 
 
+class _ExperimentQueue:
+    """Deliver API runs only to this test's scripted runner, even with Celery online."""
+
+    def __init__(self) -> None:
+        self.pending: list[UUID] = []
+
+    async def enqueue(self, run_id: UUID) -> None:
+        self.pending.append(run_id)
+
+    def take(self, response_id: str) -> UUID:
+        assert self.pending == [UUID(response_id)]
+        return self.pending.pop()
+
+
 async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) -> None:
     settings = Settings(testing=True, run_execution_in_worker=False)
     async with db_factory() as session:
@@ -86,6 +100,7 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
         await session.commit()
 
     app = create_app(settings)
+    queue = app.state.experiment_run_queue = _ExperimentQueue()
     app.state.db_session_factory = db_factory
     app.state.agent_run_service = AgentRunService(
         db_factory,
@@ -151,7 +166,7 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
         assert finalized.status_code == 200, finalized.text
         started = await client.post(f"{prefix}/experiments/{experiment_id}/runs", json={})
         assert started.status_code in {200, 201}, started.text
-        run_id = started.json()["id"]
+        run_id = queue.take(started.json()["id"])
 
     async def context_factory(_run):
         return _manager_context(base)
@@ -164,20 +179,18 @@ async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) ->
         ),
         context_factory,
     )
-    from uuid import UUID
-
     await ExperimentRunner(db_factory, driver=driver).execute(
-        run_id=UUID(run_id), owner="http20", settings=settings
+        run_id=run_id, owner="http20", settings=settings
     )
     async with db_factory() as session:
         metrics = EvaluationMetricsService()
         context = _manager_context(base)
-        snapshot = await metrics.materialize_metrics(session, context=context, run_id=UUID(run_id))
+        snapshot = await metrics.materialize_metrics(session, context=context, run_id=run_id)
         rows = list(
             await session.scalars(
                 select(EvaluationMetricResult).where(
                     EvaluationMetricResult.workspace_id == ws,
-                    EvaluationMetricResult.experiment_run_id == UUID(run_id),
+                    EvaluationMetricResult.experiment_run_id == run_id,
                     EvaluationMetricResult.dimension == "PROFILE",
                 )
             )
@@ -234,6 +247,7 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
         await session.commit()
 
     app = create_app(settings)
+    queue = app.state.experiment_run_queue = _ExperimentQueue()
     app.state.db_session_factory = db_factory
     app.state.agent_run_service = AgentRunService(
         db_factory,
@@ -273,7 +287,7 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
         await client.post(f"{prefix}/experiments/{experiment_id}/finalize")
         started = await client.post(f"{prefix}/experiments/{experiment_id}/runs", json={})
         assert started.status_code in {200, 201}, started.text
-        run_id = started.json()["id"]
+        run_id = queue.take(started.json()["id"])
 
     class _Gateway:
         def __init__(self):
@@ -297,7 +311,7 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
             ),
             context_factory,
         ),
-    ).execute(run_id=__import__("uuid").UUID(run_id), owner="http20t", settings=settings)
+    ).execute(run_id=run_id, owner="http20t", settings=settings)
     async with db_factory() as session:
         dispatches = list(
             await session.scalars(
@@ -310,10 +324,10 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
         from packages.evaluation.models import EvaluationExperimentRun
         from packages.evaluation.policy.models import EvaluationRunBinding
 
-        run_row = await session.get(EvaluationExperimentRun, __import__("uuid").UUID(run_id))
+        run_row = await session.get(EvaluationExperimentRun, run_id)
         binding = await session.scalar(
             select(EvaluationRunBinding).where(
-                EvaluationRunBinding.experiment_run_id == __import__("uuid").UUID(run_id)
+                EvaluationRunBinding.experiment_run_id == run_id
             )
         )
     assert dispatches and dispatches[0].payload_safe_json["decision"] == "ALLOW"
@@ -363,6 +377,7 @@ async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> 
         await session.commit()
 
     app = create_app(settings)
+    queue = app.state.experiment_run_queue = _ExperimentQueue()
     app.state.db_session_factory = db_factory
     app.state.agent_run_service = AgentRunService(
         db_factory,
@@ -402,10 +417,11 @@ async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> 
         await client.post(f"{prefix}/experiments/{experiment_id}/finalize")
         started = await client.post(f"{prefix}/experiments/{experiment_id}/runs", json={})
         assert started.status_code in {200, 201}, started.text
-        run_id = started.json()["id"]
+        run_id = queue.take(started.json()["id"])
 
     async def context_factory(_run):
-        return _manager_context(base)
+        # Match the worker's execution origin while retaining the caller's permissions.
+        return _manager_context(base).model_copy(update={"execution_origin": "EVALUATION"})
 
     async def fixture_factory(ctx):
         async with db_factory() as session:
@@ -430,7 +446,7 @@ async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> 
             context_factory,
             fixture_factory,
         ),
-    ).execute(run_id=__import__("uuid").UUID(run_id), owner="http20c", settings=settings)
+    ).execute(run_id=run_id, owner="http20c", settings=settings)
     async with db_factory() as session:
         business = list(
             await session.scalars(
@@ -441,3 +457,7 @@ async def test_http_api_customer_experiment_runs_scenario_worker(db_factory) -> 
             )
         )
     assert business and business[0].payload_safe_json["success"] is True
+    assert len(business) == 1
+    assert business[0].experiment_run_id == run_id
+    assert business[0].case_result_id is not None
+    assert business[0].payload_safe_json["trial_key"] == str(business[0].case_result_id)

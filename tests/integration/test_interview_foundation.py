@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
 from packages.agent_runtime.models import AgentRun
 from packages.core.canonical.json_hash import canonical_json_hash
@@ -17,6 +18,7 @@ from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.build_identity import StaticBuildIdentityProvider
 from packages.evaluation.business import SupportPostcondition, inspect_support_outcome
 from packages.evaluation.metrics_service import EvaluationMetricsService
+from packages.evaluation.models import EvaluationMetricSnapshot
 from packages.evaluation.observations import observation_identity
 from packages.evaluation.reproducibility import default_evaluator_manifest
 from packages.evaluation.runner import ExperimentRunner
@@ -173,10 +175,12 @@ async def test_ten_controlled_business_scenarios_and_report(db_factory):
 async def test_v1_and_v2_snapshots_stay_frozen_with_shared_service(db_factory, monkeypatch):
     import packages.evaluation.experiments as experiments
 
-    def historical_manifest(*args):
-        manifest = default_evaluator_manifest(*args)
+    def historical_manifest(*args, **kwargs):
+        manifest = default_evaluator_manifest(*args, **kwargs)
         manifest.pop("observation_schema_version")
         manifest["evaluator_versions"].pop("support-postcondition-evaluator")
+        # Trajectory evaluation was introduced only with observation schema 3.
+        manifest["evaluator_versions"].pop("trajectory-evaluator")
         for key in manifest["evaluator_versions"]:
             if key.endswith("-evaluator"):
                 manifest["evaluator_versions"][key] = "v1"
@@ -204,6 +208,16 @@ async def test_v1_and_v2_snapshots_stay_frozen_with_shared_service(db_factory, m
         reread = await shared.get_persisted_metrics(session, context=context, run_id=old_run.id)
         assert first_read == reread
         assert old["metrics_hash"] == reread["metrics_hash"]
+        assert old["evaluator_manifest_hash"] != new["evaluator_manifest_hash"]
+        frozen = await session.scalar(
+            select(EvaluationMetricSnapshot.evaluator_manifest).where(
+                EvaluationMetricSnapshot.experiment_run_id == old_run.id
+            )
+        )
+        assert "observation_schema_version" not in frozen
+        assert "trajectory-evaluator" not in frozen["evaluator_versions"]
+        assert frozen["evaluator_versions"]["interactive-evaluator"] == "v1"
+        assert canonical_json_hash(frozen) == reread["evaluator_manifest_hash"]
         assert shared.registry.version_for("RETRIEVAL") == "v1"
         for metrics in old["variants"].values():
             assert metrics["task_success"]["evaluator_version"] == "v1"

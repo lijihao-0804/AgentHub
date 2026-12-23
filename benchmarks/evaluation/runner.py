@@ -30,6 +30,7 @@ from benchmarks.evaluation.dataset_builder import (
     summary as dataset_summary,
 )
 from packages.agent_runtime.models import AgentVersion
+from packages.control_plane.rbac import MANAGE_RELEASE, resolve_permissions
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.config.settings import Settings
 from packages.core.database import create_database
@@ -299,10 +300,17 @@ async def run_formal_chain(database_url: str, *, output: Path | None = None) -> 
             candidate_variant=holdout_candidate,
             settings=settings,
         )
+        # Only the gate uses the seeded owner's release authority. Keep the
+        # evaluation context unchanged and never grant a role it lacks.
+        seed_context = base["context"]
+        release_permissions = resolve_permissions(
+            seed_context.organization.org_role, seed_context.workspace_role
+        ) & {MANAGE_RELEASE}
+        release_context = seed_context.model_copy(update={"permissions": release_permissions})
         async with factory() as session:
             policy = await EvaluationReleaseGateService().create_policy(
                 session,
-                context=context,
+                context=release_context,
                 name=f"M7-H deterministic no-regression {uuid4().hex}",
                 description="Safety and task conformance gate; timing is intentionally excluded.",
                 policy_json={
@@ -342,7 +350,7 @@ async def run_formal_chain(database_url: str, *, output: Path | None = None) -> 
             )
             decision = await EvaluationReleaseGateService().create_decision(
                 session,
-                context=context,
+                context=release_context,
                 run_id=holdout_run.id,
                 comparison_id=holdout["_comparison_id"],
                 policy_id=policy.id,
