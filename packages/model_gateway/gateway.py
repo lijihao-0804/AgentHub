@@ -37,6 +37,7 @@ from packages.model_gateway.contracts import (
     ModelStreamEventType,
     ResolvedModelExecutionPlan,
     ResolvedModelExecutionProfile,
+    has_visible_content,
 )
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.egress import ProviderEgressError, normalize_provider_base_url
@@ -70,6 +71,8 @@ from packages.observability.noop import NoopTraceSink, NoopTraceSpan
 from packages.observability.timing import timed_span
 
 logger = logging.getLogger(__name__)
+
+_MAX_INVISIBLE_PREFIX = 4096
 
 _rejected_model_responses: ContextVar[list[ModelResponse] | None] = ContextVar(
     "agenthub_rejected_model_responses", default=None
@@ -736,6 +739,7 @@ class ModelGatewayService(ModelGateway):
                             )
                             attempt_count += 1
                             buffered: list[ModelStreamEvent] = []
+                            prefix_length = 0
                             visible = False
                             stream_usage = None
                             final_response: ModelResponse | None = None
@@ -773,19 +777,36 @@ class ModelGatewayService(ModelGateway):
                                         except EmptyModelResponseError:
                                             rejected_response = final_response
                                             raise
+                                    delta = event.message_delta
+                                    if delta == "":
+                                        continue
+                                    if visible:
+                                        yield event
+                                        continue
+                                    if delta is not None and not has_visible_content(delta):
+                                        # Keep ordinary indentation, but never retain an
+                                        # unlimited prefix or abandon a pending receipt.
+                                        prefix_length += len(delta)
+                                        if prefix_length <= _MAX_INVISIBLE_PREFIX:
+                                            buffered.append(event)
+                                        continue
                                     if event.event_type in {
-                                        ModelStreamEventType.MESSAGE_DELTA,
-                                        ModelStreamEventType.TOOL_CALL_DELTA,
+                                        ModelStreamEventType.USAGE,
+                                        ModelStreamEventType.COMPLETED,
                                     }:
-                                        visible = True
-                                        for buffered_event in buffered:
-                                            yield buffered_event
-                                        buffered.clear()
-                                        yield event
-                                    elif visible:
-                                        yield event
-                                    else:
+                                        # Non-empty text fragments already count at least
+                                        # one code point each. Allow room for the trailer.
+                                        if len(buffered) >= _MAX_INVISIBLE_PREFIX + 2:
+                                            raise ModelGatewayError(
+                                                ModelGatewayErrorCode.MODEL_BAD_RESPONSE
+                                            )
                                         buffered.append(event)
+                                        continue
+                                    visible = True
+                                    for buffered_event in buffered:
+                                        yield buffered_event
+                                    buffered.clear()
+                                    yield event
                                 if final_response is None:
                                     raise ModelGatewayError(
                                         ModelGatewayErrorCode.MODEL_BAD_RESPONSE
@@ -868,7 +889,9 @@ class ModelGatewayService(ModelGateway):
                         last_error = ModelGatewayError(ModelGatewayErrorCode.MODEL_BAD_RESPONSE)
                         break
                     for buffered_event in buffered:
-                        yield buffered_event
+                        # A content-filter refusal can finish without visible text.
+                        if buffered_event.message_delta is None:
+                            yield buffered_event
                     pending_attempt.success()
                     pending_attempt = None
                     await _end_trace_span(
@@ -1296,7 +1319,7 @@ def _attempt_kind(profile_index: int, attempt_index: int) -> ModelAttemptKind:
 
 
 def _validate_usable_response(response: ModelResponse) -> None:
-    if not response.content.strip() and not response.tool_calls:
+    if not response.tool_calls and not has_visible_content(response.content):
         # A provider refusal is a semantic outcome, never a reason to route
         # around the provider's safety decision.
         if response.finish_reason in {"content_filter", "refusal"}:

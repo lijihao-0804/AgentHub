@@ -103,7 +103,7 @@ async def _events(blocks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
             elif line == b"data" or line.startswith(b"data:"):
                 data.extend(line[5:].removeprefix(b" "))
                 data.append(10)
-            elif line.startswith(b"event:") and line[6:].strip() == b"error":
+            elif line.startswith(b"event:") and line[6:].decode("utf-8").strip().lower() == "error":
                 raise bad_response()
             line.clear()
         if offset < len(block):
@@ -122,6 +122,7 @@ async def stream_response(
     content: list[str] = []
     tools: dict[int, dict[str, Any]] = {}
     reason = usage = response_id = None
+    non_success = None
     final_usage = done = saw_choice = False
     refused = False
     blocks = response.aiter_bytes()
@@ -155,6 +156,10 @@ async def stream_response(
                 reason = None
             if finish:
                 reason = finish
+                if finish in {"content_filter", "refusal"} or (
+                    finish == "length" and non_success is None
+                ):
+                    non_success = finish
             events_for_delta = _stream_events(raw, content_parts=content, tool_parts=tools)
             if delta.get("reasoning_content"):
                 timing.mark("first_reasoning_ms")
@@ -175,7 +180,9 @@ async def stream_response(
         provider=credential.provider,
         model=profile.model,
         tool_calls=calls,
-        finish_reason=reason,
+        # A later stop cannot turn truncation or refusal into success. Keep
+        # this separate from the EOF evidence check after a subsequent delta.
+        finish_reason=non_success or reason,
         usage=usage,
         cost_estimate=estimate_cost(profile, credential, usage) if usage is not None else None,
         provider_response_id=response_id,

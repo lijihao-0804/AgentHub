@@ -36,6 +36,18 @@ def text(value: Any) -> str | None:
     return value
 
 
+def _finish_reason(value: Any) -> str | None:
+    reason = text(value)
+    if reason is None or reason in {"stop", "tool_calls", "function_call"}:
+        return reason
+    # Only normalize non-success outcomes. Unknown trailers (including provider
+    # errors) must never serve as proof that a partial answer is complete.
+    normalized = reason.strip().lower()
+    if normalized in {"length", "content_filter", "refusal"}:
+        return normalized
+    raise bad_response()
+
+
 def parse_choice(raw: dict, *, stream: bool) -> tuple[dict, str | None]:
     choices = raw.get("choices")
     if not isinstance(choices, list) or len(choices) != 1:
@@ -46,9 +58,7 @@ def parse_choice(raw: dict, *, stream: bool) -> tuple[dict, str | None]:
     index = choice.get("index", 0)
     if type(index) is not int or index != 0:
         raise bad_response()
-    reason = text(choice.get("finish_reason"))
-    if reason is not None and (not reason.strip() or reason == "error"):
-        raise bad_response()
+    reason = _finish_reason(choice.get("finish_reason"))
     message = choice.get("delta" if stream else "message")
     if stream and message is None and reason:
         message = {}

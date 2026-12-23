@@ -1,5 +1,6 @@
 """Provider-neutral contracts for the AgentHub model gateway."""
 
+import unicodedata
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -17,6 +18,15 @@ from packages.model_gateway.egress import ProviderEgressError, normalize_provide
 
 MessageRole = Literal["system", "user", "assistant", "tool"]
 PROVIDER_EGRESS_POLICY_VERSION = "provider_egress_v1"
+
+
+def has_visible_content(text: str) -> bool:
+    """Require a visible base without rewriting punctuation, emoji or combining text."""
+    # Hangul fillers are letters and the blank Braille pattern is a symbol.
+    return any(
+        char not in "\u115f\u1160\u2800\u3164\uffa0" and unicodedata.category(char)[0] in "LNPS"
+        for char in text
+    )
 
 
 def _tool_object(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -531,4 +541,5 @@ __all__ = [
     "ProviderEgress",
     "RetryPolicy",
     "StructuredOutputSchema",
+    "has_visible_content",
 ]
