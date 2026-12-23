@@ -47,7 +47,21 @@ def test_plain_skips_renderer_without_changing_negotiated_protocol(text, monkeyp
     before = turn.model_dump()
     assert plan_presentation(turn) is None
     assert turn.model_dump() == before
-    assert coach_presentation.concise_reply(turn) is None
+    prompt = coach_presentation.concise_reply(turn)
+    if text in {
+        "你好",
+        "教练，你好！",
+        "您好，在吗？",
+        "你是谁？",
+        "谢谢你！",
+        "Ｈｅｌｌｏ！",
+        "你好啊，你能帮我做什么？",
+        "你能帮我做什么？",
+    }:
+        assert prompt is None
+    else:
+        assert prompt and text in prompt and "必要条件" in prompt
+        assert "interactive-v1" not in prompt and len(prompt) < len(text) + 200
 
 
 @pytest.mark.parametrize(

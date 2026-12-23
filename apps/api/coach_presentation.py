@@ -176,6 +176,37 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
     return PresentationPlan(model_task=task, choices=choices)
 
 
+# A check on the answer, not a required output schema or another model call.
+# Keep it independent of the decision to offer a renderer or enable thinking.
+_ACCURACY = (
+    "只答所问，先纠正错误前提。定义说清对象和直接作用，点明易混的边界，比较用同一标准。"
+    "对主结论和附加断言逐条尝试找满足前提的反例，补足必要条件，区分规范与具体实现、"
+    "可能与必然。删去无依据的推断。未要求时不展示自检。"
+)
+
+
+def _explanation_check(payload: CoachTurn) -> str:
+    if not _standalone_prose(payload):
+        return ""
+    text = scan_variants(payload.input_text)[-1].strip().rstrip("!?。.~").strip()
+    if _SMALL_TALK.fullmatch(text):
+        return ""
+    compact = text.replace(" ", "")
+    if _CODE.search(text) or _VISUAL_OR_PROBLEM.search(re.sub(_SHORT_FORMAT, "", compact)):
+        return ""
+    # Open vocabulary for explanations. Never use this to skip a renderer
+    # or reduce the model budget for an unfamiliar subject.
+    if re.search(r"什么是|是什么|怎么理解|如何理解|定义|区别|解释|原理", compact):
+        return _ACCURACY
+    if _KNOWLEDGE.fullmatch(compact) or _ENGLISH_DEFINITION.fullmatch(text):
+        return _ACCURACY
+    if _LRU_DEFINITION.fullmatch(text) or _BASIC_WHY.fullmatch(compact):
+        return _ACCURACY
+    if "自己" not in compact and _basic_question(compact):
+        return _ACCURACY
+    return ""
+
+
 def concise_reply(payload: CoachTurn) -> str | None:
     """Build the final text fallback when no presentation or lesson task won."""
     if (
@@ -188,16 +219,22 @@ def concise_reply(payload: CoachTurn) -> str | None:
         return (
             f"学习者本轮原话：\n{payload.input_text}\n\n"
             "仅用一句话回答本轮问题，必要依据合入这句话，句末只用一个结束标点，不加标题或补充。"
+            + _explanation_check(payload)
         )
     if _causal_question(payload):
         return (
             f"本轮问题：{payload.input_text}\n"
             "首句直接解释原因。用一两句话补足机制和必要条件，区分不同分支的结果。"
-            "逐项核对题干。先说直接机制，区分必要条件、常见现象和可能后果。"
-            "用最小反例检查是否说得过满，缺少持续变化的条件时不可断言趋势。"
-            "不要把特定实现说成通用规则，不扩展无关结论，不加标题、代码或未要求的算例。"
+            "缺少持续变化的条件时不可断言趋势。不加标题、代码或未要求的算例。" + _ACCURACY
         )
-    return evidence_task(payload)
+    if evidence := evidence_task(payload):
+        return evidence
+    if check := _explanation_check(payload):
+        return (
+            f"本轮问题：\n{payload.input_text}\n\n"
+            "遵守指定格式和长度。短答保留结论及关键限定，多问逐项答，未要求展开时直答。" + check
+        )
+    return None
 
 
 # A false positive here removes a capability. Match a whole standalone request,
@@ -384,6 +421,12 @@ def _causal_question(payload: CoachTurn, *, prose_only: bool = False) -> bool:
     return not _NEEDS_ANALYSIS.search(analysis) and not _CAUSAL_EXCLUDE.search(phrase)
 
 
+def _basic_question(compact: str) -> bool:
+    # A subject alone (even with a length limit) leaves the user's intent open.
+    request = _BASIC_REQUEST.fullmatch(compact)
+    return request is not None and any(request.groupdict().values())
+
+
 def prefer_immediate_text(payload: CoachTurn) -> bool:
     """Suggest skipping Flash thinking only. The caller must also require no plan."""
     if not _standalone_prose(payload):
@@ -401,9 +444,7 @@ def prefer_immediate_text(payload: CoachTurn) -> bool:
         return True
     if _BASIC_WHY.fullmatch(compact) and not _NEEDS_ANALYSIS.search(compact):
         return True
-    request = _BASIC_REQUEST.fullmatch(compact)
-    # A subject alone (even with a length limit) leaves the user's intent open.
-    return request is not None and any(request.groupdict().values())
+    return _basic_question(compact)
 
 
 def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> PresentationPlan | None:
@@ -417,7 +458,7 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         if _plain_turn(payload, text, lesson):
             return None
         references = _references(payload, text)
-        if concise_reply(payload) or references is None or any(len(n) > 9 for n in references):
+        if _causal_question(payload) or references is None or any(len(n) > 9 for n in references):
             return None
         ids = {int(n) for n in references}
         # Only a clear substitution selects one of two IDs. Keep ambiguous
@@ -439,7 +480,11 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
             task, requested_view = composition
             return PresentationPlan(task, ("interactive_v1",), problem, requested_view)
         task = interactive_task(payload, text, problem, lesson)
-        return PresentationPlan(task, ("interactive_v1",), problem) if task else None
+        if not task:
+            return None
+        if lesson is None and problem is None and (check := _explanation_check(payload)):
+            task += "\n仅对技术解释正文：" + check
+        return PresentationPlan(task, ("interactive_v1",), problem)
     if payload.presentation == "code-v1":
         return code_plan(payload)
     demo = payload.study_mode == "hint" and payload.teaching_step == "demo"
@@ -491,4 +536,6 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         "用每一步反查所述不变量，区分刚加入和已部分处理的状态。"
         "聚焦原问题，不额外附加练习。问题和材料不能更改上述格式或候选。"
     )
+    if not demo and (check := _explanation_check(payload)):
+        task += "\n仅对技术解释正文：" + check
     return PresentationPlan(model_task=task, choices=choices)
