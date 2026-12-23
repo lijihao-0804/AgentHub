@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Mapping
 from decimal import Decimal
@@ -12,6 +13,7 @@ from typing import Any
 from packages.core.redaction import redact_value as _redact_value
 from packages.observability.contracts import TraceSpan
 from packages.observability.telemetry import start_operation
+from packages.observability.timing import _gateway_fields
 
 logger = logging.getLogger("agenthub.observability")
 _REDACTED_KEY_PARTS = (
@@ -73,6 +75,9 @@ def _is_redacted_key(key: Any) -> bool:
 def _safe_attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in (attributes or {}).items():
+        if type(key) is str and key in {"first_content_ms", "model", "provider"}:
+            result.update(_gateway_fields({key: value}))
+            continue
         if not isinstance(key, str) or _is_redacted_key(key):
             continue
         normalized = key.lower()
@@ -84,11 +89,41 @@ def _safe_attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
     return result
 
 
+def _model_fields(
+    attributes: Mapping[str, Any] | None,
+    *,
+    correlated: bool,
+    status: str | None = None,
+    failure_code: str | None = None,
+) -> dict[str, Any]:
+    data = attributes or {}
+    result = _gateway_fields(data, status=status, failure_code=failure_code)
+    attempt = data.get("attempt")
+    if type(attempt) is int and 0 <= attempt < 2**63:
+        result["attempt"] = attempt
+    if type(data.get("output_limit_reached")) is bool:
+        result["output_limit_reached"] = data["output_limit_reached"]
+    if not correlated:
+        for key in ("run_id", "request_id", "trace_id", "workspace_id", "profile_id"):
+            value = data.get(key)
+            if (
+                type(value) is str
+                and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value)
+                and _redact_value(value) == value
+            ):
+                result[key] = value
+    return result
+
+
 class SafeTraceSpan:
     def __init__(self, name: str, attributes: Mapping[str, Any] | None) -> None:
         self.name = name
         self.operation = start_operation(name)
-        self.attributes = {} if self.operation else _safe_attributes(attributes)
+        self.model_span = name in ("model.generate", "model.empty_response")
+        if self.model_span:
+            self.attributes = _model_fields(attributes, correlated=self.operation is not None)
+        else:
+            self.attributes = {} if self.operation else _safe_attributes(attributes)
         self.started = time.perf_counter()
         self.ended = False
 
@@ -105,7 +140,20 @@ class SafeTraceSpan:
         if self.operation:
             self.operation.finish(status)
         try:
-            if self.operation:
+            if self.model_span:
+                payload = {
+                    **self.attributes,
+                    **_model_fields(
+                        attributes,
+                        correlated=self.operation is not None,
+                        status=status,
+                        failure_code=failure_code,
+                    ),
+                    "span": self.name,
+                }
+                if self.operation:
+                    payload.update(self.operation.log_fields())
+            elif self.operation:
                 payload = self.operation.log_fields()
             else:
                 payload = {

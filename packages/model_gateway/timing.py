@@ -33,15 +33,27 @@ def mark(name: str) -> None:
 class GatewayTiming:
     """First events of the final physical attempt relative to logical generation start."""
 
-    def __init__(self, span: TraceSpan, started: float, prepare_ms: float | None = None):
+    def __init__(
+        self,
+        span: TraceSpan,
+        started: float,
+        prepare_ms: float | None = None,
+        *,
+        context_ms: float | None = None,
+        signature: str | None = None,
+    ):
         self.span = span
+        self.context_ms = context_ms
+        self.signature = signature
+        self.mode: str | None = None
         self.started = started
         self.prepare_ms = prepare_ms
         self.values: dict[str, float] = {}
         self.adapter: str | None = None
         self.attempt_started: float | None = None
 
-    def begin(self, adapter: str | None) -> None:
+    def begin(self, adapter: str | None, mode: str | None = None) -> None:
+        self.mode = mode
         self.values.clear()
         self.adapter = adapter
         self.attempt_started = time.perf_counter()
@@ -87,6 +99,12 @@ class GatewayTiming:
         data["total_ms"] = round((now - self.started) * 1000, 3)
         if self.prepare_ms is not None:
             data["gateway_prepare_ms"] = round(self.prepare_ms, 3)
+        if self.context_ms is not None and math.isfinite(self.context_ms) and self.context_ms >= 0:
+            data["context_build_ms"] = round(self.context_ms, 3)
+        if self.mode in {"off", "low", "high", "default"}:
+            data["reasoning_mode"] = self.mode
+        if self.signature is not None and self.adapter in {"native", "litellm"}:
+            data["gateway_signature"] = self.signature
         if self.adapter in {"native", "litellm"}:
             data["gateway_adapter"] = self.adapter
         output = data.get("output_tokens")

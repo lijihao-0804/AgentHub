@@ -48,6 +48,7 @@ from packages.model_gateway.errors import (
 )
 from packages.model_gateway.models import ProviderCredential
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget
+from packages.model_gateway.policy_snapshot import gateway_snapshot
 from packages.model_gateway.profile_resolution import (
     ModelProfileResolver,
     ResolvedModelProfile,
@@ -123,10 +124,16 @@ class _PreparedModelGateway:
         credentials: Mapping[UUID, ProviderCredential],
     ) -> None:
         self.prepare_ms: float | None = None
+        self.context_ms: float | None = None
+        snapshot = gateway_snapshot(plan)
+        self.signature = snapshot["signature"] if snapshot["comparable"] else None
         self._service = service
         self._plan = plan
         self._chain = chain
         self._credentials = credentials
+
+    def set_context_build_ms(self, duration: float) -> None:
+        self.context_ms = duration
 
     async def generate_resolved(
         self,
@@ -144,6 +151,8 @@ class _PreparedModelGateway:
             replace(request, retry_policy=self._plan.retry_policy),
             credentials=self._credentials,
             prepare_ms=self.prepare_ms,
+            context_ms=self.context_ms,
+            signature=self.signature,
             before_provider_attempt=before_provider_attempt,
         )
 
@@ -160,6 +169,8 @@ class _PreparedModelGateway:
             replace(request, retry_policy=self._plan.retry_policy),
             prepared=(self._chain, self._credentials),
             prepare_ms=self.prepare_ms,
+            context_ms=self.context_ms,
+            signature=self.signature,
         )
 
 
@@ -293,6 +304,8 @@ class ModelGatewayService(ModelGateway):
         *,
         credentials: Mapping[UUID, ProviderCredential] | None = None,
         prepare_ms: float | None = None,
+        context_ms: float | None = None,
+        signature: str | None = None,
         before_provider_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> ModelResponse:
         started = time.perf_counter()
@@ -301,7 +314,7 @@ class ModelGatewayService(ModelGateway):
             "model.generate",
             _initial_trace_attributes(context, model_profile_id),
         )
-        span = GatewayTiming(span, started, prepare_ms)
+        span = GatewayTiming(span, started, prepare_ms, context_ms=context_ms, signature=signature)
         attempt_count = 0
         fallback_used = False
         provider: str | None = None
@@ -333,8 +346,9 @@ class ModelGatewayService(ModelGateway):
                     raise ModelAttemptBudgetError(
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
                     )
+                mode = None
                 if isinstance(self.adapter, ProviderRegistry):
-                    self.adapter.preflight(
+                    mode = self.adapter.preflight(
                         profile,
                         credential,
                         request,
@@ -388,7 +402,8 @@ class ModelGatewayService(ModelGateway):
                             span.begin(
                                 self.adapter.name_for(profile)
                                 if isinstance(self.adapter, ProviderRegistry)
-                                else None
+                                else None,
+                                mode,
                             )
                             dispatched = True
                             async with asyncio.timeout(float(profile.timeout_seconds)):
@@ -587,6 +602,8 @@ class ModelGatewayService(ModelGateway):
         *,
         frozen_plan: ResolvedModelExecutionPlan | None = None,
         prepare_ms: float | None = None,
+        context_ms: float | None = None,
+        signature: str | None = None,
         prepared: tuple[tuple[ResolvedModelProfile, ...], Mapping[UUID, ProviderCredential]]
         | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
@@ -596,7 +613,7 @@ class ModelGatewayService(ModelGateway):
             "model.generate",
             _initial_trace_attributes(context, model_profile_id),
         )
-        span = GatewayTiming(span, started, prepare_ms)
+        span = GatewayTiming(span, started, prepare_ms, context_ms=context_ms, signature=signature)
         attempt_count = 0
         fallback_used = False
         provider: str | None = None
@@ -617,9 +634,13 @@ class ModelGatewayService(ModelGateway):
                 )
                 credentials: Mapping[UUID, ProviderCredential] | None = None
             else:
+                prepare_start = time.perf_counter()
                 chain, credentials = await self._prepare_frozen_stream(
                     context, frozen_plan, request
                 )
+                snapshot = gateway_snapshot(frozen_plan)
+                span.signature = snapshot["signature"] if snapshot["comparable"] else None
+                span.prepare_ms = (time.perf_counter() - prepare_start) * 1000
             last_error: ModelGatewayError | None = None
             for profile_index, profile in enumerate(chain):
                 if rejected_response is not None:
@@ -643,8 +664,9 @@ class ModelGatewayService(ModelGateway):
                     raise ModelAttemptBudgetError(
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
                     )
+                mode = None
                 if isinstance(self.adapter, ProviderRegistry):
-                    self.adapter.preflight(
+                    mode = self.adapter.preflight(
                         profile, credential, request, workspace_id=context.workspace_id, stream=True
                     )
                 for attempt in range(request.retry_policy.max_attempts):
@@ -693,7 +715,8 @@ class ModelGatewayService(ModelGateway):
                             span.begin(
                                 self.adapter.name_for(profile)
                                 if isinstance(self.adapter, ProviderRegistry)
-                                else None
+                                else None,
+                                mode,
                             )
                             dispatched = True
                             timeout = float(profile.timeout_seconds)

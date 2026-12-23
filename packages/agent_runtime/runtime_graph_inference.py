@@ -8,6 +8,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
+from time import perf_counter
 from typing import Any, Literal
 from uuid import UUID
 
@@ -344,6 +345,7 @@ class _RuntimeGraphInferenceMixin:
         try:
             if state["runtime"].get("summary_policy", {}).get("enabled") is True:
                 await self._assert_summary_run_lease()
+            context_started = perf_counter()
             support_prompt = None
             support_state_provider = getattr(self.service, "support_state_provider", None)
             if support_state_provider is not None:
@@ -447,6 +449,21 @@ class _RuntimeGraphInferenceMixin:
             definition.identity: definition for definition in state["tool_definitions"].values()
         }
         delivery = selector_admission or admission
+        request = ModelRequest(
+            messages=delivery.messages,
+            tools=delivery.tool_definitions,
+            request_mode=(
+                AliyunDeepSeekRequestMode.SELECTOR_NON_THINKING
+                if sentence_selection is not None
+                and state["tool_definitions"]["search_knowledge"].retrieval_config.get(
+                    "paper_answer_policy"
+                )
+                == "sentence_ids_v2"
+                else AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+            ),
+        )
+        # Stop before event delivery, trace I/O, gateway preparation or inference.
+        context_build_ms = round((perf_counter() - context_started) * 1000, 3)
         usage = delivery.usage
         support_state_metadata = (
             {
@@ -474,6 +491,7 @@ class _RuntimeGraphInferenceMixin:
             budget_data.pop("context_limit")
         await self._emit(AgentEventType.CONTEXT_BUDGET, budget_data)
         trace_data = {
+            "context_build_ms": context_build_ms,
             **allocation_telemetry(usage),
             "run_id": str(self.run.id),
             "agent_version_id": str(self.run.agent_version_id),
@@ -492,19 +510,6 @@ class _RuntimeGraphInferenceMixin:
             self.service.trace_sink, "agent.context_budget", trace_data
         )
         await _safe_end_span(budget_span, trace_data, status="ok", failure_code=None)
-        request = ModelRequest(
-            messages=delivery.messages,
-            tools=delivery.tool_definitions,
-            request_mode=(
-                AliyunDeepSeekRequestMode.SELECTOR_NON_THINKING
-                if sentence_selection is not None
-                and state["tool_definitions"]["search_knowledge"].retrieval_config.get(
-                    "paper_answer_policy"
-                )
-                == "sentence_ids_v2"
-                else AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
-            ),
-        )
         self.model_round_count = next_round
         await self._emit(AgentEventType.MESSAGE_STARTED, {"model_round": next_round})
         use_stream = self.mode == "stream"
@@ -628,7 +633,10 @@ class _RuntimeGraphInferenceMixin:
             with capture_rejected_model_responses() as rejected_responses:
                 try:
 
-                    async def invoke_model(model_request: ModelRequest):
+                    async def invoke_model(model_request: ModelRequest, build_ms: float):
+                        record_build = getattr(prepared_gateway, "set_context_build_ms", None)
+                        if callable(record_build):
+                            record_build(build_ms)
                         await self._recheck_model_context(source_state)
                         if selector_admission is None and not emergency_compaction_retry:
                             await self._touch_admitted_memories(state, admission)
@@ -646,7 +654,7 @@ class _RuntimeGraphInferenceMixin:
                         )
 
                     try:
-                        response = await invoke_model(request)
+                        response = await invoke_model(request, context_build_ms)
                     except Exception as error:
                         # Only replay inference. Selectors and frozen quote contracts
                         # require exactly the original set of passages. A pilot
@@ -659,6 +667,8 @@ class _RuntimeGraphInferenceMixin:
                             or getattr(experiment_attempt_budget, "supports_pilot_budget", False)
                         ):
                             raise
+                        # A compacted request is a new build on the same prepared gateway.
+                        retry_started = perf_counter()
                         retry = self._emergency_admission(state, admission)
                         if retry is None:
                             raise
@@ -684,10 +694,27 @@ class _RuntimeGraphInferenceMixin:
                             )
                             state["rag_evidence_registry"] = visible
                             evidence_update["rag_evidence_registry"] = visible
+                        retry_elapsed = perf_counter() - retry_started
                         stopped = await self._stop_if_requested()
                         if stopped is not None:
                             return {**evidence_update, **stopped}
+                        # Exclude the cancellation lookup from assembly time.
+                        request_started = perf_counter()
+                        retry_request = replace(
+                            request, messages=retry.messages, tools=retry.tool_definitions
+                        )
+                        # Compaction may revoke an opt-in, never grant or switch one.
+                        if selected is not None and preference(retry_request) != selected:
+                            retry_request = replace(
+                                retry_request,
+                                prefer_immediate_text=False,
+                                prefer_balanced_text=False,
+                            )
+                        retry_build_ms = round(
+                            (retry_elapsed + (perf_counter() - request_started)) * 1000, 3
+                        )
                         retry_trace = {
+                            "context_build_ms": retry_build_ms,
                             "run_id": str(self.run.id),
                             "agent_version_id": str(self.run.agent_version_id),
                             "model_round": next_round,
@@ -700,17 +727,7 @@ class _RuntimeGraphInferenceMixin:
                         await _safe_end_span(
                             retry_span, retry_trace, status="ok", failure_code=None
                         )
-                        retry_request = replace(
-                            request, messages=retry.messages, tools=retry.tool_definitions
-                        )
-                        # Compaction may revoke an opt-in, never grant or switch one.
-                        if selected is not None and preference(retry_request) != selected:
-                            retry_request = replace(
-                                retry_request,
-                                prefer_immediate_text=False,
-                                prefer_balanced_text=False,
-                            )
-                        response = await invoke_model(retry_request)
+                        response = await invoke_model(retry_request, retry_build_ms)
                 except EmptyModelResponseError as error:
                     if error.response is not None and all(
                         receipt is not error.response for receipt in rejected_responses

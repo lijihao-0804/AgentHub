@@ -2,14 +2,123 @@
 
 from __future__ import annotations
 
+import math
+import re
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from packages.observability.contracts import TraceSpan
+
+_MEASUREMENTS = (
+    "context_build_ms",
+    "gateway_prepare_ms",
+    "connection_wait_ms",
+    "response_headers_ms",
+    "first_reasoning_ms",
+    "first_content_ms",
+    "total_ms",
+    "output_tokens_per_second",
+)
+_COUNTS = ("cached_tokens", "input_tokens", "output_tokens", "total_tokens", "attempt_count")
+_LABELS = {
+    "gateway_adapter": {"native", "litellm"},
+    "reasoning_mode": {"default", "off", "low", "high", "auto"},
+    "provider": {
+        "deepseek",
+        "openai",
+        "openai-compatible",
+        "openai_compatible",
+        "aliyun",
+        "dashscope",
+    },
+}
+_FAILURES = frozenset(
+    """
+    CANCELLED UNKNOWN_OUTCOME RATE_LIMITED AGENT_VERSION_MODEL_BINDING_INVALID
+    MODEL_FAILED MODEL_AUTH_FAILED MODEL_BAD_RESPONSE MODEL_CAPABILITY_MISMATCH
+    MODEL_CONTEXT_LENGTH_EXCEEDED MODEL_PROFILE_DISABLED MODEL_PROVIDER_UNAVAILABLE
+    MODEL_RATE_LIMITED MODEL_STREAM_INTERRUPTED MODEL_TARGET_FORBIDDEN MODEL_TIMEOUT
+    SUPPORT_PILOT_BINDING_REQUIRED CASE_BUDGET_BRIDGE_UNAVAILABLE WORKSPACE_COST_LIMIT
+    WORKSPACE_BOUND_UNAVAILABLE WORKSPACE_SCOPE_INVALID WORKSPACE_QUOTA_UNAVAILABLE
+    RUN_BUDGET_ATTEMPT_REPLAYED RUN_BUDGET_ATTEMPT_IDENTITY_INVALID RUN_BUDGET_BINDING_MISMATCH
+    RUN_BUDGET_BINDING_UNAVAILABLE RUN_BUDGET_RESERVATION_FAILED RUN_BUDGET_UNKNOWN_OUTCOME_FAILED
+    RUN_BUDGET_UPPER_BOUND_EXCEEDED RUN_BUDGET_UPPER_BOUND_INVALID
+    RUN_BUDGET_UPPER_BOUND_UNAVAILABLE RUN_BUDGET_CONSERVATIVE_MAXIMUM_REQUIRED
+    RUN_BUDGET_ACCOUNT_CONFLICT RUN_BUDGET_ACCOUNT_INVARIANT RUN_BUDGET_ACCOUNT_NOT_FOUND
+    RUN_BUDGET_ACCOUNT_UNAVAILABLE RUN_BUDGET_AMOUNT_PRECISION_EXCEEDED RUN_BUDGET_ATTEMPT_CONFLICT
+    RUN_BUDGET_ATTEMPT_INVARIANT RUN_BUDGET_ATTEMPT_NOT_FOUND RUN_BUDGET_ATTEMPT_STATE_CONFLICT
+    RUN_BUDGET_CASE_ATTEMPT_REPLAYED RUN_BUDGET_CASE_FIELDS_NOT_ALLOWED RUN_BUDGET_CURRENCY_MISMATCH
+    RUN_BUDGET_INSUFFICIENT_FUNDS RUN_BUDGET_RUN_NOT_FOUND RUN_BUDGET_SETTLEMENT_CONFLICT
+    """.split()
+)
+# Deployment aliases can contain tenant names or entire URLs. Only expose public
+# model families with bounded version suffixes, never arbitrary config labels.
+_MODEL = re.compile(
+    r"(?:(?:openai|deepseek)/)?(?:deepseek-"
+    r"(?:chat|reasoner|flash|pro|v[0-9](?:[.][0-9])?(?:-flash|-pro)?)"
+    r"|qwen(?:[0-9](?:[.][0-9])?)?-(?:flash|turbo|plus|max)"
+    r"|(?:gpt-[0-9](?:[.][0-9]|o)?|o[1-9])(?:-mini|-nano|-pro)?)"
+    r"(?:-[0-9]{4}(?:-[0-9]{2}-[0-9]{2})?)?"
+)
+
+
+def _number(value: Any) -> bool:
+    return (type(value) is int and 0 <= value < 2**63) or (
+        type(value) is float and math.isfinite(value) and value >= 0
+    )
+
+
+def _gateway_fields(
+    attributes: Mapping[str, Any], *, status: str | None = None, failure_code: str | None = None
+) -> dict[str, Any]:
+    """Closed scalar vocabulary shared by evaluation and the production span."""
+    fields: dict[str, Any] = {}
+    for key in _MEASUREMENTS:
+        value = attributes.get(key)
+        if _number(value):
+            fields[key] = value
+    for key in _COUNTS:
+        value = attributes.get(key)
+        if type(value) is int and _number(value):
+            fields[key] = value
+    if fields.get("cached_tokens", 0) > fields.get("input_tokens", math.inf):
+        fields.pop("cached_tokens")
+    for key, allowed in _LABELS.items():
+        value = attributes.get(key)
+        if type(value) is str and value in allowed:
+            fields[key] = value
+    for key, pattern in (
+        ("model", _MODEL),
+        ("currency", r"[A-Z]{3}"),
+        ("gateway_signature", r"[a-f0-9]{64}"),
+    ):
+        value = attributes.get(key)
+        if type(value) is str and re.fullmatch(pattern, value):
+            fields[key] = value
+    if type(status) is str and status in {"ok", "error", "cancelled", "failed"}:
+        fields["status"] = status
+    if type(failure_code) is str and failure_code in _FAILURES:
+        fields["failure_code"] = failure_code
+    fallback = attributes.get("fallback_used")
+    if type(fallback) is bool:
+        fields["fallback_used"] = fallback
+    cost = attributes.get("estimated_cost")
+    if type(cost) is Decimal and cost.is_finite() and cost >= 0:
+        # Ordinary tiny estimates must survive the JSON logger's fixed-point
+        # allowlist. Never expand an arbitrary exponent into a huge string.
+        fields["estimated_cost"] = (
+            format(cost, "f")
+            if -38 <= cost.as_tuple().exponent and cost.adjusted() < 40
+            else str(cost)
+        )
+    elif _number(cost):
+        fields["estimated_cost"] = cost
+    return fields
 
 
 @dataclass
@@ -21,6 +130,7 @@ class TimingCapture:
     known_usage_count: int = 0
     known_cost_count: int = 0
     model_calls: int = 0
+    gateway_calls: list[dict[str, Any]] = field(default_factory=list)
 
     def visible_text(self) -> None:
         if self.first_visible_ms is None:
@@ -45,6 +155,7 @@ class TimingCapture:
                 "known_cost_count": self.known_cost_count,
             },
             "stage_durations_ms": {key: list(values) for key, values in self.stages.items()},
+            "gateway_calls": [dict(call) for call in self.gateway_calls],
         }
 
 
@@ -82,15 +193,25 @@ class _TimedSpan:
     ) -> None:
         if not self.ended:
             self.ended = True
-            if self.name == "model.generate" and attributes is not None:
-                attempts = attributes.get("attempt_count")
+            if self.name == "model.generate":
+                call = _gateway_fields(attributes or {}, status=status, failure_code=failure_code)
+                # The safe log keeps exact Decimal text. Metrics consume JSON numbers.
+                cost = call.get("estimated_cost")
+                if isinstance(cost, str):
+                    amount = float(cost)
+                    if math.isfinite(amount) and (amount or Decimal(cost).is_zero()):
+                        call["estimated_cost"] = amount
+                    else:
+                        del call["estimated_cost"]
+                self.capture.gateway_calls.append(call)
+                attempts = call.get("attempt_count")
                 if type(attempts) is int and attempts > 0:
                     self.capture.model_calls += 1
                     self.capture.provider_attempt_count += attempts
-                    self.capture.count_receipt(attributes)
+                    self.capture.count_receipt(call)
             elif self.name == "model.empty_response" and attributes is not None:
                 # The logical call already counts this send in its attempt_count.
-                self.capture.count_receipt(attributes)
+                self.capture.count_receipt(_gateway_fields(attributes))
             self.capture.stages.setdefault(self.name, []).append(
                 (time.perf_counter() - self.started) * 1000
             )

@@ -133,7 +133,10 @@ def test_reject_even_unused_modes(provider, model, base, mode):
 @pytest.mark.parametrize("mode", [None, "default", "auto"])
 def test_keep_default_hints_and_aliyun_modes(mode):
     pair = route({"reasoning_mode": mode, "reasoning_modes": ["high"]})
-    assert resolve_options(*pair, LOW, stream=True) == {"reasoning_effort": "low"}
+    # Auto only permits declared modes, so the legacy preference cannot
+    # force a low request through a high-only release.
+    expected = {} if mode == "auto" else {"reasoning_effort": "low"}
+    assert resolve_options(*pair, LOW, stream=True) == expected
     assert resolve_options(*pair, OFF, stream=False) == {}
     assert resolve_options(*pair, TEXT, stream=True) == {}
     aliyun = route(

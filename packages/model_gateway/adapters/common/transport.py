@@ -18,6 +18,7 @@ import httpcore
 import httpx
 
 from packages.core.execution_context.dispatch import check_dispatch
+from packages.model_gateway import timing
 from packages.model_gateway.egress import (
     TARGET_FORBIDDEN,
     ProviderEgressError,
@@ -88,6 +89,26 @@ _MAX_PER_SCOPE = 8
 _TTL_SECONDS = 60.0
 _IDLE_SECONDS = 20.0
 
+# Phase ceilings, in seconds. The gateway owns the overall attempt deadline.
+# A provider may reason silently before headers or between SSE events.
+_POOL_WAIT_SECONDS = 5.0
+_CONNECT_SECONDS = 10.0
+_HEADERS_SECONDS = 180.0
+_READ_IDLE_SECONDS = 120.0
+
+
+class ProviderResponseTimeout(httpcore.ReadTimeout):
+    """A local response deadline elapsed after dispatch may have reached the provider."""
+
+
+def _phase_timeouts(timeout: float, response_phase_limit: float | None = None) -> httpx.Timeout:
+    return httpx.Timeout(
+        timeout,
+        pool=min(timeout, _POOL_WAIT_SECONDS),
+        connect=min(timeout, _CONNECT_SECONDS),
+        read=timeout if response_phase_limit is None else min(timeout, response_phase_limit),
+    )
+
 
 @dataclass(eq=False)
 class _Slot:
@@ -152,7 +173,7 @@ class _Registry:
         raise httpcore.PoolTimeout()
 
     @asynccontextmanager
-    async def lease(self, scope, endpoint, policy, delegate, timeouts):
+    async def lease(self, scope, endpoint, policy, delegate, timeouts, connecting):
         loop = asyncio.get_running_loop()
         try:
             async with asyncio.timeout(timeouts.get("pool")):
@@ -162,8 +183,10 @@ class _Registry:
             raise httpcore.PoolTimeout() from None
         try:
             # Resolve after waiting for capacity, even for an already warm socket.
-            async with asyncio.timeout(timeouts.get("connect")):
-                auth = await policy.authorize(endpoint)
+            # DNS, TCP (including alternate addresses) and TLS share one budget.
+            if timeouts.get("connect") is not None:
+                connecting.reschedule(loop.time() + timeouts["connect"])
+            auth = await policy.authorize(endpoint)
             if auth.endpoint != endpoint:
                 raise ProviderEgressError(TARGET_FORBIDDEN)
             addresses = frozenset(auth.addresses)
@@ -231,14 +254,24 @@ async def close_provider_http_pools() -> None:
 
 
 class _ResponseStream(httpx.AsyncByteStream):
-    def __init__(self, stream, stack, active):
+    def __init__(self, stream, stack, active, idle):
         self.stream = stream
         self.stack = stack
         self.active = active
+        self.idle = idle
         active.add(self)
 
     async def __aiter__(self):
-        async for chunk in self.stream:
+        iterator = aiter(self.stream)
+        while True:
+            try:
+                # A timer must never span a yield to the downstream consumer.
+                async with asyncio.timeout(self.idle):
+                    chunk = await anext(iterator)
+            except StopAsyncIteration:
+                return
+            except (TimeoutError, httpcore.ReadTimeout):
+                raise ProviderResponseTimeout() from None
             yield chunk
 
     async def aclose(self):
@@ -258,13 +291,39 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
         self.private = _Registry() if provider is None or network_backend is not None else None
         self.single_dispatch = False
         self.dispatched = False
+        self.send_started = False
+        self.headers_deadline: float | None = None
+        self.limits: httpx.Timeout | None = None
         self.active: set[_ResponseStream] = set()
         self.blocked_failure_code: str | None = None
 
     async def handle_async_request(self, request):
         started = time.perf_counter()
-        from packages.model_gateway import timing
+        # SDKs can override client defaults on individual calls. Only tighten
+        # those values, never reset a caller's shorter phase timeout.
+        timeouts = dict(request.extensions.get("timeout", {}))
+        if self.limits is not None:
+            for key, cap in self.limits.as_dict().items():
+                if timeouts.get(key) is None or timeouts[key] > cap:
+                    timeouts[key] = cap
+        if (
+            self.headers_deadline is not None
+            and asyncio.get_running_loop().time() >= self.headers_deadline
+        ):
+            raise httpcore.ConnectTimeout()
+        headers = asyncio.timeout_at(self.headers_deadline)
+        connecting = asyncio.timeout(None)
+        try:
+            async with headers, connecting:
+                return await self._send(request, started, timeouts, connecting)
+        except TimeoutError:
+            if connecting.expired() or (headers.expired() and not self.send_started):
+                raise httpcore.ConnectTimeout() from None
+            if headers.expired():
+                raise ProviderResponseTimeout() from None
+            raise
 
+    async def _send(self, request, started, timeouts, connecting):
         previous_trace = request.extensions.get("trace")
         measured = False
 
@@ -273,7 +332,16 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
             # Includes queueing, authorization and any TCP/TLS setup. A failed
             # connection has no send event and therefore no wait sample.
             if not measured and name == "http11.send_request_headers.started":
+                # An immediately ready socket may never suspend before sending.
+                now = asyncio.get_running_loop().time()
+                connect_deadline = connecting.when()
+                if connect_deadline is not None and now >= connect_deadline:
+                    raise httpcore.ConnectTimeout()
+                if self.headers_deadline is not None and now >= self.headers_deadline:
+                    raise httpcore.ConnectTimeout()
+                connecting.reschedule(None)
                 measured = True
+                self.send_started = True
                 timing.observe("connection_wait_ms", (time.perf_counter() - started) * 1000)
             if previous_trace is not None:
                 await previous_trace(name, info)
@@ -308,7 +376,8 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
                     self.endpoint,
                     policy,
                     self.delegate,
-                    request.extensions.get("timeout", {}),
+                    timeouts,
+                    connecting,
                 )
             )
             await check_dispatch()
@@ -317,6 +386,12 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
             if self.single_dispatch and self.dispatched:
                 raise ProviderEgressError(TARGET_FORBIDDEN)
             self.dispatched = True
+            # HTTPX supplies one read timeout. Keep its original bound for
+            # both phases without letting either phase cap shorten the other.
+            idle = timeouts.get("read")
+            if self.limits is not None:
+                timeouts["read"] = min(idle, _HEADERS_SECONDS)
+                idle = min(idle, _READ_IDLE_SECONDS)
             response = await pool.handle_async_request(
                 httpcore.Request(
                     method=request.method,
@@ -328,17 +403,24 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
                     ),
                     headers=request.headers.raw,
                     content=request.stream,
-                    extensions={**request.extensions, "trace": trace},
+                    extensions={**request.extensions, "timeout": timeouts, "trace": trace},
                 )
             )
             stack.push_async_callback(response.aclose)
             timing.mark("response_headers_ms")
+            if (
+                self.headers_deadline is not None
+                and asyncio.get_running_loop().time() >= self.headers_deadline
+            ):
+                raise ProviderResponseTimeout()
             if 300 <= response.status < 400:
                 raise ProviderEgressError(TARGET_FORBIDDEN)
+            # httpcore samples read again when the body iterator starts.
+            timeouts["read"] = idle
             return httpx.Response(
                 response.status,
                 headers=response.headers,
-                stream=_ResponseStream(response.stream, stack, self.active),
+                stream=_ResponseStream(response.stream, stack, self.active, idle),
                 extensions=response.extensions,
             )
         except BaseException as error:
@@ -373,7 +455,13 @@ async def guarded_http_client(
     policy: ProviderEgressPolicy,
     transport_factory: TransportFactory | None = None,
     streaming: bool = False,
+    response_phase_limit: float | None = None,
 ) -> AsyncIterator[GuardedHTTPClient]:
+    # Scope the cap to this attempt, never to the shared connection or the
+    # whole body. The header clock starts before client and request setup.
+    limits = _phase_timeouts(timeout, response_phase_limit)
+    assert limits.read is not None  # bounded by the profile, including for legacy clients
+    deadline = asyncio.get_running_loop().time() + min(limits.read, _HEADERS_SECONDS)
     endpoint = parse_provider_endpoint(effective_provider_base_url(provider, base_url))
     transport = (
         transport_factory(endpoint, policy)
@@ -383,12 +471,14 @@ async def guarded_http_client(
         )
     )
     transport.single_dispatch = True
+    transport.headers_deadline = deadline
+    transport.limits = limits
     async with httpx.AsyncClient(
         transport=transport,
         # A gzip encoder can withhold the entire first SSE event until a
         # later flush. Keep HTTPX decoding enabled if the server ignores this.
         headers={"Accept-Encoding": "identity"} if streaming else None,
-        timeout=timeout,
+        timeout=transport.limits,
         follow_redirects=False,
         trust_env=False,
     ) as http_client:

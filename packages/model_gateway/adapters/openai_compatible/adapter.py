@@ -6,7 +6,12 @@ from contextlib import aclosing, asynccontextmanager
 import httpx
 
 from packages.core.config.settings import get_settings
-from packages.model_gateway.adapters.common.transport import TransportFactory, guarded_http_client
+from packages.model_gateway.adapters.common.codec import _value
+from packages.model_gateway.adapters.common.transport import (
+    ProviderResponseTimeout,
+    TransportFactory,
+    guarded_http_client,
+)
 from packages.model_gateway.cache_capability import PromptCacheCapability, prompt_cache_capability
 from packages.model_gateway.contracts import (
     ModelMessage,
@@ -15,6 +20,7 @@ from packages.model_gateway.contracts import (
     ModelStreamEvent,
 )
 from packages.model_gateway.egress import ProviderEgressPolicy
+from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 
 from .errors import normalize_error
@@ -24,6 +30,15 @@ from .streaming import stream_response
 
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_ERROR_BYTES = 64 * 1024
+_AUTO_RESPONSE_PHASE_SECONDS = 30.0
+
+
+def _response_phase_limit(profile: ModelProfile) -> float | None:
+    """Only an explicit native + auto profile opts in, never a request hint."""
+    caps = getattr(profile, "capabilities", None)
+    if _value(caps, "gateway_adapter") == "native" and _value(caps, "reasoning_mode") == "auto":
+        return _AUTO_RESPONSE_PHASE_SECONDS
+    return None
 
 
 async def _read_json(response: httpx.Response) -> bytes:
@@ -92,6 +107,7 @@ class NativeProviderAdapter:
                 policy=self.egress_policy,
                 transport_factory=self.egress_transport_factory,
                 streaming=stream,
+                response_phase_limit=_response_phase_limit(profile),
             ) as bound:
                 async with bound.client.stream(
                     "POST",
@@ -106,6 +122,10 @@ class NativeProviderAdapter:
                     if not response.is_success:
                         await _raise_status(response)
                     yield response
+        except ProviderResponseTimeout:
+            # A local watchdog cannot establish whether the provider completed
+            # this generation. Do not recommend repeating the same attempt.
+            raise ModelGatewayError(ModelGatewayErrorCode.MODEL_TIMEOUT) from None
         except Exception as error:
             raise normalize_error(error, bound) from None
 

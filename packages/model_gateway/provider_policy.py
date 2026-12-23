@@ -48,8 +48,22 @@ def _capabilities(profile: ModelProfile) -> ModelCapabilities:
         raise _mismatch() from None
 
 
-def _fixed_options(profile: ModelProfile, credential: ProviderCredential) -> dict[str, Any]:
-    caps = _capabilities(profile)
+def effective_mode(options: dict[str, Any]) -> str:
+    """Label only the final wire fields, not the provider's internal compute."""
+    thinking = options.get("thinking")
+    effort = options.get("reasoning_effort")
+    if (
+        options.get("enable_thinking") is False
+        or (isinstance(thinking, Mapping) and thinking.get("type") == "disabled")
+        or effort == "none"
+    ):
+        return "off"
+    return effort if effort in ("low", "high") else "default"
+
+
+def _declared_options(
+    profile: ModelProfile, credential: ProviderCredential, caps: ModelCapabilities
+) -> dict[str, dict[str, Any]]:
     limits = [caps.max_output_tokens, caps.max_context_tokens]
     if caps.context_metadata is not None:
         limits.append(caps.context_metadata.max_output_tokens)
@@ -77,9 +91,26 @@ def _fixed_options(profile: ModelProfile, credential: ProviderCredential) -> dic
     # Reject even unused unsupported declarations before publishing a snapshot.
     if any(mode not in options for mode in caps.reasoning_modes):
         raise _mismatch()
-    if caps.reasoning_mode in (None, "default", "auto"):
+    return {mode: options[mode] for mode in caps.reasoning_modes}
+
+
+def _auto_options(request: ModelRequest, declared: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    if (
+        request.tools
+        or request.response_schema is not None
+        or request.required_capabilities.required.intersection(
+            {"tool_calling", "structured_output"}
+        )
+        or any(message.role == "tool" or message.tool_calls for message in request.messages)
+    ):
         return {}
-    return options[caps.reasoning_mode]
+    from packages.model_gateway.effort import choose_effort
+
+    choice = choose_effort(request)
+    if choice == "high" and choice not in declared:
+        # Do not turn a high request into a lower effort on a fallback route.
+        raise _mismatch()
+    return declared.get(choice, {})
 
 
 def sampling_options(
@@ -106,7 +137,9 @@ def sampling_options(
 
 def validate_profile_policy(profile: ModelProfile, credential: ProviderCredential) -> None:
     """Check a profile against its own route before publication or dispatch."""
-    options = _fixed_options(profile, credential)
+    caps = _capabilities(profile)
+    declared = _declared_options(profile, credential, caps)
+    options = declared.get(caps.reasoning_mode, {})
     if credential.provider.strip().lower() == "openai" and openai_modes(
         profile.model.removeprefix("openai/"), credential.base_url
     ):
@@ -125,11 +158,19 @@ def resolve_options(
     # In particular, only literal True opts into the legacy Aliyun selector.
     caps = getattr(profile, "capabilities", None)
     legacy_only = caps is None or (isinstance(caps, Mapping) and _POLICY_FIELDS.isdisjoint(caps))
-    fixed = {} if legacy_only else _fixed_options(profile, credential)
+    mode = None
+    declared = {}
+    if not legacy_only:
+        caps = _capabilities(profile)
+        mode = caps.reasoning_mode
+        declared = _declared_options(profile, credential, caps)
+    fixed = declared.get(mode, {})
     legacy: dict[str, Any] = {}
     if request.request_mode is not AliyunDeepSeekRequestMode.PROVIDER_DEFAULT:
         provider = credential.provider.strip().lower().replace("_", "-")
         legacy = aliyun_options(profile, provider, credential.base_url, request.request_mode)
+    elif mode == "auto":
+        return _auto_options(request, declared)
     elif stream and credential.provider == "deepseek":
         legacy = flash_text_options(
             profile.model.removeprefix("deepseek/"), credential.base_url, request

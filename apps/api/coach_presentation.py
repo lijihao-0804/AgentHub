@@ -7,6 +7,7 @@ from apps.api.coach_input import CoachTurn, scan_variants
 from apps.api.coach_interactive import interactive_task, requested_composition
 from apps.api.coach_lesson import evidence_task
 from packages.agent_templates.teaching import KIND_BY_PROBLEM, PROBLEM_BY_KIND
+from packages.core.interactive_intent import custom_requested, intended_problem
 from packages.core.presentation import code_choices
 
 
@@ -233,12 +234,18 @@ def requires_deep_answer(payload: CoachTurn) -> bool:
     return _analysis_requested(_without_quotes(compact))
 
 
-def _answer_check(compact: str) -> str:
+def _answer_check(compact: str, *, interview: bool = False) -> str:
     # Selection affects only prose. In particular, a terse request may still
     # require a full calculation or a counterexample before giving the result.
     request = _without_quotes(compact)
     if _LIMIT.search(request):
         style = _BRIEF
+    elif interview:
+        style = (
+            "先直接回答，再讲清机制和适用边界。比较时说明取舍，必要时举例。遵守用户明确的篇幅要求。"
+        )
+        if _analysis_requested(request):
+            style += _DETAIL
     elif _analysis_requested(request):
         style = _BRIEF + _DETAIL
     elif _DECISION.search(request) and not re.search(
@@ -261,9 +268,11 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
         return ""
     raw = scan_variants(payload.input_text)[-1].strip()
     text = raw.rstrip("!?。.~").strip()
-    if _SMALL_TALK.fullmatch(text):
+    if _SMALL_TALK.fullmatch(text) or _opening_turn(payload, text):
         return ""
     compact = text.replace(" ", "")
+    if not interactive and _interview_prose(payload):
+        return _answer_check(compact, interview=True)
     if _scenario_prose(payload):
         return _answer_check(compact) + "只论题设。方案须代回全部约束，用反例复核全称结论。"
     if _technical_prose(payload) and not _plain_turn(payload, raw, None):
@@ -310,7 +319,8 @@ def concise_reply(payload: CoachTurn) -> str | None:
         )
     if _causal_question(payload):
         return f"本轮问题：{payload.input_text}\n首句回应原因，趋势须有持续条件。" + _answer_check(
-            scan_variants(payload.input_text)[-1].replace(" ", "")
+            scan_variants(payload.input_text)[-1].replace(" ", ""),
+            interview=_interview_prose(payload),
         )
     if evidence := evidence_task(payload):
         return evidence
@@ -331,6 +341,38 @@ _SMALL_TALK = re.compile(
     r"你有哪些功能|介绍一下你自己|你好吗|最近怎么样|how are you|who are you)",
     re.I,
 )
+
+# A greeting prefix alone must never suppress the rest of a request. Accept
+# only a complete opening exchange, independently of the model effort hint.
+_SALUTATION = rf"(?:(?:老师|教练|助手|小助手)[, ]*)?(?:(?:{_GREETING})[,!。? ]*)?"
+_OPENING = re.compile(
+    _SALUTATION + r"(?:(?:请问[, ]*)?(?:你|您)?(?:能不能|可不可以|能否|能|可以|会)?"
+    r"(?:帮我|陪我|带我|教我|指导我|协助我|给我|为我)"
+    r"|(?:我)?(?:想|希望|需要|打算|正在)(?:请你|让你)?(?:帮我|和你一起)?"
+    r"|(?:请|麻烦)(?:你|您)?(?:帮我|陪我|带我)?)"
+    r"(?:(?:准备|备战|练习|复习|学习)(?:一下|下)?"
+    r"(?:(?:[a-z+#]{1,16})?(?:技术|求职|实习|校招|社招|前端|后端|开发|测试)?(?:面试|八股文?))?"
+    r"|(?:技术|求职)?面试(?:准备|练习|辅导)?|做什么|提供什么帮助|做些什么|聊聊|一下|(?=吗|么|嘛))"
+    r"(?:吗|么|嘛|呢|吧|呀|啊|可以吗)?",
+    re.I,
+)
+_ENGLISH_OPENING = re.compile(
+    r"(?:(?:hi|hello|hey)[, !]+)?(?:can|could|would) you help me"
+    r"(?: (?:prepare|practice) for (?:an? |my )?(?:technical )?interview)?",
+    re.I,
+)
+
+
+def _opening_turn(payload: CoachTurn, text: str) -> bool:
+    return (
+        payload.presentation == "interactive-v1"
+        and _independent_text(payload)
+        and len(text) <= 80
+        and text.isprintable()
+        and bool(_OPENING.fullmatch(text.replace(" ", "")) or _ENGLISH_OPENING.fullmatch(text))
+    )
+
+
 # Only allow known prose subjects in the noun slots. An open-ended capture
 # would also swallow an exercise title, a data series or a requested UI.
 _SUBJECT = (
@@ -374,7 +416,11 @@ def _plain_turn(payload: CoachTurn, text: str, lesson: str | None) -> bool:
     ):
         return False
     phrase = text.strip().rstrip("!?。.~").strip()
-    if _SMALL_TALK.fullmatch(phrase) or _ENGLISH_DEFINITION.fullmatch(phrase):
+    if (
+        _SMALL_TALK.fullmatch(phrase)
+        or _opening_turn(payload, phrase)
+        or _ENGLISH_DEFINITION.fullmatch(phrase)
+    ):
         return True
     return bool(_KNOWLEDGE.fullmatch(phrase.replace(" ", ""))) or _causal_question(
         payload, prose_only=True
@@ -513,6 +559,75 @@ _LESSON_OR_FOLLOWUP = re.compile(
     r"\[\s*[-+]?\d+\s*,|leetcode|\b(?:LRU|LFU|BFS|DFS)\b",
     re.I,
 )
+
+
+# Identify a written task, not a set of interview questions. Keep ambiguous
+# references available to the history-aware renderer. No prior turn is read here.
+_ORAL_TASK = re.compile(
+    r"谈谈|讲讲|说说|聊聊|讲一下|说一下|简述|阐述|介绍|对比|举例|怎么|怎样|为何|有何|有哪些|"
+    r"什么是|什么叫|原理|优缺点|优劣|利弊|异同|取舍|适用场景|注意事项|"
+    r"(?a:\b(?:explain|compare|describe|why|how|what)\b)",
+    re.I,
+)
+_INTERVIEW_CONTEXT = re.compile(r"面试|八股|(?a:\b[A-Z][A-Z0-9]+\b)")
+_TERM = r'[「“"]?[a-zA-Z一-鿿][a-zA-Z0-9一-鿿_.-]{1,31}[」”"]?'
+_CONCEPT_FORM = re.compile(
+    _SALUTATION + r"(?:请问|请你?|麻烦你?)?(?:帮我|给我)?(?:简单|简要|详细|通俗)?"
+    rf"(?:(?:什么是|什么叫做?|怎么理解|如何理解|聊聊|谈谈|讲讲|说说|"
+    rf"(?:解释|介绍|说明|讲解)(?:一下|下)?)(?P<after>{_TERM})"
+    rf"|(?P<before>{_TERM})(?:是什么意思|是什么|有什么区别|有何区别|有什么用|指什么))"
+    r"(?:呢|吗|呀)?[?。!]*",
+    re.I,
+)
+_KEEP_CONTEXT = re.compile(
+    r"项目|简历|追问|接着|继续|刚刚|上面|上一个|前面|之前|这一步|这道|那道|这个|那个|上述|"
+    r"本题|原题|换题|做题|选中|复盘|学情|个人|我的|我们|讲过|上图|原来|先前|前文|"
+    r"演练|展示|高亮|控件|时间线|数组|排序|遍历|"
+    r"(?a:\b(?:dp|bfs|dfs|lru|lfu|timeline|simulate|animation|project|resume|previous)\b)",
+    re.I,
+)
+
+
+def _interview_prose(payload: CoachTurn) -> bool:
+    """Skip the optional UI grammar only for a self-contained explanation."""
+    if not _independent_text(payload) or payload.presentation != "interactive-v1":
+        return False
+    if len(payload.input_text) > 1200 or not payload.input_text.isprintable():
+        return False
+    text = scan_variants(payload.input_text)[-1].strip()
+    compact = text.replace(" ", "")
+    if (
+        _CODE.search(text)
+        or _PROBLEM.search(text)
+        or _AMBIGUOUS_PROBLEM.search(text)
+        or _VIEW_ACTION.search(text)
+        or _VIEW_ACTION.search(compact)
+        or _LESSON_OR_FOLLOWUP.search(compact)
+        or _KEEP_CONTEXT.search(text)
+        or _KEEP_CONTEXT.search(compact)
+        or _VISUAL_OR_PROBLEM.search(re.sub(r"面试题|问题|序列化", "", compact))
+    ):
+        return False
+    concept = _CONCEPT_FORM.fullmatch(compact)
+    if concept:
+        topic = (concept["before"] or concept["after"]).strip('「」“”"')
+        topic = re.sub(r"^(?:什么是|什么叫做?)", "", topic)
+        if (
+            topic.startswith(("这", "那", "它", "上个", "上一步", "刚", "一下"))
+            or intended_problem(topic) is not None
+        ):
+            return False
+    request = _without_quotes(compact)
+    if not (concept or _WRITTEN_TASK.search(request) or _ORAL_TASK.search(text)):
+        return False
+    if not (
+        _ENGINEERING.search(request)
+        or _INTERVIEW_CONTEXT.search(text)
+        or _TECHNICAL_FORM.search(text)
+        or concept
+    ):
+        return False
+    return intended_problem(text) is None and not custom_requested(text)
 
 
 def _scenario_prose(payload: CoachTurn) -> bool:
@@ -660,7 +775,8 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
     if payload.presentation == "interactive-v1":
         text = scan_variants(payload.input_text)[-1]
         if _plain_turn(payload, text, lesson) or (
-            lesson is None and (_scenario_prose(payload) or _technical_prose(payload))
+            lesson is None
+            and (_scenario_prose(payload) or _technical_prose(payload) or _interview_prose(payload))
         ):
             return None
         references = _references(payload, text)

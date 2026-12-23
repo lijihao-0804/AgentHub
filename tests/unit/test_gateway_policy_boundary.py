@@ -264,7 +264,11 @@ def test_default_policy_preserves_explicit_request_and_gateway_preference(draft,
     profile.capabilities = ModelCapabilities(reasoning_mode=mode, stream_usage=False)
     request = ModelRequest(TEXT, prefer_immediate_text=True)
     body = build_request(profile, credential, request, stream=True)
-    assert body["thinking"] == {"type": "disabled"}
+    if mode == "auto":
+        # Auto cannot invent an undeclared off capability from a hint.
+        assert "thinking" not in body and "reasoning_effort" not in body
+    else:
+        assert body["thinking"] == {"type": "disabled"}
     assert "stream_options" not in body
     assert not POLICY.keys() & body.keys()
     profile.model = "deepseek-v4.1-flash-1017"
