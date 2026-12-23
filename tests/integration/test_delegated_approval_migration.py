@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, insert, text
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
 from packages.approvals.models import Approval
 from packages.core.database import create_database
 from tests.integration.test_auxiliary_run_step_migration import _migrate
+from tests.support.disposable_postgres import loopback_admin_url
 from tests.support.migration_run_seed import seed_migration_run
 
 ADMIN = os.environ.get("AGENTHUB_TEST_ADMIN_DATABASE_URL", "").strip()
@@ -23,10 +23,8 @@ pytestmark = [
 
 
 def test_upgrade_preserves_legacy_decisions_and_downgrade_refuses_to_erase_delegation():
-    admin = make_url(ADMIN)
-    assert admin.host in {"127.0.0.1", "localhost", "::1"}
+    admin = loopback_admin_url(ADMIN)
     name = "agenthub_delegation_test_" + uuid4().hex
-    admin = admin.set(drivername="postgresql+psycopg", database="postgres")
     admin_engine = create_engine(admin, isolation_level="AUTOCOMMIT")
     with admin_engine.connect() as conn:
         conn.exec_driver_sql(f'CREATE DATABASE "{name}"')

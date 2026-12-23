@@ -22,7 +22,6 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
 from packages.agent_runtime.models import AgentRun, RunStep
@@ -31,6 +30,7 @@ from packages.agent_runtime.runtime_service import AgentRunService
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
 from packages.tools.contracts import ToolResult
+from tests.support.disposable_postgres import loopback_admin_url
 from tests.support.migration_run_seed import seed_migration_run
 from tests.unit.test_complementary_search_product import fixture
 from tests.unit.test_runtime_rag_evidence_projection import _graph
@@ -239,18 +239,15 @@ async def _seed_history(factory):
 
 @pytest.mark.parametrize("path", ["upgrade", "fresh"])
 def test_isolated_postgresql_full_migrations_runtime_and_safe_downgrade(path):
-    admin = make_url(ADMIN)
-    assert admin.host in {"localhost", "127.0.0.1", "::1"}
-    admin = admin.set(host="127.0.0.1")
+    admin = loopback_admin_url(ADMIN)
     name = "agenthub_step_accept_" + path + "_" + uuid4().hex[:12]
-    admin_engine = create_engine(
-        admin.set(drivername="postgresql+psycopg", database="postgres"),
-        isolation_level="AUTOCOMMIT",
-    )
-    with admin_engine.connect() as conn:
-        conn.exec_driver_sql(f'CREATE DATABASE "{name}"')
-    admin_engine.dispose()
-    url = admin.set(database=name, drivername="postgresql+psycopg")
+    admin_engine = create_engine(admin, isolation_level="AUTOCOMMIT")
+    try:
+        with admin_engine.connect() as conn:
+            conn.exec_driver_sql(f'CREATE DATABASE "{name}"')
+    finally:
+        admin_engine.dispose()
+    url = admin.set(database=name)
     engine = create_engine(url)
 
     async def with_factory(action):
