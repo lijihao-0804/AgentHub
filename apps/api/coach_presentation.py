@@ -179,12 +179,11 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # A check on the answer, not a required output schema or another model call.
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
-    "核对前提，纠错补缺。区分必要条件与充分条件、规范与实现。"
-    "按指定格式逐问回答，省略自检过程。"
-    "复核附带断言，删去未问的特例和建议。"
+    "核对前提，区分必要条件与充分条件、规范与实现。逐问作答，省略自检。"
+    "按指定格式逐字核对固定文字。核实附带断言的条件，答完即止，不加题外建议。"
 )
-_BRIEF = "明示简答或限长优先，保留关键限定。只要结果就只给结果。"
-_EXPLAIN = "仅问判断给出依据即止。解释要说清机制和适用条件，允许时用小例子解释，按需展开取舍。"
+_BRIEF = "限长优先。只问结果只给结果。"
+_EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，优先用原题数据，必要时用小例子。"
 _DETAIL = (
     "按要求展开各问，从条件推到结果，比较用同一标准。"
     "用题中数据验算关键步骤和边界，核对对象的增减方向，避免重复。"
@@ -478,7 +477,8 @@ _TECHNICAL_FORM = re.compile(
 )
 _WRITTEN_TASK = re.compile(
     r"为什么|何时|解释|说明|区别|比较|依据|返回|得到|输出|含义|结果|"
-    r"是否|能否|影响|成立|保证|对吗|怎么写|怎么改|改法|哪个|哪些|分别做什么|是什么"
+    r"是否|能否|影响|成立|保证|对吗|怎么写|怎么改|改法|哪个|哪些|分别做什么|是什么|"
+    r"原因|分析|判断|论证|推导|求值|结论|如何|诊断|排查|怎么回事|只答|只给"
 )
 _PRESERVE_VIEW = re.compile(
     r"图|动画|动效|演示|播放|可视|展示|画|绘|示范|模拟|交互|组件|"
@@ -493,7 +493,7 @@ _PRESERVE_VIEW = re.compile(
 def _technical_prose(payload: CoachTurn) -> bool:
     if not _independent_text(payload) or payload.presentation != "interactive-v1":
         return False
-    if not 12 <= len(payload.input_text) <= 300 or not payload.input_text.isprintable():
+    if not 12 <= len(payload.input_text) <= 640 or not payload.input_text.isprintable():
         return False
     raw = scan_variants(payload.input_text)[-1]
     compact = raw.replace(" ", "")
@@ -503,8 +503,13 @@ def _technical_prose(payload: CoachTurn) -> bool:
         return False
     if not _WRITTEN_TASK.search(compact):
         return False
+    # An instruction to account for every condition is not a playback request.
+    # Explicit visuals and renderable problem references have already won above.
     prose = re.sub(
-        r"逐步推导|详细推演|逐一分析|序列化|生成器|逐项|逐行|逐个|逐次|问题", "", compact
+        r"逐步推导|详细推演|逐一分析|序列化|生成器|逐项|逐行|逐个|逐次|逐一|逐字|问题|题设|"
+        r"题中|题干|题意|题里|命题|逐条|逐句|逐问|逐段",
+        "",
+        compact,
     )
     return not _VISUAL_OR_PROBLEM.search(prose)
 

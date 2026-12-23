@@ -17,6 +17,8 @@ __all__ = ["route"]
         ("消息队列里确认与提交有什么区别？", True),
         ("为什么 SQL 请求超时，详细分析慢查询的可能原因。", False),
         ("数据库有三个副本，两个同时宕机，写操作能否继续？请详细推演并说明条件。", False),
+        ("请逐条分析网络抖动后能否自动恢复连接，区分题设与推论。", False),
+        ("部署期间两个服务的连接池耗尽，如何诊断？请逐一给出验证依据。", False),
     ],
 )
 @pytest.mark.asyncio
@@ -26,6 +28,7 @@ async def test_only_plain_explanations_can_skip_optional_planning(route, text, i
     assert not s["presentation_choices"] and s["redact_interactive"]
     task = s["model_task"]
     assert task.count(text) == 1 and "附带断言" in task
+    assert "逐字核对固定文字" in task and "答完即止" in task
     assert len(task) - len(text) <= 220
 
 
@@ -38,6 +41,7 @@ async def test_only_plain_explanations_can_skip_optional_planning(route, text, i
         "解释 Java 并发的原理，再画个时序图。",
         "HTTP 的状态变化怎么回事？解释一下并给个可交互示例。",
         "用交互组件说明数据库查询结果。",
+        "请逐条分析这次请求链路，并附上可播放的时序图。",
     ],
 )
 async def test_keep_requested_visuals(route, text):
