@@ -6,13 +6,13 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, insert, text
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
 from packages.core.database import create_database
 from packages.knowledge.models import DocumentChunk, DocumentRevision
 from tests.integration.test_auxiliary_run_step_migration import _migrate
 from tests.integration.test_document_lifecycle import _seed
+from tests.support.disposable_postgres import private_postgres
 
 ADMIN = os.environ.get("AGENTHUB_CHUNK_MIGRATION_ADMIN_URL") or os.environ.get(
     "AGENTHUB_TEST_ADMIN_DATABASE_URL", ""
@@ -25,20 +25,8 @@ pytestmark = [
 
 @pytest.fixture
 def private_database():
-    admin = make_url(ADMIN).set(drivername="postgresql+psycopg", database="postgres")
-    assert admin.host in {"localhost", "127.0.0.1", "::1"}
-    name = "agenthub_chunk_pair_" + uuid4().hex
-    server = create_engine(admin, isolation_level="AUTOCOMMIT")
-    try:
-        with server.connect() as conn:
-            conn.exec_driver_sql(f'CREATE DATABASE "{name}"')
-        try:
-            yield admin.set(database=name)
-        finally:
-            with server.connect() as conn:
-                conn.exec_driver_sql(f'DROP DATABASE "{name}" WITH (FORCE)')
-    finally:
-        server.dispose()
+    with private_postgres(ADMIN) as url:
+        yield url
 
 
 def test_chunk_revision_pair_and_migration(private_database):

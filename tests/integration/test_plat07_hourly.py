@@ -4,14 +4,18 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import text
 
 from apps.worker.tasks.run_metrics_hourly import refresh_workspace
 from packages.agent_runtime.models import AgentRun
+from packages.core.database import create_database
 from packages.observability.metrics import MetricsQueryService, refresh_run_metrics
 from tests.integration import test_m6b_observability as m6b
+from tests.integration.test_auxiliary_run_step_migration import _migrate
 from tests.integration.test_m4c_agent_runtime import _seed
 from tests.integration.test_m6a_run_observability import _add_approval, _add_run, _read_context
+from tests.support.disposable_postgres import private_postgres
 
 db_factory = m6b.db_factory
 migrated_database = m6b.migrated_database
@@ -230,14 +234,35 @@ async def test_late_writer_after_refresh_lock_invalidates_published_hour(db_fact
     assert summary["finished_runs"]["succeeded"] == 1
 
 
-@pytest.mark.asyncio
-async def test_postgres_hourly_rls_in_disposable_database(db_factory):
+@pytest.fixture
+def role_database():
     import os
 
     if os.getenv("PLAT07_DISPOSABLE_ROLE_TEST") != "1":
         pytest.skip("Transactional role fixture requires the isolated Docker database")
+    # ENABLE ROW LEVEL SECURITY takes ACCESS EXCLUSIVE. A live integration
+    # worker can hold a conflicting lock on the suite's shared agent_runs.
+    admin = os.getenv("AGENTHUB_TEST_ADMIN_DATABASE_URL") or os.environ[
+        "AGENTHUB_TEST_DATABASE_URL"
+    ]
+    with private_postgres(admin) as url:
+        _migrate(url, "head")
+        yield url
+
+
+@pytest_asyncio.fixture
+async def role_factory(role_database):
+    engine, factory = create_database(role_database.set(drivername="postgresql+asyncpg"))
+    try:
+        yield factory
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_hourly_rls_in_disposable_database(role_factory):
     end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
-    async with db_factory() as session:
+    async with role_factory() as session:
         a = await _seed(session, label=f"plat07-{uuid4().hex}")
         b = await _seed(session, label=f"plat07-{uuid4().hex}")
         # Role, grants and policy activation roll back with this transaction.
@@ -254,10 +279,14 @@ async def test_postgres_hourly_rls_in_disposable_database(db_factory):
                 text("SELECT set_config('app.workspace_id',:w,true)"),
                 dict(w=str(a["workspace_id"])),
             )
-            seen = await session.scalars(
-                text("SELECT DISTINCT workspace_id FROM run_metrics_hourly")
+            assert await session.scalar(text("SELECT row_security_active('agent_runs')"))
+            query = text("SELECT DISTINCT workspace_id FROM run_metrics_hourly")
+            assert (await session.scalars(query)).all() == [a["workspace_id"]]
+            await session.execute(
+                text("SELECT set_config('app.workspace_id',:w,true)"),
+                dict(w=str(b["workspace_id"])),
             )
-            assert seen.all() == [a["workspace_id"]]
+            assert (await session.scalars(query)).all() == [b["workspace_id"]]
         finally:
             await session.rollback()
 
