@@ -206,6 +206,75 @@ def test_supported_subset_returns_immutable_non_dispatch_candidate() -> None:
         result.max_cost_cny = Decimal("1")  # type: ignore[misc]
 
 
+def test_supported_gateway_policy_keeps_the_profile_budget_and_frozen_identity() -> None:
+    raw = _raw_spec(base_url=None)
+    raw["model"].update(provider="deepseek", model="deepseek-flash")
+    raw["model"]["capabilities"].update(
+        gateway_adapter="native",
+        reasoning_mode="low",
+        reasoning_modes=["off", "low"],
+        stream_usage=False,
+        max_output_tokens=1024,
+        explicit_prompt_cache=False,
+    )
+    result = _validate(resolved_spec=raw)
+    assert isinstance(result, InteractiveCaseBudgetCandidate)
+    assert result.max_output_tokens == 800
+    assert result.resolved_spec_hash == canonical_json_hash(raw)
+    assert result.dispatch_authorized is False
+
+
+def test_egress_snapshot_without_gateway_policy_remains_supported() -> None:
+    raw = _raw_spec()
+    for key in (
+        "gateway_adapter",
+        "reasoning_mode",
+        "reasoning_modes",
+        "stream_usage",
+        "max_output_tokens",
+        "explicit_prompt_cache",
+    ):
+        del raw["model"]["capabilities"][key]
+    assert isinstance(_validate(resolved_spec=raw), InteractiveCaseBudgetCandidate)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"gateway_adapter": "unknown"},
+        {"reasoning_mode": "high"},
+        {"reasoning_modes": ["low", "low"]},
+        {"reasoning_modes": ("low",)},
+        {"reasoning_modes": ["low"]},  # Unsupported on the synthetic route.
+        {"stream_usage": 1},
+        {"max_output_tokens": True},
+        {"max_output_tokens": 799},
+        {"max_output_tokens": 16_001},
+        {"explicit_prompt_cache": 0},
+    ],
+)
+def test_invalid_gateway_declarations_are_rejected(changes: dict[str, Any]) -> None:
+    raw = _raw_spec()
+    frozen = _frozen(raw)
+    raw["model"]["capabilities"].update(changes)
+    _assert_refused(
+        _validate(resolved_spec=raw, frozen_spec=frozen),
+        CaseBudgetAdmissionReason.FROZEN_SPEC_INVALID,
+    )
+
+
+def test_readable_explicit_cache_declaration_is_not_supported_for_generation() -> None:
+    raw = _raw_spec()
+    raw["model"]["capabilities"]["explicit_prompt_cache"] = True
+    _assert_refused(_validate(resolved_spec=raw), CaseBudgetAdmissionReason.FROZEN_SPEC_INVALID)
+
+
+def test_unknown_capability_is_not_silently_dropped_by_frozen_parsing() -> None:
+    raw = _raw_spec()
+    raw["model"]["capabilities"]["future_policy"] = False
+    _assert_refused(_validate(resolved_spec=raw), CaseBudgetAdmissionReason.FROZEN_SPEC_UNKNOWN)
+
+
 def test_current_published_shape_accepts_explicit_null_builtin_route() -> None:
     raw = _raw_spec(base_url=None)
     result = _validate(resolved_spec=raw)
@@ -368,7 +437,12 @@ def test_unknown_or_mismatched_frozen_spec_is_not_trusted() -> None:
 
 def test_single_primary_and_one_attempt_are_required() -> None:
     fallback = _raw_spec()
-    fallback["model"]["fallback_chain"] = [str(PROFILE_ID)]
+    secondary = deepcopy(fallback["model"])
+    for key in ("fallback_chain", "fallback_profiles", "retry_policy"):
+        del secondary[key]
+    secondary["profile_id"] = "00000000-0000-0000-0000-000000000005"
+    fallback["model"]["fallback_profiles"] = [secondary]
+    fallback["model"]["fallback_chain"] = [secondary["profile_id"]]
     _assert_refused(
         _validate(resolved_spec=fallback),
         CaseBudgetAdmissionReason.MODEL_CHAIN_UNSUPPORTED,

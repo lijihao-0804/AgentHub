@@ -35,7 +35,8 @@ from packages.evaluation.reproducibility import (
     EVALUATION_SCHEMA_VERSION,
     OBSERVATION_SCHEMA_VERSION,
 )
-from packages.model_gateway.contracts import ProviderEgress
+from packages.model_gateway.capabilities import validate_capabilities
+from packages.model_gateway.contracts import CapabilityRequirements, ProviderEgress
 from packages.tools.contracts import ToolApprovalPolicy, ToolDefinition, ToolEffect, ToolSourceKind
 
 INTERACTIVE_CASE_BUDGET_ADMISSION_VERSION = "interactive-case-budget-admission-v1"
@@ -119,6 +120,12 @@ _CAPABILITY_KEYS = frozenset(
         "vision",
         "max_context_tokens",
         "context_metadata",
+        "gateway_adapter",
+        "reasoning_mode",
+        "reasoning_modes",
+        "stream_usage",
+        "max_output_tokens",
+        "explicit_prompt_cache",
     }
 )
 _RETRIEVAL_KEYS = frozenset(
@@ -538,6 +545,9 @@ def _validated_frozen_spec(
     try:
         workspace_id = frozen_spec.model_plan.primary.workspace_id
         parsed = parse_frozen_agent_spec(resolved_spec, workspace_id=workspace_id)
+        # Frozen parsing checks types and route policy. Some readable declarations
+        # (explicit cache breakpoints) are still unsupported by the gateway.
+        validate_capabilities(parsed.model_plan.primary.capabilities, CapabilityRequirements())
         canonical_json_hash(dict(resolved_spec))
         for candidate_spec in (frozen_spec, parsed):
             semantic_reason = _frozen_spec_semantic_rejection(
