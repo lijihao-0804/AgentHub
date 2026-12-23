@@ -81,7 +81,16 @@ def test_stale_claim_cannot_be_reexecuted_and_cancel_converges():
     queued = SimpleNamespace(status="CANCEL_REQUESTED", failure_code=None)
     _apply_reconciliation_transition(queued, [], False, approvals=[], stale=True)
     assert queued.status == "CANCELLED"
-    pending = SimpleNamespace(decision_status="PENDING", execution_status="NOT_STARTED")
+    pending = SimpleNamespace(
+        decision_status="PENDING",
+        execution_status="NOT_STARTED",
+        execution_attempt_count=0,
+        safe_result=None,
+        failure_code=None,
+        claimed_at=None,
+        dispatch_started_at=None,
+        executed_at=None,
+    )
     queued.status = "CANCEL_REQUESTED"
     _apply_reconciliation_transition(queued, [pending], True)
     assert pending.decision_status == "CANCELLED"

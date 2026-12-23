@@ -7,7 +7,9 @@ from packages.agent_runtime.context.history_runtime import (
     _block_uncovered_optional_history_drops,
     _Counter,
     _namespace_tool_ids,
+    legacy_turn_messages,
     plan_history_view,
+    thread_turn_messages,
 )
 
 __all__ = [
@@ -17,5 +19,7 @@ __all__ = [
     "_Counter",
     "_block_uncovered_optional_history_drops",
     "_namespace_tool_ids",
+    "legacy_turn_messages",
     "plan_history_view",
+    "thread_turn_messages",
 ]

@@ -35,7 +35,8 @@ def policy(profile="rag_v1", **kwargs):
 
 
 def msg(category, text, group=None):
-    return ContextMessage(ModelMessage(role="user", content=text), category, group)
+    role = "system" if category is C.MEMORY else "user"
+    return ContextMessage(ModelMessage(role=role, content=text), category, group)
 
 
 @pytest.mark.parametrize("profile", ["chat_v1", "rag_v1", "tool_v1"])

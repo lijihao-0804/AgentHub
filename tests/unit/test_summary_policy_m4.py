@@ -271,18 +271,31 @@ def test_api_schema_is_strict_and_requires_an_explicit_opt_in():
         )
 
 
+def _pre_summary_spec(schema_version: int):
+    agent, raw = _live_spec()
+    raw["spec_schema_version"] = schema_version
+    if schema_version == 1:
+        # V1 published only pinned snapshot IDs and refs, without a binding list.
+        retrieval = raw["retrieval"]
+        assert retrieval["knowledge_binding_mode"] == "PINNED"
+        assert retrieval["knowledge_snapshot_ids"] == retrieval["knowledge_snapshots"] == []
+        assert retrieval["knowledge_bindings"] == []
+        del retrieval["knowledge_bindings"]
+    if schema_version < 3:
+        raw["runtime"].pop("context_policy")
+        raw["runtime"].pop("context_budget_sources", None)
+    if schema_version < 4:
+        raw["runtime"].pop("history_policy")
+    del raw["runtime"]["summary_policy"]
+    return agent, raw
+
+
 @pytest.mark.parametrize("schema_version", [1, 2, 3, 4])
 def test_old_schema_versions_still_reject_new_summary_metadata(
     schema_version: int,
 ) -> None:
-    agent, raw = _live_spec()
-    invalid = deepcopy(raw)
-    invalid["spec_schema_version"] = schema_version
-    if schema_version < 3:
-        invalid["runtime"].pop("context_policy")
-        invalid["runtime"].pop("context_budget_sources", None)
-    if schema_version < 4:
-        invalid["runtime"].pop("history_policy")
+    agent, invalid = _pre_summary_spec(schema_version)
+    invalid["runtime"]["summary_policy"] = _runtime_with_summary()["summary_policy"]
 
     with pytest.raises(AgentHubError):
         parse_frozen_agent_spec(invalid, workspace_id=agent.workspace_id)
@@ -292,16 +305,7 @@ def test_old_schema_versions_still_reject_new_summary_metadata(
 def test_schema_versions_without_summary_policy_parse_cleanly(
     schema_version: int,
 ) -> None:
-    agent, raw = _live_spec()
-    valid = deepcopy(raw)
-    valid["spec_schema_version"] = schema_version
-    valid["runtime"].pop("summary_policy", None)
-    if schema_version < 3:
-        valid["runtime"].pop("context_policy", None)
-        valid["runtime"].pop("context_budget_sources", None)
-    if schema_version < 4:
-        valid["runtime"].pop("history_policy", None)
+    agent, valid = _pre_summary_spec(schema_version)
 
     spec = parse_frozen_agent_spec(valid, workspace_id=agent.workspace_id)
     assert spec.runtime.get("summary_policy") is None
-
