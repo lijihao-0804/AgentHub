@@ -47,7 +47,12 @@ async def test_check_follows_task_without_choosing_budget_or_view(
     assert bool(sent["presentation_choices"]) is views
     assert sent["redact_interactive"] is (presentation == "interactive-v1" and not views)
     if not views:
-        assert len(task) - len(text) <= 220
+        instructions, marker, reference = task.partition("\n以下为核对资料")
+        facts, control, suffix = reference.partition("\n本轮仅用正文作答")
+        assert len(instructions + control + suffix) - len(text) <= 220
+        assert len(marker + facts) <= 240
+        if "LRU" in text:
+            assert "最久未访问" in facts
     if presentation == "teaching-v1" and "一句话" in text:
         assert "结束标点" in task
 

@@ -74,9 +74,13 @@ async def test_public_reference_used_before_ordinary_chat(route):
     sent = route.submit.await_args.kwargs
     task = sent["model_task"]
     assert sent["input_text"] == q and not sent["material_text"]
-    assert sent["presentation_choices"] == ("interactive_v1",)
+    # An explanatory question takes the text path even when the client
+    # supports cards. References must not depend on a renderer negotiation.
+    assert not sent["presentation_choices"] and sent["redact_interactive"]
+    assert "[[ui:" not in task
     assert task.count(q) == 1
     assert "核对资料" in task
+    assert interview_evidence(q)
     for card in interview_evidence(q):
         assert card["fact"] in task
         assert card["source"] not in task

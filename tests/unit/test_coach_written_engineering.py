@@ -29,7 +29,12 @@ async def test_only_plain_explanations_can_skip_optional_planning(route, text, i
     task = s["model_task"]
     assert task.count(text) == 1 and "附带断言" in task
     assert "逐字核对固定文字" in task and "答完即止" in task
-    assert len(task) - len(text) <= 220
+    instructions, marker, reference = task.partition("\n以下为核对资料")
+    facts, control, suffix = reference.partition("\n本轮仅用正文作答")
+    assert len(instructions + control + suffix) - len(text) <= 220
+    assert len(marker + facts) <= 240
+    if "慢查询" in text:
+        assert "实际耗时" in facts
 
 
 @pytest.mark.asyncio
