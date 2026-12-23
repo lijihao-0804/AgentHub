@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
 from apps.api import voice_service
@@ -176,6 +177,19 @@ def test_private_transcript_no_echo_no_expert(lab):
         assert ws.receive_json() == {"type": "error", "code": "VOICE_UNAVAILABLE"}
     assert lab.provider.calls == ["asr"]
     result(lab, "FAILED")
+
+
+def test_budget_denial_only_after_grant_without_opening_a_turn(lab):
+    lab.ledger.reserve.side_effect = AgentHubError("VOICE_BUDGET_EXCEEDED", "PRIVATE", 429)
+    with pytest.raises(WebSocketDenialResponse) as error, lab.open():
+        pytest.fail("a denied budget must not receive a live session")
+    assert error.value.status_code == 429
+    assert error.value.content == b""
+    assert error.value.headers["cache-control"] == "no-store"
+    lab.authorize.assert_awaited_once()
+    lab.ledger.reserve.assert_awaited_once()
+    lab.ledger.abort_setup.assert_not_called()
+    lab.ledger.finish.assert_not_called()
 
 
 def test_unauthorized_never_reserves_or_contacts_provider(lab):

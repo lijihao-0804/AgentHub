@@ -8,7 +8,7 @@ from time import perf_counter
 from uuid import UUID
 
 from anyio import CancelScope
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Response, WebSocket, WebSocketDisconnect
 
 from apps.api.coach_privacy import check_private_input
 from apps.api.voice_access import (
@@ -480,19 +480,33 @@ async def voice(ws: WebSocket, conversation_id: UUID):
         factory = ws.app.state.db_session_factory
         ledger = VoiceLedger(factory)
         with workspace_scope(grant.access.context):
-            turn_id = await ledger.reserve(
-                workspace_id=UUID(grant.access.context.workspace_id),
-                subject_id=grant.access.subject_id,
-                conversation_id=conversation_id,
-                thread_id=grant.thread_id,
-                agent_version_id=grant.agent_version_id,
-                request_key=grant.request_key,
-                profile_hash=voice_profile_hash(),
-                cap_cny=global_cap,
-                subject_cap_cny=user_cap,
-                lifetime_cap_cny=overall,
-                reserve_cny=RESERVATION,
-            )
+            try:
+                turn_id = await ledger.reserve(
+                    workspace_id=UUID(grant.access.context.workspace_id),
+                    subject_id=grant.access.subject_id,
+                    conversation_id=conversation_id,
+                    thread_id=grant.thread_id,
+                    agent_version_id=grant.agent_version_id,
+                    request_key=grant.request_key,
+                    profile_hash=voice_profile_hash(),
+                    cap_cny=global_cap,
+                    subject_cap_cny=user_cap,
+                    lifetime_cap_cny=overall,
+                    reserve_cny=RESERVATION,
+                )
+            except AgentHubError as exc:
+                # Only the authenticated site may distinguish exhausted admission
+                # from an invalid grant. Never expose which limit or the balance.
+                if (
+                    exc.code == "VOICE_BUDGET_EXCEEDED"
+                    and exc.status_code == 429
+                    and "websocket.http.response" in ws.scope.get("extensions", {})
+                ):
+                    await ws.send_denial_response(
+                        Response(status_code=429, headers={"Cache-Control": "no-store"})
+                    )
+                    return
+                raise
             try:
                 await ws.accept()
             except BaseException:
