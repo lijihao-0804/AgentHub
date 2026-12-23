@@ -41,7 +41,7 @@ async def test_direct_deadline(db_factory):
     case = await _round(db_factory, wall=60)
     await _approve(case)
     await _age(case)
-    await _worker(db_factory).reconcile_run(case.ctx, case.run_id, checkpoint_exists=True)
+    await _worker(case).reconcile_run(case.ctx, case.run_id, checkpoint_exists=True)
     run, _, tickets = await _load(case)
     assert run.failure_code == "AGENT_WALL_TIMEOUT" and not run.resume_pending
     assert not tickets and len(await _failed(case)) == 1
@@ -80,7 +80,8 @@ async def test_deadlines_progress_under_lease_backlog(db_factory):
 
     async def beat():
         start = perf_counter()
-        stats = await _worker(db_factory).reconcile_candidates(batch_size=4)
+        worker = _worker(*waits, extra_run_ids=lost)
+        stats = await worker.reconcile_candidates(batch_size=4)
         samples.append(perf_counter() - start)
         assert stats["errors"] == 0 and stats["scanned"] <= 4
 

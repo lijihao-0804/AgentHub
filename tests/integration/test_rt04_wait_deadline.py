@@ -49,13 +49,14 @@ async def _failed(case):
         )
 
 
-def _beat_factory(*cases):
+def _beat_factory(first, *others, extra_run_ids=()):
     # Beat scans across workspaces. Scope only its sessions, before ORDER BY/LIMIT,
     # so a synthetic probe or clock cannot reconcile another test's persisted Run.
-    scope = with_loader_criteria(AgentRun, AgentRun.id.in_([case.run_id for case in cases]))
+    ids = {first.run_id, *(case.run_id for case in others), *extra_run_ids}
+    scope = with_loader_criteria(AgentRun, AgentRun.id.in_(ids))
 
     def factory():
-        session = cases[0].factory()
+        session = first.factory()
 
         @event.listens_for(session.sync_session, "do_orm_execute")
         def restrict_runs(execution):
@@ -100,9 +101,11 @@ async def test_beat_expires_wait_before_ttl_without_resume(db_factory, monkeypat
     assert event["failure_code"] == "AGENT_WALL_TIMEOUT"
 
 
-def _worker(*cases):
+def _worker(first, *others, extra_run_ids=()):
     return reconciliation.ApprovalReconciliationService(
-        _beat_factory(*cases), checkpoint_probe=AsyncMock(), resume_dispatch=AsyncMock()
+        _beat_factory(first, *others, extra_run_ids=extra_run_ids),
+        checkpoint_probe=AsyncMock(),
+        resume_dispatch=AsyncMock(),
     )
 
 
