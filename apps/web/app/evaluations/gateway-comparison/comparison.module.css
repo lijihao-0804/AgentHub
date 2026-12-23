@@ -67,6 +67,9 @@
 .groups button:hover { color: var(--violet); }
 .metadata { justify-content: space-between; margin: .9rem 0; }
 .metadata div { display: flex; gap: .5rem; min-width: 0; }
+.modes { justify-content: flex-start; }
+.modes :global(.select-root) { width: 10rem; }
+.modes > span { flex: 1 1 16rem; }
 .hint { display: none; }
 .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: .7rem; }
 .scroll table {

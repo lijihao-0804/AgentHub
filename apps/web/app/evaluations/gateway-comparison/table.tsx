@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
 
+import Select from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
-import type { GatewayComparison, GatewayComparisonRow as Row } from "@/lib/api/gateway-comparison";
+import {
+  streamModes, type GatewayComparison, type GatewayComparisonRow as Row, type GatewayStreamMetrics,
+} from "@/lib/api/gateway-comparison";
 import css from "./comparison.module.css";
 
 type Metric = [string, (row: Row) => ReactNode];
@@ -18,21 +21,45 @@ export default function ComparisonTable({ data }: { data: GatewayComparison }) {
   const { locale, formatNumber, formatPercent, formatCurrencyAmount } = useI18n();
   const zh = locale === "zh-CN";
   const [group, setGroup] = useState(0);
+  const [mode, setMode] = useState("all");
+  const modes = streamModes.filter(m => data.rows.some(r => r.by_mode?.some(b => b.mode === m)));
+  const filtered = group === 0 && mode !== "all";
   const names = zh ? ["首正文与速度", "质量与异常", "缓存与成本", "工具调用"] :
     ["First content & speed", "Quality & errors", "Cache & cost", "Tool calls"];
   const parity = zh ? { match: "一致", mismatch: "不一致", unknown: "未知" }
     : { match: "Match", mismatch: "Mismatch", unknown: "Unknown" };
-  const number = (v: number | null, suffix = "") => v != null && Number.isFinite(v) ? formatNumber(v) + suffix : missing;
+  const number = (v: number | null | undefined, suffix = "") => v != null && Number.isFinite(v) ? formatNumber(v) + suffix : missing;
+  const pair = (a?: number | null, b?: number | null) =>
+    a != null && b != null && Number.isFinite(a) && Number.isFinite(b)
+      ? `${number(a)} / ${number(b)}` : missing;
+  const absent = (total?: number | null, seen?: number | null) =>
+    total != null && seen != null && Number.isInteger(total) && Number.isInteger(seen) &&
+      total >= seen && seen >= 0 ? number(total - seen) : missing;
+  const streamMetric = (label: string, render: (s: GatewayStreamMetrics) => ReactNode): Metric =>
+    [label, row => {
+      const sample = filtered ? row.by_mode?.find(b => b.mode === mode) : row;
+      return sample ? render(sample) : missing;
+    }];
   const amount = (v: Row["cost_per_case"], currency: string | null) =>
     v != null && v !== "" && Number.isFinite(Number(v)) ? formatCurrencyAmount(v, currency) : missing;
   const groups: Metric[][] = [
     [
-      [zh ? "首正文 P50" : "First content P50", r => <strong>{number(r.p50_ms, " ms")}</strong>],
-      [zh ? "首正文 P95" : "First content P95", r => <strong>{number(r.p95_ms, " ms")}</strong>],
-      [zh ? "首正文实测" : "Measured cases", r => number(r.content_n)],
-      [zh ? "首正文缺测" : "Missing samples", r => r.cases != null && r.content_n != null && r.cases >= r.content_n
-        ? number(r.cases - r.content_n) : missing],
-      [zh ? "输出速度" : "Output rate", r => number(r.tokens_per_second, " token/s")],
+      streamMetric(zh ? "首正文 P50" : "First content P50", s => <strong>{number(s.p50_ms, " ms")}</strong>),
+      streamMetric(zh ? "首正文 P95" : "First content P95", s => <strong>{number(s.p95_ms, " ms")}</strong>),
+      streamMetric(zh ? "流式调用" : "Stream calls", s => number(s.stream_n)),
+      streamMetric(zh ? "首正文实测" : "Measured calls", s => number(s.content_n)),
+      streamMetric(zh ? "首正文缺测" : "Missing content", s => absent(s.stream_n, s.content_n)),
+      streamMetric(zh ? "首推理至首正文 P50 / P95（ms）" : "Reasoning to content P50 / P95 (ms)",
+        s => pair(s.reasoning_to_content_p50_ms, s.reasoning_to_content_p95_ms)),
+      streamMetric(zh ? "配对实测 / 首推理" : "Paired / reasoning", s => pair(s.reasoning_to_content_n, s.reasoning_n)),
+      streamMetric(zh ? "首推理后缺测" : "Unpaired reasoning", s => absent(s.reasoning_n, s.reasoning_to_content_n)),
+      streamMetric(zh ? "连接等待 P50 / P95（ms）" : "Connection wait P50 / P95 (ms)",
+        s => pair(s.connection_wait_p50_ms, s.connection_wait_p95_ms)),
+      streamMetric(zh ? "等待实测" : "Wait samples", s => number(s.connection_wait_n)),
+      streamMetric(zh ? "复用 / 连接实测" : "Reused / observed", s => pair(s.connection_reused_n, s.connection_n)),
+      streamMetric(zh ? "输出速度" : "Output rate", s => number(s.tokens_per_second, " token/s")),
+      ...(filtered ? [streamMetric(zh ? "单档用例正确 / 已评分" : "Single-mode correct / graded",
+        s => pair(s.correct, s.graded))] : []),
     ],
     [
       [zh ? "已评分" : "Graded", r => number(r.graded)],
@@ -55,7 +82,7 @@ export default function ComparisonTable({ data }: { data: GatewayComparison }) {
     ],
   ];
   const metrics: Metric[] = [
-    [zh ? "用例总数" : "Cases", r => number(r.cases)],
+    [zh ? "变体用例总数" : "Variant cases", r => number(r.cases)],
     ...groups[group],
     [zh ? "生产一致性" : "Production parity", r => <span className={css.parity} data-state={r.parity}>{parity[r.parity]}</span>],
     [zh ? "配置签名" : "Signature", r => <Signature value={r.signature} />],
@@ -66,6 +93,14 @@ export default function ComparisonTable({ data }: { data: GatewayComparison }) {
         {names.map((name, i) => <button type="button" key={i} aria-pressed={group === i}
           onClick={() => setGroup(i)}>{name}</button>)}
       </div>
+      {group === 0 && modes.length > 0 && <div className={`${css.metadata} ${css.modes}`}>
+        <Select value={mode} onChange={setMode} ariaLabel={zh ? "实际推理档位" : "Observed reasoning mode"}
+          options={[{ value: "all", label: zh ? "全部档位" : "All modes" },
+            ...modes.map(m => ({ value: m, label: m === "unknown" && zh ? "未知档位" : m }))]} />
+        <span>{zh
+          ? "按流式调用统计。仅配对同次调用的首推理与首正文。分档评分仅含档位明确且一致的用例。"
+          : "Per stream call. Timestamps are paired within a call. Mode grades include only verified single-mode cases."}</span>
+      </div>}
       <div className={css.metadata}>
         <span>{zh ? `${data.rows.length} 个变体 · — 表示无证据` : `${data.rows.length} variants · — means no evidence`}</span>
         <div>{zh ? "生产签名" : "Production signature"} <Signature value={data.production_signature} /></div>

@@ -76,7 +76,30 @@ def _require_policy_manage(context: WorkspaceExecutionContext) -> None:
         raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
 
 
-class GatewayComparisonRow(BaseModel):
+class GatewayStreamMetrics(BaseModel):
+    content_n: int | None
+    p50_ms: float | None
+    p95_ms: float | None
+    stream_n: int | None = None
+    reasoning_n: int | None = None
+    reasoning_to_content_n: int | None = None
+    reasoning_to_content_p50_ms: float | None = None
+    reasoning_to_content_p95_ms: float | None = None
+    connection_n: int | None = None
+    connection_reused_n: int | None = None
+    connection_wait_n: int | None = None
+    connection_wait_p50_ms: float | None = None
+    connection_wait_p95_ms: float | None = None
+    tokens_per_second: float | None
+    graded: int | None
+    correct: int | None
+
+
+class GatewayModeMetrics(GatewayStreamMetrics):
+    mode: Literal["off", "low", "high", "default", "unknown"]
+
+
+class GatewayComparisonRow(GatewayStreamMetrics):
     run_id: UUID
     variant_id: UUID
     model: str | None
@@ -89,12 +112,7 @@ class GatewayComparisonRow(BaseModel):
     timeouts: int | None
     truncated: int | None
     protocol_errors: int | None
-    content_n: int | None
-    p50_ms: float | None
-    p95_ms: float | None
-    tokens_per_second: float | None
-    graded: int | None
-    correct: int | None
+    by_mode: list[GatewayModeMetrics] = _Field(default_factory=list)
     cache_ratio: Annotated[float, _Field(ge=0, le=1)] | None
     cost_per_case: Decimal | None
     currency: Annotated[str, _Field(pattern="^[A-Z]{3}$")] | None

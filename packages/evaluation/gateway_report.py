@@ -361,17 +361,11 @@ async def gateway_report(
     rows = []
     for (run_id, variant_id), (_, snapshot, pricing, cases) in groups.items():
         summary = summarize(
-            cases, snapshot=snapshot, pricing=pricing, production_signature=production_signature
+            cases,
+            snapshot=snapshot,
+            pricing=pricing,
+            production_signature=production_signature,
+            verified_grades=grades[run_id],
         )
-        verified = grades[run_id]
-        answers = [verified[case.id] for case in cases if case.id in verified]
-        rows.append(
-            {
-                **summary,
-                "run_id": run_id,
-                "variant_id": variant_id,
-                "graded": len(answers) if answers else None,
-                "correct": sum(answers) if answers else None,
-            }
-        )
+        rows.append({**summary, "run_id": run_id, "variant_id": variant_id})
     return {"rows": rows, "production_signature": production_signature}

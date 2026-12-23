@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from uuid import UUID
 
 from packages.evaluation.metrics import percentile
 from packages.evaluation.models import EvaluationExperimentCaseResult, PricingSnapshot
@@ -13,6 +14,7 @@ from packages.evaluation.pricing import price_aggregate_usage
 from packages.observability.timing import _gateway_fields
 
 _Row = Mapping[str, Any]
+_STREAM_MODES = ("off", "low", "high", "default", "unknown")
 _ANSWER_SCORERS = (
     "EXACT_MATCH",
     "NORMALIZED_MATCH",
@@ -43,6 +45,45 @@ def _calls(observation: _Row) -> list[_Row]:
             fields["failure_code"] = call["failure_code"]
         calls.append(fields)
     return calls
+
+
+def _stream_mode(call: _Row) -> str:
+    # The frozen policy (notably auto) is not evidence of the mode actually sent.
+    mode = call.get("reasoning_mode")
+    return mode if mode in _STREAM_MODES else "unknown"
+
+
+def _output_rate(calls: list[_Row]) -> float | None:
+    speeds = [c["output_tokens_per_second"] for c in calls if "output_tokens_per_second" in c]
+    return percentile(speeds, 0.50)
+
+
+def _stream_metrics(streams: list[_Row]) -> dict:
+    content = [s["first_content_ms"] for s in streams if "first_content_ms" in s]
+    reasoning = [s for s in streams if "first_reasoning_ms" in s]
+    # Pair before taking percentiles. An off-mode call need not emit reasoning.
+    gaps = [
+        s["first_content_ms"] - s["first_reasoning_ms"]
+        for s in reasoning
+        if "first_content_ms" in s and s["first_content_ms"] >= s["first_reasoning_ms"]
+    ]
+    connections = [s["connection_reused"] for s in streams if "connection_reused" in s]
+    waits = [s["connection_wait_ms"] for s in streams if "connection_wait_ms" in s]
+    return {
+        "stream_n": len(streams) or None,
+        "content_n": len(content) if streams else None,
+        "p50_ms": percentile(content, 0.50),
+        "p95_ms": percentile(content, 0.95),
+        "reasoning_n": len(reasoning) if streams else None,
+        "reasoning_to_content_n": len(gaps) if streams else None,
+        "reasoning_to_content_p50_ms": percentile(gaps, 0.50),
+        "reasoning_to_content_p95_ms": percentile(gaps, 0.95),
+        "connection_n": len(connections) or None,
+        "connection_reused_n": sum(connections) if connections else None,
+        "connection_wait_n": len(waits) or None,
+        "connection_wait_p50_ms": percentile(waits, 0.50),
+        "connection_wait_p95_ms": percentile(waits, 0.95),
+    }
 
 
 def _label(calls: list[_Row], key: str, default: str | None) -> str | None:
@@ -366,18 +407,20 @@ def summarize(
     snapshot: _Row,
     pricing: PricingSnapshot | None,
     production_signature: str | None,
+    verified_grades: Mapping[UUID, bool] | None = None,
 ) -> dict[str, Any]:
     """Count each trial once, but measure first content per logical gateway call."""
     observations = [_mapping(case.observation) for case in cases]
     groups = [_calls(obs) for obs in observations]
     calls = [call for group in groups for call in group]
     streams = [call for call in calls if call.get("operation") == "stream"]
-    content = [call["first_content_ms"] for call in streams if "first_content_ms" in call]
-    speeds = [
-        call["output_tokens_per_second"] for call in calls if "output_tokens_per_second" in call
-    ]
-    grades = [grade for obs in observations if (grade := _grade(obs)) is not None]
+    buckets: dict[str, list[_Row]] = {mode: [] for mode in _STREAM_MODES}
+    for stream in streams:
+        buckets[_stream_mode(stream)].append(stream)
+    grades: list[bool] = []
+    mode_grades: dict[str, list[bool]] = {mode: [] for mode in _STREAM_MODES}
     failures = timeouts = protocols = 0
+    causes_known = bool(cases)
     terminal = False
     complete = bool(cases)
     truncated = 0
@@ -402,15 +445,40 @@ def summarize(
             or any(terminal_codes)
             or any(call.get("status") in ("error", "failed", "cancelled") for call in group)
         )
-        timeouts += any(
+        transport = {call["transport_failure"] for call in group if "transport_failure" in call}
+        timeouts += "timeout" in transport or any(
             code in ("MODEL_TIMEOUT", "TIMEOUT", "CASE_TIMEOUT", "EVALUATION_CASE_TIMEOUT")
             for code in codes
         )
-        protocols += any(
-            code in ("MODEL_BAD_RESPONSE", "MODEL_STREAM_INTERRUPTED") for code in codes
-        )
+        protocols += "protocol" in transport or "MODEL_BAD_RESPONSE" in codes
         measured = _complete_group(obs, group)
         complete &= measured
+        # Unknown settlement and stream interruption alone do not identify a cause.
+        ambiguous = ("UNKNOWN_OUTCOME", "MODEL_STREAM_INTERRUPTED")
+        if (
+            not measured
+            or (not transport and any(code in ambiguous for code in codes))
+            or any(
+                not call.get("transport_failure")
+                and (
+                    call.get("failure_code") in ambiguous
+                    or (call.get("status") != "ok" and not call.get("failure_code"))
+                )
+                for call in group
+            )
+        ):
+            causes_known = False
+        # A report passes a verified map, including when it is empty. Never fill
+        # gaps in that map from self-reported case scores.
+        grade = _grade(obs) if verified_grades is None else verified_grades.get(case.id)
+        if grade is not None:
+            grades.append(grade)
+            if verified_grades is not None and measured:
+                mode = _stream_mode(group[0])
+                if mode != "unknown" and all(
+                    c.get("operation") == "stream" and _stream_mode(c) == mode for c in group
+                ):
+                    mode_grades[mode].append(grade)
         flags = [call.get("output_limit_reached") for call in group]
         if "MODEL_OUTPUT_TRUNCATED" in codes or any(flag is True for flag in flags):
             truncated += 1
@@ -420,13 +488,22 @@ def summarize(
         **_identity(snapshot, calls, production_signature, complete),
         "cases": len(cases),
         "failures": failures if terminal else None,
-        "timeouts": timeouts if terminal else None,
+        "timeouts": timeouts if terminal and (timeouts or causes_known) else None,
         "truncated": truncated if truncated or all_limits_known else None,
-        "protocol_errors": protocols if terminal else None,
-        "content_n": len(content) if streams else None,
-        "p50_ms": percentile(content, 0.50),
-        "p95_ms": percentile(content, 0.95),
-        "tokens_per_second": percentile(speeds, 0.50),
+        "protocol_errors": protocols if terminal and (protocols or causes_known) else None,
+        **_stream_metrics(streams),
+        "by_mode": [
+            {
+                "mode": mode,
+                **_stream_metrics(bucket),
+                "tokens_per_second": _output_rate(bucket),
+                "graded": len(mode_grades[mode]) or None,
+                "correct": sum(mode_grades[mode]) if mode_grades[mode] else None,
+            }
+            for mode, bucket in buckets.items()
+            if bucket
+        ],
+        "tokens_per_second": _output_rate(calls),
         "graded": len(grades) if grades else None,
         "correct": sum(grades) if grades else None,
         **_billing(cases, groups, pricing, snapshot),
