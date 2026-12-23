@@ -93,6 +93,12 @@ _CONSTRAINT = re.compile(
 def applied_reasoning(text: str) -> bool:
     """Escalate concrete multi-input decisions, keeping concept lookups cheap."""
     s = "".join(text.split())
+    # An exhaustive claim about the remaining possibilities has to survive
+    # an exception search even if neither a number nor an operation was named.
+    if re.search(r"一定都|必然都|无一例外|只可能|绝不会|全都|必定|永远不会", s) and re.search(
+        r"除了|排除|除外|只要|其他|剩下|如果|忽略|仅凭|有人说|漏|例外|假如|条件", s
+    ):
+        return True
     if not _ASK_RESULT.search(s):
         return False
     parts = [p for p in re.split(r"[,，。;；?!？！、]", s) if p]
