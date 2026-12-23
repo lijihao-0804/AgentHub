@@ -183,6 +183,33 @@ async def _lines(response: httpx.Response) -> AsyncIterator[bytes]:
         yield pending
 
 
+async def _truncated_receipt(lines: AsyncIterator[bytes], model: str) -> dict:
+    """Read only the next usage frame on the same POST. Never resume output."""
+    try:
+        async with asyncio.timeout(0.5):
+            for _ in range(16):
+                line = await anext(lines, None)
+                if line is None:
+                    break
+                if not line.strip() or line.startswith(b":"):
+                    continue
+                if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]":
+                    break
+                event = json.loads(line[5:])
+                if (
+                    isinstance(event, dict)
+                    and event.get("model") == model
+                    and "error" not in event
+                    and event.get("choices") == []
+                    and isinstance(event.get("usage"), dict)
+                ):
+                    return event
+                break
+    except (TimeoutError, httpx.HTTPError, ValueError):
+        pass
+    raise VoiceError("voice_incomplete")
+
+
 class AliyunVoiceProvider:
     def __init__(self, host: str, api_key: str):
         if not isinstance(host, str) or not re.fullmatch(
@@ -274,9 +301,20 @@ class AliyunVoiceProvider:
         try:
             with _boundary(usage, "voice_handshake"):
                 async with asyncio.timeout(6):
-                    if (await _receive(ws))["type"] != "session.created":
-                        raise VoiceError("voice_session")
-                    await _send(ws, "session.update", session=config)
+                    # Overlap the static config with the server greeting. An
+                    # immediately failed greeting still prevents any write.
+                    greeting = asyncio.create_task(_receive(ws))
+                    try:
+                        await asyncio.sleep(0)
+                        if greeting.done() and greeting.result()["type"] != "session.created":
+                            raise VoiceError("voice_session")
+                        await _send(ws, "session.update", session=config)
+                        if (await greeting)["type"] != "session.created":
+                            raise VoiceError("voice_session")
+                    finally:
+                        if not greeting.done():
+                            greeting.cancel()
+                        await asyncio.gather(greeting, return_exceptions=True)
                     if (await _receive(ws))["type"] != "session.updated":
                         raise VoiceError("voice_session")
             yield ws
@@ -545,18 +583,33 @@ class AliyunVoiceProvider:
                     event = json.loads(data)
                     if event.get("model") != model or "error" in event:
                         raise VoiceError("voice_model")
+                    choices = event.get("choices")
+                    truncated = (
+                        isinstance(choices, list)
+                        and len(choices) == 1
+                        and choices[0].get("finish_reason") == "length"
+                    )
+                    if truncated:
+                        usage.complete = False
+                        if stopped or billed:
+                            raise VoiceError("voice_incomplete")
+                        if event.get("usage") is None:
+                            event = await _truncated_receipt(lines, model)
                     if event.get("usage") is not None:
                         if billed:
                             raise VoiceError("voice_receipt")
                         billed = True
                         incoming = _count(event["usage"], "prompt_tokens", usage)
                         outgoing = _count(event["usage"], "completion_tokens", usage)
+                        valid_counts = incoming > 0 and 1 <= outgoing <= max_tokens
+                        if not foreground and not valid_counts:
+                            raise VoiceError("voice_receipt")
                         if foreground:
                             details = event["usage"].get("completion_tokens_details")
                             if isinstance(details, dict) and "reasoning_tokens" in details:
                                 if _count(details, "reasoning_tokens", usage):
                                     raise VoiceError("voice_model")
-                            if not incoming or not outgoing or outgoing > max_tokens:
+                            if not valid_counts:
                                 usage.complete = False
                             usage.foreground_in += incoming
                             usage.foreground_out += outgoing
@@ -565,14 +618,15 @@ class AliyunVoiceProvider:
                             usage.expert_out += outgoing
                             details = event["usage"].get("completion_tokens_details")
                             if isinstance(details, dict) and "reasoning_tokens" in details:
-                                n = _count(details, "reasoning_tokens", usage)
-                                if n > outgoing:
-                                    usage.complete = False
-                                else:
-                                    usage.reasoning_tokens += n
+                                n = details["reasoning_tokens"]
+                                if type(n) is not int or not 0 <= n <= outgoing:
+                                    raise VoiceError("voice_receipt")
+                                usage.reasoning_tokens += n
                         else:
                             usage.classifier_in += incoming
                             usage.classifier_out += outgoing
+                    if truncated:
+                        raise VoiceError("voice_incomplete")
                     if not event.get("choices"):
                         continue
                     (choice,) = event["choices"]

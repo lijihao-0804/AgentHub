@@ -183,21 +183,30 @@ async def relay(
     enabled: bool,
 ) -> AsyncIterator[tuple[bool, str]]:
     """Suppress only a repeated opening sentence, even across token boundaries."""
-    opening = pending = ""
+    openings: set[str] = set()
+    pending = ""
     async with aclosing(_race(provider, text, expert, stats, mark, enabled=enabled)) as parts:
         async for intro, chunk in parts:
             if intro:
-                opening = chunk[:-1].replace(" ", "")
-            elif opening:
+                # Like sentence aggregation in Pipecat, dispatch one checked unit
+                # to the existing synthesis queue. Keep both exact forms for
+                # deduplication when the expert independently uses the short one.
+                spoken = foreground._handoff(text, chunk)
+                if not spoken:
+                    continue
+                openings = {line[:-1].replace(" ", "") for line in (chunk, spoken)}
+                chunk = spoken
+            elif openings:
                 pending += chunk
                 # Hold only a possible duplicate. A different predicate, a
                 # negation or an unfinished sentence must pass through intact.
                 body, stop, tail = pending.partition("。")
                 prefix = body.replace(" ", "")
-                if not stop and len(pending) <= 64 and opening.startswith(prefix):
+                if not stop and len(pending) <= 64 and any(s.startswith(prefix) for s in openings):
                     continue
-                chunk = tail if stop and prefix == opening else pending
-                opening = pending = ""
+                chunk = tail if stop and prefix in openings else pending
+                openings.clear()
+                pending = ""
                 if not chunk:
                     continue
             yield intro, chunk
