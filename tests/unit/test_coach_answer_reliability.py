@@ -97,3 +97,53 @@ async def test_explainer_never_cancels_an_explicit_request(route, question, rest
     await route.send(input_text=question, presentation="interactive-v1")
     task = route.submit.await_args.kwargs["model_task"]
     assert ("不另举数字" in task) is restrict
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "请通俗地解释彩虹是怎么形成的。",
+        "会员卡挂失后可能要重新办理。\n系统怎样避免多次发放权益？",
+        "请讲讲乐观锁和悲观锁的区别。",
+    ],
+)
+async def test_general_explanation_does_not_prompt_a_necessity_claim(route, question):
+    await route.send(input_text=question, presentation="interactive-v1")
+    task = route.submit.await_args.kwargs["model_task"]
+    assert task.count(question) == task.count("核实附带断言") == 1
+    assert "必要条件" not in task and "适用条件" not in task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "发券项目里看到三条启动记录，只有两张回执。能据此定位异常吗？要核对哪些证据？",
+        "灌溉设备的监控显示两次启动，读数只变一次。如何排查？",
+        "日志里只有一次写入动作，可以据此确定发生了什么吗？怎么收集证据？",
+    ],
+)
+async def test_incident_requests_observations_without_inventing_a_change(route, question):
+    await route.send(input_text=question, presentation="interactive-v1")
+    args = route.submit.await_args.kwargs
+    task = args["model_task"]
+    assert "分开尝试和实际生效" in task and "待查" in task
+    assert "新旧两侧" not in task
+    assert args["input_text"] == question and not args["material_text"]
+
+
+@pytest.mark.asyncio
+async def test_monitoring_evidence_for_an_experiment_still_requires_controls(route):
+    question = "监控发现新旧版本的峰值不同。如何排查是机器差异还是版本变化？"
+    await route.send(input_text=question, presentation="interactive-v1")
+    task = route.submit.await_args.kwargs["model_task"]
+    assert "新旧两侧" in task and "分开尝试" not in task
+
+
+@pytest.mark.asyncio
+async def test_practical_plan_checks_internal_consistency_without_technical_rubric(route):
+    question = "我周日下午要搬家，有三个人帮忙。你建议怎么安排？"
+    await route.send(input_text=question, presentation="interactive-v1")
+    task = route.submit.await_args.kwargs["model_task"]
+    assert "安排前后要一致" in task and "附带断言" not in task

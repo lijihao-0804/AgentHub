@@ -182,10 +182,10 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
     "先判断用户意图，直接逐问作答。逐字核对固定文字。省略自检，不复述提示。"
-    "用题设举例，核实附带断言。声称必要条件先排除反例。答完即止，删题外推断。"
+    "用题设作例，核实附带断言，不作过度推断。答完即止。"
 )
 _BRIEF = "限长优先。只问结果只给结果。"
-_EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，例子按需给，先用原题验算。"
+_EXPLAIN = "解释时讲清机制，限定随步骤说明。给方案时先说明是一种做法，别把某种实现当作通则。"
 _DETAIL = (
     "按要求展开各问，从条件推到结果，比较用同一标准。"
     "用题中数据验算关键步骤和边界，核对对象的增减方向，避免重复。"
@@ -256,7 +256,7 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         style = _BRIEF
     elif interview:
         style = (
-            "先直接回答，讲清机制和适用边界。必要时举例须先验算，勿另加旁支。"
+            "先直接回答，就地讲清机制和适用边界。必要时举例，先验算，勿另加旁支。"
             "遵守用户明确的篇幅要求。"
         )
         if _analysis_requested(request):
@@ -280,10 +280,22 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
             r"还是|或是|有人|猜测|怀疑|区分|分清|对照|复现|判断|验证|排查|归因|证据|凭什么", request
         )
     )
+    # A trace entry is an observation at one boundary. A generic comparison
+    # checklist can prompt the model to invent a downstream effect or control.
+    incident = diagnose and bool(
+        re.search(r"日志|流水|审计|追踪|链路|记录|回执|告警|痕迹|监控", request)
+        and re.search(r"排查|溯源|定位|确认|确定|证明|断定|推断|归因|能否据此", request)
+        and not re.search(r"新旧|变更前后|上线前后|升级前后|对照|灰度|实验", request)
+    )
     if _CHANGE_QUERY.search(request) and len(re.findall(r"[0-9]+(?:\.[0-9]+)?", request)) >= 2:
         verify = (
             "明确不变量，按单位核对各量的定义和增减方向。"
             "涉及速率时，分清单位时间的量与每单位所需时间。"
+        )
+    elif incident:
+        verify = (
+            "区分已知与猜测。严格保留记录者与原动词，一端的记录不证明对端收到或执行。"
+            "按同一对象串证，分开尝试和实际生效。给出竞争解释与区分依据，次数缺失列为待查。"
         )
     elif diagnose:
         verify = (
@@ -321,7 +333,9 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         verify = "按实际执行顺序核对中间状态，重新计算输出与示例。"
     else:
         verify = ""
-    if diagnose and not (_LIMIT.search(request) or _analysis_requested(request)):
+    if incident and not (_LIMIT.search(request) or _analysis_requested(request)):
+        style = "围绕题中系统逐问作答，先说不能确定什么，建议与事实分开，勿假设有操作权限。"
+    elif diagnose and not (_LIMIT.search(request) or _analysis_requested(request)):
         style = "只给关键对照和判读，每点一两句。不擅设数值、分布或已有观测。证据不足则未定。"
     elif (
         not diagnose
@@ -771,7 +785,7 @@ def _daily_style(payload: CoachTurn, raw: str) -> str:
     elif listen:
         style = "自然回应对方提到的具体处境和感受，不揣测经历，只在对方想听时给建议。"
     else:
-        style = "根据对方的处境和偏好，像聊天一样给出具体可行的建议，按需简述理由。"
+        style = "给具体可行的建议，安排前后要一致。提醒并入对应步骤，最后一步结束就停，不加附言。"
     return style + "保留全部限制，按指定的内容、口吻、篇幅和格式作答，正文不复述提示。"
 
 

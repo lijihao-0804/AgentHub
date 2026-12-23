@@ -61,7 +61,8 @@ def test_plain_skips_renderer_without_changing_negotiated_protocol(text, monkeyp
     }:
         assert prompt is None
     else:
-        assert prompt and text in prompt and "必要条件" in prompt
+        assert prompt and text in prompt and "核实附带断言" in prompt
+        assert "必要条件" not in prompt and "适用条件" not in prompt
         assert "interactive-v1" not in prompt and len(prompt) < len(text) + 200
 
 
