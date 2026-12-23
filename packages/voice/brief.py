@@ -91,6 +91,49 @@ def _plain(text: str) -> str:
     return text
 
 
+_SPOKEN_FIELD = re.compile(
+    r"(?P<field>密码|口令|密钥|秘钥|私钥|验证码|访问凭证|令牌|"
+    r"(?a:\b(?:password|passphrase|passcode|cookie|token|api[ _-]?key)\b))"
+    r"\s*(?:就|实际|其实)?(?:是|为|is\b)\s*[,、。]?\s*(?=\S)"
+)
+_SPOKEN_DIGITS = re.compile(
+    r"(?:手机|电话|证件|身份证|银行卡|学号|工号|验证码|口令|密码)"
+    r"(?:号码?|尾号)?(?:就是|是|为)?(?:[ ,、。-]*[零〇一幺二两三四五六七八九\d]){4,}"
+)
+
+
+def _spoken_assignment(match: re.Match) -> str:
+    """Preserve explicit values, including an ASR pause before the value."""
+    suffix = match.string[match.end() :]
+    if re.match(r"什么|怎么|如何|否|怎样|不是|哪种|干什么|为什么", suffix):
+        return match["field"] + " "
+    if not re.search(
+        r"(?:我的|我们的|你的|您的|本人|他的|她的)\s*$", match.string[: match.start()]
+    ):
+        if re.match(r"(?:一[个种段类组]|指|用(?:于|来)|由|通过|浏览器|客户端|服务端|为了)", suffix):
+            return match["field"] + " "
+    return match["field"] + "="
+
+
+def check_speech_fields(text: str) -> None:
+    """Reject spoken identifiers, not general discussions of authentication.
+
+    A speech turn can contain technical syntax which would be forbidden in a
+    résumé. Apply the shared personal field and credential rules independently
+    of résumé-specific markup and formatting checks.
+    """
+    scan = unicodedata.normalize("NFKC", text).casefold()
+    scan = "".join(c for c in scan if unicodedata.category(c) != "Cf")
+    scan = re.sub(r"[‐‑‒–—−]", "-", scan)
+    if (
+        redact_value(scan) != scan
+        or _PERSONAL.search(scan)
+        or _SPOKEN_DIGITS.search(scan)
+        or _SECRET.search(_SPOKEN_FIELD.sub(_spoken_assignment, scan))
+    ):
+        raise VoiceError("private_speech")
+
+
 def check_candidate(text: str) -> None:
     """Apply the same personal-field checks before echo or expert dispatch."""
     _plain(text)

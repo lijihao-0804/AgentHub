@@ -76,25 +76,49 @@ class AuthorizedProvider:
         grant: VoiceGrant,
         stop: asyncio.Event,
         closed: Callable[[], bool] | None = None,
+        denied: asyncio.Event | None = None,
     ):
         self.provider = provider
         self.ws = ws
         self.grant = grant
         self.stop = stop
         self.closed = closed
+        self.denied = denied if denied is not None else asyncio.Event()
 
     async def check(self):
         self.ensure_open()
-        await recheck_voice(self.ws, self.grant)
+        try:
+            await recheck_voice(self.ws, self.grant)
+        except Exception:
+            # No concurrent dispatch may outlive a denial, even if its own
+            # read uses a pre-revocation snapshot and completes later.
+            self.denied.set()
+            raise
         self.ensure_open()
 
     def ensure_open(self):
-        if self.stop.is_set() or (self.closed is not None and self.closed()):
+        if (
+            self.denied.is_set()
+            or self.stop.is_set()
+            or (self.closed is not None and self.closed())
+        ):
             raise VoiceError("revoked")
 
     async def recognize(self, frames, usage):
         await self.check()
-        heard = await self.provider.recognize(frames, usage)
+        # Overlap a credential-free connection probe with the user's speech.
+        # Neither ASR completion nor a cancelled turn may leave a background dial.
+        warm = getattr(self.provider, "prewarm", None)
+        if warm is None:
+            heard = await self.provider.recognize(frames, usage)
+        else:
+            probe = asyncio.create_task(warm(paired=True))
+            try:
+                heard = await self.provider.recognize(frames, usage)
+            finally:
+                if not probe.done():
+                    probe.cancel()
+                await asyncio.gather(probe, return_exceptions=True)
         self.ensure_open()
         check_private_input(heard, {})
         check_private_input(normalize(heard), {})

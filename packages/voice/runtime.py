@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from time import perf_counter
 
 from . import duplex, policy, practice
-from .brief import check_candidate
+from .brief import check_candidate, check_speech_fields
 from .contracts import (
     MAX_INPUT_BYTES,
     MAX_OUTPUT_BYTES,
@@ -218,6 +218,8 @@ async def run_turn(
         stats.timings.setdefault(key, round((perf_counter() - input_end) * 1000, 3))
 
     async def send(item: dict[str, str] | bytes) -> None:
+        if isinstance(item, dict):
+            check_speech_fields(item["text"])
         async with emitted:
             await emit(item)
 
@@ -345,10 +347,12 @@ async def run_turn(
         async with _stream(audio()) as source:
             raw = await provider.recognize(source, stats.usage)
         mark("asr_final_ms")
+        check_speech_fields(raw)
         if exercise and exercise.state is not None:
             check_candidate(raw)
             raw = interview_terms(raw, exercise.state.brief.role)
         text = policy.normalize(raw)
+        check_speech_fields(text)
         if not text.strip():
             raise VoiceError("empty_transcript")
         if previous and policy.resets_topic(text):

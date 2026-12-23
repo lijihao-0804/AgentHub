@@ -35,6 +35,44 @@ from .contracts import (
 _SILENT = logging.Logger("voice.transport", level=logging.CRITICAL + 1)
 _SILENT.disabled = True
 _TTS_PROGRESS_SECONDS = 12
+_KEEPALIVE_SECONDS = 120
+
+
+class _GenerationPool(httpx.AsyncBaseTransport):
+    """Lazy, direct HTTP transport. Never populate the client's shared cookie jar."""
+
+    def __init__(self):
+        self._lock = asyncio.Lock()
+        self._transport: httpx.AsyncHTTPTransport | None = None
+        self._closed = False
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        async with self._lock:
+            if self._closed:
+                raise VoiceError("voice_closed")
+            if self._transport is None:
+                # HTTPX loads its CA bundle synchronously. Keep its TLS policy
+                # separate from the websocket context (including ALPN).
+                tls = await asyncio.to_thread(httpx.create_ssl_context, trust_env=False)
+                self._transport = httpx.AsyncHTTPTransport(
+                    verify=tls,
+                    trust_env=False,
+                    retries=0,
+                    limits=httpx.Limits(
+                        max_connections=32,
+                        max_keepalive_connections=16,
+                        keepalive_expiry=_KEEPALIVE_SECONDS,
+                    ),
+                )
+        response = await self._transport.handle_async_request(request)
+        response.headers.pop("set-cookie", None)
+        return response
+
+    async def aclose(self) -> None:
+        async with self._lock:
+            self._closed = True
+            if self._transport is not None:
+                await self._transport.aclose()
 
 
 class _Direct(connect):
@@ -156,14 +194,37 @@ class AliyunVoiceProvider:
         self._tls: ssl.SSLContext | None = None
         self._tls_lock = asyncio.Lock()
         self._asr_closes: dict[int, asyncio.Task[None] | None] = {}
+        self._warm_lock = asyncio.Lock()
         self._http = httpx.AsyncClient(
+            transport=_GenerationPool(),
             trust_env=False,
             follow_redirects=False,
             timeout=httpx.Timeout(12, connect=5),
-            limits=httpx.Limits(
-                max_connections=32, max_keepalive_connections=16, keepalive_expiry=30
-            ),
         )
+
+    async def prewarm(self, *, paired: bool = False) -> bool:
+        """Anonymous connections only. No model request, billing or user context."""
+        if self._http.is_closed or self._warm_lock.locked():
+            return False
+
+        async def dial():
+            try:
+                async with asyncio.timeout(3):
+                    request = httpx.Request("HEAD", f"https://{self._host}/")
+                    response = await self._http.send(request)
+                    return (
+                        not response.is_redirect
+                        and "close" not in response.headers.get("connection", "").lower()
+                    )
+            except (httpx.HTTPError, OSError, RuntimeError, VoiceError):
+                return False
+
+        async with self._warm_lock:
+            if not paired:
+                return await dial()
+            # HTTP/1.1 cannot multiplex the concurrent foreground and expert
+            # streams. A single warm connection leaves one cold on the first turn.
+            return any(await asyncio.gather(dial(), dial()))
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -457,7 +518,8 @@ class AliyunVoiceProvider:
                     raise VoiceError("voice_http")
                 length = 0
                 stopped = billed = False
-                async for line in _lines(response):
+                lines = _lines(response)
+                async for line in lines:
                     if not line.startswith(b"data:"):
                         continue
                     data = line[5:].strip()
@@ -466,6 +528,17 @@ class AliyunVoiceProvider:
                             raise VoiceError("voice_incomplete")
                         if not billed:
                             usage.complete = False
+                        # [DONE] ends SSE, not HTTP framing. Let httpcore see
+                        # EndOfMessage before closing, or it discards the socket.
+                        # A slow/malformed tail must not undo a terminal receipt.
+                        try:
+                            async with asyncio.timeout(0.05):
+                                for _ in range(8):
+                                    tail = await anext(lines, None)
+                                    if tail is None or tail.strip():
+                                        break
+                        except (TimeoutError, httpx.HTTPError, VoiceError):
+                            pass
                         return
                     event = json.loads(data)
                     if event.get("model") != model or "error" in event:

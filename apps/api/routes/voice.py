@@ -94,6 +94,7 @@ class Media:
         self.transcript = ""
         self.delivery = {}
         self.played = asyncio.Event()
+        self.denied = asyncio.Event()
         self.terminal = False
         self.reader = self.revoked = None
         self.stats = TurnStats()
@@ -176,7 +177,7 @@ class Media:
             while True:
                 frame = await self.queue.get()
                 # EOF itself authorizes the ASR commit. Guard it like PCM.
-                if self.stop.is_set() or self.terminal:
+                if self.closed():
                     raise VoiceError("revoked")
                 if frame is None:
                     return
@@ -184,7 +185,7 @@ class Media:
                 yield frame
 
     def closed(self):
-        return self.terminal or self.stop.is_set()
+        return self.terminal or self.stop.is_set() or self.denied.is_set()
 
     async def _listen(self):
         try:
@@ -218,6 +219,8 @@ class Media:
             await asyncio.wait(
                 (job, self.reader, self.revoked), return_when=asyncio.FIRST_COMPLETED
             )
+            if self.denied.is_set():
+                raise AgentHubError("FORBIDDEN", "Speech delivery denied.", 403)
             self.check_input()
             return job.result()
         finally:
@@ -235,12 +238,16 @@ class Media:
             raise VoiceError("revoked")
         # Check the durable binding before *every* delivery. Re-resolve the
         # full privilege/snapshot at stream boundaries and on the idle timer.
-        if (isinstance(item, bytes) and not self.output_size) or (
-            isinstance(item, dict) and item["type"] == "transcript"
-        ):
-            await recheck_voice(self.ws, self.grant)
-        else:
-            await recheck_delivery(self.ws, self.grant)
+        try:
+            if (isinstance(item, bytes) and not self.output_size) or (
+                isinstance(item, dict) and item["type"] == "transcript"
+            ):
+                await recheck_voice(self.ws, self.grant)
+            else:
+                await recheck_delivery(self.ws, self.grant)
+        except Exception:
+            self.denied.set()
+            raise
         if self.closed():
             raise VoiceError("revoked")
         async with asyncio.timeout(4):
@@ -274,7 +281,9 @@ class Media:
     async def _produce(self, provider, previous):
         self.check_input()
         answer = await run_turn(
-            provider=AuthorizedProvider(provider, self.ws, self.grant, self.stop, self.closed),
+            provider=AuthorizedProvider(
+                provider, self.ws, self.grant, self.stop, self.closed, self.denied
+            ),
             frames=self.frames(),
             emit=self.emit,
             stats=self.stats,
