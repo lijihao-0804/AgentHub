@@ -1,6 +1,7 @@
 """Offline checks for the developer entry point, independent of the user's index."""
 
 import json
+import os
 import subprocess
 import sys
 
@@ -77,6 +78,27 @@ def test_exit_code_and_history_without_arguments(monkeypatch, tmp_path, capsys):
     assert data["exit_code"] == data["steps"][0]["exit_code"] == 7
     assert dev.main(["report"]) == 0
     assert "failed runs 1/1" in capsys.readouterr().out
+
+
+def test_latest_report_uses_completion_order(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(report, "HISTORY", tmp_path)
+    for task, start, end in (("verify", 1, 8), ("quick", 3, 4)):
+        path = tmp_path / f"{start}.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "task": task,
+                    "started_at": f"2026-01-01T00:00:0{start}+00:00",
+                    "duration_s": end - start,
+                    "exit_code": 0,
+                    "steps": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        os.utime(path, (1750000000 + end, 1750000000 + end))
+    report.show(1)
+    assert "verify" in capsys.readouterr().out
 
 
 def test_parallel_runs_and_idle_gaps():

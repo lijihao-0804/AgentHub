@@ -18,9 +18,9 @@ def active_seconds(runs: list[dict]) -> float:
 
 
 def show(last: int) -> None:
-    runs = [
-        json.loads(p.read_text(encoding="utf-8")) for p in sorted(HISTORY.glob("*.json"))[-last:]
-    ]
+    # Filenames contain start times. A slow parallel run may finish last.
+    files = sorted(HISTORY.glob("*.json"), key=lambda p: p.stat().st_mtime_ns)
+    runs = [json.loads(p.read_text(encoding="utf-8")) for p in files[-last:]]
     if not runs:
         print("No completed local runs.")
         return
