@@ -176,6 +176,18 @@ def test_projection_rejects_text_and_never_guesses_content_or_grades():
     assert row["p50_ms"] is row["tokens_per_second"] is row["graded"] is None
 
 
+def test_unbound_status_and_keyword_checks_cannot_claim_correct_answers():
+    for kind in ("STRUCTURED_ASSERTION", "SEMANTIC_JUDGE", "HUMAN_REVIEW"):
+        row = _row(
+            _case(
+                scoring={
+                    "scorers": [{"type": kind, "status": "PASS", "role": "REQUIRED", "value": 1}]
+                }
+            )
+        )
+        assert row["graded"] is row["correct"] is None
+
+
 def test_independent_answer_scorers_count_cases_once():
     def grade(status):
         return {"role": "REQUIRED", "type": "NUMERIC_TOLERANCE", "status": status}

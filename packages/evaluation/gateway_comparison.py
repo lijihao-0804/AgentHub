@@ -19,10 +19,7 @@ _ANSWER_SCORERS = (
     "EXACT_MATCH",
     "NORMALIZED_MATCH",
     "NUMERIC_TOLERANCE",
-    "STRUCTURED_ASSERTION",
     "FACT_VERIFICATION",
-    "SEMANTIC_JUDGE",
-    "HUMAN_REVIEW",
 )
 
 
@@ -174,7 +171,11 @@ def _identity(snapshot: _Row, calls: list[_Row], production: str | None, complet
 
 
 def _grade(observation: _Row) -> bool | None:
-    """Legacy keyword task_success is not an independent answer assessment."""
+    """Restrict the offline fallback to deterministic answer scorers.
+
+    A structured predicate can just check that execution succeeded. Human
+    and semantic verdicts require the verified receipt map in gateway_report.
+    """
     score = _mapping(observation.get("scoring"))
     outcomes = [
         item.get("status")
