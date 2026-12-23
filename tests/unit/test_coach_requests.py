@@ -27,6 +27,8 @@ def reservation():
     factory = MagicMock()
     factory.begin.return_value.__aenter__.return_value = session
     values = dict(thread_id=uuid4(), client_token=uuid4().hex, digest="a" * 64)
+    session.execute.return_value = MagicMock()
+    session.execute.return_value.scalar_one_or_none.return_value = values["thread_id"]
     return factory, session, context, values
 
 
@@ -41,6 +43,19 @@ async def test_insert_only_scoped_key_and_digest(reservation):
     assert "ON CONFLICT (workspace_id, thread_id, client_token) DO NOTHING" in str(sql)
     assert "RETURNING coach_requests.digest" in str(sql)
     factory.begin.return_value.__aexit__.assert_awaited_once_with(None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_revoked_thread_hides_even_digest_conflicts(reservation):
+    factory, session, context, values = reservation
+    session.scalar.return_value = None
+    session.execute.return_value.scalar_one_or_none.return_value = None
+    with pytest.raises(AgentHubError) as error:
+        await reserve_request(factory, context, **values)
+    assert error.value.status_code == 404
+    assert error.value.code == "THREAD_NOT_FOUND"
+    session.scalar.assert_awaited_once()
+    session.execute.return_value.scalar_one_or_none.assert_called_once_with()
 
 
 @pytest.mark.asyncio

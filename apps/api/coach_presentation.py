@@ -207,7 +207,7 @@ _LIMIT = re.compile(
     r"|(?:只|仅)(?:需|要|用)?(?:给出?|列出?|说|答|回答|判断|结论|结果)|不要展开|不展开解释)"
 )
 _EXPAND = re.compile(
-    _DIRECTIVE + r"(?:能否|能不能|可以|可否)?(?:(?:详细|深入|系统|完整|逐步)(?:地)?"
+    _DIRECTIVE + r"(?:能否|能不能|可以|可否)?(?:(?:详细|仔细|严谨|严格|深入|系统|完整|逐步)(?:地)?"
     r"(?:解释|讲|说|分析|比较|推导|推演|演算|论证|回答|展开|介绍|讨论)"
     r"|展开(?:讲|说|分析|说明|解释|讨论)|推导|证明(?!材料|文件|书))"
 )
@@ -236,11 +236,14 @@ _REASONING = re.compile(
 
 
 def _without_quotes(compact: str) -> str:
-    return re.sub(r'“[^”]*”|「[^」]*」|"[^"]*"', "…", compact)
+    return re.sub(r'“[^”]*”|「[^」]*」|"[^"]*"|《[^》]*》|『[^』]*』', "…", compact)
 
 
 def _analysis_requested(request: str) -> bool:
-    request = re.sub(r"(?:无需|不要|不必|不用|不需要)[^,;。!?\n]*", "", request)
+    request = re.sub(
+        r"(?:无需|不要|不必|不用|不需要)(?:(?!但|不过|而是)[^,;。!?\n])*", ",", request
+    )
+    request = request.replace("而是", ",")
     return bool(_EXPAND.search(request) or _REASONING.search(request))
 
 
@@ -324,8 +327,8 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         )
     elif kind == "comparison":
         verify = (
-            "区分已知与猜测。固定对照条件，单改变量。比较变化须有新旧两侧同口径独立基准。"
-            "逐项给观测和排除判据，检查并存与混杂，说明仍不能区分什么。"
+            "区分已知与猜测。固定对照条件，单改变量。变化需新旧两侧同口径独立基准。"
+            "逐项给直接观测和排除判据。仅排除本次实测范围，检查并存与混杂。"
         )
     elif _CHANGE_QUERY.search(request) and len(re.findall(r"[0-9]+(?:\.[0-9]+)?", request)) >= 2:
         verify = (
@@ -333,7 +336,7 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
             "涉及速率时，分清单位时间的量与每单位所需时间。"
         )
     elif kind == "investigation":
-        verify = "区分已知与猜测。固定对照条件，说明哪项观测能排除哪种解释。"
+        verify = "区分已知与猜测。固定对照条件，核对首个差异处的直接证据，说明排除范围。"
     elif re.search(
         r"(?:依次|先后|每一步|每次|初始).{0,160}(?:结果|收到|发生|变化|变成|更新|什么|最终|最后|剩|状态)",
         request,
@@ -692,7 +695,7 @@ _VIEW_ACTION = re.compile(
     r"可视化|动[画图效]|图解|图示|演示|播放|画出|画一|画个|画图|绘制|示意|"
     r"时序图|流程图|折线|柱状|饼图|数据图|对照表|表格|制表|卡片|步骤条|交互|"
     r"可操作|滑块|逐帧|每帧|逐步展示|轨迹|状态变化|模拟一下|请模拟|动起来|"
-    r"(?:用|配|展示|生成|画|给|附|做|列成|整理成|呈现|输出|看).{0,7}"
+    r"(?:用|配|展示|生成(?!的)|画|给|附|做|列成|整理成|呈现|输出|看).{0,7}"
     r"(?:图(?!像|片|标)|(?<!列)表(?!达|示|面)|视图|组件|帧|面板)|"
     r"(?:图|表|动画|组件|视图).{0,4}(?:说明|解释|模拟|演示|表示|表达|展示|呈现|显示)|"
     r"chart|diagram|visuali[sz]|animat|demo|widget|plot|draw|show|render|\bui\b|"
@@ -1099,7 +1102,7 @@ def _basic_question(compact: str) -> bool:
 
 def prefer_immediate_text(payload: CoachTurn) -> bool:
     """Suggest skipping Flash thinking only. The caller must also require no plan."""
-    if not _standalone_prose(payload):
+    if not _standalone_prose(payload) or requires_deep_answer(payload):
         return False
     text = scan_variants(payload.input_text)[-1]
     phrase = text.strip().rstrip("!?。.~").strip()
@@ -1112,7 +1115,6 @@ def prefer_immediate_text(payload: CoachTurn) -> bool:
         return False
     if (
         _technical_prose(payload)
-        and not requires_deep_answer(payload)
         and not _NEEDS_ANALYSIS.search(compact)
         and not re.search(
             r"\d|如果|假设|哪[个些]|数组|[\[\]{}]|该怎么|保证|能否|是否|证明|推演", compact

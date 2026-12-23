@@ -30,11 +30,11 @@ _ROLE = re.compile(
 )
 _QUOTES = re.compile(
     r'“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|"[^"]*"|(?<!\w)\'[^\'\n]*\'(?!\w)'
-    r"|`[^`\n]*`"
+    r"|`[^`\n]*`|《[^《》\n]*》"
 )
 _FENCE = re.compile(r"(\x60{3}|~~~).*?(?:\1|\Z)", re.S)
 _NEGATE = re.compile(
-    r"(?:不用|不必|不要|无需|别)(?:再)?(?:深度|深入|仔细|逐步|严谨)?(?:思考|推理|分析|证明)"
+    r"(?:不用|不必|不要|不需要|无需|别)(?:再)?(?:深度|深入|仔细|逐步|严谨|严格)?(?:思考|推理|分析|证明|推导|论证)"
     r"|\b(?:do not|don't|no need to)\s+(?:think|reason|analy[sz]e)(?:\s+deeply)?\b"
 )
 _DEEP = re.compile(
@@ -57,6 +57,35 @@ _ATTRIBUTION = re.compile(
     r"凭什么|如何认定|能认定|分清|区分.{1,32}还是|"
     r"(?:怎么|如何|怎样)(?:分别|独立|离线|在线)(?:判断|确认|区分|证实|证明|查明)"
 )
+# Planning how to obtain missing observations has a different cost profile
+# from drawing a conclusion from a constrained set of observations. Identify
+# the requested deliverable, not the technology or the length of the story.
+_PROBE_PLAN = re.compile(
+    r"(?:如何|怎样|怎么|该从哪|从哪|先从哪|逐一|分别|逐层|分步|一步步)"
+    r"(?:进行|着手|开始|设计|安排|去|来|进一步|逐步|独立|逐层|逐一|分步|分别|依次){0,3}"
+    r"(?:排查|定位|诊断|排除|复现|区分|调查|查找|取证|补采|收集证据|验证假设|验证是|对照实验)"
+    r"|(?:采集|收集|补充|需要|还缺).{0,10}(?:证据|佐证|观测点)|哪些观测.{0,8}(?:区分|排除)"
+    r"|(?:排查|定位|诊断|排障|复现|调查|验证|取证|观测)(?:的)?(?:思路|步骤|顺序|流程|方案|计划|路径|清单|方法|策略)"
+    r"|(?:需要|还缺|先查|补充|收集|补采)(?:哪些|什么|哪.{0,3}类)(?:证据|数据|记录|日志|指标|观测)"
+    r"|\b(?:how (?:would|can|should|do|to) (?:we |you |i )?"
+    r"(?:diagnose|isolate|triage|investigate|troubleshoot)"
+    r"|(?:diagnostic|investigation|troubleshooting) (?:plan|steps|checklist))\b"
+)
+_DEDUCTION = re.compile(
+    r"归因|唯一|断定|充要|最小|最优|最短|最大|最少|穷举|枚举|所有可能|必[然定]|"
+    r"能否.{0,10}(?:推出|确定|断言|保证)|满足.{0,12}(?:条件|约束)|"
+    r"计算|算出|求出|求解|概率|上下界|取值|重算|反推|推演|手推|表达式|"
+    r"(?a:\b(?:deduce|infer|calculate|compute|derive|minimum|maximum|unique|guarantee|causal|enumerate)\b)"
+)
+_SOLVE = re.compile(
+    r"所有(?:合法|可能|可行)|穷举|枚举|列出.{0,12}(?:状态|取值|顺序|组合|排列|结果|交错|路径)|"
+    r"多少|几(?:次|条|秒|种|个|分钟|小时)|计算|算出|求出|推演|前后状态|上界|下界|"
+    r"(?a:\b(?:all possible|enumerate|how (?:many|much)|calculate|compute)\b)"
+)
+_INCIDENTAL = re.compile(
+    r"计算(?=慢|过慢|耗时|瓶颈|线程|层|阶段|过程|量大|任务|资源|能力|机)"
+    r"|(?:验证|复核|确认)修复(?!.{0,6}(?:代码|程序|函数))"
+)
 _STATE_RESULT = re.compile(
     r"输出|打印(?!机|设置|[ ]*\d+\s*[张份页])|执行结果|最终值|运行结果|返回什么|"
     r"调用结果|依次返回|依次得到|"
@@ -68,8 +97,13 @@ _DEPENDENCY = re.compile(
 )
 _CLAUSE = re.compile(r"[,;。]")
 _TRACK = re.compile(
-    r"依次|每一步|各步|顺序|次序|排序|第几|最[早晚]|最终|最后|剩下|结果|是谁|"
+    r"依次|每一步|各步|顺序|次序|排序|第几|排(?:在)?第|第[一二三四五六七八九十\d]+[位名]|"
+    r"最[早晚]|最终|最后|剩下|结果|是谁|"
     r"(?a:\b(?:order|sequence|first|last|final|remaining)\b)"
+)
+_REPEATED_MOVE = re.compile(
+    r"每(?:次|步|轮).{0,20}(?:连续|相邻|任意|仅能|只能|至少|恰好|至多)"
+    r".{0,90}(?:能否|能变|可否|能不能|最少|最多|可能吗|可以.{0,10}吗)"
 )
 _TENSION = re.compile(
     r"(?:明明|本来|看似|看起来|实际|没有|并非|并未).{0,64}(?:却|反而|看似|像是|好像|为什么|怎么回事)"
@@ -104,6 +138,9 @@ _FOLLOW = re.compile(
     r"\b(?:it|that|this|those|them|instead|previous|continue|what about|why\??$)\b"
 )
 _QUANTITY = re.compile(r"\d+(?:\.\d+)?")
+_SPOKEN_COUNT = re.compile(
+    r"[零〇一二两三四五六七八九十百千万亿]{1,16}(?=枚|件|张|份|本|个|行|只|人|台|辆|盒|米|克|元|秒|分|时|天|次|倍|条|页|组|桶|升|块|颗|包|箱|支|根|瓶|间|年|周)"
+)
 _MEASUREMENT = re.compile(
     r"\d+(?:\.\d+)?\s*(?:[a-z]+(?![a-z])|[%‰]|毫秒|秒|分钟|小时|天|米|元|次|倍|度)"
 )
@@ -216,10 +253,10 @@ def _count(pattern: re.Pattern[str], text: str) -> int:
 def _level(text: str, fenced: bool) -> str:
     # A direct request for depth is distinct from discussing a quoted instruction.
     intent = _NEGATE.sub(" ", text)
-    definition = _DEFINITION.search(intent) and not re.search(
-        r"[,。;]|\?.|并且|并给|\band\b", intent
-    )
-    if not definition and _DEEP.search(intent):
+    if not fenced and re.fullmatch(r"(?:标题|书名|题目名称)\s*:\s*[^。;?!\n]{1,60}", intent):
+        return "low"
+    definition = _DEFINITION.search(intent) and not re.search(r"[,。;?].|并且|并给|\band\b", intent)
+    if not definition and (_DEEP.search(intent) or _REPEATED_MOVE.search(intent)):
         return "high"
     # Scan for depth throughout. Bound the cost of secondary shape features
     # on documents by sampling both the initial task and closing conditions.
@@ -232,7 +269,16 @@ def _level(text: str, fenced: bool) -> str:
     code = fenced or bool(_CODE.search(text))
     scenario = bool(_SCENARIO.search(text))
     numbers = _count(_QUANTITY, text)
-    calculation = numbers >= 2 and bool(_MATH.search(text))
+    asks_for_quantity = bool(_MATH.search(intent))
+    # A reporting cadence ("每天") plus noun phrases ("一份"/"一个") is
+    # not itself a calculation. Require an actual numerical request.
+    if (
+        asks_for_quantity
+        and numbers < 3
+        and re.search(r"多少|几倍|概率|计算(?!机)|算出|求出|总计|平均(?:值|是|为|有)", intent)
+    ):
+        numbers += _count(_SPOKEN_COUNT, intent)
+    calculation = numbers >= 2 and asks_for_quantity
     # Comparing rates or measurements can require an inverse relationship
     # even when the question asks only for a direction, not a numeric answer.
     measured_change = numbers >= 2 and _DIRECTION.search(intent) and _count(_MEASUREMENT, text) >= 2
@@ -251,6 +297,36 @@ def _level(text: str, fenced: bool) -> str:
         and (_count(_DEPENDENCY, intent) >= 2 or _count(_CLAUSE, intent) >= 3)
     )
     composed = _NESTED.search(intent) and re.search(r"求|算|值|化简|evaluate|simplify", intent)
+    diagnostic_plan = not definition and _PROBE_PLAN.search(intent)
+    # Names of stages being measured do not request an implementation
+    # or a numerical calculation. Mask them only for the planning gate.
+    work = _INCIDENTAL.sub(" ", intent) if diagnostic_plan else intent
+    if diagnostic_plan and (
+        _SOLVE.search(work)
+        or (tracking and _count(_DEPENDENCY, intent) >= 2)
+        or _FORMAL.search(intent)
+    ):
+        return "high"
+    # Keep thinking on, but avoid treating a checklist as a request to solve
+    # every branch of an unknown execution. Never demote explicit reasoning,
+    # incomplete scans, implementation tasks or an actual state calculation.
+    if (
+        diagnostic_plan
+        and len(text) <= 1200
+        and not (
+            fenced
+            or _CODE.search(work)
+            or trace_result
+            or calculation
+            or measured_change
+            or composed
+        )
+        and not (_DEDUCTION.search(work) or _FOLLOW.search(intent))
+        and _count(_DEPENDENCY, intent) < 2
+        and not (numbers >= 2 and tracking)
+        and not (constraints >= 2 and re.search(r"必须|禁止|只能|至多|限制|不能同时", intent))
+    ):
+        return "low"
     if (
         not (code or trace_result or measured_change or compound)
         and not (tracking and _count(_DEPENDENCY, intent) >= 2)
