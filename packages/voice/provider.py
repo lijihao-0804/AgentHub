@@ -35,7 +35,9 @@ from .contracts import (
 _SILENT = logging.Logger("voice.transport", level=logging.CRITICAL + 1)
 _SILENT.disabled = True
 _TTS_PROGRESS_SECONDS = 12
-_KEEPALIVE_SECONDS = 120
+# A long-idle TCP socket may still look locally open. Do not carry it
+# across a long answer or a break between recordings.
+_KEEPALIVE_SECONDS = 9
 
 
 class _GenerationPool(httpx.AsyncBaseTransport):

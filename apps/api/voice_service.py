@@ -115,7 +115,7 @@ class AuthorizedProvider:
         if warm is None:
             heard = await self.provider.recognize(frames, usage)
         else:
-            probe = asyncio.create_task(warm(paired=True))
+            probe = asyncio.create_task(self._prepare_connections(warm))
             try:
                 heard = await self.provider.recognize(frames, usage)
             finally:
@@ -126,6 +126,25 @@ class AuthorizedProvider:
         check_private_input(heard, {})
         check_private_input(normalize(heard), {})
         return heard
+
+    async def _prepare_connections(self, warm):
+        # Renew only anonymous HEAD probes on long live recordings. The
+        # provider deduplicates them across users. Never replay a POST.
+        for attempt in range(5):
+            if attempt:
+                if self.synthesis_window is None:
+                    return
+                try:
+                    async with asyncio.timeout(6):
+                        await self.synthesis_window.wait()
+                        return
+                except TimeoutError:
+                    pass
+            self.ensure_open()
+            if self.synthesis_window is not None and self.synthesis_window.is_set():
+                return
+            if not await warm(paired=True):
+                return
 
     @asynccontextmanager
     async def speaker(self, usage):
