@@ -15,10 +15,14 @@ from packages.agent_runtime.research_runtime import execute_research_subagents
 from packages.agent_runtime.research_subagents import delegate_research_subtasks_definition
 from packages.agent_runtime.runtime_projection import _aggregate_usage
 from packages.model_gateway.contracts import (
+    PROVIDER_EGRESS_POLICY_VERSION,
     CostEstimate,
+    ModelCapabilities,
     ModelResponse,
     ModelToolCall,
     ModelUsage,
+    ProviderEgress,
+    ResolvedModelExecutionPlan,
     RetryPolicy,
 )
 from packages.model_gateway.gateway import ModelGatewayService
@@ -75,17 +79,21 @@ def harness():
         request_id="test",
         organization=NS(principal=NS(trace_id="test")),
     )
+    # Worker fixtures clone this profile with vars(); keep its fields aligned
+    # with the frozen gateway snapshot while allowing workspace rebinding.
     profile = NS(
         id=uuid4(),
         workspace_id=workspace,
         provider_credential_id=uuid4(),
         provider="fake",
         model="fake",
-        timeout_seconds=2,
-        max_context_tokens=16384,
+        temperature=Decimal("0"),
+        timeout_seconds=Decimal("2"),
+        provider_egress=ProviderEgress(PROVIDER_EGRESS_POLICY_VERSION, base_url=None),
+        capabilities=ModelCapabilities(tool_calling=True, max_context_tokens=16384),
         max_tokens=300,
     )
-    plan = NS(primary=profile, chain=(profile,), retry_policy=RetryPolicy(2))
+    plan = ResolvedModelExecutionPlan(primary=profile, retry_policy=RetryPolicy(2))
     runtime = {
         "context_budget": {},
         "max_cost_micro_usd": 200000,
@@ -212,7 +220,8 @@ async def test_no_unprotected_dispatch(reason):
     elif reason == "binding":
         budget.is_bound_to_run = lambda *a: False
     elif reason == "context":
-        state["spec"].model_plan.primary.max_context_tokens = 2001
+        profile = state["spec"].model_plan.primary
+        profile.capabilities = replace(profile.capabilities, max_context_tokens=2001)
     elif reason == "unpriced":
         graph.service.model_attempt_budget_factory = None
     elif reason == "fanout":
@@ -284,17 +293,11 @@ async def test_final_summary_admission_envelope_and_evidence(valid, monkeypatch)
 async def test_rejected_response_before_fallback_and_unpriced_success():
     graph, state, send, budget = harness()
     plan = state["spec"].model_plan
-    fallback = NS(
-        id=uuid4(),
-        workspace_id=graph.run.workspace_id,
-        provider_credential_id=uuid4(),
-        provider="fake",
-        model="fallback",
-        timeout_seconds=2,
-        max_context_tokens=16384,
-        max_tokens=300,
-    )
-    plan.chain = (plan.primary, fallback)
+    fallback = NS(**vars(plan.primary))
+    fallback.id = uuid4()
+    fallback.provider_credential_id = uuid4()
+    fallback.model = "fallback"
+    state["spec"].model_plan = replace(plan, fallbacks=(fallback,))
     send.side_effect = [replace(RESPONSE, content=""), replace(RESPONSE, cost_estimate=None)]
     result = await execute_research_subagents(graph, state, ARGS)
     assert budget.reserve_attempt.await_count == 2

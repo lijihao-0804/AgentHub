@@ -83,7 +83,7 @@ async def test_worker_plan_gateway_policy_and_receipt(monkeypatch):
     gateway = graph.service.model_gateway_factory(None)
     parent = state["spec"].model_plan
     profile = NS(**{**vars(parent.primary), "model": "small", "id": uuid4()})
-    worker = NS(primary=profile, chain=(profile,), retry_policy=parent.retry_policy)
+    worker = replace(parent, primary=profile, fallbacks=())
     state["spec"] = FrozenAgentSpec(
         parent,
         "prompt",
@@ -212,7 +212,7 @@ async def test_worker_only_inherits_calibration_on_the_parent_plan(monkeypatch, 
     parent = state["spec"].model_plan
     if separate:
         profile = NS(**{**vars(parent.primary), "model": "different", "id": uuid4()})
-        worker = NS(primary=profile, chain=(profile,), retry_policy=parent.retry_policy)
+        worker = replace(parent, primary=profile, fallbacks=())
         state["spec"].worker_model_plan = worker
 
     counts = []
