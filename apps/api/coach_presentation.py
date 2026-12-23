@@ -179,21 +179,27 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # A check on the answer, not a required output schema or another model call.
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
-    "只答所问，先纠正错误前提。定义说清对象和直接作用，点明易混的边界，比较用同一标准。"
-    "对主结论和附加断言逐条尝试找满足前提的反例，补足必要条件，区分规范与具体实现、"
-    "可能与必然。删去无依据的推断。未要求时不展示自检。"
+    "逐问直答，先纠正错误前提。比较用同一标准，保留必要条件。"
+    "核对步骤、数量和范围，后续另需操作时不可说成自动发生。"
+    "用反例核对绝对断言，区分可能与必然、规范与实现。"
+    "结论和依据说清即止，未要求时不另加操作建议、题设以外的情形或自检过程。"
 )
 
 
-def _explanation_check(payload: CoachTurn) -> str:
+def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
     if not _standalone_prose(payload):
         return ""
-    text = scan_variants(payload.input_text)[-1].strip().rstrip("!?。.~").strip()
+    raw = scan_variants(payload.input_text)[-1].strip()
+    text = raw.rstrip("!?。.~").strip()
     if _SMALL_TALK.fullmatch(text):
         return ""
     compact = text.replace(" ", "")
     if _CODE.search(text) or _VISUAL_OR_PROBLEM.search(re.sub(_SHORT_FORMAT, "", compact)):
         return ""
+    # A renderer has already been negotiated. Apply the same factual checks to
+    # scenario questions without changing the renderer, model or token budget.
+    if interactive and ("?" in raw or compact.endswith(("吗", "呢", "么"))):
+        return _ACCURACY
     # Open vocabulary for explanations. Never use this to skip a renderer
     # or reduce the model budget for an unfamiliar subject.
     if re.search(r"什么是|是什么|怎么理解|如何理解|定义|区别|解释|原理", compact):
@@ -482,8 +488,12 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         task = interactive_task(payload, text, problem, lesson)
         if not task:
             return None
-        if lesson is None and problem is None and (check := _explanation_check(payload)):
-            task += "\n仅对技术解释正文：" + check
+        if (
+            lesson is None
+            and problem is None
+            and (check := _explanation_check(payload, interactive=True))
+        ):
+            task += "\n仅在正文回答事实、技术或推算问题时遵守：" + check
         return PresentationPlan(task, ("interactive_v1",), problem)
     if payload.presentation == "code-v1":
         return code_plan(payload)
