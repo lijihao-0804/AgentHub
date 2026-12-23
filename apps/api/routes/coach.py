@@ -28,7 +28,7 @@ from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_prop
 from apps.api.coach_revocation import revoke_subscribers
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_turns import coach_threads, submit_coach_turn
-from apps.api.coach_verification import add_answer_evidence
+from apps.api.coach_verification import add_answer_evidence, exact_answer_task
 from apps.api.coach_version import require_coach_version
 from apps.api.dependencies import get_db_session_factory
 from apps.api.run_stream_response import run_admission
@@ -215,9 +215,15 @@ async def stream_turn(
         else None
     )
     lesson = lesson_task(payload)
+    exact = (
+        exact_answer_task(payload)
+        if not material and hidden is None and lesson is None and personal is None
+        else None
+    )
     plan = None
     if (
-        payload.presentation
+        exact is None
+        and payload.presentation
         and hidden is None
         and (
             payload.presentation != "code-v1"
@@ -225,9 +231,12 @@ async def stream_turn(
         )
     ):
         plan = plan_presentation(payload, lesson=lesson)
-    task = plan.model_task if plan else hidden or lesson or personal or concise_reply(payload)
+    task = (
+        plan.model_task if plan else hidden or lesson or personal or exact or concise_reply(payload)
+    )
     if (
-        not material
+        exact is None
+        and not material
         and hidden is None
         and lesson is None
         and personal is None

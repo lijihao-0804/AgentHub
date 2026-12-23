@@ -2,10 +2,28 @@
 
 import json
 
+from apps.api.coach_arithmetic import arithmetic_evidence
 from apps.api.coach_input import CoachTurn
-from apps.api.coach_presentation import _explanation_check
+from apps.api.coach_presentation import _explanation_check, _independent_text
 from packages.voice.grounding import lookup_verified
 from packages.voice.verification import calculation_evidence
+
+
+def exact_answer_task(turn: CoachTurn) -> str | None:
+    """A complete arithmetic request needs neither a diagram nor a second model.
+
+    The checked value is local evidence, not a replacement for streamed output.
+    Do not extract an expression from an attachment or a longer user request.
+    """
+    if not _independent_text(turn):
+        return None
+    evidence = arithmetic_evidence(turn.input_text)
+    if not evidence or len(evidence) > 120:
+        return None
+    return (
+        f"本轮问题：\n{turn.input_text}\n以下为核对资料：{evidence}"
+        "直接给出与核算值等价的精确结果，不追加估算或例题。"
+    )
 
 
 def add_answer_evidence(turn: CoachTurn, task: str | None, *, interactive: bool) -> str | None:

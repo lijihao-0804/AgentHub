@@ -180,11 +180,11 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # A check on the answer, not a required output schema or another model call.
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
-    "先判断用户意图，逐问作答。常见现象不等于必要条件。省略自检，不复述提示。"
-    "逐字核对固定文字。核实附带断言，删去无据扩展和重复总结，答完即止。"
+    "先判断用户意图，直接逐问作答。逐字核对固定文字。省略自检，不复述提示。"
+    "核实附带断言，勿把现象当必要条件。就用题设举例，答完即止，勿追加推断。"
 )
 _BRIEF = "限长优先。只问结果只给结果。"
-_EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，优先用原题数据，必要时用小例子。"
+_EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，例子按需给，先用原题验算。"
 _DETAIL = (
     "按要求展开各问，从条件推到结果，比较用同一标准。"
     "用题中数据验算关键步骤和边界，核对对象的增减方向，避免重复。"
@@ -215,7 +215,7 @@ _CHANGE_QUERY = re.compile(
     r"(?:变[大小快慢长短高低]|增加|降低|升高|减少)还是"
 )
 _INVESTIGATION = re.compile(
-    r"定位|诊断|排查|复现|根因|证据|归因|因果|证实|排除|对照|分清|"
+    r"定位|诊断|排查|复现|根因|证据|归因|因果|证实|排除|对照|分清|凭什么|混杂|区分.{1,40}还是|"
     r"(?:怎么|如何|怎样)(?:离线|在线|独立|分别)?(?:验证|判断|确认|区分|查明)|"
     r"(?a:\b(?:diagnose|verify|reproduce|evidence|infer|causal)\b)",
     re.I,
@@ -254,7 +254,10 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
     if _LIMIT.search(request):
         style = _BRIEF
     elif interview:
-        style = "先直接回答，讲清机制和适用边界。必要时举例并验算。遵守用户明确的篇幅要求。"
+        style = (
+            "先直接回答，讲清机制和适用边界。必要时举例须先验算，勿另加旁支。"
+            "遵守用户明确的篇幅要求。"
+        )
         if _analysis_requested(request):
             style += _DETAIL
     elif _analysis_requested(request):
@@ -263,21 +266,43 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         style = _BRIEF + "仅问判断时给结论和决定性依据即止，不追加例子或建议。"
     else:
         style = _BRIEF + _EXPLAIN
+    diagnose = bool(
+        _INVESTIGATION.search(request)
+        and re.search(
+            r"还是|或是|有人|猜测|怀疑|区分|分清|对照|复现|判断|验证|排查|归因|证据|凭什么", request
+        )
+    )
     if _CHANGE_QUERY.search(request) and len(re.findall(r"[0-9]+(?:\.[0-9]+)?", request)) >= 2:
         verify = (
             "明确不变量，按单位核对各量的定义和增减方向。"
             "涉及速率时，分清单位时间的量与每单位所需时间。"
         )
+    elif diagnose:
+        verify = (
+            "区分已知与猜测。固定对照条件，单改变量；比较变化须有新旧两侧同口径独立基准。"
+            "每个原因给直接观测和排除判据，考虑并存与混杂。共现不等于因果。"
+        )
     elif _INVESTIGATION.search(request):
-        verify = "区分已知与猜测。固定对照条件，给能区分解释的观测和判据，优先最小可行验证。"
+        verify = "区分已知与猜测，固定对照条件，给能区分解释的观测和判据。"
     elif re.search(
-        r"(?:依次|先后|每一步|每次).{0,120}(?:结果|收到|发生|变化|变成|更新|什么)", request
+        r"(?:依次|先后|每一步|每次|初始).{0,160}(?:结果|收到|发生|变化|变成|更新|什么|最终|最后|剩|状态)",
+        request,
     ):
-        verify = "按序记录实际生效的状态，各步结论只引用当时的有效值。"
+        verify = (
+            "逐步核对前态、输入、生效条件、后态。下一步的前态只能取上步后态，未生效的输入不写回。"
+            "理由紧随对应步骤，只引用当时的有效值，末步不再改述。"
+        )
     elif re.search(r"回退|回滚|迁移|灰度|状态变更|状态转换|恢复顺序", request):
         verify = "按时间顺序核对各步前提和已产生的状态，检查失败后的兼容性。"
-    elif _QUANTITY.search(compact):
-        verify = "统一单位和分母，回代原约束，核验整数可行性与端点可达性。"
+    elif re.search(r"反例|必然|无一例外", request):
+        verify = "用满足全部前提的反例检验必然性，不把可能性当保证。"
+    elif _QUANTITY.search(request) or re.search(
+        r"最[优早晚短长大小快慢]|至少|至多|几[点时种个次]|上界|下界|极值|相差|所需时间", request
+    ):
+        verify = (
+            "统一单位、分母和时间起点，分段核算并逆推校验。核验整数可行性与端点可达性。"
+            "求最优既要给可行解，也要用覆盖所有方案的界排除更优解。"
+        )
     elif re.search(r"充分条件|必要条件|充要|只要.+就|只有.+才", request):
         verify = "区分必要条件与充分条件，用满足全部前提的反例检验。"
     elif verdict or re.search(r"必然|一定|保证|反例|所有|是否|是不是", request):
@@ -288,6 +313,20 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         verify = "按实际执行顺序核对中间状态，重新计算输出与示例。"
     else:
         verify = ""
+    if diagnose and not (_LIMIT.search(request) or _analysis_requested(request)):
+        style = "只给关键对照和判读，每点一两句。不擅设数值、分布或已有观测。证据不足则未定。"
+    elif (
+        not diagnose
+        and not interview
+        and not (_LIMIT.search(request) or _analysis_requested(request))
+        and re.search(r"为什么|怎么回事|为何", request)
+        and not re.search(
+            r"建议|举例|办法|例子|解决|如何|怎么做|推导|计算|对策|改善|比较|类比|比喻|"
+            r"数字|举个|比如|修复|改进|怎么[改防避]|验证|给出|分析|并且|还有|对比",
+            request,
+        )
+    ):
+        style = "用题目本身作例，直接解释条件如何导致现象。说清原因就结束，不另举数字、类比或办法。"
     if re.search(r"规范|标准规定|实现细节|实现保证|协议要求", request):
         verify += "区分规范与实现。"
     return _ACCURACY + verify + style
@@ -304,7 +343,7 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
     if not interactive and _interview_prose(payload):
         return _answer_check(compact, interview=True)
     if _scenario_prose(payload):
-        return _answer_check(compact) + "只论题设。方案须代回全部约束，用反例复核全称结论。"
+        return _answer_check(compact) + "方案须代回全部约束，结论与推导一致。"
     if (
         not interactive
         and payload.presentation == "interactive-v1"
@@ -320,7 +359,10 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
     # scoped factual checks even when surrounding context mentions a view.
     if _VISUAL_OR_PROBLEM.search(re.sub(_SHORT_FORMAT, "", prose)) and not (
         interactive
-        and not _VIEW_ACTION.search(compact)
+        and (
+            not _VIEW_ACTION.search(compact)
+            or re.search(r"(?:方式|口吻|口语|通俗|白话).{0,8}(?:解释|讲清|说明)", compact)
+        )
         and (_REASON.search(compact) or _INVESTIGATION.search(compact))
     ):
         return ""
