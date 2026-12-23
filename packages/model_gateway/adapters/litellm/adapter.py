@@ -39,6 +39,7 @@ from packages.model_gateway.contracts import (
     ModelStreamEvent,
     ModelStreamEventType,
     ModelUsage,
+    has_visible_content,
 )
 from packages.model_gateway.egress import ProviderEgressError, ProviderEgressPolicy
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
@@ -384,6 +385,7 @@ class _StreamEnd:
         self.http = False
         self.done = False
         self.reason = False
+        self.refusal_reason: str | None = None
         self.final_usage = False
         self.reported_usage: ModelUsage | None = None
         self.quoted_markers = 0
@@ -482,20 +484,36 @@ class _StreamEnd:
         if choices:
             # Observe the original SSE before SDK transformations, or the
             # injected client's deltas when no HTTP response exists.
-            if not (self._reasoning_seen and self._content_seen):
-                for choice in choices:
-                    delta = _value(choice, "delta")
+            for choice in choices:
+                delta = _value(choice, "delta")
+                # LiteLLM may discard a refusal-only delta or synthesize stop.
+                # Preserve the decision independently of completion evidence.
+                refusal = _value(delta, "refusal")
+                if (
+                    self.refusal_reason is None
+                    and isinstance(refusal, str)
+                    and has_visible_content(refusal)
+                ):
+                    self.refusal_reason = "refusal"
+                if not (self._reasoning_seen and self._content_seen):
                     reasoning = _value(delta, "reasoning_content")
                     content = _value(delta, "content")
                     if not self._reasoning_seen and isinstance(reasoning, str) and reasoning:
                         timing.mark("first_reasoning_ms")
                         self._reasoning_seen = True
-                    if not self._content_seen and isinstance(content, str) and content:
+                    if (
+                        not self._content_seen
+                        and isinstance(content, str)
+                        and has_visible_content(content)
+                    ):
                         timing.mark("first_content_ms")
                         self._content_seen = True
             reason = _stream_finish_reason(chunk)
             if isinstance(reason, str) and reason.strip():
                 self.reason = True
+                normalized = reason.strip().lower()
+                if normalized in {"refusal", "content_filter"}:
+                    self.refusal_reason = normalized
             elif any(_value(choice, "delta") for choice in choices):
                 # Later content invalidates an earlier trailer. A metadata-only
                 # chunk need not repeat a previously supplied finish reason.
@@ -721,6 +739,7 @@ class LiteLLMProviderAdapter:
             if not end.reason:
                 finish_reason = None
         tool_calls = tuple(_complete_tool_call(parts) for parts in tool_parts.values())
+        finish_reason = end.refusal_reason or finish_reason
         if cost_estimate is None:
             # A streamed response carries no computed cost: the provider reports
             # tokens, and the price lives in the client's model table. Without

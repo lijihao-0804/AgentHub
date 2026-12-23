@@ -10,7 +10,12 @@ import httpx
 
 from packages.model_gateway import timing
 from packages.model_gateway.adapters.common.codec import _complete_tool_call, _stream_events
-from packages.model_gateway.contracts import ModelResponse, ModelStreamEvent, ModelStreamEventType
+from packages.model_gateway.contracts import (
+    ModelResponse,
+    ModelStreamEvent,
+    ModelStreamEventType,
+    has_visible_content,
+)
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 
@@ -125,6 +130,7 @@ async def stream_response(
     non_success = None
     final_usage = done = saw_choice = False
     refused = False
+    content_marked = False
     blocks = response.aiter_bytes()
     async with aclosing(blocks), aclosing(_events(blocks)) as events:
         async for data in events:
@@ -163,9 +169,14 @@ async def stream_response(
             events_for_delta = _stream_events(raw, content_parts=content, tool_parts=tools)
             if delta.get("reasoning_content"):
                 timing.mark("first_reasoning_ms")
-            if delta.get("content"):
-                timing.mark("first_content_ms")
             for event in events_for_delta:
+                if (
+                    not content_marked
+                    and event.message_delta is not None
+                    and has_visible_content(event.message_delta)
+                ):
+                    timing.mark("first_content_ms")
+                    content_marked = True
                 yield event
     # A consumer may stop on USAGE or COMPLETED. Always release before either.
     if not done:
