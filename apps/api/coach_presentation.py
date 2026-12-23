@@ -8,6 +8,7 @@ from apps.api.coach_interactive import interactive_task, requested_composition
 from apps.api.coach_lesson import evidence_task
 from packages.agent_templates.teaching import KIND_BY_PROBLEM, PROBLEM_BY_KIND
 from packages.core.interactive_intent import custom_requested, intended_problem
+from packages.core.measurement_intent import measurement_audit
 from packages.core.presentation import code_choices
 
 
@@ -181,7 +182,7 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
     "先判断用户意图，直接逐问作答。逐字核对固定文字。省略自检，不复述提示。"
-    "核实附带断言，勿把现象当必要条件。就用题设举例，答完即止，勿追加推断。"
+    "用题设举例，核实附带断言。声称必要条件先排除反例。答完即止，删题外推断。"
 )
 _BRIEF = "限长优先。只问结果只给结果。"
 _EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，例子按需给，先用原题验算。"
@@ -266,6 +267,13 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         style = _BRIEF + "仅问判断时给结论和决定性依据即止，不追加例子或建议。"
     else:
         style = _BRIEF + _EXPLAIN
+    if measurement_audit(request) and not _analysis_requested(request):
+        return (
+            "先判断用户意图，不复述。未知量保持未知。只说明一般保证，不猜唯一条件。先用反例检查强断言。"
+            "直接答三点，原方法实际测到了什么，怎么用原始记录固定对照条件并以同一口径分别重算，"
+            "对照结果支持什么、不能归因到什么。避免追加定律、假想数据或例子。"
+            + (_BRIEF if _LIMIT.search(request) else "每点一两句，用户另有要求则从其要求。")
+        )
     diagnose = bool(
         _INVESTIGATION.search(request)
         and re.search(
@@ -280,7 +288,7 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
     elif diagnose:
         verify = (
             "区分已知与猜测。固定对照条件，单改变量；比较变化须有新旧两侧同口径独立基准。"
-            "每个原因给直接观测和排除判据，考虑并存与混杂。共现不等于因果。"
+            "给直接观测和排除判据，核对各因素单独和并存时的结果，慎防混杂。"
         )
     elif _INVESTIGATION.search(request):
         verify = "区分已知与猜测，固定对照条件，给能区分解释的观测和判据。"
@@ -340,6 +348,8 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
     if _SMALL_TALK.fullmatch(text) or _opening_turn(payload, text) or _daily_style(payload, raw):
         return ""
     compact = text.replace(" ", "")
+    if not interactive and measurement_audit(_without_quotes(compact)):
+        return _answer_check(compact)
     if not interactive and _interview_prose(payload):
         return _answer_check(compact, interview=True)
     if _scenario_prose(payload):
@@ -897,19 +907,29 @@ def _scenario_prose(payload: CoachTurn) -> bool:
     """An independent, multi-clause question with an explicit textual task."""
     if not _independent_text(payload) or payload.presentation != "interactive-v1":
         return False
-    if not 48 <= len(payload.input_text) <= 1200 or not payload.input_text.isprintable():
+    if not 16 <= len(payload.input_text) <= 1200 or not payload.input_text.isprintable():
         return False
     text = scan_variants(payload.input_text)[-1]
     compact = text.replace(" ", "")
+    request = _without_quotes(compact)
+    # Naming the calculation used in a report need not invoke an exercise.
+    # Preserve explicit requests for a widget, algorithm lesson or earlier turn.
+    audit = measurement_audit(request) and not (
+        _KEEP_CONTEXT.search(text)
+        or _REFERENTIAL.search(text)
+        or intended_problem(text) is not None
+    )
+    if len(payload.input_text) < 48 and not audit:
+        return False
+    topic = re.sub(r"算法(?!题|课|练习|演练|示例)", "", text) if audit else text
     if (
         _PROBLEM.search(text)
         or _VIEW_ACTION.search(text)
         or _VIEW_ACTION.search(compact)
-        or _LESSON_OR_FOLLOWUP.search(text)
-        or _LESSON_OR_FOLLOWUP.search(compact)
+        or _LESSON_OR_FOLLOWUP.search(topic)
+        or _LESSON_OR_FOLLOWUP.search(topic.replace(" ", ""))
     ):
         return False
-    request = _without_quotes(compact)
     return bool(
         re.search(r"[,;。!?]", request)
         and (

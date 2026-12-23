@@ -4,6 +4,7 @@ import re
 from itertools import islice
 from unicodedata import normalize
 
+from packages.core.measurement_intent import measurement_audit
 from packages.model_gateway.contracts import AliyunDeepSeekRequestMode, ModelRequest
 
 # Inspect only bounded text. Coach wraps the learner's question before appending
@@ -250,6 +251,14 @@ def _level(text: str, fenced: bool) -> str:
         and (_count(_DEPENDENCY, intent) >= 2 or _count(_CLAUSE, intent) >= 3)
     )
     composed = _NESTED.search(intent) and re.search(r"求|算|值|化简|evaluate|simplify", intent)
+    if (
+        not (code or trace_result or measured_change or compound)
+        and not (tracking and _count(_DEPENDENCY, intent) >= 2)
+        and not (_FORMAL.search(intent) or _FOLLOW.match(intent))
+        and constraints < 2
+        and measurement_audit(intent)
+    ):
+        return "low"
     # Multiple interacting requirements justify the larger budget. Mere topic,
     # length, a version number or the name of a project does not.
     if (
