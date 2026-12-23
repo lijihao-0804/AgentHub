@@ -57,3 +57,53 @@ async def test_isolated_pulls_missing_marks_and_close():
         assert not span.values
 
     await asyncio.gather(run(2), run(17))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["stream", "generate", "health"])
+async def test_registry_rejects_foreign_credential_before_lookup_or_charge(monkeypatch, operation):
+    from uuid import uuid4
+
+    from packages.model_gateway.errors import ModelGatewayError
+    from packages.model_gateway.gateway import ModelGatewayService
+    from tests.unit.test_model_gateway_service import FakeRepository, request, setup_chain
+
+    context, profiles, credential = setup_chain()
+    registry = ProviderRegistry()
+    repository = FakeRepository(profiles, [credential])
+    gateway = ModelGatewayService(repository, registry)
+    credential.id = uuid4()
+    monkeypatch.setattr(registry, "resolve", lambda _: pytest.fail("foreign adapter resolved"))
+    if operation == "health":
+        result = await gateway.health(context, profiles[0].id)
+        assert result.failure_code
+        return
+    with pytest.raises(ModelGatewayError) as rejected:
+        call = getattr(gateway, operation)(context, profiles[0].id, request())
+        if operation == "stream":
+            await anext(call)
+        else:
+            await call
+    assert rejected.value.code.value == "AGENT_VERSION_MODEL_BINDING_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_missing_legacy_extra_fails_before_reservation(monkeypatch):
+    from packages.model_gateway.errors import ModelGatewayError
+    from packages.model_gateway.gateway import ModelGatewayService
+    from tests.unit.test_model_gateway_service import FakeRepository, request, setup_chain
+
+    context, profiles, credential = setup_chain()
+    profiles[0].capabilities["gateway_adapter"] = "litellm"
+    registry = ProviderRegistry()
+    gateway = ModelGatewayService(FakeRepository(profiles, [credential]), registry)
+
+    def missing(_):
+        raise ImportError("do not expose installation details")
+
+    monkeypatch.setattr(registry, "resolve", missing)
+    monkeypatch.setattr(gateway, "_reserve_attempt", lambda *a, **kw: pytest.fail("reserved"))
+    with pytest.raises(ModelGatewayError) as exc:
+        await gateway.generate(context, profiles[0].id, request())
+    assert exc.value.code.value == "MODEL_PROVIDER_UNAVAILABLE"
+    assert "details" not in str(exc.value)

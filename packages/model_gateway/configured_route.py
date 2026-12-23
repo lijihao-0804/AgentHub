@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -14,21 +15,33 @@ from uuid import UUID, uuid4
 from dotenv import dotenv_values
 
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.model_gateway.capabilities import capabilities_from_mapping
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.gateway import ModelGatewayService, ModelProviderAdapter
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.provider_policy import validate_profile_policy
 from packages.model_gateway.registry import ProviderRegistry
 from packages.observability.contracts import TraceSink
 
 _SCHEMA_VERSION = 1
 _ROUTE_NAME = "local-rag"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
-_CAPABILITIES = {
+_REQUIRED_CAPABILITIES = {
     "tool_calling",
     "streaming",
     "structured_output",
     "vision",
     "max_context_tokens",
+}
+_ALLOWED_CAPABILITIES = _REQUIRED_CAPABILITIES | {
+    "stream_usage",
+    "explicit_prompt_cache",
+    "aliyun_deepseek_non_thinking",
+    "context_metadata",
+    "gateway_adapter",
+    "reasoning_mode",
+    "reasoning_modes",
+    "max_output_tokens",
 }
 _ENDPOINT_FIELDS = {
     "name",
@@ -214,13 +227,7 @@ def build_gateway(
             temperature=endpoint.temperature,
             max_tokens=endpoint.max_tokens,
             timeout_seconds=endpoint.timeout_seconds,
-            capabilities={
-                "tool_calling": endpoint.capabilities["tool_calling"],
-                "streaming": endpoint.capabilities["streaming"],
-                "structured_output": endpoint.capabilities["structured_output"],
-                "vision": endpoint.capabilities["vision"],
-                "max_context_tokens": endpoint.capabilities["max_context_tokens"],
-            },
+            capabilities=deepcopy(_route_capabilities(endpoint, "endpoint")),
             enabled=True,
         )
         credentials.append(credential)
@@ -266,17 +273,7 @@ def _load_endpoint(
     if timeout_seconds <= 0:
         raise ConfiguredRouteError(f"{kind} timeout_seconds must be positive")
     max_tokens = document["max_tokens"]
-    if type(max_tokens) is not int or max_tokens <= 0:
-        raise ConfiguredRouteError(f"{kind} max_tokens must be positive")
-    capabilities = _mapping(document["capabilities"], f"{kind} capabilities")
-    _exact_keys(capabilities, _CAPABILITIES, f"{kind} capabilities")
-    for capability in _CAPABILITIES - {"max_context_tokens"}:
-        if type(capabilities[capability]) is not bool:
-            raise ConfiguredRouteError(f"{kind} capabilities must be boolean")
-    max_context_tokens = capabilities["max_context_tokens"]
-    if type(max_context_tokens) is not int or max_context_tokens <= 0:
-        raise ConfiguredRouteError(f"{kind} max_context_tokens must be positive")
-    return Endpoint(
+    endpoint = Endpoint(
         name=name,
         provider=provider,
         model=model,
@@ -285,14 +282,45 @@ def _load_endpoint(
         temperature=temperature,
         max_tokens=max_tokens,
         timeout_seconds=timeout_seconds,
-        capabilities={
-            "tool_calling": capabilities["tool_calling"],
-            "streaming": capabilities["streaming"],
-            "structured_output": capabilities["structured_output"],
-            "vision": capabilities["vision"],
-            "max_context_tokens": max_context_tokens,
-        },
+        capabilities=dict(_mapping(document["capabilities"], f"{kind} capabilities")),
     )
+    _route_capabilities(endpoint, kind)
+    return endpoint
+
+
+def _route_capabilities(endpoint: Endpoint, kind: str) -> dict[str, Any]:
+    """Validate the route schema without injecting defaults into legacy profiles."""
+    caps = endpoint.capabilities
+    if not _REQUIRED_CAPABILITIES <= set(caps) <= _ALLOWED_CAPABILITIES:
+        raise ConfiguredRouteError(f"{kind} capabilities has an invalid schema")
+    try:
+        policy = capabilities_from_mapping(caps)
+    except (TypeError, ValueError):
+        raise ConfiguredRouteError(f"{kind} capabilities are invalid") from None
+    if policy.max_context_tokens is None:
+        raise ConfiguredRouteError(f"{kind} max_context_tokens must be positive")
+    max_tokens = endpoint.max_tokens
+    if type(max_tokens) is not int or max_tokens <= 0:
+        raise ConfiguredRouteError(f"{kind} max_tokens must be positive")
+    limits = [policy.max_context_tokens, policy.max_output_tokens]
+    if policy.context_metadata is not None:
+        limits.append(policy.context_metadata.max_output_tokens)
+    if any(limit is not None and max_tokens > limit for limit in limits):
+        raise ConfiguredRouteError(f"{kind} max_tokens exceeds endpoint capacity")
+    # Check the resolved URL and model, without supplying any credential material.
+    try:
+        validate_profile_policy(
+            ModelProfile(
+                model=endpoint.model,
+                max_tokens=max_tokens,
+                capabilities=caps,
+                temperature=endpoint.temperature,
+            ),
+            ProviderCredential(provider=endpoint.provider, base_url=endpoint.base_url),
+        )
+    except ModelGatewayError:
+        raise ConfiguredRouteError(f"{kind} provider policy is unsupported") from None
+    return caps
 
 
 def _resolve_endpoint_value(

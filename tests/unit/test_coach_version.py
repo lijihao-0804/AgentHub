@@ -143,3 +143,26 @@ async def test_reject_even_if_rehashed_and_pinned(published, monkeypatch, path, 
     with pytest.raises(AgentHubError) as error:
         await require_coach_version(factory, access, version.id)
     assert error.value.status_code == 503
+
+
+async def test_additional_adapter_release_replay_pin_cannot_enable_generation(
+    published, monkeypatch
+):
+    factory, access, version = published
+    monkeypatch.setenv("AGENTHUB_COACH_VERSION_ID", str(uuid4()))
+    monkeypatch.setenv("AGENTHUB_COACH_REPLAY_VERSION_ID", str(uuid4()))
+    key = "AGENTHUB_COACH_REPLAY_PINS"
+    pin = f"{version.id}:{version.resolved_spec_hash}"
+    monkeypatch.setenv(key, pin)
+    await require_coach_version(factory, access, version.id, attached_replay=True)
+    with pytest.raises(AgentHubError):
+        await require_coach_version(factory, access, version.id)
+    for invalid in [pin + "," + pin, pin + "0", str(version.id), pin + ",x" * 16]:
+        monkeypatch.setenv(key, invalid)
+        with pytest.raises(AgentHubError):
+            await require_coach_version(factory, access, version.id, attached_replay=True)
+    monkeypatch.setenv(key, pin)
+    monkeypatch.setenv("AGENTHUB_COACH_REPLAY_VERSION_ID", str(version.id))
+    monkeypatch.setenv("AGENTHUB_COACH_REPLAY_SPEC_HASH", "0" * 64)
+    with pytest.raises(AgentHubError):
+        await require_coach_version(factory, access, version.id, attached_replay=True)

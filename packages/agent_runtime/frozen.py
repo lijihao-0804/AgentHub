@@ -37,6 +37,9 @@ from packages.model_gateway.contracts import (
     ResolvedModelExecutionProfile,
     RetryPolicy,
 )
+from packages.model_gateway.errors import ModelGatewayError
+from packages.model_gateway.provider_policy import validate_profile_policy
+from packages.model_gateway.repositories import ProviderRoute
 
 _DEFAULT_CONTEXT_BUDGET = DEFAULT_CONTEXT_BUDGET
 _DEFAULT_MEMORY = DEFAULT_MEMORY_CONFIG
@@ -673,6 +676,8 @@ def _parse_profile(
     try:
         profile_id = UUID(str(value["profile_id"]))
         credential_ref = UUID(str(value["credential_ref"]))
+        # Only publication chooses a concrete adapter. Never backfill legacy
+        # snapshots from a live registry, including during evaluation replay.
         capabilities = capabilities_from_mapping(value["capabilities"])
         temperature = Decimal(str(value["temperature"]))
         timeout_seconds = Decimal(str(value["timeout_seconds"]))
@@ -709,7 +714,7 @@ def _parse_profile(
             raise ValueError
     except (ArithmeticError, KeyError, TypeError, ValueError):
         raise _invalid_binding() from None
-    return ResolvedModelExecutionProfile(
+    profile = ResolvedModelExecutionProfile(
         id=profile_id,
         workspace_id=workspace_id,
         provider_credential_id=credential_ref,
@@ -721,6 +726,20 @@ def _parse_profile(
         capabilities=capabilities,
         provider_egress=provider_egress,
     )
+    # Old bindings predate route policy. Recheck new declarations solely
+    # against the snapshot, never a live credential or deployment default.
+    if (
+        capabilities.gateway_adapter is not None
+        or capabilities.reasoning_mode is not None
+        or capabilities.reasoning_modes
+        or capabilities.max_output_tokens is not None
+    ):
+        route = ProviderRoute(provider, provider_egress.base_url if provider_egress else None)
+        try:
+            validate_profile_policy(profile, route)
+        except ModelGatewayError:
+            raise _invalid_binding() from None
+    return profile
 
 
 def _invalid_binding() -> AgentHubError:

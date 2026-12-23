@@ -2,18 +2,14 @@
 
 from typing import Any
 
+from packages.model_gateway import provider_policy
 from packages.model_gateway.adapters.common.codec import (
     _apply_explicit_cache_breakpoints,
     _explicit_prompt_cache_enabled,
+    _value,
     openai_compatible_model_input,
 )
-from packages.model_gateway.adapters.openai_compatible.providers.aliyun import (
-    aliyun_options,
-)
-from packages.model_gateway.adapters.openai_compatible.providers.deepseek import (
-    flash_text_options,
-)
-from packages.model_gateway.contracts import AliyunDeepSeekRequestMode, ModelRequest
+from packages.model_gateway.contracts import ModelRequest
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 
@@ -34,19 +30,16 @@ def build_request(
     else:
         raise ModelGatewayError(ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE)
 
+    options = provider_policy.resolve_options(profile, credential, request, stream=stream)
     body = {
         "model": model,
         **openai_compatible_model_input(request),
-        "temperature": float(profile.temperature),
-        "max_tokens": profile.max_tokens,
+        **provider_policy.sampling_options(profile, credential, options),
+        **options,
         "stream": stream,
     }
-    if stream:
+    if stream and _value(profile.capabilities, "stream_usage", True):
         body["stream_options"] = {"include_usage": True}
-    if request.request_mode is not AliyunDeepSeekRequestMode.PROVIDER_DEFAULT:
-        body.update(aliyun_options(profile, provider, credential.base_url, request.request_mode))
-    elif stream and credential.provider == "deepseek":
-        body.update(flash_text_options(model, credential.base_url, request))
 
     if _explicit_prompt_cache_enabled(profile):
         _apply_explicit_cache_breakpoints(body["messages"], body.get("tools"))

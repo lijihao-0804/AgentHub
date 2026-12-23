@@ -333,6 +333,14 @@ class ModelGatewayService(ModelGateway):
                     raise ModelAttemptBudgetError(
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
                     )
+                if isinstance(self.adapter, ProviderRegistry):
+                    self.adapter.preflight(
+                        profile,
+                        credential,
+                        request,
+                        workspace_id=context.workspace_id,
+                        stream=False,
+                    )
                 for attempt in range(request.retry_policy.max_attempts):
                     pending_attempt = self.circuit_breaker.acquire_attempt(
                         credential.provider,
@@ -634,6 +642,10 @@ class ModelGatewayService(ModelGateway):
                 ):
                     raise ModelAttemptBudgetError(
                         "WORKSPACE_SCOPE_INVALID", "Invalid credential scope."
+                    )
+                if isinstance(self.adapter, ProviderRegistry):
+                    self.adapter.preflight(
+                        profile, credential, request, workspace_id=context.workspace_id, stream=True
                     )
                 for attempt in range(request.retry_policy.max_attempts):
                     pending_attempt = self.circuit_breaker.acquire_attempt(
@@ -997,6 +1009,14 @@ class ModelGatewayService(ModelGateway):
                 await self._generate_chain(context, model_profile_id, (profile,), ping)
             else:
                 credential = await self._enabled_credential(context, profile.provider_credential_id)
+                if isinstance(self.adapter, ProviderRegistry):
+                    self.adapter.preflight(
+                        profile,
+                        credential,
+                        ModelRequest(messages=(ModelMessage(role="user", content="ping"),)),
+                        workspace_id=context.workspace_id,
+                        stream=False,
+                    )
                 ticket = self.circuit_breaker.acquire_attempt(
                     credential.provider,
                     profile.model,
@@ -1083,6 +1103,7 @@ class ModelGatewayService(ModelGateway):
         if (
             credential is None
             or credential.enabled is False
+            or credential.id != profile.provider_credential_id
             or credential.workspace_id != profile.workspace_id
             or credential.provider != profile.provider
         ):

@@ -88,6 +88,18 @@ async def require_coach_version(
     if attached_replay and expected_id.lower() != str(version_id):
         expected_id = os.getenv("AGENTHUB_COACH_REPLAY_VERSION_ID", "")
         expected_hash = os.getenv("AGENTHUB_COACH_REPLAY_SPEC_HASH", "")
+        # Extra pins are deployer-controlled and never eligible for new generation.
+        # A second entry cannot override a current or previous digest.
+        if expected_id.lower() != str(version_id):
+            extra = os.getenv("AGENTHUB_COACH_REPLAY_PINS", "").split(",")
+            if len(extra) <= 16:
+                matches = [
+                    pair.partition(":")[2]
+                    for pair in extra
+                    if pair.partition(":")[0].lower() == str(version_id)
+                ]
+                if len(matches) == 1:
+                    expected_id, expected_hash = str(version_id), matches[0]
     if not (
         version_id.int
         and expected_id.lower() == str(version_id)

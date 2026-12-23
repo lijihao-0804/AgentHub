@@ -21,9 +21,25 @@ from packages.core.database import create_database
 from packages.core.execution_context.models import PrincipalContext
 from packages.model_gateway.capabilities import capabilities_from_mapping
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.registry import default_adapter
 from scripts.coach_publish import COACH_NAME, COACH_PROMPT_VERSION, _check_version
 
 TARGET_TOKENS = 8192
+
+
+def _published_capabilities(raw, published):
+    # Compare against the publisher's effective policy only for releases which
+    # actually include the new fields. Never infer them for a historical pin.
+    caps = capabilities_from_mapping(raw)
+    if "gateway_adapter" in published:
+        from dataclasses import replace
+
+        caps = replace(
+            caps,
+            gateway_adapter=caps.gateway_adapter or default_adapter(),
+            reasoning_mode=caps.reasoning_mode or "default",
+        )
+    return caps
 
 
 def _check_upgrade(source: AgentVersion, target: AgentVersion, profile_id: UUID) -> None:
@@ -126,7 +142,7 @@ async def _publish(
         or float(original.temperature) != model["temperature"]
         or original.max_tokens != 3072
         or original.timeout_seconds != 42
-        or capabilities_from_mapping(original.capabilities)
+        or _published_capabilities(original.capabilities, model["capabilities"])
         != capabilities_from_mapping(model["capabilities"])
     ):
         raise ValueError("Coach model or credential drift")

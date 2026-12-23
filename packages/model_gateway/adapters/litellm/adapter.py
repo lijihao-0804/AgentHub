@@ -13,6 +13,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from packages.core.config.settings import get_settings
+from packages.model_gateway import provider_policy, timing
 from packages.model_gateway.adapters.common import codec as _codec
 from packages.model_gateway.adapters.common.codec import (
     _apply_explicit_cache_breakpoints,
@@ -32,7 +33,6 @@ from packages.model_gateway.cache_capability import PromptCacheCapability, promp
 from packages.model_gateway.contracts import (
     AliyunDeepSeekRequestMode,
     CostEstimate,
-    ModelCapabilities,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -43,6 +43,7 @@ from packages.model_gateway.contracts import (
 from packages.model_gateway.egress import ProviderEgressError, ProviderEgressPolicy
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.provider_policy import sampling_options
 from packages.model_gateway.run_budget_adapter import ModelAttemptBudgetError
 
 logger = logging.getLogger(__name__)
@@ -55,14 +56,6 @@ _message_payload = _codec._message_payload
 _provider_tool_call = _codec._provider_tool_call
 
 _MISSING = object()
-_ALIYUN_BEIJING_HOST_SUFFIX = ".cn-beijing.maas.aliyuncs.com"
-_ALIYUN_BEIJING_OPENAI_PATH = "/compatible-mode/v1"
-_ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS = frozenset(
-    {
-        "deepseek-v4.1-flash-1017",
-        "deepseek-v4.1-flash-1214",
-    }
-)
 
 
 class LiteLLMClient(Protocol):
@@ -84,68 +77,6 @@ def _provider_model(credential: ProviderCredential, model: str) -> str:
     raise ModelGatewayError(ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE)
 
 
-def _is_verified_aliyun_beijing_openai_endpoint(base_url: str | None) -> bool:
-    if not base_url:
-        return False
-    try:
-        parsed = urlsplit(base_url)
-        hostname = parsed.hostname
-        port = parsed.port
-    except ValueError:
-        return False
-    return (
-        parsed.scheme == "https"
-        and hostname is not None
-        and hostname.endswith(_ALIYUN_BEIJING_HOST_SUFFIX)
-        and len(hostname) > len(_ALIYUN_BEIJING_HOST_SUFFIX)
-        and port is None
-        and parsed.username is None
-        and parsed.password is None
-        and parsed.path.rstrip("/") == _ALIYUN_BEIJING_OPENAI_PATH
-        and not parsed.query
-        and not parsed.fragment
-    )
-
-
-def _aliyun_deepseek_request_options(
-    profile: ModelProfile,
-    credential: ProviderCredential,
-    mode: AliyunDeepSeekRequestMode,
-) -> dict[str, Any]:
-    if mode is AliyunDeepSeekRequestMode.PROVIDER_DEFAULT:
-        return {}
-    provider = credential.provider.strip().lower().replace("_", "-")
-    if mode is AliyunDeepSeekRequestMode.SELECTOR_NON_THINKING:
-        capabilities = profile.capabilities
-        opted_in = (
-            capabilities.aliyun_deepseek_non_thinking
-            if isinstance(capabilities, ModelCapabilities)
-            else isinstance(capabilities, Mapping)
-            and capabilities.get("aliyun_deepseek_non_thinking") is True
-        )
-        if (
-            provider != "openai-compatible"
-            or (
-                profile.model != "deepseek-v4.1-flash"
-                and profile.model not in _ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS
-            )
-            or not credential.base_url
-            or not opted_in
-        ):
-            return {}
-    elif (
-        mode is not AliyunDeepSeekRequestMode.NON_THINKING
-        or provider != "openai-compatible"
-        or profile.model not in _ALIYUN_DEEPSEEK_NON_THINKING_SNAPSHOTS
-        or not _is_verified_aliyun_beijing_openai_endpoint(credential.base_url)
-    ):
-        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH)
-    # Alibaba Cloud's OpenAI-compatible API takes enable_thinking at the top level.
-    # LiteLLM passes extra_body through to the SDK, which merges it into the body.
-    # https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen-api-via-openai-chat-completions
-    return {"extra_body": {"enable_thinking": False}}
-
-
 def _request_payload(
     profile: ModelProfile,
     credential: ProviderCredential,
@@ -153,45 +84,29 @@ def _request_payload(
     *,
     stream: bool = False,
 ) -> dict[str, Any]:
+    model = _provider_model(credential, profile.model)
+    options = provider_policy.resolve_options(profile, credential, request, stream=stream)
     payload: dict[str, Any] = {
-        "model": _provider_model(credential, profile.model),
+        "model": model,
         **openai_compatible_model_input(request),
-        "temperature": float(profile.temperature),
-        "max_tokens": profile.max_tokens,
+        **sampling_options(profile, credential, options),
         "timeout": float(profile.timeout_seconds),
         "num_retries": 0,
         "api_key": credential.secret,
         "stream": stream,
     }
-    payload.update(_aliyun_deepseek_request_options(profile, credential, request.request_mode))
-    if stream:
-        # OpenAI-compatible providers omit usage from a stream unless it is asked
-        # for, and both providers this adapter speaks to are OpenAI-compatible.
-        # Without it a streamed run reports no tokens and no cost, which leaves
-        # the per-run cost ceiling with nothing to measure -- it would pass every
-        # check while reading as a guarantee.
+    # LiteLLM maps DeepSeek reasoning_effort to a boolean thinking toggle.
+    # Preserve the exact effort and provider-specific flags via the SDK body.
+    extra_body = dict(options)
+    if "thinking" in extra_body and payload["model"].startswith("deepseek/"):
+        payload["thinking"] = extra_body.pop("thinking")
+    if "max_completion_tokens" in payload and "reasoning_effort" in extra_body:
+        # Let the OpenAI mapper see the actual effort for sampling validation.
+        payload["reasoning_effort"] = extra_body.pop("reasoning_effort")
+    if extra_body:
+        payload["extra_body"] = extra_body
+    if stream and _value(profile.capabilities, "stream_usage", True):
         payload["stream_options"] = {"include_usage": True}
-        # Recheck the actual route on each attempt, including fallbacks. An
-        # implicit SDK endpoint or a compatible proxy isn't an opt-in target.
-        if (
-            (request.prefer_immediate_text is True or request.prefer_balanced_text is True)
-            and request.request_mode is AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
-            and credential.provider == "deepseek"
-            and payload["model"] == "deepseek/deepseek-flash"
-            and credential.base_url in ("https://api.deepseek.com", "https://api.deepseek.com/v1")
-            and not request.tools
-            and request.response_schema is None
-            and request.required_capabilities.required.isdisjoint(
-                ("tool_calling", "structured_output")
-            )
-            and all(m.role != "tool" and not m.tool_calls for m in request.messages)
-        ):
-            if request.prefer_immediate_text:
-                payload["thinking"] = {"type": "disabled"}
-            else:
-                # LiteLLM's DeepSeek mapper collapses low into thinking=enabled.
-                # Pass the effort through unchanged and leave thinking at its default.
-                payload["extra_body"] = {"reasoning_effort": "low"}
     if credential.base_url:
         payload["api_base"] = credential.base_url
     if _explicit_prompt_cache_enabled(profile):
@@ -472,6 +387,8 @@ class _StreamEnd:
         self.final_usage = False
         self.reported_usage: ModelUsage | None = None
         self.quoted_markers = 0
+        self._reasoning_seen = False
+        self._content_seen = False
         self._line = bytearray()
         self._data = bytearray()
         self._overflow = False
@@ -563,6 +480,19 @@ class _StreamEnd:
             self.final_usage = False
         choices = _value(chunk, "choices")
         if choices:
+            # Observe the original SSE before SDK transformations, or the
+            # injected client's deltas when no HTTP response exists.
+            if not (self._reasoning_seen and self._content_seen):
+                for choice in choices:
+                    delta = _value(choice, "delta")
+                    reasoning = _value(delta, "reasoning_content")
+                    content = _value(delta, "content")
+                    if not self._reasoning_seen and isinstance(reasoning, str) and reasoning:
+                        timing.mark("first_reasoning_ms")
+                        self._reasoning_seen = True
+                    if not self._content_seen and isinstance(content, str) and content:
+                        timing.mark("first_content_ms")
+                        self._content_seen = True
             reason = _stream_finish_reason(chunk)
             if isinstance(reason, str) and reason.strip():
                 self.reason = True
@@ -698,6 +628,12 @@ class LiteLLMProviderAdapter:
                 profile, credential, response_hook=end.observe, streaming=True
             ) as bound:
                 payload.update(client=bound.client, api_base=bound.base_url)
+                # LiteLLM adds include_usage=True for official OpenAI hosts
+                # when omitted. Other endpoints may reject stream_options entirely.
+                if "stream_options" not in payload and payload["model"].startswith("openai/"):
+                    host = urlsplit(bound.base_url).hostname or ""
+                    if host == "api.openai.com" or host.endswith(".api.openai.com"):
+                        payload["stream_options"] = {"include_usage": False}
                 inner = self._stream_payload(profile, credential, payload, end=end)
                 try:
                     async for event in inner:

@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from typing import Any
 
-from packages.model_gateway.context_metadata import context_metadata_from_mapping
 from packages.model_gateway.contracts import (
     CapabilityRequirements,
     ModelCapabilities,
@@ -11,7 +10,8 @@ from packages.model_gateway.contracts import (
 )
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 
-_BOOLEAN_CAPABILITIES = (
+# Request requirements cannot opt a profile into caching or provider controls.
+_REQUEST_CAPABILITIES = (
     "tool_calling",
     "streaming",
     "structured_output",
@@ -25,25 +25,23 @@ def capabilities_from_mapping(values: Mapping[str, Any]) -> ModelCapabilities:
 
     if not isinstance(values, Mapping):
         raise ValueError("capabilities must be a mapping")
-    for capability in _BOOLEAN_CAPABILITIES:
-        value = values.get(capability)
-        if value is not None and not isinstance(value, bool):
-            raise ValueError(f"{capability} must be a boolean")
-    max_context_tokens = values.get("max_context_tokens")
-    if max_context_tokens is not None and (
-        isinstance(max_context_tokens, bool)
-        or not isinstance(max_context_tokens, int)
-        or max_context_tokens <= 0
-    ):
-        raise ValueError("max_context_tokens must be positive")
+    modes = values.get("reasoning_modes", [])
+    if type(modes) is not list:
+        raise ValueError("reasoning_modes must be a JSON list")
     return ModelCapabilities(
-        tool_calling=values.get("tool_calling") is True,
-        streaming=values.get("streaming") is True,
-        structured_output=values.get("structured_output") is True,
-        vision=values.get("vision") is True,
-        max_context_tokens=max_context_tokens,
-        context_metadata=context_metadata_from_mapping(values.get("context_metadata")),
-        aliyun_deepseek_non_thinking=values.get("aliyun_deepseek_non_thinking") is True,
+        tool_calling=values.get("tool_calling", False),
+        streaming=values.get("streaming", False),
+        structured_output=values.get("structured_output", False),
+        vision=values.get("vision", False),
+        max_context_tokens=values.get("max_context_tokens"),
+        context_metadata=values.get("context_metadata"),
+        aliyun_deepseek_non_thinking=values.get("aliyun_deepseek_non_thinking", False),
+        explicit_prompt_cache=values.get("explicit_prompt_cache", False),
+        gateway_adapter=values.get("gateway_adapter"),
+        reasoning_mode=values.get("reasoning_mode"),
+        reasoning_modes=tuple(modes),
+        stream_usage=values.get("stream_usage", True),
+        max_output_tokens=values.get("max_output_tokens"),
     )
 
 
@@ -56,8 +54,12 @@ def validate_capabilities(
     capabilities = (
         values if isinstance(values, ModelCapabilities) else capabilities_from_mapping(values)
     )
+    # No route currently verifies explicit breakpoints. Keep the declaration
+    # readable for historical snapshots, but never turn it into permission.
+    if capabilities.explicit_prompt_cache:
+        raise ModelGatewayError(ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH)
     for name in required.required:
-        if name not in _BOOLEAN_CAPABILITIES or not getattr(capabilities, name):
+        if name not in _REQUEST_CAPABILITIES or not getattr(capabilities, name):
             raise ModelGatewayError(ModelGatewayErrorCode.MODEL_CAPABILITY_MISMATCH)
     if required.max_context_tokens is not None:
         available = capabilities.max_context_tokens

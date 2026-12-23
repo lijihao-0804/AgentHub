@@ -1,5 +1,6 @@
 """Aliyun DeepSeek modes, evaluated against the actual attempt's route."""
 
+import re
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
@@ -9,6 +10,21 @@ from packages.model_gateway.models import ModelProfile
 
 _SNAPSHOTS = frozenset({"deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"})
 _BEIJING_SUFFIX = ".cn-beijing.maas.aliyuncs.com"
+_FIXED_ENDPOINT = re.compile(
+    r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cn-beijing\.maas\.aliyuncs\.com"
+    r"/compatible-mode/v1/?"
+)
+
+
+def beijing_modes(model: str, base_url: str | None) -> dict[str, dict[str, bool | str]]:
+    """Verified request fields only. No claim about internal compute allocation."""
+    if model == "deepseek-v4.1-flash-1214" and _FIXED_ENDPOINT.fullmatch(base_url or ""):
+        return {
+            "off": {"enable_thinking": False},
+            "low": {"enable_thinking": True, "reasoning_effort": "low"},
+            "high": {"enable_thinking": True, "reasoning_effort": "high"},
+        }
+    return {}
 
 
 def _beijing_endpoint(base_url: str | None) -> bool:

@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, with_config
+from typing_extensions import TypedDict
+
+from packages.model_gateway.capabilities import capabilities_from_mapping
 
 
 class ProviderCredentialCreateRequest(BaseModel):
@@ -44,29 +47,60 @@ class ProviderCredentialResponse(BaseModel):
     created_at: datetime
 
 
-class ModelProfileCreateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+@with_config(ConfigDict(extra="forbid", strict=True))
+class ProfileCapabilitiesInput(TypedDict, total=False):
+    """Only explicitly supplied declarations are persisted, including on PATCH."""
 
+    tool_calling: bool
+    streaming: bool
+    structured_output: bool
+    vision: bool
+    max_context_tokens: int | None
+    context_metadata: dict[str, Any] | None
+    aliyun_deepseek_non_thinking: bool
+    explicit_prompt_cache: bool
+    gateway_adapter: Literal["native", "litellm"] | None
+    reasoning_mode: Literal["default", "auto", "off", "low", "high"] | None
+    reasoning_modes: list[Literal["off", "low", "high"]]
+    stream_usage: bool
+    max_output_tokens: int | None
+
+
+class _ProfileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    capabilities: ProfileCapabilitiesInput = Field(default_factory=dict)
+    max_tokens: int | None = Field(default=None, gt=0, strict=True)
+
+    @model_validator(mode="after")
+    def _validate_declarations(self) -> Self:
+        if "capabilities" in self.model_fields_set:
+            caps = capabilities_from_mapping(self.capabilities)
+            if (
+                self.max_tokens is not None
+                and caps.max_output_tokens is not None
+                and self.max_tokens > caps.max_output_tokens
+            ):
+                raise ValueError("max_tokens exceeds max_output_tokens")
+        return self
+
+
+class ModelProfileCreateRequest(_ProfileInput):
     provider_credential_id: UUID
     model: str = Field(min_length=1, max_length=128)
     temperature: Decimal = Field(default=Decimal("0"), ge=0)
     max_tokens: int = Field(gt=0, strict=True)
     timeout_seconds: Decimal = Field(gt=0)
     fallback_profile_id: UUID | None = None
-    capabilities: dict[str, Any] = Field(default_factory=dict)
     enabled: bool = True
 
 
-class ModelProfilePatchRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ModelProfilePatchRequest(_ProfileInput):
     provider_credential_id: UUID | None = None
     model: str | None = Field(default=None, min_length=1, max_length=128)
     temperature: Decimal | None = Field(default=None, ge=0)
-    max_tokens: int | None = Field(default=None, gt=0, strict=True)
     timeout_seconds: Decimal | None = Field(default=None, gt=0)
     fallback_profile_id: UUID | None = None
-    capabilities: dict[str, Any] | None = None
     enabled: bool | None = None
 
 

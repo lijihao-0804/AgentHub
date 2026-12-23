@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from packages.model_gateway.cache_capability import PromptCacheCapability
 from packages.model_gateway.contracts import ModelRequest, ModelResponse, ModelStreamEvent
+from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ProviderCredential
 from packages.model_gateway.profile_resolution import ResolvedModelProfile
 
@@ -43,6 +44,32 @@ class ProviderRegistry:
 
     def name_for(self, profile: ResolvedModelProfile) -> str:
         return getattr(profile.capabilities, "gateway_adapter", None) or self.default
+
+    def preflight(
+        self,
+        profile: ResolvedModelProfile,
+        credential: ProviderCredential,
+        request: ModelRequest,
+        *,
+        workspace_id: str,
+        stream: bool,
+    ) -> None:
+        """Validate the effective route before acquiring a slot or reserving cost."""
+        from packages.model_gateway.provider_policy import resolve_options, validate_profile_policy
+
+        if (
+            credential.id != profile.provider_credential_id
+            or credential.workspace_id != profile.workspace_id
+            or str(profile.workspace_id) != str(workspace_id)
+        ):
+            raise ModelGatewayError(ModelGatewayErrorCode.AGENT_VERSION_MODEL_BINDING_INVALID)
+        validate_profile_policy(profile, credential)
+        resolve_options(profile, credential, request, stream=stream)
+        try:
+            self.resolve(profile)
+        except ImportError:
+            # Optional legacy dependencies may intentionally be absent.
+            raise ModelGatewayError(ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE) from None
 
     def resolve(self, profile: ResolvedModelProfile) -> ModelProviderAdapter:
         name = self.name_for(profile)

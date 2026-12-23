@@ -67,6 +67,7 @@ from packages.knowledge.snapshots import KnowledgeSnapshotService, ResolvedKnowl
 from packages.knowledge.sparse_profile import SPARSE_FIELDS, SparseProfile
 from packages.mcp.models import McpConnection
 from packages.memory.selection_policy import SUPPORTED_MEMORY_SELECTION_POLICIES
+from packages.model_gateway import registry
 from packages.model_gateway.adapters.local_context_catalog import (
     apply_local_context_catalog,
     load_local_context_catalog,
@@ -86,6 +87,7 @@ from packages.model_gateway.profile_resolution import (
     ModelProfileResolver,
     ResolvedModelProfile,
 )
+from packages.model_gateway.provider_policy import validate_profile_policy
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.tools.validation import validate_executable_tool_spec
 from packages.wiki.models import WikiCompilation
@@ -614,6 +616,7 @@ class AgentPublishService:
             raise _model_profile_unavailable() from None
         providers: dict[UUID, str] = {}
         provider_egress: dict[UUID, ProviderEgress] = {}
+        validated = []
         for profile in chain:
             credential = await repository.get_provider_credential(
                 context, profile.provider_credential_id
@@ -622,9 +625,22 @@ class AgentPublishService:
                 raise _model_profile_unavailable()
             providers[profile.id] = credential.provider
             try:
+                # Validate the same concrete adapter that will be hashed, even if
+                # the server default changes during subsequent resolution.
+                caps = profile.capabilities
+                profile = replace(
+                    profile,
+                    capabilities=replace(
+                        caps,
+                        gateway_adapter=caps.gateway_adapter or registry.default_adapter(),
+                        reasoning_mode=caps.reasoning_mode or "default",
+                    ),
+                )
+                validate_profile_policy(profile, credential)
                 normalized_base_url = normalize_provider_base_url(credential.base_url)
-            except ProviderEgressError:
+            except (ModelGatewayError, ProviderEgressError, ValueError):
                 raise _model_profile_unavailable() from None
+            validated.append(profile)
             # A v1 ``None`` is an explicit provider-scoped default choice.
             # The transport resolves it from policy-owned builtins, never from
             # SDK state or environment variables.
@@ -632,6 +648,7 @@ class AgentPublishService:
                 policy_version=PROVIDER_EGRESS_POLICY_VERSION,
                 base_url=normalized_base_url,
             )
+        chain = tuple(validated)
         if agent.runtime_config.get("context_policy") is not None:
             try:
                 catalog = (
@@ -1137,6 +1154,7 @@ def _profile_projection(
     include_context_metadata: bool = False,
     provider_egress: ProviderEgress | None = None,
 ) -> dict[str, Any]:
+    caps = profile.capabilities
     result = {
         "provider": provider,
         "model": profile.model,
@@ -1144,15 +1162,40 @@ def _profile_projection(
         "max_tokens": profile.max_tokens,
         "timeout_seconds": _canonical_float(profile.timeout_seconds),
         "capabilities": {
-            "tool_calling": profile.capabilities.tool_calling,
-            "streaming": profile.capabilities.streaming,
-            "structured_output": profile.capabilities.structured_output,
-            "vision": profile.capabilities.vision,
-            "max_context_tokens": profile.capabilities.max_context_tokens,
+            "tool_calling": caps.tool_calling,
+            "streaming": caps.streaming,
+            "structured_output": caps.structured_output,
+            "vision": caps.vision,
+            "max_context_tokens": caps.max_context_tokens,
         },
     }
-    context_metadata = getattr(profile.capabilities, "context_metadata", None)
-    if getattr(profile.capabilities, "aliyun_deepseek_non_thinking", False) is True:
+    # Two-part historical reconstructions have no egress or gateway policy.
+    # Real publication always has a ProviderEgress, even for a null base URL.
+    adapter = getattr(caps, "gateway_adapter", None)
+    mode = getattr(caps, "reasoning_mode", None)
+    modes = getattr(caps, "reasoning_modes", ())
+    stream_usage = getattr(caps, "stream_usage", True)
+    output_limit = getattr(caps, "max_output_tokens", None)
+    cache = getattr(caps, "explicit_prompt_cache", False)
+    if (
+        provider_egress is not None
+        or adapter is not None
+        or mode is not None
+        or modes
+        or not stream_usage
+        or output_limit is not None
+        or cache
+    ):
+        result["capabilities"].update(
+            gateway_adapter=adapter or registry.default_adapter(),
+            reasoning_mode=mode or "default",
+            reasoning_modes=list(modes),
+            stream_usage=stream_usage,
+            max_output_tokens=output_limit,
+            explicit_prompt_cache=cache,
+        )
+    context_metadata = getattr(caps, "context_metadata", None)
+    if getattr(caps, "aliyun_deepseek_non_thinking", False) is True:
         result["capabilities"]["aliyun_deepseek_non_thinking"] = True
     if include_context_metadata and context_metadata is not None:
         result["capabilities"]["context_metadata"] = context_metadata_to_mapping(context_metadata)

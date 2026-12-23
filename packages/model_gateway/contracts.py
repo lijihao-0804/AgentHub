@@ -280,8 +280,13 @@ class ModelStreamEvent:
             raise ValueError("stream event payload does not match event_type")
 
 
+_FIXED_REASONING_MODES = ("off", "low", "high")
+
+
 @dataclass(frozen=True, slots=True)
 class ModelCapabilities:
+    """Server-owned profile declarations. Route support is checked separately."""
+
     tool_calling: bool = False
     streaming: bool = False
     structured_output: bool = False
@@ -293,22 +298,57 @@ class ModelCapabilities:
     )
     aliyun_deepseek_non_thinking: bool = False
     explicit_prompt_cache: bool = False
+    gateway_adapter: str | None = None
+    reasoning_mode: str | None = None
+    reasoning_modes: tuple[str, ...] = ()
+    stream_usage: bool = True
+    max_output_tokens: int | None = None
 
     def __post_init__(self) -> None:
-        if type(self.aliyun_deepseek_non_thinking) is not bool:
-            raise ValueError("aliyun_deepseek_non_thinking must be a boolean")
-        if type(self.explicit_prompt_cache) is not bool:
-            raise ValueError("explicit_prompt_cache must be a boolean")
-        if self.max_context_tokens is not None and (
-            isinstance(self.max_context_tokens, bool)
-            or not isinstance(self.max_context_tokens, int)
-            or self.max_context_tokens <= 0
+        for name in (
+            "tool_calling",
+            "streaming",
+            "structured_output",
+            "vision",
+            "aliyun_deepseek_non_thinking",
+            "explicit_prompt_cache",
+            "stream_usage",
         ):
-            raise ValueError("max_context_tokens must be positive")
+            if type(getattr(self, name)) is not bool:
+                raise ValueError(f"{name} must be a boolean")
+        for name in ("max_context_tokens", "max_output_tokens"):
+            limit = getattr(self, name)
+            if limit is not None and (type(limit) is not int or limit <= 0):
+                raise ValueError(f"{name} must be positive")
+        if (
+            self.max_output_tokens is not None
+            and self.max_context_tokens is not None
+            and self.max_output_tokens > self.max_context_tokens
+        ):
+            raise ValueError("max_output_tokens exceeds max_context_tokens")
+        if self.gateway_adapter is not None and (
+            type(self.gateway_adapter) is not str
+            or self.gateway_adapter not in ("native", "litellm")
+        ):
+            raise ValueError("invalid gateway_adapter")
+        # JSON snapshots (including Wiki plans) restore arrays as lists.
+        if type(self.reasoning_modes) not in (list, tuple) or any(
+            type(mode) is not str or mode not in _FIXED_REASONING_MODES
+            for mode in self.reasoning_modes
+        ):
+            raise ValueError("invalid reasoning_modes")
+        modes = tuple(self.reasoning_modes)
+        if len(set(modes)) != len(modes):
+            raise ValueError("duplicate reasoning_modes")
+        object.__setattr__(self, "reasoning_modes", modes)
+        mode = self.reasoning_mode
+        if mode is not None and (type(mode) is not str or mode not in ("default", "auto", *modes)):
+            raise ValueError("invalid or undeclared reasoning_mode")
         try:
             metadata = validate_context_metadata(
                 self.context_metadata,
                 max_context_tokens=self.max_context_tokens,
+                output_allowance=self.max_output_tokens,
             )
         except ValueError as error:
             raise ValueError(f"invalid context_metadata: {error}") from None

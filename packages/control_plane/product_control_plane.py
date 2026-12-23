@@ -8,6 +8,7 @@ publication semantics.
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import fields
 from decimal import Decimal
 from time import perf_counter
 from typing import Any, NoReturn
@@ -37,15 +38,63 @@ from packages.knowledge.models import (
     KnowledgeSnapshot,
     KnowledgeSnapshotItem,
 )
-from packages.model_gateway.capabilities import capabilities_from_mapping
-from packages.model_gateway.contracts import ModelGateway
+from packages.model_gateway.contracts import ModelCapabilities, ModelGateway
 from packages.model_gateway.credentials import CredentialEncryptionError
 from packages.model_gateway.egress import ProviderEgressError, normalize_provider_base_url
+from packages.model_gateway.errors import ModelGatewayError
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.provider_policy import validate_profile_policy
 from packages.tools.validation import validate_executable_tool_spec
 from packages.wiki.models import WikiCompilation
 
 _SUPPORTED_LITELLM_PROVIDERS = frozenset({"deepseek", "openai-compatible", "openai"})
+_PROFILE_FIELDS = frozenset(
+    {
+        "provider_credential_id",
+        "model",
+        "temperature",
+        "max_tokens",
+        "timeout_seconds",
+        "fallback_profile_id",
+        "capabilities",
+        "enabled",
+    }
+)
+_CAPABILITY_FIELDS = frozenset(field.name for field in fields(ModelCapabilities))
+
+
+def _check_profile_metadata(value: Any) -> None:
+    # Catalog source records are open JSON and appear in read projections. Never
+    # let them double as a second provider configuration or credential store.
+    if isinstance(value, dict):
+        for name, child in value.items():
+            if not isinstance(name, str) or name.lower().replace("-", "_") in {
+                "api_key",
+                "api_base",
+                "base_url",
+                "secret",
+                "secret_ciphertext",
+                "authorization",
+                "headers",
+                "extra_headers",
+                "extra_body",
+                "extra_query",
+                "provider_credential_id",
+                "prefer_immediate_text",
+                "prefer_balanced_text",
+                "reasoning_effort",
+                "gateway_adapter",
+                "reasoning_mode",
+                "reasoning_modes",
+                "request_mode",
+                "stream_usage",
+            }:
+                raise ValueError("Unexpected provider configuration in metadata")
+            _check_profile_metadata(child)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            _check_profile_metadata(child)
+
 
 # This is the server-owned catalog.  The three read tools are backed by
 # ToolRegistry; create_ticket is the existing ActionRuntime builtin action.
@@ -613,26 +662,41 @@ class ProductControlPlaneService:
         profile_id: UUID | None,
         values: dict[str, Any],
     ) -> None:
-        credential = await session.scalar(
-            select(ProviderCredential.id).where(
-                ProviderCredential.id == values["provider_credential_id"],
-                ProviderCredential.workspace_id == workspace_id,
-            )
+        if not values.keys() <= _PROFILE_FIELDS:
+            raise AgentHubError("INVALID_MODEL_PROFILE", "The model profile is invalid.", 422)
+        credential = await self._credential_row(
+            session, workspace_id, values["provider_credential_id"]
         )
         if credential is None:
             _not_found("PROVIDER_CREDENTIAL_NOT_FOUND", "The provider credential was not found.")
         if not isinstance(values.get("model"), str) or not values["model"].strip():
             raise AgentHubError("INVALID_MODEL_PROFILE", "The model profile is invalid.", 422)
         try:
-            capabilities_from_mapping(values.get("capabilities", {}))
+            declarations = values.get("capabilities", {})
+            if not isinstance(declarations, dict) or not declarations.keys() <= _CAPABILITY_FIELDS:
+                raise ValueError
+            _check_profile_metadata(declarations.get("context_metadata"))
             if Decimal(str(values["temperature"])) < 0:
                 raise ValueError
-            if int(values["max_tokens"]) <= 0 or Decimal(str(values["timeout_seconds"])) <= 0:
+            if type(values["max_tokens"]) is not int or values["max_tokens"] <= 0:
                 raise ValueError
-        except (ArithmeticError, TypeError, ValueError) as exc:
+            if Decimal(str(values["timeout_seconds"])) <= 0:
+                raise ValueError
+            # Validate the proposed post-PATCH combination. The workspace projection
+            # contains no secret, and the candidate is never attached to the session.
+            validate_profile_policy(
+                ModelProfile(
+                    model=values["model"],
+                    max_tokens=values["max_tokens"],
+                    temperature=values["temperature"],
+                    capabilities=declarations,
+                ),
+                ProviderCredential(**credential),
+            )
+        except (ArithmeticError, TypeError, ValueError, RecursionError, ModelGatewayError):
             raise AgentHubError(
                 "INVALID_MODEL_PROFILE", "The model profile is invalid.", 422
-            ) from exc
+            ) from None
         fallback = values.get("fallback_profile_id")
         if fallback is None:
             return
