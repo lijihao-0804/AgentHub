@@ -11,7 +11,7 @@ from sqlalchemy import Row
 
 from apps.api.coach_revocation import CoachStreamResponse
 from apps.api.coach_runtime import get_coach_runtime
-from apps.api.coach_turns import coach_events, require_coach_run
+from apps.api.coach_turns import EMPTY_RESPONSE, coach_events, empty_completion, require_coach_run
 from apps.api.dependencies import get_db_session_factory
 from apps.api.routes.coach import Access, binding_keys
 from packages.agent_runtime.interactive import project_interactive
@@ -72,6 +72,9 @@ class CoachRunStatusResponse(CoachRunResponse):
 
 def _project(run: AgentRun | Row) -> CoachRunResponse:
     response = CoachRunResponse.model_validate(run, from_attributes=True)
+    if empty_completion(response.status, response.final_output):
+        response.status = "FAILED"
+        response.failure_code = EMPTY_RESPONSE
     if response.status != "SUCCEEDED":
         response.final_output = None
     return response
@@ -125,7 +128,7 @@ async def get_coach_run(
     if (
         response.status == "SUCCEEDED"
         and response.tool_call_count == 0
-        and (response.final_output or "").strip()
+        and response.final_output is not None
     ):
         label = getattr(run, "presentation_kind", None)
         if parsed := parse_code_label(label):

@@ -736,6 +736,15 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     }
     result: dict[str, Any] = {}
     for key, value in metadata.items():
+        if key == "empty_reason":
+            if type(value) is str and value in {
+                "GATEWAY_EMPTY",
+                "CONTROL_NO_BODY",
+                "NO_VISIBLE_TEXT",
+                "PROVIDER_REFUSED",
+            }:
+                result[key] = value
+            continue
         if key == "presentation_v1":
             if is_presentation_label_v1(value):
                 result[key] = value

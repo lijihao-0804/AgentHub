@@ -45,9 +45,8 @@ from packages.agent_runtime.paper_sentences import (
     sentence_target,
 )
 from packages.agent_runtime.presentation import (
-    PresentationParser,
+    CoachOutputParser,
     is_interactive_choices,
-    split_presentation,
 )
 from packages.agent_runtime.run_governance import require_governance
 from packages.agent_runtime.runtime_projection import (
@@ -78,6 +77,7 @@ from packages.model_gateway.contracts import (
     ModelStreamEventType,
     ModelToolDefinition,
     ResolvedModelExecutionPlan,
+    has_visible_content,
 )
 from packages.model_gateway.effort import choose_effort
 from packages.model_gateway.errors import (
@@ -830,6 +830,11 @@ class _RuntimeGraphInferenceMixin:
                     "emergency_compaction_retry": emergency_compaction_retry,
                     **purpose,
                     **memory_delivery,
+                    **(
+                        {"empty_reason": "GATEWAY_EMPTY"}
+                        if isinstance(error, EmptyModelResponseError)
+                        else {}
+                    ),
                     **(_usage_step_metadata(receipt) if receipt is not None else {}),
                 },
             )
@@ -873,11 +878,15 @@ class _RuntimeGraphInferenceMixin:
         presentation = {}
         coach_view = None
         choices = self._presentation_choices()
+        empty_reason = "NO_VISIBLE_TEXT"
         if choices:
-            body, choice = split_presentation(response.content, choices)
+            parser = CoachOutputParser(choices)
+            body = parser.feed(response.content) + parser.finish()
+            choice = parser.choice
+            empty_reason = parser.empty_reason
             response = replace(response, content=body)
             if (
-                body.strip()
+                has_visible_content(body)
                 and not response.tool_calls
                 and response.finish_reason
                 not in {"length", "refusal", "content_filter", "tool_calls"}
@@ -1028,7 +1037,7 @@ class _RuntimeGraphInferenceMixin:
                 *state["turn_transcript"],
                 transcript_assistant(state, assistant),
             ]
-        if not response.tool_calls and not response.content.strip():
+        if not response.tool_calls and not has_visible_content(response.content):
             empty_code = (
                 "MODEL_PROVIDER_REFUSED"
                 if response.finish_reason in {"content_filter", "refusal"}
@@ -1037,7 +1046,17 @@ class _RuntimeGraphInferenceMixin:
             await model_step(
                 "MODEL",
                 "FAILED",
-                {"model_round": next_round, "error_code": empty_code, **memory_delivery},
+                {
+                    "model_round": next_round,
+                    "error_code": empty_code,
+                    "empty_reason": (
+                        "PROVIDER_REFUSED"
+                        if empty_code == "MODEL_PROVIDER_REFUSED"
+                        else empty_reason
+                    ),
+                    **_usage_step_metadata(response),
+                    **memory_delivery,
+                },
             )
             return {
                 "messages": messages,
@@ -1444,7 +1463,7 @@ class _RuntimeGraphInferenceMixin:
         # One parser per physical attempt. A hidden header must not trip the
         # visible-text retry fence or leak a pending prefix into a retry.
         choices = self._presentation_choices()
-        parser = PresentationParser(choices) if choices else None
+        parser = CoachOutputParser(choices) if choices else None
         stream = gateway.stream_resolved(self.context, state["spec"].model_plan, request)
         self.active_model_stream = stream
         table_only = self._wants_warehouse_table(state)

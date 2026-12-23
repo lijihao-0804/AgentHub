@@ -1,10 +1,12 @@
 """One optional first-line presentation hint, shared by streaming and final text."""
 
+import json
 import re
 import unicodedata
 from io import StringIO
 
 from packages.agent_runtime.interactive import resolve_interactive
+from packages.model_gateway.contracts import has_visible_content
 
 _PREFIX = "[[view:"
 _MAX_LINE = 64  # Includes LF or CRLF. Never buffer an entire model answer.
@@ -12,6 +14,7 @@ _HEADER = re.compile(r"\[\[view:([^\[\]\r\n]*)\]\]\r?")
 # A model may echo a catalog heading on the marker line. Keep the
 # heading as text, without granting a view to a malformed control line.
 _CATALOG_ECHO = re.compile(r"\[\[view:([a-z][a-z0-9_]{0,23})\]\][ \t]+(?=#[0-9]{1,9}[ \t])")
+_INLINE_VIEW = re.compile(r"\[\[view:[a-z][a-z0-9_]{0,23}\]\][ \t]*(?=[\w*#])")
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,23}")
 _UI_PREFIX = "[[ui:"
 _UI_MAX_LINE = 12_288  # From the marker through LF, including an optional CR.
@@ -43,6 +46,22 @@ _PROSE_START = re.compile(
     r"(?:[\u3400-\u9fff]|(?:[A-Za-z]+|#{1,6}|[0-9]{1,3}\.)[ \t]+[A-Za-z\u3400-\u9fff])"
 )
 _PROSE_PREFIX = re.compile(r"(?:[A-Za-z]+|#{1,6}|[0-9]{1,3}\.?)[ \t]*")
+_MD_PREFIX = re.compile(r"(?:[-+*][ \t]+)?(?:\*{0,2}|_{1,2}|~{1,2}|\x60{1,2})|[-+]")
+_MD_START = re.compile(
+    r"(?:(?:[-+*][ \t]+)(?:\*{1,2}|__)?|\*{1,2}|__)[A-Za-z\u3400-\u9fff]|~{3}|\x60{3}"
+)
+
+
+def _closed_envelope(value: str) -> bool:
+    # A structurally closed object separates the following prose even when the
+    # renderer rejects its schema. This never selects or repairs a component.
+    match = _UI_HEADER.fullmatch(value)
+    if not match or _UI_PREFIX in match[1]:
+        return False
+    try:
+        return type(json.loads(match[1])) is dict
+    except (ValueError, RecursionError):
+        return False
 
 
 def is_interactive_choices(choices: object) -> bool:
@@ -70,6 +89,7 @@ class _InteractiveParser:
         self._await_prose = False
         self._probe = ""
         self._suppress_tail = False
+        self.saw_control = False
 
     def _hold(self, char: str) -> None:
         if self._held.tell() < _UI_MAX_LINE:
@@ -169,6 +189,7 @@ class _InteractiveParser:
             output.write(first)
 
     def _begin_control(self) -> None:
+        self.saw_control = True
         self._prefix.clear()
         self.choice = None
         fence = self._fence or self._closing
@@ -260,23 +281,40 @@ class _InteractiveParser:
     def _probe_prose(self, char: str, output: StringIO) -> bool:
         """Consume only non-structural prefixes. Re-scan any ambiguous delimiter."""
         control = self._control
+        if (
+            control is not None
+            and control.getvalue() == "[[ui:none]]"
+            and char not in "\r\n"
+        ):
+            # No JSON payload, so even one word or a number can be an answer.
+            # Reprocess the first character to filter any second private control.
+            if char in " \t":
+                if len(self._probe) < 64:
+                    self._probe += char
+                return True
+            self._control = None
+            self._await_prose = self._eligible = False
+            self._line_start = True
+            self._literal(self._probe, output)
+            self._probe = ""
+            return False
         if control is None and not self._probe and char in " \t\r\n":
             self._hold(char)
             return True
         candidate = self._probe + char
         text = candidate.lstrip(" \t")
-        if len(candidate) <= 64 and (not text or _PROSE_PREFIX.fullmatch(text)):
+        if len(candidate) <= 64 and (
+            not text or _PROSE_PREFIX.fullmatch(text) or _MD_PREFIX.fullmatch(text)
+        ):
             self._probe = candidate
             return True
 
         self._await_prose = False
         prefix, self._probe = self._probe, ""
-        if _PROSE_START.fullmatch(text):
-            if control is not None:
-                match = _UI_HEADER.fullmatch(control.getvalue())
-                if not match or resolve_interactive(match[1], None) is None:
-                    self._eligible = False
-                    return False
+        if _PROSE_START.fullmatch(text) or _MD_START.fullmatch(text):
+            if control is not None and not _closed_envelope(control.getvalue()):
+                self._eligible = False
+                return False
             self._control = None
             self._eligible = False
             self._line_start = True
@@ -329,8 +367,11 @@ class PresentationParser:
     The caller separately verifies the outcome, body and absence of tool calls.
     """
 
-    def __init__(self, choices: tuple[str, ...]) -> None:
+    def __init__(self, choices: tuple[str, ...], *, guard_legacy: bool = False) -> None:
         self.choice: str | None = None
+        self._guard_legacy = guard_legacy
+        self._discard_line = False
+        self.saw_legacy = False
         self._choices = choices
         self._pending: str | None = "" if type(choices) is tuple and choices else None
         self._ui = _InteractiveParser() if is_interactive_choices(choices) else None
@@ -345,6 +386,12 @@ class PresentationParser:
             self.choice = self._ui.choice
             return output
 
+        if self._discard_line:
+            if "\n" not in chunk:
+                return ""
+            self._pending = None
+            return chunk.partition("\n")[2]
+
         if len(pending) < len(_PREFIX):
             prefix = pending + chunk[: len(_PREFIX) - len(pending)]
             if not _PREFIX.startswith(prefix):
@@ -352,8 +399,20 @@ class PresentationParser:
 
         room = _MAX_LINE - len(pending)
         end = chunk.find("\n", 0, room)
+        if self._guard_legacy and len(pending) + len(chunk) >= len(_PREFIX):
+            self.saw_legacy = True
+            # A body without a separating LF cannot grant the legacy view.
+            # Decide within the same bounded prefix for whole and split chunks.
+            inline = _INLINE_VIEW.match(pending + chunk[:room])
+            if inline:
+                self._pending = None
+                return chunk[inline.end() - len(pending) :]
         if end < 0:
             if len(chunk) >= room:
+                if self._guard_legacy:
+                    self._discard_line = True
+                    self._pending = ""
+                    return self.feed(chunk)
                 return self.finish() + chunk
             self._pending = pending + chunk
             return ""
@@ -364,6 +423,8 @@ class PresentationParser:
             echo = _CATALOG_ECHO.match(pending + chunk[:end])
             if echo and echo[1] in self._choices:
                 return (pending + chunk)[echo.end() :]
+            if self._guard_legacy:
+                return chunk[end + 1 :]
             return pending + chunk
         kind = match[1]
         if kind != "none" and _IDENTIFIER.fullmatch(kind) and kind in self._choices:
@@ -378,7 +439,7 @@ class PresentationParser:
             output = ui.finish()
             self.choice = ui.choice
             return output
-        return pending or ""
+        return "" if self._guard_legacy and self.saw_legacy else pending or ""
 
 
 def split_presentation(text: str, choices: tuple[str, ...]) -> tuple[str, str | None]:
@@ -386,3 +447,51 @@ def split_presentation(text: str, choices: tuple[str, ...]) -> tuple[str, str | 
     parser = PresentationParser(choices)
     body = parser.feed(text) + parser.finish()
     return body, parser.choice
+
+
+class CoachOutputParser:
+    """Filter both private formats, but grant only the negotiated format."""
+
+    def __init__(self, choices: tuple[str, ...]) -> None:
+        self._interactive = is_interactive_choices(choices)
+        self._legacy = PresentationParser(
+            ("none",) if self._interactive else choices, guard_legacy=True
+        )
+        self._ui = _InteractiveParser()
+        self._visible = False
+        self._leading = ""
+
+    @property
+    def choice(self) -> str | None:
+        if not self._visible:
+            return None
+        if self._interactive:
+            return None if self._legacy.saw_legacy else self._ui.choice
+        return None if self._ui.saw_control else self._legacy.choice
+
+    @property
+    def empty_reason(self) -> str:
+        if self._ui.saw_control or self._legacy.saw_legacy:
+            return "CONTROL_NO_BODY"
+        return "NO_VISIBLE_TEXT"
+
+    def _publish(self, body: str) -> str:
+        if self._visible:
+            return body
+        if not has_visible_content(body):
+            self._leading += body[: _UI_MAX_LINE - len(self._leading)]
+            return ""
+        self._visible = True
+        prefix, self._leading = self._leading, ""
+        return prefix + body
+
+    def feed(self, chunk: str) -> str:
+        return self._publish(self._ui.feed(self._legacy.feed(chunk)))
+
+    def finish(self) -> str:
+        body = self._publish(self._ui.feed(self._legacy.finish()) + self._ui.finish())
+        # Whitespace is presentation, never a successful answer. Preserve the
+        # existing whitespace transcript contract, without hidden glyphs.
+        if not self._visible and self._leading.isspace():
+            body, self._leading = self._leading, ""
+        return body

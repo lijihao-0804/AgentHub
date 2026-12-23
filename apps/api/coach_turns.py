@@ -19,11 +19,41 @@ from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.turn_material import TurnMaterial, bind_turn_material
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.thread_adapter import ThreadProtection
+from packages.model_gateway.contracts import has_visible_content
 from packages.threads.coach_binding import CoachBindings
 from packages.threads.service import ThreadService
 
 # HTTP reads must include the reservation and live binding in the Run query.
 require_coach_run = partial(coach_scope.require_coach_run, live_request=True)
+EMPTY_RESPONSE = "AGENT_MODEL_EMPTY_RESPONSE"
+
+
+def empty_completion(status: str, output: str | None) -> bool:
+    """Only a terminal Run can confirm an empty answer, never a missing frame."""
+    return status == "SUCCEEDED" and not has_visible_content(output or "")
+
+
+def _empty_failure(event: AgentEvent) -> AgentEvent:
+    # Project a historical receipt without changing its cursor or stored audit record.
+    return AgentEvent(
+        sequence=event.sequence,
+        type="run.failed",
+        event_id=event.event_id,
+        request_id=event.request_id,
+        run_id=event.run_id,
+        agent_version_id=event.agent_version_id,
+        step_id=event.step_id,
+        timestamp=event.timestamp,
+        payload={
+            **{
+                k: event.payload[k]
+                for k in ("model_step_count", "tool_call_count")
+                if k in event.payload
+            },
+            "status": "FAILED",
+            "failure_code": EMPTY_RESPONSE,
+        },
+    )
 
 
 async def coach_events(
@@ -40,6 +70,17 @@ async def coach_events(
             ):
                 return
             cursor = event.sequence
+            if event.type == "run.completed":
+                if empty_completion(run.status, run.final_output):
+                    yield _empty_failure(event)
+                    return
+                output = event.payload.get("output")
+                # Live producers can still have a RUNNING snapshot. A broken
+                # frame alone cannot authorize settlement. Reconcile via GET.
+                if not has_visible_content(output or "") or (
+                    run.status == "SUCCEEDED" and run.final_output != output
+                ):
+                    return
             yield event
             # Neither a live producer nor replay may append text after the
             # durable outcome. A cancellation request alone is not terminal.
