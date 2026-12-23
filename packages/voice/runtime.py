@@ -21,6 +21,7 @@ from .contracts import (
 )
 from .fact_guard import check_answer
 from .lexicon import interview_terms
+from .policy import needs_role_review, role_review_messages
 from .practice_turn import PracticeTurn
 
 
@@ -255,8 +256,11 @@ async def run_turn(
         if mode in ("interview", "project") and kind not in ("control", "social"):
             # A candidate's short answer need not look like a technical question.
             kind = "tech"
-        if kind == "ambiguous":
-            messages = policy.classification_messages(text)
+        review = kind == "tech" and not previous and needs_role_review(text, mode)
+        if kind == "ambiguous" or review:
+            messages = (
+                role_review_messages(text) if review else policy.classification_messages(text)
+            )
             stats.classifier_called = True
             label = ""
             async with _stream(
@@ -267,6 +271,10 @@ async def run_turn(
                     if len(label) > 16:
                         raise VoiceError("invalid_intent")
             label = label.strip()
+            if review and label not in ("1", "4", "5"):
+                raise VoiceError("invalid_intent")
+            if review and label == "1":
+                mode = "answer"
             if label in ("4", "5"):
                 kind = "tech"
                 mode = "project" if label == "4" else "interview"
