@@ -52,10 +52,29 @@ _INVESTIGATE = re.compile(
     r"(?:怎么|如何|怎样)(?:判断|确认|区分|证实|证明|查明)|"
     r"\b(?:diagnose|isolate|rule out|verify|reproduce|evidence|infer|causal)\b"
 )
+_ATTRIBUTION = re.compile(
+    r"凭什么|如何认定|能认定|分清|区分.{1,32}还是|"
+    r"(?:怎么|如何|怎样)(?:分别|独立|离线|在线)(?:判断|确认|区分|证实|证明|查明)"
+)
 _STATE_RESULT = re.compile(
-    r"输出|打印|执行结果|最终值|运行结果|返回什么|调用结果|依次返回|依次得到|"
+    r"输出|打印(?!机|设置|[ ]*\d+\s*[张份页])|执行结果|最终值|运行结果|返回什么|"
+    r"调用结果|依次返回|依次得到|"
     r"\b(?:output|printed|prints?|returns?|final value)\b"
 )
+_DEPENDENCY = re.compile(
+    r"早于|晚于|先于|紧挨|紧邻|之前|之后|随后|接着|依次|先后|在.{1,8}之[前后]|"
+    r"(?a:\b(?:before|after|next to|followed by)\b)"
+)
+_CLAUSE = re.compile(r"[,;。]")
+_TRACK = re.compile(
+    r"依次|每一步|各步|顺序|次序|排序|第几|最[早晚]|最终|最后|剩下|结果|是谁|"
+    r"(?a:\b(?:order|sequence|first|last|final|remaining)\b)"
+)
+_TENSION = re.compile(
+    r"(?:明明|本来|看似|看起来|实际|没有|并非|并未).{0,64}(?:却|反而|看似|像是|好像|为什么|怎么回事)"
+    r"|(?:却|反而).{0,36}(?:为什么|为何|怎么回事)"
+)
+_NESTED = re.compile(r"\([^()\n]{0,48}\([^()\n]{0,48}\)")
 _INVOCATION = re.compile(r"(?a:\b[a-z_]\w*(?:\.\w+)*\s*\()")
 _CODE = re.compile(
     r"代码|源码|编程|伪码|写(?:个|一个)?函数|调试|报错|修复|实现一个|(?:=>|==|!=|:=)|"
@@ -111,7 +130,7 @@ _EXPLAIN_ONE = re.compile(
     r"为什么|为何|(?a:\b(?:why|explain|describe|what is the difference)\b)"
 )
 _COMPOSE = re.compile(
-    r"(?:帮我|麻烦|替我|帮忙|请你?|给.{1,16})(?:写|拟|编辑|发|回复?|起草|润色|改写|说|表达)"
+    r"(?:帮我|麻烦|替我|帮忙|请你?|给.{1,16})(?:写|拟|编辑|发|回(?!事)复?|起草|润色|改写|说|表达)"
     r"|(?:帮我|替我).{0,8}(?:回条|回一|回复|措辞)|"
     r"(?a:\b(?:draft|write|compose|rephrase|recommend|suggest)\b)"
 )
@@ -223,11 +242,20 @@ def _level(text: str, fenced: bool) -> str:
     trace_result = _STATE_RESULT.search(intent) and (
         code or _INVOCATION.search(text) or (numbers >= 2 and not definition)
     )
+    # State transitions and precedence constraints may be entirely symbolic.
+    # Require both a requested result and structural evidence, not a topic name.
+    tracking = (
+        not definition
+        and _TRACK.search(intent)
+        and (_count(_DEPENDENCY, intent) >= 2 or _count(_CLAUSE, intent) >= 3)
+    )
+    composed = _NESTED.search(intent) and re.search(r"求|算|值|化简|evaluate|simplify", intent)
     # Multiple interacting requirements justify the larger budget. Mere topic,
     # length, a version number or the name of a project does not.
     if (
         (not definition and _FORMAL.search(intent) and len(intent) > 4)
         or trace_result
+        or (tracking and (constraints >= 2 or _count(_DEPENDENCY, intent) >= 2))
         or (investigation and (constraints or scenario or reasons >= 2 or len(text) >= 48))
         or measured_change
         or (calculation and (numbers >= 3 or constraints or reasons))
@@ -239,7 +267,14 @@ def _level(text: str, fenced: bool) -> str:
         return "high"
     # Missing an explicit question word does not make an operational decision safe
     # to answer as a greeting. The fallback below also covers short definitions.
-    if investigation or _NEEDS_REASONING.search(intent):
+    if (
+        investigation
+        or tracking
+        or composed
+        or (_TENSION.search(intent) and not _COMPOSE.search(intent))
+        or _ATTRIBUTION.search(intent)
+        or _NEEDS_REASONING.search(intent)
+    ):
         return "low"
     if (
         not (constraints or calculation or code or scenario)
