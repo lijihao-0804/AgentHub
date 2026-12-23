@@ -23,6 +23,22 @@ def _number(value: Any) -> bool:
     return type(value) in (float, int) and 0 <= value < 1e12 and math.isfinite(value)
 
 
+def expert_handoff_ms(metrics: Mapping[str, Any]) -> float | None:
+    """First server audio delivery to first expert audio delivery on one completed turn.
+
+    Both marks use the same commit clock. The span includes the introduction,
+    so it cannot measure silence or client playout. Only the online ledger has
+    both marks and the introduction flag. Keep sealed voice_v1 receipts closed.
+    """
+    start = metrics.get("server_audio_ms")
+    stop = metrics.get("expert_audio_ms")
+    if metrics.get("introduction") is not True:
+        return None
+    if not (_number(start) and _number(stop) and start <= stop <= 120000):
+        return None
+    return round(stop - start, 3)
+
+
 def _valid(target: Mapping[str, Any], v: Any) -> bool:
     return (
         type(v) is dict

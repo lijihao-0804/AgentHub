@@ -6,6 +6,7 @@ import unicodedata
 from collections.abc import Iterable
 
 from packages.evaluation.metrics import MetricStatus, MetricValue, percentile
+from packages.evaluation.voice_metrics import expert_handoff_ms
 
 VERSION = "voice-online-v1"
 _INTENTS = ("tech", "control", "social")
@@ -133,6 +134,16 @@ def summarize_voice(turns: list[dict], *, include_empty_v2: bool = False) -> dic
         latency("foreground_first_token_ms", called)
         latency("foreground_ready_ms", called)
         latency("expert_audio_ms", introduced)
+        spans = [span for m in introduced if (span := expert_handoff_ms(m)) is not None]
+        for rank in (50, 95):
+            emit(
+                f"expert_handoff_p{rank}_ms",
+                len(introduced),
+                len(spans),
+                percentile(spans, rank / 100),
+                start="server_audio_ms",
+                stop="expert_audio_ms",
+            )
 
         # A server mark is relative to the end of the drained ASR input. The
         # client and server commit clocks are independent; compare durations

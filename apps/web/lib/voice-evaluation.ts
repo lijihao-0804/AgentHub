@@ -15,7 +15,7 @@ export const stages = [
   "server_audio_ms", "first_sound_ms", "local_silence_ms", "elapsed_ms",
 ] as const;
 export const checks = [
-  "reasoning_requested", "foreground_called", "foreground_used", "introduction",
+  "recognition_review", "computed_check", "reasoning_requested", "foreground_called", "foreground_used", "introduction",
   "classifier_called", "expert_called", "script_matched", "usage_complete", "fact_pass",
   "fact_corrected", "project_probe_pass", "coaching_relevant", "coaching_repeat",
   "coaching_depth", "coaching_practical", "practice_finished",
@@ -24,7 +24,7 @@ export const checks = [
 // observations. Never add two percentiles or infer a missing endpoint.
 export const voiceLatency = [
   "combined", "endpoint", "first_sound", "server_audio", "recognition", "phrase_wait",
-  "foreground_first_token", "foreground_ready", "expert_audio",
+  "foreground_first_token", "foreground_ready", "expert_audio", "expert_handoff",
   "speaker_wait", "synthesis", "relay_playout", "local_silence",
 ] as const;
 export const voiceMetricGroups = {

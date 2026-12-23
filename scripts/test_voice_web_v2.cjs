@@ -125,7 +125,7 @@ test("metric mappings and localized labels include every new observation", () =>
   assert.deepEqual(voice.gateReasons, ["sample", "coverage", "failure", "latency", "unknown",
     "uncertain", "accuracy", "route", "transcript", "fidelity"]);
   const rates = Object.values(voice.voiceMetricGroups).flat();
-  for (const stage of ["endpoint", "combined", "local_silence"]) {
+  for (const stage of ["endpoint", "combined", "local_silence", "expert_handoff"]) {
     assert.ok(voice.voiceLatency.includes(stage));
   }
   assert.ok(voice.stages.includes("endpoint_ms"));
