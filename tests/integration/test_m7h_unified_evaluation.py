@@ -8,10 +8,14 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import select
 
-from benchmarks.evaluation.runner import _async_database_url, run_formal_chain
+from benchmarks.evaluation import runner
 from packages.core.config.settings import get_settings
 from packages.core.database import create_database
-from packages.evaluation.models import EvaluationReleaseGateDecision, EvaluationReleaseGatePolicy
+from packages.evaluation.models import (
+    EvaluationExperimentComparison,
+    EvaluationReleaseGateDecision,
+    EvaluationReleaseGatePolicy,
+)
 
 TEST_DATABASE_URL = os.environ.get("AGENTHUB_TEST_DATABASE_URL", "").strip()
 pytestmark = [
@@ -40,8 +44,23 @@ def migrated_database() -> None:
 
 
 @pytest.mark.asyncio
-async def test_m7h_full_unified_deterministic_acceptance(migrated_database: None) -> None:
-    result = await run_formal_chain(TEST_DATABASE_URL)
+async def test_m7h_full_unified_deterministic_acceptance(
+    migrated_database: None, monkeypatch
+) -> None:
+    # Capture the actual comparison before the public report strips internal IDs.
+    execute = runner._execute_run
+    holdouts = []
+
+    async def observe(factory, *, run, **kwargs):
+        report = await execute(factory, run=run, **kwargs)
+        if run.split == "HOLDOUT":
+            holdouts.append((run.workspace_id, run.id, report["_comparison_id"]))
+        return report
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "_execute_run", observe)
+        result = await runner.run_formal_chain(TEST_DATABASE_URL)
+    ((workspace_id, run_id, comparison_id),) = holdouts
 
     assert result["status"] == "PASS"
     assert result["deterministic_conformance_only"] is True
@@ -67,7 +86,7 @@ async def test_m7h_full_unified_deterministic_acceptance(migrated_database: None
 
     # Check the report against committed holdout evidence in a fresh session.
     gate = result["formal_pipeline"]["release_gate"]
-    engine, factory = create_database(_async_database_url(TEST_DATABASE_URL))
+    engine, factory = create_database(runner._async_database_url(TEST_DATABASE_URL))
     try:
         async with factory() as session:
             decision, policy = (
@@ -77,7 +96,20 @@ async def test_m7h_full_unified_deterministic_acceptance(migrated_database: None
                         EvaluationReleaseGatePolicy,
                         EvaluationReleaseGatePolicy.id == EvaluationReleaseGateDecision.policy_id,
                     )
-                    .where(EvaluationReleaseGateDecision.decision_hash == gate["decision_hash"])
+                    .join(
+                        EvaluationExperimentComparison,
+                        EvaluationExperimentComparison.id
+                        == EvaluationReleaseGateDecision.comparison_id,
+                    )
+                    .where(
+                        EvaluationReleaseGateDecision.workspace_id == workspace_id,
+                        EvaluationReleaseGateDecision.comparison_id == comparison_id,
+                        EvaluationReleaseGateDecision.decision_hash == gate["decision_hash"],
+                        EvaluationExperimentComparison.workspace_id == workspace_id,
+                        EvaluationExperimentComparison.experiment_run_id == run_id,
+                        EvaluationExperimentComparison.comparison_hash
+                        == holdout["comparison_hash"],
+                    )
                 )
             ).one()
             assert decision.status == gate["status"]

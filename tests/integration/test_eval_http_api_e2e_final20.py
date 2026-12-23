@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
+from celery import Celery
 from sqlalchemy import select
 
 from apps.api.app import create_app
@@ -13,6 +15,7 @@ from packages.agent_runtime.runtime import AgentRunService
 from packages.core.config.settings import Settings
 from packages.evaluation.metrics_service import EvaluationMetricsService
 from packages.evaluation.models import EvaluationMetricResult
+from packages.evaluation.queue import CeleryExperimentRunQueue
 from packages.evaluation.runner import AgentRuntimeEvaluationDriver, ExperimentRunner
 from packages.evaluation.scoring import EvaluationProfileService, get_template
 from packages.evaluation.service import EvaluationDatasetService
@@ -47,18 +50,18 @@ _RESPONSE = ModelResponse(
 )
 
 
-class _ExperimentQueue:
-    """Deliver API runs only to this test's scripted runner, even with Celery online."""
+class _ExperimentQueue(CeleryExperimentRunQueue):
+    """Keep production message construction and intercept only broker delivery."""
 
     def __init__(self) -> None:
-        self.pending: list[UUID] = []
-
-    async def enqueue(self, run_id: UUID) -> None:
-        self.pending.append(run_id)
+        super().__init__(Mock(spec_set=Celery))
 
     def take(self, response_id: str) -> UUID:
-        assert self.pending == [UUID(response_id)]
-        return self.pending.pop()
+        run_id = UUID(response_id)
+        self.celery_app.send_task.assert_called_once_with(
+            "agenthub.execute_experiment_run", args=[str(run_id)], ignore_result=True
+        )
+        return run_id
 
 
 async def test_http_api_creates_v2_experiment_and_worker_executes(db_factory) -> None:
@@ -326,9 +329,7 @@ async def test_http_api_tool_experiment_executes_tool_dispatch(db_factory) -> No
 
         run_row = await session.get(EvaluationExperimentRun, run_id)
         binding = await session.scalar(
-            select(EvaluationRunBinding).where(
-                EvaluationRunBinding.experiment_run_id == run_id
-            )
+            select(EvaluationRunBinding).where(EvaluationRunBinding.experiment_run_id == run_id)
         )
     assert dispatches and dispatches[0].payload_safe_json["decision"] == "ALLOW"
     assert binding is not None
