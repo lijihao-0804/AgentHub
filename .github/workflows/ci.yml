@@ -10,6 +10,7 @@ jobs:
     env:
       # Match the loopback and disposable-name guards used by the race/lease suites.
       AGENTHUB_TEST_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@127.0.0.1:5432/p0_test_ci
+      AGENTHUB_CONTAMINATION_DISPOSABLE_URL: postgresql+asyncpg://agenthub:agenthub@127.0.0.1:5432/p0_test_ci
       AGENTHUB_TEST_ADMIN_DATABASE_URL: postgresql+psycopg://agenthub:agenthub@127.0.0.1:5432/postgres
       AGENTHUB_CHUNK_MIGRATION_ADMIN_URL: postgresql+psycopg://agenthub:agenthub@localhost:5432/postgres
       AGENTHUB_DATABASE_URL: postgresql+asyncpg://agenthub:agenthub@127.0.0.1:5432/p0_test_ci
