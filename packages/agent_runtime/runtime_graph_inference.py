@@ -8,7 +8,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from packages.agent_runtime.analysis_table import grounded_answer, table_only_turn
@@ -244,10 +244,26 @@ class _RuntimeGraphInferenceMixin:
         selector: bool,
         experiment: bool,
     ) -> bool:
-        material = current_turn_material()
         return (
+            self._text_preference(
+                state, request, stream=stream, selector=selector, experiment=experiment
+            )
+            == "immediate"
+        )
+
+    def _text_preference(
+        self,
+        state: AgentRunState,
+        request: ModelRequest,
+        *,
+        stream: bool,
+        selector: bool,
+        experiment: bool,
+    ) -> Literal["immediate", "balanced"] | None:
+        material = current_turn_material()
+        if not (
             material is not None
-            and material.prefer_immediate_text is True
+            and (material.prefer_immediate_text is True or material.prefer_balanced_text is True)
             and isinstance(self.run, AgentRun)
             and material.run_id == self.run.id
             and state.get("run_id", str(self.run.id)) == str(self.run.id)
@@ -266,7 +282,9 @@ class _RuntimeGraphInferenceMixin:
             and all(
                 message.role != "tool" and not message.tool_calls for message in request.messages
             )
-        )
+        ):
+            return None
+        return "immediate" if material.prefer_immediate_text is True else "balanced"
 
     def _presentation_choices(self) -> tuple[str, ...]:
         material = current_turn_material()
@@ -559,8 +577,8 @@ class _RuntimeGraphInferenceMixin:
 
                 # Pilot reservation can change stream to generate. Decide only
                 # after that choice and before preparing this Run's gateway.
-                def eligible(candidate: ModelRequest) -> bool:
-                    return self._prefer_immediate_text(
+                def preference(candidate: ModelRequest) -> Literal["immediate", "balanced"] | None:
+                    return self._text_preference(
                         state,
                         candidate,
                         stream=use_stream,
@@ -576,8 +594,11 @@ class _RuntimeGraphInferenceMixin:
                         ),
                     )
 
-                if eligible(request):
+                selected = preference(request)
+                if selected == "immediate":
                     request = replace(request, prefer_immediate_text=True)
+                elif selected == "balanced":
+                    request = replace(request, prefer_balanced_text=True)
                 prepared_gateway = gateway
                 prepare_resolved = getattr(gateway, "prepare_resolved", None)
                 if prepare_resolved is not None:
@@ -682,8 +703,13 @@ class _RuntimeGraphInferenceMixin:
                         retry_request = replace(
                             request, messages=retry.messages, tools=retry.tool_definitions
                         )
-                        if request.prefer_immediate_text and not eligible(retry_request):
-                            retry_request = replace(retry_request, prefer_immediate_text=False)
+                        # Compaction may revoke an opt-in, never grant or switch one.
+                        if selected is not None and preference(retry_request) != selected:
+                            retry_request = replace(
+                                retry_request,
+                                prefer_immediate_text=False,
+                                prefer_balanced_text=False,
+                            )
                         response = await invoke_model(retry_request)
                 except EmptyModelResponseError as error:
                     if error.response is not None and all(

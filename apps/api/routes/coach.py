@@ -19,6 +19,7 @@ from apps.api.coach_material import contains_full_source, project_hidden_name, r
 from apps.api.coach_presentation import (
     concise_reply,
     plan_presentation,
+    prefer_balanced_text,
     prefer_immediate_text,
     requires_deep_answer,
 )
@@ -270,6 +271,15 @@ async def stream_turn(
         requested_view=plan.requested_view if plan else None,
         redact_interactive=text_only,
         prefer_immediate_text=immediate,
+        prefer_balanced_text=(
+            not immediate
+            and text_only
+            and not material
+            and hidden is None
+            and lesson is None
+            and personal is None
+            and prefer_balanced_text(payload)
+        ),
         suggest_topic=bool(
             plan
             and payload.presentation == "interactive-v1"

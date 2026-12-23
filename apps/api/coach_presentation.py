@@ -264,6 +264,8 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
     if _SMALL_TALK.fullmatch(text):
         return ""
     compact = text.replace(" ", "")
+    if _scenario_prose(payload):
+        return _answer_check(compact) + "只论题设。方案须代回全部约束，用反例复核全称结论。"
     if _technical_prose(payload) and not _plain_turn(payload, raw, None):
         return _answer_check(compact)
     if _CODE.search(text) or _PROBLEM.search(text):
@@ -490,6 +492,67 @@ _PRESERVE_VIEW = re.compile(
 )
 
 
+# For longer questions, distinguish a request for a view from a domain word
+# that happens to mention an image, frame, list or simulation.
+_VIEW_ACTION = re.compile(
+    r"可视化|动[画图效]|图解|图示|演示|播放|画出|画一|画个|画图|绘制|示意|"
+    r"时序图|流程图|折线|柱状|饼图|数据图|对照表|表格|制表|卡片|步骤条|交互|"
+    r"可操作|滑块|逐帧|每帧|逐步展示|轨迹|状态变化|模拟一下|请模拟|动起来|"
+    r"(?:用|配|展示|生成|画|给|附|做|列成|整理成|呈现|输出|看).{0,7}"
+    r"(?:图(?!像|片|标)|(?<!列)表(?!达|示|面)|视图|组件|帧|面板)|"
+    r"(?:图|表|动画|组件|视图).{0,4}(?:说明|解释|模拟|演示|表示|表达|展示|呈现|显示)|"
+    r"chart|diagram|visuali[sz]|animat|demo|widget|plot|draw|show|render|\bui\b|"
+    r"\btable\b|\bgraph\b|\btrace\b|图形|甘特|仪表盘|填表|制图|绘图|可视|做图",
+    re.I,
+)
+_LESSON_OR_FOLLOWUP = re.compile(
+    r"第.{0,5}题|题号|力扣|算法|链表|二分查找|滑动窗口|滑窗|二叉树|两数之和|"
+    r"拓扑排序|动态规划|调用栈|手推|例题|练习题|提示我|逐步提示|回放|"
+    r"选区|代码走查|附件|忽略(?:前|以上|上面|之前)|运行代码|上次|之前的|"
+    r"上文|刚才|上一(?:步|轮|条)|接着讲|继续讲|追问|参照上|://|\[\[|`{3}|"
+    r"\[\s*[-+]?\d+\s*,|leetcode|\b(?:LRU|LFU|BFS|DFS)\b",
+    re.I,
+)
+
+
+def _scenario_prose(payload: CoachTurn) -> bool:
+    """An independent, multi-clause question with an explicit textual task."""
+    if not _independent_text(payload) or payload.presentation != "interactive-v1":
+        return False
+    if not 48 <= len(payload.input_text) <= 1200 or not payload.input_text.isprintable():
+        return False
+    text = scan_variants(payload.input_text)[-1]
+    compact = text.replace(" ", "")
+    if (
+        _PROBLEM.search(text)
+        or _VIEW_ACTION.search(text)
+        or _VIEW_ACTION.search(compact)
+        or _LESSON_OR_FOLLOWUP.search(text)
+        or _LESSON_OR_FOLLOWUP.search(compact)
+    ):
+        return False
+    request = _without_quotes(compact)
+    return bool(
+        re.search(r"[,;。!?]", request)
+        and (
+            _WRITTEN_TASK.search(request)
+            or _LIMIT.search(request)
+            or _EXPAND.search(request)
+            or re.search(
+                r"为何|回答|简述|指出|给出|写出|计算|列出|证明|举证|多少|怎么|[?]", request
+            )
+        )
+    )
+
+
+def prefer_balanced_text(payload: CoachTurn) -> bool:
+    """Bound reasoning effort without switching thinking off for analysis."""
+    if not _scenario_prose(payload):
+        return False
+    text = _without_quotes(scan_variants(payload.input_text)[-1].replace(" ", ""))
+    return not re.search(r"深度思考|深入推理|严密证明|严格证明|完整证明|穷举|详尽论证", text)
+
+
 def _technical_prose(payload: CoachTurn) -> bool:
     if not _independent_text(payload) or payload.presentation != "interactive-v1":
         return False
@@ -596,7 +659,9 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
     """
     if payload.presentation == "interactive-v1":
         text = scan_variants(payload.input_text)[-1]
-        if _plain_turn(payload, text, lesson) or (lesson is None and _technical_prose(payload)):
+        if _plain_turn(payload, text, lesson) or (
+            lesson is None and (_scenario_prose(payload) or _technical_prose(payload))
+        ):
             return None
         references = _references(payload, text)
         if _causal_question(payload) or references is None or any(len(n) > 9 for n in references):

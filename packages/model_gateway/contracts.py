@@ -144,6 +144,7 @@ class ModelRequest:
     retry_policy: RetryPolicy = field(default_factory=RetryPolicy)
     request_mode: AliyunDeepSeekRequestMode = AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
     prefer_immediate_text: bool = False
+    prefer_balanced_text: bool = False
 
     def __post_init__(self) -> None:
         messages = tuple(self.messages)
@@ -160,6 +161,12 @@ class ModelRequest:
             raise TypeError("request_mode must be an AliyunDeepSeekRequestMode")
         if type(self.prefer_immediate_text) is not bool:
             raise TypeError("prefer_immediate_text must be a bool")
+        if type(self.prefer_balanced_text) is not bool:
+            raise TypeError("prefer_balanced_text must be a bool")
+        if self.prefer_immediate_text and self.prefer_balanced_text:
+            raise ValueError(
+                "prefer_immediate_text and prefer_balanced_text are mutually exclusive"
+            )
         object.__setattr__(self, "messages", messages)
         object.__setattr__(self, "tools", tools)
 

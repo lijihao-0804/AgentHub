@@ -272,7 +272,7 @@ def _request_payload(
         # Recheck the actual route on each attempt, including fallbacks. An
         # implicit SDK endpoint or a compatible proxy isn't an opt-in target.
         if (
-            request.prefer_immediate_text is True
+            (request.prefer_immediate_text is True or request.prefer_balanced_text is True)
             and request.request_mode is AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
             and credential.provider == "deepseek"
             and payload["model"] == "deepseek/deepseek-flash"
@@ -284,7 +284,12 @@ def _request_payload(
             )
             and all(m.role != "tool" and not m.tool_calls for m in request.messages)
         ):
-            payload["thinking"] = {"type": "disabled"}
+            if request.prefer_immediate_text:
+                payload["thinking"] = {"type": "disabled"}
+            else:
+                # LiteLLM's DeepSeek mapper collapses low into thinking=enabled.
+                # Pass the effort through unchanged and leave thinking at its default.
+                payload["extra_body"] = {"reasoning_effort": "low"}
     if credential.base_url:
         payload["api_base"] = credential.base_url
     if _explicit_prompt_cache_enabled(profile):

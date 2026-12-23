@@ -32,6 +32,7 @@ class TurnMaterial:
     redact_interactive: bool = field(default=False, repr=False)
     requested_view: str | None = field(default=None, repr=False)
     prefer_immediate_text: bool = field(default=False, repr=False)
+    prefer_balanced_text: bool = field(default=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, UUID) or not self.run_id.int:
@@ -48,14 +49,17 @@ class TurnMaterial:
         if type(choices) is not tuple:
             raise _invalid()
         # A text-only veto can still require stripping a stray control header.
-        if type(self.prefer_immediate_text) is not bool or (
-            self.prefer_immediate_text
-            and (
-                self.text
-                or choices
-                or self.view_problem_id is not None
-                or self.requested_view is not None
-            )
+        if (
+            type(self.prefer_immediate_text) is not bool
+            or type(self.prefer_balanced_text) is not bool
+            or (self.prefer_immediate_text and self.prefer_balanced_text)
+        ):
+            raise _invalid()
+        if (self.prefer_immediate_text or self.prefer_balanced_text) and (
+            self.text
+            or choices
+            or self.view_problem_id is not None
+            or self.requested_view is not None
         ):
             raise _invalid()
         if self.requested_view is not None and (

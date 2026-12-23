@@ -89,6 +89,7 @@ async def submit_coach_turn(
     requested_view: str | None = None,
     suggest_topic: bool = False,
     prefer_immediate_text: bool = False,
+    prefer_balanced_text: bool = False,
 ) -> RunStreamResponse:
     context = access.context
     if context.execution_origin != "API":
@@ -214,6 +215,7 @@ async def submit_coach_turn(
                 redact_interactive=redact_interactive,
                 requested_view=requested_view,
                 prefer_immediate_text=prefer_immediate_text,
+                prefer_balanced_text=prefer_balanced_text,
             )
             with bind_turn_material(material):
                 hub = await runtime.open_stream(
