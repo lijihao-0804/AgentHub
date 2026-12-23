@@ -8,6 +8,7 @@ from typing import Literal
 from packages.agent_runtime.context_budget import ContextBudgetPolicy, ContextCategory
 from packages.core.errors.exceptions import AgentHubError
 from packages.model_gateway.contracts import ModelMessage
+from packages.voice.ambiguity import assess
 from packages.voice.contracts import MAX_SPEECH_CHARS, Intent, VoiceError
 from packages.voice.lexicon import correct_terms
 
@@ -104,6 +105,8 @@ _PROMPTS = {
         "问分母时要具体到谁被计入、如何去重或基数与时段如何匹配，不能只问选择依据。"
         "开放提问，不用“是甲还是乙”替候选人给出选项。只问一个点，不在末尾追加举例要求。"
         "对方要排除某原因时，追问排除它需要什么证据，不预设该原因已经发生或追问其成因。"
+        "若用户同时描述了干预、结果和别的同期变化，并要求验证效果，"
+        "在问题中明确点出那个同期变化，追问如何区分它对结果的影响。不要泛问证据。"
         "未指定角度且职责不明先问本人负责的具体工作，允许脱敏。"
         "职责明确就沿已陈述的工作，追问一次决策的依据、一次验证的方法或一个异常边界。"
         "不预设技术选型、收益或故障，不把团队工作归给个人。"
@@ -435,7 +438,14 @@ _EMBEDDED_QUESTION = re.compile(
 def _intent_request(text: str) -> str:
     """Keep quoted speech inert even when it contains a refusal or repair."""
     s = _QUOTED.sub(_QUOTED_ASK, _compact(text))
-    return _repair(s)
+    s = _repair(s)
+    # In a first-person condition, 我 is the subject of the next action.
+    # Do not turn polite 请问 + 我先… into a request to quiz the user.
+    return re.sub(
+        r"^请问(?=我(?:们)?(?:先|再|刚|如果|已经|已将|把|准备|想要|可以|能否|可否|是否|打算))",
+        "",
+        s,
+    )
 
 
 def _interview_mode(s: str, previous: bool) -> str:
@@ -648,6 +658,8 @@ def needs_reasoning(text: str) -> bool:
     request = _request(text)
     if re.search(r"不用推导|直接说结论|只要提示|只给线索|不要举例", request):
         return False
+    if assess(text).force_reasoning:
+        return True
     if re.search(
         r"(?:举|构造|提供).{0,8}反例|构造.{0,8}(?:例子|样例|示例)|"
         r"举.{0,6}(?:数值|数字|数据)例子"
@@ -778,7 +790,12 @@ def classification_messages(text: str) -> list[dict[str, str]]:
 
 
 def expert_messages(
-    text: str, cards: list[dict[str, str]], *, mode: str = "answer", previous_question: str = ""
+    text: str,
+    cards: list[dict[str, str]],
+    *,
+    mode: str = "answer",
+    previous_question: str = "",
+    calculation: str | None = None,
 ) -> list[dict[str, str]]:
     if not isinstance(mode, str) or mode not in _PROMPTS:
         raise VoiceError("invalid_interview_mode")
@@ -790,6 +807,23 @@ def expert_messages(
             _check(fact, 250)
             facts.append(fact)
     system = _PROMPTS[mode] + _BOUNDARY
+    if mode == "answer":
+        if calculation:
+            _check(calculation, 180)
+            facts.append(calculation)
+        system += (
+            "先核实题设能支持的最小结论，再说明直接依据。"
+            "问可能性时给出满足全部条件的情形，别追加未经验证的唯一条件。"
+            "只在对象、版本和前提相符时使用参考，把缺失条件当作未知。"
+        )
+        review = assess(text)
+        if review.guidance:
+            system += review.guidance
+        if review.risk:
+            system += (
+                "可按已知前提独立算出结果时直接给出结果，不复述有歧义的末尾断言。"
+                "若存在两种会改变答案的合理解释且无从区分，只问一句具体的澄清问题。"
+            )
     if mode == "answer" and needs_reasoning(text):
         system += "直接从结论或最关键的条件开始，口语化地说出依据。不要打招呼、重复铺垫或复述问题。"
         system += (

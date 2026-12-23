@@ -36,6 +36,8 @@ _FLAGS = {
     "usage_complete",
     "fact_pass",
     "fact_corrected",
+    "recognition_review",
+    "computed_check",
     "project_probe_pass",
     "coaching_relevant",
     "coaching_repeat",

@@ -57,6 +57,8 @@ class TurnStats:
     tts_finished: int = 0
     classifier_called: bool = False
     evidence_count: int = 0
+    recognition_review: bool | None = None
+    computed_check: bool | None = None
     fact_corrected: bool = False
     script_matched: bool | None = None
     timings: dict[str, float] = field(default_factory=dict)

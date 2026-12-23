@@ -37,7 +37,7 @@ def voice_profile_hash() -> str:
     folder = Path(__file__).parent
     return canonical_json_hash(
         {
-            "schema": "voice-c-v5",
+            "schema": "voice-c-v6",
             "models": [ASR, EXPERT, FOREGROUND, TTS, VOICE],
             "rates": PRICES,
             "limits": [MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_SPEECH_CHARS],
@@ -52,6 +52,9 @@ def voice_profile_hash() -> str:
                     "practice_turn.py",
                     "coaching_signals.py",
                     "lexicon.py",
+                    "ambiguity.py",
+                    "grounding.py",
+                    "verification.py",
                     "fact_guard.py",
                     "provider.py",
                     "foreground.py",

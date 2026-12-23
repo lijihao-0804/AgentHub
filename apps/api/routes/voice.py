@@ -26,12 +26,11 @@ from packages.evaluation.online.voice import project_check, reference_check
 from packages.voice.brief import validate_brief
 from packages.voice.coaching_signals import signals
 from packages.voice.contracts import MAX_INPUT_BYTES, TurnStats, VoiceError
-from packages.voice.interview_cards import lookup_interview
+from packages.voice.grounding import lookup_verified
 from packages.voice.ledger import RUNTIME_TIMES, VoiceLedger, safe_metrics
 from packages.voice.practice import report
 from packages.voice.practice_turn import PracticeTurn
 from packages.voice.profile import RESERVATION, estimate, voice_profile_hash
-from packages.voice.public_cards import lookup
 from packages.voice.runtime import run_turn
 
 router = APIRouter(prefix="/api/v1/coach/conversations", tags=["coach"])
@@ -54,14 +53,7 @@ _TIMEOUT_STAGES = {
 
 
 def interview_evidence(text):
-    cards = lookup_interview(text)
-    if len(cards) < 2:
-        topics = {card["id"].rsplit(".", 1)[-1] for card in cards}
-        cards = [
-            *cards,
-            *(card for card in lookup(text) if card["id"].rsplit(".", 1)[-1] not in topics),
-        ]
-    return cards[:2]
+    return lookup_verified(text)
 
 
 def _unique(pairs):
@@ -357,6 +349,8 @@ class Media:
             "tts_finished": stats.tts_finished,
             "script_matched": stats.script_matched,
             "evidence_count": stats.evidence_count,
+            "recognition_review": stats.recognition_review,
+            "computed_check": stats.computed_check,
             "fact_corrected": stats.fact_corrected,
             "usage_complete": amount is not None,
         }

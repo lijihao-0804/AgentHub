@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from time import perf_counter
 
 from . import duplex, policy, practice
+from .ambiguity import assess
 from .brief import check_candidate, check_speech_fields
 from .contracts import (
     MAX_INPUT_BYTES,
@@ -23,6 +24,7 @@ from .fact_guard import check_answer
 from .lexicon import interview_terms
 from .policy import needs_role_review, role_review_messages
 from .practice_turn import PracticeTurn
+from .verification import calculation_evidence
 
 
 @asynccontextmanager
@@ -386,11 +388,20 @@ async def run_turn(
             await enqueue(answer)
         else:
             cards = lookup(text)[:2]
+            asking = stats.interview_mode in ("project", "interview")
+            calculation = None
+            if not asking:
+                review = assess(text)
+                stats.recognition_review = review.risk
+                if not review.risk:
+                    calculation = calculation_evidence(text)
+                stats.computed_check = calculation is not None
             messages = policy.expert_messages(
                 text,
                 cards,
                 mode=stats.interview_mode,
                 previous_question=previous.question if previous else "",
+                calculation=calculation,
             )
             stats.evidence_count = len(cards)
             stats.expert_called = True
@@ -400,7 +411,6 @@ async def run_turn(
             tts_count = 0
             tts_tail = ""
             held_cut = 0
-            asking = stats.interview_mode in ("project", "interview")
             reason = not asking and policy.needs_reasoning(text)
             stats.reasoning_requested = reason
             intro = ""
@@ -452,7 +462,7 @@ async def run_turn(
                 expert,
                 stats,
                 mark,
-                enabled=reason and policy.allow_foreground(text),
+                enabled=reason and not stats.recognition_review and policy.allow_foreground(text),
             )
             async with _stream(expert), _stream(relay):
                 async for opener, part in relay:
