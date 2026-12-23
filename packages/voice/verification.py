@@ -73,6 +73,39 @@ def _quantity(s: str) -> Fraction:
     return (-number if negative else number) / (100 if s.endswith("%") else 1)
 
 
+# Identify *application* of constraints independently of the domain. A pair
+# of numbers alone can just be API versions, and repeated names are not
+# numbers. Conversely cases involving sets or positions may contain no digits.
+_VALUE = re.compile(r"[+-]?\d+(?:\.\d+)?|[零〇一二三四五六七八九十百千万两]+")
+_ASK_RESULT = re.compile(
+    r"多少|多[高宽长重快远大深]|几个|几种|有几|几次|第几|怎么算|咋算|"
+    r"怎么[算分排取选]|分别[会应要有得显输是为取]|各[有是得取为占需剩]|"
+    r"哪些|哪[个项些几条一]|留下|保留谁|排除谁|还剩|结果|得出|求出|"
+    r"能.{0,7}吗|会.{0,7}吗|是否|可[以否].{0,7}吗|对吗|行吗"
+)
+_CONSTRAINT = re.compile(
+    r"分别|当中|其中|另一个|其他|其余|同时|只要|只算|共有|只在|"
+    r"恰好|只能|不得|不能|除去|除外|重复|相同|不同|没有|"
+    r"限定|按照|但[是仍]?|满足|不含|至少|至多|正好|各自"
+)
+
+
+def applied_reasoning(text: str) -> bool:
+    """Escalate concrete multi-input decisions, keeping concept lookups cheap."""
+    s = "".join(text.split())
+    if not _ASK_RESULT.search(s):
+        return False
+    parts = [p for p in re.split(r"[,，。;；?!？！、]", s) if p]
+    values = _VALUE.findall(s)
+    if len(values) >= 2 and (len(parts) >= 2 or len(s) >= 18):
+        return True
+    if len(parts) >= 3 and len(s) >= 22 and _CONSTRAINT.search(s):
+        return True
+    # Multiple named entities and competing conditions, even without ASR
+    # punctuation. Do not store or forward an extracted list of entities.
+    return len(s) >= 26 and len(_CONSTRAINT.findall(s)) >= 2
+
+
 def calculation_evidence(question: str) -> str | None:
     """Return an independently computed fact, only on an unambiguous full parse."""
     if not (0 < len(question) <= 120):
