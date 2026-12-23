@@ -22,7 +22,7 @@ from packages.evaluation.scoring.contracts import score_result_projection
 from packages.evaluation.scoring.judge_v2 import judge_value
 from packages.evaluation.scoring.legacy import evaluate_legacy_category
 from packages.evaluation.scoring.multi_agent import score_multi_agent_orchestration
-from packages.evaluation.scoring.numeric import numeric_match
+from packages.evaluation.scoring.numeric import numeric_match, numeric_match_v2
 from packages.evaluation.scoring.reducer import (
     FAIL,
     INCONCLUSIVE,
@@ -140,6 +140,19 @@ def _scorer_result(
         exp = expected.get("value", expected.get("answer"))
         if obs is None or exp is None:
             return _o(None, role, UNKNOWN, weight, min_score)
+        if scorer.get("version") == "v2":
+            try:
+                ok = numeric_match_v2(
+                    obs,
+                    exp,
+                    observed_unit=observation.get("numeric_unit"),
+                    expected_unit=expected.get("unit"),
+                    abs_tol=expected.get("abs_tol", 0),
+                    rel_tol=expected.get("rel_tol", 0),
+                )
+            except ValueError:
+                return _o(None, role, NOT_AVAILABLE, weight, min_score)
+            return _o(1.0 if ok else 0.0, role, PASS if ok else FAIL, weight, min_score)
         obs_text = str(obs)
         exp_text = str(exp)
         if observation.get("numeric_unit") and not (

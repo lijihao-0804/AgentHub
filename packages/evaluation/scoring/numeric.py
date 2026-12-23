@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from decimal import Decimal
+from fractions import Fraction
 
 # unit -> (physical dimension, factor to canonical unit)
 _UNIT_DEFINITIONS: dict[str, tuple[str, float]] = {
@@ -80,3 +82,78 @@ def numeric_match(
     return abs(observed_value - expected_value) <= max(
         abs_tol, rel_tol * abs(expected_value)
     )
+
+
+# v2 keeps the v1 dimensions and decimal conversion factors. Never multiply
+# with a binary float or round via the process-wide Decimal context.
+_EXACT_UNITS = {
+    unit: (dimension, Fraction(str(factor)))
+    for unit, (dimension, factor) in _UNIT_DEFINITIONS.items()
+}
+_MAX_LITERAL_LENGTH = 128
+_MAX_INTEGER_BITS = (10**_MAX_LITERAL_LENGTH - 1).bit_length()
+_EXACT_NUMBER = re.compile(
+    r"[ \t]*([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?)"
+    r"[ \t]*([a-zA-Z%]*)[ \t]*"
+)
+
+
+def _unit_v2(raw: object) -> str:
+    if raw is None:
+        return ""
+    if not isinstance(raw, str) or len(raw) > 16:
+        raise ValueError("NUMERIC_UNIT_INVALID")
+    unit = raw.strip(" \t")
+    # ISO currency spelling is unambiguous. SI prefixes are case sensitive.
+    if unit == "USD":
+        return "usd"
+    if unit not in _EXACT_UNITS:
+        raise ValueError("NUMERIC_UNIT_INVALID")
+    return unit
+
+
+def _quantity_v2(raw: object, declared_unit: object = None) -> tuple[str, Fraction]:
+    # Bound conversion before rendering integers or expanding decimal exponents.
+    if type(raw) is int and raw.bit_length() > _MAX_INTEGER_BITS:
+        raise ValueError("NUMERIC_VALUE_INVALID")
+    # Above the safe integer range a JSON float may already alias a neighbour.
+    if type(raw) is float and (not math.isfinite(raw) or abs(raw) >= 2**53):
+        raise ValueError("NUMERIC_VALUE_INVALID")
+    if type(raw) not in (str, int, float):
+        raise ValueError("NUMERIC_VALUE_INVALID")
+    text = str(raw)
+    match = _EXACT_NUMBER.fullmatch(text) if len(text) <= 160 else None
+    if not match or len(match[1]) > _MAX_LITERAL_LENGTH:
+        raise ValueError("NUMERIC_VALUE_INVALID")
+    inline = _unit_v2(match[2])
+    declared = _unit_v2(declared_unit)
+    if inline and declared and inline != declared:
+        raise ValueError("NUMERIC_UNIT_CONFLICT")
+    dimension, factor = _EXACT_UNITS[inline or declared]
+    return dimension, Fraction(Decimal(match[1])) * factor
+
+
+def _tolerance_v2(raw: object) -> Fraction:
+    dimension, value = _quantity_v2(raw)
+    if dimension != "dimensionless" or value < 0:
+        raise ValueError("NUMERIC_TOLERANCE_INVALID")
+    return value
+
+
+def numeric_match_v2(
+    observed: object,
+    expected: object,
+    *,
+    observed_unit: object = None,
+    expected_unit: object = None,
+    abs_tol: object = 0,
+    rel_tol: object = 0,
+) -> bool:
+    """Invalid reference data is unscorable. An invalid submitted answer fails."""
+    dimension, target = _quantity_v2(expected, expected_unit)
+    limit = max(_tolerance_v2(abs_tol), _tolerance_v2(rel_tol) * abs(target))
+    try:
+        actual_dimension, actual = _quantity_v2(observed, observed_unit)
+    except ValueError:
+        return False
+    return actual_dimension == dimension and abs(actual - target) <= limit
