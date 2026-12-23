@@ -75,10 +75,19 @@ def _context_only(version: AgentVersion) -> bool:
 
 
 async def require_coach_version(
-    factory: async_sessionmaker[AsyncSession], access: CoachAccess, version_id: UUID
+    factory: async_sessionmaker[AsyncSession],
+    access: CoachAccess,
+    version_id: UUID,
+    *,
+    attached_replay: bool = False,
 ) -> None:
     expected_id = os.getenv("AGENTHUB_COACH_VERSION_ID", "")
     expected_hash = os.getenv("AGENTHUB_COACH_SPEC_HASH", "")
+    # A previous publication can serve its own already-attached Turn only.
+    # It must never make a newly resolved version eligible for generation.
+    if attached_replay and expected_id.lower() != str(version_id):
+        expected_id = os.getenv("AGENTHUB_COACH_REPLAY_VERSION_ID", "")
+        expected_hash = os.getenv("AGENTHUB_COACH_REPLAY_SPEC_HASH", "")
     if not (
         version_id.int
         and expected_id.lower() == str(version_id)

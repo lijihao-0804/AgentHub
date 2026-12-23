@@ -138,8 +138,12 @@ async def submit_coach_turn(
         or turn.user_input != input_text.strip()
     ):
         raise _missing()
-    if turn.agent_version_id != version_id:
-        await require_coach_version(factory, access, turn.agent_version_id)
+    historical = turn.agent_version_id != version_id
+    if historical:
+        # Never let a migrated conversation dispatch a new call under an old pin.
+        if turn.agent_run_id is None:
+            raise _missing()
+        await require_coach_version(factory, access, turn.agent_version_id, attached_replay=True)
     prepared = await service.ensure_stream_run(
         context, thread_id=thread_id, agent_version_id=turn.agent_version_id, turn=turn
     )
@@ -182,7 +186,10 @@ async def submit_coach_turn(
             await runtime.close_unstarted_stream(context, run_id=prepared.run_id)
         raise
     try:
-        await require_coach_version(factory, access, run.agent_version_id)
+        if historical and prepared.run is None:
+            await require_coach_version(factory, access, run.agent_version_id, attached_replay=True)
+        else:
+            await require_coach_version(factory, access, run.agent_version_id)
         await check_binding()
     except AgentHubError:
         if prepared.run is not None:

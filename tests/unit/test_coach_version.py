@@ -56,6 +56,20 @@ async def test_publication_and_legacy_seed(published, monkeypatch):
     await require_coach_version(factory, access, version.id)
 
 
+async def test_previous_version_is_only_available_for_bound_replay(published, monkeypatch):
+    factory, access, version = published
+    monkeypatch.setenv("AGENTHUB_COACH_VERSION_ID", str(uuid4()))
+    monkeypatch.setenv("AGENTHUB_COACH_SPEC_HASH", "1" * 64)
+    monkeypatch.setenv("AGENTHUB_COACH_REPLAY_VERSION_ID", str(version.id))
+    monkeypatch.setenv("AGENTHUB_COACH_REPLAY_SPEC_HASH", version.resolved_spec_hash)
+    with pytest.raises(AgentHubError):
+        await require_coach_version(factory, access, version.id)
+    await require_coach_version(factory, access, version.id, attached_replay=True)
+    monkeypatch.setenv("AGENTHUB_COACH_REPLAY_SPEC_HASH", "2" * 64)
+    with pytest.raises(AgentHubError):
+        await require_coach_version(factory, access, version.id, attached_replay=True)
+
+
 @pytest.mark.parametrize("field", ["VERSION_ID", "SPEC_HASH"])
 @pytest.mark.parametrize("value", [None, "invalid", "mismatch"])
 async def test_missing_invalid_or_changed_pin(published, monkeypatch, field, value):

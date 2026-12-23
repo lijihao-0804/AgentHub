@@ -122,10 +122,35 @@ async def test_retry_pinned_version_and_attach(case):
     response = await sut.submit_coach_turn(*c.args)
     assert response.headers["X-AgentHub-Agent-Version-Id"] == str(old)
     assert sut.require_coach_version.await_args_list == [
-        call(c.runtime.session_factory, c.access, v) for v in (c.version, old, old)
+        call(c.runtime.session_factory, c.access, c.version),
+        call(c.runtime.session_factory, c.access, old, attached_replay=True),
+        call(c.runtime.session_factory, c.access, old, attached_replay=True),
     ]
     c.runtime.attach_stream.assert_called_once_with(c.context, run_id=c.run.id)
     c.runtime.stream.assert_not_called()
+
+
+async def test_previous_turn_without_run_cannot_dispatch(case):
+    case.turn.agent_version_id = uuid4()
+    case.turn.agent_run_id = None
+    with pytest.raises(AgentHubError):
+        await sut.submit_coach_turn(*case.args)
+    case.service.ensure_stream_run.assert_not_awaited()
+    case.runtime.stream.assert_not_called()
+
+
+async def test_previous_turn_prepared_anew_does_not_use_replay_pin(case):
+    old = case.turn.agent_version_id = case.run.agent_version_id = uuid4()
+
+    async def check(_factory, _access, version_id, *, attached_replay=False):
+        if version_id == old and not attached_replay:
+            raise AgentHubError("COACH_NOT_CONFIGURED", "Coach is unavailable.", 503)
+
+    sut.require_coach_version.side_effect = check
+    with pytest.raises(AgentHubError):
+        await sut.submit_coach_turn(*case.args)
+    case.runtime.close_unstarted_stream.assert_awaited_once()
+    case.runtime.stream.assert_not_called()
 
 
 @pytest.mark.parametrize(

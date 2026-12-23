@@ -1,6 +1,7 @@
 """Deployable publishing and Coach API together with a synthetic model transport."""
 
 import asyncio
+import os
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,6 +11,7 @@ from sqlalchemy import func, select
 from apps.run_policies import run_policies
 from packages.agent_runtime.models import AgentRun
 from packages.agent_runtime.runtime import AgentRunService
+from packages.core.config.settings import Settings
 from packages.memory.models import MemoryExtractionJob
 from packages.model_gateway.contracts import (
     ModelResponse,
@@ -18,6 +20,7 @@ from packages.model_gateway.contracts import (
     ModelUsage,
 )
 from packages.threads.context import SqlAlchemyThreadContextProvider
+from scripts.coach_budget_publish import publish_coach_budget
 from scripts.coach_publish import publish_coach
 from tests.integration.test_coach_http import (
     TEST_DATABASE_URL,
@@ -112,6 +115,45 @@ async def test_pin_published_version_and_fail_closed(db_factory, monkeypatch):
             .select_from(MemoryExtractionJob)
             .where(MemoryExtractionJob.agent_run_id == UUID(run_id))
         )
+
+
+async def test_upgrade_preserves_conversation_and_replays_only_bound_run(db_factory, monkeypatch):
+    client, headers, model = await classroom(db_factory, monkeypatch)
+    path = f"/api/v1/coach/conversations/{uuid4()}"
+    url = path + "/turns/stream"
+    original = {"input_text": "Explain a queue.", "client_token": uuid4().hex}
+    async with client:
+        assert (await client.put(path, headers=headers)).status_code == 200
+        first = await client.post(url, headers=headers, json=original)
+        assert "event: run.completed" in first.text
+        old_run = first.headers["x-agenthub-run-id"]
+        old_id = os.environ["AGENTHUB_COACH_VERSION_ID"]
+        old_hash = os.environ["AGENTHUB_COACH_SPEC_HASH"]
+        async with db_factory() as session:
+            target = await publish_coach_budget(
+                session,
+                Settings(testing=True),
+                UUID(os.environ["AGENTHUB_COACH_AGENT_ID"]),
+                UUID(old_id),
+                old_hash,
+            )
+        monkeypatch.setenv("AGENTHUB_COACH_VERSION_ID", str(target.id))
+        monkeypatch.setenv("AGENTHUB_COACH_SPEC_HASH", target.resolved_spec_hash)
+        assert (await client.post(url, headers=headers, json=original)).status_code == 503
+        monkeypatch.setenv("AGENTHUB_COACH_REPLAY_VERSION_ID", old_id)
+        monkeypatch.setenv("AGENTHUB_COACH_REPLAY_SPEC_HASH", old_hash)
+        replay = await client.post(url, headers=headers, json=original)
+        assert replay.headers["x-agenthub-run-id"] == old_run
+        assert replay.headers["x-agenthub-agent-version-id"] == old_id
+        assert len(model.requests) == 1
+        follow = {"input_text": "And a stack?", "client_token": uuid4().hex}
+        last = await client.post(url, headers=headers, json=follow)
+        assert "event: run.completed" in last.text
+        assert last.headers["x-agenthub-agent-version-id"] == str(target.id)
+        assert last.headers["x-agenthub-thread-id"] == first.headers["x-agenthub-thread-id"]
+        assert len(model.requests) == 2
+        assert (await client.delete(path, headers=headers)).status_code == 204
+        assert (await client.get(f"{path}/runs/{old_run}", headers=headers)).status_code == 404
 
 
 async def test_revoke_interrupts_active_delivery_and_requests_cancellation(db_factory, monkeypatch):
