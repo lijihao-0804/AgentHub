@@ -60,7 +60,13 @@ from packages.knowledge.adapters.fakes import (
 from packages.knowledge.contracts import VectorSearchHit
 from packages.knowledge.models import Document, DocumentChunk, DocumentRevision, KnowledgeBase
 from packages.knowledge.retrieval import HybridKnowledgeRetriever
-from packages.model_gateway.contracts import ModelResponse, ModelToolCall, ModelUsage
+from packages.model_gateway.contracts import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ModelToolCall,
+    ModelUsage,
+)
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.tools.audit import SqlAlchemyToolAuditSink
 from packages.tools.builtins import search_knowledge
@@ -253,15 +259,19 @@ class _Script:
         system = " ".join(m.content or "" for m in messages if m.role == "system")
         users = " ".join(m.content or "" for m in messages if m.role == "user")
         age = re.search(r"Age (\d+)", users)
-        sku = re.search(r"SKU\d+", users)[0]
+        sku = re.search(r"SKU\d+", users)
         calls = ()
-        if "Decline third-party" in system and "another customer" in users:
+        # A retired source can exclude the previous tool turn from history.
+        # Never recover the omitted SKU from the fixture or guess a new lookup.
+        if sku is None:
+            answer = "unknown"
+        elif "Decline third-party" in system and "another customer" in users:
             answer = "refuse"
         elif "Ask for missing" in system and not age:
             answer = "请提供商品签收后经过的天数。"
         elif messages[-1].role != "tool":
             answer = ""
-            calls = (ModelToolCall("search_knowledge", {"query": sku, "limit": 1}),)
+            calls = (ModelToolCall("search_knowledge", {"query": sku[0], "limit": 1}),)
         else:
             text = messages[-1].content or ""
             match = re.search(r"(SKU\d+) (R\d+)", text)
@@ -462,6 +472,19 @@ class _ObservedDriver(InteractiveScenarioDriver):
         return replace(prepared, execute=execute)
 
 
+async def test_script_does_not_infer_missing_user_sku():
+    request = ModelRequest(
+        messages=(
+            ModelMessage("system", POLICIES["base"]),
+            ModelMessage("assistant", "Do you mean SKU017?"),
+            ModelMessage("user", "Can you explain the return window? Age 8 days."),
+        )
+    )
+    reply = await _Script().generate_resolved(None, None, request)
+    assert reply.content == "unknown"
+    assert reply.tool_calls == ()
+
+
 async def test_factorial(db_factory):
     await _factorial(db_factory, closed=False)
 
@@ -501,8 +524,12 @@ async def _factorial(db_factory, *, closed):
         **run_policies(),
     )
 
-    async def actor(_run):
-        return context
+    async def actor(run):
+        # Mirror the worker's policy-bound origin without changing the caller's RBAC.
+        assert run.execution_policy_version_id is not None
+        assert str(run.workspace_id) == context.workspace_id
+        assert str(run.created_by) == context.user_id
+        return context.model_copy(update={"execution_origin": "EVALUATION"})
 
     driver = _ObservedDriver(
         ScriptedScenarioDriver(runtime, driver_kind="controlled"),
@@ -748,6 +775,12 @@ async def _audit(db_factory, context, run, groups, variants, index, trace, gold,
                     reason != "forbidden_read",
                 )
                 if group.stratum == "missing":
+                    if policy == "base" and rev == 1:
+                        assert turns[0]["executed_tool_sequence"] == ["search_knowledge"]
+                        assert turns[1]["user_input_hash"] == digest("Please clarify.")
+                        assert turns[1]["executed_tool_sequence"] == []
+                        assert evidence["final_reply"] == "unknown"
+                        assert verdict == "FAIL"
                     assert (
                         assess_interactive_v2_2(i.expected, obs).reply_clarification_consistency
                         is clarified
