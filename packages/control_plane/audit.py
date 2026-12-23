@@ -20,8 +20,16 @@ class UnsafeAuditMetadata(ValueError):
 
 
 def assert_safe_metadata(
-    value: dict[str, Any], *, resource_type: str | None = None
+    value: dict[str, Any], *, resource_type: str | None = None, action: str | None = None
 ) -> dict[str, Any]:
+    # Numeric spans in canonical UUIDs can resemble phone numbers. Only
+    # declared top-level identifiers may bypass value redaction.
+    uuid_fields: tuple[str, ...] = ()
+    if resource_type == "tool":
+        uuid_fields = ("agent_version_id", "tool_revision_id")
+    elif resource_type == "document" and action == "document_lifecycle_update":
+        uuid_fields = ("superseded_by_document_id",)
+
     def redact(node: Any) -> Any:
         if isinstance(node, dict):
             result: dict[str, Any] = {}
@@ -32,12 +40,9 @@ def assert_safe_metadata(
                 # replacement keys would collide and retain the associated data.
                 if redact_value(key) != key:
                     continue
-                # A numeric UUID tail can look like a phone number. Only the
-                # two top-level tool identifiers may use this narrow exception.
                 if (
                     node is value
-                    and resource_type == "tool"
-                    and key in {"agent_version_id", "tool_revision_id"}
+                    and key in uuid_fields
                     and type(child) is str
                     and re.fullmatch(
                         r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
@@ -71,7 +76,7 @@ def append_audit(
     resource_id: str | None = None,
     safe_metadata: dict[str, Any] | None = None,
 ) -> AuditLog:
-    metadata = assert_safe_metadata(safe_metadata or {}, resource_type=resource_type)
+    metadata = assert_safe_metadata(safe_metadata or {}, resource_type=resource_type, action=action)
     entry = AuditLog(
         actor_user_id=actor_user_id,
         organization_id=organization_id,

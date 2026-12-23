@@ -94,7 +94,9 @@ class _Bundle:
     other_base_document_id: UUID
 
 
-async def _seed(factory: async_sessionmaker[AsyncSession]) -> _Bundle:
+async def _seed(
+    factory: async_sessionmaker[AsyncSession], *, replacement_id: UUID | None = None
+) -> _Bundle:
     async with factory() as session:
         email = f"{uuid4()}@lifecycle.test"
         user = User(email=email, normalized_email=email, password_hash="not-used")
@@ -123,6 +125,8 @@ async def _seed(factory: async_sessionmaker[AsyncSession]) -> _Bundle:
             knowledge_base_id=base.id,
             name="password-policy-v2.md",
         )
+        if replacement_id is not None:
+            v2.id = replacement_id
         elsewhere = Document(
             workspace_id=workspace.id,
             knowledge_base_id=other_base.id,
@@ -176,10 +180,15 @@ async def _update(factory, bundle: _Bundle, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_supersession_is_recorded_and_audited(db_factory) -> None:
+@pytest.mark.parametrize("numeric_middle", [False, True])
+async def test_supersession_is_recorded_and_audited(db_factory, numeric_middle) -> None:
     from datetime import date
 
-    bundle = await _seed(db_factory)
+    # Reproduce the CI phone-like middle while keeping a fresh ID on each run.
+    replacement_id = (
+        UUID(f"9df52b44-9357-4316-b760-{uuid4().hex[-12:]}") if numeric_middle else None
+    )
+    bundle = await _seed(db_factory, replacement_id=replacement_id)
     document = await _update(
         db_factory,
         bundle,
