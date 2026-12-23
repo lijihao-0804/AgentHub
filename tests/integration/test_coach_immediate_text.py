@@ -26,6 +26,12 @@ async def test_immediate_response_is_scoped_to_a_simple_request(db_factory, monk
         path, _ = await _open(client, headers)
         for question, presentation, fast in (
             ("你好", "interactive-v1", True),
+            (
+                "为什么把线程池的任务队列加大后，用户等到结果的时间反而可能更长？",
+                "interactive-v1",
+                True,
+            ),
+            ("数据库为什么会发生幻读，请用动画展示", "interactive-v1", False),
             ("请推导平均响应时间与最大响应时间之间的关系。", "interactive-v1", False),
             ("什么是数据库事务？", None, True),
             ("请演示第146题的缓存淘汰过程", "interactive-v1", False),
@@ -54,4 +60,4 @@ async def test_immediate_response_is_scoped_to_a_simple_request(db_factory, monk
             },
         )
         assert forged.status_code == 422
-        assert len(model.requests) == 5
+        assert len(model.requests) == 7

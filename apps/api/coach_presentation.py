@@ -189,6 +189,12 @@ def concise_reply(payload: CoachTurn) -> str | None:
             f"学习者本轮原话：\n{payload.input_text}\n\n"
             "仅用一句话回答本轮问题，必要依据合入这句话，句末只用一个结束标点，不加标题或补充。"
         )
+    if _causal_question(payload):
+        return (
+            f"本轮问题：{payload.input_text}\n"
+            "首句直接解释原因。用一两句话补足机制和必要条件，区分不同分支的结果。"
+            "只说与问题有关且可核实的结论，不加标题、假设数字或未要求的算例。"
+        )
     return evidence_task(payload)
 
 
@@ -249,7 +255,7 @@ def _plain_turn(payload: CoachTurn, text: str, lesson: str | None) -> bool:
     phrase = text.strip().rstrip("!?。.~").strip()
     if _SMALL_TALK.fullmatch(phrase) or _ENGLISH_DEFINITION.fullmatch(phrase):
         return True
-    return bool(_KNOWLEDGE.fullmatch(phrase.replace(" ", "")))
+    return bool(_KNOWLEDGE.fullmatch(phrase.replace(" ", ""))) or _causal_question(payload)
 
 
 # A renderer capability says nothing about the reasoning needed for a turn.
@@ -295,9 +301,33 @@ _NEEDS_ANALYSIS = re.compile(
 )
 
 
-def prefer_immediate_text(payload: CoachTurn) -> bool:
-    """Suggest skipping Flash thinking only. The caller must also require no plan."""
-    if (
+# An unconstrained engineering question may mention a queue or a stack without
+# requesting the matching algorithm widget. Require both a causal construction
+# and an engineering subject, then exclude compound or presentation tasks.
+_REASON = re.compile(r"为什么|为何|怎么会|为啥|什么原因|原因是什么|怎么回事")
+_ENGINEERING = re.compile(
+    r"进程|线程|协程|并发|死锁|互斥|加锁|锁竞争|内存|垃圾回收|调度|上下文切换|"
+    r"数据库|事务|隔离级别|索引|回表|读写|持久化|连接池|缓存|消息队列|幂等|微服务|"
+    r"分布式|服务端|客户端|服务器|浏览器|请求|网络|丢包|重传|握手|连接复用|长连接|"
+    r"负载均衡|限流|熔断|重试|日志|磁盘|文件系统|操作系统|编译器|解释器|容器|"
+    r"泛型|反射|闭包|多态|异常处理|Java|Python|Redis|Spring|MySQL|PostgreSQL|"
+    r"Kafka|Linux|Docker|Kubernetes|TCP|UDP|HTTP|DNS|TLS|SQL|JVM|CPU|CDN",
+    re.I,
+)
+_CAUSAL_EXCLUDE = re.compile(
+    r"图|动画|演示|演算|示意|展示|可视|表格|制表|对照表|列个表|列表|步骤|逐|画|绘|播|视图|"
+    r"模拟|调试|测试用例|并给|并用|组件|手动|折线|分步|界面|流程|算法|例子|例题|比如|示例|案例|题|表演|"
+    r"对比|比较|分析一下|列出|列举|解释完|演练|排障|诊断|重现|复现|详细|深入|面试|帮我|给我|请再|顺便|以及|另外|"
+    r"怎么办|如何|怎样|解决|设计|推测|假设|如果|能否|准确|"
+    r"用户数据|个人|账户|账号|学情|我的|我们|公司|昨天|刚刚|这个|那个|这样|上述|"
+    r"之前|它|这段|上次|前面|那样|生产环境|私有|原文|不用|不要|不必|不需要|"
+    r"附件|选区|提示|撤销|删除|授权|读取|运行一下|格式|生成|控制|标记|脚本|UI|chart|show|view|trace",
+    re.I,
+)
+
+
+def _standalone_prose(payload: CoachTurn) -> bool:
+    return not (
         payload.study_mode != "auto"
         or payload.teaching_step is not None
         or payload.page_context is not None
@@ -307,7 +337,25 @@ def prefer_immediate_text(payload: CoachTurn) -> bool:
         or payload.presentation == "code-v1"
         or len(payload.input_text) > 80
         or not payload.input_text.isprintable()
-    ):
+    )
+
+
+def _causal_question(payload: CoachTurn) -> bool:
+    if not _standalone_prose(payload):
+        return False
+    phrase = scan_variants(payload.input_text)[-1].replace(" ", "").rstrip("?。!")
+    return bool(
+        re.fullmatch(r"[a-zA-Z一-鿿]{2,50}(?:,[a-zA-Z一-鿿]{2,32})?", phrase)
+        and len(_REASON.findall(phrase)) == 1
+        and _ENGINEERING.search(phrase)
+        and not _NEEDS_ANALYSIS.search(phrase)
+        and not _CAUSAL_EXCLUDE.search(phrase)
+    )
+
+
+def prefer_immediate_text(payload: CoachTurn) -> bool:
+    """Suggest skipping Flash thinking only. The caller must also require no plan."""
+    if not _standalone_prose(payload):
         return False
     text = scan_variants(payload.input_text)[-1]
     phrase = text.strip().rstrip("!?。.~").strip()
@@ -318,7 +366,7 @@ def prefer_immediate_text(payload: CoachTurn) -> bool:
     compact = phrase.replace(" ", "")
     if any(word in compact for word in ("详细", "优缺点", "区别与联系", "区别和联系")):
         return False
-    if _KNOWLEDGE.fullmatch(compact):
+    if _KNOWLEDGE.fullmatch(compact) or _causal_question(payload):
         return True
     if _BASIC_WHY.fullmatch(compact) and not _NEEDS_ANALYSIS.search(compact):
         return True
