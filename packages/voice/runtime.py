@@ -523,7 +523,10 @@ async def run_turn(
                 policy.admit_speech(answer)
                 await send(dict(type="answer", text=answer))
                 await enqueue(answer)
-            if pending:
+            # Streaming can split an ellipsis, repeated stops or a trailing
+            # comma into a standalone last chunk. Do not bill a pause as a
+            # sentence. Preserve operators, digits and technical symbols.
+            if pending and not (answer and re.fullmatch(r"[\s。！？!?；;，,、…．.]+", pending)):
                 await publish(pending)
             if not answer.strip() or answer == intro:
                 raise VoiceError("empty_answer")

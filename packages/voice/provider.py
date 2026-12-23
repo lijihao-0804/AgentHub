@@ -35,6 +35,8 @@ from .contracts import (
 _SILENT = logging.Logger("voice.transport", level=logging.CRITICAL + 1)
 _SILENT.disabled = True
 _TTS_PROGRESS_SECONDS = 12
+# Only unambiguous prose separators. ASCII punctuation can be code or math.
+_PROSE_PAUSES = "。，、！？；：…“”‘’「」『』"
 # A long-idle TCP socket may still look locally open. Do not carry it
 # across a long answer or a break between recordings.
 _KEEPALIVE_SECONDS = 9
@@ -418,7 +420,9 @@ class AliyunVoiceProvider:
                     not isinstance(text, str)
                     or (chars + len(text) > MAX_SPEECH_CHARS)
                     or not any(
-                        not c.isspace() and unicodedata.category(c) not in ("Cf", "Cc")
+                        c not in _PROSE_PAUSES
+                        and not c.isspace()
+                        and unicodedata.category(c) not in ("Cf", "Cc")
                         for c in text
                     )
                 ):
@@ -432,7 +436,7 @@ class AliyunVoiceProvider:
                     deadline = _clock() + _TTS_PROGRESS_SECONDS
                     await _send(ws, "input_text_buffer.commit")
                     current = None
-                    audio_done = audible = False
+                    committed = audio_done = audible = False
                     before = total
                     for _ in range(4096):
                         if closed:
@@ -454,12 +458,17 @@ class AliyunVoiceProvider:
                                 if audible
                                 else "first_audio"
                                 if current
+                                else "committed"
+                                if committed
                                 else "response"
                             )
                             raise VoiceError("voice_tts_timeout", tts_wait=wait) from None
                         if closed:
                             raise VoiceError("voice_speaker_unavailable")
                         kind = event["type"]
+                        if kind == "input_text_buffer.committed":
+                            # Acknowledgement is neither audio progress nor a usage receipt.
+                            committed = True
                         if kind == "session.finished":
                             raise VoiceError("voice_tts_incomplete")
                         rid = _response_id(event)

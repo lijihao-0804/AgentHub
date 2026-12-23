@@ -11,28 +11,28 @@ from tests.unit.test_voice_duplex_v5 import Streams
 lab = route.lab
 QUESTION = "只要水位升高就一定有降雨吗？请举个反例。"
 SHORT = "先看水位。"
-BRIDGE = "从水位入手，试着保留全部前提，让结论落空。"
+BRIDGE = "先看水位，试找反例。"
 
 
 @pytest.mark.parametrize(
     ("question", "line", "step"),
     [
-        (QUESTION, SHORT, "保留全部前提"),
-        ("库存先增加再减少，最后剩多少？", "先看看库存的变化。", "每一步前后"),
+        (QUESTION, SHORT, "试找反例"),
+        ("库存先增加再减少，最后剩多少？", "先看看库存的变化。", "逐步推演"),
         ("如何计算加权平均成本？", "我们从成本说起。", "权重"),
         ("电量降幅有多大？", "先看电量。", "基准"),
-        ("车速的分位数怎么算？", "先看车速。", "位置"),
-        ("容量的上界怎么推导？", "先看容量。", "能不能取到"),
-        ("怎样证明两个集合等价？", "先看集合。", "反向推导"),
-        ("抽到红球的概率呢？", "先看红球。", "符合条件"),
-        ("水箱每分钟流入两升，多久装满？", "先看水箱。", "时间单位"),
-        ("仅凭航速能推出里程吗？", "从航速说起。", "待证结论"),
+        ("车速的分位数怎么算？", "先看车速。", "排序定位"),
+        ("容量的上界怎么推导？", "先看容量。", "检查边界"),
+        ("怎样证明两个集合等价？", "先看集合。", "双向推导"),
+        ("抽到红球的概率呢？", "先看红球。", "明确事件"),
+        ("水箱每分钟流入两升，多久装满？", "先看水箱。", "统一单位"),
+        ("仅凭航速能推出里程吗？", "从航速说起。", "核对前提"),
     ],
 )
 def test_one_bounded_nonverdict_method(question, line, step):
     assert foreground.accept(question, line) == line
     spoken = foreground._handoff(question, line)
-    assert step in spoken and 14 <= len(spoken) <= 32
+    assert step in spoken and 8 <= len(spoken) <= 12
     assert spoken.count("。") == 1 and "已" not in spoken.replace("已知前提", "")
     policy.admit_speech(spoken)
 
@@ -87,16 +87,14 @@ def test_pcm_before_both_receipts_and_single_metered_queue(lab):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "repeat", ["先看准点率。", "从准点率入手，试着保留全部前提，让结论落空。", "先看准点率并不够。"]
-)
+@pytest.mark.parametrize("repeat", ["先看准点率。", "先看准点率，试找反例。", "先看准点率并不够。"])
 async def test_drop_only_exact_complete_repeat(repeat):
     s = Streams()
     s.tokens = ["先看准点率。"]
     s.answer = [*repeat, "还要看延误时长。"]
     async with s.turn() as parts:
         s.speak.set()
-        assert await anext(parts) == (True, "从准点率入手，试着保留全部前提，让结论落空。")
+        assert await anext(parts) == (True, "先看准点率，试找反例。")
         s.receipt.set()
         await s.closed.wait()
         s.reply.set()
@@ -115,9 +113,15 @@ async def test_short_candidate_never_queues_after_expert_or_on_close():
                 s.reply.set()
             s.speak.set()
             assert await anext(parts) == (
-                (False, "无法推出。")
-                if expert_first
-                else (True, "从准点率入手，试着保留全部前提，让结论落空。")
+                (False, "无法推出。") if expert_first else (True, "先看准点率，试找反例。")
             )
         assert s.closed.is_set() and s.expert_closed.is_set()
         assert not s.stats.usage.complete and len(s.calls) == 1
+
+
+@pytest.mark.parametrize("term", ["数据包往返时间", "申请人平均年龄", "流量监测器读数"])
+def test_keep_long_noun_intact_without_a_second_clause(term):
+    question = f"{term}越大，表现就一定越好吗？请举一个反例。"
+    line = f"先看{term}。"
+    assert foreground.accept(question, line) == line
+    assert foreground._handoff(question, line) == line

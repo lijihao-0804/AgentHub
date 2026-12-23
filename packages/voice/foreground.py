@@ -202,25 +202,25 @@ def _method(topic: str) -> str:
     if re.search(r"(?<![区分辨类差])别|不要|不用|无需|不必|禁止|拒绝|不想|不许|不举|不需要", topic):
         return ""
     if re.search(r"(?:举|构造|提供|给).{0,7}反例|有没有例外", topic):
-        return "试着保留全部前提，让结论落空"
+        return "试找反例"
     if re.search(r"初始|起初|依次|连续.{0,6}次|先(?!说|解释|讲).{1,36}(?:再|然后|接着)", topic):
-        return "按发生顺序记下每一步前后的状态"
+        return "逐步推演"
     if re.search(r"必要条件|充分条件|反推|反过来|等价", topic):
-        return "把正向推导和反向推导分开"
+        return "双向推导"
     if re.search(r"平均|均值", topic):
-        return "先分清哪些值参与平均，各占多大权重"
+        return "核对权重"
     if re.search(r"占比|比例|百分比|比率|降幅|涨幅|相对变化", topic):
-        return "先确定拿哪个量作比较的基准"
+        return "确定基准"
     if "分位" in topic:
-        return "按大小排好数据，再找对应的位置"
+        return "排序定位"
     if re.search(r"能否推出|能推出|保证|必然|一定(?:会|能|是|成立|吗)|严格证明|成立", topic):
-        return "把已知前提和待证结论分开"
+        return "核对前提"
     if re.search(r"至少|至多|最多|最少|上界|下界", topic):
-        return "分开判断界限在哪，能不能取到"
+        return "检查边界"
     if "概率" in topic:
-        return "先分清所有可能和其中符合条件的情形"
+        return "明确事件"
     if "多久" in topic and re.search(r"每(?:秒|分钟|小时|天|日|周|月|年)", topic):
-        return "先把各项变化量换到同一时间单位下"
+        return "统一单位"
     return ""
 
 
@@ -236,9 +236,11 @@ def _handoff(text: str, line: str) -> str:
     method = _method(topic)
     if not method:
         return line
-    bridge = f"从{term}入手，{method}。"
+    # Keep the complete noun. One short action avoids queuing a full
+    # explanation ahead of expert audio that may already be available.
+    bridge = f"先看{term}，{method}。"
     try:
         check_candidate(bridge)
     except VoiceError:
         return ""
-    return bridge if len(bridge) <= 32 and bridge not in topic else line
+    return bridge if len(bridge) <= 12 and bridge not in topic else line

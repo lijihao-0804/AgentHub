@@ -115,6 +115,7 @@ def safe_metrics(raw: dict[str, Any]) -> dict[str, Any]:
             elif key == "tts_wait" and value in {
                 "response",
                 "first_audio",
+                "committed",
                 "more_audio",
                 "receipt",
             }:
