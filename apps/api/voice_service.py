@@ -77,12 +77,15 @@ class AuthorizedProvider:
         stop: asyncio.Event,
         closed: Callable[[], bool] | None = None,
         denied: asyncio.Event | None = None,
+        *,
+        synthesis_window: asyncio.Event | None = None,
     ):
         self.provider = provider
         self.ws = ws
         self.grant = grant
         self.stop = stop
         self.closed = closed
+        self.synthesis_window = synthesis_window
         self.denied = denied if denied is not None else asyncio.Event()
 
     async def check(self):
@@ -126,6 +129,10 @@ class AuthorizedProvider:
 
     @asynccontextmanager
     async def speaker(self, usage):
+        # A long recording should not consume a silent synthesizer session.
+        # Overlap its handshake with the ASR final and the expert's first tokens.
+        if self.synthesis_window is not None:
+            await self.synthesis_window.wait()
         await self.check()
         async with self.provider.speaker(usage) as speech:
 

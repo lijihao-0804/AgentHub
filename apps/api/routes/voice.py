@@ -91,6 +91,7 @@ class Media:
         self.output_size = 0
         self.started = perf_counter()
         self.committed = None
+        self.synthesis_window = asyncio.Event()
         self.transcript = ""
         self.delivery = {}
         self.played = asyncio.Event()
@@ -147,6 +148,7 @@ class Media:
                 except asyncio.QueueFull:
                     raise VoiceError("protocol") from None
                 self.committed = perf_counter()
+                self.synthesis_window.set()
                 # Keep client observations only for accepted commits.
                 if "endpoint_ms" in obj:
                     self.delivery["endpoint_ms"] = obj["endpoint_ms"]
@@ -282,7 +284,13 @@ class Media:
         self.check_input()
         answer = await run_turn(
             provider=AuthorizedProvider(
-                provider, self.ws, self.grant, self.stop, self.closed, self.denied
+                provider,
+                self.ws,
+                self.grant,
+                self.stop,
+                self.closed,
+                self.denied,
+                synthesis_window=self.synthesis_window,
             ),
             frames=self.frames(),
             emit=self.emit,
