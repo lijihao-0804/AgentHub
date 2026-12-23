@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation.models import PricingSnapshot
 from packages.evaluation.reproducibility import pricing_snapshot_content_hash
+from packages.model_gateway import registry
 from packages.model_gateway.capabilities import validate_capabilities
 from packages.model_gateway.contracts import (
     PROVIDER_EGRESS_POLICY_VERSION,
@@ -656,6 +657,18 @@ class InteractiveCaseAttemptPriceSource:
             current_profile.capabilities,
             CapabilityRequirements(),
         )
+        # Publication materializes these defaults even when the live row omits
+        # them. Resolve only the live side; never infer a missing frozen pin.
+        if profile.capabilities.gateway_adapter is not None:
+            current_capabilities = replace(
+                current_capabilities,
+                gateway_adapter=current_capabilities.gateway_adapter or registry.default_adapter(),
+            )
+        if profile.capabilities.reasoning_mode is not None:
+            current_capabilities = replace(
+                current_capabilities,
+                reasoning_mode=current_capabilities.reasoning_mode or "default",
+            )
         if (
             current_profile.workspace_id != profile.workspace_id
             or current_profile.enabled is not True

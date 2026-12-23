@@ -27,6 +27,7 @@ from packages.evaluation.case_budget_pricing import (
     BillingAttestation,
     BillingAttestationRegistry,
     FrozenProviderRoute,
+    InteractiveCaseAttemptPriceSource,
     RequestAdmissibilityEvidence,
 )
 from packages.evaluation.interactive_lifecycle import InteractiveLifecycle
@@ -378,6 +379,30 @@ async def _assert_hold(
     assert parent.reserved_amount == expected
     assert child.reserved_amount == expected
     return attempt
+
+
+@pytest.mark.asyncio
+async def test_publication_defaults_match_only_while_live_policy_agrees(
+    db_resources, monkeypatch
+) -> None:
+    _, factory = db_resources
+    monkeypatch.setenv("AGENTHUB_MODEL_ADAPTER", "native")
+    fixture = await _dispatched_case(factory, monkeypatch)
+    _, plan = _published_plan(fixture)
+    proof, _ = await _attestation(factory, fixture, monkeypatch, request_for("policy check"))
+    matches = InteractiveCaseAttemptPriceSource.current_binding_matches
+    async with factory() as session:
+        row = await session.get(ModelProfile, plan.primary.id)
+        assert row is not None
+        assert "gateway_adapter" not in row.capabilities
+        assert "reasoning_mode" not in row.capabilities
+        assert await matches(session, plan.primary, proof, ROUTE_PROVIDER)
+        monkeypatch.setenv("AGENTHUB_MODEL_ADAPTER", "litellm")
+        assert not await matches(session, plan.primary, proof, ROUTE_PROVIDER)
+        row.capabilities = {**row.capabilities, "gateway_adapter": "native"}
+        assert await matches(session, plan.primary, proof, ROUTE_PROVIDER)
+        row.capabilities = {**row.capabilities, "reasoning_mode": "auto"}
+        assert not await matches(session, plan.primary, proof, ROUTE_PROVIDER)
 
 
 @pytest.mark.asyncio

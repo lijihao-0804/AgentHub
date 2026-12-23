@@ -41,6 +41,7 @@ from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.model_gateway.models import ProviderCredential
 from packages.threads.service import ThreadService
 from packages.tools.models import Customer, Ticket
+from scripts.bootstrap_checkpoint import bootstrap
 from tests.integration.test_case_budget_gateway import (
     ROUTE_BASE_URL,
     ROUTE_MODEL,
@@ -48,6 +49,7 @@ from tests.integration.test_case_budget_gateway import (
     _install_new_published_route,
 )
 from tests.integration.test_case_budget_ledger import (
+    TEST_DATABASE_URL,
     _cny_pricing,
     db_resources,
     migrated_database,
@@ -87,6 +89,13 @@ _QUERY_TOOL = {
         "additionalProperties": False,
     },
 }
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _worker_checkpoints(migrated_database: None) -> None:
+    # The ledger fixture validates the isolated URL and runs business migrations.
+    # The real worker also needs the separate deployment-time LangGraph schema.
+    bootstrap(TEST_DATABASE_URL)
 
 
 def _item(cap: str | None, *, ordinal: int = 0):
