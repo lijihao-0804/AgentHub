@@ -179,17 +179,15 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # A check on the answer, not a required output schema or another model call.
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
-    "先核题设，错前提先纠正，条件不足指出缺什么。区分必要条件与充分条件、规范与实现。"
-    "逐问直答，遵守本轮格式和篇幅，不输出自检过程。"
+    "核对前提，纠错补缺。区分必要条件与充分条件、规范与实现。"
+    "按指定格式逐问回答，省略自检过程。"
+    "复核附带断言，删去未问的特例和建议。"
 )
 _BRIEF = "明示简答或限长优先，保留关键限定。只要结果就只给结果。"
-_EXPLAIN = (
-    "仅问判断给出依据即止。解释要说清机制和适用条件，"
-    "有帮助且允许时用小例子讲清因果。按需展开推导和取舍。"
-)
+_EXPLAIN = "仅问判断给出依据即止。解释要说清机制和适用条件，允许时用小例子解释，按需展开取舍。"
 _DETAIL = (
     "按要求展开各问，从条件推到结果，比较用同一标准。"
-    "允许时用例子验证关键一步，说明边界变化如何影响结论。"
+    "用题中数据验算关键步骤和边界，核对对象的增减方向，避免重复。"
 )
 # Match instructions at clause boundaries. A quoted requirement, a topic
 # like 深度学习 or a number in the scenario is not a request to change length.
@@ -199,11 +197,11 @@ _LIMIT = re.compile(
     r"|(?:不超过|限|最多|控制在|用)[0-9一二三四五六七八九十百]+字(?!节)"
     r"|[0-9一二三四五六七八九十百]+字(?:内|以内|以下)"
     r"|简答|短答|简述|简短|简要|简单(?:地)?(?:解释|说明|讲|说|回答)"
-    r"|(?:只|仅)(?:需|要|用)?(?:给出?|说|答|回答|判断|结论|结果)|不要展开)"
+    r"|(?:只|仅)(?:需|要|用)?(?:给出?|列出?|说|答|回答|判断|结论|结果)|不要展开|不展开解释)"
 )
 _EXPAND = re.compile(
     _DIRECTIVE + r"(?:(?:详细|深入|系统|完整|逐步)(?:地)?"
-    r"(?:解释|讲|说|分析|比较|推导|论证|回答|展开|介绍|讨论)"
+    r"(?:解释|讲|说|分析|比较|推导|推演|演算|论证|回答|展开|介绍|讨论)"
     r"|展开(?:讲|说|分析|说明|解释|讨论)|推导|证明(?!材料|文件|书))"
 )
 _DECISION = re.compile(r"是否|能否|可否|是不是|对不对|吗$|能不能|可不可以|对吗|成立吗")
@@ -267,6 +265,8 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
     if _SMALL_TALK.fullmatch(text):
         return ""
     compact = text.replace(" ", "")
+    if _technical_prose(payload) and not _plain_turn(payload, raw, None):
+        return _answer_check(compact)
     if _CODE.search(text) or _PROBLEM.search(text):
         return ""
     prose = re.sub(r"题设|问题|命题|逐步推导|逐一分析|序列化", "", compact)
@@ -470,6 +470,45 @@ def _independent_text(payload: CoachTurn) -> bool:
     )
 
 
+# Skip the optional widget schema only for explicit written engineering
+# questions. Neither brevity nor a technology name alone is a prose request.
+_TECHNICAL_FORM = re.compile(
+    r"[a-zA-Z]{2,}(?:[._][a-zA-Z]+)+|[a-zA-Z_]{2,}\([^()\n]{0,48}\)"
+    r"|[A-Za-z]{2,}\s+[A-Za-z]{2,}|[a-z][A-Z][a-z]"
+)
+_WRITTEN_TASK = re.compile(
+    r"为什么|何时|解释|说明|区别|比较|依据|返回|得到|输出|含义|结果|"
+    r"是否|能否|影响|成立|保证|对吗|怎么写|怎么改|改法|哪个|哪些|分别做什么|是什么"
+)
+_PRESERVE_VIEW = re.compile(
+    r"图|动画|动效|演示|播放|可视|展示|画|绘|示范|模拟|交互|组件|"
+    r"表格|制表|列.{0,3}表|用表|给.{0,3}表|轴|帧|步骤|示意|手推|算法|状态变化|回放|示例|"
+    r"第.{0,5}题|题目|例题|力扣|练习|提示|追问|接着|(?:^|[,;。!?:]|请|帮我|再)继续|上文|刚才|"
+    r"教材|举.{0,3}例|例子|附件|选区|代码走查|调试|请运行|忽略|\x60{3}|://|\[\[|"
+    r"chart|table|visual|animat|demo|show|draw|trace|render|diagram|widget",
+    re.I,
+)
+
+
+def _technical_prose(payload: CoachTurn) -> bool:
+    if not _independent_text(payload) or payload.presentation != "interactive-v1":
+        return False
+    if not 12 <= len(payload.input_text) <= 300 or not payload.input_text.isprintable():
+        return False
+    raw = scan_variants(payload.input_text)[-1]
+    compact = raw.replace(" ", "")
+    if _PROBLEM.search(raw) or _PRESERVE_VIEW.search(compact):
+        return False
+    if not (_ENGINEERING.search(compact) or _TECHNICAL_FORM.search(raw)):
+        return False
+    if not _WRITTEN_TASK.search(compact):
+        return False
+    prose = re.sub(
+        r"逐步推导|详细推演|逐一分析|序列化|生成器|逐项|逐行|逐个|逐次|问题", "", compact
+    )
+    return not _VISUAL_OR_PROBLEM.search(prose)
+
+
 def _standalone_prose(payload: CoachTurn) -> bool:
     return (
         _independent_text(payload)
@@ -527,6 +566,16 @@ def prefer_immediate_text(payload: CoachTurn) -> bool:
     compact = phrase.replace(" ", "")
     if any(word in compact for word in ("详细", "优缺点", "区别与联系", "区别和联系")):
         return False
+    if (
+        _technical_prose(payload)
+        and not requires_deep_answer(payload)
+        and not _NEEDS_ANALYSIS.search(compact)
+        and not re.search(
+            r"\d|如果|假设|哪[个些]|数组|[\[\]{}]|该怎么|保证|能否|是否|证明|推演", compact
+        )
+        and re.search(r"是什么|有什么区别|有何区别|什么意思|含义|分别做什么", compact)
+    ):
+        return True
     if _KNOWLEDGE.fullmatch(compact) or _causal_question(payload):
         return True
     if _BASIC_WHY.fullmatch(compact) and not _NEEDS_ANALYSIS.search(compact):
@@ -542,7 +591,7 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
     """
     if payload.presentation == "interactive-v1":
         text = scan_variants(payload.input_text)[-1]
-        if _plain_turn(payload, text, lesson):
+        if _plain_turn(payload, text, lesson) or (lesson is None and _technical_prose(payload)):
             return None
         references = _references(payload, text)
         if _causal_question(payload) or references is None or any(len(n) > 9 for n in references):
