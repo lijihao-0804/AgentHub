@@ -37,6 +37,12 @@ _STRUCTURE = re.compile(r'["\\{}｛｝\[\]［］【】\n]')
 # rejection and semantic validation belong to the resolver.
 _UI_HEADER = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]\]\r?")
 _UI_MISSING_CLOSE = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]?\r?")
+# A lone identifier or number could still be a private fragment. Require
+# a second word, a Markdown heading or a numbered item with actual text.
+_PROSE_START = re.compile(
+    r"(?:[\u3400-\u9fff]|(?:[A-Za-z]+|#{1,6}|[0-9]{1,3}\.)[ \t]+[A-Za-z\u3400-\u9fff])"
+)
+_PROSE_PREFIX = re.compile(r"(?:[A-Za-z]+|#{1,6}|[0-9]{1,3}\.?)[ \t]*")
 
 
 def is_interactive_choices(choices: object) -> bool:
@@ -62,6 +68,7 @@ class _InteractiveParser:
         self._closing = ""
         self._control: StringIO | None = None
         self._await_prose = False
+        self._probe = ""
         self._suppress_tail = False
 
     def _hold(self, char: str) -> None:
@@ -219,7 +226,19 @@ class _InteractiveParser:
                     self._eligible = False
                 self._brackets += 1
             elif char in _UI_CLOSE:
+                outer_close = self._brackets == 1
                 self._brackets = max(0, self._brackets - 1)
+                if (
+                    outer_close
+                    and self._eligible
+                    and not (self._braces or self._wide_braces)
+                    and control.tell() + previous - start < _UI_MAX_LINE
+                ):
+                    # Keep the original scanner intact for LF/CRLF and
+                    # ambiguous tails. A same-line answer cannot grant a view.
+                    control.write(chunk[start:previous])
+                    self._await_prose = True
+                    return previous
             elif char == "{":
                 self._braces += 1
             elif char == "}":
@@ -238,22 +257,49 @@ class _InteractiveParser:
                 control.write(chunk[start:])
         return len(chunk)
 
+    def _probe_prose(self, char: str, output: StringIO) -> bool:
+        """Consume only non-structural prefixes. Re-scan any ambiguous delimiter."""
+        control = self._control
+        if control is None and not self._probe and char in " \t\r\n":
+            self._hold(char)
+            return True
+        candidate = self._probe + char
+        text = candidate.lstrip(" \t")
+        if len(candidate) <= 64 and (not text or _PROSE_PREFIX.fullmatch(text)):
+            self._probe = candidate
+            return True
+
+        self._await_prose = False
+        prefix, self._probe = self._probe, ""
+        if _PROSE_START.fullmatch(text):
+            if control is not None:
+                match = _UI_HEADER.fullmatch(control.getvalue())
+                if not match or resolve_interactive(match[1], None) is None:
+                    self._eligible = False
+                    return False
+            self._control = None
+            self._eligible = False
+            self._line_start = True
+            self._literal(candidate, output)
+            return True
+
+        if control is None:
+            # No complete envelope to resume scanning after a missing closer.
+            self._suppress_tail = True
+            return True
+        if prefix:
+            self._eligible = False
+        return False
+
     def feed(self, chunk: str) -> str:
         output = StringIO()
         pos = 0
         while pos < len(chunk):
             if self._suppress_tail:
                 break
-            if self._await_prose:
-                char = chunk[pos]
-                if char in " \t":
-                    self._hold(char)
-                    pos += 1
-                    continue
-                self._await_prose = False
-                if not "\u3400" <= char <= "\u9fff":
-                    self._suppress_tail = True
-                    break
+            if self._await_prose and self._probe_prose(chunk[pos], output):
+                pos += 1
+                continue
             if self._control is not None:
                 pos = self._consume(chunk, pos, self._control)
             else:
