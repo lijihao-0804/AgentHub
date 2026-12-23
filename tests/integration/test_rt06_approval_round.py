@@ -2,6 +2,8 @@
 
 import asyncio
 import os
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -9,7 +11,9 @@ import pytest
 from sqlalchemy import select
 
 from packages.agent_runtime.adapters.langgraph import PostgresCheckpointProbe, interrupt_payloads
+from packages.agent_runtime.graph.execution_lease import run_execution_lease
 from packages.agent_runtime.models import AgentRun
+from packages.agent_runtime.run_transitions import owns_execution
 from packages.agent_runtime.runtime_graph import _AgentRunGraph
 from packages.approvals import Approval, ApprovalDecisionStatus, ApprovalExecutionStatus
 from packages.approvals.reconciliation import ApprovalReconciliationService
@@ -37,6 +41,24 @@ pytestmark = [
     ),
 ]
 YES = ApprovalDecisionStatus.APPROVED
+
+
+@asynccontextmanager
+async def _gap_graph(service, ctx, run):
+    factory = service.session_factory
+    async with run_execution_lease(
+        factory, run.workspace_id, run.id, allowed_statuses={"RUNNING"}
+    ) as owner:
+        assert owner
+        yield _AgentRunGraph(service, ctx, run, execution_owner_token=owner)
+        # Leave the pre-pointer snapshot for the selected recovery path. Normal
+        # lease exit on a still-owned RUNNING row would mark it interrupted.
+        async with factory.begin() as session:
+            current = await session.get(AgentRun, run.id, with_for_update=True)
+            assert current is not None and owns_execution(current, owner, datetime.now(UTC))
+            assert current.status == "RUNNING" and current.waiting_approval_id is None
+            current.execution_owner = None
+            current.execution_lease_expires_at = None
 
 
 async def _round(factory, *, dual=False, wall=None, gap=False, before_interrupt=False):
@@ -74,21 +96,21 @@ async def _round(factory, *, dual=False, wall=None, gap=False, before_interrupt=
     )
     if gap:
         # Stop at the real checkpoint commit, before _waiting_result commits the Run pointer.
-        graph = _AgentRunGraph(service, ctx, run)
-        initial = service._initial_state(run, run.agent_version_id)
-        if before_interrupt:
+        async with _gap_graph(service, ctx, run) as graph:
+            initial = service._initial_state(run, run.agent_version_id)
+            if before_interrupt:
 
-            def crash(_payload):
-                raise RuntimeError("synthetic pre-interrupt crash")
+                def crash(_payload):
+                    raise RuntimeError("synthetic pre-interrupt crash")
 
-            with pytest.MonkeyPatch.context() as patch:
-                patch.setattr("packages.agent_runtime.runtime_graph.approval_interrupt", crash)
-                with pytest.raises(RuntimeError, match="synthetic pre-interrupt crash"):
-                    await service._invoke_graph(graph, initial, run)
-        else:
-            state = await service._invoke_graph(graph, initial, run)
-            (payload,) = interrupt_payloads(state)
-            assert len(payload["approval_batch"]) == 2
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr("packages.agent_runtime.runtime_graph.approval_interrupt", crash)
+                    with pytest.raises(RuntimeError, match="synthetic pre-interrupt crash"):
+                        await service._invoke_graph(graph, initial, run)
+            else:
+                state = await service._invoke_graph(graph, initial, run)
+                (payload,) = interrupt_payloads(state)
+                assert len(payload["approval_batch"]) == 2
     else:
         result = await service.execute_prepared_run(ctx, run_id=run.id)
         assert result.status == "WAITING_APPROVAL", result.failure_code
@@ -320,8 +342,8 @@ async def test_approval_commit_before_interrupt(db_factory, reenter):
     if reenter:
         # Replay just the interrupted node from the prior durable graph checkpoint.
         run, _, _ = await _load(case)
-        graph = _AgentRunGraph(service, case.ctx, run)
-        state = await service._invoke_graph(graph, None, run)
+        async with _gap_graph(service, case.ctx, run) as graph:
+            state = await service._invoke_graph(graph, None, run)
         (payload,) = interrupt_payloads(state)
         assert [item["approval_id"] for item in payload["approval_batch"]] == list(
             map(str, case.ids)

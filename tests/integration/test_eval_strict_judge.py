@@ -1,7 +1,7 @@
 """Exercise frozen vetoes from the HTTP experiment API to a worker and metric evidence."""
 
 import json
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -89,6 +89,8 @@ async def execute_judged_case(db_factory, monkeypatch, rubric, reason):
         price = await api._pricing(session, base)
 
     app = create_app(settings)
+    # Only this process has the scripted judge provider. Deliver the HTTP run here.
+    queue = app.state.experiment_run_queue = api._ExperimentQueue()
     app.state.db_session_factory = db_factory
     prefix = f"/api/v1/workspaces/{ws}/evaluation/experiments"
     async with api._client(app, user, settings) as client:
@@ -124,7 +126,7 @@ async def execute_judged_case(db_factory, monkeypatch, rubric, reason):
         run = await client.post(path + "/runs", json={})
         assert run.status_code in (200, 201), run.text
         assert check.await_count == 2
-        run_id = UUID(run.json()["id"])
+        run_id = queue.take(run.json()["id"])
 
     calls = []
 

@@ -1,6 +1,8 @@
 """A published summary may only bind the same verified history source."""
 
+import json
 from dataclasses import replace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select
@@ -10,9 +12,14 @@ from packages.agent_runtime.history_transcript import build_turn_transcript
 from packages.agent_runtime.models import AgentRun, RunStep
 from packages.agent_runtime.runtime_service import AgentRunService
 from packages.agent_runtime.summary_source import stable_summary_source_identity
-from packages.agent_runtime.work_layer import PLAIN_TEXT_PREFIX_V1, PlainTextPrefixProofStatus
+from packages.agent_runtime.work_layer import (
+    PLAIN_TEXT_PREFIX_V1,
+    PlainTextPrefixProofStatus,
+    ThreadHistorySourceIncompleteError,
+)
 from packages.evaluation.thread_adapter import ThreadProtection
-from packages.model_gateway.contracts import ModelMessage, ModelResponse
+from packages.knowledge.evidence_plan import assemble_evidence_plan
+from packages.model_gateway.contracts import ModelMessage, ModelResponse, ModelToolCall
 from packages.threads.context import SqlAlchemyThreadContextProvider
 from packages.threads.service import ThreadService
 from packages.tools.registry import ToolRegistry
@@ -160,20 +167,42 @@ async def test_opt_in_source_proof_uses_persisted_transcripts_and_policy_steps(d
 
         evidence_turn_id, evidence_run_id = exchange_ids[1]
         evidence_run = await session.scalar(select(AgentRun).where(AgentRun.id == evidence_run_id))
+        reference = {
+            "knowledge_base_id": str(uuid4()),
+            "snapshot_id": str(uuid4()),
+            "document_revision_id": str(uuid4()),
+            "chunk_id": "chunk-1",
+        }
+        plan = assemble_evidence_plan(
+            [{**reference, "origin": "RAW", "document_id": "doc-1", "snippet": "source text"}],
+            [reference],
+            budget=4096,
+            estimator=len,
+            citation_prefix="R00001E",
+        )
+        assert plan is not None and set(plan.registry) == {"R00001E1"}
+        call = ModelToolCall("search_knowledge", {"query": "question 2"}, "call-1")
+        evidence_run.tool_call_count = 1
         evidence_run.thread_history_transcript = build_turn_transcript(
             run_id=evidence_run_id,
             turn_id=evidence_turn_id,
             messages=(
                 ModelMessage("user", "question 2"),
+                ModelMessage("assistant", tool_calls=(call,)),
+                ModelMessage(
+                    "tool",
+                    json.dumps(plan.payload),
+                    name=call.name,
+                    tool_call_id=call.provider_tool_call_id,
+                ),
                 ModelMessage("assistant", "answer 2"),
             ),
         ).to_payload()
-        evidence_run.thread_history_evidence_registry = {
-            "R00001E1": {"reference": {}, "record": {}}
-        }
+        evidence_run.thread_history_evidence_registry = plan.registry
 
         policy_turn_id, policy_run_id = exchange_ids[2]
         policy_run = await session.scalar(select(AgentRun).where(AgentRun.id == policy_run_id))
+        policy_run.thread_history_evidence_registry = {}
         policy_run.thread_history_transcript = build_turn_transcript(
             run_id=policy_run_id,
             turn_id=policy_turn_id,
@@ -223,5 +252,26 @@ async def test_opt_in_source_proof_uses_persisted_transcripts_and_policy_steps(d
     proofs = {turn.sequence: turn.plain_text_prefix_v1_proof for turn in opt_in_view.turns}
     assert proofs[1].status is PlainTextPrefixProofStatus.ELIGIBLE
     assert proofs[2].status is PlainTextPrefixProofStatus.INELIGIBLE
+    assert proofs[2].reason == "PLAIN_TEXT_PREFIX_V1_TOOL_ACTIVITY"
+    for view in (default_view, opt_in_view):
+        evidence = next(turn for turn in view.turns if turn.sequence == 2)
+        assert evidence.evidence_registry == plan.registry
+        assert json.loads(evidence.messages[2].content) == plan.payload
     assert proofs[3].status is PlainTextPrefixProofStatus.INELIGIBLE
+    assert proofs[3].reason == "PLAIN_TEXT_PREFIX_V1_ACTION_ACTIVITY"
     assert proofs[4].status is PlainTextPrefixProofStatus.UNPROVEN
+
+    # Even a valid registry cannot prove a source if its call is absent.
+    async with db_factory() as session:
+        clean_run = await session.get(AgentRun, clean_run_id)
+        clean_run.thread_history_evidence_registry = plan.registry
+        await session.commit()
+    for policy in (None, PLAIN_TEXT_PREFIX_V1):
+        with pytest.raises(ThreadHistorySourceIncompleteError, match="no source call"):
+            await provider.history_sources(
+                workspace_id=base["workspace_id"],
+                thread_id=thread,
+                before_run_id=current_run,
+                max_turns=10,
+                summary_source_policy=policy,
+            )

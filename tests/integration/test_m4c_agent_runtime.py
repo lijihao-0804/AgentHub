@@ -489,20 +489,21 @@ async def test_m4c_frozen_fallback_uses_published_b_after_primary_failure(db_fac
         session.add(fallback_credential)
         await session.flush()
         version = base["version"]
+        fallback_profile_id = str(uuid4())
         model_spec = {
             **version.resolved_spec["model"],
-            "fallback_chain": [str(uuid4())],
+            "fallback_chain": [fallback_profile_id],
             "fallback_profiles": [
-            {
-                "profile_id": str(uuid4()),
-                "credential_ref": str(fallback_credential.id),
-                "provider": "fake",
-                "model": "frozen-fallback",
-                "temperature": 0.2,
-                "max_tokens": 128,
-                "timeout_seconds": 5,
-                "capabilities": {"tool_calling": True, "max_context_tokens": 8_192},
-            }
+                {
+                    "profile_id": fallback_profile_id,
+                    "credential_ref": str(fallback_credential.id),
+                    "provider": "fake",
+                    "model": "frozen-fallback",
+                    "temperature": 0.2,
+                    "max_tokens": 128,
+                    "timeout_seconds": 5,
+                    "capabilities": {"tool_calling": True, "max_context_tokens": 8_192},
+                }
             ],
         }
         version.resolved_spec = {**version.resolved_spec, "model": model_spec}
@@ -516,6 +517,7 @@ async def test_m4c_frozen_fallback_uses_published_b_after_primary_failure(db_fac
     ).run(base["context"], agent_version_id=base["version"].id, input_text="fallback")
     assert result.status == "SUCCEEDED"
     assert adapter.models == ["frozen-primary", "frozen-primary", "frozen-fallback"]
+    assert result.final_output == "fallback answer"
 
 
 @pytest.mark.asyncio

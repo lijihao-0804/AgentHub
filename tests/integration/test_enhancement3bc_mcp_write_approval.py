@@ -17,6 +17,7 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import anyio
@@ -168,11 +169,24 @@ class Remote:
             owner = asyncio.current_task()
             async with Client(server, cache=None) as client:
                 self.opened += 1
-                if cancel_after_dispatch:
-                    yield _CancelledAfterDispatch(client, observation)
-                elif lose_answer:
-                    yield _LostAnswer(client, observation)
-                else:
+                # The in-process SDK skips the HTTP transport that normally
+                # consumes the write permit immediately before tools/call.
+                send = client.session.send_request
+
+                async def guarded_send(request, *args, **kwargs):
+                    if not isinstance(request, mcp_types.CallToolRequest):
+                        return await send(request, *args, **kwargs)
+                    await observation.authorize_call()
+                    result = await send(request, *args, **kwargs)
+                    if cancel_after_dispatch:
+                        raise anyio.get_cancelled_exc_class()()
+                    if lose_answer:
+                        raise httpx2.ReadError(
+                            "the connection was reset before the response was read"
+                        )
+                    return result
+
+                with patch.object(client.session, "send_request", guarded_send):
                     yield client
             if asyncio.current_task() is owner:
                 self.closed_by_owner += 1
@@ -197,44 +211,6 @@ async def remote():
     async with asyncio.timeout(10):
         await asyncio.gather(*(adapter.aclose() for adapter in server.adapters))
     assert server.opened == server.closed_by_owner
-
-
-class _LostAnswer:
-    """A client whose request reaches the server but whose reply never returns.
-
-    This is the case the whole design exists for: the remote genuinely acted,
-    and the connection died before we learned that it had. Nothing local can
-    distinguish it from a request that never arrived, which is exactly why the
-    answer must be "we do not know" rather than "it failed".
-    """
-
-    def __init__(self, inner: Any, observation: Any) -> None:
-        self._inner = inner
-        self._observation = observation
-
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        self._observation.mark_dispatched()
-        await self._inner.call_tool(name, arguments)
-        raise httpx2.ReadError("the connection was reset before the response was read")
-
-
-class _CancelledAfterDispatch:
-    """A client whose task is cancelled once the request is already in flight.
-
-    Cancellation is not an ``Exception``, so it travels by a different route
-    than every other failure and can walk past a handler that only catches
-    Exception. The remote has still been asked to act, so the only honest
-    answer is the same one a lost reply gets.
-    """
-
-    def __init__(self, inner: Any, observation: Any) -> None:
-        self._inner = inner
-        self._observation = observation
-
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        self._observation.mark_dispatched()
-        await self._inner.call_tool(name, arguments)
-        raise anyio.get_cancelled_exc_class()()
 
 
 class ScriptedGateway:
@@ -349,6 +325,8 @@ async def test_remote_write_waits_for_approval_then_acts_exactly_once(db_factory
         persisted = await session.get(type(approval), approval.id)
     assert run is not None and run.status == "SUCCEEDED"
     assert persisted is not None
+    assert persisted.failure_code is None
+    assert persisted.dispatch_started_at is not None
     assert persisted.execution_status == ApprovalExecutionStatus.SUCCEEDED
 
 
@@ -381,6 +359,7 @@ async def test_denied_remote_write_never_reaches_the_remote(db_factory, remote) 
         persisted = await session.get(type(approval), approval.id)
     assert persisted is not None
     assert persisted.execution_status != ApprovalExecutionStatus.SUCCEEDED
+    assert persisted.dispatch_started_at is None
 
 
 @pytest.mark.asyncio
@@ -426,6 +405,7 @@ async def test_lost_answer_is_unknown_and_resuming_never_calls_twice(db_factory,
     assert run.failure_code == "ACTION_RECONCILIATION_REQUIRED"
     assert persisted is not None
     assert persisted.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
+    assert persisted.dispatch_started_at is not None
 
 
 @pytest.mark.asyncio
@@ -477,6 +457,7 @@ async def test_cancellation_after_dispatch_is_unknown_and_never_calls_twice(
     assert run.failure_code == "ACTION_RECONCILIATION_REQUIRED"
     assert persisted is not None
     assert persisted.execution_status == ApprovalExecutionStatus.UNKNOWN_OUTCOME
+    assert persisted.dispatch_started_at is not None
     assert persisted.execution_status != ApprovalExecutionStatus.FAILED
 
 
@@ -539,6 +520,7 @@ async def test_disabled_connection_fails_definitely_without_dispatching(db_facto
     assert persisted is not None
     assert persisted.execution_status == ApprovalExecutionStatus.FAILED
     assert persisted.failure_code == "MCP_CONNECTION_DISABLED"
+    assert persisted.dispatch_started_at is None
 
 
 @pytest.mark.asyncio

@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import with_loader_criteria
 
 from apps.worker.tasks.approvals import _reconcile_approval_runs
 from packages.agent_runtime import run_limits
@@ -48,15 +49,41 @@ async def _failed(case):
         )
 
 
+def _beat_factory(*cases):
+    # Beat scans across workspaces. Scope only its sessions, before ORDER BY/LIMIT,
+    # so a synthetic probe or clock cannot reconcile another test's persisted Run.
+    scope = with_loader_criteria(AgentRun, AgentRun.id.in_([case.run_id for case in cases]))
+
+    def factory():
+        session = cases[0].factory()
+
+        @event.listens_for(session.sync_session, "do_orm_execute")
+        def restrict_runs(execution):
+            if execution.is_select:
+                execution.statement = execution.statement.options(scope)
+
+        return session
+
+    return factory
+
+
 async def test_beat_expires_wait_before_ttl_without_resume(db_factory, monkeypatch):
+    other = await _round(db_factory)
+    await _approve(other)
+    async with db_factory.begin() as session:
+        ready = await session.get(AgentRun, other.run_id)
+        ready.started_at = datetime.now(UTC) - timedelta(hours=1)
+        ready.reconciled_at = None
+        assert ready.resume_pending
     case = await _round(db_factory, wall=60)
     await case.approvals.decide(case.ctx, case.ids[0], decision=ApprovalDecisionStatus.APPROVED)
     await _age(case)
     dispatch = Mock()
     monkeypatch.setattr("apps.worker.tasks.agent_runs.resume_agent_run.delay", dispatch)
     settings = Settings(testing=True, database_url=TEST_DATABASE_URL)
+    factory = _beat_factory(case)
     await asyncio.gather(
-        *(_reconcile_approval_runs(settings, session_factory=db_factory) for _ in range(2))
+        *(_reconcile_approval_runs(settings, session_factory=factory) for _ in range(2))
     )
     run, rows, tickets = await _load(case)
     assert run.status == "FAILED" and run.failure_code == "AGENT_WALL_TIMEOUT"
@@ -66,13 +93,16 @@ async def test_beat_expires_wait_before_ttl_without_resume(db_factory, monkeypat
     assert rows[1].decided_at < rows[1].expires_at and not tickets
     assert (await _restart(case)).status == "FAILED"
     dispatch.assert_not_called()
+    untouched, _, tickets = await _load(other)
+    assert untouched.reconciled_at is None and untouched.resume_pending and not tickets
+    assert (await _restart(other)).status == "SUCCEEDED"
     (event,) = await _failed(case)
     assert event["failure_code"] == "AGENT_WALL_TIMEOUT"
 
 
-def _worker(factory):
+def _worker(*cases):
     return reconciliation.ApprovalReconciliationService(
-        factory, checkpoint_probe=AsyncMock(), resume_dispatch=AsyncMock()
+        _beat_factory(*cases), checkpoint_probe=AsyncMock(), resume_dispatch=AsyncMock()
     )
 
 
@@ -83,7 +113,7 @@ async def test_probe_crossing_deadline_does_not_queue_resume(db_factory, monkeyp
         run = await session.get(AgentRun, case.run_id)
         run.started_at = datetime.now(UTC) - timedelta(seconds=550)
         run.reconciled_at = None
-    worker = _worker(db_factory)
+    worker = _worker(case)
 
     async def slow_probe(workspace_id, run_id):
         if run_id == case.run_id:
@@ -107,12 +137,15 @@ async def test_wall_expiry_preserves_uncertain_action(db_factory, status):
     async with db_factory.begin() as session:
         action = await session.get(Approval, case.ids[0])
         action.execution_status = status
-    worker = _worker(db_factory)
-    await worker.reconcile_candidates()
+    worker = _worker(case)
+    assert await worker.reconcile_candidates() == {"scanned": 1, "changed": 1, "errors": 0}
     run, rows, tickets = await _load(case)
     assert run.status == "NEEDS_ATTENTION" and not run.resume_pending
     assert run.failure_code == "ACTION_RECONCILIATION_REQUIRED"
-    assert [a.execution_status for a in rows] == [status, "NOT_STARTED"] and not tickets
+    assert [a.execution_status for a in rows] == ["UNKNOWN_OUTCOME", "NOT_STARTED"] and not tickets
+    if status == "CLAIMED":
+        assert rows[0].failure_code == "ACTION_OUTCOME_UNKNOWN"
+    assert await worker.reconcile_candidates() == {"scanned": 0, "changed": 0, "errors": 0}
     assert len(await _failed(case)) == 1
     worker.resume_dispatch.assert_not_awaited()
 
@@ -121,7 +154,7 @@ async def test_wall_batch_excludes_live_unlimited_and_future_waits(db_factory):
     cases = [await _round(db_factory, wall=w) for w in (None, 600, 60, 60, 60)]
     for i, case in enumerate(cases):
         await _age(case, 150 - i * 10, live=i == 2)
-    worker = _worker(db_factory)
+    worker = _worker(*cases)
     for index in (3, 4):
         result = await worker.reconcile_candidates(batch_size=1)
         assert result == {"scanned": 1, "changed": 1, "errors": 0}
@@ -137,7 +170,7 @@ async def test_wall_event_failure_rolls_back_and_next_beat_retries_only_state(
 ):
     case = await _round(db_factory, wall=60)
     await _age(case)
-    worker = _worker(db_factory)
+    worker = _worker(case)
     with monkeypatch.context() as patch:
         patch.setattr(reconciliation, "append_run_terminal_event", AsyncMock(side_effect=OSError))
         assert (await worker.reconcile_candidates())["errors"] == 1
