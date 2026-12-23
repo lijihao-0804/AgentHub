@@ -179,37 +179,117 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # A check on the answer, not a required output schema or another model call.
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
-    "逐问直答，先纠正错误前提。比较用同一标准，保留必要条件。"
-    "核对步骤、数量和范围，后续另需操作时不可说成自动发生。"
-    "用反例核对绝对断言，区分可能与必然、规范与实现。"
-    "结论和依据说清即止，未要求时不另加操作建议、题设以外的情形或自检过程。"
+    "先核题设，错前提先纠正，条件不足指出缺什么。区分必要条件与充分条件、规范与实现。"
+    "逐问直答，遵守本轮格式和篇幅，不输出自检过程。"
+)
+_BRIEF = "明示简答或限长优先，保留关键限定。只要结果就只给结果。"
+_EXPLAIN = (
+    "仅问判断给出依据即止。解释要说清机制和适用条件，"
+    "有帮助且允许时用小例子讲清因果。按需展开推导和取舍。"
+)
+_DETAIL = (
+    "按要求展开各问，从条件推到结果，比较用同一标准。"
+    "允许时用例子验证关键一步，说明边界变化如何影响结论。"
+)
+# Match instructions at clause boundaries. A quoted requirement, a topic
+# like 深度学习 or a number in the scenario is not a request to change length.
+_DIRECTIVE = r"(?:^|[,;。!?:\n])(?:但(?:是)?|不过)?(?:请你?|麻烦你?)?(?:帮我|给我)?"
+_LIMIT = re.compile(
+    _DIRECTIVE + r"(?:(?:只|仅|就)?(?:用|要|需|给|说|答|回|限)?(?:一两?|两|[1-3])句话?"
+    r"|(?:不超过|限|最多|控制在|用)[0-9一二三四五六七八九十百]+字(?!节)"
+    r"|[0-9一二三四五六七八九十百]+字(?:内|以内|以下)"
+    r"|简答|短答|简述|简短|简要|简单(?:地)?(?:解释|说明|讲|说|回答)"
+    r"|(?:只|仅)(?:需|要|用)?(?:给出?|说|答|回答|判断|结论|结果)|不要展开)"
+)
+_EXPAND = re.compile(
+    _DIRECTIVE + r"(?:(?:详细|深入|系统|完整|逐步)(?:地)?"
+    r"(?:解释|讲|说|分析|比较|推导|论证|回答|展开|介绍|讨论)"
+    r"|展开(?:讲|说|分析|说明|解释|讨论)|推导|证明(?!材料|文件|书))"
+)
+_DECISION = re.compile(r"是否|能否|可否|是不是|对不对|吗$|能不能|可不可以|对吗|成立吗")
+_CONCEPT = re.compile(
+    r"什么是|是什么|怎么理解|如何理解|定义|区别|解释|原理|反例|多少"
+    r"|(?:^|[,;。!?:\n])(?:请你?)?(?:讲讲|说说|介绍一下|谈谈|讲解)(?!你?自己)"
+)
+_QUANTITY = re.compile(r"最多|最少|至多|至少|上限|下限|取值|范围|多少|计数|比率|比例|概率|均值")
+_REASONING = re.compile(
+    r"(?:给出?|构造|举|找出?|设计)(?:一[个组])?(?:合法|最小|具体)?反例"
+    r"|(?:如何|怎么|需要|能否|并|再|请|用一句话)(?:推导|证明|论证)"
+    r"|(?:分别|逐一|分情况)(?:分析|讨论|比较|解释|说明)"
 )
 
 
+def _without_quotes(compact: str) -> str:
+    return re.sub(r'“[^”]*”|「[^」]*」|"[^"]*"', "…", compact)
+
+
+def _analysis_requested(request: str) -> bool:
+    request = re.sub(r"(?:无需|不要|不必|不用|不需要)[^,;。!?\n]*", "", request)
+    return bool(_EXPAND.search(request) or _REASONING.search(request))
+
+
+def requires_deep_answer(payload: CoachTurn) -> bool:
+    """Veto a fast path for explicit analysis, independently of reply length."""
+    if not _independent_text(payload):
+        return False
+    compact = scan_variants(payload.input_text)[-1].strip().replace(" ", "")
+    return _analysis_requested(_without_quotes(compact))
+
+
+def _answer_check(compact: str) -> str:
+    # Selection affects only prose. In particular, a terse request may still
+    # require a full calculation or a counterexample before giving the result.
+    request = _without_quotes(compact)
+    if _LIMIT.search(request):
+        style = _BRIEF
+    elif _analysis_requested(request):
+        style = _BRIEF + _DETAIL
+    elif _DECISION.search(request) and not re.search(
+        r"为什么|为何|解释|说明|原因|举例|怎么|如何|区别|分析|比较|原理|讲|什么", request
+    ):
+        style = _BRIEF + "仅问判断时给结论和决定性依据即止，不追加例子或建议。"
+    else:
+        style = _BRIEF + _EXPLAIN
+    if _QUANTITY.search(compact):
+        verify = "统一单位和分母，回代原约束，核验整数可行性与端点可达性。"
+    elif _DECISION.search(compact) or re.search(r"必然|一定|保证|反例|所有", compact):
+        verify = "用满足全部前提的反例检验必然性，区分自动发生与另需操作。"
+    else:
+        verify = "核对变化前后和触发条件，区分可能与必然。"
+    return _ACCURACY + verify + style
+
+
 def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
-    if not _standalone_prose(payload):
+    if not _independent_text(payload):
         return ""
     raw = scan_variants(payload.input_text)[-1].strip()
     text = raw.rstrip("!?。.~").strip()
     if _SMALL_TALK.fullmatch(text):
         return ""
     compact = text.replace(" ", "")
-    if _CODE.search(text) or _VISUAL_OR_PROBLEM.search(re.sub(_SHORT_FORMAT, "", compact)):
+    if _CODE.search(text) or _PROBLEM.search(text):
+        return ""
+    prose = re.sub(r"题设|问题|命题|逐步推导|逐一分析|序列化", "", compact)
+    if _VISUAL_OR_PROBLEM.search(re.sub(_SHORT_FORMAT, "", prose)):
         return ""
     # A renderer has already been negotiated. Apply the same factual checks to
     # scenario questions without changing the renderer, model or token budget.
     if interactive and ("?" in raw or compact.endswith(("吗", "呢", "么"))):
-        return _ACCURACY
+        return _answer_check(compact)
     # Open vocabulary for explanations. Never use this to skip a renderer
     # or reduce the model budget for an unfamiliar subject.
-    if re.search(r"什么是|是什么|怎么理解|如何理解|定义|区别|解释|原理", compact):
-        return _ACCURACY
-    if _KNOWLEDGE.fullmatch(compact) or _ENGLISH_DEFINITION.fullmatch(text):
-        return _ACCURACY
-    if _LRU_DEFINITION.fullmatch(text) or _BASIC_WHY.fullmatch(compact):
-        return _ACCURACY
-    if "自己" not in compact and _basic_question(compact):
-        return _ACCURACY
+    if (
+        _LIMIT.search(compact)
+        or _DECISION.search(compact)
+        or _CONCEPT.search(compact)
+        or _EXPAND.search(compact)
+        or _KNOWLEDGE.fullmatch(compact)
+        or _ENGLISH_DEFINITION.fullmatch(text)
+        or _LRU_DEFINITION.fullmatch(text)
+        or _BASIC_WHY.fullmatch(compact)
+        or ("自己" not in compact and _basic_question(compact))
+    ):
+        return _answer_check(compact)
     return ""
 
 
@@ -228,18 +308,13 @@ def concise_reply(payload: CoachTurn) -> str | None:
             + _explanation_check(payload)
         )
     if _causal_question(payload):
-        return (
-            f"本轮问题：{payload.input_text}\n"
-            "首句直接解释原因。用一两句话补足机制和必要条件，区分不同分支的结果。"
-            "缺少持续变化的条件时不可断言趋势。不加标题、代码或未要求的算例。" + _ACCURACY
+        return f"本轮问题：{payload.input_text}\n首句回应原因，趋势须有持续条件。" + _answer_check(
+            scan_variants(payload.input_text)[-1].replace(" ", "")
         )
     if evidence := evidence_task(payload):
         return evidence
     if check := _explanation_check(payload):
-        return (
-            f"本轮问题：\n{payload.input_text}\n\n"
-            "遵守指定格式和长度。短答保留结论及关键限定，多问逐项答，未要求展开时直答。" + check
-        )
+        return f"本轮问题：\n{payload.input_text}\n\n" + check
     return None
 
 
@@ -383,7 +458,7 @@ _CAUSAL_EXCLUDE = re.compile(
 )
 
 
-def _standalone_prose(payload: CoachTurn) -> bool:
+def _independent_text(payload: CoachTurn) -> bool:
     return not (
         payload.study_mode != "auto"
         or payload.teaching_step is not None
@@ -392,8 +467,14 @@ def _standalone_prose(payload: CoachTurn) -> bool:
         or payload.practice_snapshot is not None
         or payload.learning_context is not None
         or payload.presentation == "code-v1"
-        or len(payload.input_text) > 80
-        or not payload.input_text.isprintable()
+    )
+
+
+def _standalone_prose(payload: CoachTurn) -> bool:
+    return (
+        _independent_text(payload)
+        and len(payload.input_text) <= 80
+        and payload.input_text.isprintable()
     )
 
 

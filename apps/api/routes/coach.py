@@ -16,12 +16,18 @@ from apps.api.coach_input import CoachTurn
 from apps.api.coach_intent import parse_command
 from apps.api.coach_lesson import lesson_task, profile_task
 from apps.api.coach_material import contains_full_source, project_hidden_name, render_material
-from apps.api.coach_presentation import concise_reply, plan_presentation, prefer_immediate_text
+from apps.api.coach_presentation import (
+    concise_reply,
+    plan_presentation,
+    prefer_immediate_text,
+    requires_deep_answer,
+)
 from apps.api.coach_privacy import check_private_input
 from apps.api.coach_proposal import ProposalRequest, ProposalResponse, make_proposal
 from apps.api.coach_revocation import revoke_subscribers
 from apps.api.coach_runtime import get_coach_runtime
 from apps.api.coach_turns import coach_threads, submit_coach_turn
+from apps.api.coach_verification import add_answer_evidence
 from apps.api.coach_version import require_coach_version
 from apps.api.dependencies import get_db_session_factory
 from apps.api.run_stream_response import run_admission
@@ -216,6 +222,14 @@ async def stream_turn(
     ):
         plan = plan_presentation(payload, lesson=lesson)
     task = plan.model_task if plan else hidden or lesson or personal or concise_reply(payload)
+    if (
+        not material
+        and hidden is None
+        and lesson is None
+        and personal is None
+        and (plan is None or (plan.view_problem_id is None and plan.requested_view is None))
+    ):
+        task = add_answer_evidence(payload, task, interactive=plan is not None)
     if payload.view_event is not None:
         task = feedback_task(task or payload.input_text)
     # A text-only veto must not disable stream redaction. It also must not
@@ -231,6 +245,7 @@ async def stream_turn(
         and hidden is None
         and lesson is None
         and personal is None
+        and not requires_deep_answer(payload)
         and prefer_immediate_text(payload)
     )
     if immediate and task is None:
