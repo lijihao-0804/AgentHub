@@ -126,21 +126,39 @@ def content_errors(sample_id: str, answer: str) -> list[str]:
         return []
     text = re.sub(r"[ \t*`]", "", unicodedata.normalize("NFKC", answer))
     # Inserting 3 into [1, 4, 6] moves both 4 and 6 one position to the right.
-    for clause in re.split(r"[。;!\n]|(?=第[一二三四1-4][轮帧])", text):
-        if re.search(r"如果|假设|并非|不是|错误说法|[?]", clause):
+    for sentence in re.split(r"[。;!\n]|(?=第[一二三四1-4][轮帧])", text):
+        if re.search(r"如果|假设|错误说法|[?]", sentence):
             continue
-        if sample_id == "t02":
-            if re.search(
+        if sample_id == "t01":
+            start = _LAST_INSERT.search(sentence)
+            if not start:
+                continue
+            sentence = sentence[start.end() :]
+        for clause in re.split(r",|而是|但是|不过", sentence):
+            if re.search(r"并非|不是|不对|错误|不正确|有误", clause):
+                continue
+            if sample_id == "t02" and re.search(
                 r"每(?:一)?帧只(?:保留|显示|展示)(?:截至\w{1,4}的|最新的?)?"
                 r"[一1](?:项|个值|个结果)(?!高亮|突出)",
                 clause,
             ):
                 return ["xor_single_item"]
-            continue
-        start = _LAST_INSERT.search(clause)
-        if start and _STILL.search(clause, start.end()):
-            return ["insertion_shift_contradiction"]
+            if sample_id == "t01" and _STILL.search(clause):
+                return ["insertion_shift_contradiction"]
     return []
+
+
+def _queue_order(text: str, cells: list[int]) -> bool:
+    # Match the entire answer. Extracting digits conflates “8.2” and “8,2”.
+    text = re.sub(r"[。.]$", "", text.strip()).strip().replace("−", "-")
+    for marker in ("`", "**"):
+        if text.startswith(marker) and text.endswith(marker):
+            text = text[len(marker) : -len(marker)].strip()
+            break
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1].strip()
+    separator = r"(?:\s*(?:,|、|→|->|⇒)\s*|\s+)"
+    return re.fullmatch(separator.join(re.escape(str(v)) for v in cells), text) is not None
 
 
 def grade(sample: dict, answer: str, view: dict | None) -> list[str]:
@@ -153,7 +171,7 @@ def grade(sample: dict, answer: str, view: dict | None) -> list[str]:
             order = [want["nodes"][step["node"]] for step in want["steps"]]
             if re.fullmatch(r"\s*(?:→|->|⇒)\s*".join(order), text.strip().rstrip("。.")) is None:
                 errors.append("settlement_order")
-        elif re.findall(r"[-−]?\d+", text) != [str(v) for v in want["frames"][-1]["cells"]]:
+        elif not _queue_order(text, want["frames"][-1]["cells"]):
             errors.append("queue_order")
     if (
         type(view) is not dict

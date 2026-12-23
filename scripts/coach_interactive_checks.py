@@ -26,6 +26,41 @@ def _claims(text: str) -> list[str]:
     return [part for part in re.split(r"[。;\n]|!(?!=)", text) if part and not _SKIP.search(part)]
 
 
+_RESULT = r"返回(?:的)?下标|命中下标|返回索引|返回"
+_LENGTH = r"最长(?:无重复(?:字符)?子串|子串)?(?:的)?长度"
+_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+|[零一二三四五六七八九十百千万两]+)"
+_END = r"(?![\d零一二三四五六七八九十百千万两+*/-]|\.\d)"
+_RETRACTED = re.compile(r"(?:是|为)?(?:不对|错误|错的|不正确|有误)(?:的)?$")
+
+
+def _numeric_claims(text: str) -> list[str]:
+    # Carry the subject across a correction such as “返回下标不是3，而是5”.
+    text = re.sub(
+        rf"(?:(?:并非|不是)({_RESULT}|{_LENGTH})[为是:=]?|"
+        rf"({_RESULT}|{_LENGTH})(?:并非|不是)){_NUMBER},?而是(?={_NUMBER})",
+        r"\1\2为",
+        text,
+    )
+    claims = []
+    for sentence in re.split(r"[。;\n]|!(?!=)", text):
+        # Keep a conditional antecedent with its consequence, but not a new conclusion.
+        for part in re.split(r",?(?:而是|但是|但|不过)|,(?=本例|实际|最终|正确|第)", sentence):
+            if re.search(r"如果|假如|假设|若|错误示例|反例|另举", part):
+                continue
+            if "?" in part:
+                continue
+            for clause in re.split(r",(?!(?:mid|中点下标)[=:为是])", part):
+                if clause and not _SKIP.search(clause) and not _RETRACTED.search(clause):
+                    claims.append(clause)
+    return claims
+
+
+def _equals(number: str, expected: str) -> bool:
+    return number == "零一二三四"[int(expected)] or bool(
+        re.fullmatch(rf"\+?0*{expected}(?:\.0+)?", number)
+    )
+
+
 def _binary(text: str, claims: list[str]) -> list[str]:
     errors = []
     if re.search(r"(?:⌈|向上取整|ceil\()[^。\n]{0,65}(?:访问下标|首个中点为|第一步中点为)2", text):
@@ -34,34 +69,35 @@ def _binary(text: str, claims: list[str]) -> list[str]:
     mids = ("2", "4", "3")
     for part in claims:
         for step, mid in re.findall(
-            r"第([123])步[^。|]{0,60}?(?:mid|中点下标)[=:为是](-?\d+)(?=$|[,。:;，、])",
+            rf"第([123])步[^。|]{{0,60}}?(?:mid|中点下标)[=:为是]({_NUMBER}){_END}",
             part,
         ):
-            if mid != mids[int(step) - 1]:
+            if not _equals(mid, mids[int(step) - 1]):
                 errors.append("binary_midpoint")
-        for result in re.findall(
-            r"(?:返回(?:的)?下标|命中下标|返回索引|返回)[为是:=]?(-?\d+)(?![\d.+*/-])", part
-        ):
-            if result != "3" and not re.search(r"未命中|找不到|不存在|查找失败", part):
+        for result in re.findall(rf"(?:{_RESULT})[为是:=]?({_NUMBER}){_END}(?!个)", part):
+            if not _equals(result, "3") and not re.search(r"未命中|找不到|不存在|查找失败", part):
                 errors.append("binary_result")
     return errors
 
 
-def _window(claims: list[str]) -> list[str]:
+def _window(text: str, claims: list[str]) -> list[str]:
     errors = []
     for part in claims:
         if re.search(r"当前|目前|暂时|此时|截至|到这一步|到这里", part):
             continue
-        for length in re.findall(
-            r"最长(?:无重复(?:字符)?子串|子串)?(?:的)?长度[为是:=]?([0-9]+)", part
+        for length, unit in re.findall(
+            rf"{_LENGTH}[为是:=]?({_NUMBER}){_END}(个?字节|bytes?|秒|毫秒|%)?", part
         ):
-            if length != "4":
+            if unit or not _equals(length, "4"):
                 errors.append("window_length")
         for word in re.findall(
             r"(?:最长(?:无重复(?:字符)?)?子串|对应(?:的)?子串)[为是:=]?[「“\"]?([猫ab2]+)", part
         ):
             if word != "a2猫b":
                 errors.append("window_substring")
+    for part in _claims(text):
+        if re.search(r"当前|目前|暂时|此时|截至|到这一步|到这里", part):
+            continue
         if re.search(r"(?:回退|退回|左移).{0,15}(?:结果|长度)偏小", part):
             errors.append("window_retreat_direction")
     return errors
@@ -112,9 +148,9 @@ def content_errors(sample_id: str, answer: str) -> list[str]:
         if any(re.search(r"前缀最大值|辅助栈|两个栈|双栈", p) for p in claims):
             errors.append("max_stack_other_scheme")
     elif sample_id == "i03":
-        errors = _binary(text, claims)
+        errors = _binary(text, _numeric_claims(text))
     elif sample_id == "i04":
-        errors = _window(claims)
+        errors = _window(text, _numeric_claims(text))
     elif sample_id == "i05":
         errors = _zeros(text, claims)
     return list(dict.fromkeys(errors))
