@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="532" viewBox="0 0 1080 532" role="img" aria-labelledby="title desc">
+  <title id="title">AgentHub · 从版本发布到业务核验</title>
+  <desc id="desc">发布，AgentVersion，模型 · 工具 · 策略，解析并冻结运行规格。执行，Agent Runtime，工作区身份与权限，运行图 · 上下文预算。调用，模型与工具，网关 · 检索 · MCP，高风险动作按策略审批。证据，运行记录，步骤 · 用量 · 动作回执，结果不明时先对账。评测，实验与评分，固定数据和评测版本，业务断言 · 语义判定。决策，发布门禁，候选版本与基线对照，保留失败与未决结果。</desc>
+  <defs>
+    <linearGradient id="wash" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e3efff"/><stop offset="1" stop-color="#f5f8ff"/></linearGradient>
+    <linearGradient id="focus" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#10284c"/><stop offset="1" stop-color="#2956bc"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9Z" fill="#2956bc"/></marker>
+    <style>text{font-family:Inter,Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif} .tag{font-weight:700;font-size:17px;letter-spacing:1px} .label{font-weight:700;font-size:26px} .copy{font-size:20px}</style>
+  </defs>
+  <rect x="1" y="1" rx="25" width="1078" height="530" fill="url(#wash)" stroke="#c8d9ee"/>
+  <g fill="#2956bc"><rect x="40" y="30" width="8" height="28" rx="4"/><rect x="54" y="22" width="8" height="36" rx="4" opacity=".58"/><rect x="68" y="36" width="8" height="22" rx="4" opacity=".35"/></g>
+  <text x="92" y="52" class="label" fill="#10284c">从版本发布到业务核验</text>
+  <text x="1040" y="51" text-anchor="end" class="tag" fill="#2956bc">AGENTHUB  /  EXECUTION</text>
+  <g fill="none" stroke="#2956bc" stroke-width="3" stroke-linecap="round" marker-end="url(#arrow)">
+    <path d="M339 165H382"/><path d="M695 165H738"/><path d="M896 254V296"/><path d="M741 385H698"/><path d="M385 385H342"/>
+  </g>
+  <g transform="translate(36 82)">
+    <rect width="296" height="166" rx="16" fill="#fff" stroke="#c8d9ee"/>
+    <text x="22" y="32" class="tag" fill="#2956bc">01  /  发布</text>
+    <text x="22" y="71" class="label" fill="#10284c">AgentVersion</text>
+    <text x="22" y="111" class="copy" fill="#41536b">模型 · 工具 · 策略</text>
+    <text x="22" y="141" class="copy" fill="#41536b">解析并冻结运行规格</text>
+  </g>
+  <g transform="translate(392 82)">
+    <rect width="296" height="166" rx="16" fill="url(#focus)" stroke="#2956bc"/>
+    <text x="22" y="32" class="tag" fill="#e0e7ff">02  /  执行</text>
+    <text x="22" y="71" class="label" fill="#ffffff">Agent Runtime</text>
+    <text x="22" y="111" class="copy" fill="#f0f4ff">工作区身份与权限</text>
+    <text x="22" y="141" class="copy" fill="#f0f4ff">运行图 · 上下文预算</text>
+  </g>
+  <g transform="translate(748 82)">
+    <rect width="296" height="166" rx="16" fill="#fff" stroke="#c8d9ee"/>
+    <text x="22" y="32" class="tag" fill="#2956bc">03  /  调用</text>
+    <text x="22" y="71" class="label" fill="#10284c">模型与工具</text>
+    <text x="22" y="111" class="copy" fill="#41536b">网关 · 检索 · MCP</text>
+    <text x="22" y="141" class="copy" fill="#41536b">高风险动作按策略审批</text>
+  </g>
+  <g transform="translate(36 302)">
+    <rect width="296" height="166" rx="16" fill="#fff" stroke="#c8d9ee"/>
+    <text x="22" y="32" class="tag" fill="#2956bc">06  /  决策</text>
+    <text x="22" y="71" class="label" fill="#10284c">发布门禁</text>
+    <text x="22" y="111" class="copy" fill="#41536b">候选版本与基线对照</text>
+    <text x="22" y="141" class="copy" fill="#41536b">保留失败与未决结果</text>
+  </g>
+  <g transform="translate(392 302)">
+    <rect width="296" height="166" rx="16" fill="#fff" stroke="#c8d9ee"/>
+    <text x="22" y="32" class="tag" fill="#2956bc">05  /  评测</text>
+    <text x="22" y="71" class="label" fill="#10284c">实验与评分</text>
+    <text x="22" y="111" class="copy" fill="#41536b">固定数据和评测版本</text>
+    <text x="22" y="141" class="copy" fill="#41536b">业务断言 · 语义判定</text>
+  </g>
+  <g transform="translate(748 302)">
+    <rect width="296" height="166" rx="16" fill="#fff" stroke="#c8d9ee"/>
+    <text x="22" y="32" class="tag" fill="#2956bc">04  /  证据</text>
+    <text x="22" y="71" class="label" fill="#10284c">运行记录</text>
+    <text x="22" y="111" class="copy" fill="#41536b">步骤 · 用量 · 动作回执</text>
+    <text x="22" y="141" class="copy" fill="#41536b">结果不明时先对账</text>
+  </g>
+  <circle cx="46" cy="501" r="5" fill="#2956bc"/>
+  <text x="64" y="508" class="copy" fill="#10284c">运行和评测引用同一个已发布版本。无法确认的外部写入保留原动作标识。</text>
+</svg>

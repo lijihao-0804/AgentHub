@@ -4,7 +4,7 @@
 
 ## 本机验证
 
-使用两个仓库的语音主题分支。先按项目锁文件准备 Python 3.12 环境。Windows 本机测试脚本使用独立 PostgreSQL 16，创建短期账号和专用工作区，不连接已有数据库。将 npm 的 [@embedded-postgres/windows-x64](https://www.npmjs.com/package/@embedded-postgres/windows-x64) 版本 `16.16.0-beta.19` 解包到 `.review-local/voice-live/pg`，保留 `package/native/bin/initdb.exe` 等原始路径。本次验证所用 tgz 的 SHA-256 为 `77dd8768251d210428309a57c5619be138fbb9c8b59f8ba2358e9e13394fd94a`。使用普通 Windows 用户启动。
+使用两个仓库的 main 分支。先按项目锁文件准备 Python 3.12 环境。Windows 本机测试脚本使用独立 PostgreSQL 16，创建短期账号和专用工作区，不连接已有数据库。将 npm 的 [@embedded-postgres/windows-x64](https://www.npmjs.com/package/@embedded-postgres/windows-x64) 版本 `16.16.0-beta.19` 解包到 `.review-local/voice-live/pg`，保留 `package/native/bin/initdb.exe` 等原始路径。本次验证所用 tgz 的 SHA-256 为 `77dd8768251d210428309a57c5619be138fbb9c8b59f8ba2358e9e13394fd94a`。使用普通 Windows 用户启动。
 
 ```powershell
 & .venv/Scripts/python.exe -IBu scripts/voice_local.py --check
@@ -13,7 +13,7 @@
 
 第一条命令验证 HTTP、WebSocket、入账、撤销、跨账号、重放和控制面后退出。第二条启动本机联调，站点受限入口为 127.0.0.1 的 18184，控制面为 18185。默认使用固定问答和非静音测试音。仅专用临时服务通过应用实例注入合成适配器，限制出站连接。脚本没有真实计费开关。
 
-- 在 [InterviewForge 语音分支](https://github.com/lijihao-0804/interview-forge/tree/codex/interviewforge-voice-lab) 的专用环境执行 `python -B -m tests.coach_voice_browser --connection <AgentHub根目录>/.review-local/voice-live/connection.json`。连接文件含临时认证信息，只供同机受信脚本使用。不要打印、复制、提交或发送给浏览器。
+- 在 [InterviewForge 联调手册](https://github.com/lijihao-0804/interview-forge/blob/main/deploy/coach-voice-local.md) 的专用环境执行 `python -B -m tests.coach_voice_browser --connection <AgentHub根目录>/.review-local/voice-live/connection.json`。连接文件含临时认证信息，只供同机受信脚本使用。不要打印、复制、提交或发送给浏览器。
 - 手动联调时，使用临时站点库，启用 `IF_VOICE_ENABLED=1`、`IF_CHAT_BACKEND=agenthub` 和 `IF_COACH_LOOPBACK_PORT=18184`。站点服务端的 `IF_COACH_TOKEN` 应来自同一临时连接文件。登录站点打开 `/pages/ai-assistant.html`，点击输入框旁的声波图标，阅读授权后开始录音。
 - 本机启动 AgentHub Web 时让 `AGENTHUB_API_PROXY_TARGET` 指向 `http://127.0.0.1:18185`。用临时管理员登录，在评估页打开「语音在线评测」。终端按 Ctrl+C 或删除当前测试实例的连接文件即可释放临时服务与数据库。
 - 本机联调脚本只处理合成输入。若要验证真实模型，使用单独的临时隔离实例及下列运行配置，保留浏览器授权和站点边界。不要把控制面或数据库开放给站点前端。
