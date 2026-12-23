@@ -1069,6 +1069,7 @@ export const enUS = {
     },
   },
   evaluation: {
+    gatewayComparison: "Model gateway comparison",
     voice: {
       title: "Online voice evaluation",
       hours: "Time range",

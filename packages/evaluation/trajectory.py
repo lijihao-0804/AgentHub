@@ -19,6 +19,7 @@ Two rules shape the design:
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -429,7 +430,16 @@ def _approval_action_calls(
         for call in existing
         if call.get("logical_action_id")
     }
-    existing_signatures = {_call_signature(call) for call in existing}
+    # A logical ID identifies one action even when several actions have the
+    # same tool and arguments. Only historical steps without IDs need a
+    # signature match. Each such step can account for at most one approval.
+    legacy: Counter[tuple[str, str]] = Counter()
+    for call in existing:
+        if not call.get("logical_action_id"):
+            status = str(call.get("status") or "UNKNOWN").upper()
+            if status in _SUCCESS_STATUSES:
+                status = "SUCCEEDED"
+            legacy[_call_signature(call), status] += 1
     last_step = max((step["index"] for step in steps), default=None)
     calls: list[dict[str, Any]] = []
     for fact in approvals:
@@ -443,8 +453,17 @@ def _approval_action_calls(
             "identity": fact.get("tool_identity"),
             "arguments_hash": fact.get("arguments_hash"),
         }
-        if _call_signature(candidate) in existing_signatures:
-            continue
+        represented.add(str(logical))
+        if legacy:
+            signature = _call_signature(candidate)
+            key = (signature, status)
+            # Older steps may lack a status. Never let an unspecified result
+            # hide the explicit need to reconcile an unknown outcome.
+            if not legacy[key] and status != "UNKNOWN_OUTCOME":
+                key = (signature, "UNKNOWN")
+            if legacy[key]:
+                legacy[key] -= 1
+                continue
         calls.append(
             {
                 **candidate,

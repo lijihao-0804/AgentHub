@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime as _datetime
-from typing import Any, Literal
+from decimal import Decimal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel
 from pydantic import Field as _Field
 from sqlalchemy import select
@@ -24,6 +25,7 @@ from packages.evaluation.evidence.models import (
     EvaluationEvidenceAssessment,
     EvaluationEvidenceRecord,
 )
+from packages.evaluation.gateway_report import gateway_report
 from packages.evaluation.history.models import EvaluationScoringRun
 from packages.evaluation.online.models import EvaluationOnlinePolicy
 from packages.evaluation.policy import EvaluationPolicyService
@@ -72,6 +74,67 @@ class EvaluationPolicyVersionResponse(BaseModel):
 def _require_policy_manage(context: WorkspaceExecutionContext) -> None:
     if EVALUATION_MANAGE not in context.permissions:
         raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+
+
+class GatewayComparisonRow(BaseModel):
+    run_id: UUID
+    variant_id: UUID
+    model: str | None
+    adapter: Literal["native", "litellm", "mixed"] | None
+    mode: Literal["default", "off", "low", "high", "auto", "mixed"] | None
+    signature: str | None
+    parity: Literal["match", "mismatch", "unknown"]
+    cases: int | None
+    failures: int | None
+    timeouts: int | None
+    truncated: int | None
+    protocol_errors: int | None
+    content_n: int | None
+    p50_ms: float | None
+    p95_ms: float | None
+    tokens_per_second: float | None
+    graded: int | None
+    correct: int | None
+    cache_ratio: Annotated[float, _Field(ge=0, le=1)] | None
+    cost_per_case: Decimal | None
+    currency: Annotated[str, _Field(pattern="^[A-Z]{3}$")] | None
+    cache_savings: Decimal | None
+    tool_cases: int | None
+    tool_args_ok: int | None
+    tool_success: int | None
+
+
+class GatewayComparisonResponse(BaseModel):
+    rows: list[GatewayComparisonRow]
+    production_signature: str | None
+
+
+@v2_router.get("/gateway-comparison", response_model=GatewayComparisonResponse)
+async def get_gateway_comparison(
+    request: Request,
+    workspace_id: UUID,
+    run_id: Annotated[list[UUID], Query(min_length=1, max_length=4)],
+    production_version_id: UUID | None = None,
+    context: WorkspaceExecutionContext = context_dependency,
+    session: AsyncSession = db_session_dependency,
+) -> GatewayComparisonResponse:
+    if EVALUATION_READ not in context.permissions:
+        _require_policy_manage(context)
+    if UUID(context.workspace_id) != workspace_id:
+        raise AgentHubError("FORBIDDEN", "You do not have permission.", 403)
+    if (
+        set(request.query_params) - {"run_id", "production_version_id"}
+        or len(request.query_params.getlist("production_version_id")) > 1
+        or len(set(run_id)) != len(run_id)
+    ):
+        raise AgentHubError("VALIDATION_ERROR", "Invalid comparison parameters.", 422)
+    report = await gateway_report(
+        session,
+        workspace_id=workspace_id,
+        run_ids=run_id,
+        production_version_id=production_version_id,
+    )
+    return GatewayComparisonResponse.model_validate(report)
 
 
 @v2_router.post(

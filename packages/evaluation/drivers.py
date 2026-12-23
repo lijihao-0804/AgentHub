@@ -57,6 +57,7 @@ from packages.evaluation.taxonomy import classify_failure
 from packages.evaluation.trajectory import build_trajectory_observation
 from packages.knowledge.contracts import KnowledgeRetriever, RetrievalQuery
 from packages.observability.timing import capture_timings
+from packages.tools.validation import is_valid_tool_identity
 
 logger = logging.getLogger(__name__)
 
@@ -443,7 +444,10 @@ class AgentRuntimeEvaluationDriver:
             # Supplementary only: the verdict carries scores, identities and hashes, never
             # the judged text, so the observation stays the safe projection it already was.
             judge_started = time.perf_counter()
-            observation = await self._score_answer(item, answer, observation)
+            # Judge spans (including ensemble children) must not enter the agent's
+            # timing or receipt counts. _score_answer still owns judge billing.
+            with capture_timings():
+                observation = await self._score_answer(item, answer, observation)
             judge_latency_ms = max(0, round((time.perf_counter() - judge_started) * 1000))
             observation["agent_latency_ms"] = agent_latency_ms
             observation["judge_latency_ms"] = judge_latency_ms
@@ -561,6 +565,29 @@ def _mark_unrecoverable_evidence(
     return replace(
         projected, observation={**projected.observation, "recovery_missing_fields": missing}
     )
+
+
+def _expected_tool_evidence(
+    run: EvaluationExperimentRun, item: EvaluationDatasetItem
+) -> dict[str, str] | None:
+    """Use only the formal run's dataset, never tool proposals or model output."""
+    if (
+        item.category != "TOOL"
+        or getattr(run, "id", None) is None
+        or getattr(run, "dataset_version_id", None) is None
+        or getattr(item, "dataset_version_id", None) != run.dataset_version_id
+        or getattr(item, "workspace_id", None) != run.workspace_id
+        or getattr(item, "split", None) != run.split
+    ):
+        return None
+    identity = item.expected.get("tool_identity")
+    arguments = item.expected.get("arguments")
+    if not is_valid_tool_identity(identity) or not isinstance(arguments, dict):
+        return None
+    return {
+        "expected_tool_identity": identity,
+        "expected_arguments_hash": canonical_json_hash(arguments),
+    }
 
 
 async def project_runtime_case(
@@ -726,6 +753,8 @@ async def project_runtime_case(
     else:
         observation.update(trajectory)
     observation["failure_taxonomy"] = classify_failure(item.expected, observation)
+    if evidence := _expected_tool_evidence(run, item):
+        observation["scoring"] = {**observation.get("scoring", {}), **evidence}
     if item.category == "KNOWLEDGE_QA" and isinstance(agent_run.final_output, str):
         # Persist a normalized hash (never the text) so NORMALIZED_MATCH works on
         # the real runtime path while keeping answers out of the observation.

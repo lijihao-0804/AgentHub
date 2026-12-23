@@ -77,6 +77,7 @@ from packages.model_gateway.contracts import (
     ModelResponse,
     ModelStreamEventType,
     ModelToolDefinition,
+    ResolvedModelExecutionPlan,
 )
 from packages.model_gateway.errors import (
     EmptyModelResponseError,
@@ -103,6 +104,22 @@ _NEEDS_ATTENTION_CONTEXT_FAILURES = frozenset(
         "ACTION_RECONCILIATION_REQUIRED",
     }
 )
+
+
+def _evaluation_stream(plan: ResolvedModelExecutionPlan, request: ModelRequest) -> bool:
+    """Measure provider content on pinned text routes without creating client events."""
+    return (
+        isinstance(plan, ResolvedModelExecutionPlan)
+        and not request.tools
+        and request.response_schema is None
+        and request.request_mode == AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
+        and all(
+            profile.capabilities.gateway_adapter is not None
+            and profile.capabilities.streaming
+            and profile.capabilities.stream_usage
+            for profile in plan.chain
+        )
+    )
 
 
 def _context_runtime_failure_fields(error_code: str) -> dict[str, str]:
@@ -579,6 +596,16 @@ class _RuntimeGraphInferenceMixin:
                         gateway.attempt_budget = pilot_attempt
                         use_stream = False
                 experiment_attempt_budget = getattr(gateway, "attempt_budget", None)
+                # V1 case budgets authorize synchronous attempts only. A frozen
+                # streaming capability cannot expand those authorizations.
+                if (
+                    self.mode != "stream"
+                    and getattr(self.run, "is_evaluation", False) is True
+                    and budget_factory is None
+                    and experiment_attempt_budget is None
+                    and getattr(self.service, "local_summary_experiment", None) is None
+                ):
+                    use_stream = _evaluation_stream(state["spec"].model_plan, request)
 
                 # Pilot reservation can change stream to generate. Decide only
                 # after that choice and before preparing this Run's gateway.

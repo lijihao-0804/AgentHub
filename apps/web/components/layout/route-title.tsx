@@ -31,6 +31,7 @@ const TITLE_RULES: Array<[string, MessageKey]> = [
   ["/evaluations/experiments", "nav.experiments"],
   ["/evaluations/release-gates", "nav.releaseGates"],
   ["/evaluations/pricing", "nav.pricing"],
+  ["/evaluations/gateway-comparison", "evaluation.gatewayComparison"],
   ["/evaluations", "nav.evaluations"],
   ["/settings/models", "nav.models"],
   ["/settings", "nav.settings"],

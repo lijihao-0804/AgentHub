@@ -98,6 +98,7 @@ export default function EvaluationOverviewPage() {
         title={t("evaluation.overview.title")}
         actions={
           <>
+            <Link className="button button-ghost" href="/evaluations/gateway-comparison">{t("evaluation.gatewayComparison")}</Link>
             <Link className="button button-ghost" href="/evaluations/voice">{t("evaluation.voice.title")}</Link>
             <Link className="button button-ghost" href="/evaluations/platform">{copy.openPlatform}</Link>
           </>

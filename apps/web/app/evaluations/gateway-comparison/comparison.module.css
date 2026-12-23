@@ -1,0 +1,135 @@
+.page {
+  --violet: light-dark(#6441bb, #c0a8ff);
+  --tint: light-dark(#f1edff, #312849);
+  --line: color-mix(in srgb, var(--violet) 14%, var(--border));
+}
+.filters, .report {
+  min-width: 0;
+  background: var(--glass-fill, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+}
+.filters { margin-bottom: 1rem; }
+.fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .85rem;
+}
+.fields > div { min-width: 0; }
+.fields > div > span, .actions > span, .metadata {
+  font-size: .82rem;
+  color: var(--text-muted);
+}
+.fields > div > span { display: block; margin-bottom: .4rem; }
+.fields :global(.select-root), .fields :global(.select-menu) { width: 100%; }
+.fields :global(.select-control) { min-height: 42px; }
+.fields :global(.select-option) { white-space: normal; overflow-wrap: anywhere; }
+.actions, .buttons, .metadata, .groups, .pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+.actions { margin-top: .9rem; }
+.buttons { margin-inline-start: auto; }
+.buttons .compare { background: #6840c5; color: white; min-height: 42px; border: none; }
+.buttons .compare:enabled:hover { background: #5432a6; }
+.buttons .compare:disabled { opacity: .55; }
+.chip, .groups button, .pages button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: .87rem;
+  min-height: 40px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  color: var(--violet);
+  background: var(--tint);
+  padding: .35rem .65rem;
+  border-radius: .6rem;
+  font-variant-numeric: tabular-nums;
+}
+.chip span { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip:hover { box-shadow: inset 0 0 0 1px var(--violet); }
+.groups { border-bottom: 1px solid var(--line); gap: 1.15rem; }
+.groups button {
+  border-bottom: 2px solid transparent;
+  font-weight: 600;
+  padding: .45rem .2rem;
+}
+.groups button[aria-pressed=true] { border-color: var(--violet); color: var(--violet); }
+.groups button:hover { color: var(--violet); }
+.metadata { justify-content: space-between; margin: .9rem 0; }
+.metadata div { display: flex; gap: .5rem; min-width: 0; }
+.hint { display: none; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: .7rem; }
+.scroll table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: right;
+  font-size: .89rem;
+  font-variant-numeric: tabular-nums;
+}
+.scroll th, .scroll td {
+  min-width: 12rem;
+  padding: .6rem 1rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  overflow-wrap: anywhere;
+  max-width: 21rem;
+}
+.scroll th { font-weight: 550; }
+.scroll tr > :first-child {
+  text-align: left;
+  width: 11rem;
+  min-width: 10rem;
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+.scroll thead tr th { background: var(--tint); padding-block: .85rem; }
+.scroll thead th span { font-size: .96rem; font-weight: 650; }
+.scroll small { display: block; font-weight: 400; color: var(--text-muted); margin-top: .2rem; }
+.scroll tbody tr:last-child > * { border-bottom: 0; }
+.scroll tbody tr:hover > * { background: var(--surface-inset); }
+.scroll strong { color: var(--violet); font-size: 1rem; }
+.signature { overflow-wrap: anywhere; min-width: 0; }
+.signature summary { cursor: pointer; color: var(--violet); }
+.signature code { display: block; max-width: 20rem; white-space: normal; user-select: all; }
+.parity { font-weight: 600; color: var(--text-muted); }
+.parity[data-state=match] { color: var(--success); }
+.parity[data-state=mismatch] { color: var(--warning); }
+@container operations (max-width: 850px) {
+  .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container operations (max-width: 540px) {
+  .hint { display: block; margin-bottom: .45rem; color: var(--text-muted); }
+  .filters, .report { padding: .7rem; }
+  .groups { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem; }
+  .fields { gap: .65rem; }
+  .fields > div > span { font-size: .76rem; }
+  .groups button { font-size: .82rem; }
+  .scroll { container-type: inline-size; }
+  .scroll th, .scroll td {
+    min-width: max(7rem, calc(50cqi - 2.8rem));
+    max-width: max(7rem, calc(50cqi - 2.8rem));
+    padding: .55rem .35rem;
+    font-size: .8rem;
+  }
+  .scroll tr > :first-child { width: 5.5rem; min-width: 5.5rem; }
+  .scroll thead th span { font-size: .8rem; }
+  .scroll thead th { vertical-align: top; }
+  .scroll .signature summary { font-size: .73rem; }
+  .scroll small { font-size: .73rem; }
+  .scroll strong { font-size: .9rem; }
+  .actions { gap: .3rem; }
+  .buttons { margin-top: .4rem; }
+}

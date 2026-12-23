@@ -1058,6 +1058,7 @@ export const zhCN: MessageSchema = {
     },
   },
   evaluation: {
+    gatewayComparison: "模型网关对照",
     voice: {
       title: "语音在线评测",
       hours: "统计时段",
