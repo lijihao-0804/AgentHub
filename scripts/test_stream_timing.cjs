@@ -11,6 +11,10 @@ const compiled = ts.transpileModule(fs.readFileSync('apps/web/lib/api/agent-runt
 const mod = { exports: {} };
 new Function('require', 'module', 'exports', compiled)(() => ({
   ApiError: class extends Error {}, apiBaseUrl: 'http://test.invalid',
+  readResearchProfilePreference: workspace => {
+    assert.equal(workspace, 'workspace');
+    return 'general';
+  },
   isRecord: value => value !== null && typeof value === 'object' && !Array.isArray(value),
 }), mod, mod.exports);
 const api = mod.exports;
@@ -39,7 +43,10 @@ async function main() {
   assert.ok(timings[0].clientTtftMs >= 0);
   assert.ok(timings[0].elapsedMs >= timings[0].clientTtftMs);
   assert.ok(!JSON.stringify(timings).includes('text'));
-  global.fetch = async () => stream([['run.started', {}]]);
+  global.fetch = async (_url, init) => {
+    assert.equal(JSON.parse(init.body).research_profile, 'general');
+    return stream([['run.started', {}]]);
+  };
   let started = false;
   const result = await api.streamThreadTurn(auth, {
     threadId: 'thread', inputText: 'q', signal, onEvent() {},
