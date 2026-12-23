@@ -17,10 +17,12 @@ from packages.knowledge.contextual_rewrite import contextual_query
 from packages.knowledge.contracts import QUERY_REWRITES
 from packages.knowledge.paper_comparison import paper_comparison_query
 from packages.tools.contracts import (
+    ToolApprovalPolicy,
     ToolDefinition,
     ToolEffect,
     ToolResult,
     ToolResultStatus,
+    ToolRisk,
     ToolSourceKind,
 )
 
@@ -132,6 +134,67 @@ class ResearchPolicy:
 
 
 class SupportPolicy:
+    @staticmethod
+    async def dispatch_cancellation(graph, definition, claimed, dispatch):
+        """Re-verify the server intent after approval, only for this dispatch."""
+        from sqlalchemy import select
+
+        from packages.support.ticket_cancellation import (
+            CancellationCallPermit,
+            reset_cancellation_permit,
+            resolve_intent,
+            set_cancellation_permit,
+        )
+        from packages.threads.models import AgentThread
+        from packages.tools.actions import ActionExecutionResult
+
+        refusal = ActionExecutionResult.failed(
+            "CANCEL_INTENT_NOT_VERIFIED", "Ticket cancellation is unavailable."
+        )
+        run = graph.run
+        provider = graph.service.cancelled_intent_provider
+        if (
+            provider is None
+            or run.thread_id is None
+            or definition.effect is not ToolEffect.WRITE
+            or definition.risk_level is not ToolRisk.HIGH
+            or definition.approval_policy is not ToolApprovalPolicy.ALWAYS
+            or claimed.decision_source != "HUMAN"
+            or claimed.decided_by is None
+            or claimed.requested_by != run.created_by
+            or str(run.created_by) != graph.context.user_id
+        ):
+            return refusal
+        async with graph.service.session_factory() as session:
+            thread = await session.scalar(
+                select(AgentThread).where(
+                    AgentThread.workspace_id == run.workspace_id,
+                    AgentThread.id == run.thread_id,
+                    AgentThread.created_by == run.created_by,
+                )
+            )
+        if thread is None:
+            return refusal
+        try:
+            intent = await resolve_intent(
+                provider,
+                context=graph.context,
+                run=run,
+                thread=thread,
+                case_id=graph.service.reply_scope_case_id,
+            )
+        except Exception:
+            intent = None
+        if intent is None or intent.ticket_ref != claimed.canonical_arguments.get("ticket_ref"):
+            return refusal
+        token = set_cancellation_permit(
+            CancellationCallPermit(intent, str(run.id), intent.case_id, claimed.canonical_args_hash)
+        )
+        try:
+            return await dispatch()
+        finally:
+            reset_cancellation_permit(token)
+
     @staticmethod
     def before_approval(graph, definition, arguments):
         provider = getattr(graph.service, "support_write_guard_provider", None)

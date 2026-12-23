@@ -185,8 +185,14 @@ class TicketCancellationService:
             raise ValueError("CANCEL_REASON_REQUIRED")
         async with self.session_factory() as session:
             async with session.begin():
+                # The execution context is the Run actor, not necessarily the
+                # approver. Enforce actor ownership even on receipt-only replay.
+                if not context.user_id:
+                    raise ValueError("CANCEL_APPROVAL_SCOPE_INVALID")
+                actor_id = UUID(context.user_id)
                 current = await session.scalar(select(Approval).where(
                     Approval.workspace_id == workspace_id,
+                    Approval.requested_by == actor_id,
                     Approval.id == current_approval_id,
                     Approval.run_id == run.id,
                     Approval.idempotency_key == idempotency_key,
@@ -237,6 +243,7 @@ class TicketCancellationService:
                 current_run = await session.scalar(
                     select(AgentRun).where(
                         AgentRun.workspace_id == workspace_id,
+                        AgentRun.created_by == actor_id,
                         AgentRun.id == current.run_id,
                     )
                 )
@@ -270,10 +277,12 @@ class TicketCancellationService:
                     (AgentRun.id == Approval.run_id)).where(
                         Approval.workspace_id == workspace_id,
                         Approval.idempotency_key == ticket.idempotency_key,
+                        Approval.requested_by == actor_id,
                         Approval.tool_identity == "create_ticket",
                         Approval.decision_status == ApprovalDecisionStatus.APPROVED,
                         Approval.execution_status == ApprovalExecutionStatus.SUCCEEDED,
                         AgentRun.thread_id == current_run.thread_id,
+                        AgentRun.created_by == actor_id,
                     ))
                 if original is None:
                     raise ValueError("CANCEL_ORIGINAL_CREATE_UNVERIFIED")

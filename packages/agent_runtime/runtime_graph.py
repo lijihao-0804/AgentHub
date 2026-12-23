@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -1035,7 +1036,8 @@ class _AgentRunGraph(
                         # The evaluation policy permit and the Run's write
                         # authority are independent. Both must allow dispatch.
                         try:
-                            result = await self.service.action_runtime.execute(
+                            dispatch = partial(
+                                self.service.action_runtime.execute,
                                 self.context,
                                 definition,
                                 dict(claimed.canonical_arguments),
@@ -1050,6 +1052,16 @@ class _AgentRunGraph(
                                     else None
                                 ),
                             )
+                            if (
+                                definition.source_kind is ToolSourceKind.BUILTIN
+                                and definition.identity == "cancel_ticket"
+                            ):
+                                support = domain_policies(self.service).support
+                                result = await support.dispatch_cancellation(
+                                    self, definition, claimed, dispatch
+                                )
+                            else:
+                                result = await dispatch()
                         except Exception:
                             result = write_fence.interrupted()
                         finally:

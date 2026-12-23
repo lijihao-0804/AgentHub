@@ -278,6 +278,8 @@ async def test_untrusted_cancel_intent_is_rejected():
 
 @pytest.mark.asyncio
 async def test_governed_saga_creates_cancels_then_accepts_an_explicit_new_intent(db_factory):
+    from unittest.mock import AsyncMock
+
     from packages.agent_runtime.adapters.langgraph import LangGraphCheckpointAdapter
     from packages.agent_runtime.models import AgentVersion, Tool, ToolRevision
     from packages.agent_runtime.runtime import AgentRunService
@@ -336,6 +338,8 @@ async def test_governed_saga_creates_cancels_then_accepts_an_explicit_new_intent
     )
     approvals = ApprovalService(db_factory, approval_evidence=ApprovalEvidence())
     cancellation = TicketCancellationService(db_factory)
+    cancel = cancellation.cancel
+    cancellation.cancel = AsyncMock(wraps=cancel)
     cancellation_target = None
 
     def intent_provider(scope, run, verified_thread):
@@ -352,7 +356,7 @@ async def test_governed_saga_creates_cancels_then_accepts_an_explicit_new_intent
             True,
         )
 
-    async def submit(text, tool, arguments, *, approval_expected=True):
+    async def submit(text, tool, arguments, *, approval_expected=True, change_target=False):
         gateway = ScriptedGateway(
             [
                 ModelResponse(
@@ -402,11 +406,35 @@ async def test_governed_saga_creates_cancels_then_accepts_an_explicit_new_intent
         assert outcome.status == "WAITING_APPROVAL", outcome.failure_code
         assert len(approvals_for_run) == 1
         approval = approvals_for_run[0]
+        if tool == "cancel_ticket":
+            assert approval.decision_status == ApprovalDecisionStatus.PENDING
+            assert approval.execution_status == ApprovalExecutionStatus.NOT_STARTED
+            cancellation.cancel.assert_not_awaited()
         await approvals.decide(context, approval.id, decision=ApprovalDecisionStatus.APPROVED)
+        if change_target:
+            # Resume replays the policy node. Change the server target only once
+            # the claim is durable, so this exercises the dispatch-time check.
+            async def changed_after_claim(*args):
+                async with db_factory() as session:
+                    current = await session.get(Approval, approval.id)
+                intent = intent_provider(*args)
+                if current.execution_status == ApprovalExecutionStatus.CLAIMED:
+                    return replace(intent, ticket_ref="T-UNAPPROVED")
+                return intent
+
+            runtime.cancelled_intent_provider = changed_after_claim
         finished = await runtime.resume(context, run_id=outcome.run_id, approval_id=approval.id)
         assert finished.status == "SUCCEEDED", finished.failure_code
         async with db_factory() as session:
             stored = await session.get(Approval, approval.id)
+            if change_target:
+                assert stored.decision_source == "HUMAN"
+                assert stored.decision_status == ApprovalDecisionStatus.APPROVED
+                assert stored.execution_status == ApprovalExecutionStatus.FAILED
+                assert stored.failure_code == "CANCEL_INTENT_NOT_VERIFIED"
+                assert stored.dispatch_started_at is None
+                cancellation.cancel.assert_not_awaited()
+                return
             assert stored.execution_status == ApprovalExecutionStatus.SUCCEEDED, stored.failure_code
 
     await submit(
@@ -418,11 +446,24 @@ async def test_governed_saga_creates_cancels_then_accepts_an_explicit_new_intent
     await submit(
         "cancel the previous issue",
         "cancel_ticket",
+        {"ticket_ref": cancellation_target, "reason": "Changed after approval"},
+        change_target=True,
+    )
+    await submit(
+        "cancel the previous issue",
+        "cancel_ticket",
         {
             "ticket_ref": cancellation_target,
             "reason": "Customer cancelled this issue",
         },
     )
+    cancellation.cancel.assert_awaited_once()
+    approved = cancellation.cancel.await_args.kwargs
+    other_principal = context.organization.principal.model_copy(update={"user_id": str(uuid4())})
+    other_org = context.organization.model_copy(update={"principal": other_principal})
+    foreign = context.model_copy(update={"organization": other_org})
+    with pytest.raises(ValueError, match="CANCEL_APPROVAL_SCOPE_INVALID"):
+        await cancel(**{**approved, "context": foreign})
     await submit(
         "do not reopen the previous issue",
         "create_ticket",
