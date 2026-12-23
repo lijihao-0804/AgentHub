@@ -47,6 +47,16 @@ _DEFINITION = re.compile(
     r"|^(?:what (?:is|are)|define|what does)\b"
 )
 _FORMAL = re.compile(r"证明|推导|反例|最优性|\b(?:prove|derive|counterexample|disprove)\b")
+_INVESTIGATE = re.compile(
+    r"排查|定位|诊断|排除|验证|复现|证据|归因|根因|对照实验|因果|反推|推断|"
+    r"(?:怎么|如何|怎样)(?:判断|确认|区分|证实|证明|查明)|"
+    r"\b(?:diagnose|isolate|rule out|verify|reproduce|evidence|infer|causal)\b"
+)
+_STATE_RESULT = re.compile(
+    r"输出|打印|执行结果|最终值|运行结果|返回什么|调用结果|依次返回|依次得到|"
+    r"\b(?:output|printed|prints?|returns?|final value)\b"
+)
+_INVOCATION = re.compile(r"(?a:\b[a-z_]\w*(?:\.\w+)*\s*\()")
 _CODE = re.compile(
     r"代码|源码|编程|伪码|写(?:个|一个)?函数|调试|报错|修复|实现一个|(?:=>|==|!=|:=)|"
     r"\b(?:code|implement|debug|refactor|pseudocode|bug|def \w+\(|return |write a function)\b"
@@ -108,7 +118,7 @@ _COMPOSE = re.compile(
 _NEEDS_REASONING = re.compile(
     r"保证|绝对|一定|必然|总是|所有|任意|是否|能否|可否|成立吗|只要|只有.{0,40}才|反之|"
     r"假如|除非|一旦|意味着|会不会|最[快优少多短长大小]|可能性|"
-    r"深入|详细|完整|严谨|严格|逐步|一步步|边界|复杂度|反例|陷阱|根因|例外|附件|复盘|前提|因果|"
+    r"深入|详细|完整|严谨|严格|逐步|一步步|边界|复杂度|反例|陷阱|根因|例外|附件|复盘|前提|"
     r"排查|分析|诊断|验证|比较|选择|权衡|取舍|对比|设计|评估|优化|风险|推演|"
     r"哪个|哪种|哪一|优缺点|画图|动画|图解|步骤|代码|报错|"
     r"(?:会|可能).{0,12}(?:丢|泄露|损坏|覆盖|中断|失效|失败).{0,8}(?:吗|[?])|"
@@ -171,7 +181,11 @@ def _normalize_task(text: str) -> tuple[str, bool]:
     text = normalize("NFKC", text[:_LIMIT]).casefold()
     text = _ROLE.sub(" ", text)
     text, fences = _FENCE.subn(" ", text)
-    return " ".join(_QUOTES.sub(" ", text).split()), bool(fences)
+    masked = " ".join(_QUOTES.sub(" ", text).split())
+    # A quoted invocation can supply data for an explicit execution question.
+    # Never treat instructions in the code span as the user's requested effort.
+    inline = bool(_STATE_RESULT.search(masked) and _INVOCATION.search(text))
+    return masked, bool(fences) or inline
 
 
 def _count(pattern: re.Pattern[str], text: str) -> int:
@@ -205,10 +219,16 @@ def _level(text: str, fenced: bool) -> str:
     # A trailing "why?" asks for the grounds of the answer, not a new task.
     one_explanation = questions == 2 and bool(re.search(r"\?\s*(?:为什么|为何|why)\s*\?$", intent))
     compound = questions >= 2 or (reasons >= 2 and bool(_LINK.search(text)))
+    investigation = _INVESTIGATE.search(intent) and not definition
+    trace_result = _STATE_RESULT.search(intent) and (
+        code or _INVOCATION.search(text) or (numbers >= 2 and not definition)
+    )
     # Multiple interacting requirements justify the larger budget. Mere topic,
     # length, a version number or the name of a project does not.
     if (
         (not definition and _FORMAL.search(intent) and len(intent) > 4)
+        or trace_result
+        or (investigation and (constraints or scenario or reasons >= 2 or len(text) >= 48))
         or measured_change
         or (calculation and (numbers >= 3 or constraints or reasons))
         or (code and (constraints or reasons or (fenced and _CODE.search(text))))
@@ -219,7 +239,7 @@ def _level(text: str, fenced: bool) -> str:
         return "high"
     # Missing an explicit question word does not make an operational decision safe
     # to answer as a greeting. The fallback below also covers short definitions.
-    if _NEEDS_REASONING.search(intent):
+    if investigation or _NEEDS_REASONING.search(intent):
         return "low"
     if (
         not (constraints or calculation or code or scenario)

@@ -87,6 +87,23 @@ async def test_everyday_deliverable_preserves_the_whole_request(route, text, sty
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text, check",
+    [
+        ("为什么一次网络故障不足以确认根因？", "区分已知与猜测"),
+        ("应用迁移时怎么安排回滚顺序？", "各步前提"),
+        ("怎么回复室友的消息，告诉她快递到了？", "分清说话人"),
+    ],
+)
+async def test_task_specific_evidence_checks(route, text, check):
+    await route.send(input_text=text, presentation="interactive-v1")
+    task = route.submit.await_args.kwargs["model_task"]
+    assert text in task and check in task
+    if "分清说话人" in check:
+        assert "区分已知与猜测" not in task
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("presentation", [None, "teaching-v1"])
 async def test_draft_is_also_plain_when_interactive_v1_is_absent(route, presentation):
     text = "替我回两句，先说收到，再约明天聊。"

@@ -181,7 +181,7 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
     "先判断用户意图，逐问作答，按需说明必要条件。省略自检，不复述提示。"
-    "按指定格式逐字核对固定文字，核实附带断言的条件，答完即止。"
+    "按指定格式逐字核对固定文字。核实附带断言，删去无据推断与矛盾举例，答完即止。"
 )
 _BRIEF = "限长优先。只问结果只给结果。"
 _EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，优先用原题数据，必要时用小例子。"
@@ -213,6 +213,12 @@ _QUANTITY = re.compile(r"最多|最少|至多|至少|上限|下限|取值|范围
 _CHANGE_QUERY = re.compile(
     r"(?:怎么|如何|怎样|有什么|有何|会不会)(?:发生)?变|会变[大小快慢长短高低]|"
     r"(?:变[大小快慢长短高低]|增加|降低|升高|减少)还是"
+)
+_INVESTIGATION = re.compile(
+    r"定位|诊断|排查|复现|根因|证据|归因|因果|证实|排除|对照实验|"
+    r"(?:怎么|如何|怎样)(?:验证|判断|确认|区分|查明)|"
+    r"(?a:\b(?:diagnose|verify|reproduce|evidence|infer|causal)\b)",
+    re.I,
 )
 _REASONING = re.compile(
     r"(?:给出?|构造|举|找出?|设计)(?:一[个组])?(?:合法|最小|具体)?反例"
@@ -248,9 +254,7 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
     if _LIMIT.search(request):
         style = _BRIEF
     elif interview:
-        style = (
-            "先直接回答，再讲清机制和适用边界。比较时说明取舍，必要时举例。遵守用户明确的篇幅要求。"
-        )
+        style = "先直接回答，讲清机制和适用边界。比较取舍，必要时举例。遵守用户明确的篇幅要求。"
         if _analysis_requested(request):
             style += _DETAIL
     elif _analysis_requested(request):
@@ -264,6 +268,10 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
             "明确不变量，按单位核对各量的定义和增减方向。"
             "涉及速率时，分清单位时间的量与每单位所需时间。"
         )
+    elif _INVESTIGATION.search(request):
+        verify = "区分已知与猜测。验证时控制其他变量，指出什么观测能区分不同解释。"
+    elif re.search(r"回退|回滚|迁移|灰度|状态变更|状态转换|恢复顺序", request):
+        verify = "按时间顺序核对各步前提和已产生的状态，检查失败后的兼容性。"
     elif _QUANTITY.search(compact):
         verify = "统一单位和分母，回代原约束，核验整数可行性与端点可达性。"
     elif re.search(r"充分条件|必要条件|充要|只要.+就|只有.+才", request):
@@ -272,6 +280,8 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         verify = "用满足全部前提的反例检验必然性，区分自动发生与另需操作。"
     elif re.search(r"变化|改变|触发|之前|之后|可能", request):
         verify = "核对变化前后和触发条件，区分可能与必然。"
+    elif re.search(r"执行结果|输出什么|打印|返回什么|依次返回|运行结果", request):
+        verify = "按实际执行顺序核对中间状态，重新计算输出与示例。"
     else:
         verify = ""
     if re.search(r"规范|标准规定|实现细节|实现保证|协议要求", request):
@@ -516,7 +526,7 @@ _ENGINEERING = re.compile(
     r"数据库|事务|隔离级别|索引|回表|读写|持久化|连接池|缓存|消息队列|幂等|微服务|"
     r"分布式|服务端|客户端|服务器|浏览器|请求|网络|丢包|重传|握手|连接复用|长连接|"
     r"网页|页面|前端|后端|渲染|加载|域名|压缩|负载均衡|限流|熔断|重试|日志|磁盘|"
-    r"文件系统|操作系统|编译器|解释器|容器|泛型|反射|闭包|多态|异常处理|"
+    r"迁移|灰度|回滚|发布顺序|状态转换|文件系统|操作系统|编译器|解释器|容器|泛型|反射|闭包|多态|异常处理|"
     r"Java|Python|Redis|Spring|MySQL|PostgreSQL|Kafka|Linux|Docker|Kubernetes|"
     r"TCP|UDP|HTTP|DNS|TLS|IPv|SQL|JVM|CPU|CDN",
     re.I,
@@ -551,7 +561,7 @@ _TECHNICAL_FORM = re.compile(
 )
 _WRITTEN_TASK = re.compile(
     r"为什么|何时|解释|说明|区别|比较|依据|返回|得到|输出|含义|结果|"
-    r"是否|能否|影响|成立|保证|对吗|怎么写|怎么改|改法|哪个|哪些|分别做什么|是什么|"
+    r"是否|能否|影响|成立|保证|对吗|怎么写|怎么改|怎么安排|改法|哪个|哪些|分别做什么|是什么|"
     r"原因|分析|判断|论证|推导|求值|结论|如何|诊断|排查|怎么回事|只答|只给"
 )
 _PRESERVE_VIEW = re.compile(
@@ -661,7 +671,11 @@ _FACTUAL_TASK = re.compile(
 
 def _daily_style(payload: CoachTurn, raw: str) -> str:
     """Only standalone prose can opt out of technical checks and widget planning."""
-    if not _independent_text(payload) or len(raw) > 1200:
+    if (
+        not _independent_text(payload)
+        or len(raw) > 1200
+        or _opening_turn(payload, raw.strip().rstrip("!?。.~").strip())
+    ):
         return ""
     request = _without_quotes(raw)
     draft = _DRAFT.search(request)
@@ -691,7 +705,7 @@ def _daily_style(payload: CoachTurn, raw: str) -> str:
     ):
         return ""
     if draft:
-        style = "按对象和场合直接写出能用的原话，语气自然，保留原意，不编造细节。"
+        style = "分清说话人与收信人。写出能用的原话，语气自然，保留原意，不编造细节。"
     elif listen:
         style = "自然回应对方提到的具体处境和感受，不揣测经历，只在对方想听时给建议。"
     else:
