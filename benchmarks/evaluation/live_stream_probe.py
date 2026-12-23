@@ -30,10 +30,73 @@ from packages.core.config.settings import Settings
 from packages.core.database import create_database
 from packages.evaluation.approval_adapter import ApprovalEvidence
 from packages.evaluation.tool_adapter import ToolPolicy
+from packages.model_gateway.contracts import has_visible_content
 from packages.model_gateway.credentials import ProviderCredentialCipher
 from packages.model_gateway.gateway import SqlAlchemyModelGateway
 from packages.tools.actions import ActionRuntime
 from packages.tools.models import Customer
+
+
+def stream_latency(observed, persisted):
+    """Reconcile timed SSE frames in memory. Never export draft or final text."""
+    raw = visible = None
+    first_delta_visible = False
+    earlier_draft = False
+    parts = []
+    terminal = None
+    invalid = False
+    sequence = 0
+    for frame, elapsed in observed:
+        if (
+            terminal is not None
+            or frame["run_id"] != str(persisted.id)
+            or frame["sequence"] <= sequence
+        ):
+            invalid = True
+        sequence = frame["sequence"]
+        kind, payload = frame["type"], frame["payload"]
+        if kind == "message.delta":
+            delta = payload.get("delta")
+            if not isinstance(delta, str):
+                invalid = True
+                continue
+            parts.append(delta)
+            if delta and raw is None:
+                raw = elapsed
+                first_delta_visible = has_visible_content(delta)
+            if visible is None and has_visible_content(delta):
+                visible = elapsed
+        elif kind == "message.started" and visible is not None:
+            earlier_draft = True
+        elif kind == "run.completed":
+            terminal = payload
+        elif kind in ("run.failed", "run.cancelled", "approval.required"):
+            invalid = True
+
+    reason = None
+    if persisted.status != "SUCCEEDED" or persisted.failure_code is not None:
+        reason = "run_not_successful"
+    elif invalid or terminal is None or terminal.get("status") != "SUCCEEDED":
+        reason = "invalid_or_incomplete_stream"
+    elif visible is None:
+        reason = "no_visible_text"
+    elif (
+        terminal.get("output") != persisted.final_output or "".join(parts) != persisted.final_output
+    ):
+        reason = "final_mismatch"
+    elif earlier_draft:
+        # Even an accidental concatenation match cannot attribute the first
+        # visible delta of an earlier model round to the final answer.
+        reason = "earlier_round_draft"
+    return {
+        "raw_client_ttft_ms": raw,
+        "client_ttft_ms": visible,
+        "client_ttft_missing_reason": "no_visible_text" if visible is None else None,
+        "answer_accepted": reason is None,
+        "answer_rejection_reason": reason,
+        # Runtime marks the first nonempty delta, even if it was invisible.
+        "server_first_delta_visible": first_delta_visible,
+    }
 
 
 async def run(plan: Path, output: Path):
@@ -132,7 +195,7 @@ async def run(plan: Path, output: Path):
                             session.add(customer)
                             await session.commit()
                         text = text.replace("fixture_customer_ref", customer.customer_ref)
-                    started, first_text = perf_counter(), None
+                    started = perf_counter()
                     observed = []
                     first_call = len(adapter.calls)
                     async with client.stream(
@@ -142,15 +205,9 @@ async def run(plan: Path, output: Path):
                         headers={"x-probe-id": token},
                     ) as response:
                         async for frame in frames(response):
-                            observed.append(frame)
-                            if (
-                                first_text is None
-                                and frame["type"] == "message.delta"
-                                and frame["payload"].get("delta")
-                            ):
-                                first_text = (perf_counter() - started) * 1000
+                            observed.append((frame, (perf_counter() - started) * 1000))
                     elapsed = (perf_counter() - started) * 1000
-                    run_id = observed[0]["run_id"]
+                    run_id = observed[0][0]["run_id"]
                     persisted = await runtime.get_run(context, UUID(run_id))
                     # HTTP termination arrives before middleware finally returns;
                     # yield to its lifecycle once, then retain absence as unknown.
@@ -163,13 +220,10 @@ async def run(plan: Path, output: Path):
                             "run_id": run_id,
                             "status": persisted.status,
                             "failure_code": persisted.failure_code,
-                            "client_ttft_ms": first_text,
-                            "client_ttft_missing_reason": "no_visible_text"
-                            if first_text is None
-                            else None,
+                            **stream_latency(observed, persisted),
                             "http_duration_ms": elapsed,
                             "server_timing": timings.get(token),
-                            "event_types": [f["type"] for f in observed],
+                            "event_types": [f["type"] for f, _ in observed],
                             "attempt_ids": [c["attempt_id"] for c in adapter.calls[first_call:]],
                         }
                     )

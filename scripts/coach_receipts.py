@@ -21,6 +21,8 @@ Disconnect probes exercise historical SSE, never an in-flight generation.
 For an AH snapshot both cross-scope status and SSE reads must be denied.
 """
 
+import codecs
+import io
 import json
 import os
 import re
@@ -31,6 +33,7 @@ import httpx
 from sqlalchemy import create_engine, make_url, text
 
 from scripts import coach_evaluation as gate
+from scripts.coach_probe import _public_answer
 
 _ROOT = "http://127.0.0.1:18084/api/v1/coach/conversations/"
 _KEY = {
@@ -203,7 +206,7 @@ def platform(row):
     require("tool_call_count" not in row or gate._count(row, "tool_call_count") == 0)
     require("tool_count" not in meta or gate._count(meta, "tool_count") == 0)
     require("model_round" not in meta or gate._count(meta, "model_round") == 1)
-    require(meta["usage_source"] == "generation" and row["final_output"].strip())
+    require(meta["usage_source"] == "generation" and _public_answer(row["final_output"]))
     for field in ("provider", "model"):
         name = meta[field].strip().lower()
         require(name and not re.search(r"mock|stub|fake|replay|synthetic|dummy|\btest\b", name))
@@ -225,11 +228,25 @@ def platform(row):
     }
 
 
+def _sse_lines(response):
+    # httpx.iter_lines also splits JSON strings on NEL, LS and PS and
+    # silently replaces malformed UTF-8. SSE only uses CR, LF and CRLF.
+    decoder = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder("utf-8-sig")(), True)
+    pending = ""
+    for chunk in response.iter_bytes():
+        lines = (pending + decoder.decode(chunk)).split("\n")
+        pending = lines.pop()
+        yield from lines
+    tail = pending + decoder.decode(b"", final=True)
+    if tail:
+        yield tail.removesuffix("\n")
+
+
 def frames(response, run):
     require(response.status_code == 200)
     require(response.headers["content-type"].split(";")[0] == "text/event-stream")
     name = payload = None
-    for line in response.iter_lines():
+    for line in _sse_lines(response):
         if line.startswith(":"):
             continue
         if not line:

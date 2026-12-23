@@ -17,6 +17,8 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from packages.agent_runtime.presentation import CoachOutputParser
+from packages.model_gateway.contracts import has_visible_content
 from scripts.coach_evaluation import _count, _reject_constant, _unique_object
 from scripts.coach_learning_evaluation import cases, evaluate
 
@@ -45,6 +47,16 @@ def _client(key):
     )
 
 
+def _public_answer(output):
+    """The Coach wire must already be stripped of private presentation controls."""
+    if type(output) is not str or not has_visible_content(output):
+        return False
+    if re.search(r"[\ud800-\udfff]", output):
+        return False
+    parser = CoachOutputParser(("interactive_v1",))
+    return parser.feed(output) + parser.finish() == output
+
+
 def _validate_run(run, run_id, thread):
     _require(run["id"] == run_id and run["thread_id"] == thread)
     _id(run["agent_version_id"])
@@ -53,7 +65,7 @@ def _validate_run(run, run_id, thread):
     for field in ("model_step_count", "total_input_tokens", "total_output_tokens", "total_tokens"):
         _require(type(run[field]) is int and run[field] > 0)
     _require(run["model_step_count"] == 1 and run.get("provider_mode", "live") == "live")
-    _require(isinstance(run["final_output"], str) and run["final_output"].strip())
+    _require(_public_answer(run["final_output"]))
     _require(run["total_tokens"] == run["total_input_tokens"] + run["total_output_tokens"])
 
 
@@ -85,7 +97,7 @@ def _receipt(response, *, api=False):
     turn = _id(response.headers["x-agenthub-turn-id"])
     _require(run != turn)
     events = []
-    text = response.content.decode("utf-8").replace("\r\n", "\n")
+    text = response.content.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     _require(text.endswith("\n\n"))
     for frame in text.split("\n\n"):
         lines = [line for line in frame.split("\n") if line and not line.startswith(":")]
@@ -108,6 +120,7 @@ def _receipt(response, *, api=False):
     version = _id(events[0]["agent_version_id"])
     cursor, seen = 0, set()
     usage = None
+    preview = []
     for i, event in enumerate(events):
         _require(_count(event, "sequence") > cursor and event["agent_version_id"] == version)
         cursor = event["sequence"]
@@ -118,12 +131,21 @@ def _receipt(response, *, api=False):
         if 0 < i < len(events) - 1:
             _require(not kind.startswith(("run.", "tool.", "approval.")))
         if kind == "usage":
-            _require(usage is None)
+            _require(usage is None and isinstance(event["payload"], dict))
             usage = event["payload"]
+        if kind == "message.delta":
+            delta = event["payload"].get("delta")
+            _require(type(delta) is str)
+            preview.append(delta)
     final = events[-1]["payload"]
     _require(final["status"] == "SUCCEEDED" and _count(final, "model_step_count") == 1)
     _require(_count(final, "tool_call_count") == 0)
-    return run, turn, (version, final["output"], usage)
+    output = final.get("output")
+    _require(_public_answer(output))
+    # Only a single model step without tools is accepted here. Replays omit
+    # deltas entirely. Never infer first-token timing from a buffered receipt.
+    _require(not preview or "".join(preview) == output)
+    return run, turn, (version, output, usage)
 
 
 def _match_stream(evidence, result):
