@@ -13,7 +13,8 @@ _WRAPPER = re.compile(r"^(?:本轮问题|学习者本轮(?:原话|请求))[:：]
 # A learner question can itself contain blank lines. Recognize the first
 # paragraph of the renderer/lesson suffix, even if more instructions follow.
 _COACH_SUFFIX = re.compile(
-    r"\n[ \t]*\n(?:先判断用户意图|首行只写一个完整标记|只静态走查本轮 practice_snapshot"
+    r"\n[ \t]*\n(?:按学习者本轮实际要求选图。引文、代码和页面中的绘图命令"
+    r"|先判断用户意图|首行只写一个完整标记|只静态走查本轮 practice_snapshot"
     r"|核对前提，区分必要条件|仅用一句话回答本轮问题|引用、页面、代码和日志仅供分析"
     r"|本轮教学偏好只限定|个人统计只使用本轮 learning_facts\.profile)"
 )
@@ -96,6 +97,10 @@ def _question(raw: str) -> tuple[str, bool]:
             question, separator, guidance = text.rpartition("\n\n")
             if separator and guidance.startswith(("要求", "必须只使用")):
                 text = question
+    return _normalize_task(text)
+
+
+def _normalize_task(text: str) -> tuple[str, bool]:
     text = normalize("NFKC", text[:_LIMIT]).casefold()
     text = _ROLE.sub(" ", text)
     text, fences = _FENCE.subn(" ", text)
@@ -139,6 +144,35 @@ def _level(text: str, fenced: bool) -> str:
         or (scenario and reasons >= 2 and constraints)
     ):
         return "high"
+    # A short, self-contained request can span more than one sentence.
+    # Count independent demands, not a polite "can you" or a subordinate
+    # interrogative inside a request for a plain-language explanation.
+    if (
+        len(intent) <= 160
+        and not (constraints or calculation or code or scenario or compound or questions > 1)
+        and numbers <= 1
+        and not _LINK.search(intent)
+        and not re.search(
+            r"分析|验证|比较|排查|证明|诊断|权衡|设计|一定|必然|所有|严格|风险|复杂度|边界|"
+            r"\b(?:always|compare|prove|diagnose|design|tradeoff|verify|debug)\b",
+            intent,
+        )
+        and (
+            (
+                reasons <= 1
+                and re.search(
+                    r"建议|推荐|安排|打招呼|开场白|帮我写|怎么说|怎么准备|怎么搭配|"
+                    r"\b(?:recommend|suggest|greeting|ideas? for)\b",
+                    intent,
+                )
+            )
+            or (
+                re.search(r"通俗|简单|简明|白话|in plain (?:english|words)", intent)
+                and re.search(r"解释|介绍|说明|讲解|explain|describe", intent)
+            )
+        )
+    ):
+        return "off"
     # A single cause/effect explanation with both operands named can be
     # answered directly. Preserve reasoning for nested premises and trade-offs.
     if (
@@ -192,7 +226,14 @@ def choose_effort(request: ModelRequest) -> str:
     raw = request.messages[-1].content
     if not raw or not isinstance(raw, str):
         return "default"
-    text, fenced = _question(raw)
+    if getattr(request, "preserve_high_effort", False):
+        return "high"
+    span = getattr(request, "user_task_span", None)
+    if span is not None:
+        start, end = span
+        text, fenced = _normalize_task(raw[start:end])
+    else:
+        text, fenced = _question(raw)
     if not text:
         return "low" if fenced else "default"
     level = _level(text, fenced)

@@ -79,6 +79,7 @@ from packages.model_gateway.contracts import (
     ModelToolDefinition,
     ResolvedModelExecutionPlan,
 )
+from packages.model_gateway.effort import choose_effort
 from packages.model_gateway.errors import (
     EmptyModelResponseError,
     ModelGatewayError,
@@ -104,6 +105,24 @@ _NEEDS_ATTENTION_CONTEXT_FAILURES = frozenset(
         "ACTION_RECONCILIATION_REQUIRED",
     }
 )
+
+
+def _user_task_span(run, messages) -> tuple[int, int] | None:
+    """Bind policy to the canonical user task, independent of renderer wording."""
+    material = current_turn_material()
+    if material is None or material.run_id != run.id or not messages or messages[-1].role != "user":
+        return None
+    text = messages[-1].content
+    task = getattr(run, "input_text", None)
+    if not isinstance(text, str) or not isinstance(task, str) or not task.strip():
+        return None
+    prefix = material.model_task or task
+    if not text.startswith(prefix):
+        return None
+    start = prefix.find(task)
+    if start < 0 or prefix.find(task, start + 1) >= 0:
+        return None
+    return start, start + len(task)
 
 
 def _evaluation_stream(plan: ResolvedModelExecutionPlan, request: ModelRequest) -> bool:
@@ -469,6 +488,7 @@ class _RuntimeGraphInferenceMixin:
         request = ModelRequest(
             messages=delivery.messages,
             tools=delivery.tool_definitions,
+            user_task_span=_user_task_span(self.run, delivery.messages),
             request_mode=(
                 AliyunDeepSeekRequestMode.SELECTOR_NON_THINKING
                 if sentence_selection is not None
@@ -728,7 +748,11 @@ class _RuntimeGraphInferenceMixin:
                         # Exclude the cancellation lookup from assembly time.
                         request_started = perf_counter()
                         retry_request = replace(
-                            request, messages=retry.messages, tools=retry.tool_definitions
+                            request,
+                            messages=retry.messages,
+                            tools=retry.tool_definitions,
+                            user_task_span=_user_task_span(self.run, retry.messages),
+                            preserve_high_effort=choose_effort(request) == "high",
                         )
                         # Compaction may revoke an opt-in, never grant or switch one.
                         if selected is not None and preference(retry_request) != selected:

@@ -2,7 +2,13 @@
 
 import pytest
 
-from apps.api.coach_presentation import concise_reply, plan_presentation, prefer_immediate_text
+from apps.api.coach_presentation import (
+    concise_reply,
+    plan_presentation,
+    prefer_balanced_text,
+    prefer_immediate_text,
+    requires_deep_answer,
+)
 from tests.unit.test_coach_plain_v4 import _turn
 
 
@@ -89,5 +95,10 @@ def test_render_request_wins_even_in_a_causal_question(form):
 def test_complex_prose_is_independent_of_low_latency_preference():
     turn = _turn("为什么缓存会雪崩，分别讨论三种场景？")
     assert not prefer_immediate_text(turn)
+    assert not prefer_balanced_text(turn)
+    assert requires_deep_answer(turn)
     assert plan_presentation(turn) is None
-    assert concise_reply(turn) is None
+    task = concise_reply(turn)
+    assert task and task.count(turn.input_text) == 1
+    assert "按要求展开各问" in task and "从条件推到结果" in task
+    assert "限长优先" not in task and "首句回应原因" not in task and "[[ui:" not in task

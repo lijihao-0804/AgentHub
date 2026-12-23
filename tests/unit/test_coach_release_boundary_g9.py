@@ -175,7 +175,7 @@ async def test_old_price_attestation_cannot_cover_new_stream_even_with_same_outp
 def test_wire_content_timestamp_cannot_stand_in_for_visible_answer(monkeypatch):
     clock = iter((0.0, 0.1, 0.2, 0.8))
     monkeypatch.setattr(timing, "time", SimpleNamespace(perf_counter=lambda: next(clock)))
-    metrics = timing.GatewayTiming(None, 0.0)
+    metrics = timing.GatewayTiming(None, 0.0, operation="stream")
     metrics.begin("native")
     parser = PresentationParser(("binary_search",))
     delivered = []
@@ -191,6 +191,17 @@ def test_wire_content_timestamp_cannot_stand_in_for_visible_answer(monkeypatch):
     assert metrics.values["first_reasoning_ms"] == 100
     # This is a provider metric. Only the third chunk actually reaches IF.
     assert metrics.values["first_content_ms"] == 200
+
+
+@pytest.mark.parametrize("operation", [None, "generate"])
+def test_non_streaming_or_unknown_operation_has_no_delta_timestamps(operation):
+    metrics = timing.GatewayTiming(None, 0.0, operation=operation)
+    metrics.begin("native")
+    message = {"reasoning_content": "hidden", "content": "answer"}
+    with metrics.bind():
+        parse_choice({"choices": [{"message": message}]}, stream=False)
+    assert "first_reasoning_ms" not in metrics.values
+    assert "first_content_ms" not in metrics.values
 
 
 @pytest.mark.parametrize("separator", [" ", "\n\n"])

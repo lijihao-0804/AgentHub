@@ -53,8 +53,10 @@ async def test_no_default_sentence_cap_on_fast_explanations(route, text):
     assert sent["prefer_immediate_text"] and not sent["presentation_choices"]
     assert sent["redact_interactive"]
     task = sent["model_task"]
-    assert _EXPLAIN in task and "一两句话" not in task
-    assert "机制" in task and "小例子" in task
+    assert task.count(text) == task.count(_ACCURACY) == 1
+    assert "一两句话" not in task and _BRIEF not in task
+    assert "先直接回答" in task and "机制和适用边界" in task
+    assert "必要时举例" in task and "遵守用户明确的篇幅要求" in task
 
 
 @pytest.mark.asyncio
@@ -66,30 +68,50 @@ async def test_decision_only_checks_premise_without_inviting_examples(route, pre
     assert _DETAIL not in task and _EXPLAIN not in task
 
 
+_NUMERIC = "某车间有七个工位，每批至少两个工位同时工作，最多能同时开多少批？"
+_ANALYSIS = (
+    "有两条生产线共用同一套装卸设备，设备每次只能处理一批物料。"
+    "甲线可以暂存半成品，乙线必须等上一次装卸完成，"
+    "两条线都没有承诺最晚完成时间。\n"
+    "请深入分析增加工位是否必然提高吞吐量，并给出反例。"
+)
+
+
+async def _standalone_task(route, text):
+    # Advertising interactive-v1 does not itself request a diagram.
+    sent = await _submit(route, text)
+    assert sent["presentation_choices"] == () and sent["redact_interactive"]
+    assert sent["requested_view"] is None and sent["view_problem_id"] is None
+    assert not sent["prefer_immediate_text"] and not sent["prefer_balanced_text"]
+    task = sent["model_task"]
+    assert task.count(text) == task.count(_ACCURACY) == 1
+    assert "[[ui:" not in task and "show_animation" not in task
+    return task
+
+
 @pytest.mark.asyncio
 async def test_numeric_feasibility_not_a_generic_verdict(route):
-    text = "某车间有七个工位，每批至少两个工位同时工作，最多能同时开多少批？"
-    sent = await _submit(route, text)
-    assert sent["presentation_choices"] == ("interactive_v1",)
-    assert not sent["prefer_immediate_text"]
-    assert "整数可行性" in sent["model_task"] and "端点可达性" in sent["model_task"]
+    task = await _standalone_task(route, _NUMERIC)
+    assert "整数可行性" in task and "端点可达性" in task
 
 
 @pytest.mark.asyncio
 async def test_long_analysis_keeps_normal_route_and_receipt(route):
-    text = (
-        "有两条生产线共用同一套装卸设备，设备每次只能处理一批物料。"
-        "甲线可以暂存半成品，乙线必须等上一次装卸完成，"
-        "两条线都没有承诺最晚完成时间。\n"
-        "请深入分析增加工位是否必然提高吞吐量，并给出反例。"
-    )
-    turn = CoachTurn(**(BASE | {"input_text": text}))
+    turn = CoachTurn(**(BASE | {"input_text": _ANALYSIS}))
     assert not _standalone_prose(turn) and requires_deep_answer(turn)
+    task = await _standalone_task(route, _ANALYSIS)
+    assert _DETAIL in task and "满足全部前提的反例" in task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [_NUMERIC, _ANALYSIS])
+async def test_explicit_diagram_for_same_question_keeps_renderer(route, question):
+    text = question + "请用图解演示。"
     sent = await _submit(route, text)
-    assert not sent["prefer_immediate_text"]
+    assert not sent["redact_interactive"] and not sent["prefer_immediate_text"]
     assert sent["presentation_choices"] == ("interactive_v1",)
     task = sent["model_task"]
-    assert _DETAIL in task and "满足全部前提" in task and task.count(text) == 1
+    assert "[[ui:" in task and task.count(text) == 1
 
 
 @pytest.mark.parametrize(

@@ -145,6 +145,11 @@ class ModelRequest:
     request_mode: AliyunDeepSeekRequestMode = AliyunDeepSeekRequestMode.PROVIDER_DEFAULT
     prefer_immediate_text: bool = False
     prefer_balanced_text: bool = False
+    # Optional offsets into the already admitted last user message. Internal
+    # only: no duplicate plaintext, provider parameter or extra context.
+    user_task_span: tuple[int, int] | None = field(default=None, repr=False)
+    # A compaction retry may lose the referent of a complex follow-up.
+    preserve_high_effort: bool = False
 
     def __post_init__(self) -> None:
         messages = tuple(self.messages)
@@ -163,6 +168,19 @@ class ModelRequest:
             raise TypeError("prefer_immediate_text must be a bool")
         if type(self.prefer_balanced_text) is not bool:
             raise TypeError("prefer_balanced_text must be a bool")
+        span = self.user_task_span
+        if type(self.preserve_high_effort) is not bool:
+            raise TypeError("preserve_high_effort must be a bool")
+        if span is not None and not (
+            type(span) is tuple
+            and len(span) == 2
+            and all(type(value) is int for value in span)
+            and messages
+            and messages[-1].role == "user"
+            and isinstance(messages[-1].content, str)
+            and 0 <= span[0] < span[1] <= len(messages[-1].content)
+        ):
+            raise ValueError("invalid user task span")
         if self.prefer_immediate_text and self.prefer_balanced_text:
             raise ValueError(
                 "prefer_immediate_text and prefer_balanced_text are mutually exclusive"

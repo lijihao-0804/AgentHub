@@ -13,6 +13,7 @@ __all__ = ["case", "route"]
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("visual", [False, True])
 @pytest.mark.parametrize(
     ("extra", "allowed"),
     [
@@ -22,10 +23,17 @@ __all__ = ["case", "route"]
         ({"presentation": "teaching-v1"}, False),
     ],
 )
-async def test_route_topic_scope(route, extra, allowed):
-    fields = {"presentation": "interactive-v1", "input_text": "请解释一下缓存淘汰策略", **extra}
+async def test_route_topic_scope(route, extra, allowed, visual):
+    text = "请解释一下缓存淘汰策略" + ("，用表格对比。" if visual else "")
+    fields = {"presentation": "interactive-v1", "input_text": text, **extra}
     await route.send(**fields)
-    assert route.submit.await_args.kwargs["suggest_topic"] is allowed
+    sent = route.submit.await_args.kwargs
+    assert sent["input_text"] == text
+    assert sent["suggest_topic"] is (allowed and visual)
+    if not extra:
+        # The heading instruction belongs to a negotiated interactive task only.
+        assert sent["presentation_choices"] == (("interactive_v1",) if visual else ())
+        assert sent["redact_interactive"] is not visual
 
 
 @pytest.mark.asyncio

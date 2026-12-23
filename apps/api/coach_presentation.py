@@ -275,6 +275,12 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
         return _answer_check(compact, interview=True)
     if _scenario_prose(payload):
         return _answer_check(compact) + "只论题设。方案须代回全部约束，用反例复核全称结论。"
+    if (
+        not interactive
+        and payload.presentation == "interactive-v1"
+        and _standalone_request(payload)
+    ):
+        return _answer_check(compact)
     if _technical_prose(payload) and not _plain_turn(payload, raw, None):
         return _answer_check(compact)
     if _CODE.search(text) or _PROBLEM.search(text):
@@ -587,6 +593,65 @@ _KEEP_CONTEXT = re.compile(
     re.I,
 )
 
+_REFERENTIAL = re.compile(
+    r"示例|案例|再解释|再讲|继续|接着|那它|"
+    r"(?a:\b(?:dijkstra|examples?|steps?|again)\b)",
+    re.I,
+)
+
+
+def _standalone_request(payload: CoachTurn) -> bool:
+    """Detect self-contained prose even when the client sends paragraphs.
+
+    Only classification sees folded whitespace. Keep the original question,
+    any anchors and the idempotency payload unchanged.
+    """
+    if not _independent_text(payload) or not 8 <= len(payload.input_text) <= 1200:
+        return False
+    raw = payload.input_text
+    if any(not ch.isprintable() and ch not in "\t\r\n" for ch in raw):
+        return False
+    # A separate row of values following a question may be chart input.
+    # Treat a final prose clause with its own task as part of the question.
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if (
+        len(lines) > 1
+        and re.search(r"\d", lines[-1])
+        and not (
+            _WRITTEN_TASK.search(lines[-1])
+            or _ORAL_TASK.search(lines[-1])
+            or re.search(r"[?？]|计算|证明|给出", lines[-1])
+        )
+    ):
+        return False
+    text = " ".join(scan_variants(raw)[-1].split())
+    compact = text.replace(" ", "")
+    if (
+        _CODE.search(text)
+        or _PROBLEM.search(text)
+        or _AMBIGUOUS_PROBLEM.search(text)
+        or _VIEW_ACTION.search(text)
+        or _VIEW_ACTION.search(compact)
+        or _LESSON_OR_FOLLOWUP.search(text)
+        or _LESSON_OR_FOLLOWUP.search(compact)
+        or _KEEP_CONTEXT.search(text)
+        or _PRESERVE_VIEW.search(compact)
+        or intended_problem(text) is not None
+        or custom_requested(text)
+        or _REFERENTIAL.search(text)
+        or _VISUAL_OR_PROBLEM.search(re.sub(r"面试题|问题|序列化", "", compact))
+    ):
+        return False
+    request = _without_quotes(compact)
+    return bool(
+        re.search(r".+[,。;!?.][^,。;!?.]+", request)
+        and (
+            _WRITTEN_TASK.search(request)
+            or _ORAL_TASK.search(text)
+            or re.search(r"建议|推荐|安排|请问|帮我|多少|请给出|计算|请写|怎么|怎样", request)
+        )
+    )
+
 
 def _interview_prose(payload: CoachTurn) -> bool:
     """Skip the optional UI grammar only for a self-contained explanation."""
@@ -605,6 +670,7 @@ def _interview_prose(payload: CoachTurn) -> bool:
         or _LESSON_OR_FOLLOWUP.search(compact)
         or _KEEP_CONTEXT.search(text)
         or _KEEP_CONTEXT.search(compact)
+        or _REFERENTIAL.search(text)
         or _VISUAL_OR_PROBLEM.search(re.sub(r"面试题|问题|序列化", "", compact))
     ):
         return False
@@ -776,7 +842,12 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         text = scan_variants(payload.input_text)[-1]
         if _plain_turn(payload, text, lesson) or (
             lesson is None
-            and (_scenario_prose(payload) or _technical_prose(payload) or _interview_prose(payload))
+            and (
+                _scenario_prose(payload)
+                or _technical_prose(payload)
+                or _interview_prose(payload)
+                or _standalone_request(payload)
+            )
         ):
             return None
         references = _references(payload, text)

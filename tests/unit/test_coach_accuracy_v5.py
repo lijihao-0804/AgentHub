@@ -18,7 +18,7 @@ __all__ = ["route"]
         ("为什么服务器需要限制并发？", "interactive-v1", True, False),
         ("请只用一句话解释什么是多态。", "teaching-v1", True, False),
         ("只用文字解释一下 LRU，不要动画。", "interactive-v1", True, False),
-        ("解释一下水位线与事件时间的区别。", "interactive-v1", False, True),
+        ("解释一下水位线与事件时间的区别。", "interactive-v1", False, False),
         ("我改了导出规则，先前已导出的文件会跟着变吗？", "interactive-v1", False, True),
         (
             "两台仪表都显示十五，分别有正负一的误差，实际读数最多相差多少？",
@@ -58,6 +58,10 @@ async def test_check_follows_task_without_choosing_budget_or_view(
     [
         {"input_text": "你好", "presentation": "interactive-v1"},
         {"input_text": "用动画解释缓存淘汰", "presentation": "interactive-v1"},
+        {
+            "input_text": "解释一下水位线与事件时间的区别，用表格对比。",
+            "presentation": "interactive-v1",
+        },
         {"input_text": "能用动画演示一下吗？", "presentation": "interactive-v1"},
         {"presentation": "interactive-v1", "page_context": {"problem_id": 1}},
         {"study_mode": "hint", "teaching_step": "demo", "presentation": "teaching-v1"},
