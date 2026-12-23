@@ -255,7 +255,9 @@ def _plain_turn(payload: CoachTurn, text: str, lesson: str | None) -> bool:
     phrase = text.strip().rstrip("!?。.~").strip()
     if _SMALL_TALK.fullmatch(phrase) or _ENGLISH_DEFINITION.fullmatch(phrase):
         return True
-    return bool(_KNOWLEDGE.fullmatch(phrase.replace(" ", ""))) or _causal_question(payload)
+    return bool(_KNOWLEDGE.fullmatch(phrase.replace(" ", ""))) or _causal_question(
+        payload, prose_only=True
+    )
 
 
 # A renderer capability says nothing about the reasoning needed for a turn.
@@ -301,28 +303,38 @@ _NEEDS_ANALYSIS = re.compile(
 )
 
 
-# An unconstrained engineering question may mention a queue or a stack without
-# requesting the matching algorithm widget. Require both a causal construction
-# and an engineering subject, then exclude compound or presentation tasks.
+# The shape of the question and the need for a diagram are separate
+# decisions. Domain nouns alone aren't requests to draw a diagram.
 _REASON = re.compile(r"为什么|为何|怎么会|为啥|什么原因|原因是什么|怎么回事")
+_VERSIONED_NAME = re.compile(
+    r"(?<![a-z0-9])(?:https?/(?:1\.1|2|3)|tls1\.[23]|ipv[46])(?![.a-z0-9])", re.I
+)
+_VISUAL_OR_PROBLEM = re.compile(
+    r"(?<!视)图(?!片|像|标)|(?:演示|展示|画|看|给|配|加|用|输出|渲染)(?:一?个)?视图|动画|示范|演示|演算|示意|展示|可视|表格|制表|对照表|列个表|列表|"
+    r"步骤|逐|画|绘|播放|动效|模拟|组件|折线|分步|时间[轴线]|时序|滑块|卡片|"
+    r"列成表|制成表|做[一张个]*表|用表|柱状|可交互|推演|面板|进度条|逐帧|"
+    r"算法|题|案例|样例|手推|演练|回放|控件|"
+    r"链表|二分|滑窗|滑动窗口|二叉树|两数之和|动态规划|拓扑|栈顶|指针|下标|序列|"
+    r"(?:显示|生成|配|附|贴|给|看|传).{0,5}(?:图片|图像|图标|视图)|生成|出个|做个|UI|chart|show|view|trace",
+    re.I,
+)
 _ENGINEERING = re.compile(
     r"进程|线程|协程|并发|死锁|互斥|加锁|锁竞争|内存|垃圾回收|调度|上下文切换|"
     r"数据库|事务|隔离级别|索引|回表|读写|持久化|连接池|缓存|消息队列|幂等|微服务|"
     r"分布式|服务端|客户端|服务器|浏览器|请求|网络|丢包|重传|握手|连接复用|长连接|"
-    r"负载均衡|限流|熔断|重试|日志|磁盘|文件系统|操作系统|编译器|解释器|容器|"
-    r"泛型|反射|闭包|多态|异常处理|Java|Python|Redis|Spring|MySQL|PostgreSQL|"
-    r"Kafka|Linux|Docker|Kubernetes|TCP|UDP|HTTP|DNS|TLS|SQL|JVM|CPU|CDN",
+    r"网页|页面|前端|后端|渲染|加载|域名|压缩|负载均衡|限流|熔断|重试|日志|磁盘|"
+    r"文件系统|操作系统|编译器|解释器|容器|泛型|反射|闭包|多态|异常处理|"
+    r"Java|Python|Redis|Spring|MySQL|PostgreSQL|Kafka|Linux|Docker|Kubernetes|"
+    r"TCP|UDP|HTTP|DNS|TLS|IPv|SQL|JVM|CPU|CDN",
     re.I,
 )
 _CAUSAL_EXCLUDE = re.compile(
-    r"图|动画|演示|演算|示意|展示|可视|表格|制表|对照表|列个表|列表|步骤|逐|画|绘|播|视图|"
-    r"模拟|调试|测试用例|并给|并用|组件|手动|折线|分步|界面|流程|算法|例子|例题|比如|示例|案例|题|表演|"
-    r"对比|比较|分析一下|列出|列举|解释完|演练|排障|诊断|重现|复现|详细|深入|面试|帮我|给我|请再|顺便|以及|另外|"
-    r"怎么办|如何|怎样|解决|设计|推测|假设|如果|能否|准确|"
+    r"怎么做|接着|继续|刚才|它为什么|它为何|调试|测试用例|并给|并用|手动|流程|例子|比如|示例|对比|比较|分析一下|列出|列举|解释完|"
+    r"排障|诊断|重现|复现|详细|深入|面试|帮我|给我|请再|顺便|以及|另外|同时|"
+    r"怎么办|如何|怎样|解决|设计|推测|假设|如果|能否|准确|分别|讨论|场景|还要|"
     r"用户数据|个人|账户|账号|学情|我的|我们|公司|昨天|刚刚|这个|那个|这样|上述|"
-    r"之前|它|这段|上次|前面|那样|生产环境|私有|原文|不用|不要|不必|不需要|"
-    r"附件|选区|提示|撤销|删除|授权|读取|运行一下|格式|生成|控制|标记|脚本|UI|chart|show|view|trace",
-    re.I,
+    r"之前|这段|上次|前面|那样|生产环境|私有|原文|不用|不要|不必|不需要|"
+    r"附件|选区|提示|撤销|删除|授权|读取|运行一下|格式|标记|脚本"
 )
 
 
@@ -340,17 +352,31 @@ def _standalone_prose(payload: CoachTurn) -> bool:
     )
 
 
-def _causal_question(payload: CoachTurn) -> bool:
+def _causal_question(payload: CoachTurn, *, prose_only: bool = False) -> bool:
     if not _standalone_prose(payload):
         return False
     phrase = scan_variants(payload.input_text)[-1].replace(" ", "").rstrip("?。!")
-    return bool(
-        re.fullmatch(r"[a-zA-Z一-鿿]{2,50}(?:,[a-zA-Z一-鿿]{2,32})?", phrase)
-        and len(_REASON.findall(phrase)) == 1
-        and _ENGINEERING.search(phrase)
-        and not _NEEDS_ANALYSIS.search(phrase)
-        and not _CAUSAL_EXCLUDE.search(phrase)
+    # Normalize a closed set of protocol designations for routing only.
+    # Arbitrary operands, versions and multi-line requests retain full planning.
+    phrase = _VERSIONED_NAME.sub(lambda m: re.sub(r"[./0-9]", "", m[0]), phrase)
+    if (
+        not re.fullmatch(r"[a-zA-Z一-鿿]{2,50}(?:,[a-zA-Z一-鿿]{2,32})?", phrase)
+        or len(_REASON.findall(phrase)) != 1
+        or not _ENGINEERING.search(phrase)
+        or _VISUAL_OR_PROBLEM.search(phrase)
+    ):
+        return False
+    # Even a prose question can ask for a proof or a multi-part discussion.
+    # In those cases avoid the widget prompt but keep the model's normal budget.
+    if prose_only:
+        return not re.search(
+            r"示例|对比|举例|表述|有序|比较|实例|步骤|列出|代码|提示|对照|指令", phrase
+        )
+    # A comparative slowdown alone is not a personal incident report.
+    analysis = (
+        phrase.replace("变慢", "") if re.search(r"反而|更慢|有时|可能|越", phrase) else phrase
     )
+    return not _NEEDS_ANALYSIS.search(analysis) and not _CAUSAL_EXCLUDE.search(phrase)
 
 
 def prefer_immediate_text(payload: CoachTurn) -> bool:
