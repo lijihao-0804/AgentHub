@@ -42,7 +42,7 @@ def welcome_messages(text: str) -> list[dict[str, str]]:
     )
 
 
-async def _foreground(provider, text, messages, stats, mark, *, dialogue=False) -> str:
+async def _foreground(provider, text, messages, stats, mark, *, dialogue=False, ready=None) -> str:
     stats.foreground_called = True
     candidate = ""
     try:
@@ -59,6 +59,17 @@ async def _foreground(provider, text, messages, stats, mark, *, dialogue=False) 
                     candidate += fragment
                     if len(candidate) > 160:
                         raise VoiceError("speech_limit")
+                    # The first Mandarin sentence is the entire speech unit.
+                    # Never stream a prefix of a noun or a partial JSON object.
+                    # Drain the same request for usage and authorization errors.
+                    if ready is not None and not ready.done() and not candidate.startswith("{"):
+                        sentence, stop, _ = candidate.partition("。")
+                        if stop:
+                            line = foreground.accept(text, sentence + stop)
+                            mark("foreground_ready_ms")
+                            ready.set_result(line)
+            if ready is not None and ready.done():
+                return ready.result()
             mark("foreground_ready_ms")
         if dialogue:
             line = re.sub(r"[~～〜]+", "，", candidate.strip()).strip("， ")
@@ -73,9 +84,9 @@ async def _foreground(provider, text, messages, stats, mark, *, dialogue=False) 
             return line
         return foreground.accept(text, candidate)
     except (VoiceError, TimeoutError) as exc:
+        stats.usage.complete = False
         if isinstance(exc, VoiceError) and exc.code == "revoked":
             raise
-        stats.usage.complete = False
         if dialogue:
             raise VoiceError("voice_generate") from None
         return ""
@@ -94,7 +105,7 @@ async def _first(stream: AsyncIterator[str]) -> str:
     raise VoiceError("empty_answer")
 
 
-async def relay(
+async def _race(
     provider: VoiceProvider,
     text: str,
     expert: AsyncIterator[str],
@@ -112,7 +123,8 @@ async def relay(
     messages = []
     if enabled:
         try:
-            messages = foreground.messages(text)
+            if policy.allow_foreground(text):
+                messages = foreground.messages(text)
         except VoiceError:
             # Narrower than expert admission. Do not delegate sensitive prompts.
             pass
@@ -120,37 +132,74 @@ async def relay(
         async for chunk in expert:
             yield False, chunk
         return
-    first = asyncio.create_task(_first(expert))
-    front = asyncio.create_task(_foreground(provider, text, messages, stats, mark))
+    pending = asyncio.create_task(_first(expert))
+    ready = asyncio.get_running_loop().create_future()
+    front = asyncio.create_task(_foreground(provider, text, messages, stats, mark, ready=ready))
     try:
-        await asyncio.wait((first, front), return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait((pending, front, ready), return_when=asyncio.FIRST_COMPLETED)
+        # Recheck the floor at dispatch, including ties and a concurrent denial.
+        line = ""
         if front.done():
             line = front.result()
-            if line and not first.done():
-                yield True, line
-        chunk = await first
-        if front.done():
-            front.result()
-        yield False, chunk
+        elif ready.done():
+            line = ready.result()
+        if line and not pending.done():
+            yield True, line
         # A late opener is silent, but a denial on its authorization path
         # invalidates the whole turn, including a currently stalled expert.
-        while not front.done():
-            first = asyncio.ensure_future(anext(expert))
-            await asyncio.wait((first, front), return_when=asyncio.FIRST_COMPLETED)
+        while True:
+            if not pending.done() and not front.done():
+                await asyncio.wait((pending, front), return_when=asyncio.FIRST_COMPLETED)
             if front.done():
                 front.result()
             try:
-                yield False, await first
+                chunk = await pending
             except StopAsyncIteration:
                 return
+            yield False, chunk
+            if front.done():
+                break
+            pending = asyncio.ensure_future(anext(expert))
         front.result()
         async for chunk in expert:
             yield False, chunk
     finally:
-        for task in (front, first):
+        for task in (front, pending):
             if not task.done():
                 if task is front and stats.foreground_called:
                     stats.usage.complete = False
                 if not task.cancelling():
                     task.cancel()
-        await asyncio.gather(front, first, return_exceptions=True)
+        await asyncio.gather(front, pending, return_exceptions=True)
+
+
+async def relay(
+    provider: VoiceProvider,
+    text: str,
+    expert: AsyncIterator[str],
+    stats: TurnStats,
+    mark: Callable[[str], None],
+    *,
+    enabled: bool,
+) -> AsyncIterator[tuple[bool, str]]:
+    """Suppress only a repeated opening sentence, even across token boundaries."""
+    opening = pending = ""
+    async with aclosing(_race(provider, text, expert, stats, mark, enabled=enabled)) as parts:
+        async for intro, chunk in parts:
+            if intro:
+                opening = chunk[:-1].replace(" ", "")
+            elif opening:
+                pending += chunk
+                # Hold only a possible duplicate. A different predicate, a
+                # negation or an unfinished sentence must pass through intact.
+                body, stop, tail = pending.partition("。")
+                prefix = body.replace(" ", "")
+                if not stop and len(pending) <= 64 and opening.startswith(prefix):
+                    continue
+                chunk = tail if stop and prefix == opening else pending
+                opening = pending = ""
+                if not chunk:
+                    continue
+            yield intro, chunk
+        if pending:
+            yield False, pending
