@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -19,7 +20,7 @@ class Base(DeclarativeBase):
 
 
 def create_database(
-    database_url: str,
+    database_url: str | URL,
     *,
     pool_size: int = 10,
     max_overflow: int = 20,
@@ -36,28 +37,30 @@ def create_database(
         pool_recycle = settings.db_pool_recycle
         command_timeout = settings.db_command_timeout
 
+    if settings is not None and settings.workspace_rls_enabled:
+        # Compare like representations. str(URL) would mask the password.
+        expected = settings.database_url
+        if not workspace_rls or database_url != (
+            make_url(expected) if isinstance(database_url, URL) else expected
+        ):
+            raise ValueError("RLS production database requires the workspace factory")
+
+    url = make_url(database_url)
     engine_kwargs: dict[str, Any] = {"pool_pre_ping": True, "hide_parameters": True}
-    if database_url.startswith("sqlite"):
-        # SQLite async drivers use StaticPool/NullPool and reject QueuePool
-        # sizing arguments as well as asyncpg connect_args.
-        pass
-    else:
+    if url.get_backend_name() != "sqlite":
         engine_kwargs.update(
             pool_size=pool_size,
             max_overflow=max_overflow,
             pool_timeout=pool_timeout,
             pool_recycle=pool_recycle,
         )
-        if database_url.startswith("postgresql+asyncpg://"):
+        if url.drivername == "postgresql+asyncpg":
             engine_kwargs["connect_args"] = {"command_timeout": command_timeout}
 
-    if settings is not None and settings.workspace_rls_enabled:
-        if not workspace_rls or database_url != settings.database_url:
-            raise ValueError("RLS production database requires the workspace factory")
     if workspace_rls:
         from packages.core.workspace_rls import WorkspaceSession
 
-        if not database_url.startswith(("postgresql+", "postgresql://")):
+        if url.get_backend_name() != "postgresql":
             raise ValueError("Workspace RLS requires PostgreSQL")
         engine = create_async_engine(database_url, **engine_kwargs)
         if settings is not None and settings.workspace_rls_enabled:
