@@ -55,9 +55,9 @@ from packages.knowledge.composition import (
     warm_retrieval_components,
 )
 from packages.mcp.production import close_production_mcp_clients
-from packages.model_gateway.adapters.litellm.provider_http import close_provider_http_pools
-from packages.model_gateway.adapters.litellm.warmup import warm_coach_sdk
+from packages.model_gateway.adapters.common.transport import close_provider_http_pools
 from packages.model_gateway.quota import WorkspaceQuotas
+from packages.model_gateway.registry import warm_coach_sdk
 
 logger = logging.getLogger(__name__)
 

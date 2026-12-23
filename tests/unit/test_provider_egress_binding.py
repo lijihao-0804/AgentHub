@@ -154,6 +154,9 @@ def _legacy_spec(schema_version: int) -> tuple[Agent, dict[str, Any]]:
         tools=(),
     )
     resolved["spec_schema_version"] = schema_version
+    if schema_version == 1:
+        # V1 represents pinned snapshots only, never a parallel v2 binding list.
+        resolved["retrieval"].pop("knowledge_bindings", None)
     return agent, resolved
 
 

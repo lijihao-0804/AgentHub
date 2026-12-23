@@ -34,6 +34,7 @@ async def test_startup_scope_and_order(monkeypatch, dedicated, testing):
 @pytest.mark.asyncio
 async def test_failed_import_restores_environment_and_blocks_ready(monkeypatch):
     monkeypatch.setenv("AGENTHUB_COACH_TOKEN", "synthetic")
+    monkeypatch.setenv("AGENTHUB_MODEL_ADAPTER", "litellm")
     monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "false")
     monkeypatch.setattr(api, "configure_logging", lambda *_: None)
     monkeypatch.setitem(sys.modules, "litellm", None)
@@ -86,6 +87,7 @@ print(f'cold_ms={cold*1000:.3f} repeat_ms={repeat*1000:.3f} sdk_ms={warm*1000:.3
 """
     env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
     env.update(
+        AGENTHUB_MODEL_ADAPTER="litellm",
         LITELLM_MODE="DEV",
         LITELLM_LOCAL_MODEL_COST_MAP="false",
         AZURE_OPENAI_AD_TOKEN="synthetic",

@@ -189,7 +189,7 @@ class WorkerRuntime:
         if loop is not None and not loop.is_closed():
             try:
                 from packages.mcp.production import close_production_mcp_clients
-                from packages.model_gateway.adapters.litellm.provider_http import (
+                from packages.model_gateway.adapters.common.transport import (
                     close_provider_http_pools,
                 )
 

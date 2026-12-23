@@ -24,6 +24,7 @@ async def test_provider_attempt_is_reserved_before_dispatch_and_priced_in_cny(
             usage=ModelUsage(100, 20, 120),
         )
 
+    monkeypatch.setenv("AGENTHUB_MODEL_ADAPTER", "litellm")
     monkeypatch.setattr(LiteLLMProviderAdapter, "complete", complete)
     adapter = BudgetedAdapter(budget)
     response = await adapter.complete(
@@ -43,6 +44,7 @@ async def test_unknown_provider_cost_keeps_full_reserve(tmp_path, monkeypatch):
     async def complete(*args):
         return ModelResponse(content="answer", provider="deepseek", model="deepseek-flash")
 
+    monkeypatch.setenv("AGENTHUB_MODEL_ADAPTER", "litellm")
     monkeypatch.setattr(LiteLLMProviderAdapter, "complete", complete)
     adapter = BudgetedAdapter(budget)
     with pytest.raises(ValueError, match="USAGE_UNKNOWN"):

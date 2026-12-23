@@ -21,7 +21,7 @@ from packages.evaluation.case_budget_pricing import (
     FrozenProviderRoute,
     RequestAdmissibilityEvidence,
 )
-from packages.model_gateway.adapters.litellm.adapter import openai_compatible_model_input
+from packages.model_gateway.adapters.common.codec import openai_compatible_model_input
 from packages.model_gateway.contracts import (
     PROVIDER_EGRESS_POLICY_VERSION,
     AliyunDeepSeekRequestMode,

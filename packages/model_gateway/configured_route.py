@@ -14,10 +14,10 @@ from uuid import UUID, uuid4
 from dotenv import dotenv_values
 
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.model_gateway.adapters.litellm import LiteLLMProviderAdapter
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.gateway import ModelGatewayService, ModelProviderAdapter
 from packages.model_gateway.models import ModelProfile, ProviderCredential
+from packages.model_gateway.registry import ProviderRegistry
 from packages.observability.contracts import TraceSink
 
 _SCHEMA_VERSION = 1
@@ -230,7 +230,7 @@ def build_gateway(
 
     service = ModelGatewayService(
         _InMemoryModelGatewayRepository(profiles, credentials),
-        adapter if adapter is not None else LiteLLMProviderAdapter(),
+        adapter if adapter is not None else ProviderRegistry(),
         trace_sink,
     )
     return service, profiles[0].id

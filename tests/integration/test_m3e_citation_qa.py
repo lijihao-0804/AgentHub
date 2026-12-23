@@ -461,6 +461,7 @@ async def test_sql_connection_available_while_rag_provider_waits(db_factory, mon
 
     # This test blocks at the adapter boundary. Loading the unused SDK (and its
     # pricing catalog) would make the seven-second barrier depend on cold startup.
+    monkeypatch.setenv("AGENTHUB_MODEL_ADAPTER", "litellm")
     monkeypatch.setattr(litellm_adapter, "_default_client", object)
     monkeypatch.setattr(litellm_adapter.LiteLLMProviderAdapter, "complete", complete)
     app.dependency_overrides[get_retrieval_components] = lambda: RetrievalComponents(

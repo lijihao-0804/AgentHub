@@ -1,0 +1,134 @@
+"""Incremental, bounded SSE decoding. Only wire events establish completion."""
+
+import re
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+from typing import Any
+
+import httpx
+
+from packages.model_gateway.adapters.common.codec import _complete_tool_call, _stream_events
+from packages.model_gateway.contracts import ModelResponse, ModelStreamEvent, ModelStreamEventType
+from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
+from packages.model_gateway.models import ModelProfile, ProviderCredential
+
+from .response import bad_response, decode_object, parse_choice, text
+from .usage import estimate_cost, normalize_usage
+
+MAX_EVENT_BYTES = 256 * 1024
+MAX_STREAM_BYTES = 16 * 1024 * 1024
+_NEWLINE = re.compile(rb"[\r\n]")
+
+
+def interrupted() -> ModelGatewayError:
+    return ModelGatewayError(ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED)
+
+
+async def _events(response: httpx.Response) -> AsyncIterator[bytes]:
+    # Split bytes only on SSE delimiters, never on Unicode separators inside JSON.
+    # Count comments, unknown fields and line breaks against the wire budget too.
+    total = event_size = 0
+    line = bytearray()
+    data = bytearray()
+    after_cr = False
+    first_line = True
+    async for block in response.aiter_bytes():
+        total += len(block)
+        if total > MAX_STREAM_BYTES:
+            raise bad_response()
+        offset = 0
+        for match in _NEWLINE.finditer(block):
+            end = match.start()
+            if after_cr and end == offset and block[end] == 10:
+                after_cr = False
+                offset += 1
+                continue
+            after_cr = block[end] == 13
+            event_size += end - offset + 1
+            if event_size > MAX_EVENT_BYTES:
+                raise bad_response()
+            line.extend(block[offset:end])
+            offset = end + 1
+            if first_line:
+                line = line.removeprefix(b"\xef\xbb\xbf")
+                first_line = False
+            try:
+                line.decode("utf-8")
+            except UnicodeError:
+                raise bad_response() from None
+            if not line:
+                if data:
+                    yield bytes(data[:-1])
+                    data.clear()
+                event_size = 0
+            elif line == b"data" or line.startswith(b"data:"):
+                data.extend(line[5:].removeprefix(b" "))
+                data.append(10)
+            elif line.startswith(b"event:") and line[6:].strip() == b"error":
+                raise bad_response()
+            line.clear()
+        if offset < len(block):
+            after_cr = False
+            event_size += len(block) - offset
+            if event_size > MAX_EVENT_BYTES:
+                raise bad_response()
+            line.extend(block[offset:])
+    if line or data:
+        raise interrupted()
+
+
+async def stream_response(
+    response: httpx.Response, profile: ModelProfile, credential: ProviderCredential
+) -> AsyncIterator[ModelStreamEvent]:
+    content: list[str] = []
+    tools: dict[int, dict[str, Any]] = {}
+    reason = usage = response_id = None
+    final_usage = done = saw_choice = False
+    async with aclosing(_events(response)) as events:
+        async for data in events:
+            if data.strip(b" \t") == b"[DONE]":
+                done = True
+                break
+            raw = decode_object(data)
+            response_id = response_id or text(raw.get("id"))
+            raw_usage = raw.get("usage")
+            if raw_usage is not None:
+                usage = normalize_usage(raw_usage)
+                final_usage = False
+            if raw.get("choices") == []:
+                if raw_usage is not None:
+                    final_usage = usage is not None
+                continue
+            delta, finish = parse_choice(raw, stream=True)
+            saw_choice = True
+            if delta:
+                if final_usage and raw_usage is None:
+                    # A trailer before later content is not a final receipt.
+                    usage = None
+                final_usage = False
+                reason = None
+            if finish:
+                reason = finish
+            for event in _stream_events(raw, content_parts=content, tool_parts=tools):
+                yield event
+    # A consumer may stop on USAGE or COMPLETED. Release the socket even if
+    # the server keeps its side open after the SSE sentinel.
+    await response.aclose()
+    if not saw_choice or not (done or reason or final_usage):
+        raise interrupted()
+    if reason == "tool_calls" and not tools:
+        raise bad_response()
+    calls = tuple(_complete_tool_call(tools[index]) for index in sorted(tools))
+    result = ModelResponse(
+        content="".join(content),
+        provider=credential.provider,
+        model=profile.model,
+        tool_calls=calls,
+        finish_reason=reason,
+        usage=usage,
+        cost_estimate=estimate_cost(profile, credential, usage) if usage is not None else None,
+        provider_response_id=response_id,
+    )
+    if usage is not None:
+        yield ModelStreamEvent(event_type=ModelStreamEventType.USAGE, usage=usage)
+    yield ModelStreamEvent(event_type=ModelStreamEventType.COMPLETED, response=result)

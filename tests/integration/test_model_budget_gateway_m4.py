@@ -87,6 +87,14 @@ async def db_resources(
 async def test_real_ledger_reserves_fallback_attempts_and_fences_replay(db_resources):
     _, factory = db_resources
     tenant = await _seed_tenant(factory, label=f"gateway-ledger-{uuid4().hex}")
+    # The summary fixture seeds an already answered turn. Exercise first completion
+    # of an active Run here, not the terminal guard against a late provider reply.
+    async with factory.begin() as session:
+        run = await session.get(AgentRun, tenant.run_id)
+        assert run is not None
+        run.status = "RUNNING"
+        run.final_output = None
+        run.completed_at = None
     ledger = RunBudgetLedger()
     await _create_account(factory, ledger, tenant, amount=Decimal("2"))
     _, repository, profiles = setup_chain()
@@ -110,6 +118,7 @@ async def test_real_ledger_reserves_fallback_attempts_and_fences_replay(db_resou
     gateway = ModelGatewayService(repository, provider, attempt_budget=budget)
     result = await gateway.generate(context, profiles[0].id, request())
     assert result.content == "fallback"
+    assert events == [("provider.complete", "primary"), ("provider.complete", "fallback")]
     async with factory() as session:
         attempts = list(
             await session.scalars(
@@ -147,6 +156,14 @@ async def test_real_ledger_reserves_fallback_attempts_and_fences_replay(db_resou
     assert completed.status == "NEEDS_ATTENTION"
     assert completed.failure_code == "RUN_BUDGET_RECONCILIATION_REQUIRED"
     assert completed.final_output == "fallback"
+    async with factory() as session:
+        persisted = await session.get(AgentRun, tenant.run_id)
+        assert persisted is not None and persisted.status == "NEEDS_ATTENTION"
+        account = await ledger.get_account(
+            session, workspace_id=tenant.workspace_id, run_id=tenant.run_id
+        )
+        assert account.reserved_amount == Decimal("2")
+    assert events == before
 
 
 @pytest.mark.asyncio

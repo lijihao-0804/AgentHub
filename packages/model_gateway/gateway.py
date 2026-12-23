@@ -19,7 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from packages.core.execution_context.dispatch import check_dispatch
 from packages.core.execution_context.models import WorkspaceExecutionContext
-from packages.model_gateway.adapters.litellm import LiteLLMProviderAdapter
 from packages.model_gateway.cache_capability import CacheSupport, PromptCacheCapability
 from packages.model_gateway.capabilities import (
     effective_capability_requirements,
@@ -54,6 +53,7 @@ from packages.model_gateway.profile_resolution import (
     ResolvedModelProfile,
 )
 from packages.model_gateway.quota import WorkspaceModelQuota, WorkspaceQuotas, leased_events
+from packages.model_gateway.registry import ProviderRegistry
 from packages.model_gateway.repositories import SqlAlchemyModelGatewayRepository
 from packages.model_gateway.run_budget_adapter import (
     ModelAttemptBudget,
@@ -61,6 +61,7 @@ from packages.model_gateway.run_budget_adapter import (
     ModelAttemptBudgetReservation,
     ModelAttemptKind,
 )
+from packages.model_gateway.timing import GatewayTiming
 from packages.observability.contracts import TraceSink, TraceSpan
 from packages.observability.noop import NoopTraceSink, NoopTraceSpan
 from packages.observability.timing import timed_span
@@ -121,6 +122,7 @@ class _PreparedModelGateway:
         chain: tuple[ResolvedModelProfile, ...],
         credentials: Mapping[UUID, ProviderCredential],
     ) -> None:
+        self.prepare_ms: float | None = None
         self._service = service
         self._plan = plan
         self._chain = chain
@@ -141,6 +143,7 @@ class _PreparedModelGateway:
             self._chain,
             replace(request, retry_policy=self._plan.retry_policy),
             credentials=self._credentials,
+            prepare_ms=self.prepare_ms,
             before_provider_attempt=before_provider_attempt,
         )
 
@@ -156,6 +159,7 @@ class _PreparedModelGateway:
             self._plan.primary.id,
             replace(request, retry_policy=self._plan.retry_policy),
             prepared=(self._chain, self._credentials),
+            prepare_ms=self.prepare_ms,
         )
 
 
@@ -225,11 +229,14 @@ class ModelGatewayService(ModelGateway):
     ) -> _PreparedModelGateway:
         """Resolve frozen credentials while the repository session is still open."""
 
+        started = time.perf_counter()
         await self._require_support_pilot_budget(context)
         chain, credentials = await self._prepare_frozen_execution(
             context, plan, request, operation=operation
         )
-        return _PreparedModelGateway(self, plan, chain, credentials)
+        result = _PreparedModelGateway(self, plan, chain, credentials)
+        result.prepare_ms = (time.perf_counter() - started) * 1000
+        return result
 
     async def _prepare_frozen_execution(
         self,
@@ -285,6 +292,7 @@ class ModelGatewayService(ModelGateway):
         request: ModelRequest,
         *,
         credentials: Mapping[UUID, ProviderCredential] | None = None,
+        prepare_ms: float | None = None,
         before_provider_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> ModelResponse:
         started = time.perf_counter()
@@ -293,6 +301,7 @@ class ModelGatewayService(ModelGateway):
             "model.generate",
             _initial_trace_attributes(context, model_profile_id),
         )
+        span = GatewayTiming(span, started, prepare_ms)
         attempt_count = 0
         fallback_used = False
         provider: str | None = None
@@ -368,9 +377,17 @@ class ModelGatewayService(ModelGateway):
                             await check_dispatch()
                             if slot is not None:
                                 slot.check()
+                            span.begin(
+                                self.adapter.name_for(profile)
+                                if isinstance(self.adapter, ProviderRegistry)
+                                else None
+                            )
                             dispatched = True
                             async with asyncio.timeout(float(profile.timeout_seconds)):
-                                response = await self.adapter.complete(profile, credential, request)
+                                with span.bind():
+                                    response = await self.adapter.complete(
+                                        profile, credential, request
+                                    )
                         try:
                             _validate_usable_response(response)
                         except EmptyModelResponseError:
@@ -561,6 +578,7 @@ class ModelGatewayService(ModelGateway):
         request: ModelRequest,
         *,
         frozen_plan: ResolvedModelExecutionPlan | None = None,
+        prepare_ms: float | None = None,
         prepared: tuple[tuple[ResolvedModelProfile, ...], Mapping[UUID, ProviderCredential]]
         | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
@@ -570,6 +588,7 @@ class ModelGatewayService(ModelGateway):
             "model.generate",
             _initial_trace_attributes(context, model_profile_id),
         )
+        span = GatewayTiming(span, started, prepare_ms)
         attempt_count = 0
         fallback_used = False
         provider: str | None = None
@@ -659,15 +678,17 @@ class ModelGatewayService(ModelGateway):
                             await check_dispatch()
                             if slot is not None:
                                 slot.check()
+                            span.begin(
+                                self.adapter.name_for(profile)
+                                if isinstance(self.adapter, ProviderRegistry)
+                                else None
+                            )
                             dispatched = True
                             timeout = float(profile.timeout_seconds)
                             events = self.adapter.stream(profile, credential, request)
                             if slot is not None:
-                                guarded = leased_events(events, slot, timeout)
-                                events = guarded
-                            async with (
-                                aclosing(guarded) if slot is not None else asyncio.timeout(timeout)
-                            ):
+                                events = leased_events(events, slot, timeout)
+                            async with aclosing(span.stream(events, timeout)) as events:
                                 async for event in events:
                                     if event.usage is not None:
                                         stream_usage = event.usage
@@ -970,7 +991,7 @@ class ModelGatewayService(ModelGateway):
             chain = await self.resolver.resolve_chain(context, model_profile_id)
             profile = chain[0]
             if self.workspace_quota is not None or self.attempt_budget is not None:
-                # LiteLLM health is a billable completion. Test only this profile,
+                # Provider health is a billable completion. Test only this profile,
                 # with the same one-attempt ping and all physical dispatch guards.
                 ping = ModelRequest(messages=(ModelMessage(role="user", content="ping"),))
                 await self._generate_chain(context, model_profile_id, (profile,), ping)
@@ -1149,7 +1170,7 @@ class SqlAlchemyModelGateway(ModelGatewayService):
     ) -> None:
         super().__init__(
             SqlAlchemyModelGatewayRepository(session, credential_cipher=credential_cipher),
-            adapter or LiteLLMProviderAdapter(),
+            adapter or ProviderRegistry(),
             trace_sink=trace_sink,
             attempt_budget=attempt_budget,
             workspace_quota=workspace_quota,
