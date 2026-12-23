@@ -222,6 +222,7 @@ _INVESTIGATION = re.compile(
     re.I,
 )
 _REASONING = re.compile(
+    r"(?:^|[,;。!?:\n])(?:请你?)?(?:分析|论证|推断)(?:一下|下)?(?=.{2,}(?:为何|为什么|能否|是否|如果|假如|改成|改为|成立|影响|条件))|"
     r"(?:给出?|构造|举|找出?|设计)(?:一[个组])?(?:合法|最小|具体)?反例"
     r"|(?:如何|怎么|需要|能否|并|再|请|用一句话)(?:推导|证明|论证)"
     r"|(?:分别|逐一|分情况)(?:分析|讨论|比较|解释|说明)"
@@ -400,7 +401,7 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
         _LIMIT.search(compact)
         or _DECISION.search(compact)
         or _CONCEPT.search(compact)
-        or _EXPAND.search(compact)
+        or _analysis_requested(_without_quotes(compact))
         or _KNOWLEDGE.fullmatch(compact)
         or _ENGLISH_DEFINITION.fullmatch(text)
         or _LRU_DEFINITION.fullmatch(text)

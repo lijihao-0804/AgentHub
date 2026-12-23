@@ -20,10 +20,12 @@ _UNSAFE = re.compile(
     r"|</?[a-z]+(?:\s[^>]*)?>|<\|"
 )
 _AMBIGUOUS = re.compile(
-    r"(?:别|不(?:要|用|想)?)(?:讲|说|引用|讨论|谈|问|考虑|解释|回答|用)"
-    r"|不是问|而是|说错了|改问|排除以下"
-    r"|(?:引用|原文|转述|示例|样例):|[“”「」『』\"]"
-    r"|\b(?:instead of|rather than|do not (?:use|discuss)|not asking)\b",
+    r"(?:别|不(?:要|用|想)?)\s*(?:再|去)?\s*(?:讲|说|引用|讨论|谈|问|考虑|解释|回答|用|涉及)"
+    r"|别再?提(?!前|交|升|高|取|供)"
+    r"|不是(?:在|要|想|我)?问|而是|说错了|改问|排除以下|^排除|除外|只(?:是)?(?:转述|引用)"
+    r"|(?:引用|原文|转述|示例|样例)\s*:|[“”「」『』‘\"]|(?<![a-z])'[^']+'"
+    r"|\b(?:instead of|rather than|(?:do not|don['’]t)\s+(?:use|discuss|explain|mention)"
+    r"|not asking)\b",
     re.ASCII,
 )
 
@@ -34,14 +36,15 @@ _LANGUAGES = {
     "python": r"python|cpython|pypy|numpy|pandas|派森",
     "go": r"go|golang",
     "other": (
-        r"javascript|typescript|js|node(?:\.js)?|rust|swift|php|ruby|kotlin|scala|"
+        r"java\s*script|typescript|js|node(?:\.?js)?|rust|swift|php|ruby|kotlin|scala|"
         r"c(?:\+\+|加加|#|sharp|pp)?|dotnet|\.net|clr|dart|lua|perl|objective-c"
     ),
 }
 _DATABASES = {
     "mysql": r"mysql|innodb",
     "postgres": r"postgres(?:ql)?|pg",
-    "other": r"redis|sqlite|oracle|sql\s*server|mssql|mongodb|tidb|mariadb|clickhouse",
+    "redis": r"redis",
+    "other": r"sqlite|oracle|sql\s*server|mssql|mongodb|tidb|mariadb|clickhouse|myisam",
 }
 
 
@@ -57,8 +60,69 @@ def _scopes(text: str, groups: dict[str, str]) -> set[str]:
 _SPELLED = re.compile(r"(?<![a-z])(?:[a-z]\s+)+[a-z](?![a-z])")
 
 
+def _version_matches(key: str, text: str) -> bool:
+    # Restrict only claims pinned to a version. Standalone numbers (node
+    # counts, HTTP status codes, etc.) do not identify a product release.
+    if key == "java.hashmap":
+        versions = re.findall(
+            r"\b(?:openjdk|jdk|java)\s*v?\s*(\d+|[零一二三四五六七八九十]+)", text, re.ASCII
+        )
+        return all(v in {"21", "二十一"} for v in versions)
+    if key == "interview.implicit_commit":
+        versions = re.findall(r"mysql\s*(?:版本|v)?\s*(\d+(?:\.\d+)?)", text)
+        return all(v == "8.4" for v in versions)
+    if key == "interview.mcp_errors":
+        dates = re.findall(r"20(\d\d)\s*[年./-]\s*(\d{1,2})(?:\s*[月./-]\s*(\d{1,2}))?", text)
+        return all(y == "25" and m in {"06", "6"} and d in {"", "18"} for y, m, d in dates)
+    if key == "interview.chunked_prefill":
+        return not re.search(r"\bv\s*(?!1\b)\d+", text, re.ASCII)
+    if key == "interview.key_expiry":
+        return not re.search(r"redis\s*v?\s*[0-5](?!\d)", text)
+    if key == "interview.python_csv":
+        return not re.search(r"python\s*v?\s*[12](?!\d)", text)
+    if key in {"net.http2", "net.websocket"}:
+        majors = re.findall(r"http\s*/?\s*([123一二三])(?!\d)", text)
+        if key == "net.websocket":
+            return not any(v in "23二三" for v in majors)
+        return not majors or (
+            any(v in "2二" for v in majors) and not any(v in "3三" for v in majors)
+        )
+    return True
+
+
 def _in_scope(card: dict[str, str], text: str, languages: set[str], databases: set[str]) -> bool:
     key, source = card["id"], card["source"]
+    if not _version_matches(key, text):
+        return False
+    if key in {"java.volatile", "ds.lru", "ds.lfu", "java.hashmap"} and (
+        databases
+        or re.search(r"\b(?:allkeys|volatile)[-_](?:lru|lfu|ttl|random)\b", text, re.ASCII)
+    ):
+        return False
+    if key in {"java.pool", "interview.pool"} and re.search(r"forkjoinpool|虚拟线程", text):
+        return False
+    if key == "interview.array_view" and re.search(r"pandas|列表|\blist\b", text, re.ASCII):
+        return False
+    if key == "interview.visibility_timeout" and re.search(r"kafka|rabbitmq", text):
+        return False
+    if key in {"interview.prefix_cache", "interview.chunked_prefill"} and re.search(
+        r"sglang|tensorrt", text
+    ):
+        return False
+    if key == "net.handshake" and re.search(r"\b(?:tls|ssl|mqtt)\b", text, re.ASCII):
+        return False
+    if (
+        key == "db.explain"
+        and re.search(r"\bexplain\s+\S", text, re.ASCII)
+        and not re.search(
+            r"sql|数据库|执行计划|慢查询|查询优化|\bexplain\s+(?:analyze|select)\b", text, re.ASCII
+        )
+    ):
+        return False
+    if source.startswith("https://man7.org/") and re.search(r"windows|macos|freebsd", text):
+        return False
+    if source.startswith("https://redis.io/") and databases - {"redis"}:
+        return False
     if key.startswith("java.") or source.startswith(
         ("https://docs.oracle.com/", "https://docs.spring.io/")
     ):
@@ -78,8 +142,6 @@ def _in_scope(card: dict[str, str], text: str, languages: set[str], databases: s
     ):
         return False
     fact = card["fact"]
-    if fact.startswith("HTTP/2 ") and re.search(r"http\s*/?\s*(?:3|三)", text):
-        return False
     if (
         (fact.startswith("TCP ") or "字节流" in fact)
         and "UDP" not in fact
@@ -126,6 +188,66 @@ def _eligible(text: str) -> dict[str, dict[str, str]]:
     }
 
 
+_PUBLIC_TERMS = {
+    c.id: frozenset(re.findall(r"(?<![a-z0-9_])[a-z][a-z0-9_]*(?![a-z0-9_])", c.cues))
+    for c in public_cards._CARDS
+    if not c.id.startswith("algo.")
+}
+
+
+def _independent_hits(text: str) -> dict[str, dict[str, str]]:
+    # Only split two complete clauses. Never remove a language qualifier
+    # or infer the topic of a pronoun from the excluded side.
+    parts = re.split("[,;]", text.strip().rstrip("。?"))
+    if len(parts) != 2:
+        return {}
+    first, second = (part.strip() for part in parts)
+    if _AMBIGUOUS.search(first):
+        first, second = second, first
+    excluded = re.fullmatch(
+        r"(?:不涉及|不要(?:讲|讨论|解释)|不讨论|不考虑)\s*([a-z]+(?:\s*和\s*[a-z]+)?)", second
+    )
+    if (
+        not excluded
+        or _AMBIGUOUS.search(first)
+        or re.search(r"它|其|上述|前者|后者|不|而|除|别|和|与", first)
+    ):
+        return {}
+
+    # Require an explicit domain plus a concept. Both the included and
+    # excluded terms must be independently attested by the public catalog.
+    # Do not borrow an implementation qualifier from the negative clause.
+    match = re.fullmatch(
+        r"(?:请)?(?:只)?(?:解释|说明|介绍|讲解)\s*([a-z]+)(?:\s+[a-z]+|\s*[\u4e00-\u9fff]{2,20})"
+        r"(?:\s*的[\u4e00-\u9fff]{2,12})?",
+        first,
+    )
+    if not match:
+        return {}
+    hits = _eligible(first)
+    if len(hits) != 1:
+        return {}
+    key = next(iter(hits))
+    family = key.partition(".")[0]
+    terms = _PUBLIC_TERMS.get(key, frozenset())
+    words = set(re.findall(r"[a-z]+", first))
+    if not terms or words - terms - {family} or not words & terms:
+        return {}
+    if family in _LANGUAGES and match[1] != family:
+        return {}
+    for term in excluded[1].replace(" ", "").split("和"):
+        if (
+            term in terms
+            or term in words
+            or not any(
+                topic.startswith(family + ".") and term in vocabulary
+                for topic, vocabulary in _PUBLIC_TERMS.items()
+            )
+        ):
+            return {}
+    return hits
+
+
 def select_evidence(question: str, cards: list[dict[str, str]]) -> list[dict[str, str]]:
     """Return at most two original cards in input order, or abstain on ambiguity."""
     return _select(question, cards) if cards else []
@@ -144,11 +266,10 @@ def _select(question: str, cards: list[dict[str, str]] | None) -> list[dict[str,
         len(text) > 1024
         or any(unicodedata.category(ch).startswith("C") for ch in text)
         or _UNSAFE.search(re.sub(r"\s+", "", text))
-        or _AMBIGUOUS.search(text)
     ):
         return []
 
-    eligible = _eligible(text)
+    eligible = _independent_hits(text) if _AMBIGUOUS.search(text) else _eligible(text)
     # An inconsistent duplicate invalidates that identity even when the
     # genuine copy was supplied first. Inspect all candidates before top-k.
     accepted: dict[str, dict[str, str]] = {}
