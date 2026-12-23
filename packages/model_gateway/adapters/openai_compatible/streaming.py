@@ -1,12 +1,14 @@
 """Incremental, bounded SSE decoding. Only wire events establish completion."""
 
+import asyncio
 import re
 from collections.abc import AsyncIterator
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from typing import Any
 
 import httpx
 
+from packages.model_gateway import timing
 from packages.model_gateway.adapters.common.codec import _complete_tool_call, _stream_events
 from packages.model_gateway.contracts import ModelResponse, ModelStreamEvent, ModelStreamEventType
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
@@ -17,6 +19,10 @@ from .usage import estimate_cost, normalize_usage
 
 MAX_EVENT_BYTES = 256 * 1024
 MAX_STREAM_BYTES = 16 * 1024 * 1024
+_TAIL_READ_SECONDS = 0.05
+_TAIL_TOTAL_SECONDS = 0.1
+_TAIL_BYTES = 8192
+_TAIL_BLOCKS = 8
 _NEWLINE = re.compile(rb"[\r\n]")
 
 
@@ -24,7 +30,40 @@ def interrupted() -> ModelGatewayError:
     return ModelGatewayError(ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED)
 
 
-async def _events(response: httpx.Response) -> AsyncIterator[bytes]:
+async def _finish_done(response: httpx.Response, blocks: AsyncIterator[bytes]) -> None:
+    # SSE completion can precede HTTP EndOfMessage even with Content-Length.
+    # Advance the SAME iterator to EOF without interpreting any more SSE data.
+    task = asyncio.current_task()
+    cancellations = task.cancelling() if task is not None else 0
+    deadline = asyncio.get_running_loop().time() + _TAIL_TOTAL_SECONDS
+    try:
+        # httpcore can await socket shutdown inside a cancelled read. Bound
+        # that unwind separately, sharing its deadline with explicit close.
+        async with asyncio.timeout_at(deadline), asyncio.timeout(_TAIL_READ_SECONDS):
+            # Ready blocks may never yield to a timer.
+            remaining = _TAIL_BYTES
+            for _ in range(_TAIL_BLOCKS):
+                block = await anext(blocks, None)
+                if block is None:
+                    break
+                remaining -= len(block)
+                if remaining <= 0:
+                    break
+    except Exception:
+        # A failed keep-alive opportunity must never retry a completed generation.
+        pass
+    finally:
+        # HTTPX closes at EOF. Otherwise discard the unfinished connection.
+        with suppress(Exception):
+            async with asyncio.timeout_at(deadline):
+                await response.aclose()
+    # A socket close error can replace CancelledError during unwinding. Our
+    # timeout scopes have removed only their own cancellations at this point.
+    if task is not None and task.cancelling() > cancellations:
+        raise asyncio.CancelledError
+
+
+async def _events(blocks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
     # Split bytes only on SSE delimiters, never on Unicode separators inside JSON.
     # Count comments, unknown fields and line breaks against the wire budget too.
     total = event_size = 0
@@ -32,7 +71,7 @@ async def _events(response: httpx.Response) -> AsyncIterator[bytes]:
     data = bytearray()
     after_cr = False
     first_line = True
-    async for block in response.aiter_bytes():
+    async for block in blocks:
         total += len(block)
         if total > MAX_STREAM_BYTES:
             raise bad_response()
@@ -85,10 +124,12 @@ async def stream_response(
     reason = usage = response_id = None
     final_usage = done = saw_choice = False
     refused = False
-    async with aclosing(_events(response)) as events:
+    blocks = response.aiter_bytes()
+    async with aclosing(blocks), aclosing(_events(blocks)) as events:
         async for data in events:
             if data.strip(b" \t") == b"[DONE]":
                 done = True
+                await _finish_done(response, blocks)
                 break
             raw = decode_object(data)
             response_id = response_id or text(raw.get("id"))
@@ -114,11 +155,16 @@ async def stream_response(
                 reason = None
             if finish:
                 reason = finish
-            for event in _stream_events(raw, content_parts=content, tool_parts=tools):
+            events_for_delta = _stream_events(raw, content_parts=content, tool_parts=tools)
+            if delta.get("reasoning_content"):
+                timing.mark("first_reasoning_ms")
+            if delta.get("content"):
+                timing.mark("first_content_ms")
+            for event in events_for_delta:
                 yield event
-    # A consumer may stop on USAGE or COMPLETED. Release the socket even if
-    # the server keeps its side open after the SSE sentinel.
-    await response.aclose()
+    # A consumer may stop on USAGE or COMPLETED. Always release before either.
+    if not done:
+        await response.aclose()
     if not saw_choice or not (done or reason or final_usage):
         raise interrupted()
     if reason == "tool_calls" and not tools:

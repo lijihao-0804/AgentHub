@@ -88,6 +88,9 @@ _MAX_CONNECTIONS = 64
 _MAX_PER_SCOPE = 8
 _TTL_SECONDS = 60.0
 _IDLE_SECONDS = 20.0
+_PRECONNECT_TIMEOUT = 2.0
+_PRECONNECT_INTERVAL = 20.0
+_DEEPSEEK_ORIGIN = "https://api.deepseek.com"
 
 # Phase ceilings, in seconds. The gateway owns the overall attempt deadline.
 # A provider may reason silently before headers or between SSE events.
@@ -141,6 +144,7 @@ class _Registry:
         self.slots: list[_Slot] = []
         self.available = asyncio.Event()
         self.closed = False
+        self.deepseek_preconnect_after = 0.0
         self.closing: set[asyncio.Task] = set()
 
     def expire(self, slot):
@@ -173,7 +177,7 @@ class _Registry:
         raise httpcore.PoolTimeout()
 
     @asynccontextmanager
-    async def lease(self, scope, endpoint, policy, delegate, timeouts, connecting):
+    async def lease(self, scope, endpoint, policy, delegate, timeouts, connecting, *, probe=False):
         loop = asyncio.get_running_loop()
         try:
             async with asyncio.timeout(timeouts.get("pool")):
@@ -193,9 +197,16 @@ class _Registry:
             if slot.addresses != addresses or loop.time() >= min(slot.expires, slot.idle_until):
                 await slot.close()
             if slot.pool is None:
+                # Loading the trust store can block the loop. A speculative
+                # probe must let a concurrent model request make progress.
+                ssl_context = (
+                    await asyncio.to_thread(httpx.create_ssl_context, verify=True, trust_env=False)
+                    if probe
+                    else httpx.create_ssl_context(verify=True, trust_env=False)
+                )
                 slot.backend = _PinnedProviderBackend(endpoint, policy, delegate)
                 slot.pool = httpcore.AsyncConnectionPool(
-                    ssl_context=httpx.create_ssl_context(verify=True, trust_env=False),
+                    ssl_context=ssl_context,
                     max_connections=1,
                     max_keepalive_connections=1,
                     keepalive_expiry=_IDLE_SECONDS,
@@ -251,6 +262,71 @@ async def close_provider_http_pools() -> None:
     if registry is not None:
         delattr(loop, _REGISTRY_ATTR)
         await registry.aclose()
+
+
+def _pool_scope(provider, endpoint, policy):
+    # Default policies are recreated with adapters. Custom resolvers stay
+    # isolated by policy identity, even with identical CIDRs.
+    custom = type(policy) is not ProviderEgressPolicy or policy._resolver is not _default_resolver
+    return provider, endpoint, policy.private_cidrs, id(policy) if custom else None
+
+
+def _idle_connection(pool):
+    # Each leased HTTP/1.1 pool has capacity one.
+    if pool is not None:
+        for conn in pool.connections:
+            if conn.is_idle() and conn.is_available() and not conn.has_expired():
+                return conn
+    return None
+
+
+async def preconnect_deepseek() -> bool:
+    """On demand only. True means a newly warmed socket, not model availability.
+
+    Call on the serving loop. No credential lookup, private CIDR exceptions,
+    model attempt metrics, retries or periodic refresh.
+    """
+    registry = _registry()
+    now = asyncio.get_running_loop().time()
+    if registry.closed or now < registry.deepseek_preconnect_after:
+        return False
+    try:
+        endpoint = parse_provider_endpoint(_DEEPSEEK_ORIGIN)
+        policy = ProviderEgressPolicy()
+        scope = _pool_scope("deepseek", endpoint, policy)
+        # Leave at least one free lease for real traffic, never evict or wait.
+        if _MAX_PER_SCOPE < 2 or len(registry.slots) >= _MAX_CONNECTIONS - 1:
+            return False
+        matching = [slot for slot in registry.slots if slot.scope == scope]
+        if len(matching) >= _MAX_PER_SCOPE or any(
+            slot.busy
+            or (
+                now < min(slot.expires, slot.idle_until) and _idle_connection(slot.pool) is not None
+            )
+            for slot in matching
+        ):
+            return False
+        # Claim the interval before the first await, including failed probes.
+        registry.deepseek_preconnect_after = now + _PRECONNECT_INTERVAL
+        timeouts = _phase_timeouts(_PRECONNECT_TIMEOUT).as_dict()
+        async with asyncio.timeout(_PRECONNECT_TIMEOUT), asyncio.timeout(None) as connecting:
+            async with registry.lease(
+                scope, endpoint, policy, None, timeouts, connecting, probe=True
+            ) as pool:
+                await check_dispatch()
+                # httpcore sends only Host, with no cookie jar, redirects or body.
+                async with pool.stream(
+                    "HEAD", _DEEPSEEK_ORIGIN + "/", extensions={"timeout": timeouts}
+                ) as response:
+                    # An anonymous HEAD can require authentication. A 401
+                    # proves the origin answered, never that a model is usable.
+                    if not (200 <= response.status < 300 or response.status in (401, 404, 405)):
+                        return False
+                    await response.aread()
+                return not registry.closed and _idle_connection(pool) is not None
+    except Exception:
+        # Best effort only. External cancellation still propagates.
+        return False
 
 
 class _ResponseStream(httpx.AsyncByteStream):
@@ -326,9 +402,29 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
     async def _send(self, request, started, timeouts, connecting):
         previous_trace = request.extensions.get("trace")
         measured = False
+        observe_connection = self.provider == "deepseek" and self.endpoint.url == _DEEPSEEK_ORIGIN
+        connected = False
 
         async def trace(name, info):
-            nonlocal measured
+            nonlocal measured, connected
+            if observe_connection and not connected:
+                if (
+                    name == "connection.connect_tcp.complete"
+                    and info.get("return_value") is not None
+                ):
+                    connected = True
+                    timing.record_connection(False)
+                elif (
+                    name == "http11.send_request_headers.complete"
+                    and idle_connection is not None
+                    and any(conn is idle_connection for conn in pool.connections)
+                    and not idle_connection.is_idle()
+                    and not idle_connection.is_closed()
+                ):
+                    # A matching slot alone is insufficient. httpcore can
+                    # discard an idle connection immediately before sending.
+                    connected = True
+                    timing.record_connection(True)
             # Includes queueing, authorization and any TCP/TLS setup. A failed
             # connection has no send event and therefore no wait sample.
             if not measured and name == "http11.send_request_headers.started":
@@ -357,19 +453,8 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
                 or "sni_hostname" in request.extensions
             ):
                 raise ProviderEgressError(TARGET_FORBIDDEN)
-            # Default policies are recreated with adapters. Custom resolvers
-            # stay isolated by policy identity, even with identical CIDRs.
             policy = self.policy
-            custom = (
-                type(policy) is not ProviderEgressPolicy
-                or policy._resolver is not _default_resolver
-            )
-            scope = (
-                self.provider,
-                self.endpoint,
-                policy.private_cidrs,
-                id(policy) if custom else None,
-            )
+            scope = _pool_scope(self.provider, self.endpoint, policy)
             registry = self.private or _registry()
             pool = await stack.enter_async_context(
                 registry.lease(
@@ -393,6 +478,7 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
             if self.limits is not None:
                 timeouts["read"] = min(idle, _HEADERS_SECONDS)
                 idle = min(idle, _READ_IDLE_SECONDS)
+            idle_connection = _idle_connection(pool) if observe_connection else None
             response = await pool.handle_async_request(
                 httpcore.Request(
                     method=request.method,

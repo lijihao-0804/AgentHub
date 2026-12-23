@@ -2,7 +2,8 @@
 
 import math
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from json import JSONDecodeError
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from packages.model_gateway.contracts import ModelResponse
@@ -82,4 +83,55 @@ class EmptyModelResponseError(ModelGatewayError):
         self.response = response
 
 
-__all__ = ["EmptyModelResponseError", "ModelGatewayError", "ModelGatewayErrorCode"]
+TransportFailure = Literal["timeout", "protocol"]
+
+
+def transport_failure_kind(error: Exception) -> TransportFailure | None:
+    """Classify only the immediate dispatch failure, without inspecting payloads or text."""
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, ModelGatewayError):
+        if error.code is ModelGatewayErrorCode.MODEL_TIMEOUT:
+            return "timeout"
+        # An interrupted stream alone does not explain why the response stopped.
+        if isinstance(error, EmptyModelResponseError) or error.code not in (
+            ModelGatewayErrorCode.MODEL_BAD_RESPONSE,
+            ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED,
+        ):
+            return None
+        # The native adapter also maps arbitrary exceptions to BAD_RESPONSE.
+        # A direct decoder rejection is evidence; an opaque wrapped error isn't.
+        original = error.__cause__ if error.__cause__ is not None else error.__context__
+        if original is None:
+            return "protocol" if error.code is ModelGatewayErrorCode.MODEL_BAD_RESPONSE else None
+        if not isinstance(original, Exception):
+            return None
+        error = original
+
+    # Only needed on the error path. The pinned transport can surface either family.
+    import httpcore
+    import httpx
+
+    if isinstance(error, (TimeoutError, httpcore.TimeoutException, httpx.TimeoutException)):
+        return "timeout"
+    if isinstance(
+        error,
+        (
+            httpcore.ProtocolError,
+            httpx.ProtocolError,
+            httpx.DecodingError,
+            JSONDecodeError,
+            UnicodeDecodeError,
+        ),
+    ):
+        return "protocol"
+    return None
+
+
+__all__ = [
+    "EmptyModelResponseError",
+    "ModelGatewayError",
+    "ModelGatewayErrorCode",
+    "TransportFailure",
+    "transport_failure_kind",
+]

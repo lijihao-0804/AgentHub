@@ -1,11 +1,13 @@
 """Offline release checks for the two deployed snapshot shapes and the new Coach."""
 
+import json
 from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from apps.api.coach_input import CoachTurn
@@ -23,6 +25,7 @@ from packages.core.http.quota_policy import ProfileBound
 from packages.model_gateway import timing
 from packages.model_gateway.adapters.openai_compatible.request import build_request
 from packages.model_gateway.adapters.openai_compatible.response import parse_choice
+from packages.model_gateway.adapters.openai_compatible.streaming import stream_response
 from packages.model_gateway.contracts import ModelMessage, ModelRequest
 from packages.model_gateway.quota import _price_source
 from scripts.coach_budget_publish import _check_upgrade
@@ -172,22 +175,34 @@ async def test_old_price_attestation_cannot_cover_new_stream_even_with_same_outp
     assert await check(moved.model_copy(update={"timeout_seconds": Decimal(90)}), new) is not None
 
 
-def test_wire_content_timestamp_cannot_stand_in_for_visible_answer(monkeypatch):
+@pytest.mark.asyncio
+async def test_wire_content_timestamp_cannot_stand_in_for_visible_answer(monkeypatch):
     clock = iter((0.0, 0.1, 0.2, 0.8))
     monkeypatch.setattr(timing, "time", SimpleNamespace(perf_counter=lambda: next(clock)))
     metrics = timing.GatewayTiming(None, 0.0, operation="stream")
     metrics.begin("native")
     parser = PresentationParser(("binary_search",))
     delivered = []
-    with metrics.bind():
+
+    async def source():
         for chunk in (
             {"reasoning_content": "hidden"},
             {"content": "[[view:binary_search]]\n"},
             {"content": "answer"},
         ):
-            message, _ = parse_choice({"choices": [{"delta": chunk}]}, stream=True)
-            delivered.append(parser.feed(message.get("content", "")))
-    assert delivered == ["", "", "answer"]
+            data = json.dumps({"choices": [{"delta": chunk}]})
+            yield f"data: {data}\n\n".encode()
+        yield b"data: [DONE]\n\n"
+
+    # Only the native stream has validated a complete delta and can stamp it.
+    credential = _credential(workspace_id=uuid4(), base_url=None)
+    profile = _resolved_profile(workspace_id=credential.workspace_id, credential_id=credential.id)
+    response = httpx.Response(200, content=source())
+    with metrics.bind():
+        async for event in stream_response(response, profile, credential):
+            if event.message_delta:
+                delivered.append(parser.feed(event.message_delta))
+    assert delivered == ["", "answer"]
     assert metrics.values["first_reasoning_ms"] == 100
     # This is a provider metric. Only the third chunk actually reaches IF.
     assert metrics.values["first_content_ms"] == 200

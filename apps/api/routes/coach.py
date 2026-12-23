@@ -96,6 +96,9 @@ async def open_conversation(
     conversation_id: UUID, request: Request, access: Access
 ) -> Conversation:
     factory = get_db_session_factory(request)
+    connections = getattr(request.app.state, "coach_connections", None)
+    if connections is not None:
+        connections.prepare()
     bindings = CoachBindings(factory)
     keys = binding_keys(access, conversation_id)
     # Reserve before creation. The stored thread id also recovers a lost

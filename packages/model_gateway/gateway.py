@@ -45,6 +45,8 @@ from packages.model_gateway.errors import (
     EmptyModelResponseError,
     ModelGatewayError,
     ModelGatewayErrorCode,
+    TransportFailure,
+    transport_failure_kind,
 )
 from packages.model_gateway.models import ProviderCredential
 from packages.model_gateway.pilot_budget_models import SupportPilotBudget
@@ -329,6 +331,7 @@ class ModelGatewayService(ModelGateway):
         pending_attempt: CircuitAttempt | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
+        transport_failure: TransportFailure | None = None
         try:
             last_error: ModelGatewayError | None = None
             for profile_index, profile in enumerate(chain):
@@ -449,6 +452,7 @@ class ModelGatewayService(ModelGateway):
                         pending_attempt.failure(ModelGatewayErrorCode.MODEL_TIMEOUT)
                         pending_attempt = None
                         if self.workspace_quota is not None or span.send_started:
+                            transport_failure = "timeout"
                             raise _unknown_dispatch() from None
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_TIMEOUT, retryable=True
@@ -467,8 +471,10 @@ class ModelGatewayService(ModelGateway):
                             pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None and _ambiguous(error):
+                            transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         if _lost_dispatch(span, error):
+                            transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         if (
                             error.code is ModelGatewayErrorCode.MODEL_TIMEOUT
@@ -488,7 +494,7 @@ class ModelGatewayService(ModelGateway):
                         if dispatched:
                             await self._mark_unknown_outcome(active_budget_reservation)
                         raise
-                    except Exception:
+                    except Exception as error:
                         if not dispatched:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
@@ -496,6 +502,7 @@ class ModelGatewayService(ModelGateway):
                         pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None:
+                            transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         raise
             if last_error is not None:
@@ -524,6 +531,7 @@ class ModelGatewayService(ModelGateway):
                 attributes=_failure_trace_attributes(
                     context,
                     model_profile_id,
+                    transport_failure=transport_failure,
                     started=started,
                     attempt_count=attempt_count,
                     fallback_used=fallback_used,
@@ -642,6 +650,7 @@ class ModelGatewayService(ModelGateway):
         pending_attempt: CircuitAttempt | None = None
         rejected_response: ModelResponse | None = None
         active_budget_reservation: ModelAttemptBudgetReservation | None = None
+        transport_failure: TransportFailure | None = None
         try:
             if prepared is None:
                 await self._require_support_pilot_budget(context)
@@ -789,6 +798,7 @@ class ModelGatewayService(ModelGateway):
                         pending_attempt.failure(ModelGatewayErrorCode.MODEL_TIMEOUT)
                         pending_attempt = None
                         if self.workspace_quota is not None or span.send_started:
+                            transport_failure = "timeout"
                             raise _unknown_dispatch() from None
                         if visible:
                             raise ModelGatewayError(
@@ -813,12 +823,14 @@ class ModelGatewayService(ModelGateway):
                             pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None and _ambiguous(error):
+                            transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         if visible:
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
                             ) from None
                         if _lost_dispatch(span, error):
+                            transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         if (
                             error.code is ModelGatewayErrorCode.MODEL_TIMEOUT
@@ -839,7 +851,7 @@ class ModelGatewayService(ModelGateway):
                         if dispatched:
                             await self._mark_unknown_outcome(active_budget_reservation)
                         raise
-                    except Exception:
+                    except Exception as error:
                         if not dispatched:
                             raise
                         await self._mark_unknown_outcome(active_budget_reservation)
@@ -847,6 +859,7 @@ class ModelGatewayService(ModelGateway):
                         pending_attempt.release()
                         pending_attempt = None
                         if self.workspace_quota is not None:
+                            transport_failure = transport_failure_kind(error)
                             raise _unknown_dispatch() from None
                         if visible:
                             raise ModelGatewayError(
@@ -898,6 +911,7 @@ class ModelGatewayService(ModelGateway):
                 attributes=_failure_trace_attributes(
                     context,
                     model_profile_id,
+                    transport_failure=transport_failure,
                     started=started,
                     attempt_count=attempt_count,
                     fallback_used=fallback_used,
@@ -1366,8 +1380,9 @@ def _failure_trace_attributes(
     fallback_used: bool,
     provider: str | None,
     model: str | None,
+    transport_failure: TransportFailure | None = None,
 ) -> dict[str, Any]:
-    return _response_trace_attributes(
+    attributes = _response_trace_attributes(
         context,
         model_profile_id,
         started=started,
@@ -1377,6 +1392,9 @@ def _failure_trace_attributes(
         provider=provider,
         model=model,
     )
+    if transport_failure is not None:
+        attributes["transport_failure"] = transport_failure
+    return attributes
 
 
 async def _start_trace_span(

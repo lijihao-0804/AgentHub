@@ -13,6 +13,7 @@ from redis import asyncio as redis_asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from apps.api.coach_connections import CoachConnections
 from apps.api.observability import install_observability
 from apps.api.receipt_connectors import configure_receipt_connectors
 from apps.api.routes.agent_runs import router as agent_runs_router
@@ -107,6 +108,16 @@ async def lifespan(app: FastAPI):
             configure_receipt_connectors(
                 app, mcp_readers={ws: reader for ws in settings.mcp_receipt_workspaces}
             )
+        # Explicit opt-in on the dedicated service, never on generic API workers.
+        connections = None
+        if (
+            app.state.dedicated_coach
+            and not settings.testing
+            and os.getenv("AGENTHUB_COACH_PRECONNECT_DEEPSEEK") == "1"
+        ):
+            connections = CoachConnections()
+            connections.prepare()
+        app.state.coach_connections = connections
         yield
     finally:
         if warm_task is not None and not warm_task.done():
@@ -114,6 +125,10 @@ async def lifespan(app: FastAPI):
             # the components it is warming.
             warm_task.cancel()
         try:
+            connections = getattr(app.state, "coach_connections", None)
+            if connections is not None:
+                app.state.coach_connections = None
+                await connections.close()
             if quotas is not None:
                 await quotas.aclose()
                 service = getattr(app.state, "agent_run_service", None)

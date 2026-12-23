@@ -75,7 +75,13 @@ def _is_redacted_key(key: Any) -> bool:
 def _safe_attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in (attributes or {}).items():
-        if type(key) is str and key in {"first_content_ms", "model", "provider"}:
+        if type(key) is str and key in {
+            "first_content_ms",
+            "model",
+            "provider",
+            "connection_reused",
+            "transport_failure",
+        }:
             result.update(_gateway_fields({key: value}))
             continue
         if not isinstance(key, str) or _is_redacted_key(key):

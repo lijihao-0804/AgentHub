@@ -29,6 +29,7 @@ _LABELS = {
     "operation": {"generate", "stream"},
     "gateway_adapter": {"native", "litellm"},
     "reasoning_mode": {"default", "off", "low", "high", "auto"},
+    "transport_failure": {"timeout", "protocol"},
     "provider": {
         "deepseek",
         "openai",
@@ -109,12 +110,10 @@ def _gateway_fields(
         fields["status"] = status
     if type(failure_code) is str and failure_code in _FAILURES:
         fields["failure_code"] = failure_code
-    fallback = attributes.get("fallback_used")
-    if type(fallback) is bool:
-        fields["fallback_used"] = fallback
-    limited = attributes.get("output_limit_reached")
-    if type(limited) is bool:
-        fields["output_limit_reached"] = limited
+    for key in ("fallback_used", "output_limit_reached", "connection_reused"):
+        value = attributes.get(key)
+        if type(value) is bool:
+            fields[key] = value
     cost = attributes.get("estimated_cost")
     if type(cost) is Decimal and cost.is_finite() and cost >= 0:
         # Ordinary tiny estimates must survive the JSON logger's fixed-point

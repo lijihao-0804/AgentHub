@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -13,9 +13,17 @@ from packages.core.config.settings import Settings
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("preconnect", [True, False])
 @pytest.mark.parametrize("dedicated,testing", [(True, False), (False, False), (True, True)])
-async def test_startup_scope_and_order(monkeypatch, dedicated, testing):
+async def test_startup_scope_and_order(monkeypatch, dedicated, testing, preconnect):
     calls = []
+    connections = Mock(close=AsyncMock())
+    factory = Mock(return_value=connections)
+    monkeypatch.setattr(api, "CoachConnections", factory)
+    if preconnect:
+        monkeypatch.setenv("AGENTHUB_COACH_PRECONNECT_DEEPSEEK", "1")
+    else:
+        monkeypatch.delenv("AGENTHUB_COACH_PRECONNECT_DEEPSEEK", raising=False)
     if dedicated:
         monkeypatch.setenv("AGENTHUB_COACH_TOKEN", "synthetic")
     else:
@@ -26,8 +34,13 @@ async def test_startup_scope_and_order(monkeypatch, dedicated, testing):
     monkeypatch.setattr(api, "create_database", lambda *a, **kw: (AsyncMock(), None))
     monkeypatch.setattr(api.redis_asyncio, "from_url", lambda *a, **kw: AsyncMock())
     app = api.create_app(settings)
+    enabled = dedicated and not testing and preconnect
     async with api.lifespan(app):
         calls.append("ready")
+        assert app.state.coach_connections is (connections if enabled else None)
+    assert app.state.coach_connections is None
+    assert factory.call_count == connections.prepare.call_count == int(enabled)
+    assert connections.close.await_count == int(enabled)
     assert calls == (["warm", "ready"] if dedicated and not testing else ["ready"])
 
 

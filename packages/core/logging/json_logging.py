@@ -89,14 +89,23 @@ _METRICS = {
     "status_code",
 }
 _REDACTED = "***REDACTED***"
-_MODEL_TIMES = frozenset({
-    "context_build_ms", "gateway_prepare_ms", "connection_wait_ms", "response_headers_ms",
-    "first_reasoning_ms", "first_content_ms", "total_ms", "output_tokens_per_second",
-})
+_MODEL_TIMES = frozenset(
+    {
+        "context_build_ms",
+        "gateway_prepare_ms",
+        "connection_wait_ms",
+        "response_headers_ms",
+        "first_reasoning_ms",
+        "first_content_ms",
+        "total_ms",
+        "output_tokens_per_second",
+    }
+)
 _MODEL_ENUMS = {
     "operation": {"generate", "stream"},
     "gateway_adapter": {"native", "litellm"},
     "reasoning_mode": {"default", "off", "low", "high", "auto"},
+    "transport_failure": {"timeout", "protocol"},
 }
 
 
@@ -118,7 +127,7 @@ def _model_metadata(fields: dict[str, Any]) -> dict[str, Any]:
         value = fields.get(key)
         if type(value) is int and 0 <= value < 2**63:
             result[key] = value
-    for key in ("fallback_used", "output_limit_reached"):
+    for key in ("fallback_used", "output_limit_reached", "connection_reused"):
         if type(fields.get(key)) is bool:
             result[key] = fields[key]
     return result

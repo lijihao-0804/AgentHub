@@ -36,6 +36,13 @@ def mark_dispatch() -> None:
         current.send_started = True
 
 
+def record_connection(reused: bool) -> None:
+    """Record observed HTTP transport evidence only for the active attempt."""
+    current = _ACTIVE.get()
+    if current is not None and type(reused) is bool and current.connection_reused is None:
+        current.connection_reused = reused
+
+
 def mark(name: str) -> None:
     current = _ACTIVE.get()
     if current is not None:
@@ -75,11 +82,13 @@ class GatewayTiming:
         self.adapter: str | None = None
         self.attempt_started: float | None = None
         self.attempts_started = 0
+        self.connection_reused: bool | None = None
         self.send_started = False
         self.price: tuple[str, Decimal, Decimal | None] | None = None
 
     def begin(self, adapter: str | None, mode: str | None = None) -> None:
         self.attempts_started += 1
+        self.connection_reused = None
         self.send_started = False
         self.price = None
         self.mode = mode
@@ -143,6 +152,9 @@ class GatewayTiming:
         data = dict(attributes or {})
         # Neither a response attribute nor a capability declaration proves a delta.
         data.pop("operation", None)
+        data.pop("connection_reused", None)
+        if self.connection_reused is not None:
+            data["connection_reused"] = self.connection_reused
         for key in _DELTAS:
             data.pop(key, None)
         if self.operation is not None:

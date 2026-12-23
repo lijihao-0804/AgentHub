@@ -3,7 +3,6 @@
 from typing import Any
 
 from packages.core.canonical.json_parse import load_unique_json
-from packages.model_gateway import timing
 from packages.model_gateway.adapters.common.codec import _normalize_tool_call
 from packages.model_gateway.contracts import ModelResponse
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
@@ -55,10 +54,8 @@ def parse_choice(raw: dict, *, stream: bool) -> tuple[dict, str | None]:
         message = {}
     if not isinstance(message, dict) or message.get("error") is not None:
         raise bad_response()
-    if text(message.get("reasoning_content")):
-        timing.mark("first_reasoning_ms")
-    if text(message.get("content")):
-        timing.mark("first_content_ms")
+    text(message.get("reasoning_content"))
+    text(message.get("content"))
     text(message.get("refusal"))
     calls = message.get("tool_calls")
     if calls is not None:
