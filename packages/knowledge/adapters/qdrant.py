@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from itertools import batched
+from threading import Condition
 from typing import Any
 from uuid import UUID
 
@@ -45,12 +47,47 @@ class QdrantVectorIndex:
     ) -> None:
         self.collection_name = collection_name
         self.dense_vector_size = dense_vector_size
-        self._client = client or QdrantClient(url=url, timeout=float(timeout_seconds))
+        self._url = url
+        self._timeout = float(timeout_seconds)
+        self._client = client
+        self._lifecycle = Condition()
+        self._active = 0
+        self._closed = False
+
+    @contextmanager
+    def _use_client(self) -> Iterator[QdrantClient]:
+        # Only construction and shutdown are exclusive. Keep SDK requests concurrent.
+        with self._lifecycle:
+            if self._closed:
+                raise KnowledgeProviderError("QDRANT_UNAVAILABLE", "The vector index is closed.")
+            if self._client is None:
+                try:
+                    # Publish only a fully constructed client. A later call can retry.
+                    self._client = QdrantClient(url=self._url, timeout=self._timeout)
+                except Exception:
+                    raise KnowledgeProviderError(
+                        "QDRANT_UNAVAILABLE", "The knowledge vector index is unavailable."
+                    ) from None
+            client = self._client
+            self._active += 1
+        try:
+            yield client
+        finally:
+            with self._lifecycle:
+                self._active -= 1
+                if self._closed and not self._active:
+                    self._lifecycle.notify_all()
 
     def close(self) -> None:
-        """Release the process-owned SDK client."""
+        """Drain active operations and release the client once, without creating it."""
 
-        close = getattr(self._client, "close", None)
+        with self._lifecycle:
+            if self._closed:
+                return
+            self._closed = True
+            self._lifecycle.wait_for(lambda: not self._active)
+            client, self._client = self._client, None
+        close = getattr(client, "close", None)
         if close is not None:
             close()
 
@@ -104,11 +141,15 @@ class QdrantVectorIndex:
             )
 
     def ensure_collection(self) -> None:
+        with self._use_client() as client:
+            self._ensure_collection(client)
+
+    def _ensure_collection(self, client: QdrantClient) -> None:
         try:
-            if not self._client.collection_exists(self.collection_name):
+            if not client.collection_exists(self.collection_name):
                 vectors, sparse_vectors = self._expected_vectors(self.dense_vector_size)
                 try:
-                    self._client.create_collection(
+                    client.create_collection(
                         collection_name=self.collection_name,
                         vectors_config=vectors,
                         sparse_vectors_config=sparse_vectors,
@@ -124,7 +165,7 @@ class QdrantVectorIndex:
             delays = iter((0.05, 0.1, 0.2, 0.4))
             while True:
                 try:
-                    info = self._client.get_collection(self.collection_name)
+                    info = client.get_collection(self.collection_name)
                     break
                 except UnexpectedResponse as exc:
                     if exc.status_code not in (404, 500) or (delay := next(delays, None)) is None:
@@ -141,7 +182,7 @@ class QdrantVectorIndex:
                     )
             for field in _KEYWORD_FIELDS:
                 if field not in schema:
-                    self._client.create_payload_index(
+                    client.create_payload_index(
                         collection_name=self.collection_name,
                         field_name=field,
                         field_schema=models.PayloadSchemaType.KEYWORD,
@@ -198,7 +239,8 @@ class QdrantVectorIndex:
         if not points:
             return
         try:
-            result = self._client.upsert(self.collection_name, points=points, wait=True)
+            with self._use_client() as client:
+                result = client.upsert(self.collection_name, points=points, wait=True)
             if result.status != models.UpdateStatus.COMPLETED:
                 # Acceptance alone cannot authorize READY. Reconciliation can
                 # safely replay the same deterministic point IDs.
@@ -218,22 +260,23 @@ class QdrantVectorIndex:
             "chunk_id",
         )
         try:
-            self._validate_schema(self._client.get_collection(self.collection_name))
-            rows, cursor = self._client.scroll(
-                collection_name=self.collection_name,
-                scroll_filter=models.Filter(
-                    must=[
-                        models.FieldCondition(
-                            key="workspace_id", match=models.MatchValue(value=str(workspace))
-                        )
-                    ]
-                ),
-                with_payload=list(fields),
-                with_vectors=False,
-                limit=PAGE_SIZE,
-                offset=offset,
-                consistency="all",
-            )
+            with self._use_client() as client:
+                self._validate_schema(client.get_collection(self.collection_name))
+                rows, cursor = client.scroll(
+                    collection_name=self.collection_name,
+                    scroll_filter=models.Filter(
+                        must=[
+                            models.FieldCondition(
+                                key="workspace_id", match=models.MatchValue(value=str(workspace))
+                            )
+                        ]
+                    ),
+                    with_payload=list(fields),
+                    with_vectors=False,
+                    limit=PAGE_SIZE,
+                    offset=offset,
+                    consistency="all",
+                )
         except KnowledgeProviderError:
             raise
         except Exception:
@@ -276,17 +319,19 @@ class QdrantVectorIndex:
                 for p in points
             ]
         )
-        try:
-            result = self._client.delete(
-                collection_name=self.collection_name,
-                points_selector=selector,
-                wait=True,
-                ordering=models.WriteOrdering.STRONG,
-            )
-            if result.status == models.UpdateStatus.COMPLETED:
-                return
-        except Exception:
-            pass
+        # Construction can fail before dispatch. Only an attempted delete is ambiguous.
+        with self._use_client() as client:
+            try:
+                result = client.delete(
+                    collection_name=self.collection_name,
+                    points_selector=selector,
+                    wait=True,
+                    ordering=models.WriteOrdering.STRONG,
+                )
+                if result.status == models.UpdateStatus.COMPLETED:
+                    return
+            except Exception:
+                pass
         raise KnowledgeProviderError("UNKNOWN_OUTCOME", "Vector GC outcome is unconfirmed.")
 
     @staticmethod
@@ -337,6 +382,17 @@ class QdrantVectorIndex:
     ) -> tuple[VectorSearchHit, ...]:
         if limit <= 0:
             return ()
+        with self._use_client() as client:
+            return self._search_batches(client, query, using, scope, limit)
+
+    def _search_batches(
+        self,
+        client: QdrantClient,
+        query: list[float] | models.SparseVector,
+        using: str,
+        scope: VectorScope,
+        limit: int,
+    ) -> tuple[VectorSearchHit, ...]:
         revisions = dict.fromkeys(scope.document_revision_ids)
         excluded = set(scope.excluded_chunk_ids)
         best: dict[str, VectorSearchHit] = {}
@@ -344,7 +400,7 @@ class QdrantVectorIndex:
             # Any one batch may supply the entire global top-k. Scores use the
             # same named vector and collection (including collection-wide IDF).
             with qdrant_span():
-                response = self._client.query_points(
+                response = client.query_points(
                     self.collection_name,
                     query=query,
                     using=using,

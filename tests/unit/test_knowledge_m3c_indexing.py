@@ -60,7 +60,7 @@ def test_qdrant_constructor_preserves_subsecond_timeout_from_settings(
 
     def fake_client(*, url, timeout):
         captured.update(url=url, timeout=timeout)
-        return SimpleNamespace()
+        return QdrantClient(":memory:")
 
     monkeypatch.setattr(qdrant_module, "QdrantClient", fake_client)
     settings = Settings(
@@ -69,14 +69,19 @@ def test_qdrant_constructor_preserves_subsecond_timeout_from_settings(
         knowledge_qdrant_timeout_seconds=0.5,
     )
 
-    qdrant_module.QdrantVectorIndex(
+    index = qdrant_module.QdrantVectorIndex(
         url=settings.qdrant_url,
         collection_name="knowledge",
         dense_vector_size=8,
         timeout_seconds=settings.knowledge_qdrant_timeout_seconds,
     )
 
-    assert captured == {"url": "http://qdrant.invalid", "timeout": 0.5}
+    assert not captured
+    try:
+        index.ensure_collection()
+        assert captured == {"url": "http://qdrant.invalid", "timeout": 0.5}
+    finally:
+        index.close()
 
 
 def test_provider_error_retry_classification_is_explicit() -> None:
