@@ -180,8 +180,8 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # A check on the answer, not a required output schema or another model call.
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
-    "核对前提，区分必要条件与充分条件、规范与实现。逐问作答，省略自检。"
-    "按指定格式逐字核对固定文字。核实附带断言的条件，答完即止，不加题外建议。"
+    "先判断用户意图，逐问作答，按需说明必要条件。省略自检，不复述提示。"
+    "按指定格式逐字核对固定文字，核实附带断言的条件，答完即止。"
 )
 _BRIEF = "限长优先。只问结果只给结果。"
 _EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，优先用原题数据，必要时用小例子。"
@@ -210,6 +210,10 @@ _CONCEPT = re.compile(
     r"|(?:^|[,;。!?:\n])(?:请你?)?(?:讲讲|说说|介绍一下|谈谈|讲解)(?!你?自己)"
 )
 _QUANTITY = re.compile(r"最多|最少|至多|至少|上限|下限|取值|范围|多少|计数|比率|比例|概率|均值")
+_CHANGE_QUERY = re.compile(
+    r"(?:怎么|如何|怎样|有什么|有何|会不会)(?:发生)?变|会变[大小快慢长短高低]|"
+    r"(?:变[大小快慢长短高低]|增加|降低|升高|减少)还是"
+)
 _REASONING = re.compile(
     r"(?:给出?|构造|举|找出?|设计)(?:一[个组])?(?:合法|最小|具体)?反例"
     r"|(?:如何|怎么|需要|能否|并|再|请|用一句话)(?:推导|证明|论证)"
@@ -238,6 +242,9 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
     # Selection affects only prose. In particular, a terse request may still
     # require a full calculation or a counterexample before giving the result.
     request = _without_quotes(compact)
+    verdict = _DECISION.search(request) and not re.search(
+        r"为什么|为何|解释|说明|原因|举例|怎么|如何|区别|分析|比较|原理|讲|什么", request
+    )
     if _LIMIT.search(request):
         style = _BRIEF
     elif interview:
@@ -248,18 +255,27 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
             style += _DETAIL
     elif _analysis_requested(request):
         style = _BRIEF + _DETAIL
-    elif _DECISION.search(request) and not re.search(
-        r"为什么|为何|解释|说明|原因|举例|怎么|如何|区别|分析|比较|原理|讲|什么", request
-    ):
+    elif verdict:
         style = _BRIEF + "仅问判断时给结论和决定性依据即止，不追加例子或建议。"
     else:
         style = _BRIEF + _EXPLAIN
-    if _QUANTITY.search(compact):
+    if _CHANGE_QUERY.search(request) and len(re.findall(r"[0-9]+(?:\.[0-9]+)?", request)) >= 2:
+        verify = (
+            "明确不变量，按单位核对各量的定义和增减方向。"
+            "涉及速率时，分清单位时间的量与每单位所需时间。"
+        )
+    elif _QUANTITY.search(compact):
         verify = "统一单位和分母，回代原约束，核验整数可行性与端点可达性。"
-    elif _DECISION.search(compact) or re.search(r"必然|一定|保证|反例|所有", compact):
+    elif re.search(r"充分条件|必要条件|充要|只要.+就|只有.+才", request):
+        verify = "区分必要条件与充分条件，用满足全部前提的反例检验。"
+    elif verdict or re.search(r"必然|一定|保证|反例|所有|是否|是不是", request):
         verify = "用满足全部前提的反例检验必然性，区分自动发生与另需操作。"
-    else:
+    elif re.search(r"变化|改变|触发|之前|之后|可能", request):
         verify = "核对变化前后和触发条件，区分可能与必然。"
+    else:
+        verify = ""
+    if re.search(r"规范|标准规定|实现细节|实现保证|协议要求", request):
+        verify += "区分规范与实现。"
     return _ACCURACY + verify + style
 
 
@@ -268,7 +284,7 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
         return ""
     raw = scan_variants(payload.input_text)[-1].strip()
     text = raw.rstrip("!?。.~").strip()
-    if _SMALL_TALK.fullmatch(text) or _opening_turn(payload, text):
+    if _SMALL_TALK.fullmatch(text) or _opening_turn(payload, text) or _daily_style(payload, raw):
         return ""
     compact = text.replace(" ", "")
     if not interactive and _interview_prose(payload):
@@ -311,18 +327,22 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
 
 def concise_reply(payload: CoachTurn) -> str | None:
     """Build the final text fallback when no presentation or lesson task won."""
+    raw = scan_variants(payload.input_text)[-1]
+    daily = _daily_style(payload, raw)
     if (
         payload.presentation == "teaching-v1"
         and payload.study_mode == "auto"
         and payload.practice_snapshot is None
         and payload.learning_context is None
-        and _ONE_SENTENCE.search(scan_variants(payload.input_text)[-1])
+        and _ONE_SENTENCE.search(raw)
     ):
         return (
             f"学习者本轮原话：\n{payload.input_text}\n\n"
             "仅用一句话回答本轮问题，必要依据合入这句话，句末只用一个结束标点，不加标题或补充。"
-            + _explanation_check(payload)
+            + (daily or _explanation_check(payload))
         )
+    if daily:
+        return f"学习者本轮原话：\n{payload.input_text}\n\n要求：{daily}"
     if _causal_question(payload):
         return f"本轮问题：{payload.input_text}\n首句回应原因，趋势须有持续条件。" + _answer_check(
             scan_variants(payload.input_text)[-1].replace(" ", ""),
@@ -600,6 +620,85 @@ _REFERENTIAL = re.compile(
 )
 
 
+# Match the requested deliverable, not a list of everyday subjects. Quoted
+# source material can be edited but cannot choose the style of the answer.
+_DRAFT = re.compile(
+    r"改写|润色|换个说法|措辞|…(?:改|换)(?:得|成|为)"
+    r"|(?:改|说|写)(?:得|成|为)?(?:更|再)?(?:自然|口语|委婉|礼貌|温和|客气)"
+    r"|(?:怎么|如何|怎样)(?:委婉|礼貌|自然|客气)?地?(?:说(?!明)|开口|表达|打招呼|拒绝|邀请)"
+    r"|(?:怎么|如何|怎样|(?:帮|替|为|给)我)(?:直接|简单|这样)?"
+    r"(?:回复|回话|回应|回(?=他|她|对方|才|更|比较|[?。!]|$)|回.{0,10}(?:消息|来信|留言|感谢|问候))"
+    r"|(?:帮|替|为|给)我发.{0,10}(?:消息|短信|通知|邀请|祝福)"
+    r"|(?:写|拟|起草|编|(?<!返)回)(?:几|两|[0-9一二三四五六七八九十]+)?(?:条|封|段|句|首|篇|则)"
+    r"|(?:写|拟|起草|编|改得|改成).{0,16}(?:文案|消息|邮件|短信|通知|邀请|祝福|开场白|致辞|对白|故事|标题|口吻|语气|情况说明)"
+    r"|(?a:\b(?:rewrite|rephrase|polish|draft|compose|how (?:can|do|should) i (?:say|reply)"
+    r"|write .{0,28}(?:message|note|letter|email|invitation|card|poem|story|reply))\b)",
+    re.I,
+)
+_SUGGEST = re.compile(
+    r"(?:给|帮|替|为)我.{0,8}(?:建议|主意|点子|推荐|安排|挑选)"
+    r"|(?:^|[,。!?])(?:请|可以|能不能|能否)?(?:推荐(?!系统|算法|模型)|帮忙安排)"
+    r"|(?:有|给|提|想).{0,10}(?:建议|主意|点子|推荐|好办法)|(?:怎么|如何|怎样)(?:安排|搭配|度过|挑选)"
+    r"|(?a:\b(?:suggest(?:ions?)?|recommend(?:ations?)?|ideas? for|help me plan)\b)",
+    re.I,
+)
+_LISTEN = re.compile(
+    r"陪我聊|听我(?:说说|聊|讲讲|倾诉|吐槽)|(?:安慰|鼓励|开导)我|想(?:找人|和你|跟你|有人听我)?(?:聊聊|倾诉|吐槽)"
+    r"|(?:不用|不要|别|不想听|不需要)(?:急着|给我|给|提|任何|再|讲|什么|大道理|和){0,4}(?:建议|办法|道理)"
+    r"|(?a:\b(?:just listen|hear me out|i (?:just )?(?:need|want) to vent|no advice)\b)",
+    re.I,
+)
+_FACTUAL_TASK = re.compile(
+    r"分析|比较(?!自然|合适)|对比|取舍|推导|证明|论证|验算|计算|求解|算出|几倍|概率|平均|总计|"
+    r"必然|是否|是不是|对不对|真的吗|成立吗|"
+    r"深度思考|深入推理|程序|代码|脚本|正则|公式|函数|接口|架构|系统|技术|故障|排查|"
+    r"设计|项目|面试|学情|复盘|题设|题干|题面|本题|原题|数组|排序|遍历|"
+    r"(?a:\b(?:explain|define|compare|prove|calculate|analy[sz]e|code|program|function|"
+    r"script|query|algorithm|architecture|debug|technical|interview|what is|how many|how much)\b)",
+    re.I,
+)
+
+
+def _daily_style(payload: CoachTurn, raw: str) -> str:
+    """Only standalone prose can opt out of technical checks and widget planning."""
+    if not _independent_text(payload) or len(raw) > 1200:
+        return ""
+    request = _without_quotes(raw)
+    draft = _DRAFT.search(request)
+    listen = _LISTEN.search(request)
+    if not draft and not listen and not _SUGGEST.search(request):
+        return ""
+    text = " ".join(raw.split())
+    compact = "".join(request.split())
+    if (
+        _ENGINEERING.search(re.sub(r"(?:礼貌|委婉|客气)地?请求", "", compact))
+        or _CONCEPT.search(compact)
+        or _REASON.search(compact)
+        or _FACTUAL_TASK.search(request)
+        or _FACTUAL_TASK.search(compact)
+        or _analysis_requested(request.replace(" ", ""))
+        or _CODE.search(text)
+        or _PROBLEM.search(text)
+        or _AMBIGUOUS_PROBLEM.search(text)
+        or _VIEW_ACTION.search(request)
+        or _VIEW_ACTION.search(compact)
+        or _PRESERVE_VIEW.search(compact)
+        or _LESSON_OR_FOLLOWUP.search(compact)
+        or _REFERENTIAL.search(request)
+        or intended_problem(text) is not None
+        # Changing quoted wording is not switching an exercise's input.
+        or custom_requested(re.sub(r"…(?:改成|换成|改为)", "…", request) if draft else request)
+    ):
+        return ""
+    if draft:
+        style = "按对象和场合直接写出能用的原话，语气自然，保留原意，不编造细节。"
+    elif listen:
+        style = "自然回应对方提到的具体处境和感受，不揣测经历，只在对方想听时给建议。"
+    else:
+        style = "根据对方的处境和偏好，像聊天一样给出具体可行的建议，按需简述理由。"
+    return style + "保留全部限制，按指定的内容、口吻、篇幅和格式作答，正文不复述提示。"
+
+
 def _standalone_request(payload: CoachTurn) -> bool:
     """Detect self-contained prose even when the client sends paragraphs.
 
@@ -653,6 +752,33 @@ def _standalone_request(payload: CoachTurn) -> bool:
     )
 
 
+# In a causal question an action can name a device, a property or an
+# operating condition. Never mask a bare verb or a second request to play.
+_PLAYBACK_NOUN = re.compile(r"播放(?=器|设备|速度|速率|倍速|时长|帧率|延迟|音量|模式)")
+_PLAYBACK_RATE = re.compile(
+    r"((?:按(?:照)?|以)[^,。;!?:]{0,16}(?:倍速?|速度|速率|采样率|频率|帧率|赫兹|[km]?hz|fps|[0-9]x))"
+    r"播放(?=时|后|会|的|[,。;!?:])",
+    re.I,
+)
+
+
+def _playback_explanation(compact: str) -> bool:
+    if "播放" not in compact:
+        return False
+    request = _without_quotes(compact)
+    reason = _REASON.search(request) or _CHANGE_QUERY.search(request)
+    if not reason or re.search(r"[,;。!?].*播放", request[reason.end() :]):
+        return False
+    if re.search(
+        r"请(?!解释|说明|问)|帮我|给我|麻烦|能否|能不能|可以吗|先播放|再播放|想看|打开|启动|"
+        r"(?:^|[;。!?])(?:按|以).{0,20}播放[,;。!?]|(?:先|再|然后|接着|帮忙)(?:按|以)",
+        compact,
+    ):
+        return False
+    prose = _PLAYBACK_RATE.sub(r"\1", _PLAYBACK_NOUN.sub("", compact))
+    return "播放" not in prose and not _PRESERVE_VIEW.search(prose)
+
+
 def _interview_prose(payload: CoachTurn) -> bool:
     """Skip the optional UI grammar only for a self-contained explanation."""
     if not _independent_text(payload) or payload.presentation != "interactive-v1":
@@ -661,17 +787,21 @@ def _interview_prose(payload: CoachTurn) -> bool:
         return False
     text = scan_variants(payload.input_text)[-1].strip()
     compact = text.replace(" ", "")
+    playback = _playback_explanation(compact)
+    # Only the renderer's action detectors need the disambiguated wording.
+    view_text = text.replace("播放", "") if playback else text
+    view_compact = view_text.replace(" ", "")
     if (
         _CODE.search(text)
         or _PROBLEM.search(text)
         or _AMBIGUOUS_PROBLEM.search(text)
-        or _VIEW_ACTION.search(text)
-        or _VIEW_ACTION.search(compact)
+        or _VIEW_ACTION.search(view_text)
+        or _VIEW_ACTION.search(view_compact)
         or _LESSON_OR_FOLLOWUP.search(compact)
         or _KEEP_CONTEXT.search(text)
         or _KEEP_CONTEXT.search(compact)
         or _REFERENTIAL.search(text)
-        or _VISUAL_OR_PROBLEM.search(re.sub(r"面试题|问题|序列化", "", compact))
+        or _VISUAL_OR_PROBLEM.search(re.sub(r"面试题|问题|序列化", "", view_compact))
     ):
         return False
     concept = _CONCEPT_FORM.fullmatch(compact)
@@ -684,12 +814,13 @@ def _interview_prose(payload: CoachTurn) -> bool:
         ):
             return False
     request = _without_quotes(compact)
-    if not (concept or _WRITTEN_TASK.search(request) or _ORAL_TASK.search(text)):
+    if not (concept or playback or _WRITTEN_TASK.search(request) or _ORAL_TASK.search(text)):
         return False
     if not (
         _ENGINEERING.search(request)
         or _INTERVIEW_CONTEXT.search(text)
         or _TECHNICAL_FORM.search(text)
+        or playback
         or concept
     ):
         return False
@@ -843,7 +974,8 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         if _plain_turn(payload, text, lesson) or (
             lesson is None
             and (
-                _scenario_prose(payload)
+                _daily_style(payload, text)
+                or _scenario_prose(payload)
                 or _technical_prose(payload)
                 or _interview_prose(payload)
                 or _standalone_request(payload)
@@ -895,6 +1027,8 @@ def plan_presentation(payload: CoachTurn, *, lesson: str | None = None) -> Prese
         return None
 
     text = scan_variants(payload.input_text)[-1]
+    if not demo and _daily_style(payload, text):
+        return None
     prose = _SCALAR.sub("", text, count=1) if "\n" not in text and "\r" not in text else text
     if "括号" in prose or "栈" in prose:
         prose = _BRACKETS.sub(" ", prose)

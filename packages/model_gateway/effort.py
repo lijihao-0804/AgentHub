@@ -70,9 +70,17 @@ _CONSTRAINT = re.compile(
 _LINK = re.compile(r"并且|并给|再给|然后|以及|还要|最后|[;；]|\b(?:and|then|also|finally)\b")
 _FOLLOW = re.compile(
     r"^(?:那|再|刚才|之前|上面|上述|前者|后者|继续|还|这|它|换成|改成|为什么[?。]?$)|"
+    r"前者|后者|上面|上述|前述|先前|上(?:个|次|一[条轮步种个段次])|刚才|第[一二三四五六七八九十0-9]+(?:种|个方案)|"
     r"\b(?:it|that|this|those|them|instead|previous|continue|what about|why\??$)\b"
 )
 _QUANTITY = re.compile(r"\d+(?:\.\d+)?")
+_MEASUREMENT = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:[a-z]+(?![a-z])|[%‰]|毫秒|秒|分钟|小时|天|米|元|次|倍|度)"
+)
+_DIRECTION = re.compile(
+    r"变[得为成长短大小快慢]|升高|降低|上升|下降|翻倍|减半|不变|变动|变化|加速|减速|"
+    r"(?a:\b(?:faster|slower|higher|lower|increase|decrease|double|halve|change)\b)"
+)
 _MATH = re.compile(
     r"计算|算出|求出|多少|几倍|概率|总计|每(?:秒|分钟|小时|天)|比例|平均|增长|减少|"
     r"\d\s*[-+*/×÷%^=]\s*\d|\b(?:calculate|compute|how (?:many|much)|average|per|total)\b"
@@ -81,6 +89,65 @@ _DIRECT = re.compile(
     r"什么是|是什么|什么意思|全称|定义|翻译|改写|润色|拼写|简称|列举|一句话|简述|"
     r"\b(?:what (?:is|are)|define|translate|rewrite|spell|name|list|who is|when was)\b"
 )
+
+# Prefer a direct answer to a single request for a mechanism or an action.
+# Neither a domain glossary nor the name of a technology establishes difficulty.
+_PRACTICAL = re.compile(
+    r"如何|怎么(?:样)?|怎样|什么办法|有何办法|该用|用什么|推荐|建议|安排|打招呼|开场白|"
+    r"(?a:\b(?:how (?:to|can|do|does|should)|what (?:can|should) (?:one|i))\b)"
+)
+_EXPLAIN_ONE = re.compile(
+    r"怎么理解|讲讲|说说|解释|介绍|有什么用|起什么作用|什么区别|区别是什么|"
+    r"为什么|为何|(?a:\b(?:why|explain|describe|what is the difference)\b)"
+)
+_COMPOSE = re.compile(
+    r"(?:帮我|麻烦|替我|帮忙|请你?|给.{1,16})(?:写|拟|编辑|发|回复?|起草|润色|改写|说|表达)"
+    r"|(?:帮我|替我).{0,8}(?:回条|回一|回复|措辞)|"
+    r"(?a:\b(?:draft|write|compose|rephrase|recommend|suggest)\b)"
+)
+_NEEDS_REASONING = re.compile(
+    r"保证|绝对|一定|必然|总是|所有|任意|是否|能否|可否|成立吗|只要|只有.{0,40}才|反之|"
+    r"假如|除非|一旦|意味着|会不会|最[快优少多短长大小]|可能性|"
+    r"深入|详细|完整|严谨|严格|逐步|一步步|边界|复杂度|反例|陷阱|根因|例外|附件|复盘|前提|因果|"
+    r"排查|分析|诊断|验证|比较|选择|权衡|取舍|对比|设计|评估|优化|风险|推演|"
+    r"哪个|哪种|哪一|优缺点|画图|动画|图解|步骤|代码|报错|"
+    r"(?:会|可能).{0,12}(?:丢|泄露|损坏|覆盖|中断|失效|失败).{0,8}(?:吗|[?])|"
+    r"(?a:\b(?:always|never|if|unless|every|exactly|possible|prove|compare|diagnose|"
+    r"tradeoffs?|implement|investigate|debug|design|step by step|detailed|analyse|analyze|"
+    r"evaluate|optimi[sz]e|risks?|guarantee|verify|best|minimum|maximum)\b)"
+)
+
+
+def _routine_request(intent: str, *, reasons: int, numbers: int) -> bool:
+    """One deliverable, optionally with a short description of the situation."""
+    if (
+        len(intent) > 180
+        or reasons > 2
+        # Counts can denote protocol versions, units, identifiers or input data.
+        # A list of quantities without an instruction is not an explanation.
+        or numbers > 2
+        or _FOLLOW.search(intent)
+        or _MATH.search(intent)
+        or re.search(r";|[?].{3,}|(?:先|分别).{1,60}(?:再|然后)|另外|并说明|再给", intent)
+    ):
+        return False
+    if _COMPOSE.search(intent):
+        return True
+    # A second independent action is different from background context.
+    if reasons > 1 and (_LINK.search(intent) or _count(_PRACTICAL, intent) > 1):
+        return False
+    if reasons == 2 and not (
+        re.search(r"通俗|简单|白话|简明|plain (?:english|words)", intent)
+        or re.search(
+            r"(?:为什么|为何|why ).+(?:影响|导致|引起|阻塞|造成|affect|cause|block)", intent
+        )
+    ):
+        return False
+    if _PRACTICAL.search(intent):
+        return not re.search(r"^怎么(?:办|样)[?。]?$", intent)
+    if _EXPLAIN_ONE.search(intent):
+        return not re.search(r"^(?:为什么|为何|why)[?。]?$", intent)
+    return False
 
 
 def _question(raw: str) -> tuple[str, bool]:
@@ -132,11 +199,17 @@ def _level(text: str, fenced: bool) -> str:
     scenario = bool(_SCENARIO.search(text))
     numbers = _count(_QUANTITY, text)
     calculation = numbers >= 2 and bool(_MATH.search(text))
+    # Comparing rates or measurements can require an inverse relationship
+    # even when the question asks only for a direction, not a numeric answer.
+    measured_change = numbers >= 2 and _DIRECTION.search(intent) and _count(_MEASUREMENT, text) >= 2
+    # A trailing "why?" asks for the grounds of the answer, not a new task.
+    one_explanation = questions == 2 and bool(re.search(r"\?\s*(?:为什么|为何|why)\s*\?$", intent))
     compound = questions >= 2 or (reasons >= 2 and bool(_LINK.search(text)))
     # Multiple interacting requirements justify the larger budget. Mere topic,
     # length, a version number or the name of a project does not.
     if (
         (not definition and _FORMAL.search(intent) and len(intent) > 4)
+        or measured_change
         or (calculation and (numbers >= 3 or constraints or reasons))
         or (code and (constraints or reasons or (fenced and _CODE.search(text))))
         or (constraints >= 2 and (reasons or scenario or code or numbers or constraints >= 3))
@@ -144,62 +217,18 @@ def _level(text: str, fenced: bool) -> str:
         or (scenario and reasons >= 2 and constraints)
     ):
         return "high"
-    # A short, self-contained request can span more than one sentence.
-    # Count independent demands, not a polite "can you" or a subordinate
-    # interrogative inside a request for a plain-language explanation.
+    # Missing an explicit question word does not make an operational decision safe
+    # to answer as a greeting. The fallback below also covers short definitions.
+    if _NEEDS_REASONING.search(intent):
+        return "low"
     if (
-        len(intent) <= 160
-        and not (constraints or calculation or code or scenario or compound or questions > 1)
-        and numbers <= 1
-        and not _LINK.search(intent)
-        and not re.search(
-            r"分析|验证|比较|排查|证明|诊断|权衡|设计|一定|必然|所有|严格|风险|复杂度|边界|"
-            r"\b(?:always|compare|prove|diagnose|design|tradeoff|verify|debug)\b",
-            intent,
+        not (constraints or calculation or code or scenario)
+        and (not compound or one_explanation)
+        and _routine_request(
+            intent.replace("?", ",", 1) if one_explanation else intent,
+            reasons=reasons,
+            numbers=numbers,
         )
-        and (
-            (
-                reasons <= 1
-                and re.search(
-                    r"建议|推荐|安排|打招呼|开场白|帮我写|怎么说|怎么准备|怎么搭配|"
-                    r"\b(?:recommend|suggest|greeting|ideas? for)\b",
-                    intent,
-                )
-            )
-            or (
-                re.search(r"通俗|简单|简明|白话|in plain (?:english|words)", intent)
-                and re.search(r"解释|介绍|说明|讲解|explain|describe", intent)
-            )
-        )
-    ):
-        return "off"
-    # A single cause/effect explanation with both operands named can be
-    # answered directly. Preserve reasoning for nested premises and trade-offs.
-    if (
-        len(text) <= 90
-        and not (compound or constraints or calculation or code or scenario)
-        and not re.search(
-            r"[,;:]|假如|为何.*为什么|一定|必然|总是|所有|绝不|详细|深入|权衡|对比|排查|是否"
-            r"|\b(?:always|never|only|compare|diagnose|detailed)\b",
-            text,
-        )
-        and re.fullmatch(
-            r"(?:请问|请解释)?(?:为什么|为何).{2,50}(?:影响|导致|引起|阻塞|造成).{2,32}[?。]?"
-            r"|(?:请问)?(?:为什么|为何).{2,40}(?:会|可能)?受.{2,30}影响[?。]?"
-            r"|why (?:do|does|can) .{2,42} (?:affect|cause|block) .{2,30}[?]?",
-            intent,
-        )
-    ):
-        return "off"
-    # A request to illustrate one concept is not a design or debugging task.
-    # Keep reasoning for trade-offs, multiple clauses, quantities and follow-ups.
-    if (
-        len(text) <= 90
-        and reasons == 1
-        and not (constraints or scenario or numbers or code or compound or _LINK.search(intent))
-        and not re.search(r"[,;]|排查|设计|分析|权衡|比较|例外|反例|细节", intent)
-        and re.search(r"通俗|简单|简明|白话|大白话|in plain (?:english|words)", intent)
-        and re.search(r"解释|介绍|说明|讲解|explain|describe", intent)
     ):
         return "off"
     if reasons or constraints or code or calculation or compound or scenario:
@@ -239,7 +268,7 @@ def choose_effort(request: ModelRequest) -> str:
     level = _level(text, fenced)
     # Never import instructions from a prior turn. For references only, carry
     # forward the *shape* of the most recent user task, not assistant prose.
-    if len(text) <= 100 and _FOLLOW.search(text):
+    if len(text) <= 180 and _FOLLOW.search(text):
         for prior in reversed(request.messages[-7:-1]):
             if prior.role == "user" and isinstance(prior.content, str):
                 previous, code = _question(prior.content)
