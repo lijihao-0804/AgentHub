@@ -1,0 +1,151 @@
+"""Small allowlist of local checks. Unknown changes get the full local plan."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+NODE = r"C:\Program Files\nodejs\node.exe" if os.name == "nt" else "node"
+PYTHON = sys.executable
+SCOPES = {
+    "provider": (
+        "native_request_g4",
+        "native_stream_g2",
+        "native_errors_g7",
+        "native_usage_g6",
+        "model_gateway_contract",
+        "adapter_policy_g2",
+        "provider_policy_g4",
+        "gateway_evaluation_stream",
+        "coach_stream_runtime_v4",
+        "scheduling_runtime",
+    ),
+    "gateway": (
+        "*gateway*",
+        "native_*",
+        "g[3-7]_*",
+        "adapter_policy_g2",
+        "provider_policy_g4",
+        "litellm_adapter",
+        "model_stream_v4",
+        "review_sdk_stream_http",
+        "coach_stream_runtime_v4",
+        "scheduling_runtime",
+        "*effort*",
+        "durable_run_stream",
+    ),
+    "voice": ("*voice*",),
+    "coach": ("*coach*", "answer_*", "scheduling_runtime", "measurement_intent"),
+    "devtools": ("devtools",),
+    "web": (),
+    "all": (),
+}
+# These exercise existing graders on synthetic fixtures only.
+SUITES = {
+    "voice": ("voice_transcription", "voice_fidelity_v3", "voice_generalization_v2"),
+    "coach": ("coach_evaluation", "coach_lesson_grade", "coach_view_grade"),
+    "gateway": ("g3_gateway_comparison", "gateway_evaluation_stream", "gateway_comparison_timing"),
+}
+WEB = ("test_web_regressions", "test_stream_timing", "test_voice_web_v2")
+
+
+def git_files(*args: str) -> set[str]:
+    data = subprocess.check_output(["git", *args], cwd=ROOT)
+    return {os.fsdecode(p) for p in data.split(b"\0") if p}
+
+
+def changed_files(base: str | None = None) -> set[str]:
+    ref = "HEAD"
+    if base:
+        ref = subprocess.check_output(
+            ["git", "merge-base", "--", "HEAD", base], cwd=ROOT, text=True
+        ).strip()
+    # Considering both ends of moves prevents a rename into docs hiding a deletion.
+    diff = ("diff", "--name-only", "-z", "--no-renames")
+    return (
+        git_files(*diff, "--cached", ref, "--")
+        | git_files(*diff, "--")
+        | git_files("ls-files", "--others", "--exclude-standard", "-z")
+    )
+
+
+def select(files: set[str]) -> tuple[set[str], set[str]]:
+    scopes, direct = set(), set()
+    for path in sorted(files):
+        name = Path(path).name
+        if path.endswith((".md", ".rst")) and (path.startswith("docs/") or "/" not in path):
+            continue
+        if path.startswith("tests/unit/") and name.startswith("test_") and path.endswith(".py"):
+            if (ROOT / path).is_file() and "::" not in path:
+                direct.add(path)
+                continue
+        if name in {"package.json", "package-lock.json", "pnpm-lock.yaml", "tsconfig.json"} or any(
+            k in path.lower()
+            for k in (
+                "contract",
+                "migration",
+                "schema",
+                "auth",
+                "permission",
+                "grant",
+                "privacy",
+                "credential",
+                "isolation",
+                "access",
+                "revocation",
+                "repositor",
+                "ledger",
+                "database",
+                "security",
+                "models.py",
+            )
+        ):
+            return {"all"}, set()
+        if path == "scripts/dev.py" or path.startswith("scripts/devtools/"):
+            scopes.add("devtools")
+        elif path.startswith("apps/web/") or path in {f"scripts/{s}.cjs" for s in WEB}:
+            scopes.add("web")
+        elif path.startswith("packages/model_gateway/adapters/openai_compatible/providers/"):
+            scopes.add("provider")
+        elif path.startswith(("packages/model_gateway/", "packages/evaluation/gateway_")):
+            scopes.add("gateway")
+        elif path.startswith(
+            (
+                "packages/voice/",
+                "apps/api/voice",
+                "apps/api/routes/voice",
+                "packages/evaluation/voice",
+                "scripts/voice_",
+            )
+        ):
+            scopes.add("voice")
+        elif path.startswith(("apps/api/coach", "apps/api/routes/coach", "scripts/coach_")):
+            scopes.add("coach")
+        else:
+            return {"all"}, set()
+    return scopes, direct
+
+
+def pytest_step(label: str, targets: list[str]):
+    return label, [PYTHON, "-m", "pytest", "--tb=short", "-m", "not integration", *targets]
+
+
+def plan(scopes: set[str], direct: set[str]):
+    if "all" in scopes:
+        yield pytest_step("unit:all", ["tests/unit"])
+    else:
+        paths = direct.copy()
+        for scope in sorted(scopes):
+            for pattern in SCOPES[scope]:
+                found = list((ROOT / "tests/unit").glob(f"test_{pattern}.py"))
+                if not found:
+                    raise ValueError(f"Missing unit tests for {pattern}")
+                paths.update(p.relative_to(ROOT).as_posix() for p in found)
+        if paths:
+            tag = "+".join(sorted(scopes - {"web"})) or "changed"
+            yield pytest_step(f"unit:{tag}", sorted(paths))
+    related = {"test_stream_timing": {"gateway", "provider"}, "test_voice_web_v2": {"voice"}}
+    for script in WEB:
+        if scopes & {"web", "all"} or scopes & related.get(script, set()):
+            yield script, [NODE, f"scripts/{script}.cjs"]

@@ -207,6 +207,24 @@ def build_scoped_runtime(settings, session_factory, memory_writer,
 
 ## Testing
 
+在仓库根目录使用项目虚拟环境。首次安装可运行 `uv sync --locked --extra legacy-gateway` 和 `npm ci --prefix apps/web`。以下快捷命令只做本地检查，原有脚本仍可独立运行。
+
+```sh
+python -m scripts.dev doctor
+python -m scripts.dev test --changed --dry-run
+python -m scripts.dev test --changed
+python -m scripts.dev test --staged
+python -m scripts.dev test --scope gateway
+python -m scripts.dev evaluate --suite voice
+python -m scripts.dev verify
+python -m scripts.dev report --last 10
+```
+
+- `--changed` 合并已暂存、未暂存及 Git 未忽略的新文件。加 `--base origin/main` 可包含共同祖先之后的提交。工作区有其他改动时用 `--staged` 按暂存路径选测，执行的仍是工作区代码。仅改根目录或 docs 下的说明文档会跳过。公共契约、权限、数据库和未知路径扩大到全部单测及前端检查。可手选 `provider`、`gateway`、`coach`、`voice`、`web`、`devtools` 或 `all`。
+- `evaluate` 用现有语音、网关、教学的合成样例回归评分器，支持 `voice`、`gateway`、`coach`。可用 `evaluate --suite coach --input sample.json` 校验已有 [Coach 合成回执](scripts/coach_evaluation.py)。不调用付费模型、不发布或消耗正式留出集，结果不能替代真实模型质量评测。
+- `verify` 依次执行已跟踪 Python 文件的 Ruff 检查、架构检查、全量单测和 Node 回归。请先暂存需要纳入 Ruff 的新文件。数据库集成、前端构建仍走 CI，双端联调和生产验收保留原流程。
+- 命令遇错即停并返回非零码。`.agenthub/dev/` 每次执行保存一份本地 JSON，仅含步骤名、起止时间、耗时、退出码和可确认的费用。离线评测费用为零，未计量值为 `null`。报告默认显示最近一次，跨任务的总计时扣除并行重叠和空档。加 `--dry-run` 只看执行计划，不记为通过。
+
 生产能力合入时记录了 **4,355 项单测通过、3 项跳过、21 项专项 PostgreSQL 集成测试通过**。上述数字和徽章是合入基线快照，本页更新未重跑完整测试套件。[测试口径与归档](docs/reviews/AGENTHUB_ENGINEERING_EVOLUTION_AND_INTERVIEW_GUIDE.md)
 
 ```sh
