@@ -26,6 +26,7 @@ _MEASUREMENTS = (
 )
 _COUNTS = ("cached_tokens", "input_tokens", "output_tokens", "total_tokens", "attempt_count")
 _LABELS = {
+    "operation": {"generate", "stream"},
     "gateway_adapter": {"native", "litellm"},
     "reasoning_mode": {"default", "off", "low", "high", "auto"},
     "provider": {
@@ -78,7 +79,11 @@ def _gateway_fields(
 ) -> dict[str, Any]:
     """Closed scalar vocabulary shared by evaluation and the production span."""
     fields: dict[str, Any] = {}
+    operation = attributes.get("operation")
+    streaming = type(operation) is str and operation == "stream"
     for key in _MEASUREMENTS:
+        if key in ("first_content_ms", "first_reasoning_ms") and not streaming:
+            continue
         value = attributes.get(key)
         if _number(value):
             fields[key] = value
@@ -107,6 +112,9 @@ def _gateway_fields(
     fallback = attributes.get("fallback_used")
     if type(fallback) is bool:
         fields["fallback_used"] = fallback
+    limited = attributes.get("output_limit_reached")
+    if type(limited) is bool:
+        fields["output_limit_reached"] = limited
     cost = attributes.get("estimated_cost")
     if type(cost) is Decimal and cost.is_finite() and cost >= 0:
         # Ordinary tiny estimates must survive the JSON logger's fixed-point

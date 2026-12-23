@@ -83,11 +83,20 @@ def parse_choice(raw: dict, *, stream: bool) -> tuple[dict, str | None]:
     return message, reason
 
 
+def is_refusal(message: dict, reason: str | None) -> bool:
+    return bool(message.get("refusal")) or (reason or "").strip().lower() in {
+        "content_filter",
+        "refusal",
+    }
+
+
 def parse_response(
     data: bytes, profile: ModelProfile, credential: ProviderCredential
 ) -> ModelResponse:
     raw = decode_object(data)
     message, reason = parse_choice(raw, stream=False)
+    if message.get("tool_calls") and is_refusal(message, reason):
+        raise bad_response()
     calls = tuple(_normalize_tool_call(call) for call in message.get("tool_calls") or ())
     if reason == "tool_calls" and not calls:
         raise bad_response()

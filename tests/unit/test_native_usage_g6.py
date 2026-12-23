@@ -5,7 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from packages.model_gateway.adapters.openai_compatible.usage import estimate_cost, normalize_usage
+from packages.core.canonical.json_hash import canonical_json_hash
+from packages.model_gateway.adapters.openai_compatible.usage import (
+    estimate_cache_savings,
+    estimate_cost,
+    normalize_usage,
+    pricing_snapshot,
+)
 from packages.model_gateway.contracts import CostEstimate, ModelUsage
 
 BEIJING = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -85,12 +91,69 @@ def test_beijing_peak_cache_discount(url):
 
 
 @pytest.mark.parametrize("url", [None, "https://api.deepseek.com/v1/"])
-def test_deepseek_frozen_upper_estimate_preserves_cache_hits(url):
+def test_deepseek_official_peak_estimate_preserves_cache_hits(url):
     usage = ModelUsage(10, 2, 12, 6)
     assert _cost("deepseek", url, "deepseek/deepseek-flash", usage) == CostEstimate(
-        Decimal("0.000036"), "CNY"
+        Decimal("0.00002424"), "CNY"
     )
     assert usage.cached_tokens == 6
+
+
+@pytest.mark.parametrize(
+    "provider,model,url,hit_price",
+    [
+        ("deepseek", "deepseek-flash", None, "0.04"),
+        ("openai-compatible", FLASH, WORKSPACE, "0.2"),
+        ("openai-compatible", "deepseek-v4.1-flash-1214", BEIJING, None),
+    ],
+)
+def test_rate_card_reconciles_with_frozen_evaluation_arithmetic(provider, model, url, hit_price):
+    from packages.evaluation.models import PricingSnapshot
+    from packages.evaluation.pricing import price_aggregate_usage
+
+    profile = SimpleNamespace(model=model)
+    credential = SimpleNamespace(provider=provider, base_url=url)
+    card = pricing_snapshot(profile, credential)
+    assert card is not None and "https:" not in str(card)
+    signature = card.pop("pricing_signature")
+    assert signature == canonical_json_hash(card)
+    assert card["model"] == model and card["tier"] == "peak"
+    assert card["cached_input_price_per_1m"] == hit_price
+    price = PricingSnapshot(
+        currency=card["currency"],
+        input_price_per_1m=Decimal(card["input_price_per_1m"]),
+        output_price_per_1m=Decimal(card["output_price_per_1m"]),
+        cached_input_price_per_1m=Decimal(hit_price) if hit_price is not None else None,
+    )
+    for hits in (0, 1, 500_000, 1_000_000):
+        usage = ModelUsage(1_000_000, 1_000_000, 2_000_000, hits)
+        expected = price_aggregate_usage(
+            price,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cached_tokens=hits,
+        )
+        cost = estimate_cost(profile, credential, usage)
+        assert cost.amount == expected.amount and cost.currency == expected.currency == "CNY"
+        savings = estimate_cache_savings(profile, credential, usage)
+        if hit_price is None:
+            assert savings is None and cost.amount == 10
+        else:
+            assert cost.amount + savings == 10
+            assert savings == Decimal(hits) * (2 - Decimal(hit_price)) / 1_000_000
+
+
+def test_unknown_price_and_missing_hit_counts_are_not_free():
+    profile = SimpleNamespace(model="deepseek-flash")
+    credential = SimpleNamespace(provider="deepseek", base_url=None)
+    for usage in (None, ModelUsage(5, 2, 7), ModelUsage(5, 2, 8, 1)):
+        assert estimate_cost(profile, credential, usage) is None
+        assert estimate_cache_savings(profile, credential, usage) is None
+    credential.base_url = "https://proxy.example.test/v1"
+    usage = ModelUsage(5, 2, 7, 5)
+    assert pricing_snapshot(profile, credential) is None
+    assert estimate_cost(profile, credential, usage) is None
+    assert estimate_cache_savings(profile, credential, usage) is None
 
 
 def test_beijing_voice_rates_and_tier():

@@ -262,6 +262,64 @@ def _tool(arguments, *, first=True):
     return call
 
 
+@pytest.mark.parametrize("reason", ["content_filter", "refusal", "stop"])
+@pytest.mark.parametrize("order", ["json", "same", "before", "after"])
+async def test_native_rejection_blocks_tools(reason, order):
+    refusal = {"refusal": "declined"} if reason == "stop" else {}
+    calls = {"tool_calls": [_tool("{}")]}
+    if order == "json":
+        choice = {"message": {**calls, **refusal}, "finish_reason": reason}
+        wire = _Wire(_http_response(json.dumps({"choices": [choice]}).encode()))
+    elif order == "same":
+        wire = _sse(_frame({**calls, **refusal}, reason))
+    else:
+        frames = [_frame(refusal, reason), _frame(calls)]
+        if order == "after":
+            frames.reverse()
+        wire = _sse(*frames, _frame({}, "tool_calls"))
+    events = []
+    with pytest.raises(ModelGatewayError) as caught:
+        await _consume(wire, order != "json", events)
+    assert caught.value.code == Code.MODEL_BAD_RESPONSE
+    assert not any(e.event_type in (Event.USAGE, Event.COMPLETED) for e in events)
+    if order != "after":
+        assert not any(e.event_type == Event.TOOL_CALL_DELTA for e in events)
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"content": "b"},
+        {"reasoning_content": "r"},
+        {"refusal": "no"},
+        {"tool_calls": [_tool("{}")]},
+    ],
+)
+async def test_native_early_usage_cannot_price_later_output(later):
+    finish = "tool_calls" if "tool_calls" in later else "stop"
+    wire = _sse(
+        {**_frame({"content": "a"}), "usage": USAGE},
+        {**_frame(later), "usage": None},
+        _frame({}, finish),
+    )
+    events = []
+    result = await _consume(wire, True, events)
+    assert result.usage is result.cost_estimate is None
+    assert not any(e.event_type == Event.USAGE for e in events)
+
+
+@pytest.mark.parametrize("trailer", [True, False])
+async def test_native_updated_usage_survives_empty_stop(trailer):
+    frames = [{**_frame({"content": "a"}), "usage": USAGE}, _frame({"content": "b"})]
+    if trailer:
+        frames.append({"choices": []})
+    frames[-1]["usage"] = dict(USAGE, completion_tokens=3, total_tokens=12)
+    events = []
+    result = await _consume(_sse(*frames, _frame({"content": ""}, "stop")), True, events)
+    assert result.content == "ab" and result.usage.total_tokens == 12
+    assert [e.usage for e in events if e.event_type == Event.USAGE] == [result.usage]
+
+
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("valid", [True, False])
 async def test_native_tool_arguments(stream, valid):

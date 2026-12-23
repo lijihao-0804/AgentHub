@@ -342,6 +342,7 @@ class GuardedProviderTransport(httpx.AsyncBaseTransport):
                 connecting.reschedule(None)
                 measured = True
                 self.send_started = True
+                timing.mark_dispatch()
                 timing.observe("connection_wait_ms", (time.perf_counter() - started) * 1000)
             if previous_trace is not None:
                 await previous_trace(name, info)

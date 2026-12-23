@@ -314,7 +314,14 @@ class ModelGatewayService(ModelGateway):
             "model.generate",
             _initial_trace_attributes(context, model_profile_id),
         )
-        span = GatewayTiming(span, started, prepare_ms, context_ms=context_ms, signature=signature)
+        span = GatewayTiming(
+            span,
+            started,
+            prepare_ms,
+            operation="generate",
+            context_ms=context_ms,
+            signature=signature,
+        )
         attempt_count = 0
         fallback_used = False
         provider: str | None = None
@@ -441,7 +448,7 @@ class ModelGatewayService(ModelGateway):
                         active_budget_reservation = None
                         pending_attempt.failure(ModelGatewayErrorCode.MODEL_TIMEOUT)
                         pending_attempt = None
-                        if self.workspace_quota is not None:
+                        if self.workspace_quota is not None or span.send_started:
                             raise _unknown_dispatch() from None
                         last_error = ModelGatewayError(
                             ModelGatewayErrorCode.MODEL_TIMEOUT, retryable=True
@@ -461,6 +468,13 @@ class ModelGatewayService(ModelGateway):
                         pending_attempt = None
                         if self.workspace_quota is not None and _ambiguous(error):
                             raise _unknown_dispatch() from None
+                        if _lost_dispatch(span, error):
+                            raise _unknown_dispatch() from None
+                        if (
+                            error.code is ModelGatewayErrorCode.MODEL_TIMEOUT
+                            and not error.retryable
+                        ):
+                            raise
                         # Only runtime can shrink the request before another send.
                         if error.code is ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED:
                             raise
@@ -613,7 +627,14 @@ class ModelGatewayService(ModelGateway):
             "model.generate",
             _initial_trace_attributes(context, model_profile_id),
         )
-        span = GatewayTiming(span, started, prepare_ms, context_ms=context_ms, signature=signature)
+        span = GatewayTiming(
+            span,
+            started,
+            prepare_ms,
+            operation="stream",
+            context_ms=context_ms,
+            signature=signature,
+        )
         attempt_count = 0
         fallback_used = False
         provider: str | None = None
@@ -767,7 +788,7 @@ class ModelGatewayService(ModelGateway):
                         active_budget_reservation = None
                         pending_attempt.failure(ModelGatewayErrorCode.MODEL_TIMEOUT)
                         pending_attempt = None
-                        if self.workspace_quota is not None:
+                        if self.workspace_quota is not None or span.send_started:
                             raise _unknown_dispatch() from None
                         if visible:
                             raise ModelGatewayError(
@@ -797,6 +818,13 @@ class ModelGatewayService(ModelGateway):
                             raise ModelGatewayError(
                                 ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED
                             ) from None
+                        if _lost_dispatch(span, error):
+                            raise _unknown_dispatch() from None
+                        if (
+                            error.code is ModelGatewayErrorCode.MODEL_TIMEOUT
+                            and not error.retryable
+                        ):
+                            raise
                         # Only runtime can shrink the request before another send.
                         if error.code is ModelGatewayErrorCode.MODEL_CONTEXT_LENGTH_EXCEEDED:
                             raise
@@ -1222,6 +1250,16 @@ class SqlAlchemyModelGateway(ModelGatewayService):
         )
 
 
+def _lost_dispatch(span: GatewayTiming, error: ModelGatewayError) -> bool:
+    """No transparent retry after an unacknowledged provider send."""
+    if error.code is ModelGatewayErrorCode.MODEL_TIMEOUT:
+        return span.send_started
+    return span.send_started and error.code in (
+        ModelGatewayErrorCode.MODEL_PROVIDER_UNAVAILABLE,
+        ModelGatewayErrorCode.MODEL_STREAM_INTERRUPTED,
+    )
+
+
 def _ambiguous(error: ModelGatewayError) -> bool:
     # Only an explicit refusal or a completed receipt rules out a lost reply.
     return not isinstance(error, EmptyModelResponseError) and error.code not in {
@@ -1298,6 +1336,8 @@ def _response_trace_attributes(
 
 def _receipt_trace_attributes(response: ModelResponse) -> dict[str, Any]:
     attributes: dict[str, Any] = {"provider": response.provider, "model": response.model}
+    if response.finish_reason in ("length", "stop", "tool_calls", "function_call"):
+        attributes["output_limit_reached"] = response.finish_reason == "length"
     if response.usage is not None:
         attributes.update(
             {

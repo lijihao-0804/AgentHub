@@ -56,7 +56,9 @@ def _preview_spec(version: AgentVersion) -> dict:
     return {**spec, "model": {**model, "capabilities": caps}}
 
 
-def _check_target(source: AgentVersion, target: AgentVersion, profile_id: UUID) -> None:
+def _check_target(
+    source: AgentVersion, target: AgentVersion, profile_id: UUID, *, rollback: bool = False
+) -> None:
     spec = source.resolved_spec
     model = spec["model"]
     expected = {
@@ -65,7 +67,11 @@ def _check_target(source: AgentVersion, target: AgentVersion, profile_id: UUID) 
             **model,
             "profile_id": str(profile_id),
             "timeout_seconds": 90.0,
-            "capabilities": {**model["capabilities"], **_POLICY},
+            "capabilities": {
+                **model["capabilities"],
+                **_POLICY,
+                "gateway_adapter": "litellm" if rollback else "native",
+            },
         },
     }
     if (
@@ -73,7 +79,7 @@ def _check_target(source: AgentVersion, target: AgentVersion, profile_id: UUID) 
         or target.agent_id != source.agent_id
         or target.workspace_id != source.workspace_id
         or target.created_by != source.created_by
-        or target.version_number != 3
+        or target.version_number != (4 if rollback else 3)
         or target.spec_schema_version != source.spec_schema_version
         or canonical_json_hash(expected) != target.resolved_spec_hash
         or canonical_json_hash(target.resolved_spec) != target.resolved_spec_hash
@@ -101,7 +107,7 @@ async def _locked_profile(session, version):
     return profile
 
 
-async def _publish(session, settings, agent_id, version_id, spec_hash):
+async def _publish(session, settings, agent_id, version_id, spec_hash, *, rollback):
     agent = await session.get(Agent, agent_id, with_for_update=True)
     if agent is None or COACH_PROMPT_VERSION != 3 or agent.name != COACH_NAME:
         raise ValueError("Expected the dedicated v3 Coach")
@@ -110,13 +116,16 @@ async def _publish(session, settings, agent_id, version_id, spec_hash):
             select(AgentVersion)
             .where(AgentVersion.agent_id == agent_id)
             .order_by(AgentVersion.version_number)
-            .limit(4)
+            .limit(5)
             .with_for_update()
         )
     ).all()
     if (
-        len(versions) not in (2, 3)
-        or not any(v.id == version_id and v.resolved_spec_hash == spec_hash for v in versions[1:])
+        len(versions) not in ((3, 4) if rollback else (2, 3))
+        or not any(
+            v.id == version_id and v.resolved_spec_hash == spec_hash
+            for v in versions[2 if rollback else 1 :]
+        )
         or any(
             v.workspace_id != agent.workspace_id
             or canonical_json_hash(v.resolved_spec) != v.resolved_spec_hash
@@ -195,13 +204,22 @@ async def _publish(session, settings, agent_id, version_id, spec_hash):
         raise ValueError("Expected official DeepSeek Flash")
 
     capabilities = {**baseline.capabilities, **_POLICY}
-    if current.id != source.id:
-        target_profile = await _locked_profile(session, current)
+    if len(versions) >= 3:
+        target_profile = await _locked_profile(session, versions[2])
         if target_profile.id in (original.id, baseline.id) or canonical_json_hash(
             target_profile.capabilities
         ) != canonical_json_hash(capabilities):
             raise ValueError("Coach gateway profile drift")
-        _check_target(source, current, target_profile.id)
+        _check_target(source, versions[2], target_profile.id)
+        if rollback:
+            capabilities["gateway_adapter"] = "litellm"
+            if len(versions) == 4:
+                recovered = await _locked_profile(session, current)
+                if recovered.id in (original.id, baseline.id, target_profile.id) or (
+                    canonical_json_hash(recovered.capabilities) != canonical_json_hash(capabilities)
+                ):
+                    raise ValueError("Coach recovery profile drift")
+                _check_target(source, current, recovered.id, rollback=True)
 
     # Lock the current profile before inspecting it, including on replay.
     publisher = AgentPublishService(settings=settings)
@@ -212,7 +230,7 @@ async def _publish(session, settings, agent_id, version_id, spec_hash):
         or canonical_json_hash(preview["resolved_spec"]) != preview["resolved_spec_hash"]
     ):
         raise ValueError("Coach draft drift")
-    if current.id != source.id:
+    if len(versions) == (4 if rollback else 3):
         return current
 
     profile = await ProductControlPlaneService().create_model_profile(
@@ -232,14 +250,27 @@ async def _publish(session, settings, agent_id, version_id, spec_hash):
     await publisher.update_draft(session, context, agent.id, {"model_profile_id": profile.id})
     published = await publisher.publish(session, context, agent.id)
     target = await publisher.get_version(session, context, agent.id, published.id)
-    _check_target(source, target, profile.id)
+    _check_target(source, target, profile.id, rollback=rollback)
     return target
 
 
 async def publish_coach_gateway(
-    session: AsyncSession, settings: Settings, agent_id: UUID, version_id: UUID, spec_hash: str
+    session: AsyncSession,
+    settings: Settings,
+    agent_id: UUID,
+    version_id: UUID,
+    spec_hash: str,
+    *,
+    rollback: bool = False,
 ) -> AgentVersion:
-    """Accept only the verified second pin or its exact third release on replay."""
+    """Publish a native upgrade, or an explicit append-only legacy recovery."""
+    if type(rollback) is not bool:
+        raise ValueError("Invalid recovery flag")
+    if rollback:
+        from importlib.util import find_spec
+
+        if find_spec("litellm") is None:
+            raise ValueError("Install the legacy gateway extra before recovery")
     if not agent_id.int or not version_id.int or not re.fullmatch("[0-9a-f]{64}", spec_hash):
         raise ValueError("Invalid Coach pin")
     # Inner service commits release savepoints only, retaining the agent lock.
@@ -249,12 +280,14 @@ async def publish_coach_gateway(
             join_transaction_mode="create_savepoint",
             expire_on_commit=False,
         ) as isolated:
-            result = await _publish(isolated, settings, agent_id, version_id, spec_hash)
+            result = await _publish(
+                isolated, settings, agent_id, version_id, spec_hash, rollback=rollback
+            )
             await isolated.commit()
             return result
 
 
-async def main() -> None:
+async def main(*, rollback: bool = False) -> None:
     pin = (
         UUID(os.environ["AGENTHUB_COACH_AGENT_ID"]),
         UUID(os.environ["AGENTHUB_COACH_VERSION_ID"]),
@@ -264,7 +297,7 @@ async def main() -> None:
     engine, factory = create_database(settings.database_url, settings=settings)
     try:
         async with factory() as session:
-            result = await publish_coach_gateway(session, settings, *pin)
+            result = await publish_coach_gateway(session, settings, *pin, rollback=rollback)
     finally:
         await engine.dispose()
     print(
@@ -279,7 +312,11 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--recover-litellm", action="store_true")
     try:
-        asyncio.run(main())
+        asyncio.run(main(rollback=parser.parse_args().recover_litellm))
     except Exception:
         raise SystemExit("Coach gateway publication failed") from None

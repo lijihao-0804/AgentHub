@@ -7,27 +7,46 @@ import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, TypeVar
+from decimal import Decimal
+from typing import Any, Literal, TypeVar
 
 from packages.observability.contracts import TraceSpan
 
 _T = TypeVar("_T")
 _ACTIVE: ContextVar[GatewayTiming | None] = ContextVar("gateway_attempt", default=None)
-_ALLOWED = frozenset(
-    {"connection_wait_ms", "response_headers_ms", "first_reasoning_ms", "first_content_ms"}
-)
+_DELTAS = frozenset({"first_reasoning_ms", "first_content_ms"})
+_ALLOWED = _DELTAS | {"connection_wait_ms", "response_headers_ms"}
 
 
 def observe(name: str, duration_ms: float) -> None:
     current = _ACTIVE.get()
-    if current is not None and name in _ALLOWED and math.isfinite(duration_ms) and duration_ms >= 0:
+    if current is None or name not in _ALLOWED:
+        return
+    # Native decoding also visits complete, non-streaming messages.
+    if name in _DELTAS and current.operation != "stream":
+        return
+    if math.isfinite(duration_ms) and duration_ms >= 0:
         current.values.setdefault(name, round(duration_ms, 3))
+
+
+def mark_dispatch() -> None:
+    """Fence indeterminate sends even with no trace sink or timing samples."""
+    current = _ACTIVE.get()
+    if current is not None:
+        current.send_started = True
 
 
 def mark(name: str) -> None:
     current = _ACTIVE.get()
     if current is not None:
         observe(name, (time.perf_counter() - current.started) * 1000)
+
+
+def record_native_price(signature: str, amount: Decimal, savings: Decimal | None) -> None:
+    """Bind a native quote to the current physical send, without retaining the request."""
+    current = _ACTIVE.get()
+    if current is not None:
+        current.price = (signature, amount, savings)
 
 
 class GatewayTiming:
@@ -39,10 +58,14 @@ class GatewayTiming:
         started: float,
         prepare_ms: float | None = None,
         *,
+        operation: Literal["generate", "stream"] | None = None,
         context_ms: float | None = None,
         signature: str | None = None,
     ):
         self.span = span
+        self.operation = (
+            operation if type(operation) is str and operation in ("generate", "stream") else None
+        )
         self.context_ms = context_ms
         self.signature = signature
         self.mode: str | None = None
@@ -51,12 +74,34 @@ class GatewayTiming:
         self.values: dict[str, float] = {}
         self.adapter: str | None = None
         self.attempt_started: float | None = None
+        self.attempts_started = 0
+        self.send_started = False
+        self.price: tuple[str, Decimal, Decimal | None] | None = None
 
     def begin(self, adapter: str | None, mode: str | None = None) -> None:
+        self.attempts_started += 1
+        self.send_started = False
+        self.price = None
         self.mode = mode
         self.values.clear()
         self.adapter = adapter
         self.attempt_started = time.perf_counter()
+
+    def _project_price(self, data: dict[str, Any]) -> None:
+        # The response only prices the final attempt. A timeout or a rejected
+        # completion may also be billable, even if the fallback later succeeded.
+        if self.price is not None:
+            signature, amount, savings = self.price
+            if data.get("estimated_cost") == amount and data.get("currency") == "CNY":
+                data["pricing_signature"] = signature
+                if savings is not None:
+                    data["cache_savings"] = savings
+        attempts = data.get("attempt_count")
+        if type(attempts) is int and attempts == self.attempts_started == 1:
+            return
+        for field in ("estimated_cost", "currency", "pricing_signature", "cache_savings"):
+            if field in data:
+                data[f"last_attempt_{field}"] = data.pop(field)
 
     @contextmanager
     def bind(self) -> Iterator[None]:
@@ -69,6 +114,8 @@ class GatewayTiming:
     async def stream(self, events: AsyncIterator[_T], timeout: float) -> AsyncIterator[_T]:
         import asyncio
 
+        if self.operation is None:
+            self.operation = "stream"
         deadline = asyncio.get_running_loop().time() + timeout
         try:
             while True:
@@ -94,7 +141,14 @@ class GatewayTiming:
         failure_code: str | None = None,
     ) -> None:
         data = dict(attributes or {})
+        # Neither a response attribute nor a capability declaration proves a delta.
+        data.pop("operation", None)
+        for key in _DELTAS:
+            data.pop(key, None)
+        if self.operation is not None:
+            data["operation"] = self.operation
         data.update(self.values)
+        self._project_price(data)
         now = time.perf_counter()
         data["total_ms"] = round((now - self.started) * 1000, 3)
         if self.prepare_ms is not None:

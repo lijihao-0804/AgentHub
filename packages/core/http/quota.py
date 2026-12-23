@@ -56,6 +56,28 @@ for i=0,60 do
 end
 if rpm > tonumber(ARGV[4]) or tpm > tonumber(ARGV[6]) then return 2 end
 local cost = tonumber(ARGV[7])
+-- The optional model keys precede the readiness key. Check both scopes
+-- before charging either. All deadlines use the same Redis UTC clock.
+local user_rpm = tonumber(ARGV[14] or '0')
+local user_daily = tonumber(ARGV[15] or '0')
+local user_next = 1
+if user_rpm > 0 then
+    local used = 1
+    for i=0,60 do
+        local row = redis.call('HMGET',KEYS[5],i,'r'..i)
+        if row[1] and tonumber(row[1]) >= sec-60 then
+            if tonumber(row[1]) > sec then return -1 end
+            used = used + tonumber(row[2])
+            if i == current then user_next = 1 + tonumber(row[2]) end
+        end
+    end
+    if used > user_rpm then return 2 end
+end
+if user_daily > 0 then
+    local used = redis.call('GET',KEYS[6])
+    if used and not string.match(used,'^[1-9]%d*$') then return -1 end
+    if cost + tonumber(used or 0) > user_daily then return 3 end
+end
 if cost > 0 then
     local d, m = 'd'..ARGV[9], 'm'..ARGV[10]
     local currency = redis.call("HGET",spend,"currency")
@@ -67,6 +89,14 @@ if cost > 0 then
     redis.call('HINCRBY',spend,d,cost)
     redis.call('HINCRBY',spend,m,cost)
     redis.call('EXPIRE',spend,2851200)
+end
+if user_rpm > 0 then
+    redis.call('HSET',KEYS[5],current,sec,'r'..current,user_next)
+    redis.call('EXPIRE',KEYS[5],62)
+end
+if user_daily > 0 then
+    redis.call('INCRBY',KEYS[6],ARGV[7])
+    redis.call('EXPIRE',KEYS[6],172800)
 end
 redis.call('HSET',rate,current,sec,'r'..current,nr,'t'..current,nt)
 redis.call('EXPIRE',rate,62)
@@ -119,9 +149,13 @@ class ModelLimits(RunLimits):
     daily_micros: int
     monthly_micros: int
     currency: str
+    user_rpm: int | None = None
+    user_daily_micros: int | None = None
 
     def __post_init__(self):
         super().__post_init__()
+        if any(v is not None and not positive(v) for v in (self.user_rpm, self.user_daily_micros)):
+            raise ValueError("Invalid principal model limits")
         if not all(positive(v) for v in (self.tpm, self.daily_micros, self.monthly_micros)):
             raise ValueError("Invalid workspace model limits")
         if len(self.currency) != 3 or not all("A" <= c <= "Z" for c in self.currency):
@@ -211,6 +245,21 @@ class RedisWorkspaceAdmission:
         # Workspace UUID is globally unique. An alternate org cannot mint a fresh bucket.
         root = "ah:q1:{" + workspace(context).hex + "}:"
         prefix = root + ("model" if model else "run")
+        user_prefix = None
+        user_limits = ()
+        if model and (limits.user_rpm or limits.user_daily_micros):
+            # Only the authorized server context identifies a principal. A Coach
+            # integration actor remains one actor, not one per browser subject.
+            try:
+                if not isinstance(context, WorkspaceExecutionContext):
+                    raise ValueError
+                principal = UUID(context.organization.principal.user_id)
+                if not principal.int:
+                    raise ValueError
+            except (AttributeError, TypeError, ValueError):
+                raise QuotaError("WORKSPACE_SCOPE_INVALID") from None
+            user_prefix = prefix + ":user:" + principal.hex
+            user_limits = (limits.user_rpm or 0, limits.user_daily_micros or 0)
         guard = REDIS_PRIMARY_GUARD if self.guarded else ""
         extra = (root + "ready",) if self.guarded else ()
         key = prefix + ":leases"
@@ -261,14 +310,18 @@ class RedisWorkspaceAdmission:
                     sec, _ = await self.redis.time()
                     day = sec // 86400
                     month = datetime.fromtimestamp(sec, UTC).strftime("%Y%m")
+                    user_keys = (
+                        (user_prefix + ":rate", f"{user_prefix}:cost:{day}") if user_prefix else ()
+                    )
                     slot.deadline = loop.time() + 3 * interval
                     status = await self.redis.eval(
                         guard + _TAKE,
-                        4 + len(extra),
+                        4 + len(user_keys) + len(extra),
                         key,
                         prefix + ":rate",
                         prefix + ":cost:" + month,
                         prefix + ":paid:" + (run_id.hex if run_id else "none"),
+                        *user_keys,
                         *extra,
                         lease,
                         self.lease_ms,
@@ -283,6 +336,7 @@ class RedisWorkspaceAdmission:
                         limits.monthly_micros if model else 0,
                         limits.currency if model else "",
                         "resume" if resume else ("claim" if run_id else "new"),
+                        *user_limits,
                     )
             except Exception:
                 raise QuotaError() from None

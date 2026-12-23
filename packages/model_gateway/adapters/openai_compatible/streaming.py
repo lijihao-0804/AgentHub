@@ -12,7 +12,7 @@ from packages.model_gateway.contracts import ModelResponse, ModelStreamEvent, Mo
 from packages.model_gateway.errors import ModelGatewayError, ModelGatewayErrorCode
 from packages.model_gateway.models import ModelProfile, ProviderCredential
 
-from .response import bad_response, decode_object, parse_choice, text
+from .response import bad_response, decode_object, is_refusal, parse_choice, text
 from .usage import estimate_cost, normalize_usage
 
 MAX_EVENT_BYTES = 256 * 1024
@@ -84,6 +84,7 @@ async def stream_response(
     tools: dict[int, dict[str, Any]] = {}
     reason = usage = response_id = None
     final_usage = done = saw_choice = False
+    refused = False
     async with aclosing(_events(response)) as events:
         async for data in events:
             if data.strip(b" \t") == b"[DONE]":
@@ -101,9 +102,13 @@ async def stream_response(
                 continue
             delta, finish = parse_choice(raw, stream=True)
             saw_choice = True
-            if delta:
-                if final_usage and raw_usage is None:
-                    # A trailer before later content is not a final receipt.
+            # A later finish reason must not undo a refusal in an earlier chunk.
+            refused = refused or is_refusal(delta, finish)
+            if refused and (tools or delta.get("tool_calls")):
+                raise bad_response()
+            if any(value for key, value in delta.items() if key != "role"):
+                if raw_usage is None:
+                    # Both inline and trailer usage cover only output seen so far.
                     usage = None
                 final_usage = False
                 reason = None

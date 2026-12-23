@@ -141,6 +141,8 @@ class WorkspaceQuotas:
                     policy.daily_micros,
                     policy.monthly_micros,
                     policy.currency,
+                    user_rpm=policy.model_user_rpm,
+                    user_daily_micros=policy.model_user_daily_micros,
                 ),
                 guarded=policy.guarded,
                 lease_ms=settings.workspace_quota_lease_ms,

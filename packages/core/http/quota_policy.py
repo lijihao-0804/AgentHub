@@ -46,6 +46,9 @@ class WorkspaceQuotaPolicy(BaseModel):
     model_inflight: Count
     model_rpm: Count
     model_tpm: Count
+    # AgentHub principal within this workspace, never an external Coach subject.
+    model_user_rpm: Count | None = None
+    model_user_daily_micros: Count | None = None
     daily_micros: Count
     monthly_micros: Count
     currency: str = Field(pattern="^[A-Z]{3}$")

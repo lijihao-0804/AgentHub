@@ -89,6 +89,39 @@ _METRICS = {
     "status_code",
 }
 _REDACTED = "***REDACTED***"
+_MODEL_TIMES = frozenset({
+    "context_build_ms", "gateway_prepare_ms", "connection_wait_ms", "response_headers_ms",
+    "first_reasoning_ms", "first_content_ms", "total_ms", "output_tokens_per_second",
+})
+_MODEL_ENUMS = {
+    "operation": {"generate", "stream"},
+    "gateway_adapter": {"native", "litellm"},
+    "reasoning_mode": {"default", "off", "low", "high", "auto"},
+}
+
+
+def _model_metadata(fields: dict[str, Any]) -> dict[str, Any]:
+    """Second, closed allowlist at the sink. Never accept model aliases or deltas."""
+    result: dict[str, Any] = {}
+    for key in _MODEL_TIMES:
+        value = fields.get(key)
+        if type(value) in (int, float) and 0 <= value < 2**63:
+            result[key] = value
+    for key, allowed in _MODEL_ENUMS.items():
+        value = fields.get(key)
+        if type(value) is str and value in allowed:
+            result[key] = value
+    digest = fields.get("gateway_signature")
+    if type(digest) is str and re.fullmatch("[0-9a-f]{64}", digest):
+        result["gateway_signature"] = digest
+    for key in ("attempt_count", "cached_tokens"):
+        value = fields.get(key)
+        if type(value) is int and 0 <= value < 2**63:
+            result[key] = value
+    for key in ("fallback_used", "output_limit_reached"):
+        if type(fields.get(key)) is bool:
+            result[key] = fields[key]
+    return result
 
 
 def _identifier(value: Any) -> str | None:
@@ -152,6 +185,12 @@ def _metadata(fields: dict[str, Any], depth: int = 0) -> dict[str, Any]:
         elif depth < 4 and key in {"trace_span", "details", "nested", "items", "metadata"}:
             if type(value) is dict:
                 result[key] = _metadata(value, depth + 1)
+                if (
+                    key == "trace_span"
+                    and type(value.get("span")) is str
+                    and value["span"] in ("model.generate", "model.empty_response")
+                ):
+                    result[key].update(_model_metadata(value))
             elif type(value) in (tuple, list):
                 result[key] = [
                     _metadata(item, depth + 1) for item in value[:32] if type(item) is dict

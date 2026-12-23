@@ -115,6 +115,34 @@ async def test_requires_exact_second_pin(db_factory):
     assert await _state(db_factory, second) == before
 
 
+async def test_recover_adapter_appends_once_without_changing_prior_turns(db_factory):
+    settings, _, second = await _baseline(db_factory, historical=True)
+    third = await _upgrade(db_factory, settings, _pin(second))
+    before = await _state(db_factory, second)
+
+    async def recover(version):
+        async with db_factory() as session:
+            return await gateway.publish_coach_gateway(
+                session, settings, *_pin(version), rollback=True
+            )
+
+    with pytest.raises(ValueError):
+        await recover(second)
+    fourth = await recover(third)
+    assert (await recover(third)).id == (await recover(fourth)).id == fourth.id
+    assert fourth.version_number == 4
+    expected = deepcopy(third.resolved_spec)
+    expected["model"]["profile_id"] = fourth.resolved_spec["model"]["profile_id"]
+    expected["model"]["capabilities"]["gateway_adapter"] = "litellm"
+    assert fourth.resolved_spec == expected
+    with pytest.raises(ValueError):
+        await _upgrade(db_factory, settings, _pin(third))
+    assert (await _state(db_factory, second))[4] == {
+        **before[4],
+        fourth.id: (fourth.resolved_spec_hash, expected),
+    }
+
+
 @pytest.mark.parametrize(
     "change", ["inactive", "permission", "draft", "profile", "endpoint", "replay"]
 )
