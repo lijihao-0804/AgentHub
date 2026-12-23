@@ -93,6 +93,9 @@ async def test_everyday_deliverable_preserves_the_whole_request(route, text, sty
         ("为什么一次网络故障不足以确认根因？", "区分已知与猜测"),
         ("应用迁移时怎么安排回滚顺序？", "各步前提"),
         ("怎么回复室友的消息，告诉她快递到了？", "分清说话人"),
+        ("他邀我出门，替我回个轻松的微信，说我正在忙。", "分清说话人"),
+        ("任务依次收到三次通知，其中一次重复，每次返回什么结果？", "当时的有效值"),
+        ("换了分流算法，怎么验证观察到的提升来自算法而非流量变化？", "固定对照条件"),
     ],
 )
 async def test_task_specific_evidence_checks(route, text, check):

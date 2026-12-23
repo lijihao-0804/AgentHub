@@ -180,8 +180,8 @@ def code_plan(payload: CoachTurn) -> PresentationPlan | None:
 # A check on the answer, not a required output schema or another model call.
 # Keep it independent of the decision to offer a renderer or enable thinking.
 _ACCURACY = (
-    "先判断用户意图，逐问作答，按需说明必要条件。省略自检，不复述提示。"
-    "按指定格式逐字核对固定文字。核实附带断言，删去无据推断与矛盾举例，答完即止。"
+    "先判断用户意图，逐问作答。常见现象不等于必要条件。省略自检，不复述提示。"
+    "逐字核对固定文字。核实附带断言，删去无据扩展和重复总结，答完即止。"
 )
 _BRIEF = "限长优先。只问结果只给结果。"
 _EXPLAIN = "仅问判断给出依据即止。解释说清机制和适用条件，优先用原题数据，必要时用小例子。"
@@ -215,8 +215,8 @@ _CHANGE_QUERY = re.compile(
     r"(?:变[大小快慢长短高低]|增加|降低|升高|减少)还是"
 )
 _INVESTIGATION = re.compile(
-    r"定位|诊断|排查|复现|根因|证据|归因|因果|证实|排除|对照实验|"
-    r"(?:怎么|如何|怎样)(?:验证|判断|确认|区分|查明)|"
+    r"定位|诊断|排查|复现|根因|证据|归因|因果|证实|排除|对照|分清|"
+    r"(?:怎么|如何|怎样)(?:离线|在线|独立|分别)?(?:验证|判断|确认|区分|查明)|"
     r"(?a:\b(?:diagnose|verify|reproduce|evidence|infer|causal)\b)",
     re.I,
 )
@@ -254,7 +254,7 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
     if _LIMIT.search(request):
         style = _BRIEF
     elif interview:
-        style = "先直接回答，讲清机制和适用边界。比较取舍，必要时举例。遵守用户明确的篇幅要求。"
+        style = "先直接回答，讲清机制和适用边界。必要时举例并验算。遵守用户明确的篇幅要求。"
         if _analysis_requested(request):
             style += _DETAIL
     elif _analysis_requested(request):
@@ -269,7 +269,11 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
             "涉及速率时，分清单位时间的量与每单位所需时间。"
         )
     elif _INVESTIGATION.search(request):
-        verify = "区分已知与猜测。验证时控制其他变量，指出什么观测能区分不同解释。"
+        verify = "区分已知与猜测。固定对照条件，给能区分解释的观测和判据，优先最小可行验证。"
+    elif re.search(
+        r"(?:依次|先后|每一步|每次).{0,120}(?:结果|收到|发生|变化|变成|更新|什么)", request
+    ):
+        verify = "按序记录实际生效的状态，各步结论只引用当时的有效值。"
     elif re.search(r"回退|回滚|迁移|灰度|状态变更|状态转换|恢复顺序", request):
         verify = "按时间顺序核对各步前提和已产生的状态，检查失败后的兼容性。"
     elif _QUANTITY.search(compact):
@@ -312,7 +316,13 @@ def _explanation_check(payload: CoachTurn, *, interactive: bool = False) -> str:
     if _CODE.search(text) or _PROBLEM.search(text):
         return ""
     prose = re.sub(r"题设|问题|命题|逐步推导|逐一分析|序列化", "", compact)
-    if _VISUAL_OR_PROBLEM.search(re.sub(_SHORT_FORMAT, "", prose)):
+    # Preserve ambiguous renderers. A technical clause still benefits from
+    # scoped factual checks even when surrounding context mentions a view.
+    if _VISUAL_OR_PROBLEM.search(re.sub(_SHORT_FORMAT, "", prose)) and not (
+        interactive
+        and not _VIEW_ACTION.search(compact)
+        and (_REASON.search(compact) or _INVESTIGATION.search(compact))
+    ):
         return ""
     # A renderer has already been negotiated. Apply the same factual checks to
     # scenario questions without changing the renderer, model or token budget.
@@ -637,7 +647,7 @@ _DRAFT = re.compile(
     r"|(?:改|说|写)(?:得|成|为)?(?:更|再)?(?:自然|口语|委婉|礼貌|温和|客气)"
     r"|(?:怎么|如何|怎样)(?:委婉|礼貌|自然|客气)?地?(?:说(?!明)|开口|表达|打招呼|拒绝|邀请)"
     r"|(?:怎么|如何|怎样|(?:帮|替|为|给)我)(?:直接|简单|这样)?"
-    r"(?:回复|回话|回应|回(?=他|她|对方|才|更|比较|[?。!]|$)|回.{0,10}(?:消息|来信|留言|感谢|问候))"
+    r"(?:回复|回话|回应|回(?=他|她|对方|才|更|比较|[?。!]|$)|回.{0,10}(?:消息|微信|短信|邮件|来信|留言|感谢|问候))"
     r"|(?:帮|替|为|给)我发.{0,10}(?:消息|短信|通知|邀请|祝福)"
     r"|(?:写|拟|起草|编|(?<!返)回)(?:几|两|[0-9一二三四五六七八九十]+)?(?:条|封|段|句|首|篇|则)"
     r"|(?:写|拟|起草|编|改得|改成).{0,16}(?:文案|消息|邮件|短信|通知|邀请|祝福|开场白|致辞|对白|故事|标题|口吻|语气|情况说明)"
