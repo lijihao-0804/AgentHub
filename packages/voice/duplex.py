@@ -105,6 +105,17 @@ async def _first(stream: AsyncIterator[str]) -> str:
     raise VoiceError("empty_answer")
 
 
+async def _watch_revocation(revoked: asyncio.Event | None, operation, *args, **kwargs):
+    # Signal inside the failing task. Waiting for the race or gather to unwind
+    # leaves a ready PCM reader free to publish during stream cleanup.
+    try:
+        return await operation(*args, **kwargs)
+    except VoiceError as exc:
+        if revoked is not None and exc.code == "revoked":
+            revoked.set()
+        raise
+
+
 async def _race(
     provider: VoiceProvider,
     text: str,
@@ -113,6 +124,7 @@ async def _race(
     mark: Callable[[str], None],
     *,
     enabled: bool,
+    revoked: asyncio.Event | None,
 ) -> AsyncIterator[tuple[bool, str]]:
     """Only a complete, accepted foreground utterance can precede visible expert text.
 
@@ -129,12 +141,21 @@ async def _race(
             # Narrower than expert admission. Do not delegate sensitive prompts.
             pass
     if not messages:
-        async for chunk in expert:
-            yield False, chunk
+        try:
+            async for chunk in expert:
+                yield False, chunk
+        except VoiceError as exc:
+            # Direct reads have no worker watching them. Fence PCM before
+            # the caller starts closing the expert (which may suspend).
+            if revoked is not None and exc.code == "revoked":
+                revoked.set()
+            raise
         return
-    pending = asyncio.create_task(_first(expert))
+    pending = asyncio.create_task(_watch_revocation(revoked, _first, expert))
     ready = asyncio.get_running_loop().create_future()
-    front = asyncio.create_task(_foreground(provider, text, messages, stats, mark, ready=ready))
+    front = asyncio.create_task(
+        _watch_revocation(revoked, _foreground, provider, text, messages, stats, mark, ready=ready)
+    )
     try:
         await asyncio.wait((pending, front, ready), return_when=asyncio.FIRST_COMPLETED)
         # Recheck the floor at dispatch, including ties and a concurrent denial.
@@ -159,10 +180,15 @@ async def _race(
             yield False, chunk
             if front.done():
                 break
-            pending = asyncio.ensure_future(anext(expert))
+            pending = asyncio.create_task(_watch_revocation(revoked, anext, expert))
         front.result()
         async for chunk in expert:
             yield False, chunk
+    except VoiceError as exc:
+        # Once the foreground is done, expert reads run in this task.
+        if revoked is not None and exc.code == "revoked":
+            revoked.set()
+        raise
     finally:
         for task in (front, pending):
             if not task.done():
@@ -181,11 +207,16 @@ async def relay(
     mark: Callable[[str], None],
     *,
     enabled: bool,
+    revoked: asyncio.Event | None = None,
 ) -> AsyncIterator[tuple[bool, str]]:
     """Suppress only a repeated opening sentence, even across token boundaries."""
     openings: set[str] = set()
     pending = ""
-    async with aclosing(_race(provider, text, expert, stats, mark, enabled=enabled)) as parts:
+    if revoked is None:
+        revoked = asyncio.Event()
+    async with aclosing(
+        _race(provider, text, expert, stats, mark, enabled=enabled, revoked=revoked)
+    ) as parts:
         async for intro, chunk in parts:
             if intro:
                 # Like sentence aggregation in Pipecat, dispatch one checked unit
@@ -210,5 +241,9 @@ async def relay(
                 if not chunk:
                     continue
             yield intro, chunk
+        # A cancelled foreground can report denial during the existing join
+        # at expert EOF. Do not release a buffered tail or report success.
+        if revoked.is_set():
+            raise VoiceError("revoked")
         if pending:
             yield False, pending

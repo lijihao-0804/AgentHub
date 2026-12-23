@@ -214,6 +214,14 @@ async def run_turn(
     emitted = asyncio.Lock()
     synthesized = ""
     first_commit = True
+    revoked = asyncio.Event()
+
+    def check_active() -> None:
+        # A provider may finish a pending read even after cancellation.
+        if asyncio.current_task().cancelling():
+            raise asyncio.CancelledError
+        if revoked.is_set():
+            raise VoiceError("revoked")
 
     def mark(key: str) -> None:
         if input_end is None:
@@ -224,6 +232,7 @@ async def run_turn(
         if isinstance(item, dict):
             check_speech_fields(item["text"])
         async with emitted:
+            check_active()
             await emit(item)
 
     async def enqueue(segment: str) -> None:
@@ -445,6 +454,10 @@ async def run_turn(
                 if tts_count < 7:
                     await enqueue(segment)
                     tts_count += 1
+                    if first and intro:
+                        # The opener used the initial yield. Give an idle
+                        # speaker the expert's first clause before a buffered tail.
+                        await asyncio.sleep(0)
                 else:
                     tts_tail += segment
                 first = False
@@ -463,6 +476,7 @@ async def run_turn(
                 stats,
                 mark,
                 enabled=reason and not stats.recognition_review and policy.allow_foreground(text),
+                revoked=revoked,
             )
             async with _stream(expert), _stream(relay):
                 async for opener, part in relay:
@@ -543,6 +557,7 @@ async def run_turn(
         async with provider.speaker(stats.usage) as speak:
             done = False
             while not done and (segment := await segments.get()) is not None:
+                check_active()
                 # Do not wait for the next clause. After first sound, coalesce
                 # already admitted text accumulated during playout to avoid
                 # repeated commits and re-billing of the same prefix.
@@ -559,6 +574,7 @@ async def run_turn(
                     mark("tts_begin_ms")
                 async with _stream(speak(segment)) as stream:
                     async for pcm in stream:
+                        check_active()
                         if not isinstance(pcm, bytes) or not pcm or len(pcm) % 2:
                             raise VoiceError("invalid_output_pcm")
                         total += len(pcm)
@@ -578,16 +594,24 @@ async def run_turn(
                 synthesized += segment
 
     # Start the speaker independently of ASR. Neither side can outlive the turn.
-    speaker = asyncio.create_task(consume())
-    producer = asyncio.create_task(produce())
+    speaker = asyncio.create_task(duplex._watch_revocation(revoked, consume))
+    producer = asyncio.create_task(duplex._watch_revocation(revoked, produce))
     try:
         answer, _ = await asyncio.gather(producer, speaker)
+        check_active()
         stats.script_matched = synthesized == answer
         if not stats.script_matched:
             raise VoiceError("script_mismatch")
         return answer
+    except asyncio.CancelledError:
+        # Cancellation can interrupt the receipt drain even after the last
+        # PCM block. Preserve reported counts, never infer missing usage.
+        stats.usage.complete = False
+        raise
     finally:
         for task in (producer, speaker):
             if not task.done():
                 task.cancel()
         await asyncio.gather(producer, speaker, return_exceptions=True)
+        if revoked.is_set() or stats.tts_started != stats.tts_finished:
+            stats.usage.complete = False
