@@ -16,6 +16,7 @@ _CATALOG_ECHO = re.compile(r"\[\[view:([a-z][a-z0-9_]{0,23})\]\][ \t]+(?=#[0-9]{
 _INLINE_VIEW = re.compile(r"\[\[view:[a-z][a-z0-9_]{0,23}\]\][ \t]*(?=[\w*#])")
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,23}")
 _UI_PREFIX = "[[ui:"
+_UI_NONE = "[[ui:none]]"
 _UI_MAX_LINE = 12_288  # From the marker through LF, including an optional CR.
 # Alternate spellings are recognized for suppression only, never for selection.
 _UI_OPEN = "[［【"
@@ -39,6 +40,15 @@ _STRUCTURE = re.compile(r'["\\{}｛｝\[\]［］【】\n]')
 # rejection and semantic validation belong to the resolver.
 _UI_HEADER = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]\]\r?")
 _UI_MISSING_CLOSE = re.compile(r"\[\[ui:(\{[^\r\n]*\})\]?\r?")
+# Horizontal indentation (tab and Unicode Zs) is part of the answer. Only
+# recognize a literal escaped line ending here, never unescape the answer.
+_INDENT = (
+    " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
+    "\u2008\u2009\u200a\u202f\u205f\u3000"
+)
+# At most one identical escaped blank line can follow the separator.
+_SOFT_BREAK = re.compile(r"(?P<escaped>\\r\\n|\\n)(?P<blank>(?P=escaped))?|[\r\u2028\u2029]")
+_BREAK_PREFIX = ("\\", "\\r", "\\r\\")
 # A lone identifier or number could still be a private fragment. Require
 # a second word, a Markdown heading or a numbered item with actual text.
 _PROSE_START = re.compile(
@@ -51,12 +61,17 @@ _MD_START = re.compile(
 )
 
 
-def _closed_envelope(value: str) -> bool:
+def _closed_envelope(value: str, *, strict: bool = False) -> bool:
     # A structurally closed object separates the following prose even when the
     # renderer rejects its schema. This never selects or repairs a component.
+    if value == _UI_NONE:
+        return True
     match = _UI_HEADER.fullmatch(value)
     if not match or _UI_PREFIX in match[1]:
         return False
+    if strict:
+        # New separators must follow an independently valid, complete control.
+        return resolve_interactive(match[1], None) is not None
     return decode_envelope(match[1]) is not None
 
 
@@ -85,6 +100,7 @@ class _InteractiveParser:
         self._await_prose = False
         self._probe = ""
         self._suppress_tail = False
+        self._diagnostic = "other"
         self.saw_control = False
         self.leading_control = False
 
@@ -188,6 +204,7 @@ class _InteractiveParser:
             output.write(first)
 
     def _begin_control(self) -> None:
+        self._diagnostic = "incomplete" if self._eligible else "other"
         self.saw_control = True
         self._prefix.clear()
         self.choice = None
@@ -216,12 +233,17 @@ class _InteractiveParser:
                 end = token.start()
                 closed_object = not (self._braces or self._wide_braces or self._quoted)
                 complete = not self._brackets and closed_object
+                if complete:
+                    self._diagnostic = "other"
                 if self._eligible and closed_object and control.tell() + end - start < _UI_MAX_LINE:
                     line = control.getvalue() + chunk[start:end]
                     if complete:
                         match = _UI_HEADER.fullmatch(line)
                         if match and _UI_PREFIX not in match[1]:
                             self.choice = match[1]
+                            self._diagnostic = "no_body"
+                        elif line in (_UI_NONE, _UI_NONE + "\r"):
+                            self._diagnostic = "no_body"
                     elif self._brackets in (1, 2):
                         # A validated single-line object can lose its outer delimiter.
                         # Never repair it into a choice or resume on a JSON fragment.
@@ -257,8 +279,11 @@ class _InteractiveParser:
                     # Keep the original scanner intact for LF/CRLF and
                     # ambiguous tails. A same-line answer cannot grant a view.
                     control.write(chunk[start:previous])
+                    self._diagnostic = "no_body"
                     self._await_prose = True
                     return previous
+                if outer_close and not (self._braces or self._wide_braces):
+                    self._diagnostic = "other"
             elif char == "{":
                 self._braces += 1
             elif char == "}":
@@ -280,10 +305,37 @@ class _InteractiveParser:
     def _probe_prose(self, char: str, output: StringIO) -> bool:
         """Consume only non-structural prefixes. Re-scan any ambiguous delimiter."""
         control = self._control
-        if control is not None and control.getvalue() == "[[ui:none]]" and char not in "\r\n":
+        probe = candidate = self._probe + char
+        separator = None
+        extended = False
+        if control is not None:
+            # Delay a CR by one character. Only a real LF (or CRLF) goes
+            # through the selectable path, with both characters charged.
+            if char == "\n" and self._probe in ("", "\r"):
+                control.write(self._probe)
+                self._probe = ""
+                self._await_prose = False
+                return False
+            start = probe.lstrip(_INDENT)
+            if separator := _SOFT_BREAK.match(start):
+                candidate = start[separator.end() :]
+                if control.tell() + len(probe) - len(candidate) > _UI_MAX_LINE:
+                    self._diagnostic = "other"
+                    self._await_prose = self._eligible = False
+                    self._probe = ""
+                    return False
+            partial = start in _BREAK_PREFIX
+            if separator and separator["escaped"] and not separator["blank"]:
+                partial = candidate in _BREAK_PREFIX
+            if len(probe) <= 64 and partial:
+                self._probe = probe
+                return True
+            extended = bool(separator) or start != probe.lstrip(" \t")
+        opt_out = control is not None and control.getvalue() == _UI_NONE
+        if opt_out and not separator and char != "\n":
             # No JSON payload, so even one word or a number can be an answer.
             # Reprocess the first character to filter any second private control.
-            if char in " \t":
+            if char in _INDENT:
                 if len(self._probe) < 64:
                     self._probe += char
                 return True
@@ -296,23 +348,25 @@ class _InteractiveParser:
         if control is None and not self._probe and char in " \t\r\n":
             self._hold(char)
             return True
-        candidate = self._probe + char
-        text = candidate.lstrip(" \t")
-        if len(candidate) <= 64 and (
+        text = candidate.lstrip(_INDENT if extended else " \t")
+        if len(probe) <= 64 and (
             not text or _PROSE_PREFIX.fullmatch(text) or _MD_PREFIX.fullmatch(text)
         ):
-            self._probe = candidate
+            self._probe = probe
             return True
 
         self._await_prose = False
-        prefix, self._probe = self._probe, ""
+        self._probe = ""
         if _PROSE_START.fullmatch(text) or _MD_START.fullmatch(text):
-            if control is not None and not _closed_envelope(control.getvalue()):
+            if control is not None and not _closed_envelope(control.getvalue(), strict=extended):
+                self._diagnostic = "other"
                 self._eligible = False
                 return False
             self._control = None
             self._eligible = False
             self._line_start = True
+            if separator and separator["blank"]:
+                self._hold("\n" if separator["blank"] == r"\n" else "\r\n")
             self._literal(candidate, output)
             return True
 
@@ -320,8 +374,8 @@ class _InteractiveParser:
             # No complete envelope to resume scanning after a missing closer.
             self._suppress_tail = True
             return True
-        if prefix:
-            self._eligible = False
+        self._diagnostic = "ambiguous" if probe.strip() else "other"
+        self._eligible = False
         return False
 
     def feed(self, chunk: str) -> str:
@@ -352,6 +406,19 @@ class _InteractiveParser:
         if self._is_closing_fence():
             return ""
         return self._release() + "".join(token.getvalue() for token in self._prefix)
+
+    @property
+    def control_diagnostic(self) -> str:
+        if self._diagnostic == "incomplete":
+            return "incomplete" if self._control is not None or self._await_prose else "other"
+        if self._control is not None and self._diagnostic in ("no_body", "ambiguous"):
+            if not _closed_envelope(self._control.getvalue(), strict=True):
+                return "other"
+            if self._probe.strip() and not _SOFT_BREAK.fullmatch(self._probe.strip()):
+                return "ambiguous"
+        if self.choice is not None and resolve_interactive(self.choice, None) is None:
+            return "other"
+        return self._diagnostic
 
 
 class PresentationParser:
@@ -476,6 +543,15 @@ class CoachOutputParser:
         if self.saw_control:
             return "CONTROL_NO_BODY"
         return "NO_VISIBLE_TEXT"
+
+    @property
+    def control_diagnostic(self) -> str | None:
+        """Coarse cause for CONTROL_NO_BODY after finish, never a wire fragment."""
+        if self._visible or not self.saw_control:
+            return None
+        if self._mixed or self._legacy.saw_legacy:
+            return "other"
+        return self._ui.control_diagnostic
 
     def _strip_stacked_views(self, body: str, *, final: bool) -> str:
         # The legacy first-line parser has already passed the UI header through.
