@@ -29,6 +29,15 @@ def assert_safe_metadata(
         uuid_fields = ("agent_version_id", "tool_revision_id")
     elif resource_type == "document" and action == "document_lifecycle_update":
         uuid_fields = ("superseded_by_document_id",)
+    elif (
+        resource_type == "evaluation_dataset_version" and action == "evaluation.holdout_answer_read"
+    ):
+        uuid_fields = ("dataset_id",)
+    elif resource_type == "evaluation_dataset" and action in (
+        "evaluation.holdout_answer_grant",
+        "evaluation.holdout_answer_revoke",
+    ):
+        uuid_fields = ("user_id",)
 
     def redact(node: Any) -> Any:
         if isinstance(node, dict):
