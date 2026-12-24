@@ -5,7 +5,8 @@ import { useFrontendSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/i18n/provider";
 import { getBlindPacket, submitBlindPacket, type BlindPacket, type BlindVote } from "@/lib/api/evaluation";
 
-const idleMs = 15 * 60_000;
+const draftMs = 15 * 60_000;
+const warningMs = 2 * 60_000;
 type Phase = "idle" | "loading" | "editing" | "confirm" | "sending" | "accepted" | "failed" | "conflict" | "expired" | "WAIT" | "DONE";
 
 export default function CalibrationBallot({ runId }: { runId: string }) {
@@ -22,6 +23,7 @@ function Ballot({ runId }: { runId: string }) {
   const [packet, setPacket] = useState<BlindPacket | null>(null);
   const [labels, setLabels] = useState<Record<string, BlindVote>>({});
   const [index, setIndex] = useState(0);
+  const [warning, setWarning] = useState(false);
   const request = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deadline = useRef(0);
@@ -39,14 +41,13 @@ function Ballot({ runId }: { runId: string }) {
     setPacket(null);
     setLabels({});
     setIndex(0);
+    setWarning(false);
     setPhase(next);
   }
 
   useEffect(() => {
     const leave = () => clear("idle");
-    const wake = () => {
-      if (deadline.current && Date.now() >= deadline.current) clear("expired");
-    };
+    const wake = () => { touch(); };
     window.addEventListener("pagehide", leave);
     window.addEventListener("focus", wake);
     document.addEventListener("visibilitychange", wake);
@@ -58,19 +59,30 @@ function Ballot({ runId }: { runId: string }) {
     };
   }, []);
 
-  function touch() {
-    if (deadline.current && Date.now() >= deadline.current) {
+  // Interactions check the same deadline. Only the warning action extends a live draft.
+  function touch(extend = false) {
+    if (!deadline.current) return false;
+    const now = Date.now();
+    if (now >= deadline.current) {
       clear("expired");
       return false;
     }
+    if (extend && deadline.current - now <= warningMs) deadline.current = now + draftMs;
+    const left = deadline.current - now;
+    setWarning(left <= warningMs);
     if (timer.current !== null) clearTimeout(timer.current);
-    deadline.current = Date.now() + idleMs;
-    timer.current = setTimeout(() => clear("expired"), idleMs);
+    timer.current = setTimeout(() => touch(), left > warningMs ? left - warningMs : left);
     return true;
   }
 
+  function startWindow() {
+    deadline.current = Date.now() + draftMs;
+    touch();
+  }
+
   async function act(submit: boolean) {
-    if (request.current || (submit && (!packet || phase !== "confirm")) || !touch()) return;
+    if (request.current || (submit && (!packet || phase !== "confirm" || !touch()))) return;
+    if (!submit) startWindow();
     const controller = new AbortController();
     request.current = controller;
     setPhase(submit ? "sending" : "loading");
@@ -83,6 +95,7 @@ function Ballot({ runId }: { runId: string }) {
         if (controller.signal.aborted || !touch()) return;
         if (next.stage === "WAIT" || next.stage === "DONE") clear(next.stage);
         else {
+          startWindow();
           setPacket(next);
           setPhase("editing");
         }
@@ -97,7 +110,7 @@ function Ballot({ runId }: { runId: string }) {
   }
 
   const messages = {
-    idle: tr("仅在本页暂存。关闭或闲置 15 分钟后清空。", "Drafts clear on close or after 15 minutes of inactivity."),
+    idle: tr("草稿仅在本页保留 15 分钟，到期前可手动续时。关闭即清空。", "Drafts stay on this page for 15 minutes. Extend before expiry. Closing clears them."),
     loading: tr("正在领取题组…", "Loading ballot…"),
     sending: tr("正在提交，请等待回执。", "Submitting. Wait for confirmation."),
     accepted: tr("已提交，草稿已清空。", "Submitted. Draft cleared."),
@@ -113,10 +126,24 @@ function Ballot({ runId }: { runId: string }) {
   const sample = packet?.samples[index];
   const resolving = packet?.stage === "RESOLVE";
   const move = (position: number) => { if (touch()) setIndex(position); };
+  function nextUnrated() {
+    if (!packet) return;
+    for (let step = 1; step <= total; step++) {
+      const pos = (index + step) % total;
+      if (!labels[packet.samples[pos].slot]) return move(pos);
+    }
+  }
   const voteText = (vote: BlindVote) => vote === "PASS" ? tr("通过", "Pass") : tr("拒绝", "Reject");
 
   return <section className="calibration-ballot" aria-label={tr("匿名投票", "Blind ballot")}>
     <div role="status">{messages[phase]}</div>
+    {warning && packet && (phase === "editing" || phase === "confirm") &&
+      <div className="ballot-actions ballot-rubric"
+        style={{ position: "sticky", top: "calc(var(--topbar-height) + .5rem)", zIndex: 1, background: "var(--surface)" }}>
+        <span role="alert">{tr("草稿将在 2 分钟内清空。继续可从现在起保留 15 分钟，交票截止时间不变。",
+          "Draft clears within 2 minutes. Continue for 15 minutes from now. The submission deadline stays the same.")}</span>
+        <button type="button" onClick={() => touch(true)}>{tr("继续审阅", "Continue reviewing")}</button>
+      </div>}
     {["idle", "failed", "conflict", "expired", "WAIT"].includes(phase) &&
       <button type="button" onClick={() => act(false)}>
         {phase === "idle" ? tr("领取盲评题组", "Load blind ballot") : tr("重新加载题组", "Reload ballot")}
@@ -141,6 +168,7 @@ function Ballot({ runId }: { runId: string }) {
             </option>)}
           </select>
           <button type="button" disabled={index + 1 === total} onClick={() => move(index + 1)}>{tr("下一题", "Next")}</button>
+          <button type="button" disabled={count === total} onClick={nextUnrated}>{tr("下一未判题", "Next unrated")}</button>
         </div>
         <dl aria-live="polite">
           <dt>{tr("题目", "Prompt")}</dt><dd dir="auto">{sample.prompt}</dd>

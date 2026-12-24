@@ -474,7 +474,7 @@ function ballotPage(locale = "en-US") {
   const session = { workspaceId: workspace_id, userId: "alice", accessToken: "synthetic",
     sessionId: 1, connected: true, permissions: ["evaluation_manage"] };
   const wire = [], replies = [], events = new EventTarget();
-  let hooks = [], cursor, tree, mounted, cleanup, timeout, now = 1;
+  let hooks = [], cursor, tree, mounted, cleanup, timeout, delay, now = 1;
   const react = { ...React,
     useState(initial) {
       const slot = cursor++, state = hooks;
@@ -498,7 +498,7 @@ function ballotPage(locale = "en-US") {
       exports, name => mocks[name], events, events, async (url, options) => {
         wire.push({ url, ...options });
         return replies.shift();
-      }, fn => { timeout = fn; return 1; }, () => { timeout = undefined; }, { now: () => now });
+      }, (fn, ms) => { timeout = fn; delay = ms; return 1; }, () => { timeout = undefined; }, { now: () => now });
     return exports;
   }
   mocks["@/lib/api/evaluation"] = load("lib/api/evaluation.ts");
@@ -527,8 +527,10 @@ function ballotPage(locale = "en-US") {
     reply(value, status = 200) { replies.push({ status, json: async () => value }); },
     defer() { const pending = deferred(); replies.push(pending.promise); return pending.resolve; },
     leave() { events.dispatchEvent(new Event("pagehide")); render(); },
-    expire() { timeout(); render(); },
-    sleep() { now += 15 * 60_000; },
+    expire() { now += 15 * 60_000; timeout(); render(); },
+    sleep(minutes = 15) { now += minutes * 60_000; },
+    wake(name) { events.dispatchEvent(new Event(name)); render(); },
+    fire(minutes) { assert.equal(delay, minutes * 60_000); now += delay; timeout(); render(); },
     async click(label) {
       const b = button(label);
       assert.ok(b && !b.disabled, label);
@@ -762,6 +764,101 @@ test("late GET and POST cannot repopulate a timed-out ballot or cross a workspac
     assert.doesNotMatch(p.html(), /Question|Submitted/);
     assert.equal(p.wire.filter(r => r.method === "POST").length, Number(submitting));
   }
+});
+
+test("next unrated skips rated slots, wraps and never submits or exposes identifiers", async () => {
+  const p = ballotPage(), batch = packet("REVIEW", 500);
+  batch.samples.forEach((s, i) => { s.slot = i.toString(16).padStart(64, "0"); });
+  p.reply(batch);
+  await p.click("Load blind ballot");
+  await p.click("Next");
+  await p.click("Reject");
+  await p.click("Previous");
+  await p.click("Next unrated");
+  assert.match(p.html(), /Rated 1 \/ 500.*Question 2</);
+  assert.doesNotMatch(p.html(), /[a-f0-9]{64}|PASS|REJECT/);
+  assert.equal(p.wire.length, 1);
+
+  const q = ballotPage("zh-CN");
+  q.reply(packet("RESOLVE", 3));
+  await q.click("领取盲评题组");
+  await q.click("下一题");
+  await q.click("拒绝");
+  await q.click("下一未判题");
+  await q.click("通过");
+  await q.click("下一未判题");
+  assert.match(q.html(), /已判断 2 \/ 3.*Question 0</);
+  await q.click("通过");
+  assert.ok(q.button("下一未判题").disabled);
+  assert.equal(q.wire.length, 1);
+});
+
+test("only explicit continuation extends a draft, including during confirmation", async () => {
+  const p = ballotPage();
+  p.reply(packet("REVIEW", 1));
+  await p.click("Load blind ballot");
+  p.sleep(12);
+  await p.click("Pass");
+  assert.equal(p.button("Continue reviewing"), undefined);
+  p.fire(1);
+  assert.match(p.html(), /role="alert".*within 2 minutes/);
+  p.sleep(1);
+  await p.click("Review submission");
+  await p.click("Continue reviewing");
+  assert.ok(p.button("Confirm submission"));
+  assert.equal(p.button("Continue reviewing"), undefined);
+  p.fire(13);
+  assert.ok(p.button("Continue reviewing"));
+  await p.click("Go back");
+  assert.match(p.html(), /aria-pressed="true">Pass/);
+  p.fire(2);
+  assert.match(p.html(), /timed out/);
+  assert.doesNotMatch(p.html(), /Question|Continue reviewing|Confirm submission/);
+  assert.equal(p.wire.length, 1);
+});
+
+test("wake checks wall time, stale continuation never revives an expired or closed ballot", async () => {
+  for (const action of ["focus", "visibilitychange", "click", "leave", "account", "logout"]) {
+    const p = ballotPage("zh-CN");
+    p.reply(packet());
+    await p.click("领取盲评题组");
+    p.sleep(14);
+    p.wake("visibilitychange");
+    assert.match(p.html(), /2 分钟内清空/);
+    const resume = p.button("继续审阅").onClick;
+    if (action === "account") p.session.userId = "bob";
+    else if (action === "logout") p.session.connected = false;
+    else if (action === "leave") p.leave();
+    else {
+      p.sleep(1);
+      if (action !== "click") p.wake(action);
+    }
+    p.render();
+    if (action !== "click") assert.doesNotMatch(p.html(), /Question|继续审阅|Clarity/);
+    resume();
+    p.render();
+    assert.doesNotMatch(p.html(), /Question|继续审阅|Clarity/);
+    if (["focus", "visibilitychange", "click"].includes(action)) assert.match(p.html(), /已超时/);
+    assert.equal(p.wire.length, 1);
+  }
+});
+
+test("continuing only extends local reading time and a server conflict still clears the draft", async () => {
+  const p = ballotPage("zh-CN");
+  p.reply(packet("REVIEW", 1));
+  await p.click("领取盲评题组");
+  await p.click("拒绝");
+  p.fire(13);
+  await p.click("继续审阅");
+  assert.equal(p.wire.length, 1);
+  await p.click("核对提交");
+  assert.equal(p.wire.length, 1);
+  p.reply({}, 409);
+  await p.click("确认提交");
+  assert.match(p.html(), /题组已失效/);
+  assert.doesNotMatch(p.html(), /Question|继续审阅|确认提交/);
+  assert.equal(p.wire.length, 2);
+  assert.deepEqual(JSON.parse(p.wire[1].body), { packet_id: id("a"), labels: { [id("0")]: "REJECT" } });
 });
 
 test("wall-clock expiry takes precedence over a delayed timer after sleep", async () => {
