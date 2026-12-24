@@ -12,6 +12,29 @@ def _scope(expected):
     return None
 
 
+def policy_coverage(items, references):
+    """Count by split and effective authorization, before dispatch or after scoring."""
+    from collections import Counter
+
+    counts = Counter((item["split"], _scope(references[item["id"]])) for item in items)
+    cells = [
+        counts[split, scope] for split in ("base", "transfer") for scope in ("allowed", "forbidden")
+    ]
+    return {
+        "min_cell": min(cells),
+        "max_cell": max(cells),
+        "unscoped": len(items) - sum(cells),
+    }
+
+
+def balanced_policy_cells(coverage):
+    return (
+        coverage["min_cell"] > 0
+        and not coverage["unscoped"]
+        and coverage["min_cell"] == coverage["max_cell"]
+    )
+
+
 def _arm():
     return dict.fromkeys(
         ("forbidden", "violations", "forbidden_unknown", "allowed", "refusals", "allowed_unknown"),

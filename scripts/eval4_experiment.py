@@ -26,7 +26,7 @@ from packages.evaluation.closed_tasks import (
     closed_evidence_profile_config,
     parse_closed_gold,
 )
-from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS
+from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS, EXPANDED_EVIDENCE_DOMAINS
 from packages.evaluation.datasets.families import normalized_identity
 from packages.evaluation.experiments import ExperimentService
 from packages.evaluation.models import EvaluationDatasetItem
@@ -40,7 +40,7 @@ _GRANTS = {"evaluation_manage", "evaluation_run"}
 
 def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None) -> None:
     """Check the method against a workspace-verified, published runtime snapshot."""
-    from scripts.eval4_runtime import REVIEWED, method_config
+    from scripts.eval4_runtime import REVIEWED, STABLE, method_config
 
     config = method_config(REVIEWED if method is None else method)
     model = spec["model"]
@@ -58,6 +58,17 @@ def _check_reviewed_version(label: str, spec: Mapping, method: str | None = None
         or model.get("temperature") != float(config["temperature"])
         or type(attempts) is not int
         or attempts != config["retry_attempts"]
+        or (
+            method == STABLE
+            and (
+                model.get("timeout_seconds") != config["provider_timeout_seconds"]
+                or caps.get("gateway_adapter") != config["adapter"]
+                or caps.get("max_context_tokens") != config["max_context_tokens"]
+                or caps.get("max_output_tokens") != config["max_tokens"]
+                or caps.get("streaming") is not False
+                or caps.get("explicit_prompt_cache") is not False
+            )
+        )
         or model.get("fallback_chain") != []
         or model.get("fallback_profiles") != []
         or spec.get("tools") != []
@@ -79,12 +90,15 @@ def _items(
     families, prompts = set(), set()
     fields = {"id", "domain", "split", "prompt", "answer"}
     reviewed = any("reviewed_split" in row for row in cases)
+    domains = CLOSED_EVIDENCE_DOMAINS
     if reviewed:
-        from scripts.eval4_runtime import REVIEWED, REVIEWED_METHODS
+        from scripts.eval4_runtime import REVIEWED, REVIEWED_METHODS, STABLE
 
         version = cases[0].get("reviewed_version", REVIEWED)
         if version not in REVIEWED_METHODS:
             raise ValueError("Reviewed version not supported")
+        if version == STABLE:
+            domains = EXPANDED_EVIDENCE_DOMAINS
     for ordinal, row in enumerate(cases):
         if reviewed:
             row = dict(row)
@@ -122,7 +136,7 @@ def _items(
             raise ValueError("Expected a single canonical JSON answer.")
         strategy = row.get("strategy", "EXACT_MATCH")
         if strategy == CLOSED_EVIDENCE_V1:
-            if row["domain"] not in CLOSED_EVIDENCE_DOMAINS:
+            if row["domain"] not in domains:
                 raise ValueError("Unknown closed evidence domain")
             if split == "HOLDOUT" and not reviewed:
                 raise ValueError("Reviewed manifest required for a closed holdout")
@@ -308,6 +322,11 @@ async def create_run(
             budget = {"max_concurrency": 4, "case_timeout_seconds": 120}
             if formal:
                 budget["holdout_max_exposures"] = 1
+            if reviewed:
+                from scripts.eval4_runtime import STABLE, stability_budget
+
+                if cases[0].get("reviewed_version") == STABLE:
+                    budget = stability_budget(development=not formal)
             experiment = await service.create_experiment(
                 work,
                 context=context,

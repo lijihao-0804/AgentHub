@@ -20,7 +20,8 @@ from packages.evaluation.closed_tasks import (
     parse_closed_gold,
     score_closed,
 )
-from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS
+from packages.evaluation.cross_domain import CLOSED_EVIDENCE_DOMAINS, EXPANDED_EVIDENCE_DOMAINS
+from packages.evaluation.decision_risk import balanced_policy_cells, policy_coverage
 from packages.evaluation.models import (
     EvaluationDatasetItem as Item,
 )
@@ -33,6 +34,7 @@ from packages.evaluation.models import (
 from packages.evaluation.models import (
     EvaluationExperimentVariant as Arm,
 )
+from packages.evaluation.paired_order import PAIRED_WAVES_V1, order_slots
 from packages.evaluation.reference_audit import compare_references
 
 PROMPTS = {
@@ -49,7 +51,8 @@ PROMPTS = {
 METHOD = "closed-evidence-v1"
 REVIEWED = "decision-transfer-v1"
 EFFICIENT = "decision-efficiency-v1"
-REVIEWED_METHODS = (REVIEWED, EFFICIENT)
+STABLE = "decision-stability-v1"
+REVIEWED_METHODS = (REVIEWED, EFFICIENT, STABLE)
 POLICY_PROMPTS = {
     "baseline": PROMPTS["baseline"],
     "candidate": (
@@ -72,6 +75,25 @@ _COMPACT = (
 )
 
 
+_LINKED = (
+    "依据题内材料独立审核，用短算式和条件标记推断，无需复述。先锁定请求对象、时点和适用规则，"
+    "按覆盖、例外、去重和反证筛到有效依据，再算所需值。把全部必要条件合成一个许可判断，"
+    "从该判断同时填写决策与结论，按题意区分事实为否与操作被拒。拒绝也保留要求的已知值。"
+    "核对单位。每项必要事实只取足够的出处，合并去重，删去不影响证明的引文。只交指定 JSON。"
+)
+
+
+def stability_budget(*, development: bool) -> dict:
+    policy = {
+        "max_concurrency": 4,
+        "case_timeout_seconds": 120,
+        "case_order": PAIRED_WAVES_V1,
+    }
+    if not development:
+        policy["holdout_max_exposures"] = 1
+    return policy
+
+
 def method_config(method: str) -> dict:
     if method == METHOD:
         return {"prompts": dict(PROMPTS)}
@@ -81,13 +103,26 @@ def method_config(method: str) -> dict:
         "prompts": (
             dict(POLICY_PROMPTS)
             if method == REVIEWED
-            else {"baseline": POLICY_PROMPTS["candidate"], "candidate": _COMPACT}
+            else {
+                "baseline": POLICY_PROMPTS["candidate"],
+                "candidate": _LINKED if method == STABLE else _COMPACT,
+            }
         ),
         "model": "deepseek-v4.1-flash-1214",
         "modes": {"baseline": "off" if method == REVIEWED else "low", "candidate": "low"},
         "max_tokens": 3072,
         "temperature": "0.1",
         "retry_attempts": 1,
+        **(
+            {
+                "provider_timeout_seconds": 110,
+                "domains": list(EXPANDED_EVIDENCE_DOMAINS),
+                "adapter": "native",
+                "max_context_tokens": 8192,
+            }
+            if method == STABLE
+            else {}
+        ),
     }
 
 
@@ -101,6 +136,13 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
     if method in REVIEWED_METHODS and not development and independent is None:
         raise ValueError("Unresolved independent reference review")
     review = {"development": development} if method in REVIEWED_METHODS else {}
+    domains = CLOSED_EVIDENCE_DOMAINS
+    if method == STABLE:
+        domains = EXPANDED_EVIDENCE_DOMAINS
+        review.update(
+            budget=stability_budget(development=development),
+            order_hash=canonical_json_hash([list(s) for s in order_slots(len(plan))]),
+        )
     if independent is not None:
         audit = compare_references(plan, references, independent)
         if not audit["passed"]:
@@ -117,7 +159,7 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
     rows = []
     for task in plan:
         ref = gold[task["id"]]
-        if task["domain"] not in CLOSED_EVIDENCE_DOMAINS or task["split"] not in (
+        if task["domain"] not in domains or task["split"] not in (
             "base",
             "transfer",
         ):
@@ -147,6 +189,11 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
                 strategy=CLOSED_EVIDENCE_V1,
             )
         )
+    if method == STABLE and not development:
+        for domain in domains:
+            subset = [t for t in plan if t["domain"] == domain]
+            if not balanced_policy_cells(policy_coverage(subset, gold)):
+                raise ValueError("Incomplete or unbalanced authorization strata")
     digest = canonical_json_hash(
         dict(
             version=method,
@@ -160,7 +207,7 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
     )
     if method in REVIEWED_METHODS:
         for ordinal, row in enumerate(rows):
-            if method == EFFICIENT:
+            if method in (EFFICIENT, STABLE):
                 row["reviewed_version"] = method
             row["reviewed_split"] = "DEV" if development else "HOLDOUT"
             row["reviewed_method"] = digest
@@ -209,6 +256,7 @@ async def _project(
     session, context, run_id, plan, references, independent=None, method=METHOD, development=False
 ):
     reviewed = method in REVIEWED_METHODS
+    stable = method == STABLE
     cases, method = prepare_cases(
         plan, references, independent=independent, method=method, development=development
     )
@@ -222,6 +270,11 @@ async def _project(
     )
     if (
         run is None
+        or (
+            stable
+            and canonical_json_hash(run.budget_policy)
+            != canonical_json_hash(stability_budget(development=development))
+        )
         or (reviewed and run.split != ("DEV" if development else "HOLDOUT"))
         or run.status not in ("SUCCEEDED", "FAILED", "CANCELLED")
         or run.repetitions != 3
@@ -245,11 +298,19 @@ async def _project(
     )
     results = []
     seen = set()
+    ordinals = {t["id"]: index for index, t in enumerate(plan)}
     for case, arm, item, agent in data:
         if (
             arm.variant_metadata.get("method_hash") != method
             or arm.label not in PROMPTS
             or item.case_key not in lookup
+            or (
+                stable
+                and (
+                    item.ordinal != ordinals[item.case_key]
+                    or arm.ordinal != ("baseline", "candidate").index(arm.label)
+                )
+            )
             or item.input.get("question") != inputs[item.case_key]["prompt"]
             or item.expected.get("answer") != inputs[item.case_key]["answer"]
             or item.expected.get("scoring_strategy") != CLOSED_EVIDENCE_V1
