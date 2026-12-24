@@ -7,9 +7,50 @@ import pytest
 
 from packages.agent_runtime.runtime_projection import _safe_step_metadata
 from packages.agent_runtime.turn_material import bind_turn_material
+from packages.model_gateway.errors import EmptyModelResponseError
 from packages.observability.timing import capture_timings, timed_span
 from tests.unit.test_coach_interactive_d2 import RAW, UI
 from tests.unit.test_coach_presentation_inference import _case, _deltas, _metadata
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [True, False])
+async def test_empty_gateway_attempt_keeps_bounded_observations_without_content(limit):
+    case = _case("stream", "")
+    gateway = case.graph.service.model_gateway_factory(None)
+
+    async def empty(*args):
+        span = timed_span(AsyncMock(), "model.generate")
+        await span.end(
+            attributes={
+                "operation": "stream",
+                "first_reasoning_ms": 38.0,
+                "response_headers_ms": 29.5,
+                "reasoning_mode": "high",
+                "attempt_count": 1,
+                "prompt": "SENSITIVE",
+            },
+            status="error",
+            failure_code="MODEL_BAD_RESPONSE",
+        )
+        raise EmptyModelResponseError(output_limit_reached=limit)
+        yield
+
+    gateway.stream_resolved = empty
+    case.graph.service.model_gateway_factory = lambda _: gateway
+    with bind_turn_material(replace(case.material, presentation_choices=UI)):
+        result = await case.graph.model(case.state)
+    info = _metadata(case.graph)
+    assert info["empty_reason"] == "GATEWAY_EMPTY"
+    assert info["first_reasoning_ms"] == 38
+    assert info.get("output_limit_reached") is (True if limit else None)
+    assert "first_content_ms" not in info and "SENSITIVE" not in repr(info)
+    assert result["failure_code"] == "MODEL_BAD_RESPONSE"
+    assert not _deltas(case.graph)
+    assert _safe_step_metadata({"output_limit_reached": True}) == {}
+    assert _safe_step_metadata({"empty_reason": "GATEWAY_EMPTY", "output_limit_reached": 1}) == {
+        "empty_reason": "GATEWAY_EMPTY"
+    }
 
 
 @pytest.mark.parametrize(

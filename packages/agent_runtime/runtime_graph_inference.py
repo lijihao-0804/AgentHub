@@ -580,6 +580,7 @@ class _RuntimeGraphInferenceMixin:
         use_stream = self.mode == "stream"
         self._model_visible_text_emitted = False
         emergency_compaction_retry = False
+        gateway_stage: dict[str, float | str] = {}
         try:
             async with self.service.session_factory() as session:
                 gateway = self.service.model_gateway_factory(session)
@@ -849,6 +850,13 @@ class _RuntimeGraphInferenceMixin:
             }
         except ModelGatewayError as error:
             receipt = error.response if isinstance(error, EmptyModelResponseError) else None
+            failed_stage = {}
+            if isinstance(error, EmptyModelResponseError) and self._presentation_choices():
+                # A successful stream can exhaust the output window before the
+                # first visible token. Absence of text alone cannot prove that.
+                failed_stage = dict(gateway_stage)
+                if error.output_limit_reached is True:
+                    failed_stage["output_limit_reached"] = True
             error_code = error.code.value
             purpose = {"model_purpose": "paper_sentence_selection"} if sentence_selection else {}
             if sentence_selection and receipt is not None and receipt.finish_reason == "length":
@@ -862,6 +870,7 @@ class _RuntimeGraphInferenceMixin:
                     "emergency_compaction_retry": emergency_compaction_retry,
                     **purpose,
                     **memory_delivery,
+                    **failed_stage,
                     **(
                         {"empty_reason": "GATEWAY_EMPTY"}
                         if isinstance(error, EmptyModelResponseError)

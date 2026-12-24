@@ -330,6 +330,26 @@ def _single_overview(intent: str) -> bool:
     )
 
 
+def _risk_and_mitigation(intent: str) -> bool:
+    """One risk and its prevention are often phrased as two questions."""
+    if len(intent) > 320 or intent.count("?") != 2 or not intent.endswith("?"):
+        return False
+    risk, control, _ = intent.split("?")
+    if not re.search(r"会不会|会.{1,16}吗$|有可能|可能.{1,16}吗$|有无.{1,12}风险$", risk):
+        return False
+    if not re.match(
+        r"\s*(?:请问|请)?(?:怎么|如何|怎样)(?:才能|能|可以)?(?:让|使|防|避免|降低|缓解|规避|保护|控制)",
+        control,
+    ):
+        return False
+    return not (
+        _count(_DEPENDENCY, intent) >= 2
+        or _count(_CONSTRAINT, intent) > 1
+        or any(p.search(intent) for p in (_MATH, _QUANTITY, _SOLVE, _REVISE, _DEPENDENT_WORK))
+        or re.search(r"否则|只能|至少|至多|对比|比较|权衡|逐步|列举|每一步|所有|多种", intent)
+    )
+
+
 def _level(text: str, fenced: bool) -> str:
     # A direct request for depth is distinct from discussing a quoted instruction.
     intent = _NEGATE.sub(" ", text)
@@ -445,6 +465,8 @@ def _level(text: str, fenced: bool) -> str:
         or (compound and (scenario or constraints or calculation or reasons >= 3))
         or (scenario and reasons >= 2 and constraints)
     ):
+        if not (code or composed or calculation) and _risk_and_mitigation(intent):
+            return "low"
         if not (code or tracking or composed or calculation) and _single_overview(intent):
             return "low"
         return "high"
@@ -541,7 +563,11 @@ def choose_effort(request: ModelRequest) -> str:
         and request.prefer_immediate_text
         and not any(m.role == "assistant" for m in request.messages)
     ):
-        # Only honor a server-admitted standalone preference with a verified
-        # task boundary. Prior context, high effort and explicit depth win.
-        return "off"
+        # A stream preference alone says nothing about problem difficulty.
+        # Only a closed data projection may skip the low-effort pass.
+        from packages.core.interactive_literal import literal_view
+
+        view = literal_view(raw[slice(*span)])
+        if view and view["blocks"][0]["type"] in {"sequence", "bars", "table"}:
+            return "off"
     return level

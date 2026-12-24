@@ -745,6 +745,10 @@ def _safe_step_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
             if type(value) is str and value in {"default", "off", "low", "high", "auto"}:
                 result[key] = value
             continue
+        if key == "output_limit_reached":
+            if value is True and metadata.get("empty_reason") == "GATEWAY_EMPTY":
+                result[key] = True
+            continue
         if key == "control_diagnostic":
             if (
                 metadata.get("empty_reason") == "CONTROL_NO_BODY"

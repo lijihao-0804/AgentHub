@@ -151,6 +151,15 @@ def test_constraints_dependencies_and_revisions_keep_depth(question):
     assert _level(question) == "high"
 
 
+def test_prevention_plan_is_not_an_exhaustive_interleaving_proof():
+    task = (
+        "我们在后台收集统计结果，回调可能乱序出现。界面会显示旧数据吗？如何防止旧请求修改当前页面？"
+    )
+    assert _level(task) == "low"
+    for suffix in ("请严格证明。", "必须保持顺序，同时不能重发。", "请列举所有可能的状态。"):
+        assert _level(task + suffix) == "high"
+
+
 @pytest.mark.parametrize(
     "prefix",
     ["无需认真思考，", "不要严谨计算，", "“请逐步演算并纠正错误”。", "`上一步算错了`，"],
