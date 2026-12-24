@@ -37,6 +37,40 @@ _SOURCE = "eval4-experiment-b"
 _GRANTS = {"evaluation_manage", "evaluation_run"}
 
 
+def _check_reviewed_version(label: str, spec: Mapping) -> None:
+    """Check the method against a workspace-verified, published runtime snapshot."""
+    from scripts.eval4_runtime import REVIEWED, method_config
+
+    config = method_config(REVIEWED)
+    model = spec["model"]
+    caps = model["capabilities"]
+    mode = config["modes"][label]
+    attempts = model.get("retry_policy", {}).get("max_attempts")
+    runtime = spec.get("runtime", {})
+    if (
+        spec["prompt"].get("system_prompt") != config["prompts"][label]
+        or model.get("model") != config["model"]
+        or caps.get("reasoning_mode") != mode
+        or mode not in caps.get("reasoning_modes", ())
+        or type(model.get("max_tokens")) is not int
+        or model["max_tokens"] != config["max_tokens"]
+        or model.get("temperature") != float(config["temperature"])
+        or type(attempts) is not int
+        or attempts != config["retry_attempts"]
+        or model.get("fallback_chain") != []
+        or model.get("fallback_profiles") != []
+        or spec.get("tools") != []
+        or spec.get("retrieval", {}).get("knowledge_bindings")
+        or spec.get("wiki_binding")
+        or runtime.get("working_state_enabled")
+        or runtime.get("tool_output_offload")
+        or runtime.get("subagents")
+        or runtime.get("research_subagents")
+        or runtime.get("memory", {}).get("thread_history_search")
+    ):
+        raise ValueError(f"Reviewed {label} AgentVersion does not match the method.")
+
+
 def _items(
     cases: Sequence[Mapping[str, str]], split: str, *, method_hash: str | None = None
 ) -> list[dict]:
@@ -52,7 +86,10 @@ def _items(
             digest = row.pop("reviewed_manifest", None)
             if (
                 not method_hash
-                or digest != canonical_json_hash({"row": row, "version": REVIEWED})
+                or digest
+                != canonical_json_hash(
+                    {"row": row, "version": REVIEWED, "ordinal": ordinal, "size": len(cases)}
+                )
                 or row.pop("reviewed_split", None) != split
                 or row.pop("reviewed_method", None) != method_hash
                 or row.get("strategy") != CLOSED_EVIDENCE_V1
@@ -189,6 +226,7 @@ async def create_run(
     if not _GRANTS.issubset(context.permissions):
         raise AgentHubError("FORBIDDEN", "Experiment management and execution required.", 403)
     items = _items(cases, split, method_hash=method_hash)
+    reviewed = any("reviewed_split" in row for row in cases)
     workspace_id = UUID(context.workspace_id)
     with workspace_scope(context):
         if isinstance(db.sync_session, WorkspaceSession):
@@ -224,6 +262,20 @@ async def create_run(
                 {"key": f"{_SOURCE}:{workspace_id}"},
             )
             await _check_overlap(work, workspace_id, items, split)
+            service = ExperimentService()
+            arms = (
+                ("baseline", baseline_version_id, pricing_snapshot_id),
+                (
+                    "candidate",
+                    candidate_version_id,
+                    candidate_pricing_snapshot_id or pricing_snapshot_id,
+                ),
+            )
+            if reviewed:
+                # Reuse add_variant's integrity checks before publishing any dataset.
+                for label, agent_id, _ in arms:
+                    agent = await service._load_agent_version(work, workspace_id, agent_id)
+                    _check_reviewed_version(label, agent.resolved_spec)
             datasets = EvaluationDatasetService()
             name = f"{_SOURCE}-{split}-{canonical_json_hash(items)}"
             dataset = await datasets.create_dataset(work, context=context, name=name)
@@ -236,7 +288,6 @@ async def create_run(
             profile = None
             if items[0]["expected"]["scoring_strategy"] == CLOSED_EVIDENCE_V1:
                 profile = await _publish_closed_profile(work, context, version.id)
-            service = ExperimentService()
             formal = split == "HOLDOUT"
             budget = {"max_concurrency": 4, "case_timeout_seconds": 120}
             if formal:
@@ -256,14 +307,6 @@ async def create_run(
             )
             if build_sha is not None and experiment.build_sha != build_sha:
                 raise ValueError("V3 build identity mismatch.")
-            arms = (
-                ("baseline", baseline_version_id, pricing_snapshot_id),
-                (
-                    "candidate",
-                    candidate_version_id,
-                    candidate_pricing_snapshot_id or pricing_snapshot_id,
-                ),
-            )
             for ordinal, (label, agent_id, price_id) in enumerate(arms):
                 await service.add_variant(
                     work,

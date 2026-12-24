@@ -16,6 +16,9 @@ def test_reviewed_paper_is_bound_to_its_material_and_split():
         prepare_cases(plan, refs, method=REVIEWED)
     rows, method = prepare_cases(plan, refs, method=REVIEWED, development=True)
     assert _items(rows, "DEV", method_hash=method)[0]["input"] == {"question": plan[0]["prompt"]}
+    for changed in (rows[:-1], rows[::-1], rows[1:]):
+        with pytest.raises(ValueError, match="Reviewed"):
+            _items(changed, "DEV", method_hash=method)
     for split, key in (("DEV", "0" * 64), ("HOLDOUT", method)):
         with pytest.raises(ValueError, match="Reviewed"):
             _items(rows, split, method_hash=key)

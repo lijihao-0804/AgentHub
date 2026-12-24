@@ -144,10 +144,12 @@ def prepare_cases(plan, references, *, independent=None, method=METHOD, developm
         )
     )
     if method == REVIEWED:
-        for row in rows:
+        for ordinal, row in enumerate(rows):
             row["reviewed_split"] = "DEV" if development else "HOLDOUT"
             row["reviewed_method"] = digest
-            row["reviewed_manifest"] = canonical_json_hash({"row": dict(row), "version": REVIEWED})
+            row["reviewed_manifest"] = canonical_json_hash(
+                {"row": dict(row), "version": REVIEWED, "ordinal": ordinal, "size": len(rows)}
+            )
     return rows, digest
 
 
