@@ -526,11 +526,16 @@ async def list_calibration_runs(
             "status": row.status,
             "report_hash": row.report_hash,
             # The packet endpoint determines the actor's stage, including WAIT.
-            "blind_packet_available": (
-                EVALUATION_MANAGE in context.permissions
-                and row.status == "LABELING"
-                and row.method_version == BLIND_METHOD
-                and bool(row.review_set)
+            **(
+                {
+                    "blind_packet_available": (
+                        row.status == "LABELING"
+                        and row.method_version == BLIND_METHOD
+                        and bool(row.review_set)
+                    )
+                }
+                if EVALUATION_MANAGE in context.permissions
+                else {}
             ),
         }
         for row in rows

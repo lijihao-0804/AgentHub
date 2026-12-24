@@ -42,13 +42,14 @@ class BallotContractTest(IsolatedAsyncioTestCase):
             context = SimpleNamespace(permissions={permission})
             result = await list_calibration_runs(workspace, context, session)
             self.assertEqual(
-                [item["blind_packet_available"] for item in result],
+                [item.get("blind_packet_available", False) for item in result],
                 [permission == EVALUATION_MANAGE] + [False] * 6,
             )
             for item in result:
                 self.assertEqual(
                     set(item),
-                    {"id", "rubric_version_id", "status", "report_hash", "blind_packet_available"},
+                    {"id", "rubric_version_id", "status", "report_hash"}
+                    | ({"blind_packet_available"} if permission == EVALUATION_MANAGE else set()),
                 )
             query = session.scalars.call_args.args[0]
             self.assertIn(workspace, query.compile().params.values())

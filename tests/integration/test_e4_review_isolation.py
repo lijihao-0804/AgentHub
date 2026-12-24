@@ -217,6 +217,7 @@ async def test_workspace_and_actor_isolation(review):
         ):
             await r.request(actor, suffix, workspace=workspace, body=body, status=code)
     assert (await r.request(r.a))["review_count"] == 0
+    assert (await r.request(r.owner, "/"))[0]["blind_packet_available"] is True
     assert await r.request(r.viewer, "/") == [
         {
             "id": str(r.run),
