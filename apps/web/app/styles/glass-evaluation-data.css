@@ -70,6 +70,47 @@
   box-shadow: var(--glass-shadow);
 }
 
+.cross-domain-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.cross-domain-comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cross-domain-comparison :is(th, td) {
+  padding: var(--space-2) clamp(0.25rem, 1vw, 0.75rem);
+  text-align: end;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+}
+
+.cross-domain-comparison th:first-child {
+  text-align: start;
+  width: 36%;
+}
+
+.cross-domain-comparison thead {
+  background: var(--surface-inset);
+}
+
+.cross-domain-comparison tbody th {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.cross-domain-comparison tbody tr:first-child > * {
+  font-weight: 600;
+  color: inherit;
+}
+
 .evaluation-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));

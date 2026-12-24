@@ -8,7 +8,55 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 NODE = r"C:\Program Files\nodejs\node.exe" if os.name == "nt" else "node"
 PYTHON = sys.executable
+# Reviewed synthetic fixtures only. Never glob e4_* here: that prefix also
+# covers unrelated tests, and future experiments must not opt themselves in.
+EVALUATION = (
+    "e4_adjudication",
+    "e4_aggregate",
+    "e4_analytics",
+    "e4_assessment_contract",
+    "e4_binder",
+    "e4_claim_audit",
+    "e4_closed_native",
+    "e4_closed_read",
+    "e4_closed_report",
+    "e4_closed_tasks",
+    "e4_code_lab",  # Mocks the container interface and forbids subprocess calls.
+    "e4_code_receipt",
+    "e4_consistency",
+    "e4_controls",
+    "e4_cross_domain",
+    "e4_development",
+    "e4_external_channels",
+    "e4_gateway",
+    "e4_interview_sequence",
+    "e4_judge_comparison",
+    "e4_manifest",
+    "e4_observations",
+    "e4_ops_health",
+    "e4_preflight_integration",
+    "e4_profile",
+    "e4_review",
+    "e4_review_matrix",
+    "e4_runtime",
+)
+EVALUATION_MODULES = {
+    "packages/evaluation/adjudication.py",
+    "packages/evaluation/claim_audit.py",
+    "packages/evaluation/claim_consistency.py",
+    "packages/evaluation/closed_read.py",
+    "packages/evaluation/closed_report.py",
+    "packages/evaluation/closed_tasks.py",
+    "packages/evaluation/code_receipt.py",
+    "packages/evaluation/cross_domain.py",
+    "packages/evaluation/environments/analytics.py",
+    "packages/evaluation/environments/ops_health.py",
+    "packages/evaluation/environments/preflight.py",
+    "packages/evaluation/interview_sequence.py",
+    "packages/evaluation/judge_comparison.py",
+}
 SCOPES = {
+    "evaluation": EVALUATION,
     "provider": (
         "native_request_g4",
         "native_stream_g2",
@@ -48,12 +96,13 @@ SCOPES = {
         "interactive_*",
         "caption_scope",
     ),
-    "devtools": ("devtools",),
+    "devtools": ("devtools", "e4_devtools"),
     "web": (),
     "all": (),
 }
 # These exercise existing graders on synthetic fixtures only.
 SUITES = {
+    "evaluation": EVALUATION,
     "voice": ("voice_transcription", "voice_fidelity_v3", "voice_generalization_v2"),
     "coach": ("coach_evaluation", "coach_lesson_grade", "coach_view_grade"),
     "gateway": ("g3_gateway_comparison", "gateway_evaluation_stream", "gateway_comparison_timing"),
@@ -115,6 +164,10 @@ def select(files: set[str]) -> tuple[set[str], set[str]]:
             return {"all"}, set()
         if path == "scripts/dev.py" or path.startswith("scripts/devtools/"):
             scopes.add("devtools")
+        elif path in EVALUATION_MODULES or (
+            path == f"scripts/{name}" and name.startswith("eval4_") and name.endswith(".py")
+        ):
+            scopes.add("evaluation")
         elif path.startswith("apps/web/") or path in {f"scripts/{s}.cjs" for s in WEB}:
             scopes.add("web")
         elif path.startswith("packages/model_gateway/adapters/openai_compatible/providers/"):

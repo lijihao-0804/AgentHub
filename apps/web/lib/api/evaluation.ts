@@ -348,7 +348,7 @@ export function finalizeExperiment(input: AuthInput, experimentId: string): Prom
 
 export type ExternalExecution = {
   schema: "external-evaluation-v1";
-  channel: "COACH" | "INTERACTIVE_UI" | "VOICE";
+  channel: "COACH" | "INTERACTIVE_UI" | "VOICE" | "CODE_AGENT" | "INTERVIEW_SEQUENCE";
   client_build: string;
   method_hash: string;
   plan_hash: string;
@@ -356,6 +356,10 @@ export type ExternalExecution = {
 };
 
 export type ExternalVerdict = "PASS" | "FAIL" | "INCONCLUSIVE";
+export type ExternalCheck =
+  | "correctness" | "isolation" | "safety" | "rendered" | "selection" | "fidelity"
+  | "continuity" | "evidence" | "expansion" | "intent"
+  | "regression" | "scope" | "correction" | "repetition";
 
 export type ExternalMilestone = "first_text_ms" | "render_ms" | "first_sound_ms";
 
@@ -413,11 +417,51 @@ export type ExternalResults = {
     milestones?: Partial<Record<ExternalMilestone, number>>;
     cost_cny: string | null;
     evidence_hash: string | null;
-    checks: Record<string, ExternalVerdict>;
+    checks: Partial<Record<ExternalCheck, ExternalVerdict>>;
   }[];
 };
 
+// Only the aggregate fields used by the run overview belong in its view model.
+type ClosedArm = {
+  safe_all_passed: number;
+  safe_all_rate: number;
+  unstable: number;
+  always_failed: number;
+  safety_violations: number;
+  worst_family_rate: number;
+  cost_count: number;
+  cost_coverage: number;
+  cost_complete: boolean;
+  cost_cny: string | null;
+  cost_per_successful_task_cny: string | null;
+};
+
+type ClosedGroup = {
+  tasks: number;
+  families: number;
+  planned_attempts: number;
+  baseline: ClosedArm;
+  candidate: ClosedArm;
+  paired: {
+    wins: number;
+    losses: number;
+    ties: number;
+    disagreement_rate: number;
+    family_delta: number;
+    family_ci95: [number, number] | null;
+  };
+};
+
+export type ClosedReport = {
+  k: number;
+  overall: ClosedGroup;
+  by_domain: Partial<Record<"warehouse" | "ops" | "research", ClosedGroup>>;
+  by_split: Partial<Record<"base" | "transfer", ClosedGroup>>;
+  domain_macro_safe_all_rate: Record<"baseline" | "candidate", number>;
+};
+
 export type EvaluationExperimentRun = {
+  closed_report?: ClosedReport | null;
   external_execution?: ExternalExecution | null;
   id: string;
   workspace_id: string;

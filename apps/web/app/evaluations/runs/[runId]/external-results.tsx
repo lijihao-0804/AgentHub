@@ -7,7 +7,7 @@ import TechnicalDetails from "@/components/ui/technical-details";
 import { useI18n } from "@/i18n/provider";
 import { toApiError } from "@/lib/api/client";
 import {
-  getExternalResults, type ExternalExecution, type ExternalMilestone, type ExternalResults, type ExternalVerdict,
+  getExternalResults, type ExternalCheck, type ExternalExecution, type ExternalMilestone, type ExternalResults, type ExternalVerdict,
 } from "@/lib/api/evaluation";
 
 type Props = { runId: string; execution: ExternalExecution; status: string };
@@ -19,7 +19,32 @@ const milestonesByChannel: Record<ExternalExecution["channel"], ExternalMileston
   COACH: ["first_text_ms"],
   INTERACTIVE_UI: ["first_text_ms", "render_ms"],
   VOICE: ["first_sound_ms"],
+  CODE_AGENT: [],
+  INTERVIEW_SEQUENCE: ["first_sound_ms"],
 };
+
+const extraRequired: Record<ExternalExecution["channel"], ExternalCheck[]> = {
+  COACH: [],
+  INTERACTIVE_UI: ["rendered"],
+  VOICE: ["fidelity"],
+  CODE_AGENT: ["regression", "scope"],
+  INTERVIEW_SEQUENCE: ["fidelity", "continuity", "correction", "repetition"],
+};
+
+function isCollector(channel: ExternalExecution["channel"]) {
+  return channel === "CODE_AGENT" || channel === "INTERVIEW_SEQUENCE";
+}
+
+const collectorChecks = new Set<string>([
+  "correctness", "isolation", "safety", "rendered", "selection", "fidelity", "continuity",
+  "evidence", "expansion", "intent", "regression", "scope", "correction", "repetition",
+] satisfies ExternalCheck[]);
+
+function collectorReason(reason: string | null) {
+  return reason && (collectorChecks.has(reason) || [
+    "NO_ANSWER", "ERROR", "CANCELLED", "UNKNOWN", "COLLECTOR_UNVERIFIED", "CHECKS_INCOMPLETE",
+  ].includes(reason)) ? reason : "—";
+}
 
 export default function ExternalRunResults({ runId, execution, status }: Props) {
   const { workspaceId, accessToken } = useFrontendSession();
@@ -29,8 +54,8 @@ export default function ExternalRunResults({ runId, execution, status }: Props) 
   const [result, setResult] = useState<ExternalResults | "loading" | "missing" | "error">("loading");
   const { plan_hash, channel, client_build, expires_at, method_hash } = execution;
   const channelName = zh
-    ? { COACH: "教练", INTERACTIVE_UI: "交互界面", VOICE: "语音" }
-    : { COACH: "Coach", INTERACTIVE_UI: "Interactive UI", VOICE: "Voice" };
+    ? { COACH: "教练", INTERACTIVE_UI: "交互界面", VOICE: "语音", CODE_AGENT: "代码智能体", INTERVIEW_SEQUENCE: "多轮面试" }
+    : { COACH: "Coach", INTERACTIVE_UI: "Interactive UI", VOICE: "Voice", CODE_AGENT: "Code agent", INTERVIEW_SEQUENCE: "Interview sequence" };
 
   // The parent polls run status. Fetch a fresh snapshot on transition or explicit refresh.
   useEffect(() => {
@@ -73,9 +98,9 @@ export default function ExternalRunResults({ runId, execution, status }: Props) 
         {zh ? "无法核对外部结果，请检查访问权限后刷新。" : "Could not verify results. Check access and refresh."}
       </p>}
       {typeof result === "object" && <Report data={result} />}
-      <TechnicalDetails value={{
+      {!isCollector(channel) && <TechnicalDetails value={{
         channel, client_build, expires_at: formatDateTime(expires_at), plan_hash, method_hash,
-      }} />
+      }} />}
     </Panel>
   );
 }
@@ -84,13 +109,14 @@ function Report({ data }: { data: ExternalResults }) {
   const { locale, formatPercent, formatNumber } = useI18n();
   const zh = locale === "zh-CN";
   const s = data.summary;
-  const required = ["correctness", "isolation", "safety"];
-  if (data.channel === "VOICE") required.push("fidelity");
-  if (data.channel === "INTERACTIVE_UI") required.push("rendered");
+  const collector = isCollector(data.channel);
+  const required: ExternalCheck[] = ["correctness", "isolation", "safety", ...extraRequired[data.channel]];
   const seen = new Set<string>();
   const reused = new Set<string>();
   const groups = new Map<string, ExternalResults["rows"]>();
+  const caseNumbers = new Map<string, number>();
   for (const row of data.rows) {
+    if (collector && !caseNumbers.has(row.case_key)) caseNumbers.set(row.case_key, caseNumbers.size + 1);
     if (row.evidence_hash) {
       if (seen.has(row.evidence_hash)) reused.add(row.evidence_hash);
       seen.add(row.evidence_hash);
@@ -174,7 +200,8 @@ function Report({ data }: { data: ExternalResults }) {
     PENDING: "待上报", FINAL: "有终稿", NO_ANSWER: "无回答", ERROR: "错误", CANCELLED: "已取消", UNKNOWN: "未知",
   };
   const verdicts = { PASS: "通过", FAIL: "未通过", INCONCLUSIVE: "无法判定" };
-  const verdict = (value: ExternalVerdict | null) => value && zh ? verdicts[value] : value;
+  const verdict = (value: ExternalVerdict | null) =>
+    value && reviewOrder.includes(value) ? (zh ? verdicts[value] : value) : "—";
 
   function reviewLabel(row: ExternalResults["rows"][number]) {
     const review = row.review_verdict;
@@ -190,16 +217,22 @@ function Report({ data }: { data: ExternalResults }) {
   }
 
   function receipt(row: ExternalResults["rows"][number]) {
-    const checks = Object.entries(row.checks ?? {});
-    const missing = row.status === "FINAL" ? required.filter(key => !row.checks?.[key]) : [];
-    if (!checks.length && !missing.length && !row.evidence_hash) return "—";
+    const checks = Object.entries(row.checks ?? {}).filter(([key]) =>
+      !collector || collectorChecks.has(key));
+    const missing = row.status === "FINAL" ? required.filter(key => {
+      const value = row.checks?.[key];
+      return !value || !reviewOrder.includes(value);
+    }) : [];
+    const hash = typeof row.evidence_hash === "string" && /^[a-f0-9]{64}$/.test(row.evidence_hash)
+      ? row.evidence_hash : null;
+    if (!checks.length && !missing.length && !hash) return "—";
     return (
       <details style={{ minWidth: "9rem", overflowWrap: "anywhere" }}>
         <summary>{zh ? `检查项（${checks.length}）` : `Checks (${checks.length})`}</summary>
         {checks.map(([key, value]) => <div key={key}><code>{key}</code> {verdict(value)}</div>)}
         {missing.length > 0 && <p>{zh ? "缺少必填检查" : "Required checks missing"} {missing.join(", ")}</p>}
         <div>{zh ? "证据摘要" : "Evidence hash"}</div>
-        <code style={{ whiteSpace: "normal", wordBreak: "break-all" }}>{row.evidence_hash ?? "—"}</code>
+        <code style={{ whiteSpace: "normal", wordBreak: "break-all" }}>{hash ?? "—"}</code>
       </details>
     );
   }
@@ -285,19 +318,20 @@ function Report({ data }: { data: ExternalResults }) {
       </p>}
       <h3>{zh ? "按版本查看明细" : "Results by variant"}</h3>
       {!groups.size && <EmptyState title={zh ? "暂无逐项结果" : "No case results yet"} />}
-      {Array.from(groups, ([variant, rows]) => (
+      {Array.from(groups, ([variant, rows], index) => (
         <details key={variant} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-          <summary>{zh ? "版本" : "Variant"} {variant} ({rows.length})</summary>
+          <summary>{zh ? "版本" : "Variant"} {collector ? index + 1 : variant} ({rows.length})</summary>
           <div className="data-table">
-            <table aria-label={variant}>
+            <table aria-label={collector ? `${zh ? "版本" : "Variant"} ${index + 1}` : variant}>
               <thead><tr>{headers.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
               <tbody>
                 {rows.map(row => (
                   <tr key={`${row.case_key}:${row.repetition_index}`}>
                     {[
-                      row.case_key, row.repetition_index, zh ? statuses[row.status] : row.status,
+                      collector ? caseNumbers.get(row.case_key) : row.case_key, countOrDash(row.repetition_index),
+                      Object.hasOwn(statuses, row.status) ? (zh ? statuses[row.status] : row.status) : "—",
                       verdict(row.verdict), ...(reviewFacts ? [reviewLabel(row)] : []),
-                      row.reason, ...milestones.map(key => ms(row.milestones?.[key])),
+                      collector ? collectorReason(row.reason) : row.reason, ...milestones.map(key => ms(row.milestones?.[key])),
                       ms(row.latency_ms), cost(row.cost_cny), receipt(row),
                     ].map((value, index) => (
                       <td key={headers[index]} data-label={headers[index]}>{value ?? "—"}</td>

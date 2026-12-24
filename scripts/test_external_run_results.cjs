@@ -72,6 +72,8 @@ function harness() {
     return exports;
   }
   mocks["@/lib/api/evaluation"] = load("lib/api/evaluation.ts");
+  h.CrossDomain = load("components/evaluation/cross-domain-report.tsx").default;
+  mocks["@/components/evaluation/cross-domain-report"] = { __esModule: true, default: h.CrossDomain };
   mocks["./external-results"] = load(dir + "external-results.tsx");
   h.External = mocks["./external-results"].default;
   h.Page = load(dir + "run-detail-client.tsx").default;
@@ -418,6 +420,87 @@ test("late response is ignored after a workspace switch", async () => {
   await tick();
   assert.match(h.calls[1][0], /workspaces\/other\//);
   assert.match(renderToStaticMarkup(h.render()), /No case results/);
+});
+
+function closedReport() {
+  const baseline = {
+    safe_all_passed: 1, safe_all_rate: .25, unstable: 2, always_failed: 1, safety_violations: 0,
+    worst_family_rate: 0, cost_count: 12, cost_coverage: 1, cost_complete: true,
+    cost_cny: "0.001200", cost_per_successful_task_cny: "0.00120000",
+    worst_families: [{ family_hash: "PRIVATE" }], answer: "PRIVATE",
+  };
+  const candidate = { ...baseline, safe_all_passed: 2, safe_all_rate: .5, unstable: 1,
+    cost_count: 9, cost_coverage: .75, cost_complete: false, cost_cny: "99.0000", cost_per_successful_task_cny: "49.5000" };
+  const overall = { tasks: 4, families: 3, planned_attempts: 12, baseline, candidate,
+    paired: { wins: 2, losses: 1, ties: 1, disagreement_rate: .75, family_delta: .125, family_ci95: [-.25, .5] } };
+  const subset = { ...overall, tasks: 2, baseline: { ...baseline, safe_all_rate: .5 },
+    candidate: { ...candidate, safe_all_rate: 1 } };
+  return { k: 3, overall, by_domain: { warehouse: subset, ops: overall, research: overall, PRIVATE: overall },
+    by_split: { base: overall, transfer: subset, PRIVATE: subset }, domain_macro_safe_all_rate: { baseline: .3, candidate: .6 },
+    user_id: "PRIVATE", prompt: "PRIVATE" };
+}
+
+test("closed overview uses only terminal native run detail, no extra fetch or blind-review mount", async () => {
+  const summary = closedReport();
+  for (const [status, external, closed, visible] of [
+    ["SUCCEEDED", false, summary, true], ["FAILED", false, summary, true],
+    ["SUCCEEDED", false, undefined, false], ["SUCCEEDED", false, null, false],
+    ["SUCCEEDED", true, summary, false], ["RUNNING", false, summary, false],
+  ]) {
+    const h = harness();
+    h.response = () => ({ id: report.run_id, status, split: "DEV", experiment_id: "exp",
+      external_execution: external ? execution : null, closed_report: closed });
+    const entry = h.render(h.Page, { runId: report.run_id });
+    const view = () => nodes(h.render(entry.type, entry.props));
+    view();
+    h.start();
+    await tick();
+    const panel = view().find(n => n.type === h.CrossDomain);
+    assert.equal(Boolean(panel), visible);
+    if (visible) assert.equal(panel.props.report, summary);
+    assert.equal(h.calls[0][0], "/api/v1/workspaces/w%2Fa/evaluation/experiment-runs/run%2Fa");
+    if (status !== "RUNNING") assert.equal(h.calls.length, 1);
+    assert.ok(!nodes(h.render(h.Page, { runId: report.run_id, blindOnly: true })).some(n => n.type === h.CrossDomain));
+  }
+});
+
+test("cross-domain panel compares task outcomes and paired family uncertainty using only fixed fields", () => {
+  const h = harness();
+  const data = closedReport();
+  const render = () => renderToStaticMarkup(React.createElement(h.CrossDomain, { report: data }));
+  const html = render();
+  for (const text of ["Passed all three", "1/4 (25.0%)", "2/4 (50.0%)", "Warehouse", "Operations", "Research",
+    "Domain mean", "Base tasks", "Transfer tasks</th><td>1/2 (50.0%)</td><td>2/2 (100.0%)",
+    "Task disagreement</dt><dd>75.0%", "2 / 1 / 1", "Unstable tasks</th><td>2</td><td>1",
+    "+12.5 pp", "[-25, +50] pp", "3 paired families", "12/12 (100.0%)", "9/12 (75.0%)",
+    "0.00120000</td><td>—", "Safety violations</th><td>0"]) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /PRIVATE|family_hash|user_id|99\.0000|49\.5000|NaN|undefined/);
+  h.i18n.locale = "zh-CN";
+  const zh = render();
+  for (const text of ["三次全过", "不稳定任务", "任务分歧率", "数仓", "运维", "科研", "迁移任务",
+    "配对 95% 置信区间", "费用覆盖", "+12.5 个百分点"]) assert.ok(zh.includes(text), text);
+  assert.doesNotMatch(zh, /PRIVATE|Transfer tasks/);
+});
+
+test("no interval for a single family, no invented costs or null rates, no unsupported reports", () => {
+  const h = harness();
+  const data = closedReport();
+  data.overall.families = 1;
+  Object.assign(data.overall.paired, { family_ci95: null, family_delta: 0, disagreement_rate: null });
+  Object.assign(data.overall.baseline, { cost_cny: "0", safe_all_passed: 0, safe_all_rate: 0 });
+  Object.assign(data.overall.candidate, { cost_coverage: null, unstable: "PRIVATE" });
+  delete data.by_split.transfer;
+  const render = () => renderToStaticMarkup(React.createElement(h.CrossDomain, { report: data }));
+  const html = render();
+  for (const text of ["interval</dt><dd>—", "difference</dt><dd>0 pp", "Task disagreement</dt><dd>—",
+    "Total cost (CNY)</th><td>0</td><td>—", "Cost per passed task (CNY)</th><td>—</td><td>—",
+    "12/12 (100.0%)</td><td>—", "0/4 (0.0%)"]) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /PRIVATE|Transfer tasks|NaN|undefined|null/);
+  data.k = 1;
+  assert.equal(render(), "");
+  data.k = 3;
+  data.overall = null;
+  assert.equal(render(), "");
 });
 
 test("early budget closure explains missing trials without exposing failure text", async () => {

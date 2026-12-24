@@ -28,6 +28,7 @@ import RunWorkflow from "@/app/evaluations/runs/[runId]/workflow-sections";
 import RunEvidenceTrail from "@/components/evaluation/run-evidence-trail";
 import ScoringRunStatus from "@/components/evaluation/scoring-run-status";
 import RunStatistics from "@/components/evaluation/run-statistics";
+import CrossDomainReport from "@/components/evaluation/cross-domain-report";
 import RunCaseEvidence from "@/components/evaluation/run-case-evidence";
 import BlindReview from "./blind-review";
 import ExternalRunResults from "./external-results";
@@ -342,6 +343,10 @@ function RunDetailSession({ runId }: { runId: string }) {
               <InlineError error={cancelError} fallback={t("errors.requestFailed")} />
             </Panel>
           </div>
+
+          {terminal && !run.external_execution && run.closed_report && (
+            <CrossDomainReport report={run.closed_report} />
+          )}
 
           {run.external_execution && (
             <ExternalRunResults
