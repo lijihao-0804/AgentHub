@@ -50,6 +50,9 @@ EVALUATION = (
     "e4_expertqa",
     "e4_experiment",
     "e4_casebook",
+    "e4_source_binding",
+    "e4_sqlite_audit",
+    "e4_paired_switches",
     "e4_closed_tasks",
     "e4_code_lab",  # Mocks the container interface and forbids subprocess calls.
     "e4_code_receipt",
