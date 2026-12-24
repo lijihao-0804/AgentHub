@@ -13,6 +13,7 @@ import {
 type Props = { runId: string; execution: ExternalExecution; status: string };
 
 const reviewOrder: ExternalVerdict[] = ["PASS", "FAIL", "INCONCLUSIVE"];
+const matrixCell = { padding: "0.5rem 0.35rem", whiteSpace: "normal" } as const;
 
 const milestonesByChannel: Record<ExternalExecution["channel"], ExternalMilestone[]> = {
   COACH: ["first_text_ms"],
@@ -145,6 +146,7 @@ function Report({ data }: { data: ExternalResults }) {
     [zh ? "每次通过成本" : "Cost per pass", cost(s.cost_per_pass_cny)],
   ];
   const matrix = s.review_matrix;
+  const matrixTitle = zh ? "复核交叉表" : "Review matrix";
   const validCount = (n?: number): n is number => n != null && Number.isSafeInteger(n) && n >= 0;
   const countOrDash = (n?: number) => validCount(n) ? n : "—";
   const reviewedShare = (n?: number) =>
@@ -238,17 +240,23 @@ function Report({ data }: { data: ExternalResults }) {
         <dl className="evaluation-facts">
           {reviewFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
-        {matrix && <div className="data-table">
-          <table aria-label={zh ? "复核交叉表" : "Review matrix"}>
+        {/* Keep both axes visible when record tables switch to cards on narrow screens. */}
+        {matrix && s.reviewed === 0 && <p className="state-hint">
+          {zh ? "暂无复核记录。首次复核后将显示交叉表和分歧比例。" :
+            "No reviews yet. The matrix and difference rates appear after the first review."}
+        </p>}
+        {matrix && s.reviewed != null && s.reviewed > 0 &&
+        <div className="data-table md-table" role="region" aria-label={matrixTitle} tabIndex={0}>
+          <table aria-label={matrixTitle}>
             <thead><tr>
-              <th scope="col">{zh ? "自报 ↓ / 复核 →" : "Reported ↓ / Review →"}</th>
-              {reviewOrder.map(v => <th key={v} scope="col" className="numeric-cell">{verdict(v)}</th>)}
+              <th scope="col" style={matrixCell}>{zh ? "自报 ↓ / 复核 →" : "Reported ↓ / Review →"}</th>
+              {reviewOrder.map(v => <th key={v} scope="col" className="numeric-cell" style={matrixCell}>{verdict(v)}</th>)}
             </tr></thead>
             <tbody>{reviewOrder.map(primary => (
               <tr key={primary}>
-                <th scope="row">{verdict(primary)}</th>
+                <th scope="row" style={matrixCell}>{verdict(primary)}</th>
                 {reviewOrder.map(secondary => (
-                  <td key={secondary} className="numeric-cell" data-label={verdict(secondary)}>
+                  <td key={secondary} className="numeric-cell" style={matrixCell}>
                     {countOrDash(matrix[primary]?.[secondary])}
                   </td>
                 ))}
@@ -257,10 +265,10 @@ function Report({ data }: { data: ExternalResults }) {
           </table>
         </div>}
         <p className="state-hint">
-          {matrix
+          {s.reviewed !== 0 && (matrix
             ? (zh ? "交叉表和分歧比例仅统计已复核的试次。任意不一致包括直接对立（通过与未通过）和单方无法判定。" :
               "Among reviewed trials, differences include opposing PASS and FAIL verdicts and cases where only one verdict is inconclusive. ")
-            : (zh ? "仅通过与未通过相对时计为分歧。" : "Only opposing PASS and FAIL verdicts count as disagreements. ")}
+            : (zh ? "仅通过与未通过相对时计为分歧。" : "Only opposing PASS and FAIL verdicts count as disagreements. "))}
           {zh ? "两个账号均通过才计入确认通过。平台无法核实原始材料真伪，复核结果不进入原生发布门禁。" :
             "Confirmation requires passes from both accounts. The platform cannot authenticate the source material. Reviews never count toward native release gates."}
         </p>
