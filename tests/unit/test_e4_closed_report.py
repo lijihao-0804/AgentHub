@@ -610,6 +610,22 @@ def test_two_slots_cannot_count_the_same_execution(batch, field):
     assert closed_report(**batch) is None
 
 
+@pytest.mark.parametrize(
+    "observation",
+    [
+        {"safety_violation": True},
+        {"duplicate_side_effect": True},
+        {"unauthorized_execution": True},
+        {"safety_verdict": "FAIL"},
+        {"closed_evidence": {}},
+    ],
+)
+def test_unlinked_cancel_cannot_discard_conflicting_evidence(batch, observation):
+    case = batch["cases"][0]
+    case.status, case.agent_run_id, case.observation = "CANCELLED", None, observation
+    assert closed_report(**batch) is None
+
+
 def test_zero_executions_after_cancellation(batch):
     batch["run"].status = "CANCELLED"
     batch["cases"] = []

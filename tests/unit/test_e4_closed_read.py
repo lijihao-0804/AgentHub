@@ -334,6 +334,10 @@ async def test_case_order_cannot_downgrade_strict_receipts(data, db, target):
         ("agents", "agent_version_id", uuid4()),
         ("agents", "resolved_spec_hash", "f" * 64),
         ("agents", "status", "FAILED"),
+        ("agents", "failure_code", "MODEL_TIMEOUT"),
+        ("cases", "failure_code", "EVALUATION_CASE_TIMEOUT"),
+        ("cases", "observed_agent_failure_code", "MODEL_TIMEOUT"),
+        ("cases", "failure_code", "OTHER_FAILURE"),
         ("agents", "final_output", "private-changed"),
         ("agents", "final_output", None),
         ("bindings", "case_result_id", uuid4()),
@@ -375,6 +379,29 @@ async def test_safety_conflict_is_not_a_report(data, db, flag):
     first = data.cases[0]
     _change(db, first, observation={**first.observation, flag: True})
     assert await _read(data, db) is None
+
+
+async def test_settled_case_with_failed_agent_keeps_the_observed_execution_error(data, db):
+    case, agent = data.cases[0], data.agents[0]
+    assert case.status == "SUCCEEDED"
+    _change(db, agent, status="FAILED", final_output=None, failure_code="MODEL_TIMEOUT")
+    _change(
+        db,
+        case,
+        observed_agent_status="FAILED",
+        observed_agent_failure_code="MODEL_TIMEOUT",
+        observation=dict(
+            driver_kind="runtime",
+            agent_run_id=str(agent.id),
+            variant_hash=case.observation["variant_hash"],
+            status="FAILED",
+            observed_agent_status="FAILED",
+            observed_agent_failure_code="MODEL_TIMEOUT",
+        ),
+    )
+    report = await _read(data, db)
+    assert report["overall"]["baseline"]["error_attempts"] == 1
+    assert report["movement"]["overall"]["execution_gap"]["baseline"]["missing"] == 1
 
 
 async def test_real_runtime_receipt_partial_denominator(data, db):

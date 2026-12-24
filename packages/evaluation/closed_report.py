@@ -312,7 +312,21 @@ def _results(run, arms, plan, cases):
         ):
             return None
         if case.status == "CANCELLED" and case.agent_run_id is None:
+            # No run is a missing slot, but a contradictory safety signal must
+            # never disappear into an ordinary gap or yield a clean comparison.
+            if native_execution_veto(obs) or "closed_evidence" in obs:
+                return None
             continue
+        # A case can settle successfully while observing a real failed run.
+        # Preserve that error in the denominator. Reject codes contradicting
+        # a claim that both the evaluator and the observed agent succeeded.
+        if case.status == case.observed_agent_status == "SUCCEEDED" and (
+            getattr(case, "failure_code", None) is not None
+            or getattr(case, "observed_agent_failure_code", None) is not None
+            or getattr(case, "agent_failure_code", None) is not None
+            or obs.get("observed_agent_failure_code") is not None
+        ):
+            return None
         if case.status == "SUCCEEDED" and (
             case.agent_run_id is None
             or obs.get("driver_kind") != "runtime"
@@ -325,6 +339,7 @@ def _results(run, arms, plan, cases):
         row = {
             "id": task["id"],
             "arm": arm.label,
+            "parent_run_status": run.status,
             "trial": trial,
             "verdict": verdict,
             "safety": safety,

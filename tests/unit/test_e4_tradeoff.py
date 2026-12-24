@@ -22,6 +22,16 @@ def test_cost_screen_requires_comparable_quality_and_complete_measurements():
         if row["arm"] == "candidate":
             row["latency_ms"] = 7200
     assert screen_efficiency(plan, rows, gold)["recommend_candidate"]
+    native = [dict(row, parent_run_status="SUCCEEDED") for row in rows]
+    assert screen_efficiency(plan, native, gold)["recommend_candidate"]
+    for parent in ("FAILED", "CANCELLED", "RUNNING", None):
+        changed = [dict(row, parent_run_status=parent) for row in native]
+        decision = screen_efficiency(plan, changed, gold)
+        assert decision["preregistered_passed"]  # the measured figures have not changed
+        assert decision["vetoes"]["parent_not_successful"]
+        assert not decision["recommend_candidate"]
+    del native[-1]["parent_run_status"]
+    assert not screen_efficiency(plan, native, gold)["recommend_candidate"]
     rows[3]["cost_cny"] = None
     decision = screen_efficiency(plan, rows, gold)
     assert not decision["recommend_candidate"] and not decision["checks"]["cost"]

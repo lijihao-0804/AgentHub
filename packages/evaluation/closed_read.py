@@ -141,8 +141,10 @@ def _cases(run, policy_hash):
             Case.repetition_index,
             Case.case_execution_key,
             Case.status,
+            Case.failure_code,
             Case.agent_run_id,
             Case.observed_agent_status,
+            Case.observed_agent_failure_code,
             Case.observation,
             Case.latency_ms,
             Case.input_tokens,
@@ -153,6 +155,7 @@ def _cases(run, policy_hash):
             Case.cost_currency,
             AgentRun.id.label("verified_id"),
             AgentRun.status.label("agent_status"),
+            AgentRun.failure_code.label("agent_failure_code"),
             AgentRun.model_step_count.label("agent_model_step_count"),
             AgentRun.total_input_tokens.label("agent_total_input_tokens"),
             AgentRun.total_output_tokens.label("agent_total_output_tokens"),
@@ -213,6 +216,9 @@ def _verified(case, item):
         return "closed_evidence" not in obs
     return (
         case.output_digest is not None
+        and case.failure_code is None
+        and case.observed_agent_failure_code is None
+        and case.agent_failure_code is None
         and obs.get("answer_hash") == case.output_digest
         and obs.get("status") == obs.get("observed_agent_status") == "SUCCEEDED"
         and obs.get("terminal_status", "SUCCEEDED") == "SUCCEEDED"

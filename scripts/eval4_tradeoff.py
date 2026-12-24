@@ -371,8 +371,9 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
     when coverage, refusal safety, or either paired quality bound is inconclusive.
     Attempt success and safe three-of-three must each have a nonnegative
     point delta and a one-sided 95% lower bound of at least -3 percentage points.
-    checks contains the preregistered conditions. A true entry in vetoes
-    additionally blocks the eight-domain recommendation.
+    Checks contain the preregistered conditions. Additional vetoes can only
+    block a recommendation. Native results must agree on a successful parent.
+    Legacy synthetic projections without a parent are research controls only.
     """
     stats, costs = _summaries(plan, results, gold, expected_domains)
     a, b = (stats[arm] for arm in _ARMS)
@@ -440,6 +441,10 @@ def screen_efficiency(plan, results, gold, *, expected_domains=None):
                 for g in groups.values()
             ),
         }
+    if any("parent_run_status" in row for row in results):
+        vetoes["parent_not_successful"] = any(
+            row.get("parent_run_status") != "SUCCEEDED" for row in results
+        )
     passed = all(checks.values())
     return {
         "recommend_candidate": passed and not any(vetoes.values()),
