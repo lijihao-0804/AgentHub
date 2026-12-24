@@ -112,6 +112,12 @@ _FOCUS = {
     "risk": "改变一个条件，追问失效边界、故障定位或恢复验证之一。不要假定发生过事故。",
     "summary": "复盘已经完成的作答。",
 }
+_PROJECT_OPENING = (
+    "材料已给出操作或选择时，抓住其中一个对象和一个具体动作，"
+    "只追问一个能检验实践的问题：做法的依据、怎样实施、或怎样验证结果，三选一。"
+    "不要再问分工、是否亲自负责或重复已知信息。团队的做法不等于个人决定，"
+    "归属不明时问候选人会怎样核实。若材料只给出名称或岗位，先问一项实际任务。"
+)
 _ADVICE = {
     "example": "补一个本人实际处理的具体例子",
     "tradeoff": "说明取舍依据和放弃的方案",
@@ -489,7 +495,11 @@ def messages(
             "若同类问题已问，改变一个约束或选另一环节。"
             + ("侧重岗位基础原理。" if step.mode == "interview" else "侧重本人实践。")
             + _ACTION[step.action]
-            + _FOCUS[step.focus]
+            + (
+                _PROJECT_OPENING
+                if step.mode == "project" and step.action == "open" and packet["material"]
+                else _FOCUS[step.focus]
+            )
         )
         if step.mode == "project" and step.action in {"probe", "repair"}:
             system += (

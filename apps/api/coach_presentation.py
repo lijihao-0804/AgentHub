@@ -388,6 +388,13 @@ def _answer_check(compact: str, *, interview: bool = False) -> str:
         style = "用题目本身作例，直接解释条件如何导致现象。说清原因就结束，不另举数字、类比或办法。"
     if re.search(r"规范|标准规定|实现细节|实现保证|协议要求", request):
         verify += "区分规范与实现。"
+    if re.search(r"检索|召回|上下文|模型输入|证据片段|知识库|RAG", request, re.I) and re.search(
+        r"核对|依据|排查|误答|答错|错因|遗漏|哪里|定位|检查|诊断|验证|追查|区分", request
+    ):
+        verify += (
+            "追查证据时，核对实际送入模型的完整事实，包括对象、值、单位和适用条件是否仍对应。"
+            "检索命中或仅保留数值都不能证明依据完整，按首个失真环节定位。"
+        )
     return _ACCURACY + verify + style
 
 
