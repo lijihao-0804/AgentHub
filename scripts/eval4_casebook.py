@@ -5,7 +5,7 @@ never prompts, decisions, evidence strings, reviewer notes or stable case IDs.
 A passing audit does not grant an exposure or publish a dataset.
 """
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.evaluation.cross_domain import EXPANDED_EVIDENCE_DOMAINS
@@ -17,6 +17,7 @@ from packages.evaluation.shortcut_audit import audit_shortcuts
 from scripts.eval4_runtime import STABILITY_METHODS, STABLE, prepare_cases
 
 _LAYOUT = "paired-cell-layout-v1"
+PROPORTIONAL_LAYOUT = "paired-prefix-layout-v1"
 
 
 def _rank(*parts):
@@ -67,6 +68,52 @@ def _layout(plan, refs):
         for even, odd in zip(*sides, strict=True):
             indices.extend((even, odd))
     return indices
+
+
+def _proportional(plan, indices):
+    """Reorder each first-arm lane while preserving its per-domain FIFO.
+
+    At prefix t, a domain with n of N positions must have floor(t*n/N)
+    or ceil(t*n/N) tasks. Dispatch eligible tasks by earliest deadline.
+    Restrict the permutation to one parity so no task changes leading arm.
+    """
+    result = list(indices)
+    for side in (0, 1):
+        queues = defaultdict(deque)
+        for i in indices[side::2]:
+            queues[plan[i]["domain"]].append(i)
+        counts = {d: len(q) for d, q in queues.items()}
+        size = sum(counts.values())
+        used = Counter()
+        for t in range(1, size + 1):
+            choices = (
+                (
+                    ((used[d] + 1) * size + n - 1) // n,
+                    _rank(PROPORTIONAL_LAYOUT, side, t, d),
+                    d,
+                )
+                for d, n in counts.items()
+                if used[d] * size < t * n
+            )
+            _, _, domain = min(choices)
+            result[side + 2 * (t - 1)] = queues[domain].popleft()
+            used[domain] += 1
+            if any(abs(used[d] * size - t * n) >= size for d, n in counts.items()):
+                raise ValueError("Prefix quota violation")
+    return result
+
+
+def _scheduled_gap(plan):
+    """Worst domain count discrepancy over *planned* dispatch prefixes."""
+    counts = Counter(t["domain"] for t in plan)
+    actual = Counter()
+    total = len(plan)
+    gap = 0
+    for t, (i, _, _) in enumerate(order_slots(total), start=1):
+        actual[plan[i]["domain"]] += 1
+        for d, n in counts.items():
+            gap = max(gap, abs(actual[d] * total - t * n))
+    return {"max_domain_gap_numerator": gap, "denominator": total}
 
 
 def _audit_order(plan, refs):
@@ -138,7 +185,9 @@ def check_independent(plan, references, independent, *, previous):
     return audit, prior_count
 
 
-def prepare_layout(plan, references, independent, *, previous, method=STABLE, development=False):
+def prepare_layout(
+    plan, references, independent, *, previous, method=STABLE, development=False, layout=_LAYOUT
+):
     """Return a deterministic permutation, plus preflight for the actual new order.
 
     Use the same development flag and order for the plan, references and
@@ -148,12 +197,22 @@ def prepare_layout(plan, references, independent, *, previous, method=STABLE, de
     """
     if type(development) is not bool:
         raise ValueError("Invalid development flag")
+    if layout not in (_LAYOUT, PROPORTIONAL_LAYOUT):
+        raise ValueError("Unknown eight-domain layout")
     if method not in STABILITY_METHODS:
         raise ValueError("Expected an eight-domain stability method")
     _, prior_count = check_independent(plan, references, independent, previous=previous)
     refs = {t["id"]: t for t in references}
     reviews = {t["id"]: t for t in independent}
     indices = _layout(plan, refs)
+    prefix = {}
+    if layout == PROPORTIONAL_LAYOUT:
+        before = _scheduled_gap([plan[i] for i in indices])
+        indices = _proportional(plan, indices)
+        prefix["scheduled_prefix"] = {
+            "original": before,
+            "proposed": _scheduled_gap([plan[i] for i in indices]),
+        }
     arranged = [plan[i] for i in indices]
     keys = [r["id"] for r in arranged]
     gold = [refs[k] for k in keys]
@@ -165,7 +224,8 @@ def prepare_layout(plan, references, independent, *, previous, method=STABLE, de
     if checks["imbalanced_margins_or_cells"]:
         raise ValueError("Unbalanced leading arm")
     return indices, {
-        "layout": _LAYOUT,
+        "layout": layout,
+        **prefix,
         "tasks": len(keys),
         "prior_unique_prompts": prior_count,
         "prior_digest": canonical_json_hash(previous),

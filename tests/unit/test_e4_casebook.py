@@ -6,7 +6,7 @@ import pytest
 
 from packages.evaluation.cross_domain import EXPANDED_EVIDENCE_DOMAINS
 from packages.evaluation.paired_order import order_slots
-from scripts.eval4_casebook import prepare_layout
+from scripts.eval4_casebook import PROPORTIONAL_LAYOUT, prepare_layout
 from scripts.eval4_experiment import _items
 from scripts.eval4_runtime import COVERAGE, EFFICIENT, STABLE, prepare_cases
 
@@ -93,6 +93,64 @@ def test_next_proof_arm_preserves_balanced_order_but_has_a_distinct_binding():
     assert order == original and b["after"] == a["after"]
     with pytest.raises(ValueError, match="eight-domain"):
         prepare_layout(*batch, previous=[], method=EFFICIENT)
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        (2, 2, 5, 2, 2, 5, 2, 2),
+        (1, 2, 3, 4, 1, 3, 2, 6),
+        (1,) * 8,
+        (5,) * 8,
+        (121,) + (1,) * 7,
+    ],
+)
+def test_proportional_layout_preserves_arm_and_bounds_every_prefix(sizes):
+    plan, gold, reviewed = paper(sizes)
+    old, original = prepare_layout(plan, gold, reviewed, previous=[], method=COVERAGE)
+    args = dict(previous=[], method=COVERAGE, layout=PROPORTIONAL_LAYOUT)
+    order, audit = prepare_layout(plan, gold, reviewed, **args)
+    assert sorted(order) == list(range(len(plan)))
+    assert "scheduled_prefix" not in original
+    assert original["after"] == audit["after"]
+    assert audit["layout"] == PROPORTIONAL_LAYOUT
+    for lane in (0, 1):
+        assert set(old[lane::2]) == set(order[lane::2])
+        size = len(order) // 2
+        counts = Counter(plan[i]["domain"] for i in order[lane::2])
+        have = Counter()
+        for t, i in enumerate(order[lane::2], 1):
+            have[plan[i]["domain"]] += 1
+            for d, n in counts.items():
+                assert t * n // size <= have[d] <= (t * n + size - 1) // size
+
+    # Audit independently on actual planned slots, including incomplete blocks.
+    visits = [plan[order[i]]["domain"] for i, _, _ in order_slots(len(plan))]
+    counts = Counter(t["domain"] for t in plan)
+    seen = Counter()
+    worst = 0
+    for t, domain in enumerate(visits, 1):
+        seen[domain] += 1
+        for d, n in counts.items():
+            worst = max(worst, abs(seen[d] * len(plan) - t * n))
+    assert worst < 4 * len(plan)
+    assert audit["scheduled_prefix"]["proposed"] == {
+        "max_domain_gap_numerator": worst,
+        "denominator": len(plan),
+    }
+    if len(plan) == 88:
+        assert worst < audit["scheduled_prefix"]["original"]["max_domain_gap_numerator"]
+        assert len(set(visits[-40:])) == 8
+        assert original["method"] != audit["method"]
+        flipped, other = prepare_layout(plan[::-1], gold[::-1], reviewed, **args)
+        assert [len(order) - 1 - i for i in flipped] == order
+        assert other["method"] == audit["method"]
+        assert "private-family" not in json.dumps(audit)
+
+
+def test_unknown_layout_cannot_fall_back_to_default():
+    with pytest.raises(ValueError, match="layout"):
+        prepare_layout(*paper(), previous=[], layout="other")
 
 
 @pytest.mark.parametrize("method", [STABLE, COVERAGE])
