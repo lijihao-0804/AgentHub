@@ -45,6 +45,9 @@ EVALUATION = (
     "e4_profile",
     "e4_review",
     "e4_review_matrix",
+    "e4_review_overlap",
+    "e4_human_panel",
+    "e4_panel_agreement",
     "e4_runtime",
 )
 EVALUATION_MODULES = {

@@ -13,6 +13,7 @@ from apps.api.knowledge_dependencies import get_agent_run_workspace_context
 from packages.control_plane.rbac import EVALUATION_MANAGE
 from packages.core.errors.exceptions import AgentHubError
 from packages.core.execution_context.models import WorkspaceExecutionContext
+from packages.evaluation.calibration.confidence import review_advisory
 from packages.evaluation.calibration.reviews import (
     CalibrationSet,
     Input,
@@ -21,6 +22,8 @@ from packages.evaluation.calibration.reviews import (
     conflict,
     conflicts,
     due_calibrations,
+    report_hash,
+    review_overlap,
     summary,
 )
 from packages.evaluation.calibration.service import CalibrationService
@@ -85,7 +88,9 @@ async def due(workspace_id: UUID, actor: Actor, session: Session) -> list[UUID]:
 
 
 @router.get("/calibration-runs/{run_id}/diagnostics")
-async def diagnostics(workspace_id: UUID, run_id: UUID, actor: Actor, session: Session) -> dict:
+async def diagnostics(
+    workspace_id: UUID, run_id: UUID, actor: Actor, session: Session, include_overlap: bool = False
+) -> dict:
     """The platform summary needs aggregate evidence only, never sample or actor data."""
     run = await ReviewService(session, workspace_id).get(run_id)
 
@@ -97,7 +102,16 @@ async def diagnostics(workspace_id: UUID, run_id: UUID, actor: Actor, session: S
         }
 
     latest = run.drift_checks[-1] if run.drift_checks else None
+    extra = {}
+    if include_overlap and run.report_hash and report_hash(run) == run.report_hash:
+        overlap = review_overlap(run)
+        if overlap is not None:
+            extra = {
+                "review_overlap": overlap,
+                "review_advisory": review_advisory(overlap, run.metrics),
+            }
     return {
+        **extra,
         "metrics": project(run.metrics),
         "drift": {"metrics": project(latest.get("metrics"))} if latest else None,
     }

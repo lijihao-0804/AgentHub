@@ -94,7 +94,12 @@ async def test_blind_report_bounds(db_factory, monkeypatch, n, errors, upper, st
             },
         )
         url = root + "runs/" + run["id"]
+        extended = url + "/diagnostics?include_overlap=true"
         for _ in range(2):
+            assert set((await client.get(extended)).raise_for_status().json()) == {
+                "metrics",
+                "drift",
+            }
             ctx.user_id = str(uuid4())
             packet = (await client.get(url)).raise_for_status().json()
             assert all(
@@ -130,6 +135,14 @@ async def test_blind_report_bounds(db_factory, monkeypatch, n, errors, upper, st
             assert detail["report_hash"] == result["report_hash"]
         aggregate = (await client.get(url + "/diagnostics")).raise_for_status().json()
         assert set(aggregate) == {"metrics", "drift"}
+        enriched = (await client.get(extended)).raise_for_status().json()
+        assert enriched.pop("review_advisory") == ("LOW_SUPPORT" if n else "LOW_AGREEMENT")
+        overlap = enriched.pop("review_overlap")
+        assert enriched == aggregate
+        assert overlap["HOLDOUT"]["reviewer_a_vs_b"]["paired"] == len(gold)
+        assert overlap["HOLDOUT"]["model_vs_gold"]["counts"]["PASS"]["REJECT"] == errors
+        assert overlap["DEV"]["total"] == 1
+        assert "fixture" not in str(overlap) and str(ctx.user_id) not in str(overlap)
         if n == 20:
             family = aggregate["metrics"]["family_error_pass_diagnostics"]
             assert (family["reject_count"], family["error_pass_count"]) == (1, 1)

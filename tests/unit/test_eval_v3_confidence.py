@@ -110,8 +110,13 @@ async def calibration(session, n=59, case="ok"):
         ),
     )
     await reviews.review(run.id, uuid4(), Labels(labels=labels))
-    await reviews.review(run.id, uuid4(), Labels(labels={**labels, "0": "PASS"}))
-    await reviews.adjudicate(run.id, uuid4(), Labels(labels={"0": "REJECT"}))
+    other = {**labels, "0": "PASS"}
+    if case == "opposed":
+        other = {k: "PASS" if label == "REJECT" else "REJECT" for k, label in labels.items()}
+    await reviews.review(run.id, uuid4(), Labels(labels=other))
+    await reviews.adjudicate(
+        run.id, uuid4(), Labels(labels={k: v for k, v in labels.items() if other[k] != v})
+    )
     assert run.status == "CALIBRATED"
 
     async def publish(policy=HIGH):
@@ -132,6 +137,30 @@ async def calibration(session, n=59, case="ok"):
         return await profiles.publish(workspace_id=ws, version_id=version.id)
 
     return run, publish, judge.scoring_manifest
+
+
+@pytest.mark.asyncio
+async def test_v2_blocks_opposed_reviewers_even_when_model_matches_resolution(session):
+    run, publish, _ = await calibration(session, case="opposed")
+    frozen = run.report_hash
+    assert run.metrics["cohen_kappa"] == 1
+    await publish(HIGH)
+    with pytest.raises(AgentHubError) as caught:
+        await publish({"mode": "strict-v2", "risk": "HIGH"})
+    assert caught.value.code == "EVALUATION_CALIBRATION_INSUFFICIENT"
+    assert run.report_hash == frozen
+
+
+@pytest.mark.asyncio
+async def test_v2_publishes_and_rejects_modified_limits(session):
+    _, publish, _ = await calibration(session)
+    profile = await publish({"mode": "strict-v2", "risk": "HIGH"})
+    frozen = profile.evidence_requirements["semantic_confidence"]
+    assert frozen["min_holdout_reviewer_kappa"] == 0.6
+    with pytest.raises(AgentHubError):
+        validate_evidence_requirements(
+            {"semantic_confidence": {**frozen, "min_holdout_reviewer_kappa": 0}}
+        )
 
 
 @pytest.mark.asyncio

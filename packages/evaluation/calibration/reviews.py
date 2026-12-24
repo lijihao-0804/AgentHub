@@ -173,8 +173,95 @@ def _holdout_metrics(gold: dict, predictions: dict, families: dict | None) -> di
     return metrics
 
 
-def summary(run: Run) -> dict[str, Any]:
+def _pair_counts(pairs: list[tuple]) -> dict:
+    """Rows are the left vote, columns the right. Only paired binary votes enter κ."""
+    labels = ("PASS", "REJECT")
+    counts = {a: dict.fromkeys(labels, 0) for a in labels}
+    left, right = [], []
+    missing_left = missing_right = 0
+    for a, b in pairs:
+        missing_left += a not in labels
+        missing_right += b not in labels
+        if a in labels and b in labels:
+            counts[a][b] += 1
+            left.append(a)
+            right.append(b)
     return {
+        "total": len(pairs),
+        "paired": len(left),
+        "unpaired": len(pairs) - len(left),
+        "missing_left": missing_left,
+        "missing_right": missing_right,
+        "coverage": len(left) / len(pairs) if pairs else None,
+        "counts": counts,
+        "agreement": agreement(left, right),
+        "cohen_kappa": cohen_kappa(left, right),
+    }
+
+
+def _overlap_slice(rows: list[tuple]) -> dict:
+    disputes = [
+        (a, b, model, gold)
+        for a, b, model, gold in rows
+        if a in ("PASS", "REJECT") and b in ("PASS", "REJECT") and a != b
+    ]
+    predictions = [model for _, _, model, _ in disputes if model in ("PASS", "REJECT")]
+    passes = predictions.count("PASS")
+    return {
+        "total": len(rows),
+        "reviewer_a_vs_b": _pair_counts([(a, b) for a, b, _, _ in rows]),
+        "model_vs_gold": _pair_counts([(model, gold) for _, _, model, gold in rows]),
+        "disputed": {
+            "total": len(disputes),
+            "model_votes": len(predictions),
+            "missing_model": len(disputes) - len(predictions),
+            "model_pass": passes,
+            "model_reject": len(predictions) - passes,
+            "model_pass_rate": passes / len(predictions) if predictions else None,
+            "matches_a": sum(model == a for a, _, model, _ in disputes),
+            "matches_b": sum(model == b for _, b, model, _ in disputes),
+            "model_vs_gold": _pair_counts([(model, gold) for _, _, model, gold in disputes]),
+        },
+    }
+
+
+def review_overlap(run: Run) -> dict | None:
+    """Aggregate original blind votes and frozen predictions only after adjudication.
+
+    A/B are stable anonymous slots within this run, not submission order. Missing
+    or nonbinary votes reduce coverage only for the comparisons requiring them.
+    Gold is read as stored, never inferred from one reviewer or a drift check.
+    """
+    if not run.report_hash or run.status not in ("CALIBRATED", "REJECTED"):
+        return None
+    data = run.review_set
+    samples, reviews, gold = data["samples"], data["reviews"], data.get("gold", {})
+    if len(reviews) > 2 or not isinstance(gold, dict):
+        return None
+    votes = [reviews[k] for k in sorted(reviews)]
+    if any(not isinstance(v, dict) for v in votes):
+        return None
+    first = votes[0] if votes else {}
+    second = votes[1] if len(votes) == 2 else {}
+    slices = {"ALL": [], "DEV": [], "HOLDOUT": []}
+    seen = set()
+    for sample in samples:
+        key, split = sample["key"], sample["split"]
+        if key in seen or split not in ("DEV", "HOLDOUT"):
+            return None
+        seen.add(key)
+        row = (first.get(key), second.get(key), sample.get("prediction"), gold.get(key))
+        slices["ALL"].append(row)
+        slices[split].append(row)
+    return {name: _overlap_slice(rows) for name, rows in slices.items()}
+
+
+def summary(run: Run) -> dict[str, Any]:
+    overlap = (
+        review_overlap(run) if run.report_hash and report_hash(run) == run.report_hash else None
+    )
+    return {
+        **({"review_overlap": overlap} if overlap is not None else {}),
         "id": run.id,
         "status": run.status,
         "report_hash": run.report_hash,

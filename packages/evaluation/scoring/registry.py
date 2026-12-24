@@ -156,13 +156,13 @@ def validate_evidence_requirements(
         policy = normalized["semantic_confidence"]
         if not isinstance(policy, dict) or policy.get("risk") not in ("HIGH", "CRITICAL"):
             raise _invalid("semantic_confidence requires a HIGH or CRITICAL risk")
-        frozen = strict_policy(policy["risk"])
+        if policy.get("mode") not in ("strict-v1", "strict-v2"):
+            raise _invalid("unsupported semantic_confidence mode")
+        frozen = strict_policy(policy["risk"], mode=policy["mode"])
         if set(policy) != {"mode", "risk"} and (
             policy != frozen or any(type(policy[k]) is not type(v) for k, v in frozen.items())
         ):
             raise _invalid("semantic_confidence must match the versioned risk preset")
-        if policy["mode"] != frozen["mode"]:
-            raise _invalid("unsupported semantic_confidence mode")
         normalized["semantic_confidence"] = frozen
     try:
         canonical_json(normalized)

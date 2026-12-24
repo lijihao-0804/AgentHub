@@ -6,7 +6,7 @@ from uuid import UUID
 from packages.core.canonical.json_hash import canonical_json_hash
 from packages.core.errors.exceptions import AgentHubError
 from packages.evaluation.calibration.admission import evaluate_admission
-from packages.evaluation.calibration.metrics import agreement
+from packages.evaluation.calibration.metrics import agreement, cohen_kappa
 from packages.evaluation.calibration.models import JudgeCalibrationRun as Run
 from packages.evaluation.calibration.reviews import (
     Sample,
@@ -18,17 +18,40 @@ from packages.evaluation.calibration.reviews import (
 from packages.evaluation.datasets.families import normalized_identity
 
 
-def strict_policy(risk: str) -> dict[str, Any]:
+def strict_policy(risk: str, *, mode: str = "strict-v1") -> dict[str, Any]:
     """Versioned presets. Changing these limits requires a new policy version."""
     if risk not in ("HIGH", "CRITICAL"):
         raise ValueError("Unknown semantic confidence risk")
+    if mode not in ("strict-v1", "strict-v2"):
+        raise ValueError("Unknown semantic confidence mode")
     return {
-        "mode": "strict-v1",
+        "mode": mode,
+        **({"min_holdout_reviewer_kappa": 0.6} if mode == "strict-v2" else {}),
         "risk": risk,
         "min_negative_families": 59 if risk == "HIGH" else 149,
         "max_family_upper_95": 0.05 if risk == "HIGH" else 0.02,
         "require_holdout_reference": True,
     }
+
+
+def review_advisory(overlap: dict, metrics: dict) -> str:
+    """A warning for the manager view, never a grant of REQUIRED status."""
+    rows = overlap["HOLDOUT"]
+    blind = rows["reviewer_a_vs_b"]
+    if not rows["total"] or blind["unpaired"] or rows["model_vs_gold"]["unpaired"]:
+        return "MISSING_PAIRS"
+    preset = strict_policy("HIGH", mode="strict-v2")
+    kappa = blind["cohen_kappa"]
+    if kappa is None or kappa < preset["min_holdout_reviewer_kappa"]:
+        return "LOW_AGREEMENT"
+    evidence = metrics.get("family_error_pass_diagnostics") or {}
+    if (
+        evidence.get("reject_count", 0) < preset["min_negative_families"]
+        or evidence.get("upper_95") is None
+        or evidence["upper_95"] > preset["max_family_upper_95"]
+    ):
+        return "LOW_SUPPORT"
+    return "REVIEW_ONLY"
 
 
 def _require(condition: bool, reason: str) -> None:
@@ -53,6 +76,9 @@ def require_confidence(run: Run, policy: dict[str, Any]) -> None:
 
 
 def _verify(run: Run, policy: dict[str, Any]) -> None:
+    _require(
+        policy == strict_policy(policy["risk"], mode=policy["mode"]), "unknown evidence policy"
+    )
     data = run.review_set
     _require(
         isinstance(run.judge_config, dict)
@@ -109,6 +135,12 @@ def _verify(run: Run, policy: dict[str, Any]) -> None:
     )
     gold = holdout(data)
     _require(set(gold.values()) == {"PASS", "REJECT"}, "missing holdout class")
+    if policy["mode"] == "strict-v2":
+        kappa = cohen_kappa([first[k] for k in gold], [second[k] for k in gold])
+        _require(
+            kappa is not None and kappa >= policy["min_holdout_reviewer_kappa"],
+            "insufficient independent holdout reviewer agreement",
+        )
     predictions = {s.key: s.prediction for s in samples if s.split == "HOLDOUT"}
     metrics = _holdout_metrics(gold, predictions, families)
     # Drift rows contain only prediction hashes. A changed batch needs a fresh
